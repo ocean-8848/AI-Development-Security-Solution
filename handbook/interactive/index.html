@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交互工具</title>
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  .grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+  .lab { display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .lab:hover, .lab:focus-visible { border-color: var(--accent); transform: translateY(-2px); }
+  .lab .num { font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 700; }
+  .lab .t { font-size: 17px; font-weight: 650; }
+  .lab .d { color: var(--text-2); font-size: 13px; }
+  .lab .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .layer { margin-top: 28px; }
+  .layer h2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .layer h2 small { font-size: 13px; color: var(--text-2); font-weight: 400; }
+  @media (prefers-reduced-motion: reduce) { .lab, .lab:hover { transition: none; transform: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1>交互工具</h1>
+  </header>
+  <p class="lead">本方案的分级和决策规则涉及多个参数组合。下列工具把这些规则做成可操作的页面：查看架构、给场景定级、验证运行时决策、模拟攻击路径、评估成熟度。每个工具对应一个或多个章节。页面中的数据均为<strong>示例</strong>，规则以对应章节为准。</p>
+
+  <section class="layer"><h2>架构与定级 <small>先看全局，再定级</small></h2><div class="grid cols-3">
+    <a class="card lab" href="defense-architecture.html"><span class="num">第 01 章</span><span class="t">防御架构探索器</span><span class="d">点击架构图中的节点，查看职责、实现方式、局限和缺失后果。关掉控制节点，检查哪些威胁失去覆盖。</span><span class="tags"><span class="pill info">4+1 控制模型</span><span class="pill sell">失效模拟</span><span class="pill accent">TH-01–TH-14</span></span></a>
+    <a class="card lab" href="scenario-scoping.html"><span class="num">第 01 / 02 章</span><span class="t">使用场景定级与控制选取</span><span class="d">填写数据等级、操作风险和开放范围，得到 S1–S3 定级、评审步骤和应实施的控制域清单。</span><span class="tags"><span class="pill warn">S1–S3</span><span class="pill info">D1–D4</span><span class="pill accent">评审摘要</span></span></a>
+  </div></section>
+
+  <section class="layer"><h2>运行时控制 <small>Agent 与攻击路径</small></h2><div class="grid cols-3">
+    <a class="card lab" href="trust-risk-matrix.html"><span class="num">第 07 / 13 章</span><span class="t">信任 × 风险决策矩阵</span><span class="d">选择输入来源信任等级和操作，查看策略网关的决策和推理链。验证会话污染和超出上限时的升级规则。</span><span class="tags"><span class="pill info">T0–T4</span><span class="pill warn">R0–R3</span><span class="pill buy">策略网关</span></span></a>
+    <a class="card lab" href="attack-path-simulator.html"><span class="num">第 05 / 06 / 07 / 11 章</span><span class="t">攻击路径模拟器</span><span class="d">沿典型攻击路径逐步推进，开关各个控制点，观察攻击在哪一步被拦截或成功。</span><span class="tags"><span class="pill sell">间接提示注入</span><span class="pill warn">恶意插件</span><span class="pill buy">控制点</span></span></a>
+  </div></section>
+
+  <section class="layer"><h2>评估 <small>自评与改进</small></h2><div class="grid cols-3">
+    <a class="card lab" href="maturity-assessment.html"><span class="num">第 17 章</span><span class="t">成熟度自评</span><span class="d">逐项回答检查问题，得到 L1–L4 成熟度等级和优先改进项。</span><span class="tags"><span class="pill accent">L1–L4</span><span class="pill info">检查项</span><span class="pill buy">改进路线</span></span></a>
+  </div></section>
+</div>
+<script>(function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(/\.md(#|$)/.test(h)){e.preventDefault();window.parent.postMessage({cexNavMd:h},'*');}});})();</script>
+</body>
+</html>

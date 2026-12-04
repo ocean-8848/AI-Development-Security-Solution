@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使用场景定级与控制选取</title>
+<style>
+/* Shared styles for Contract/interactive/*.html
+   Every page links this file and may add page-specific <style>. Do not edit per page. */
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0efeb;
+  --border: #e2e0da;
+  --text: #1d1d1b;
+  --text-2: #5f5e5a;
+  --accent: #c99400;      /* exchange gold */
+  --accent-soft: #fbf1d3;
+  --buy: #0e9f6e;
+  --buy-soft: #dcf5ea;
+  --sell: #d9364c;
+  --sell-soft: #fbe2e6;
+  --info: #2f6fde;
+  --info-soft: #e1ebfb;
+  --warn: #c76a00;
+  --warn-soft: #fdeccf;
+  --radius: 10px;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121212; --surface: #1b1b1a; --surface-2: #242423; --border: #33332f;
+    --text: #ecebe6; --text-2: #a3a29c; --accent: #f0b90b; --accent-soft: #3a3010;
+    --buy: #2ebd85; --buy-soft: #12352a; --sell: #f6465d; --sell-soft: #3d1a20;
+    --info: #6b9cf5; --info-soft: #1a2640; --warn: #f0a340; --warn-soft: #3b2a12;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121212; --surface: #1b1b1a; --surface-2: #242423; --border: #33332f;
+  --text: #ecebe6; --text-2: #a3a29c; --accent: #f0b90b; --accent-soft: #3a3010;
+  --buy: #2ebd85; --buy-soft: #12352a; --sell: #f6465d; --sell-soft: #3d1a20;
+  --info: #6b9cf5; --info-soft: #1a2640; --warn: #f0a340; --warn-soft: #3b2a12;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text); font-family: var(--sans);
+  font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+}
+.page { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
+header.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 8px; }
+header.top a.back { color: var(--text-2); text-decoration: none; font-size: 13px; }
+header.top a.back:hover { color: var(--accent); }
+h1 { font-size: 26px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 32px 0 10px; }
+h3 { font-size: 16px; margin: 18px 0 8px; }
+p.lead { color: var(--text-2); margin: 4px 0 20px; max-width: 760px; }
+a { color: var(--info); }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+
+.grid { display: grid; gap: 16px; }
+.grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; min-width: 0;
+}
+.card h3:first-child, .card h2:first-child { margin-top: 0; }
+.muted { color: var(--text-2); }
+.small { font-size: 13px; }
+
+button, .btn {
+  font: inherit; font-size: 14px; cursor: pointer; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  padding: 7px 14px; transition: background .15s, border-color .15s, transform .05s;
+}
+button:hover { border-color: var(--accent); }
+button:active { transform: translateY(1px); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #1d1d1b; font-weight: 600; }
+button.buy { background: var(--buy); border-color: var(--buy); color: #fff; }
+button.sell { background: var(--sell); border-color: var(--sell); color: #fff; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+
+label { display: block; font-size: 13px; color: var(--text-2); margin: 10px 0 4px; }
+input[type="number"], input[type="text"], select {
+  font: inherit; width: 100%; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.range-row { display: flex; align-items: center; gap: 10px; }
+.range-row output { min-width: 72px; text-align: right; font-family: var(--mono); font-weight: 600; }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-2); font-weight: 500; }
+td.num, th.num { text-align: right; font-family: var(--mono); }
+.table-wrap { overflow-x: auto; }
+
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill.buy { background: var(--buy-soft); color: var(--buy); }
+.pill.sell { background: var(--sell-soft); color: var(--sell); }
+.pill.info { background: var(--info-soft); color: var(--info); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.accent { background: var(--accent-soft); color: var(--accent); }
+.up { color: var(--buy); } .down { color: var(--sell); }
+
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; }
+.callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+.callout.info { border-color: var(--info); background: var(--info-soft); }
+.stat { display: flex; flex-direction: column; }
+.stat .k { font-size: 12px; color: var(--text-2); }
+.stat .v { font-size: 22px; font-weight: 650; font-family: var(--mono); }
+
+.log { font-family: var(--mono); font-size: 12px; background: var(--surface-2); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.log .ok { color: var(--buy); } .log .err { color: var(--sell); } .log .note { color: var(--info); }
+
+svg text { fill: var(--text); font-family: var(--sans); }
+footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 22px; }
+  .page { padding: 16px 16px 48px; }
+}
+
+</style>
+<style>
+  .grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+  fieldset { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
+  fieldset:first-of-type { margin-top: 0; }
+  legend { font-size: 13px; color: var(--text-2); margin: 0 0 6px; padding: 0; font-weight: 600; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .opt { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; color: var(--text); cursor: pointer; background: var(--surface); }
+  .opt input { accent-color: var(--accent); margin: 0; }
+  .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .opt .ex { font-size: 12px; color: var(--text-2); }
+  .opts.col { flex-direction: column; }
+  .opts.col .opt { align-items: flex-start; }
+  .opts.col .opt input { margin-top: 4px; }
+  .level { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 10px; border: 2px solid; margin-bottom: 8px; }
+  .level .lv { font-size: 36px; font-weight: 750; font-family: var(--mono); line-height: 1; }
+  .level .ln { font-size: 15px; font-weight: 650; }
+  .level .ld { font-size: 13px; }
+  .lv-1 { background: var(--buy-soft); border-color: var(--buy); color: var(--buy); }
+  .lv-2 { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+  .lv-3 { background: var(--sell-soft); border-color: var(--sell); color: var(--sell); }
+  .level .ld { color: var(--text); }
+  ul.reasons, ol.steps { margin: 0; padding-left: 20px; }
+  ul.reasons li, ol.steps li { margin: 4px 0; }
+  table.ctl td:first-child { white-space: nowrap; }
+  table.ctl td:first-child .pill { font-family: var(--mono); }
+  #fallback { width: 100%; min-height: 180px; font-family: var(--mono); font-size: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); padding: 8px; margin-top: 8px; }
+  .copy-msg { font-size: 13px; color: var(--text-2); align-self: center; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="back" href="index.html">← 返回工具目录</a>
+    <h1>使用场景定级与控制选取</h1>
+  </header>
+  <p class="lead">每个 AI 使用场景在准入时定级。本工具按第 01 章第 5 节的规则计算 S1/S2/S3，列出触发原因、必须完成的评审步骤和应实施的控制域。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>。</p>
+
+  <div class="callout info small">
+    <strong>使用方法：</strong>
+    1. 选择场景类型。<br>
+    2. 勾选该场景处理的全部数据等级，选择它能执行的最高操作风险等级。<br>
+    3. 填写开放范围、输出用途、是否读取 T4 外部内容、是否使用第三方插件。<br>
+    4. 读取定级结果和控制域清单。点击"复制评审摘要"，把结果粘贴到准入评审单。<br>
+    <strong>说明：</strong>定级规则取自第 01 章第 5 节：满足任一 S3 条件即为 S3；否则满足任一 S2 条件即为 S2；其余为 S1。控制域推荐是本方案的选取规则，评审人可以增加，不应删减。
+  </div>
+
+  <div class="grid cols-2">
+    <form class="card" id="form" onsubmit="return false">
+      <label for="scen" style="margin-top:0;font-weight:600">场景类型</label>
+      <select id="scen">
+        <option value="04">04 员工使用 AI 助手</option>
+        <option value="05">05 AI 辅助研发</option>
+        <option value="06">06 AI 应用与 RAG</option>
+        <option value="07" selected>07 Agent 与自动化</option>
+        <option value="08">08 AI 参与业务决策</option>
+      </select>
+
+      <fieldset>
+        <legend>处理的数据等级（可多选）</legend>
+        <div class="opts">
+          <label class="opt"><input type="checkbox" name="data" value="1">D1 公开</label>
+          <label class="opt"><input type="checkbox" name="data" value="2" checked>D2 内部</label>
+          <label class="opt"><input type="checkbox" name="data" value="3">D3 机密</label>
+          <label class="opt"><input type="checkbox" name="data" value="4">D4 受限</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>能执行的最高操作风险等级</legend>
+        <div class="opts col">
+          <label class="opt"><input type="radio" name="risk" value="0"><span>R0 <span class="ex">只读公开或内部数据</span></span></label>
+          <label class="opt"><input type="radio" name="risk" value="1" checked><span>R1 <span class="ex">读取机密数据，或在隔离环境中写入</span></span></label>
+          <label class="opt"><input type="radio" name="risk" value="2"><span>R2 <span class="ex">产生外部副作用，但可以撤销</span></span></label>
+          <label class="opt"><input type="radio" name="risk" value="3"><span>R3 <span class="ex">不可逆或高影响</span></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>开放范围</legend>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="exp" value="emp" checked>内部员工</label>
+          <label class="opt"><input type="radio" name="exp" value="partner">合作方</label>
+          <label class="opt"><input type="radio" name="exp" value="public">公众</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>输出用途</legend>
+        <div class="opts col">
+          <label class="opt"><input type="radio" name="use" value="personal" checked>只供个人参考</label>
+          <label class="opt"><input type="radio" name="use" value="flow">进入业务流程</label>
+          <label class="opt"><input type="radio" name="use" value="impact"><span>直接影响客户、资金、法律或人身安全</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>输入与扩展</legend>
+        <div class="opts col">
+          <label class="opt"><input type="checkbox" id="t4"><span>读取 T4 外部内容 <span class="ex">公开网页、外部邮件、上传文件</span></span></label>
+          <label class="opt"><input type="checkbox" id="plug"><span>使用第三方插件 <span class="ex">Skill、MCP Server、IDE 扩展</span></span></label>
+        </div>
+      </fieldset>
+    </form>
+
+    <div aria-live="polite">
+      <div class="card">
+        <h3>定级结果</h3>
+        <div id="level" class="level"></div>
+        <h3>触发原因</h3>
+        <ul class="reasons small" id="reasons"></ul>
+        <h3>必须完成的评审步骤</h3>
+        <ol class="steps small" id="steps"></ol>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h3>推荐控制域</h3>
+        <div class="table-wrap"><table class="ctl" id="ctl"></table></div>
+        <div class="btn-row" style="margin-top:12px">
+          <button type="button" class="primary" id="copy">复制评审摘要</button>
+          <span class="copy-msg" id="copyMsg" role="status"></span>
+        </div>
+        <textarea id="fallback" readonly hidden aria-label="评审摘要文本"></textarea>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var CH = {
+    GOV: ['02', '02-ai-governance.md', '治理'], CMP: ['03', '03-standards-compliance.md', '标准与合规'],
+    USE: ['04', '04-employee-ai-assistants.md', '员工使用 AI 助手'], DEV: ['05', '05-ai-assisted-development.md', 'AI 辅助研发'],
+    APP: ['06', '06-ai-applications-rag.md', 'AI 应用与 RAG'], AGT: ['07', '07-agent-automation.md', 'Agent 与自动化'],
+    BIZ: ['08', '08-ai-business-decisions.md', 'AI 参与业务决策'], MDL: ['09', '09-model-security.md', '模型安全'],
+    DAT: ['10', '10-data-security-privacy.md', '数据安全与隐私'], SCM: ['11', '11-ai-supply-chain.md', 'AI 供应链'],
+    OUT: ['12', '12-ai-output-security.md', 'AI 输出安全'], IAM: ['13', '13-identity-access-secrets.md', '身份、权限与密钥'],
+    DET: ['15', '15-monitoring-detection-response.md', '监控、检测与响应']
+  };
+  var SCEN = { '04': ['USE', '员工使用 AI 助手'], '05': ['DEV', 'AI 辅助研发'], '06': ['APP', 'AI 应用与 RAG'], '07': ['AGT', 'Agent 与自动化'], '08': ['BIZ', 'AI 参与业务决策'] };
+  var EXP = { emp: '内部员工', partner: '合作方', 'public': '公众' };
+  var USE = { personal: '只供个人参考', flow: '进入业务流程', impact: '直接影响客户、资金、法律或人身安全' };
+  var LVL = {
+    1: ['S1', '低风险', '基线控制。登记后即可使用。'],
+    2: ['S2', '中风险', '实施全部"必须"控制。上线前安全评审。'],
+    3: ['S3', '高风险', '实施全部"必须"和"应该"控制。上线前安全评审 + 红队测试。']
+  };
+
+  var form = document.getElementById('form');
+  function val(name) { var e = form.querySelector('input[name="' + name + '"]:checked'); return e ? e.value : null; }
+  function read() {
+    var data = Array.prototype.map.call(form.querySelectorAll('input[name="data"]:checked'), function (e) { return +e.value; });
+    return {
+      scen: document.getElementById('scen').value,
+      data: data, maxD: data.length ? Math.max.apply(null, data) : 0,
+      risk: +val('risk'), exp: val('exp'), use: val('use'),
+      t4: document.getElementById('t4').checked, plug: document.getElementById('plug').checked
+    };
+  }
+
+  // 第 01 章第 5 节：按最高风险项定级
+  function classify(f) {
+    var s3 = [], s2 = [];
+    if (f.data.indexOf(4) >= 0) s3.push('处理 D4 受限数据');
+    if (f.risk === 3) s3.push('能执行 R3 不可逆或高影响操作');
+    if (f.use === 'impact') s3.push('输出直接影响客户、资金、法律或人身安全');
+    if (f.exp === 'public') s3.push('面向公众开放');
+    if (f.data.indexOf(3) >= 0) s2.push('处理 D3 机密数据');
+    if (f.risk === 2) s2.push('能执行 R2 有外部副作用的操作');
+    if (f.use === 'flow') s2.push('输出进入业务流程');
+    var lv = s3.length ? 3 : s2.length ? 2 : 1;
+    return { lv: lv, s3: s3, s2: s2 };
+  }
+
+  function pickControls(f, lv) {
+    var m = {};
+    function add(p, why) { if (!m[p]) m[p] = []; if (m[p].indexOf(why) < 0) m[p].push(why); }
+    add('GOV', '全部场景：资产登记、责任人、定级记录');
+    add(SCEN[f.scen][0], '场景主责章节');
+    if (f.t4) { add('APP', '读取 T4 内容：间接提示注入防护、来源标记'); add('AGT', '读取 T4 内容：T4 不得触发 R2 及以上操作'); }
+    if (f.plug) add('SCM', '使用第三方插件：插件准入审查、AI-BOM、版本锁定');
+    if (f.maxD >= 3) add('DAT', '处理 D' + f.maxD + ' 数据：分级、脱敏、DLP、留存');
+    if (f.maxD === 4) add('IAM', '处理 D4 数据：密钥托管、访问最小化');
+    if (f.risk >= 2) { add('AGT', '能执行 R' + f.risk + ' 操作：策略网关、决策矩阵' + (f.risk === 3 ? '、人工确认' : '')); add('IAM', '能执行 R' + f.risk + ' 操作：独立身份、短期令牌、最小权限'); }
+    if (f.use === 'flow') add('OUT', '输出进入业务流程：输出校验与格式约束');
+    if (f.use === 'impact') { add('BIZ', '输出影响业务决策：人工复核、可解释记录'); add('OUT', '输出影响业务决策：事实核验、置信阈值'); }
+    if (f.exp === 'public') { add('MDL', '面向公众：越狱防护与模型评测'); add('OUT', '面向公众：输出过滤与内容标识'); add('CMP', '面向公众：内容标识与个人信息义务'); }
+    if (f.exp === 'partner') add('IAM', '合作方访问：外部身份管理与访问期限');
+    if (f.maxD === 4 && !m.CMP) add('CMP', '处理 D4 数据：个人信息保护义务');
+    if (lv >= 2 && !m.OUT && (f.scen === '05' || f.scen === '06')) add('OUT', 'S' + lv + ' 场景：输出校验');
+    add('DET', '全部场景：审计日志、检测规则、响应流程');
+    return Object.keys(m).sort(function (a, b) { return +CH[a][0] - +CH[b][0]; }).map(function (p) { return { p: p, why: m[p] }; });
+  }
+
+  function steps(lv) {
+    var s = ['登记到 AI 资产清单，指定业务责任人和技术责任人（GOV）'];
+    if (lv === 1) s.push('实施基线控制。登记后即可使用。');
+    if (lv >= 2) s.push('上线前完成安全评审，确认全部"必须"控制已实施');
+    if (lv === 3) { s.push('上线前完成红队测试，覆盖提示注入、越权和数据泄露'); s.push('确认全部"应该"控制已实施，或记录风险接受决定和批准人'); }
+    s.push('场景变化（例如新增写接口、新数据源、扩大开放范围）时重新定级');
+    return s;
+  }
+
+  var last = '';
+  function render() {
+    var f = read();
+    var c = classify(f);
+    var L = LVL[c.lv];
+    var lvEl = document.getElementById('level');
+    lvEl.className = 'level lv-' + c.lv;
+    lvEl.innerHTML = '<span class="lv">' + L[0] + '</span><span><span class="ln">' + L[1] + '</span><br><span class="ld">' + L[2] + '</span></span>';
+
+    var rs = [];
+    c.s3.forEach(function (r) { rs.push('<span class="pill sell">S3</span> ' + r); });
+    c.s2.forEach(function (r) { rs.push('<span class="pill warn">S2</span> ' + r + (c.lv === 3 ? '（已被 S3 条件覆盖）' : '')); });
+    if (!rs.length) rs.push('<span class="pill buy">S1</span> 全部 S3 和 S2 条件为否：只处理 D1–D2 数据，只执行 R0–R1 操作，输出只供个人参考。');
+    if (!f.data.length) rs.push('<span class="pill info">提示</span> 未勾选数据等级。请至少勾选一项，否则定级可能偏低。');
+    if (f.exp === 'partner') rs.push('<span class="pill info">提示</span> 面向合作方不单独改变定级，但需要外部身份管理（IAM）。');
+    if (f.t4 && f.risk >= 2) rs.push('<span class="pill info">提示</span> 读取 T4 内容且能执行 R' + f.risk + ' 操作：必须部署策略网关，T4 污染的会话不得触发 R2 及以上操作。');
+    document.getElementById('reasons').innerHTML = rs.map(function (r) { return '<li>' + r + '</li>'; }).join('');
+
+    var st = steps(c.lv);
+    document.getElementById('steps').innerHTML = st.map(function (s) { return '<li>' + s + '</li>'; }).join('');
+
+    var ctl = pickControls(f, c.lv);
+    var h = '<thead><tr><th>前缀</th><th>章节</th><th>选取原因</th></tr></thead><tbody>';
+    ctl.forEach(function (x) {
+      var ch = CH[x.p];
+      h += '<tr><td><span class="pill accent">' + x.p + '</span></td><td><a href="../chapters/' + ch[1] + '">' + ch[0] + ' ' + ch[2] + '</a></td><td>' + x.why.join('；') + '</td></tr>';
+    });
+    document.getElementById('ctl').innerHTML = h + '</tbody>';
+
+    // 纯文本摘要
+    var lines = [];
+    lines.push('【AI 使用场景定级摘要】');
+    lines.push('场景类型：' + f.scen + ' ' + SCEN[f.scen][1]);
+    lines.push('数据等级：' + (f.data.length ? f.data.map(function (d) { return 'D' + d; }).join('、') : '未填写'));
+    lines.push('最高操作风险：R' + f.risk);
+    lines.push('开放范围：' + EXP[f.exp]);
+    lines.push('输出用途：' + USE[f.use]);
+    lines.push('读取 T4 外部内容：' + (f.t4 ? '是' : '否') + '；使用第三方插件：' + (f.plug ? '是' : '否'));
+    lines.push('');
+    lines.push('定级结果：' + L[0] + ' ' + L[1] + '（' + L[2] + '）');
+    lines.push('触发原因：');
+    if (c.s3.length || c.s2.length) {
+      c.s3.forEach(function (r) { lines.push('  - [S3] ' + r); });
+      c.s2.forEach(function (r) { lines.push('  - [S2] ' + r); });
+    } else lines.push('  - 全部 S3 和 S2 条件为否');
+    lines.push('评审步骤：');
+    st.forEach(function (s, i) { lines.push('  ' + (i + 1) + '. ' + s); });
+    lines.push('推荐控制域：');
+    ctl.forEach(function (x) { lines.push('  - ' + x.p + '（第 ' + CH[x.p][0] + ' 章 ' + CH[x.p][2] + '）：' + x.why.join('；')); });
+    lines.push('');
+    lines.push('定级规则：第 01 章第 5 节。场景变化时必须重新定级。');
+    last = lines.join('\n');
+    var fb = document.getElementById('fallback');
+    if (!fb.hidden) fb.value = last;
+  }
+
+  function showFallback(msg) {
+    var fb = document.getElementById('fallback');
+    fb.hidden = false; fb.value = last; fb.focus(); fb.select();
+    document.getElementById('copyMsg').textContent = msg;
+  }
+  document.getElementById('copy').addEventListener('click', function () {
+    var msgEl = document.getElementById('copyMsg');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(last).then(function () {
+          msgEl.textContent = '已复制到剪贴板。';
+        }, function () { showFallback('浏览器禁止写入剪贴板。已选中下方文本，请按 Ctrl/⌘ + C 复制。'); });
+      } else {
+        showFallback('浏览器不支持自动复制。已选中下方文本，请按 Ctrl/⌘ + C 复制。');
+      }
+    } catch (e) {
+      showFallback('自动复制失败。已选中下方文本，请按 Ctrl/⌘ + C 复制。');
+    }
+  });
+
+  form.addEventListener('change', render);
+  document.getElementById('scen').addEventListener('change', render);
+  render();
+})();
+</script>
+<script>(function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(/\.md(#|$)/.test(h)){e.preventDefault();window.parent.postMessage({cexNavMd:h},'*');}});})();</script>
+</body>
+</html>

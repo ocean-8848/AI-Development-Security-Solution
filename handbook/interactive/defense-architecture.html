@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>防御架构探索器</title>
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 920px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .svg-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .svg-wrap svg { display: block; width: 100%; min-width: 640px; height: auto; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 12px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--text); cursor: pointer; }
+  .toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .node { cursor: pointer; outline: none; }
+  .node rect { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; transition: fill .15s, stroke .15s; }
+  .node.passive rect { fill: var(--surface-2); }
+  .node:hover rect, .node:focus-visible rect { stroke: var(--accent); }
+  .node:focus-visible rect { stroke-width: 3; }
+  .node.sel rect { stroke: var(--accent); stroke-width: 3; }
+  .node .nl { font-size: 13px; font-weight: 650; }
+  .node .ns { font-size: 10.5px; fill: var(--text-2); }
+  .node .off-mark { display: none; font-size: 10.5px; font-weight: 700; fill: var(--sell); }
+  .node.off rect { stroke: var(--sell); stroke-dasharray: 6 4; opacity: .6; }
+  .node.off .nl, .node.off .ns { opacity: .45; }
+  .node.off .off-mark { display: inline; }
+  .phase-view .node.ph-gov rect { fill: var(--accent-soft); stroke: var(--accent); }
+  .phase-view .node.ph-admit rect { fill: var(--info-soft); stroke: var(--info); }
+  .phase-view .node.ph-constrain rect { fill: var(--buy-soft); stroke: var(--buy); }
+  .phase-view .node.ph-observe rect { fill: var(--warn-soft); stroke: var(--warn); }
+  .phase-view .node.ph-respond rect { fill: var(--sell-soft); stroke: var(--sell); }
+  .phase-view .node.off rect { stroke: var(--sell); }
+  .band { fill: var(--surface-2); stroke: var(--border); }
+  .band-t { font-size: 13px; font-weight: 700; }
+  .band-s { font-size: 11px; fill: var(--text-2); }
+  .edge { stroke: var(--text-2); stroke-width: 1.6; fill: none; }
+  .edge.loop { stroke: var(--accent); stroke-dasharray: 6 4; }
+  .edge.dash { stroke-dasharray: 3 4; stroke-width: 1.2; }
+  .elabel { font-size: 11px; fill: var(--text-2); }
+  .arrowhead { fill: var(--text-2); }
+  .arrowhead.acc { fill: var(--accent); }
+  .legend { display: none; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+  .phase-view .legend { display: flex; }
+  .panel h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .panel h4 { font-size: 13px; color: var(--text-2); margin: 14px 0 4px; font-weight: 600; }
+  .panel ul { margin: 0; padding-left: 20px; }
+  .panel li { margin: 2px 0; }
+  .panel p { margin: 0; }
+  .fail-box { border: 1px solid var(--sell); background: var(--sell-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+  .fail-box.ok { border-color: var(--buy); background: var(--buy-soft); }
+  .fail-box h4 { margin-top: 0; color: var(--text); }
+  .th-row td:first-child { font-family: var(--mono); white-space: nowrap; }
+  .nodes-cell .pill { margin: 1px 2px 1px 0; font-weight: 500; }
+  .pill.off { text-decoration: line-through; opacity: .6; }
+  .pfx { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .threat-card { margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="back" href="index.html">← 返回工具目录</a>
+    <h1>防御架构探索器</h1>
+  </header>
+  <p class="lead">本工具展示本方案的整体防御架构：治理层在上，五类使用场景共用一条请求路径。点击任一节点，查看职责、实现方式、控制前缀、局限和缺失后果。打开"失效模拟"，检查关掉某个控制后哪些威胁失去覆盖。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控、检测与响应</a>。</p>
+
+  <div class="callout info small">
+    <strong>使用方法：</strong>
+    1. 点击图中节点（或用 Tab 选中后按 Enter），右侧面板显示该节点的说明。<br>
+    2. 打开"4+1 视图"，节点按治理、准入、约束、观测、响应着色。<br>
+    3. 打开"失效模拟"，再点击控制节点，把它标为失效。面板列出不再被任何剩余节点覆盖的威胁。<br>
+    4. 下方"威胁覆盖"表显示 TH-01 至 TH-14 各由哪些节点覆盖。<br>
+    <strong>说明：</strong>威胁编号和名称取自第 01 章第 3.3 节。节点与威胁的覆盖关系是本方案的设计，用于评估控制缺口，不代表单个控制能完全阻止该威胁。
+  </div>
+
+  <div class="toolbar">
+    <label class="toggle"><input type="checkbox" id="tPhase"> 4+1 视图</label>
+    <label class="toggle"><input type="checkbox" id="tFail"> 失效模拟</label>
+    <button id="reset" type="button">恢复全部节点</button>
+    <span class="small muted" id="failHint"></span>
+  </div>
+
+  <div class="layout">
+    <div class="card" id="diagram">
+      <div class="svg-wrap">
+        <svg id="svg" viewBox="0 0 760 500" role="group" aria-label="防御架构图">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="ahA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrowhead acc" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="band" x="4" y="6" width="752" height="78" rx="10"/>
+          <text class="band-t" x="16" y="38">治理</text>
+          <text class="band-s" x="16" y="56">贯穿全部阶段</text>
+          <text class="elabel" x="380" y="176" text-anchor="middle">五类场景共用同一条请求路径</text>
+          <path class="edge" d="M14 162 H746" />
+          <g id="edges"></g>
+          <g id="nodes"></g>
+        </svg>
+      </div>
+      <div class="legend" aria-label="4+1 图例">
+        <span class="pill accent">治理</span><span class="pill info">准入</span><span class="pill buy">约束</span><span class="pill warn">观测</span><span class="pill sell">响应</span><span class="pill" style="background:var(--surface-2);color:var(--text-2)">场景 / 输入来源（非控制节点）</span>
+      </div>
+      <p class="small muted" style="margin:8px 0 0">虚线箭头：响应阶段的复盘结论回到准入规则，形成闭环。窄屏可左右滑动图形。</p>
+    </div>
+    <div class="card panel" id="panel" aria-live="polite"></div>
+  </div>
+
+  <div class="card threat-card">
+    <h3>威胁覆盖（TH-01 至 TH-14）</h3>
+    <div class="table-wrap"><table id="thTable"></table></div>
+    <p class="small muted">状态规则：剩余覆盖节点 ≥ 2 为"已覆盖"；= 1 为"单点覆盖"；= 0 为"未覆盖"。划线节点表示已失效。</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  var CH = {
+    GOV: ['02-ai-governance.md', '02 治理'], CMP: ['03-standards-compliance.md', '03 标准与合规'],
+    USE: ['04-employee-ai-assistants.md', '04 员工使用 AI 助手'], DEV: ['05-ai-assisted-development.md', '05 AI 辅助研发'],
+    APP: ['06-ai-applications-rag.md', '06 AI 应用与 RAG'], AGT: ['07-agent-automation.md', '07 Agent 与自动化'],
+    BIZ: ['08-ai-business-decisions.md', '08 AI 参与业务决策'], MDL: ['09-model-security.md', '09 模型安全'],
+    DAT: ['10-data-security-privacy.md', '10 数据安全与隐私'], SCM: ['11-ai-supply-chain.md', '11 AI 供应链'],
+    OUT: ['12-ai-output-security.md', '12 AI 输出安全'], IAM: ['13-identity-access-secrets.md', '13 身份、权限与密钥'],
+    AUD: ['14-ai-assisted-security-audit.md', '14 AI 辅助安全审计'], DET: ['15-monitoring-detection-response.md', '15 监控、检测与响应'],
+    PPL: ['16-people-awareness.md', '16 人员与意识']
+  };
+
+  // 威胁目录：与第 01 章第 3.3 节一致
+  var THREATS = [
+    ['TH-01', '员工把机密数据输入外部 AI 服务'],
+    ['TH-02', '直接提示注入与越狱'],
+    ['TH-03', '间接提示注入'],
+    ['TH-04', 'Agent 执行越权或不可逆操作'],
+    ['TH-05', '恶意或被劫持的插件、依赖、模型'],
+    ['TH-06', 'AI 编造不存在的软件包名，攻击者抢注'],
+    ['TH-07', '生成代码包含漏洞或后门'],
+    ['TH-08', '训练数据或知识库被投毒'],
+    ['TH-09', '模型输出错误信息并进入业务决策'],
+    ['TH-10', '系统提示或敏感数据通过输出泄露'],
+    ['TH-11', '凭证长期有效、权限过大，被盗后横向移动'],
+    ['TH-12', 'AI 生成的钓鱼和深度伪造'],
+    ['TH-13', 'AI 活动没有日志，事后无法追查'],
+    ['TH-14', '违反法规（个人信息、内容标识、高风险 AI 义务）']
+  ];
+
+  // 节点 → 威胁覆盖映射（本方案设计）。只有控制节点有覆盖；场景和输入来源不是控制。
+  var COVERAGE = {
+    'gov-inv':    ['TH-01', 'TH-05'],
+    'gov-risk':   ['TH-09', 'TH-14'],
+    'gov-owner':  ['TH-04', 'TH-14'],
+    'gov-policy': ['TH-01', 'TH-12', 'TH-14'],
+    'admit':      ['TH-01', 'TH-05', 'TH-11'],
+    'in-check':   ['TH-01', 'TH-02', 'TH-03', 'TH-08'],
+    'model':      ['TH-02'],
+    'out-check':  ['TH-06', 'TH-07', 'TH-09', 'TH-10', 'TH-14'],
+    'gateway':    ['TH-03', 'TH-04', 'TH-06', 'TH-10'],
+    'tools':      ['TH-04', 'TH-08', 'TH-11'],
+    'audit':      ['TH-13', 'TH-14'],
+    'respond':    ['TH-05', 'TH-11', 'TH-12']
+  };
+
+  var PH = { gov: ['治理', 'accent'], admit: ['准入', 'info'], constrain: ['约束', 'buy'], observe: ['观测', 'warn'], respond: ['响应', 'sell'], none: ['非控制节点', ''] };
+
+  var W = 165, H = 56, COLX = [20, 205, 390, 575], ROWY = [190, 290, 390];
+  var NODES = [
+    // 治理层
+    { id: 'gov-inv', label: '资产清单', phase: 'gov', x: 150, y: 28, w: 135, h: 42,
+      duty: '登记全部 AI 资产：模型、AI 应用、Agent、插件、知识库、提示模板、AI SaaS 账号和非人类身份。',
+      mech: ['统一 AI 资产登记表，字段含责任人、场景等级、数据等级', '通过网络出口日志和费用报销数据发现影子 AI', '为每个 AI 系统维护 AI-BOM：模型、插件、依赖的版本与来源', '插件和模型只从清单内的来源安装'],
+      pfx: ['GOV', 'SCM'],
+      limit: '清单只记录已知资产。员工用个人设备访问外部 AI 服务时，清单无法发现。',
+      miss: '安全团队不知道要保护什么。影子 AI 和未登记插件绕过全部后续控制。' },
+    { id: 'gov-risk', label: '风险分级', phase: 'gov', x: 305, y: 28, w: 135, h: 42,
+      duty: '按 D1–D4、R0–R3 和 S1–S3 给每个场景定级。定级决定必须实施哪些控制。',
+      mech: ['准入时用场景定级规则判定 S1/S2/S3', 'S2 场景上线前安全评审；S3 场景加红队测试', '场景新增写接口或新数据源时重新定级', '对影响业务决策的输出要求人工复核'],
+      pfx: ['GOV', 'BIZ', 'CMP'],
+      limit: '分级依赖申请人如实填写。系统上线后功能变化，分级可能过时。',
+      miss: '高风险场景按低风险处理。错误输出直接进入审批、评分等业务决策，合规义务被遗漏。' },
+    { id: 'gov-owner', label: '责任人', phase: 'gov', x: 460, y: 28, w: 135, h: 42,
+      duty: '为每个 AI 资产指定业务责任人和技术责任人。指定谁有权批准高风险动作。',
+      mech: ['RACI 表：资产责任人、审批人、事件处置人', '人工确认的审批人名单与职责分离（审批人不是请求发起人）', '责任人每季度复核权限与插件清单（建议值）'],
+      pfx: ['GOV', 'IAM'],
+      limit: '责任人只能管理已登记资产。责任人离职或转岗时，需要及时交接。',
+      miss: '人工确认找不到有权限的审批人，最终变成自动放行。出事后无人负责处置和整改。' },
+    { id: 'gov-policy', label: '政策', phase: 'gov', x: 615, y: 28, w: 135, h: 42,
+      duty: '规定员工和系统可以怎样使用 AI：允许的工具、禁止输入的数据、合规义务。',
+      mech: ['AI 可接受使用政策，列出批准的 AI 服务', '数据输入规则：D3 只进企业租户；D4 禁止输入', '员工意识培训：识别 AI 钓鱼和深度伪造', '法规义务清单：个人信息、内容标识、高风险 AI'],
+      pfx: ['GOV', 'USE', 'PPL', 'CMP'],
+      limit: '政策本身不执行任何检查。没有技术控制配合，政策只能事后追责。',
+      miss: '员工不知道哪些数据不能输入外部 AI。企业缺少履行法规义务的依据。' },
+    // 场景
+    { id: 'sc-04', label: '员工 AI 助手', sub: '04 · USE', phase: 'none', scen: true, x: 14, y: 104, w: 137, h: 44,
+      duty: '员工直接使用对话、写作、翻译、分析类 AI 服务。',
+      mech: ['企业租户 + SSO 登录', 'DLP 拦截 D3/D4 数据输入外部服务', '批准服务清单与影子 AI 发现'],
+      pfx: ['USE', 'DAT'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
+    { id: 'sc-05', label: 'AI 辅助研发', sub: '05 · DEV', phase: 'none', scen: true, x: 163, y: 104, w: 137, h: 44,
+      duty: 'IDE 助手、Coding Agent、命令行 AI 工具参与编码。',
+      mech: ['IDE 扩展与 MCP Server 准入', '生成代码进入 SAST/SCA 与代码评审', '包名存在性与信誉校验，防止抢注'],
+      pfx: ['DEV', 'SCM', 'OUT'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
+    { id: 'sc-06', label: 'AI 应用与 RAG', sub: '06 · APP', phase: 'none', scen: true, x: 312, y: 104, w: 137, h: 44,
+      duty: '企业构建客服机器人、内部问答、RAG 检索应用。',
+      mech: ['检索按用户权限过滤', '输入标记来源信任等级', '输出过滤敏感信息与系统提示'],
+      pfx: ['APP', 'DAT', 'OUT'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
+    { id: 'sc-07', label: 'Agent 与自动化', sub: '07 · AGT', phase: 'none', scen: true, x: 461, y: 104, w: 137, h: 44,
+      duty: 'Agent 自主规划并调用工具、MCP 和工作流。',
+      mech: ['策略网关按信任 × 风险矩阵决策', 'R3 操作人工确认', 'Agent 独立身份与短期令牌'],
+      pfx: ['AGT', 'IAM'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
+    { id: 'sc-08', label: 'AI 业务决策', sub: '08 · BIZ', phase: 'none', scen: true, x: 610, y: 104, w: 137, h: 44,
+      duty: 'AI 参与审批、评分、推荐等业务决策。',
+      mech: ['人工复核与可解释记录', '输出事实核验与置信阈值', '高风险 AI 合规义务登记'],
+      pfx: ['BIZ', 'OUT', 'CMP'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
+    // 请求路径
+    { id: 'src', label: '用户 / 外部内容', sub: 'T1 用户 · T2–T4 内容', phase: 'none', x: COLX[0], y: ROWY[0],
+      duty: '请求的起点：已认证用户的指令（T1），以及模型读取的企业数据（T2）、已审查外部来源（T3）和不可信内容（T4）。',
+      mech: ['为每段输入标记来源信任等级 T0–T4', 'T4 内容包括公开网页、外部邮件、上传文件、未审查插件输出'],
+      pfx: ['APP', 'AGT'], limit: '输入来源不是控制节点。攻击者可以通过 T4 内容间接控制输入。', miss: '—' },
+    { id: 'admit', label: '身份与准入', sub: '准入', phase: 'admit', x: COLX[1], y: ROWY[0],
+      duty: '确认谁在请求、通过哪个已批准的 AI 系统请求。拒绝未登记的模型、插件和账号。',
+      mech: ['SSO + MFA 登录企业 AI 租户', '每个 Agent 一个独立身份，令牌有效期 ≤ 1 小时（建议值）', '模型与插件白名单：只允许清单内来源和版本', '网络出口拦截未批准的 AI 服务'],
+      pfx: ['IAM', 'SCM', 'USE'],
+      limit: '准入只判断"能不能进来"。合法用户和合法插件在运行时仍可能被注入内容利用。',
+      miss: '任何人可以接入任何模型和插件。被劫持的插件和长期凭证直接进入生产。' },
+    { id: 'in-check', label: '输入检查', sub: '约束', phase: 'constrain', x: COLX[2], y: ROWY[0],
+      duty: '在输入进入模型前检查和标记：脱敏机密数据，标记来源信任等级，检测已知注入模式。',
+      mech: ['DLP：识别并拦截或脱敏 D3/D4 数据', '来源标记：把 T4 内容包裹为数据，不当作指令', '注入检测分类器（辅助手段）', '知识库入库校验：来源签名、内容扫描'],
+      pfx: ['DAT', 'APP', 'USE'],
+      limit: '注入检测基于模式和分类器，存在漏报。新型注入和编码混淆可以绕过。不能作为唯一防线。',
+      miss: '机密数据流入外部模型。注入内容和投毒数据不加标记地进入上下文。' },
+    { id: 'model', label: '模型', sub: '约束', phase: 'constrain', x: COLX[3], y: ROWY[0],
+      duty: '生成输出。模型自身的安全对齐和系统提示只提供第一层、可被绕过的防护。',
+      mech: ['只使用已准入的模型版本', '系统提示分层：策略与用户内容分隔', '自托管模型网络隔离、权重访问控制', '越狱评测纳入模型准入'],
+      pfx: ['MDL'],
+      limit: '模型无法可靠区分指令和数据。系统提示和攻击者输入位于同一上下文，不能依赖模型拒绝危险请求。',
+      miss: '越狱成功率上升。但即使模型存在，也不应把它当作安全边界。' },
+    { id: 'out-check', label: '输出校验', sub: '约束', phase: 'constrain', x: COLX[3], y: ROWY[1],
+      duty: '在输出到达用户、业务流程或工具前校验：敏感信息、代码安全、事实与格式。',
+      mech: ['过滤系统提示、密钥、个人信息', '生成代码进入 SAST/SCA 扫描与评审', '软件包名存在性与信誉校验', '结构化输出 Schema 校验与事实核验', 'AI 生成内容标识'],
+      pfx: ['OUT', 'DEV', 'BIZ'],
+      limit: '校验只能发现已定义的模式。语义上合理但事实错误的输出难以自动识别，需要人工复核。',
+      miss: '错误信息直接进入业务决策。漏洞代码、抢注包和泄露数据直接到达用户。' },
+    { id: 'gateway', label: '策略网关', sub: '约束 · 关键控制点', phase: 'constrain', x: COLX[2], y: ROWY[1],
+      duty: '在"模型输出 → 动作"之间做独立于模型的决策：放行、记录后放行、人工确认或拒绝。',
+      mech: ['信任 × 风险决策矩阵（T0–T4 × R0–R3）', '会话被 T4 内容污染后按 T4 处理', '参数校验、预算与数量上限、速率限制', 'R3 操作人工确认；出口域名白名单'],
+      pfx: ['AGT', 'IAM'],
+      limit: '网关只看到工具调用，看不到纯文本输出对人的影响。规则配置错误会整体放行。',
+      miss: '注入内容可以直接触发发邮件、付款、删除数据。这是攻击面地图中最有效的控制点。' },
+    { id: 'tools', label: '工具 / 数据', sub: '约束', phase: 'constrain', x: COLX[1], y: ROWY[1],
+      duty: '执行动作的目标系统。用最小权限和隔离限制单次失误的影响范围。',
+      mech: ['Agent 只获得完成任务所需的权限', '代码在沙箱中运行，无生产凭证', 'RAG 检索按用户权限过滤（行级权限）', '密钥托管，不写入提示和代码', '知识库写入权限与版本回滚'],
+      pfx: ['IAM', 'DAT', 'AGT'],
+      limit: '权限只能限制"能做什么"，不能判断"该不该做"。合法权限内的误操作仍会发生。',
+      miss: '一个被注入的 Agent 拥有整个系统的权限。被盗凭证可以横向移动。' },
+    { id: 'audit', label: '审计日志', sub: '观测', phase: 'observe', x: COLX[1], y: ROWY[2],
+      duty: '记录每次模型调用、工具调用和人工确认，并用同一 trace ID 关联。',
+      mech: ['统一日志字段：身份、来源等级、操作等级、决策、参数摘要', '日志写入防篡改存储，保留 ≥ 180 天（建议值）', '日志脱敏，避免日志成为新的泄露点'],
+      pfx: ['DET', 'CMP'],
+      limit: '日志只记录事实，不阻止任何操作。没有检测规则时，日志只用于事后追查。',
+      miss: '事后无法追查 AI 做了什么。检测与响应失去数据来源，合规审计无法举证。' },
+    { id: 'respond', label: '检测与响应', sub: '观测 → 响应', phase: 'respond', x: COLX[2], y: ROWY[2],
+      duty: '发现异常并止损：告警、吊销令牌、下线插件、回滚数据，然后复盘并更新准入规则。',
+      mech: ['检测规则：异常工具调用频率、T4 后的高风险调用、大量导出', '一键停用：吊销 Agent 令牌、禁用插件', '员工上报 AI 钓鱼与深度伪造的渠道', '复盘结论写回准入和网关规则'],
+      pfx: ['DET', 'PPL', 'AUD'],
+      limit: '检测依赖审计日志。日志缺失时检测失明。响应只能减少损失，不能撤销不可逆操作。',
+      miss: '攻击持续而无人发现。同类事故重复发生，因为复盘结论没有回到准入。' }
+  ];
+  NODES.forEach(function (n) { if (n.w == null) { n.w = W; n.h = H; } });
+  var byId = {}; NODES.forEach(function (n) { byId[n.id] = n; });
+
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function cx(n) { return n.x + n.w / 2; }
+  function cy(n) { return n.y + n.h / 2; }
+
+  // 连线
+  var gE = document.getElementById('edges');
+  function line(d, cls, marker) { el('path', { d: d, 'class': 'edge' + (cls ? ' ' + cls : ''), 'marker-end': marker || 'url(#ah)' }, gE); }
+  var A = byId;
+  line('M' + (A.src.x + W) + ' ' + cy(A.src) + ' H' + (A.admit.x - 2));
+  line('M' + (A.admit.x + W) + ' ' + cy(A.admit) + ' H' + (A['in-check'].x - 2));
+  line('M' + (A['in-check'].x + W) + ' ' + cy(A['in-check']) + ' H' + (A.model.x - 2));
+  line('M' + cx(A.model) + ' ' + (A.model.y + H) + ' V' + (A['out-check'].y - 2));
+  line('M' + A['out-check'].x + ' ' + cy(A['out-check']) + ' H' + (A.gateway.x + W + 2));
+  line('M' + A.gateway.x + ' ' + cy(A.gateway) + ' H' + (A.tools.x + W + 2));
+  line('M' + cx(A.tools) + ' ' + (A.tools.y + H) + ' V' + (A.audit.y - 2));
+  line('M' + (A.audit.x + W) + ' ' + cy(A.audit) + ' H' + (A.respond.x - 2));
+  // 闭环：检测与响应 → 准入
+  line('M' + cx(A.respond) + ' ' + (A.respond.y + H) + ' V474 H12 V268 H' + cx(A.admit) + ' V' + (A.admit.y + H + 2), 'loop', 'url(#ahA)');
+  el('text', { x: 300, y: 490, 'class': 'elabel', 'text-anchor': 'middle' }, gE).textContent = '复盘结论更新准入规则';
+  // 场景 → 路径
+  ['sc-04', 'sc-05', 'sc-06', 'sc-07', 'sc-08'].forEach(function (id) { line('M' + cx(A[id]) + ' ' + (A[id].y + A[id].h) + ' V160', 'dash', 'none'); });
+  line('M' + cx(A.src) + ' 162 V' + (A.src.y - 2));
+  // 审计日志收集所有调用（示意）
+  el('text', { x: cx(A.audit) - 4, y: A.audit.y - 8, 'class': 'elabel', 'text-anchor': 'end' }, gE).textContent = '所有调用写入日志';
+  el('text', { x: 666, y: 272, 'class': 'elabel', 'text-anchor': 'start' }, gE).textContent = '输出 → 动作';
+
+  // 节点
+  var gN = document.getElementById('nodes');
+  var nodeEls = {};
+  NODES.forEach(function (n) {
+    var control = !!COVERAGE[n.id];
+    var g = el('g', { 'class': 'node ph-' + n.phase + (control ? '' : ' passive'), tabindex: '0', role: 'button', 'data-id': n.id,
+      'aria-label': n.label + '（' + PH[n.phase][0] + '）' }, gN);
+    el('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 8 }, g);
+    var hasSub = !!n.sub;
+    var t = el('text', { x: cx(n), y: cy(n) + (hasSub ? -3 : 5), 'class': 'nl', 'text-anchor': 'middle' }, g);
+    t.textContent = n.label;
+    if (hasSub) { var s = el('text', { x: cx(n), y: cy(n) + 13, 'class': 'ns', 'text-anchor': 'middle' }, g); s.textContent = n.sub; }
+    var off = el('text', { x: n.x + n.w - 6, y: n.y + 13, 'class': 'off-mark', 'text-anchor': 'end' }, g);
+    off.textContent = '✕ 失效';
+    g.addEventListener('click', function () { onNode(n.id); });
+    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNode(n.id); } });
+    nodeEls[n.id] = g;
+  });
+
+  var state = { sel: 'gateway', off: {}, phase: false, fail: false };
+  var panel = document.getElementById('panel');
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function chLink(p) { var c = CH[p]; return c ? '<a href="../chapters/' + c[0] + '">' + esc(c[1]) + '</a>' : ''; }
+  function coverers(th) { var r = []; for (var id in COVERAGE) if (COVERAGE[id].indexOf(th) >= 0) r.push(id); return r; }
+  function liveCount(th) { return coverers(th).filter(function (id) { return !state.off[id]; }).length; }
+  function thName(id) { for (var i = 0; i < THREATS.length; i++) if (THREATS[i][0] === id) return THREATS[i][1]; return ''; }
+
+  function onNode(id) {
+    state.sel = id;
+    if (state.fail && COVERAGE[id]) state.off[id] = !state.off[id];
+    render();
+  }
+
+  function failSummary() {
+    var offIds = Object.keys(state.off).filter(function (k) { return state.off[k]; });
+    var unc = THREATS.filter(function (t) { return liveCount(t[0]) === 0; });
+    var single = THREATS.filter(function (t) { return liveCount(t[0]) === 1; });
+    var h = '<div class="fail-box' + (unc.length ? '' : ' ok') + '"><h4>失效模拟结果</h4>';
+    h += '<p class="small">已失效节点：' + (offIds.length ? offIds.map(function (k) { return esc(byId[k].label); }).join('、') : '无。点击控制节点把它标为失效。') + '</p>';
+    if (unc.length) {
+      h += '<p class="small" style="margin-top:6px"><strong>不再被任何剩余节点覆盖的威胁（' + unc.length + '）：</strong></p><ul class="small">';
+      unc.forEach(function (t) { h += '<li><strong>' + t[0] + '</strong> ' + esc(t[1]) + '</li>'; });
+      h += '</ul>';
+    } else {
+      h += '<p class="small" style="margin-top:6px">全部 14 项威胁仍至少有一个节点覆盖。</p>';
+    }
+    if (single.length) {
+      h += '<p class="small" style="margin-top:6px">单点覆盖（再失效一个就失去覆盖）：' + single.map(function (t) { return t[0]; }).join('、') + '</p>';
+    }
+    if (state.off.audit && !state.off.respond) h += '<p class="small" style="margin-top:6px">注意：审计日志失效后，检测与响应失去数据来源，实际效果会显著下降。</p>';
+    return h + '</div>';
+  }
+
+  function renderPanel() {
+    var n = byId[state.sel];
+    var ph = PH[n.phase];
+    var h = '';
+    if (state.fail) h += failSummary();
+    h += '<h3>' + esc(n.label) + (ph[1] ? ' <span class="pill ' + ph[1] + '">' + ph[0] + '</span>' : ' <span class="pill" style="background:var(--surface-2);color:var(--text-2)">' + (n.scen ? '使用场景' : '输入来源') + '</span>') +
+      (state.off[n.id] ? ' <span class="pill sell">已失效</span>' : '') + '</h3>';
+    if (state.fail && !COVERAGE[n.id]) h += '<p class="small muted">本节点不是控制节点，不能标为失效。</p>';
+    h += '<h4>职责</h4><p>' + esc(n.duty) + '</p>';
+    h += '<h4>' + (n.scen ? '该场景的关键控制' : '实现方式') + '</h4><ul>' + n.mech.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>';
+    h += '<h4>对应控制前缀与章节</h4><div class="pfx">' + n.pfx.map(function (p) { return '<span class="pill info">' + p + '</span>'; }).join('') + '</div>';
+    h += '<p class="small" style="margin-top:6px">' + n.pfx.map(chLink).join('、') + '</p>';
+    var cov = COVERAGE[n.id];
+    if (cov) h += '<h4>覆盖的威胁</h4><ul class="small">' + cov.map(function (t) { return '<li><strong>' + t + '</strong> ' + esc(thName(t)) + '</li>'; }).join('') + '</ul>';
+    h += '<h4>局限（它拦不住什么）</h4><p>' + esc(n.limit) + '</p>';
+    if (n.miss !== '—') h += '<h4>主要风险（如果缺失）</h4><p>' + esc(n.miss) + '</p>';
+    panel.innerHTML = h;
+  }
+
+  function renderTable() {
+    var h = '<thead><tr><th>编号</th><th>威胁</th><th>覆盖节点</th><th>状态</th></tr></thead><tbody>';
+    THREATS.forEach(function (t) {
+      var cs = coverers(t[0]), live = liveCount(t[0]);
+      var st = live >= 2 ? '<span class="pill buy">已覆盖 ' + live + '</span>' : live === 1 ? '<span class="pill warn">单点覆盖</span>' : '<span class="pill sell">未覆盖</span>';
+      h += '<tr class="th-row"><td>' + t[0] + '</td><td>' + esc(t[1]) + '</td><td class="nodes-cell">' +
+        cs.map(function (id) { return '<span class="pill ' + (state.off[id] ? 'sell off' : 'info') + '">' + esc(byId[id].label) + '</span>'; }).join('') +
+        '</td><td>' + st + '</td></tr>';
+    });
+    document.getElementById('thTable').innerHTML = h + '</tbody>';
+  }
+
+  function render() {
+    document.getElementById('diagram').classList.toggle('phase-view', state.phase);
+    for (var id in nodeEls) {
+      nodeEls[id].classList.toggle('sel', id === state.sel);
+      nodeEls[id].classList.toggle('off', !!state.off[id]);
+      nodeEls[id].setAttribute('aria-pressed', state.off[id] ? 'true' : 'false');
+    }
+    var cnt = Object.keys(state.off).filter(function (k) { return state.off[k]; }).length;
+    document.getElementById('failHint').textContent = state.fail ? '失效模拟已开启：点击控制节点切换失效状态。已失效 ' + cnt + ' 个。' : (cnt ? '已失效 ' + cnt + ' 个节点（模拟已暂停）。' : '');
+    renderPanel();
+    renderTable();
+  }
+
+  document.getElementById('tPhase').addEventListener('change', function (e) { state.phase = e.target.checked; render(); });
+  document.getElementById('tFail').addEventListener('change', function (e) { state.fail = e.target.checked; render(); });
+  document.getElementById('reset').addEventListener('click', function () { state.off = {}; render(); });
+  render();
+})();
+</script>
+<script>(function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(/\.md(#|$)/.test(h)){e.preventDefault();window.parent.postMessage({cexNavMd:h},'*');}});})();</script>
+</body>
+</html>
