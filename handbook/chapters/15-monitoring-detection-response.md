@@ -164,8 +164,10 @@ flowchart LR
 ### 5.2 检测流水线架构
 
 ```mermaid
-flowchart LR
-    subgraph SRC["数据源"]
+flowchart TB
+    RT["红队与持续测试 DET-13 / DET-14<br/>注入模拟攻击，验证告警能产生"]
+    subgraph SRC["① 数据源"]
+        direction TB
         GW["策略网关<br/>模型调用 · 工具调用 · 决策"]
         APV["人工确认系统"]
         PLG["插件与 AI 资产清单<br/>安装 · 变更事件"]
@@ -173,19 +175,28 @@ flowchart LR
         NET["出口代理 / DNS"]
         IDP["身份提供方<br/>令牌签发与撤销"]
     end
-    SRC --> COL["采集与标准化<br/>统一字段 · 脱敏 DET-06"]
-    COL --> STORE["日志存储<br/>只追加 · 访问控制 · 保留期"]
-    COL --> SIEM["SIEM<br/>AI 检测用例 · 关联规则"]
-    STORE -.-> SIEM
-    SIEM --> TRI["告警分诊<br/>可由 AI 辅助（第 14 章）"]
-    TRI --> IR["事件响应<br/>T02 手册"]
-    IR --> SOAR["自动止损<br/>撤销令牌 · 禁用插件 · 熔断"]
-    SOAR --> GW
-    SOAR --> IDP
-    RT["红队与持续测试<br/>DET-13 / DET-14"] -.->|"注入模拟攻击"| GW
-    RT -.->|"验证告警产生"| SIEM
+    subgraph PIPE["② 采集与存储"]
+        direction LR
+        COL["采集与标准化<br/>统一字段 · 脱敏 DET-06"] --> STORE["日志存储<br/>只追加 · 访问控制 · 保留期"]
+    end
+    subgraph ANA["③ 检测与分诊"]
+        direction LR
+        SIEM["SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 14 章）"]
+    end
+    subgraph RESP["④ 响应"]
+        direction LR
+        IR["事件响应<br/>T02 手册"] --> SOAR["自动止损<br/>撤销令牌 · 禁用插件 · 熔断<br/>作用于网关和身份提供方"]
+    end
+    RT -.->|"模拟攻击"| SRC
+    SRC ==>|"统一字段的 AI 遥测"| PIPE
+    PIPE ==> ANA
+    ANA ==>|"确认的事件"| RESP
     class COL,SOAR ctl
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style SRC fill:#e3ebf9,stroke:#2f66c9
+    style PIPE fill:#ece6f8,stroke:#6b4fbb
+    style ANA fill:#fbead0,stroke:#b65f00
+    style RESP fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

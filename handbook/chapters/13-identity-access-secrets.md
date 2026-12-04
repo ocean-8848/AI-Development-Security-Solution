@@ -152,25 +152,32 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    subgraph RUN["AI 运行环境"]
+    subgraph RUN["① AI 运行环境 · 不持有任何长期密钥"]
         AG["Agent / AI 应用<br/>工作负载身份"]
     end
-    subgraph CP["凭证控制平面"]
-        WI["工作负载身份签发"]
-        BRK["密钥代理<br/>按需签发短期凭证"]
-        JIT["即时提权服务<br/>需人工批准"]
-        VAULT[("密钥库<br/>长期密钥只存于此")]
+    subgraph CP["② 凭证控制平面 · 决定发什么凭证"]
+        direction LR
+        WI["工作负载身份签发"] --> BRK["密钥代理<br/>按需签发短期凭证"]
+        JIT["即时提权服务<br/>需人工批准"] --> BRK
+        REV["吊销服务<br/>按 AI 身份一键吊销"] --> BRK
+        BRK --> VAULT[("密钥库<br/>长期密钥只存于此")]
     end
-    AG -->|"证明自己的身份"| WI
-    WI --> BRK
-    BRK --> VAULT
-    BRK -->|"短期、限定受众的凭证"| GW["策略网关"]
-    JIT --> BRK
-    GW -->|"执行时注入凭证"| API["下游服务 / 模型 API"]
-    SCAN["密钥扫描<br/>代码 · 提示 · 知识库 · 日志"] -.-> RUN
-    REV["吊销服务<br/>按 AI 身份一键吊销"] --> BRK
+    subgraph EXE["③ 执行路径 · 凭证交给网关，不进入模型上下文"]
+        direction LR
+        GW["策略网关"] -->|"执行时注入凭证"| API["下游服务 / 模型 API"]
+    end
+    subgraph DET["④ 持续检测"]
+        SCAN["密钥扫描<br/>代码 · 提示 · 知识库 · 日志 · 模型输出"]
+    end
+    RUN ==>|"证明自己的身份"| CP
+    CP ==>|"短期、限定受众的凭证"| EXE
+    EXE ~~~ DET
     class WI,BRK,JIT,SCAN,REV ctl
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style RUN fill:#e3ebf9,stroke:#2f66c9
+    style CP fill:#ece6f8,stroke:#6b4fbb
+    style EXE fill:#fbead0,stroke:#b65f00
+    style DET fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

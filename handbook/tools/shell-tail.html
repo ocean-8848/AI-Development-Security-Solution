@@ -63,6 +63,17 @@ function initMermaid() {
     },
   });
 }
+// 图源里只写浅色色值（见 WRITING-GUIDE 第 6 节的图层配色）；深色模式下按表替换为对应的深色色值。
+const MMD_DARK = {
+  '#f8edcc': '#3a3010', '#b38300': '#f0b90b',   // 治理层
+  '#e3ebf9': '#1a2640', '#2f66c9': '#7ba5f5',   // 场景层 / 请求链路
+  '#ece6f8': '#261f3a', '#6b4fbb': '#a993e6',   // 安全域层 / 控制平面
+  '#fbead0': '#3b2a12', '#b65f00': '#f0a340',   // 落地层 / 观测与响应
+  '#fffefb': '#1a1a17', '#1d1c19': '#ebe9e2',   // 节点底色 / 文字
+  '#fae1e5': '#3d1a20', '#c93246': '#f6465d',   // bad
+  '#dcf2e7': '#12352a', '#0e8f63': '#2ebd85',   // ctl
+};
+const darkSrc = src => src.replace(/#[0-9a-f]{6}\b/gi, h => MMD_DARK[h.toLowerCase()] || h);
 async function renderMermaid(root) {
   if (!window.mermaid) return;
   initMermaid();
@@ -71,7 +82,7 @@ async function renderMermaid(root) {
     const src = pre.dataset.src || pre.textContent;
     pre.dataset.src = src;
     try {
-      const { svg } = await mermaid.render('m' + (++mmdSeq), src);
+      const { svg } = await mermaid.render('m' + (++mmdSeq), isDark() ? darkSrc(src) : src);
       const holder = document.createElement('div');
       holder.innerHTML = svg;
       const el = holder.firstElementChild;

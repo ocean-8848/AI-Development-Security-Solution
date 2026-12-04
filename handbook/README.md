@@ -26,17 +26,59 @@ AI 正在进入企业的每一个环节：员工用它写作和分析，研发�
 
 ```mermaid
 flowchart TB
-    P1["第一篇 · 全景与治理<br/>01 全景与威胁模型 · 02 治理 · 03 标准与合规"]
-    P2["第二篇 · 使用场景<br/>04 员工 AI 助手 · 05 AI 辅助研发 · 06 AI 应用与 RAG<br/>07 Agent 与自动化 · 08 AI 参与业务决策"]
-    P3["第三篇 · 横切安全域<br/>09 模型 · 10 数据与隐私 · 11 供应链 · 12 输出<br/>13 身份与权限 · 14 AI 辅助审计 · 15 监控与响应 · 16 人员"]
-    P4["第四篇 · 落地与评估<br/>17 审计清单与成熟度 · 18 实施路线图"]
-    T["附录 · 模板<br/>T01 准入评审单 · T02 事件响应手册 · T03 供应商问卷"]
-    P1 --> P2
-    P1 --> P3
-    P2 <-->|"场景章节引用安全域的控制编号"| P3
-    P2 --> P4
-    P3 --> P4
-    P4 --> T
+    subgraph P1["第一篇 · 全景与治理：定分级、定规则"]
+        direction TB
+        C01["01 全景与威胁模型<br/>分级体系 · 4+1 控制模型"]
+        C02["02 AI 安全治理<br/>资产清单 · 准入 · 例外"]
+        C03["03 标准与合规<br/>法规义务 · 标准映射"]
+    end
+    subgraph P2["第二篇 · 使用场景：企业怎样用 AI"]
+        direction TB
+        C04["04 员工 AI 助手"]
+        C05["05 AI 辅助研发"]
+        C06["06 AI 应用与 RAG"]
+        C07["07 Agent 与自动化"]
+        C08["08 AI 业务决策"]
+    end
+    subgraph P3["第三篇 · 横切安全域：要保护什么"]
+        direction TB
+        C09["09 模型"]
+        C10["10 数据与隐私"]
+        C11["11 供应链"]
+        C12["12 输出"]
+        C13["13 身份与权限"]
+        C14["14 AI 辅助审计"]
+        C15["15 监控与响应"]
+        C16["16 人员"]
+    end
+    subgraph P4["第四篇 · 落地与评估：验证与推进"]
+        direction TB
+        C17["17 审计清单与成熟度"]
+        C18["18 实施路线图"]
+    end
+    subgraph TP["附录 · 模板：直接填写使用"]
+        direction TB
+        T01["T01 准入评审单"]
+        T02["T02 事件响应手册"]
+        T03["T03 供应商问卷"]
+    end
+    P1 ==>|"分级体系和控制模型适用于每个场景"| P2
+    P2 ==>|"场景章节引用安全域的控制编号"| P3
+    P3 ==>|"全部控制汇总为审计清单和路线图"| P4
+    P4 -.->|"评审、响应、采购时使用"| TP
+    classDef gov fill:#fffefb,stroke:#b38300
+    classDef use fill:#fffefb,stroke:#2f66c9
+    classDef dom fill:#fffefb,stroke:#6b4fbb
+    classDef imp fill:#fffefb,stroke:#b65f00
+    class C01,C02,C03 gov
+    class C04,C05,C06,C07,C08 use
+    class C09,C10,C11,C12,C13,C14,C15,C16 dom
+    class C17,C18,T01,T02,T03 imp
+    style P1 fill:#f8edcc,stroke:#b38300
+    style P2 fill:#e3ebf9,stroke:#2f66c9
+    style P3 fill:#ece6f8,stroke:#6b4fbb
+    style P4 fill:#fbead0,stroke:#b65f00
+    style TP fill:#fffefb,stroke:#b65f00,stroke-dasharray:4 3
 ```
 
 读图要点：

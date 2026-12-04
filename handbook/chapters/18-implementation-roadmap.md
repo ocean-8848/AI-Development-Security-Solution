@@ -114,15 +114,26 @@ gantt
 
 ```mermaid
 flowchart TB
-    SP["高管发起人<br/>批准政策、预算与风险接受"]
-    WG["AI 安全工作组<br/>安全负责人牵头"]
-    SP --> WG
-    WG --> S["安全团队<br/>政策、准入评审、检测、红队"]
-    WG --> PL["平台团队<br/>策略网关、身份、日志、沙箱"]
-    WG --> DV["研发团队<br/>研发 Agent 基线、代码评审"]
-    WG --> LG["法务与合规<br/>法规映射、合同、数据保护"]
-    WG --> BU["业务部门 AI 负责人<br/>场景登记与定级、人工复核"]
-    WG --> HR["人力资源<br/>培训、入离职流程"]
+    subgraph L1["决策层"]
+        SP["高管发起人<br/>批准政策、预算与风险接受"]
+    end
+    subgraph L2["协调层"]
+        WG["AI 安全工作组<br/>安全负责人牵头"]
+    end
+    subgraph L3["执行层 · 各团队对自己的任务负主责"]
+        direction TB
+        S["安全团队<br/>政策 · 准入评审<br/>检测 · 红队"]
+        PL["平台团队<br/>策略网关 · 身份<br/>日志 · 沙箱"]
+        DV["研发团队<br/>研发 Agent 基线<br/>代码评审"]
+        LG["法务与合规<br/>法规映射 · 合同<br/>数据保护"]
+        BU["业务部门 AI 负责人<br/>场景登记与定级<br/>人工复核"]
+        HR["人力资源<br/>培训 · 入离职流程"]
+    end
+    L1 ==>|"授权与资源"| L2
+    L2 ==>|"任务分派与进度跟踪"| L3
+    style L1 fill:#f8edcc,stroke:#b38300
+    style L2 fill:#ece6f8,stroke:#6b4fbb
+    style L3 fill:#e3ebf9,stroke:#2f66c9
 ```
 
 读图要点：

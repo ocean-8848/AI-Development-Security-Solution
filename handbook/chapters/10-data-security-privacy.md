@@ -153,49 +153,57 @@ ACL 同步要求：
 ### 5.1 数据流与控制点
 
 ```mermaid
-flowchart LR
-    subgraph SRC["数据源"]
+flowchart TB
+    subgraph SRC["① 数据源"]
+        direction TB
         S1["业务系统<br/>D2–D4"]
         S2["文档与 Wiki<br/>D1–D3"]
         S3["外部内容<br/>T4"]
     end
-    C1["C1 分级与扫描<br/>D 级标注 · PII · 凭证"]
-    C2["C2 最小化<br/>删除 · 脱敏 · 假名化"]
-    subgraph STORE["AI 数据存储"]
+    subgraph ING["② 入库控制"]
+        direction LR
+        C1["C1 分级与扫描<br/>D 级标注 · PII · 凭证"] --> C2["C2 最小化<br/>删除 · 脱敏 · 假名化"]
+    end
+    subgraph STORE["③ AI 数据存储"]
+        direction TB
         V["向量库<br/>保留文档 ACL"]
         T["训练 / 微调数据集<br/>登记来源与许可"]
     end
-    C3["C3 权限感知检索<br/>按用户身份过滤"]
-    C4["C4 部署类型路由<br/>D 级 × 部署类型矩阵"]
-    subgraph MODEL["模型"]
-        M1["自托管模型"]
+    subgraph USE["④ 使用控制"]
+        direction LR
+        C3["C3 权限感知检索<br/>按用户身份过滤"] --> C4["C4 部署类型路由<br/>D 级 × 部署类型矩阵"]
+    end
+    subgraph MODEL["⑤ 模型"]
+        direction TB
+        M1["自托管模型<br/>可接收微调数据"]
         M2["企业 API<br/>零保留 · 不训练"]
     end
-    C5["C5 输出检查<br/>PII · 机密泄露"]
-    LOG["日志<br/>只存哈希与元数据"]
-    LIN["血缘记录"]
-    S1 --> C1
-    S2 --> C1
-    S3 -->|"来源审查"| C1
-    C1 --> C2
-    C2 --> V
-    C2 --> T
-    V --> C3
-    C3 --> C4
-    T -->|"微调"| M1
-    C4 --> M1
-    C4 --> M2
-    M1 --> C5
-    M2 --> C5
-    C5 --> OUT["用户 / 业务系统"]
-    C4 --> LOG
-    C1 -.-> LIN
-    V -.-> LIN
-    T -.-> LIN
+    subgraph OUTL["⑥ 输出控制"]
+        direction LR
+        C5["C5 输出检查<br/>PII · 机密泄露"] --> OUT["用户 / 业务系统"]
+    end
+    subgraph TRACE["贯穿各层 · 可追溯"]
+        direction TB
+        LIN["血缘记录<br/>来源 → 存储 → 模型"]
+        LOG["日志<br/>只存哈希与元数据"]
+    end
+    SRC ==>|"外部内容先经来源审查"| ING
+    ING ==>|"只写入已分级、已最小化的数据"| STORE
+    STORE ==>|"检索结果"| USE
+    USE ==>|"按 D 级选择模型"| MODEL
+    MODEL ==> OUTL
+    OUTL ~~~ TRACE
     class C1,C2,C3,C4,C5 ctl
     class S3 bad
     classDef bad fill:#fae1e5,stroke:#c93246
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style SRC fill:#e3ebf9,stroke:#2f66c9
+    style ING fill:#ece6f8,stroke:#6b4fbb
+    style STORE fill:#fbead0,stroke:#b65f00
+    style USE fill:#ece6f8,stroke:#6b4fbb
+    style MODEL fill:#fbead0,stroke:#b65f00
+    style OUTL fill:#ece6f8,stroke:#6b4fbb
+    style TRACE fill:#f8edcc,stroke:#b38300,stroke-dasharray:4 3
 ```
 
 读图要点：

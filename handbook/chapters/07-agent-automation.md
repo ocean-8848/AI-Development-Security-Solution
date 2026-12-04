@@ -235,22 +235,42 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TB
-    USER["用户 T1"] --> ORCH["Agent 编排器<br/>（模型 + 规划）"]
-    SRC["外部内容 T3/T4<br/>网页、邮件、工单"] -->|"带信任等级标签"| ORCH
-    ORCH -->|"工具调用请求"| GW["策略网关"]
-    subgraph CTRL["模型之外的控制平面"]
-        GW --> PE["策略引擎<br/>T×R 矩阵 · 污点状态 · 预算"]
-        GW --> AP["人工确认服务"]
-        GW --> CB["凭证代理<br/>短期、限定范围的令牌"]
-        GW --> LOG["审计日志"]
-        KS["紧急停止开关"] --> GW
+    subgraph IN["① 输入层 · 每段内容进入上下文前都带信任等级标签"]
+        direction TB
+        USER["用户<br/>T1"]
+        SRC["外部内容 T3 / T4<br/>网页 · 邮件 · 工单"]
     end
-    GW -->|"放行后，附带短期令牌"| TOOLS["工具 / MCP Server<br/>（沙箱、出站白名单）"]
-    TOOLS -->|"结果 + 信任等级元数据"| GW
-    GW -->|"结果"| ORCH
-    LOG --> SIEM["监控与检测（15）"]
+    subgraph AGL["② Agent 层 · 模型只提出请求，不直接执行"]
+        ORCH["Agent 编排器<br/>模型 + 规划"]
+    end
+    subgraph CTRL["③ 控制平面 · 位于模型之外，模型无法修改"]
+        direction TB
+        GW["策略网关<br/>工具调用的唯一出入口"]
+        PE["策略引擎<br/>T×R 矩阵 · 污点状态 · 预算"]
+        AP["人工确认服务"]
+        CB["凭证代理<br/>短期 · 限定范围的令牌"]
+        KS["紧急停止开关"]
+    end
+    subgraph EXEC["④ 执行层"]
+        TOOLS["工具 / MCP Server<br/>沙箱 · 出站白名单"]
+    end
+    subgraph OBS["⑤ 观测层"]
+        direction LR
+        LOG["审计日志"] --> SIEM["监控与检测（15）"]
+    end
+    IN ==>|"带标签进入上下文"| AGL
+    AGL ==>|"工具调用请求"| CTRL
+    CTRL ==>|"放行后执行，附短期令牌<br/>结果带信任等级标签，经网关回到 Agent"| EXEC
+    CTRL ==>|"每个决策写日志"| OBS
     class GW,PE,AP,CB,KS ctl
+    class SRC bad
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    classDef bad fill:#fae1e5,stroke:#c93246
+    style IN fill:#e3ebf9,stroke:#2f66c9
+    style AGL fill:#fffefb,stroke:#2f66c9
+    style CTRL fill:#ece6f8,stroke:#6b4fbb
+    style EXEC fill:#fbead0,stroke:#b65f00
+    style OBS fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

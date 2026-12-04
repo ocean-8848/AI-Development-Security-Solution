@@ -132,6 +132,20 @@ ASD-STE100（Simplified Technical English，简化技术英语）是航空维修
 - 每张图后写 2–4 条"读图要点"：数据从哪里来、到哪里去、哪里会出问题、图的局限是什么。
 - 架构用 `flowchart`；调用链用 `sequenceDiagram`；状态用 `stateDiagram-v2`；攻击路径用 `flowchart LR`。
 - 攻击路径图用红色样式标出控制失效点：`classDef bad fill:#fae1e5,stroke:#c93246`；用绿色标出控制点：`classDef ctl fill:#dcf2e7,stroke:#0e8f63`。
+- 架构图和分层图用"横向分层带"画法：`flowchart TB`，每层一个 `subgraph`，层名带序号（①②③…）和一句职责说明；层内节点横排（`direction LR`）。
+  - 跨层连线连到 `subgraph`，不连到层内节点。原因：层内节点一旦有跨层连线，Mermaid 会忽略 `direction LR`，节点退化为纵向堆叠。
+  - 同一层内的节点之间尽量不连线；必须连线时，该层的全部跨层连线都连到 `subgraph`。
+  - 层与层之间的主连线用粗线 `==>`，标签写清"上层给下层什么"；回流（结果、止损）用虚线 `-.->`。
+- 层底色用下表的浅色值。深色模式由页面脚本自动替换，图源中只写浅色值。
+
+| 用途 | 底色 fill | 边框 stroke |
+|---|---|---|
+| 治理 / 观测与审计 | `#f8edcc` | `#b38300` |
+| 场景 / 用户与输入 | `#e3ebf9` | `#2f66c9` |
+| 安全域 / 控制平面 | `#ece6f8` | `#6b4fbb` |
+| 落地 / 执行与资源 | `#fbead0` | `#b65f00` |
+| 层内分组、节点底色 | `#fffefb`（虚线边框 `stroke-dasharray:4 3`） | 同所在层 |
+
 - 涉及状态、参数或决策组合的内容，**必须**链接 `interactive/` 下的交互工具。
 
 ## 7. 事实规则

@@ -147,37 +147,44 @@ DLP 处理规则：
 ### 5.1 访问架构
 
 ```mermaid
-flowchart LR
-    subgraph EP["员工终端（受管设备）"]
+flowchart TB
+    subgraph EP["① 员工终端 · 受管设备"]
+        direction TB
         U["员工"]
         BR["受管浏览器<br/>扩展白名单"]
     end
-    IDP["企业身份系统<br/>SSO · SCIM · MFA"]
-    subgraph GWZ["企业出口"]
+    subgraph GWZ["② 企业控制层 · 身份与出口"]
+        direction TB
+        IDP["企业身份系统<br/>SSO · SCIM · MFA"]
         SWG["SWG / CASB<br/>网址分类 · 影子 AI 发现"]
         AGW["AI 网关<br/>DLP · 脱敏 · 审计"]
     end
-    subgraph SAAS["批准的 AI SaaS（企业租户）"]
-        A1["对话助手<br/>允许至 D3"]
-        A2["会议纪要<br/>允许至 D2"]
-        A3["翻译工具<br/>允许至 D2"]
+    subgraph SV["③ AI 服务"]
+        direction TB
+        subgraph SAAS["批准的 AI SaaS · 企业租户"]
+            direction TB
+            A1["对话助手<br/>允许至 D3"]
+            A2["会议纪要<br/>允许至 D2"]
+            A3["翻译工具<br/>允许至 D2"]
+        end
+        CONS["未批准 / 消费者版本<br/>AI 服务"]
     end
-    CONS["未批准 / 消费者版本 AI 服务"]
-    SIEM["SIEM / 日志平台"]
-    U --> BR
-    BR -->|"登录"| IDP
-    IDP -->|"签发会话"| SAAS
-    BR --> SWG
-    SWG -->|"批准的服务"| AGW
-    SWG -->|"未批准服务：阻断并引导"| CONS
-    AGW --> SAAS
-    SWG --> SIEM
-    AGW --> SIEM
-    SAAS -->|"租户审计日志"| SIEM
+    subgraph OBS["④ 观测层"]
+        SIEM["SIEM / 日志平台"]
+    end
+    EP ==>|"SSO 登录 · 全部 AI 流量经企业出口"| GWZ
+    GWZ ==>|"批准的服务：DLP 检查后放行，会话由 SSO 签发<br/>未批准的服务：阻断并引导到批准工具"| SV
+    GWZ -.->|"出口与网关日志"| OBS
+    SV -.->|"租户审计日志"| OBS
     class CONS bad
     class SWG,AGW,IDP ctl
     classDef bad fill:#fae1e5,stroke:#c93246
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style EP fill:#e3ebf9,stroke:#2f66c9
+    style GWZ fill:#ece6f8,stroke:#6b4fbb
+    style SV fill:#fbead0,stroke:#b65f00
+    style SAAS fill:#fffefb,stroke:#b65f00,stroke-dasharray:4 3
+    style OBS fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

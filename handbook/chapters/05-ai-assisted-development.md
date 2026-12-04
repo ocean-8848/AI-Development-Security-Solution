@@ -145,48 +145,40 @@ sequenceDiagram
 ## 5. 参考架构
 
 ```mermaid
-flowchart LR
-    subgraph WS["开发者主机（无长期凭证）"]
+flowchart TB
+    subgraph WS["① 开发者主机 · 不保存长期凭证"]
         IDE["IDE / 终端<br/>瘦客户端"]
     end
-    subgraph SB["一次性沙箱（容器或虚拟机）"]
-        AG["Coding Agent"]
-        WK["仓库工作副本"]
-        PE["本地策略执行器<br/>命令 / 路径 / 权限模式"]
+    subgraph SB["② 一次性沙箱 · 容器或虚拟机，任务结束即销毁"]
+        direction LR
+        AG["Coding Agent"] --> PE["本地策略执行器<br/>命令 · 路径 · 权限模式"] --> WK["仓库工作副本"]
     end
-    subgraph PL["企业控制平面"]
+    subgraph PL["③ 企业控制平面 · 沙箱的全部配置、凭证和出站都经过这里"]
+        direction TB
         CFG["基线配置中心<br/>DEV-02"]
+        BR["令牌代理<br/>短期 · 限定范围 DEV-10"]
         MG["企业模型网关"]
-        EP["出站代理<br/>域名允许列表 DEV-11"]
-        BR["令牌代理<br/>短期、限定范围 DEV-10"]
         REG["企业包仓库镜像<br/>DEV-15"]
+        EP["出站代理<br/>域名允许列表 DEV-11"]
         LOG["日志与检测<br/>DEV-16 / DEV-17"]
     end
-    subgraph SCM["代码托管与 CI"]
-        PR["Pull Request"]
-        GATE["安全门禁<br/>SAST / 密钥扫描 / 依赖检查"]
-        REV["人工审查<br/>DEV-14"]
-        MAIN["受保护分支"]
+    subgraph CI["④ 代码托管与 CI · 代码进入主干的唯一路径"]
+        direction LR
+        PR["Pull Request"] --> GATE["安全门禁<br/>SAST · 密钥扫描 · 依赖检查"] --> REV["人工审查<br/>DEV-14"] --> MAIN["受保护分支"]
     end
-    PROD["生产环境"]
-    IDE --> AG
-    CFG -->|"下发并锁定"| PE
-    AG --> PE
-    PE --> WK
-    PE -->|"模型调用"| MG
-    PE -->|"安装依赖"| REG
-    PE -->|"其他出站"| EP
-    BR -->|"仅向 Git 操作注入令牌"| PE
-    PE -->|"推送分支"| PR
-    PR --> GATE --> REV --> MAIN
-    PE -.->|"命令与决策日志"| LOG
-    EP -.-> LOG
-    MAIN -->|"正式发布流程"| PROD
-    AG -.-|"无路径"| PROD
+    PROD["⑤ 生产环境<br/>Agent 没有直接路径，只能经正式发布流程"]
+    WS ==>|"下达任务"| SB
+    SB ==>|"锁定配置下发 · 令牌只注入 Git 操作<br/>模型调用 · 依赖安装 · 其他出站 · 命令与决策日志"| PL
+    PL ==>|"只能推送分支，Git 令牌由令牌代理注入"| CI
+    CI ==>|"正式发布流程"| PROD
     class PE,EP,BR,GATE,REV ctl
     class PROD bad
     classDef bad fill:#fae1e5,stroke:#c93246
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style WS fill:#e3ebf9,stroke:#2f66c9
+    style SB fill:#fbead0,stroke:#b65f00
+    style PL fill:#ece6f8,stroke:#6b4fbb
+    style CI fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

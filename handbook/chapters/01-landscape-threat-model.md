@@ -22,34 +22,74 @@
 
 ```mermaid
 flowchart TB
-    subgraph U["企业怎样使用 AI（第二篇）"]
-        U1["04 员工使用 AI 助手<br/>对话、写作、翻译、分析"]
-        U2["05 AI 辅助研发<br/>IDE、Coding Agent、CLI"]
-        U3["06 构建 AI 应用<br/>客服机器人、RAG 问答"]
-        U4["07 Agent 与自动化<br/>工具调用、MCP、工作流"]
-        U5["08 AI 参与业务决策<br/>审批、评分、推荐"]
+    subgraph L1["① 治理层 · 第一篇：定规则（贯穿全部场景）"]
+        direction TB
+        G1["02 AI 安全治理<br/>资产清单 · 责任人 · 准入定级"]
+        G2["03 标准与合规<br/>法规义务 · 标准映射"]
     end
-    subgraph X["共用的安全域（第三篇）"]
-        X1["09 模型"]
-        X2["10 数据与隐私"]
-        X3["11 供应链"]
-        X4["12 输出"]
-        X5["13 身份与权限"]
-        X6["14 AI 辅助审计"]
-        X7["15 监控与响应"]
-        X8["16 人员"]
+    subgraph L2["② 场景层 · 第二篇：企业怎样用 AI"]
+        direction TB
+        U1["04 员工 AI 助手<br/>对话 · 写作 · 分析"]
+        U2["05 AI 辅助研发<br/>IDE · Coding Agent · CLI"]
+        U3["06 AI 应用与 RAG<br/>客服 · 知识问答"]
+        U4["07 Agent 与自动化<br/>工具调用 · MCP"]
+        U5["08 AI 业务决策<br/>审批 · 评分 · 推荐"]
     end
-    G["02 治理 · 03 合规<br/>（第一篇，贯穿全部）"]
-    G --> U
-    U --> X
-    X --> E["17 审计与成熟度 · 18 路线图<br/>（第四篇）"]
+    subgraph L3["③ 安全域层 · 第三篇：要保护什么（每个域只在一章写透）"]
+        direction TB
+        subgraph L3D["人与工具"]
+            direction LR
+            X6["14 AI 辅助审计"]
+            X8["16 人员"]
+        end
+        subgraph L3C["身份与运营"]
+            direction LR
+            X5["13 身份与权限"]
+            X7["15 监控与响应"]
+        end
+        subgraph L3B["组件与产出"]
+            direction LR
+            X3["11 供应链"]
+            X4["12 输出"]
+        end
+        subgraph L3A["数据与模型"]
+            direction LR
+            X1["09 模型"]
+            X2["10 数据与隐私"]
+        end
+    end
+    subgraph L4["④ 落地层 · 第四篇：验证与推进"]
+        direction TB
+        E1["17 审计清单与成熟度<br/>254 条控制 · L1–L4"]
+        E2["18 实施路线图<br/>90 天三阶段"]
+    end
+    L1 ==>|"政策与 S 等级决定每个场景要做哪些控制"| L2
+    L2 ==>|"场景引用安全域的控制编号"| L3
+    L3 ==>|"全部控制汇总为审计清单"| L4
+    classDef gov fill:#fffefb,stroke:#b38300
+    classDef use fill:#fffefb,stroke:#2f66c9
+    classDef dom fill:#fffefb,stroke:#6b4fbb
+    classDef imp fill:#fffefb,stroke:#b65f00
+    class G1,G2 gov
+    class U1,U2,U3,U4,U5 use
+    class X1,X2,X3,X4,X5,X6,X7,X8 dom
+    class E1,E2 imp
+    style L1 fill:#f8edcc,stroke:#b38300
+    style L2 fill:#e3ebf9,stroke:#2f66c9
+    style L3 fill:#ece6f8,stroke:#6b4fbb
+    style L4 fill:#fbead0,stroke:#b65f00
+    style L3A fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
+    style L3B fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
+    style L3C fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
+    style L3D fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
 ```
 
 读图要点：
 
-- 第二篇按"企业怎样用 AI"组织。业务负责人先找到自己的场景。
-- 第三篇按"要保护什么"组织。每个安全域只在一章写透，场景章节引用它的控制编号。
-- 治理和合规位于最上层。没有资产清单和责任人，下层控制无法落地。
+- 图从上到下分四层，每层一种颜色，对应全书四篇。上层为下层定规则，下层为上层提供证据。
+- 场景层按"企业怎样用 AI"组织。业务负责人先在这一层找到自己的场景。
+- 安全域层按"要保护什么"组织，分四组。每个安全域只在一章写透，场景章节引用它的控制编号。
+- 治理层位于最上层。没有资产清单和责任人，下层控制无法落地。
 - 局限：真实系统常同时属于多个场景。例如一个客服机器人既是 AI 应用（06），又能调用退款接口（07），还会影响客户决策（08）。按最高风险场景执行控制。
 
 ## 3. 资产与攻击面
@@ -125,16 +165,28 @@ flowchart LR
 本方案用"4+1 控制模型"组织全部控制要求。
 
 ```mermaid
-flowchart LR
-    GOV["治理 Govern<br/>资产清单 · 风险分级 · 责任人 · 政策"]
-    A["准入 Admit<br/>能不能进来"] --> C["约束 Constrain<br/>运行时能做什么"]
-    C --> O["观测 Observe<br/>实际做了什么"]
-    O --> R["响应 Respond<br/>止损 · 恢复 · 复盘"]
-    R -->|"复盘结论更新准入规则"| A
-    GOV -.-> A
-    GOV -.-> C
-    GOV -.-> O
-    GOV -.-> R
+flowchart TB
+    subgraph GOV["治理 Govern · 贯穿全部环节"]
+        direction TB
+        G1["AI 资产清单"]
+        G2["风险分级<br/>T · R · D · S"]
+        G3["责任人"]
+        G4["政策与例外"]
+    end
+    subgraph LOOP["控制闭环 · 每个 AI 系统按生命周期执行"]
+        direction LR
+        A["① 准入 Admit<br/>能不能进来<br/>上线前"] --> C["② 约束 Constrain<br/>运行时能做什么<br/>每次调用"]
+        C --> O["③ 观测 Observe<br/>实际做了什么<br/>持续"]
+        O --> R["④ 响应 Respond<br/>止损 · 恢复 · 复盘<br/>事件发生后"]
+        R -.->|"复盘结论更新准入规则"| A
+    end
+    GOV ==>|"清单决定管什么，分级决定管多严"| LOOP
+    classDef gov fill:#fffefb,stroke:#b38300
+    classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    class G1,G2,G3,G4 gov
+    class A,C,O,R ctl
+    style GOV fill:#f8edcc,stroke:#b38300
+    style LOOP fill:#e3ebf9,stroke:#2f66c9
 ```
 
 读图要点：
