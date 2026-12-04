@@ -147,14 +147,13 @@ a.lab-link::after { content: " ▸"; font-size: .8em; color: var(--gold); }
 .mmd-wrap { margin: 18px 0; padding: 16px; overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
 .mmd-wrap pre.mmd { margin: 0; font-family: var(--f-mono); font-size: 12px; color: var(--ink-2); white-space: pre-wrap; }
 .mmd-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-/* 拟物化：图板底纹 + 节点与分层的投影 */
-.mmd-wrap { background-color: var(--paper); background-image: radial-gradient(color-mix(in srgb, var(--rule) 70%, transparent) 1px, transparent 1.2px); background-size: 18px 18px; box-shadow: inset 0 1px 0 rgba(255,255,255,.5), 0 1px 3px rgba(40,30,10,.06); }
-.mmd-wrap svg g.node { filter: drop-shadow(0 1px 1px rgba(40,30,10,.16)) drop-shadow(0 3px 5px rgba(40,30,10,.10)); }
-.mmd-wrap svg g.cluster > rect { filter: drop-shadow(0 2px 6px rgba(40,30,10,.08)); }
-.mmd-wrap svg .edgeLabel rect, .mmd-wrap svg .edgeLabel .label > div, .mmd-wrap svg .edgeLabel p { border-radius: 4px; }
-.mmd-wrap svg .flowchart-link { stroke-linecap: round; stroke-linejoin: round; }
-[data-theme="dark"] .mmd-wrap { box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
-[data-theme="dark"] .mmd-wrap svg g.node { filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)) drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
+/* 3b1b 风格：深色画布、细线条、无阴影 */
+.mmd-wrap { background: #0e0e10; border-color: #26262b; border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+.mmd-wrap pre.mmd { color: #b4b2aa; }
+.mmd-wrap.ready:hover, .mmd-wrap.ready:focus-visible { border-color: #f0b90b; }
+.mmd-wrap .zoom-chip { background: #1a1a1e; color: #d9d6cc; border-color: #33333a; }
+.mmd-wrap svg .flowchart-link { stroke-width: 1.4px; stroke-linecap: round; }
+.mmd-wrap svg .edgeLabel, .mmd-wrap svg .edgeLabel rect { background-color: #0e0e10 !important; fill: #0e0e10 !important; }
 .mmd-wrap.wide svg { max-width: none; }
 .mmd-wrap.ready { position: relative; cursor: zoom-in; transition: border-color .15s; }
 .mmd-wrap.ready:hover, .mmd-wrap.ready:focus-visible { border-color: var(--gold); }
@@ -171,8 +170,7 @@ a.lab-link::after { content: " ▸"; font-size: .8em; color: var(--gold); }
 .viewer-bar .vbtn:hover { border-color: var(--gold); }
 .viewer-bar .vclose { background: var(--tint); }
 .viewer-hint { width: 100%; font-size: 12px; color: var(--ink-2); }
-.viewer-port { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background:
-  radial-gradient(circle, var(--rule) 1px, transparent 1.2px) 0 0 / 22px 22px, var(--ground); }
+.viewer-port { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: #0e0e10; }
 .viewer-port.dragging { cursor: grabbing; }
 .viewer-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .viewer-stage svg { display: block; max-width: none !important; background: var(--paper); border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }

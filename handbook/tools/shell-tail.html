@@ -42,61 +42,74 @@ const isDark = () => {
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
 let mmdTheme = null, mmdSeq = 0;
+// 图表统一用 3b1b 风格：深色画布 + 细线条 + 与线条同色的文字，与页面明暗主题无关。
+const MMD_BG = '#0e0e10';
 function initMermaid() {
-  const dark = isDark();
-  if (mmdTheme === dark) return;
-  mmdTheme = dark;
-  const css = getComputedStyle(document.documentElement);
-  const v = n => css.getPropertyValue(n).trim();
+  if (mmdTheme !== null) return;
+  mmdTheme = isDark();
   mermaid.initialize({
     startOnLoad: false, securityLevel: 'strict', theme: 'base',
     fontFamily: '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
+    flowchart: { curve: 'basis', padding: 14, nodeSpacing: 34, rankSpacing: 46 },
+    gantt: { leftPadding: 150, barHeight: 18, fontSize: 12, sectionFontSize: 13 },
     themeVariables: {
-      darkMode: dark, background: v('--paper'), fontSize: '14px',
-      primaryColor: v('--gold-soft'), primaryBorderColor: v('--gold'), primaryTextColor: v('--ink'),
-      secondaryColor: v('--info-soft'), tertiaryColor: v('--tint'),
-      lineColor: v('--ink-2'), textColor: v('--ink'), mainBkg: v('--gold-soft'),
-      clusterBkg: v('--tint'), clusterBorder: v('--rule'), titleColor: v('--ink'),
-      edgeLabelBackground: v('--paper'), noteBkgColor: v('--info-soft'), noteTextColor: v('--ink'), noteBorderColor: v('--info'),
-      actorBkg: v('--gold-soft'), actorBorder: v('--gold'), actorTextColor: v('--ink'), signalColor: v('--ink-2'), signalTextColor: v('--ink'),
-      labelBoxBkgColor: v('--tint'), labelTextColor: v('--ink'), loopTextColor: v('--ink'), activationBkgColor: v('--tint'),
+      darkMode: true, background: MMD_BG, fontSize: '14px',
+      primaryColor: '#16140c', primaryBorderColor: '#f0b90b', primaryTextColor: '#f0b90b',
+      secondaryColor: '#0f1a22', tertiaryColor: '#141418',
+      lineColor: '#8d8d96', textColor: '#d9d6cc', mainBkg: '#16140c', nodeBorder: '#f0b90b',
+      clusterBkg: 'transparent', clusterBorder: '#5a5a62', titleColor: '#d9d6cc',
+      edgeLabelBackground: MMD_BG, noteBkgColor: '#0f1a22', noteTextColor: '#58c4dd', noteBorderColor: '#58c4dd',
+      actorBkg: '#141022', actorBorder: '#a07ee8', actorTextColor: '#c7b3f5', actorLineColor: '#5a5a62',
+      signalColor: '#a8a8b0', signalTextColor: '#d9d6cc', labelBoxBkgColor: '#141418', labelBoxBorderColor: '#5a5a62',
+      labelTextColor: '#d9d6cc', loopTextColor: '#d9d6cc', activationBkgColor: '#1a1a20', activationBorderColor: '#a07ee8',
+      sequenceNumberColor: MMD_BG,
+      sectionBkgColor: '#141022', altSectionBkgColor: '#0f1a22', sectionBkgColor2: '#16140c',
+      taskBkgColor: '#1c1730', taskBorderColor: '#a07ee8', taskTextColor: '#e6e0f5', taskTextLightColor: '#e6e0f5', taskTextOutsideColor: '#d9d6cc',
+      activeTaskBkgColor: '#0f1a22', activeTaskBorderColor: '#58c4dd', gridColor: '#2c2c32', todayLineColor: '#fc6255',
+      stateBkg: '#141022', stateBorder: '#a07ee8', transitionColor: '#8d8d96', transitionLabelColor: '#d9d6cc',
     },
   });
 }
-// 图源里只写浅色色值（见 WRITING-GUIDE 第 6 节的图层配色）；深色模式下按表替换为对应的深色色值。
-const MMD_DARK = {
-  '#f8edcc': '#3a3010', '#b38300': '#f0b90b',   // 治理层
-  '#e3ebf9': '#1a2640', '#2f66c9': '#7ba5f5',   // 场景层 / 请求链路
-  '#ece6f8': '#261f3a', '#6b4fbb': '#a993e6',   // 安全域层 / 控制平面
-  '#fbead0': '#3b2a12', '#b65f00': '#f0a340',   // 落地层 / 观测与响应
-  '#fffefb': '#1a1a17', '#1d1c19': '#ebe9e2',   // 节点底色 / 文字
-  '#fae1e5': '#3d1a20', '#c93246': '#f6465d',   // bad
-  '#dcf2e7': '#12352a', '#0e8f63': '#2ebd85',   // ctl
+// 图源里只写浅色色值（见 WRITING-GUIDE 第 6 节）；渲染前统一换成 3b1b 深色画布上的配色：
+// 底色换成接近画布的暗色，边框换成明亮的线条色。
+const MMD_3B1B = {
+  '#f8edcc': '#17130a', '#b38300': '#f0b90b',   // 金：治理 / 观测
+  '#e3ebf9': '#0c1419', '#2f66c9': '#58c4dd',   // 蓝：场景 / 用户与输入
+  '#ece6f8': '#120e1c', '#6b4fbb': '#a07ee8',   // 紫：安全域 / 控制平面
+  '#fbead0': '#1a120a', '#b65f00': '#f4a15d',   // 橙：落地 / 执行与资源
+  '#fffefb': '#0e0e10', '#1d1c19': '#d9d6cc',   // 节点底色 / 文字
+  '#fae1e5': '#1c0d0e', '#c93246': '#fc6255',   // 红：失效点
+  '#dcf2e7': '#0c170f', '#0e8f63': '#83c167',   // 绿：控制点
 };
-const darkSrc = src => src.replace(/#[0-9a-f]{6}\b/gi, h => MMD_DARK[h.toLowerCase()] || h);
-// 拟物化：圆角 + 顶部高光（叠加一层同形状的渐变），阴影由 CSS 的 drop-shadow 负责。
-function skeuo(svg, dark) {
-  const NS = 'http://www.w3.org/2000/svg', id = svg.id + '-gloss';
-  let defs = svg.querySelector('defs');
-  if (!defs) { defs = document.createElementNS(NS, 'defs'); svg.insertBefore(defs, svg.firstChild); }
-  const top = dark ? .14 : .6, bottom = dark ? .25 : .07;
-  defs.insertAdjacentHTML('beforeend',
-    `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">` +
-    `<stop offset="0" stop-color="#fff" stop-opacity="${top}"/>` +
-    `<stop offset=".45" stop-color="#fff" stop-opacity="${top / 6}"/>` +
-    `<stop offset="1" stop-color="#000" stop-opacity="${bottom}"/></linearGradient>`);
-  svg.querySelectorAll('g.cluster > rect').forEach(r => { r.setAttribute('rx', 12); r.setAttribute('ry', 12); });
+const to3b1b = src => src.replace(/#[0-9a-f]{6}\b/gi, h => MMD_3B1B[h.toLowerCase()] || h);
+const EMOJI = /(\p{Extended_Pictographic}️?)/gu;
+// 3b1b 线稿：节点只描边、文字与描边同色；分层用虚线框；图标染成单色。
+function threeB1B(svg) {
+  const colorOf = el => { const c = getComputedStyle(el).stroke; return c && c !== 'none' ? c : '#f0b90b'; };
+  const tint = (root, color) => root.querySelectorAll('.nodeLabel, .cluster-label span, .cluster-label p, .label p, .label span, text').forEach(t => {
+    t.style.setProperty('color', color, 'important'); t.style.setProperty('fill', color, 'important');
+    if (EMOJI.test(t.textContent) && t.children.length === 0 && t.tagName !== 'text') {
+      t.innerHTML = t.innerHTML.replace(EMOJI, `<span style="color:transparent;text-shadow:0 0 0 ${color}">$1</span>`);
+    }
+    EMOJI.lastIndex = 0;
+  });
+  svg.querySelectorAll('g.cluster').forEach(g => {
+    const r = g.querySelector(':scope > rect'); if (!r) return;
+    const c = colorOf(r);
+    r.setAttribute('rx', 14); r.setAttribute('ry', 14);
+    r.style.setProperty('stroke-dasharray', '7 5', 'important');
+    r.style.setProperty('stroke-width', '1.3px', 'important');
+    tint(g.querySelector('.cluster-label') || g, c);
+  });
   svg.querySelectorAll('g.node').forEach(n => {
     const sh = n.querySelector(':scope > rect, :scope > polygon, :scope > circle, :scope > path, :scope > g > path');
     if (!sh) return;
-    if (sh.tagName === 'rect' && !(+sh.getAttribute('rx'))) { sh.setAttribute('rx', 7); sh.setAttribute('ry', 7); }
-    const gl = sh.cloneNode(false);
-    gl.removeAttribute('class'); gl.removeAttribute('id');
-    gl.style.setProperty('fill', `url(#${id})`, 'important');
-    gl.style.setProperty('stroke', 'none', 'important');
-    gl.style.pointerEvents = 'none';
-    sh.after(gl);
+    if (sh.tagName === 'rect' && !(+sh.getAttribute('rx'))) { sh.setAttribute('rx', 8); sh.setAttribute('ry', 8); }
+    n.querySelectorAll('rect, polygon, circle, path').forEach(x => x.style.setProperty('stroke-width', '1.7px', 'important'));
+    tint(n, colorOf(sh));
   });
+  svg.querySelectorAll('.edgeLabel').forEach(l => l.querySelectorAll('p, span').forEach(t => t.style.setProperty('color', '#b4b2aa', 'important')));
+  svg.style.backgroundColor = MMD_BG;
 }
 async function renderMermaid(root) {
   if (!window.mermaid) return;
@@ -106,14 +119,14 @@ async function renderMermaid(root) {
     const src = pre.dataset.src || pre.textContent;
     pre.dataset.src = src;
     try {
-      const { svg } = await mermaid.render('m' + (++mmdSeq), isDark() ? darkSrc(src) : src);
+      const { svg } = await mermaid.render('m' + (++mmdSeq), to3b1b(src));
       const holder = document.createElement('div');
       holder.innerHTML = svg;
       const el = holder.firstElementChild;
       wrap.querySelectorAll('svg').forEach(s => s.remove());
       pre.hidden = true;
       wrap.appendChild(el);
-      if (/^\s*(flowchart|graph)\b/.test(src)) skeuo(el, isDark());
+      threeB1B(el);
       const w = parseFloat(el.style.maxWidth) || 0;
       wrap.classList.toggle('wide', w > 900);
       if (!wrap.classList.contains('ready')) {
@@ -129,7 +142,7 @@ async function renderMermaid(root) {
     } catch (e) { pre.hidden = false; }
   }
 }
-function rerenderForTheme() { if (mmdTheme !== null && mmdTheme !== isDark()) { viewer.close(); mmdTheme = null; renderMermaid(view); } }
+function rerenderForTheme() {}  // 图表配色与页面主题无关，切换主题时不重绘
 
 // ---------- diagram viewer: click a diagram to open it full screen, then pan and zoom ----------
 const viewer = (() => {
