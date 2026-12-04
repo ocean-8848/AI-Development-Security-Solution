@@ -151,16 +151,16 @@ flowchart TB
     end
     subgraph SB["② 一次性沙箱 · 容器或虚拟机，任务结束即销毁"]
         direction LR
-        AG["Coding Agent"] --> PE["本地策略执行器<br/>命令 · 路径 · 权限模式"] --> WK["仓库工作副本"]
+        AG["🤖 Coding Agent"] --> PE["本地策略执行器<br/>命令 · 路径 · 权限模式"] --> WK["仓库工作副本"]
     end
     subgraph PL["③ 企业控制平面 · 沙箱的全部配置、凭证和出站都经过这里"]
         direction TB
         CFG["基线配置中心<br/>DEV-02"]
-        BR["令牌代理<br/>短期 · 限定范围 DEV-10"]
+        BR["🔑 令牌代理<br/>短期 · 限定范围 DEV-10"]
         MG["企业模型网关"]
         REG["企业包仓库镜像<br/>DEV-15"]
-        EP["出站代理<br/>域名允许列表 DEV-11"]
-        LOG["日志与检测<br/>DEV-16 / DEV-17"]
+        EP["🧱 出站代理<br/>域名允许列表 DEV-11"]
+        LOG["📜 日志与检测<br/>DEV-16 / DEV-17"]
     end
     subgraph CI["④ 代码托管与 CI · 代码进入主干的唯一路径"]
         direction LR

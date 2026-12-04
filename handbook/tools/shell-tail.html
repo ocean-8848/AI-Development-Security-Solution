@@ -74,6 +74,30 @@ const MMD_DARK = {
   '#dcf2e7': '#12352a', '#0e8f63': '#2ebd85',   // ctl
 };
 const darkSrc = src => src.replace(/#[0-9a-f]{6}\b/gi, h => MMD_DARK[h.toLowerCase()] || h);
+// 拟物化：圆角 + 顶部高光（叠加一层同形状的渐变），阴影由 CSS 的 drop-shadow 负责。
+function skeuo(svg, dark) {
+  const NS = 'http://www.w3.org/2000/svg', id = svg.id + '-gloss';
+  let defs = svg.querySelector('defs');
+  if (!defs) { defs = document.createElementNS(NS, 'defs'); svg.insertBefore(defs, svg.firstChild); }
+  const top = dark ? .14 : .6, bottom = dark ? .25 : .07;
+  defs.insertAdjacentHTML('beforeend',
+    `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0" stop-color="#fff" stop-opacity="${top}"/>` +
+    `<stop offset=".45" stop-color="#fff" stop-opacity="${top / 6}"/>` +
+    `<stop offset="1" stop-color="#000" stop-opacity="${bottom}"/></linearGradient>`);
+  svg.querySelectorAll('g.cluster > rect').forEach(r => { r.setAttribute('rx', 12); r.setAttribute('ry', 12); });
+  svg.querySelectorAll('g.node').forEach(n => {
+    const sh = n.querySelector(':scope > rect, :scope > polygon, :scope > circle, :scope > path, :scope > g > path');
+    if (!sh) return;
+    if (sh.tagName === 'rect' && !(+sh.getAttribute('rx'))) { sh.setAttribute('rx', 7); sh.setAttribute('ry', 7); }
+    const gl = sh.cloneNode(false);
+    gl.removeAttribute('class'); gl.removeAttribute('id');
+    gl.style.setProperty('fill', `url(#${id})`, 'important');
+    gl.style.setProperty('stroke', 'none', 'important');
+    gl.style.pointerEvents = 'none';
+    sh.after(gl);
+  });
+}
 async function renderMermaid(root) {
   if (!window.mermaid) return;
   initMermaid();
@@ -89,6 +113,7 @@ async function renderMermaid(root) {
       wrap.querySelectorAll('svg').forEach(s => s.remove());
       pre.hidden = true;
       wrap.appendChild(el);
+      if (/^\s*(flowchart|graph)\b/.test(src)) skeuo(el, isDark());
       const w = parseFloat(el.style.maxWidth) || 0;
       wrap.classList.toggle('wide', w > 900);
       if (!wrap.classList.contains('ready')) {

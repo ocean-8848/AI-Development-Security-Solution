@@ -50,13 +50,13 @@ Agent 与 AI 应用的区别是：**Agent 的输出会变成动作**。AI 应用
 
 ```mermaid
 flowchart LR
-    A["攻击者"] -->|"在公开仓库提交 Issue<br/>内含隐藏指令"| I["公开 Issue<br/>T4"]
-    U["开发者"] -->|"请 Agent 处理 Issue"| AG["Agent"]
+    A["🕵️ 攻击者"] -->|"在公开仓库提交 Issue<br/>内含隐藏指令"| I["公开 Issue<br/>T4"]
+    U["👤 开发者"] -->|"请 Agent 处理 Issue"| AG["🤖 Agent"]
     I -->|"被 Agent 读取"| AG
     AG -->|"读私有仓库<br/>R1"| P["私有仓库"]
     AG -->|"在公开仓库创建 PR<br/>R2"| O["公开 PR"]
     O --> L["私有数据公开"]
-    GW["策略网关<br/>会话已被 T4 污染"] -.->|"T4 × R1：人工确认"| P
+    GW["🛡️ 策略网关<br/>会话已被 T4 污染"] -.->|"T4 × R1：人工确认"| P
     GW -.->|"T4 × R2：拒绝<br/>出站到公开位置"| O
     TK["令牌只授权目标仓库"] -.-> P
     class I,O,L bad
@@ -237,26 +237,26 @@ stateDiagram-v2
 flowchart TB
     subgraph IN["① 输入层 · 每段内容进入上下文前都带信任等级标签"]
         direction TB
-        USER["用户<br/>T1"]
-        SRC["外部内容 T3 / T4<br/>网页 · 邮件 · 工单"]
+        USER["👤 用户<br/>T1"]
+        SRC["🌐 外部内容 T3 / T4<br/>网页 · 邮件 · 工单"]
     end
     subgraph AGL["② Agent 层 · 模型只提出请求，不直接执行"]
-        ORCH["Agent 编排器<br/>模型 + 规划"]
+        ORCH["🤖 Agent 编排器<br/>模型 + 规划"]
     end
     subgraph CTRL["③ 控制平面 · 位于模型之外，模型无法修改"]
         direction TB
-        GW["策略网关<br/>工具调用的唯一出入口"]
+        GW["🛡️ 策略网关<br/>工具调用的唯一出入口"]
         PE["策略引擎<br/>T×R 矩阵 · 污点状态 · 预算"]
-        AP["人工确认服务"]
-        CB["凭证代理<br/>短期 · 限定范围的令牌"]
-        KS["紧急停止开关"]
+        AP["✋ 人工确认服务"]
+        CB["🔑 凭证代理<br/>短期 · 限定范围的令牌"]
+        KS["⏹️ 紧急停止开关"]
     end
     subgraph EXEC["④ 执行层"]
         TOOLS["工具 / MCP Server<br/>沙箱 · 出站白名单"]
     end
     subgraph OBS["⑤ 观测层"]
         direction LR
-        LOG["审计日志"] --> SIEM["监控与检测（15）"]
+        LOG["📜 审计日志"] --> SIEM["监控与检测（15）"]
     end
     IN ==>|"带标签进入上下文"| AGL
     AGL ==>|"工具调用请求"| CTRL

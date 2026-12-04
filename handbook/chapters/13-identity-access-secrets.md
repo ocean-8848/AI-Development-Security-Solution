@@ -43,7 +43,7 @@ AI 系统给身份管理带来三个新问题：
 
 ```mermaid
 flowchart LR
-    U["普通员工<br/>无权查看薪酬数据"] -->|"提问：列出部门薪酬"| APP["AI 应用"]
+    U["👤 普通员工<br/>无权查看薪酬数据"] -->|"提问：列出部门薪酬"| APP["AI 应用"]
     APP -->|"用应用自己的服务账号检索<br/>（权限：全部 HR 数据）"| HR["HR 系统"]
     HR -->|"返回全部薪酬数据"| APP
     APP -->|"回答"| U
@@ -153,18 +153,18 @@ sequenceDiagram
 ```mermaid
 flowchart TB
     subgraph RUN["① AI 运行环境 · 不持有任何长期密钥"]
-        AG["Agent / AI 应用<br/>工作负载身份"]
+        AG["🤖 Agent / AI 应用<br/>工作负载身份"]
     end
     subgraph CP["② 凭证控制平面 · 决定发什么凭证"]
         direction LR
-        WI["工作负载身份签发"] --> BRK["密钥代理<br/>按需签发短期凭证"]
+        WI["工作负载身份签发"] --> BRK["🔑 密钥代理<br/>按需签发短期凭证"]
         JIT["即时提权服务<br/>需人工批准"] --> BRK
         REV["吊销服务<br/>按 AI 身份一键吊销"] --> BRK
-        BRK --> VAULT[("密钥库<br/>长期密钥只存于此")]
+        BRK --> VAULT[("🔐 密钥库<br/>长期密钥只存于此")]
     end
     subgraph EXE["③ 执行路径 · 凭证交给网关，不进入模型上下文"]
         direction LR
-        GW["策略网关"] -->|"执行时注入凭证"| API["下游服务 / 模型 API"]
+        GW["🛡️ 策略网关"] -->|"执行时注入凭证"| API["下游服务 / 模型 API"]
     end
     subgraph DET["④ 持续检测"]
         SCAN["密钥扫描<br/>代码 · 提示 · 知识库 · 日志 · 模型输出"]

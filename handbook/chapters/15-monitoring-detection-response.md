@@ -34,7 +34,7 @@
 
 ```mermaid
 flowchart LR
-    A["攻击者"] -->|"网页中埋指令"| T4["T4 外部内容"]
+    A["🕵️ 攻击者"] -->|"网页中埋指令"| T4["T4 外部内容"]
     T4 --> AG["Agent 会话"]
     AG -->|"读取 D3 数据"| R1["工具：查询客户记录 R1"]
     AG -->|"外发数据"| R2["工具：发送邮件 R2"]
@@ -165,23 +165,23 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    RT["红队与持续测试 DET-13 / DET-14<br/>注入模拟攻击，验证告警能产生"]
+    RT["🎯 红队与持续测试 DET-13 / DET-14<br/>注入模拟攻击，验证告警能产生"]
     subgraph SRC["① 数据源"]
         direction TB
-        GW["策略网关<br/>模型调用 · 工具调用 · 决策"]
+        GW["🛡️ 策略网关<br/>模型调用 · 工具调用 · 决策"]
         APV["人工确认系统"]
         PLG["插件与 AI 资产清单<br/>安装 · 变更事件"]
         BILL["提供方用量与账单"]
-        NET["出口代理 / DNS"]
-        IDP["身份提供方<br/>令牌签发与撤销"]
+        NET["🧱 出口代理 / DNS"]
+        IDP["🪪 身份提供方<br/>令牌签发与撤销"]
     end
     subgraph PIPE["② 采集与存储"]
         direction LR
-        COL["采集与标准化<br/>统一字段 · 脱敏 DET-06"] --> STORE["日志存储<br/>只追加 · 访问控制 · 保留期"]
+        COL["采集与标准化<br/>统一字段 · 脱敏 DET-06"] --> STORE[("🗄️ 日志存储<br/>只追加 · 访问控制 · 保留期")]
     end
     subgraph ANA["③ 检测与分诊"]
         direction LR
-        SIEM["SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 14 章）"]
+        SIEM["🚨 SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 14 章）"]
     end
     subgraph RESP["④ 响应"]
         direction LR
@@ -250,20 +250,34 @@ flowchart TB
 ### 5.5 事件响应流程
 
 ```mermaid
-flowchart TD
-    D["检测与上报<br/>SIEM 告警 · 员工报告 · 提供方通知"] --> T["分诊与定级<br/>SEV1–SEV4"]
-    T --> C{"需要立即止损？<br/>SEV1–SEV2"}
-    C -->|"是"| CT["遏制<br/>撤销令牌 · 禁用插件<br/>熔断开关 · 切换备用模型"]
-    C -->|"否"| INV["调查<br/>按 trace_id 还原会话"]
-    CT --> INV
-    INV --> ER["根除<br/>移除恶意插件或数据<br/>修复策略 · 轮换凭证"]
-    ER --> RC["恢复<br/>灰度恢复能力<br/>加强监控 7 天"]
-    RC --> PM["复盘<br/>根因 · 时间线 · 控制失效点"]
-    PM --> UP["更新准入与约束规则<br/>T01 评审项 · 网关策略 · 检测用例"]
-    PM --> TS["攻击输入加入持续测试集"]
-    UP -.->|"闭环"| D
+flowchart TB
+    subgraph P1["① 发现与分诊"]
+        direction LR
+        D["检测与上报<br/>SIEM 告警 · 员工报告 · 提供方通知"] --> T["分诊与定级<br/>SEV1–SEV4"]
+    end
+    subgraph P2["② 遏制与调查"]
+        direction LR
+        C{"需要立即止损？<br/>SEV1–SEV2"} -->|"是"| CT["遏制<br/>撤销令牌 · 禁用插件<br/>熔断开关 · 切换备用模型"] --> INV["调查<br/>按 trace_id 还原会话"]
+        C -->|"否"| INV
+    end
+    subgraph P3["③ 根除与恢复"]
+        direction LR
+        ER["根除<br/>移除恶意插件或数据<br/>修复策略 · 轮换凭证"] --> RC["恢复<br/>灰度恢复能力<br/>加强监控 7 天"]
+    end
+    subgraph P4["④ 复盘与改进 · 结论回到准入和检测，形成闭环"]
+        direction LR
+        PM["复盘<br/>根因 · 时间线 · 控制失效点"] --> UP["更新准入与约束规则<br/>T01 评审项 · 网关策略 · 检测用例"]
+        PM --> TS["攻击输入加入持续测试集"]
+    end
+    P1 ==> P2
+    P2 ==> P3
+    P3 ==> P4
     class CT,UP ctl
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style P1 fill:#e3ebf9,stroke:#2f66c9
+    style P2 fill:#fae1e5,stroke:#c93246
+    style P3 fill:#fbead0,stroke:#b65f00
+    style P4 fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

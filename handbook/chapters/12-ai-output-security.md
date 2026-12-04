@@ -49,12 +49,12 @@ AI 输出（AI Output）：模型生成的全部内容，包括自然语言文�
 
 ```mermaid
 flowchart LR
-    AT["攻击者"] -->|"在邮件或文档中埋指令"| DOC["外部内容 T4"]
+    AT["🕵️ 攻击者"] -->|"在邮件或文档中埋指令"| DOC["🌐 外部内容 T4"]
     DOC --> CTX["模型上下文<br/>同时含有内部数据"]
     CTX --> M["模型"]
     M --> OUT["输出：图片地址<br/>查询参数中带有内部数据"]
     OUT --> RND["客户端渲染"]
-    RND -->|"自动请求图片"| SRV["攻击者服务器<br/>从访问日志中读取数据"]
+    RND -->|"自动请求图片"| SRV["🕵️ 攻击者服务器<br/>从访问日志中读取数据"]
     C1["OUT-05 图片与链接域名允许列表"] -.->|"阻断"| RND
     C2["OUT-09 输出侧数据检测"] -.->|"阻断"| OUT
     C3["CSP 限制可加载的图片来源"] -.->|"阻断"| SRV
@@ -113,33 +113,36 @@ flowchart LR
 ## 5. 参考架构：输出校验流水线
 
 ```mermaid
-flowchart TD
-    M["模型输出"] --> LIM{"长度与频率<br/>是否超限 OUT-12"}
-    LIM -->|"超限"| BLK["拦截并记录"]
-    LIM --> TYPE{"输出去向"}
-    TYPE -->|"程序处理"| SCH["结构化模式校验 OUT-02<br/>字段 · 类型 · 取值范围"]
-    TYPE -->|"展示给用户"| DLP["敏感数据检测 OUT-09<br/>密钥 · 个人信息 · 系统提示"]
-    TYPE -->|"代码"| CODE["代码门禁 OUT-07 / OUT-08<br/>SAST · 密钥扫描 · 依赖存在性"]
-    SCH -->|"不符合"| BLK
-    SCH --> SINK["按去向编码 OUT-04<br/>参数化查询 · 参数数组 · HTML 编码"]
-    SINK --> URL{"含 URL 且<br/>服务端获取？"}
-    URL -->|"是"| SSRF["SSRF 防护 OUT-06"]
-    URL -->|"否"| EXEC["下游系统 / 工具调用<br/>由策略网关按 T × R 决策"]
-    SSRF --> EXEC
-    DLP -->|"命中"| RED["遮蔽或拦截"]
-    DLP --> SAFE["内容安全检查 OUT-10<br/>面向公众时必须"]
-    RED --> SAFE
-    SAFE --> MD["Markdown 净化 OUT-05<br/>图片域名允许列表 · 链接显示真实域名"]
-    MD --> LBL["AI 生成内容标识 OUT-11"]
-    LBL --> UI["客户端渲染<br/>CSP 强制执行"]
-    CODE -->|"高危问题"| BLK
-    CODE --> REV["人工审查 DEV-14"]
-    BLK -.-> LOG["校验日志 OUT-14"]
-    RED -.-> LOG
-    class BLK,RED bad
-    class SCH,DLP,CODE,SINK,SSRF,MD,LBL ctl
+flowchart TB
+    subgraph P1["① 通用检查 · 全部输出"]
+        direction LR
+        M["💬 模型输出"] --> LIM{"长度与频率超限？<br/>OUT-12"} -->|"超限"| BLK["拦截并记录<br/>OUT-14"]
+    end
+    subgraph P2["② 按输出去向分流 · 每条通道独立检查"]
+        direction LR
+        subgraph LC["通道 C · 代码"]
+            direction LR
+            CODE["代码门禁 OUT-07 / 08<br/>高危问题直接拦截"] --> REV["人工审查<br/>DEV-14"]
+        end
+        subgraph LB["通道 B · 展示给用户"]
+            direction LR
+            DLP["敏感数据检测<br/>OUT-09 · 命中即遮蔽"] --> SAFE["内容安全<br/>OUT-10"] --> MD["Markdown 净化<br/>OUT-05"] --> LBL["AI 生成标识<br/>OUT-11"] --> UI["客户端渲染<br/>CSP"]
+        end
+        subgraph LA["通道 A · 程序处理"]
+            direction LR
+            SCH["模式校验<br/>OUT-02"] --> SINK["按去向编码<br/>OUT-04"] --> SSRF["服务端取 URL 时<br/>SSRF 防护 OUT-06"] --> EXEC["下游系统 / 工具<br/>网关按 T × R 决策"]
+        end
+    end
+    P1 ==>|"未超限：按去向进入对应通道；不符合即拦截并记录"| P2
+    class BLK bad
+    class SCH,DLP,CODE,SINK,SSRF,MD,LBL,SAFE ctl
     classDef bad fill:#fae1e5,stroke:#c93246
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style P1 fill:#e3ebf9,stroke:#2f66c9
+    style P2 fill:#ece6f8,stroke:#6b4fbb
+    style LA fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
+    style LB fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
+    style LC fill:#fffefb,stroke:#6b4fbb,stroke-dasharray:4 3
 ```
 
 读图要点：

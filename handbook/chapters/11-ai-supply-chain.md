@@ -57,7 +57,7 @@ AI 供应链比传统软件供应链多出三类风险：
 
 ```mermaid
 flowchart LR
-    AT["攻击者"] -->|"仿冒名称发布"| P1["恶意插件 / 包"]
+    AT["🕵️ 攻击者"] -->|"仿冒名称发布"| P1["恶意插件 / 包"]
     AT -->|"盗取维护者令牌"| P2["合法组件的恶意新版本"]
     AT -->|"抢注 AI 编造的包名"| P3["幻觉包名"]
     AT -->|"上传 pickle 模型"| P4["恶意模型文件"]
@@ -135,26 +135,37 @@ flowchart LR
 ### 5.1 插件准入流水线
 
 ```mermaid
-flowchart TD
-    SUB["提交准入申请<br/>来源 · 版本 · 用途 · 负责人"] --> TIER{"来源信任等级"}
-    TIER -->|"T4 未审查"| SS["静态扫描<br/>恶意模式 · 已知漏洞 · 隐藏字符"]
-    TIER -->|"T3 已审查组件的更新"| DIFF["差异比对<br/>代码 · 工具描述 · 权限声明"]
-    DIFF --> SS
-    SS -->|"命中阻断级红旗"| REJ["拒绝并记录"]
-    SS --> CR["人工代码审查<br/>按红旗表逐项检查"]
-    CR -->|"不通过"| REJ
-    CR --> SBX["隔离环境动态测试<br/>网络 · 文件 · 进程 · 环境变量"]
-    SBX -->|"行为超出声明"| REJ
-    SBX --> PIN["锁定版本 · 记录哈希<br/>企业签名"]
-    PIN --> REG["发布到企业内部仓库<br/>登记 AI-BOM · 定为 T3"]
-    REG --> RUN["按最小权限部署使用"]
-    REG --> RS["持续复扫<br/>情报比对 · 行为基线"]
-    RS -->|"发现异常"| DOWN["下架 · 阻断 · 轮换凭证"]
-    RS -->|"上游发布新版本"| DIFF
+flowchart TB
+    subgraph P1["① 申请与分流"]
+        direction LR
+        SUB["提交准入申请<br/>来源 · 版本 · 用途 · 负责人"] -->|"T3 已审查组件的更新"| DIFF["差异比对<br/>代码 · 工具描述 · 权限声明"]
+    end
+    subgraph P2["② 三道检查 · 任一不通过即拒绝并记录"]
+        direction LR
+        SS["静态扫描<br/>恶意模式 · 已知漏洞 · 隐藏字符"] --> CR["人工代码审查<br/>按红旗表逐项检查"] --> SBX["隔离环境动态测试<br/>网络 · 文件 · 进程 · 环境变量"]
+        SS -->|"阻断级红旗"| REJ["⛔ 拒绝并记录"]
+        CR -->|"不通过"| REJ
+        SBX -->|"行为超出声明"| REJ
+    end
+    subgraph P3["③ 发布"]
+        direction LR
+        PIN["锁定版本 · 记录哈希<br/>企业签名"] --> REG["发布到企业内部仓库<br/>登记 AI-BOM · 定为 T3"] --> RUN["按最小权限部署使用"]
+    end
+    subgraph P4["④ 持续监控"]
+        direction LR
+        RS["持续复扫<br/>情报比对 · 行为基线<br/>上游新版本回到第 ① 步"] -->|"发现异常"| DOWN["下架 · 阻断 · 轮换凭证"]
+    end
+    P1 ==>|"T4 未审查：直接进入完整检查<br/>T3 更新：差异比对后进入检查"| P2
+    P2 ==>|"三道检查全部通过"| P3
+    P3 ==>|"已发布组件"| P4
     class REJ,DOWN bad
     class SS,CR,SBX,PIN,RS ctl
     classDef bad fill:#fae1e5,stroke:#c93246
     classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style P1 fill:#e3ebf9,stroke:#2f66c9
+    style P2 fill:#ece6f8,stroke:#6b4fbb
+    style P3 fill:#fbead0,stroke:#b65f00
+    style P4 fill:#f8edcc,stroke:#b38300
 ```
 
 读图要点：

@@ -45,12 +45,12 @@
 
 ```mermaid
 flowchart LR
-    E["员工"] -->|"粘贴源代码、合同"| P["提示 / 上传文件"]
+    E["👤 员工"] -->|"粘贴源代码、合同"| P["提示 / 上传文件"]
     E -->|"用个人邮箱注册"| PA["个人账号 / 消费者版本"]
     E -->|"安装扩展"| EXT["AI 浏览器扩展"]
     E -->|"授权日历与会议"| BOT["AI 会议机器人"]
     E -->|"授权网盘与邮箱"| CON["连接器"]
-    P --> GW["AI 网关 / DLP"]
+    P --> GW["🛡️ AI 网关 / DLP"]
     GW -->|"放行 D1–D3（按工具等级）"| ENT["企业租户<br/>不训练 · 有保留期 · SSO"]
     GW -->|"拦截 D4"| BLK["拦截并提示替代工具"]
     PA --> LEAK["数据进入供应商训练或长期保留"]
@@ -150,14 +150,14 @@ DLP 处理规则：
 flowchart TB
     subgraph EP["① 员工终端 · 受管设备"]
         direction TB
-        U["员工"]
+        U["👤 员工"]
         BR["受管浏览器<br/>扩展白名单"]
     end
     subgraph GWZ["② 企业控制层 · 身份与出口"]
         direction TB
-        IDP["企业身份系统<br/>SSO · SCIM · MFA"]
-        SWG["SWG / CASB<br/>网址分类 · 影子 AI 发现"]
-        AGW["AI 网关<br/>DLP · 脱敏 · 审计"]
+        IDP["🪪 企业身份系统<br/>SSO · SCIM · MFA"]
+        SWG["🛡️ SWG / CASB<br/>网址分类 · 影子 AI 发现"]
+        AGW["🛡️ AI 网关<br/>DLP · 脱敏 · 审计"]
     end
     subgraph SV["③ AI 服务"]
         direction TB
@@ -170,7 +170,7 @@ flowchart TB
         CONS["未批准 / 消费者版本<br/>AI 服务"]
     end
     subgraph OBS["④ 观测层"]
-        SIEM["SIEM / 日志平台"]
+        SIEM["🚨 SIEM / 日志平台"]
     end
     EP ==>|"SSO 登录 · 全部 AI 流量经企业出口"| GWZ
     GWZ ==>|"批准的服务：DLP 检查后放行，会话由 SSO 签发<br/>未批准的服务：阻断并引导到批准工具"| SV
@@ -197,21 +197,31 @@ flowchart TB
 ### 5.2 员工决策流程："我能粘贴这些内容吗？"
 
 ```mermaid
-flowchart TD
-    S["我要把内容输入 AI 工具"] --> Q0{"内容包含密钥、密码、<br/>Token 或私钥？"}
-    Q0 -->|"是"| NO1["禁止输入<br/>已输入则按泄露处理并轮换"]
-    Q0 -->|"否"| Q1{"工具在批准清单中？<br/>我用企业账号登录？"}
-    Q1 -->|"否"| NO2["禁止输入<br/>改用批准工具或申请准入"]
-    Q1 -->|"是"| Q2{"内容的数据等级"}
-    Q2 -->|"D1 公开"| OK["可以输入"]
-    Q2 -->|"D2 内部"| OK
-    Q2 -->|"D3 机密"| Q3{"工具允许 D3？"}
-    Q3 -->|"是"| Q4{"能先删除姓名、<br/>账号、金额吗？"}
-    Q4 -->|"能"| OK2["脱敏后输入"]
-    Q4 -->|"不能"| OK3["可以输入<br/>只用于本人工作任务"]
-    Q3 -->|"否"| NO3["禁止输入<br/>换用允许 D3 的工具"]
-    Q2 -->|"D4 受限"| NO4["禁止输入<br/>需要使用时提交 S3 场景评审"]
-    Q2 -->|"不确定"| ASK["按 D3 处理<br/>或询问数据所有者"]
+flowchart TB
+    subgraph G1["① 门槛检查 · 任一不通过即禁止输入"]
+        direction LR
+        Q0{"含密钥、密码<br/>Token、私钥？"} -->|"否"| Q1{"批准工具 +<br/>企业账号？"}
+        Q0 -->|"是"| NO1["⛔ 禁止输入<br/>已输入则按泄露处理并轮换"]
+        Q1 -->|"否"| NO2["⛔ 禁止输入<br/>改用批准工具或申请准入"]
+    end
+    subgraph G2["② 按数据等级判断"]
+        direction LR
+        Q2{"数据<br/>等级？"}
+        Q2 -->|"D1 公开 / D2 内部"| OK["可以输入"]
+        Q2 -->|"D4 受限"| NO4["⛔ 禁止输入<br/>需要时提交 S3 场景评审"]
+        Q2 -->|"不确定"| ASK["按 D3 处理<br/>或询问数据所有者"]
+        Q2 -->|"D3 机密"| Q3{"工具允许<br/>D3？"}
+        ASK -.-> Q3
+        Q3 -->|"是"| OK2["先删除姓名、账号、金额再输入<br/>无法删除时只用于本人工作任务"]
+        Q3 -->|"否"| NO3["⛔ 禁止输入<br/>换用允许 D3 的工具"]
+    end
+    G1 ==>|"两项检查都通过"| G2
+    class NO1,NO2,NO3,NO4 bad
+    class OK,OK2 ctl
+    classDef bad fill:#fae1e5,stroke:#c93246
+    classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    style G1 fill:#e3ebf9,stroke:#2f66c9
+    style G2 fill:#ece6f8,stroke:#6b4fbb
 ```
 
 读图要点：

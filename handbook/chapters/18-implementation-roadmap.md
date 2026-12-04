@@ -115,7 +115,7 @@ gantt
 ```mermaid
 flowchart TB
     subgraph L1["决策层"]
-        SP["高管发起人<br/>批准政策、预算与风险接受"]
+        SP["👔 高管发起人<br/>批准政策、预算与风险接受"]
     end
     subgraph L2["协调层"]
         WG["AI 安全工作组<br/>安全负责人牵头"]

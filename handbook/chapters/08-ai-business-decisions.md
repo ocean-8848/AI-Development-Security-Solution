@@ -146,20 +146,23 @@ flowchart LR
 ### 5.1 自主等级选取流程
 
 ```mermaid
-flowchart TD
-    S["新的 AI 决策场景"] --> L{"场景等级<br/>（见 01 章定级）"}
+flowchart TB
+    L{"新的 AI 决策场景<br/>S 等级（见 01 章定级）"}
     L -->|"S3"| R3{"决定可以撤销吗？<br/>撤销成本低吗？"}
     L -->|"S2"| R2{"决定可以撤销吗？"}
     L -->|"S1"| A3a["A3 AI 决定<br/>事后抽样 ≥ 5%"]
     R3 -->|"不可撤销"| A1a["A1 AI 建议<br/>人独立决定"]
-    R3 -->|"可撤销但成本高"| A2a["A2 人工逐一复核<br/>双人复核可选"]
-    R3 -->|"可撤销且成本低"| A2b["A2 人工逐一复核"]
+    R3 -->|"可撤销"| A2a["A2 人工逐一复核<br/>撤销成本高时可加双人复核"]
     R2 -->|"不可撤销"| A2c["A2 人工逐一复核"]
     R2 -->|"可撤销"| Q{"单笔影响低于<br/>业务设定的金额阈值？"}
     Q -->|"是"| A3b["A3 AI 决定<br/>熔断 + 抽样 + 申诉"]
     Q -->|"否"| A2d["A2 人工逐一复核"]
-    class A1a,A2a,A2b,A2c,A2d,A3a,A3b ctl
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
+    class A1a hi
+    class A2a,A2c,A2d mid
+    class A3a,A3b lo
+    classDef hi fill:#fae1e5,stroke:#c93246
+    classDef mid fill:#f8edcc,stroke:#b38300
+    classDef lo fill:#dcf2e7,stroke:#0e8f63
 ```
 
 读图要点：

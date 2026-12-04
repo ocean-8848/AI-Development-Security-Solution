@@ -49,8 +49,8 @@ AI 系统改变了数据的流动方式。传统系统中，数据存放在数�
 ```mermaid
 flowchart LR
     SRC["源系统<br/>网盘 · Wiki · 工单"] -->|"同步文档"| ING["入库管道"]
-    EXTC["外部内容 T4"] -->|"未审查即入库"| ING
-    ING -->|"丢失文档 ACL"| VDB["向量库"]
+    EXTC["🌐 外部内容 T4"] -->|"未审查即入库"| ING
+    ING -->|"丢失文档 ACL"| VDB[("🗄️ 向量库")]
     U["低权限员工"] -->|"提问"| RAG["RAG 应用"]
     RAG -->|"检索不按用户过滤"| VDB
     VDB -->|"返回无权访问的片段"| RAG
@@ -158,7 +158,7 @@ flowchart TB
         direction TB
         S1["业务系统<br/>D2–D4"]
         S2["文档与 Wiki<br/>D1–D3"]
-        S3["外部内容<br/>T4"]
+        S3["🌐 外部内容<br/>T4"]
     end
     subgraph ING["② 入库控制"]
         direction LR
@@ -166,7 +166,7 @@ flowchart TB
     end
     subgraph STORE["③ AI 数据存储"]
         direction TB
-        V["向量库<br/>保留文档 ACL"]
+        V[("🗄️ 向量库<br/>保留文档 ACL")]
         T["训练 / 微调数据集<br/>登记来源与许可"]
     end
     subgraph USE["④ 使用控制"]
@@ -180,12 +180,12 @@ flowchart TB
     end
     subgraph OUTL["⑥ 输出控制"]
         direction LR
-        C5["C5 输出检查<br/>PII · 机密泄露"] --> OUT["用户 / 业务系统"]
+        C5["C5 输出检查<br/>PII · 机密泄露"] --> OUT["👤 用户 / 业务系统"]
     end
     subgraph TRACE["贯穿各层 · 可追溯"]
         direction TB
         LIN["血缘记录<br/>来源 → 存储 → 模型"]
-        LOG["日志<br/>只存哈希与元数据"]
+        LOG["📜 日志<br/>只存哈希与元数据"]
     end
     SRC ==>|"外部内容先经来源审查"| ING
     ING ==>|"只写入已分级、已最小化的数据"| STORE
