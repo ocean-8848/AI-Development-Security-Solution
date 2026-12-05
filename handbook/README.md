@@ -127,6 +127,7 @@ flowchart TB
 |---|---|---|
 | 17 | [审计清单与成熟度模型](chapters/17-audit-checklist-maturity.md) | 全部控制要求汇总、L1–L4 判定规则、审计方法 |
 | 18 | [实施路线图](chapters/18-implementation-roadmap.md) | 90 天三阶段计划、组织与预算、里程碑与度量 |
+| 19 | [场景拆解与产品工具](chapters/19-scenario-tooling.md) | 7 个使用场景的子场景与控制链路、20 个组件目录、场景 × 组件矩阵、建设顺序 |
 
 ### 附录 · 模板
 
