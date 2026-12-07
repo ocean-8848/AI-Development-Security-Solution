@@ -74,7 +74,9 @@ uv run adss siem otel
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 统一遥测字段；会话与输入来源关联；必选检测用例；采集完整性监控；用量突增告警 |
-| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-16；[07](../chapters/07-agent-automation.md)：AGT-21；[12](../chapters/12-ai-output-security.md)：OUT-15；[13](../chapters/13-identity-access-secrets.md)：IAM-22；[15](../chapters/15-monitoring-detection-response.md)：DET-04、DET-05、DET-09、DET-10、DET-11、DET-12 |
+| 怎样起作用 | 检查、记录。前提：定时运行；由人或 K17 处置告警 |
+| 完全做到的控制 | [DET-10](../chapters/15-monitoring-detection-response.md) |
+| 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用 |
 | 设计参考 | Sigma 关联规则 |
 | 验证 | 自动化测试 |
 | 局限 | 批处理，不是实时；突增和新值规则需要历史数据；生产环境把规则和字段迁移到 SIEM |
@@ -105,7 +107,9 @@ uv run adss respond undo <处置编号> --by <安全人员>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 一键执行：吊销令牌、禁用插件、下架组件、Kill Switch、下线索引、回滚模型 |
-| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-17；[07](../chapters/07-agent-automation.md)：AGT-24；[09](../chapters/09-model-security.md)：MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-15；[11](../chapters/11-ai-supply-chain.md)：SCM-18；[13](../chapters/13-identity-access-secrets.md)：IAM-14、IAM-15；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-24（部分：停止和吊销，没有清理步骤）；[15](../chapters/15-monitoring-detection-response.md)：DET-02、DET-16 |
+| 怎样起作用 | 拦截、记录。前提：K06、K07 和 K15 在路径上；由人在提供方吊销密钥 |
+| 完全做到的控制 | [DET-16](../chapters/15-monitoring-detection-response.md) |
+| 部分做到的控制 | [APP-17](../chapters/06-ai-applications-rag.md)：由安全人员启动下线剧本；没有告警自动触发<br>[MDL-18](../chapters/09-model-security.md)：停用模型并可撤销停用；回滚到旧版本是人工步骤<br>[DAT-15](../chapters/10-data-security-privacy.md)：由安全人员启动下线剧本；不评估影响，不跟踪通知时限<br>[SCM-18](../chapters/11-ai-supply-chain.md)：从内部仓库撤销并统计安装数；设备清理和凭证轮换由人工完成<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌并停用密钥库条目；不在提供方吊销 API Key<br>[IAM-15](../chapters/13-identity-access-secrets.md)：先停用库中的密钥并列出调查步骤；不在提供方吊销<br>[AUD-24](../chapters/14-ai-assisted-security-audit.md)：停止 Agent、断开代理连接并吊销令牌；没有测试后的清理步骤<br>[DET-02](../chapters/15-monitoring-detection-response.md)：提供吊销、停用和停止动作；没有上线前的可用性检查<br>[DET-15](../chapters/15-monitoring-detection-response.md)：停止 Agent 并保存相关日志；不保存会话上下文，不撤销操作和恢复数据 |
 | 设计参考 | CACAO；SOAR 的逐步审批 |
 | 验证 | 自动化测试 |
 | 局限 | 只能停用 ADSS 管理的对象；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |

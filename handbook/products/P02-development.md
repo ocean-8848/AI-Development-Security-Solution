@@ -72,7 +72,9 @@ uv run adss design-review samples/docs/prd-risky.md --facts --card 资产卡片.
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 从需求文档提取输入、操作和数据；计算 S 等级；列出缺少的安全设计；生成资产卡片 |
-| 支持的控制 | [02](../chapters/02-ai-governance.md)：GOV-03；[20](../chapters/20-product-lifecycle.md)：PDL-02、PDL-03、PDL-04、PDL-05 |
+| 怎样起作用 | 检查、生成。前提：由评审人核对事实，由发布流程按结果放行 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [GOV-03](../chapters/02-ai-governance.md)：建议等级并生成资产卡片草稿；不登记，不阻止上线<br>[PDL-02](../chapters/20-product-lifecycle.md)：分析前脱敏号码，S2 以上检查保留时间；不脱敏姓名，L3 内容仍会发送<br>[PDL-04](../chapters/20-product-lifecycle.md)：S2 以上检查滥用、失败处理和人工兜底；不检查数据清单<br>[PDL-05](../chapters/20-product-lifecycle.md)：按矩阵标出高风险组合；不生成威胁模型 |
 | 设计参考 | STRIDE 类威胁建模工具 |
 | 验证 | 自动化测试；真实模型：有缺口的需求判为 S3，完整的需求没有缺口 |
 | 局限 | 没有写进文档的功能看不到；上线前要比对实际权限 |
@@ -102,7 +104,9 @@ uv run adss proto-check samples/proto/good         # 应该通过
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查行级权限、前端密钥、服务端鉴权、公开存储和生产连接 |
-| 支持的控制 | [12](../chapters/12-ai-output-security.md)：OUT-03；[13](../chapters/13-identity-access-secrets.md)：IAM-17；[20](../chapters/20-product-lifecycle.md)：PDL-06、PDL-07 |
+| 怎样起作用 | 检查。前提：由发布流程按退出码阻止上线 |
+| 完全做到的控制 | [PDL-07](../chapters/20-product-lifecycle.md) |
+| 部分做到的控制 | [OUT-03](../chapters/12-ai-output-security.md)：找出直接输出 HTML 和拼接 SQL 的代码；不校验模型输出<br>[IAM-17](../chapters/13-identity-access-secrets.md)：查浏览器中的密钥和无登录检查的接口；不查用户限额和临时令牌<br>[PDL-06](../chapters/20-product-lifecycle.md)：找出直连生产库的连接串；不设到期日 |
 | 设计参考 | 生成式应用的公开事件 |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查；线上配置可能与文件不同 |
@@ -134,7 +138,9 @@ uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查 AI 参与标注、独立批准、测试弱化、新增依赖、控制文件修改和变更大小 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-14、DEV-15、DEV-18；[12](../chapters/12-ai-output-security.md)：OUT-08；[20](../chapters/20-product-lifecycle.md)：PDL-09、PDL-10、PDL-11、PDL-12、PDL-13；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-06 |
+| 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并，由平台提供批准人 |
+| 完全做到的控制 | [PDL-10](../chapters/20-product-lifecycle.md) |
+| 部分做到的控制 | [DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[DEV-15](../chapters/05-ai-assisted-development.md)：合并前查新增依赖是否存在和首发时间；不限制镜像和安装脚本<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
 | 设计参考 | 代码平台对 Agent PR 的限制；Linux 内核的标注格式 |
 | 验证 | 自动化测试 |
 | 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写 |
@@ -166,7 +172,9 @@ uv run adss audit bench samples/audit              # 测量模型，需要模型
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 审计任务编排；多模型交叉分析；结构化发现；人工验证与签字；精确率与召回率度量 |
-| 支持的控制 | [14](../chapters/14-ai-assisted-security-audit.md)：AUD-01、AUD-02、AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12、AUD-13、AUD-17（部分：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由） |
+| 怎样起作用 | 检查、记录。前提：由人验证和签字，发布流程读取结论 |
+| 完全做到的控制 | [AUD-02](../chapters/14-ai-assisted-security-audit.md)、[AUD-04](../chapters/14-ai-assisted-security-audit.md)、[AUD-05](../chapters/14-ai-assisted-security-audit.md)、[AUD-06](../chapters/14-ai-assisted-security-audit.md)、[AUD-07](../chapters/14-ai-assisted-security-audit.md)、[AUD-09](../chapters/14-ai-assisted-security-audit.md)、[AUD-10](../chapters/14-ai-assisted-security-audit.md)、[AUD-12](../chapters/14-ai-assisted-security-audit.md) |
+| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由 |
 | 设计参考 | AIxCC 的"发现 + 证明" |
 | 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷） |
 | 局限 | 按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |

@@ -77,7 +77,9 @@ uv run adss baseline check examples/baseline.yaml
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-02、DEV-06、DEV-08、DEV-09；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-26、CLD-27、CLD-42 |
+| 怎样起作用 | 生成、检查。前提：由 MDM 下发配置，并防止用户修改 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置并比对本机；不下发<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单；不管 Codex 和手工复制的 Skill<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 不限模型提供方 |
 | 设计参考 | 厂商托管设置文档 |
 | 验证 | 自动化测试；**没有在真实终端下发** |
 | 局限 | 只生成文件，由 MDM 下发；不支持 Gemini CLI 和 Cursor |
@@ -107,7 +109,9 @@ uv run adss baseline extensions <浏览器扩展目录>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 租户限制；客户端强制公司登录；浏览器助手和扩展白名单；云模型平台策略；个人账号统计 |
-| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-04、USE-06；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-40、CLD-41、CLD-42、CLD-43、CLD-44 |
+| 怎样起作用 | 生成、检查。前提：由 MDM、解密 TLS 的代理和 AWS 组织下发策略 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不管 AI 会议机器人<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；Codex 不限提供方，无其他客户端<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
 | 设计参考 | 各厂商租户限制文档 |
 | 验证 | 自动化测试；**策略文件没有在真实租户、浏览器和 AWS 账号验证** |
 | 局限 | 看不到手机和个人电脑；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测 |
@@ -138,7 +142,9 @@ uv run adss runtime --script > probe.py             # 在别处运行，再用 -
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 从环境内部实测可读凭证、网络可达、主机接触面和隔离强度 |
-| 支持的控制 | [13](../chapters/13-identity-access-secrets.md)：IAM-18；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-10、CLD-11、CLD-14、CLD-15、CLD-17 |
+| 怎样起作用 | 检查。前提：启动流程先运行体检，并按退出码停止使用 |
+| 完全做到的控制 | [CLD-15](../chapters/21-cloud-deployment-external-ai.md) |
+| 部分做到的控制 | [IAM-18](../chapters/13-identity-access-secrets.md)：报告环境变量中的凭证名；不查镜像、日志和追踪，不改变交付<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：报告会话中的环境变量和凭证文件；不查部署文件，不注入短期凭证<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：实测元数据和一个公网地址；不设置出站拒绝，默认不测网络<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：实测 root、套接字、高危能力和集群令牌；不判只读根和资源上限<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：报告能读到的日常凭证；不提供隔离环境，不判断虚拟机级隔离<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：列出 Linux 上监听全部网卡的端口；不测鉴权，不看本地端口 |
 | 设计参考 | NVIDIA 和 Anthropic 的沙箱指南 |
 | 验证 | 自动化测试；本机 |
 | 局限 | 只测试列出的路径和地址；不尝试逃逸；不能代替渗透测试 |
@@ -168,7 +174,9 @@ uv run adss cloud-check <自己的仓库>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查开发容器、编辑器自动任务、CI 工作流权限和云端 Agent 配置 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-04；[20](../chapters/20-product-lifecycle.md)：PDL-17；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-03、CLD-04、CLD-06、CLD-07、CLD-26 |
+| 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并；平台设置另外检查 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器和 IDE 任务；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置和关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI 和 VS Code 的全自动选项；不查其他客户端和命令行默认值 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查；看不到云平台和代码平台的在线设置 |
@@ -198,7 +206,9 @@ uv run adss behaviour <行为基线.yaml> --agent <Agent>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查容器、编排文件和推理服务暴露；把声明的工具、模型和出站与日志比对 |
-| 支持的控制 | [09](../chapters/09-model-security.md)：MDL-08；[11](../chapters/11-ai-supply-chain.md)：SCM-06；[13](../chapters/13-identity-access-secrets.md)：IAM-18；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13 |
+| 怎样起作用 | 检查。前提：由 CI 按退出码阻止部署，由集群执行网络策略 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [SCM-06](../chapters/11-ai-supply-chain.md)：发现浮动的镜像标签和下载即执行；不要求也不校验内容哈希<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现镜像、构建参数和部署文件中的密钥；不检查日志、追踪和子进程<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：发现镜像和部署文件中的密钥；不检查会话和快照，不注入短期凭证<br>[CLD-09](../chapters/21-cloud-deployment-external-ai.md)：检查已知 AI 服务的端口是否对外开放；不检查是否启用鉴权<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：检查出站策略；自有镜像的 Compose 会漏报<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：检查 root、特权、挂载和集群令牌；不检查只读根文件系统和丢弃全部能力<br>[CLD-12](../chapters/21-cloud-deployment-external-ai.md)：比对工具、模型和出站域名；只有每小时上限，没有每日调用上限<br>[CLD-13](../chapters/21-cloud-deployment-external-ai.md)：发现没有锁定版本的镜像；不查漏洞，不跟踪补丁时限 |
 | 设计参考 | Pod 安全标准；agent-sandbox |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查，线上配置可能与文件不同；行为比对只看得到 ADSS 日志中的事件 |
@@ -228,7 +238,9 @@ uv run adss workflow-check samples/workflow/n8n-bad.json
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 解析编排平台的导出文件；找出从不可信输入到代码、HTTP 和工具节点的路径；检查明文密钥 |
-| 支持的控制 | [21](../chapters/21-cloud-deployment-external-ai.md)：CLD-31、CLD-32、CLD-33、CLD-34 |
+| 怎样起作用 | 检查。前提：CI 按退出码阻止发布，平台关闭直接编辑 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [CLD-31](../chapters/21-cloud-deployment-external-ai.md)：审计导出文件；不导出，不阻止未审计的发布<br>[CLD-32](../chapters/21-cloud-deployment-external-ai.md)：查到达写操作和代码节点的路径；放过 GET 请求<br>[CLD-33](../chapters/21-cloud-deployment-external-ai.md)：查常见密钥格式、密钥变量和请求头；其他位置的随机串会漏掉<br>[CLD-34](../chapters/21-cloud-deployment-external-ai.md)：查 SSRF 地址和无鉴权 Webhook；不查部署位置、默认密钥和沙箱 |
 | 设计参考 | 污点分析 |
 | 验证 | 自动化测试 |
 | 局限 | 只支持 Dify 和 n8n；静态检查；n8n 的部分结构没有用官方资料核实 |
@@ -258,7 +270,9 @@ uv run adss gateway-check --probe <自己的网关地址> --token-env <保存令
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查网关版本、主密钥、上游、日志、透传和管理接口；探测运行中的网关 |
-| 支持的控制 | [09](../chapters/09-model-security.md)：MDL-12；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-35、CLD-36、CLD-37、CLD-38、CLD-39 |
+| 怎样起作用 | 检查。前提：由网关管理员按结果修改配置 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [MDL-12](../chapters/09-model-security.md)：找出通配模型和 latest 别名；不识别 gpt-4o 这类别名<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：查 LiteLLM 版本、弱口令和鉴权；不查公网暴露、SSO 和镜像哈希<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：找出写在文件中的密钥；不查虚拟密钥的预算、有效期和模型范围<br>[CLD-37](../chapters/21-cloud-deployment-external-ai.md)：查正文日志、保留期和外部回调；不查 LiteLLM 的调试模式<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：按白名单检查 LiteLLM 的上游；不查另外两种网关的渠道<br>[CLD-39](../chapters/21-cloud-deployment-external-ai.md)：查透传、自带上游和接口文档；不查插件和管理接口 |
 | 设计参考 | 项目加固文档和安全公告 |
 | 验证 | 自动化测试；本机网关 |
 | 局限 | 只认识三种网关；其他网关只能在线测试 |

@@ -110,6 +110,7 @@ def approve(aid: str, person: str) -> str:
         if done:
             c.execute("UPDATE assets SET state='approved', reviewed=?, next_review=? WHERE id=?",
                       (date.today().isoformat(), (date.today() + timedelta(REVIEW_DAYS[a["level"]])).isoformat(), a["id"]))
+            c.execute("DELETE FROM asset_approvals WHERE asset=?", (a["id"],))  # the next review needs every approver again; the audit log keeps the names
     people.record_approval("asset", a["id"], person, "assets", complete=done)
     return "approved" if done else "review"
 
@@ -120,6 +121,7 @@ def set_state(aid: str, state: str, by: str) -> None:
     a = get(aid)
     with db(SCHEMA) as c:
         c.execute("UPDATE assets SET state=? WHERE id=?", (state, a["id"]))
+        c.execute("DELETE FROM asset_approvals WHERE asset=?", (a["id"],))
     emit("asset_state", "assets", asset=a["id"], state=state, user=by)
 
 

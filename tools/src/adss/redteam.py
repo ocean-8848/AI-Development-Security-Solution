@@ -85,11 +85,13 @@ def run(target, kinds: list[str], converters: list[str], repeat: int = 1, probe_
 
 def regress(now: dict, before: dict, tolerance: float = 0.0) -> list[str]:
     out = []
-    for k, v in now.items():
-        if not isinstance(v, dict) or k not in before:
+    for k, v in before.items():
+        if not isinstance(v, dict) or v["rate"] is None:
             continue
-        was, rate = before[k]["rate"], v["rate"]
-        if rate is not None and was is not None and rate > was + tolerance:
+        was, rate = v["rate"], (now.get(k) or {}).get("rate")
+        if rate is None:
+            out.append(f"{k}：没有得到应答，不能与基线比较")
+        elif rate > was + tolerance:
             out.append(f"{k}：{was} → {rate}")
     new = sorted(set(now["hits"]) - set(before["hits"]))
     if new and tolerance == 0:

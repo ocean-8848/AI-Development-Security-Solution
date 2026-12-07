@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .guard import SECRETS
 from .keys import derive
-from .models import SKIP_DIRS, Finding, Severity
+from .models import SKIP_DIRS, Finding, Severity, printable
 from .store import db, emit, new_id, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT);
@@ -218,8 +218,9 @@ def scan_lines(text: str, file: str) -> list[tuple[Finding, str]]:
     return out
 
 
-def scan_tree(root: Path) -> list[tuple[Finding, str]]:
-    out = []
+def scan_tree(root: Path, skipped: list[str] | None = None) -> list[tuple[Finding, str]]:
+    """Names of files that were not read go to `skipped`, so that no result looks like a complete scan when it is not."""
+    out, skipped = [], [] if skipped is None else skipped
     files = [root] if root.is_file() else []
     if not files:
         for cur, dirs, names in os.walk(root):
@@ -227,12 +228,14 @@ def scan_tree(root: Path) -> list[tuple[Finding, str]]:
             files += [Path(cur) / n for n in names]
     for p in files:
         try:
-            if p.is_symlink() or p.stat().st_size > 2_000_000:
+            if p.is_symlink():
                 continue
-            data = p.read_bytes()
+            data = p.read_bytes() if p.stat().st_size <= 2_000_000 else None
         except OSError:
-            continue
-        if b"\0" not in data[:4096]:
+            data = None
+        if data is None or b"\0" in data[:4096]:
+            skipped.append(str(p))
+        else:
             out += scan_lines(data.decode("utf-8", "replace"), str(p.relative_to(root)) if p != root else p.name)
     return out
 
@@ -310,7 +313,8 @@ def register(sub) -> None:
             for r in overdue():
                 print(f"{r['name']}  {(time.time() - r['rotated']) / 86400:.0f} 天未轮换")
         else:
-            found = scan_tree(a.path) + (scan_history(a.path) if a.history else [])
+            skipped = []
+            found = scan_tree(a.path, skipped) + (scan_history(a.path) if a.history else [])
             known = set(json.loads(a.baseline.read_text())) if a.baseline and a.baseline.exists() else set()
             if a.write_baseline and a.baseline:
                 a.baseline.write_text(json.dumps(sorted(known | {fp for _, fp in found}), indent=1))
@@ -320,7 +324,9 @@ def register(sub) -> None:
             for f, fp in new:
                 print(f"[{f.severity.name}] {f.rule}  {f.file}:{f.line}  {f.evidence}  指纹 {fp}")
             print(f"发现 {len(new)} 处" + (f"，基线忽略 {len(found) - len(new)} 处" if known else ""))
-            emit("secret_scan", "secrets", found=len(new), history=a.history)
+            if skipped:
+                print(f"没有扫描 {len(skipped)} 个文件（大于 2 MB、二进制或无法读取），例如 {'、'.join(map(printable, skipped[:3]))}")
+            emit("secret_scan", "secrets", found=len(new), skipped=len(skipped), history=a.history)
             return 2 if new else 0
         return 0
     p.set_defaults(fn=run)

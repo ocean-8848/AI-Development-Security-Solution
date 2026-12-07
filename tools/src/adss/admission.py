@@ -20,7 +20,7 @@ QUESTIONS = {
     "source_or_contract": (MED, "既没有可审查的源码，也没有企业合同", "CLD-23"),
     "version_pinned": (MED, "版本没有锁定，自动更新会绕过评估", "CLD-25"),
     "asks_before_commands": (HIGH, "默认模式不询问就运行命令", "CLD-26"),
-    "company_login_or_gateway": (HIGH, "不能使用公司账号或公司模型网关", "CLD-40"),
+    "company_login_or_gateway": (HIGH, "不能使用公司账号或公司模型网关", "USE-06"),
     "no_training_on_data": (HIGH, "没有承诺不使用公司数据训练", "CLD-23"),
     "retention_known": (MED, "数据保留时间不明", "CLD-23"),
     "data_region_accepted": (HIGH, "数据处理地点没有得到批准", "CLD-23"),

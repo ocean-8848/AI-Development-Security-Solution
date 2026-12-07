@@ -113,6 +113,41 @@ def _selects(selector: dict | None, labels: dict) -> bool:
     return all(labels.get(k) == v for k, v in ((selector or {}).get("matchLabels") or {}).items()) and not (selector or {}).get("matchExpressions")
 
 
+def _name(d: dict) -> str:
+    return (d.get("metadata") or {}).get("name", "?")
+
+
+def _namespace(d: dict) -> str:
+    return (d.get("metadata") or {}).get("namespace", "default")
+
+
+def _serves(service: dict, ns: str, labels: dict) -> bool:
+    """The Service selects a pod with these labels."""
+    selector = (service.get("spec") or {}).get("selector")
+    return bool(selector) and _namespace(service) == ns and all(labels.get(k) == v for k, v in selector.items())
+
+
+def _routes_to(ingress: dict, ns: str, service_names: set[str]) -> bool:
+    spec = ingress.get("spec") or {}
+    backends = [spec.get("defaultBackend")]
+    for rule in spec.get("rules") or []:
+        backends += [p.get("backend") for p in (rule.get("http") or {}).get("paths") or []]
+    return _namespace(ingress) == ns and any(((b or {}).get("service") or {}).get("name") in service_names for b in backends)
+
+
+def _public(services: list[tuple[dict, str]], ns: str, labels: dict):
+    """(how, object, file) for each Service or Ingress that opens a pod with these labels to other networks."""
+    behind = {_name(s) for s, _ in services if s["kind"] == "Service" and _serves(s, ns, labels)}
+    for s, file in services:
+        spec = s.get("spec") or {}
+        if s["kind"] == "Ingress":
+            if _routes_to(s, ns, behind):
+                yield "Ingress", s, file
+        elif spec.get("type") in ("LoadBalancer", "NodePort") and spec.get("selector"):
+            if all(labels.get(k) == v for k, v in spec["selector"].items()):
+                yield spec["type"], s, file
+
+
 def _open_egress(rule: dict) -> str | None:
     """An egress rule without a destination, or to the whole internet without the metadata range left out."""
     to = rule.get("to")
@@ -120,6 +155,8 @@ def _open_egress(rule: dict) -> str | None:
         return "egress 规则没有 to，允许任意地址"
     for t in to:
         b = t.get("ipBlock") or {}
+        if str(b.get("cidr", "")).startswith("169.254."):
+            return "放行云元数据地址"
         if b.get("cidr") in ("0.0.0.0/0", "::/0"):
             return "允许整个互联网" + ("" if any(str(x).startswith("169.254.") for x in b.get("except") or []) else "，包括云元数据地址")
     return None
@@ -137,7 +174,7 @@ def _pod(d: dict) -> tuple[dict, dict]:
 def _limits_egress(policy: dict, ns: str, labels: dict) -> bool:
     """Does this NetworkPolicy restrict what the pod can reach?"""
     spec = policy.get("spec") or {}
-    if (policy.get("metadata") or {}).get("namespace", "default") != ns or not _selects(spec.get("podSelector"), labels):
+    if _namespace(policy) != ns or not _selects(spec.get("podSelector"), labels):
         return False
     return "Egress" in spec["policyTypes"] if spec.get("policyTypes") else "egress" in spec
 
@@ -189,14 +226,9 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
             image = str(c.get("image", ""))
             _image(f, image, file, f"{kind}/{name}", ln)
             _container(add, c, pod)
-            if not (ai := ai_service(image, name)):
-                continue
-            for s, sfile in services:
-                ss = s.get("spec") or {}
-                if s["kind"] != "Service" or ss.get("type") not in ("LoadBalancer", "NodePort"):
-                    continue
-                if ss.get("selector") and all(labels.get(k) == v for k, v in ss["selector"].items()):
-                    f.add("B014", HIGH, f"{ai[0]} 通过 {ss['type']} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
+            if ai := ai_service(image, name):
+                for how, s, sfile in _public(services, ns, labels):
+                    f.add("B014", HIGH, f"{ai[0]} 通过 {how} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
         mine = [p for p in policies if _limits_egress(p, ns, labels)]
         if not mine:
             add("B017", HIGH, "没有限制出站的 NetworkPolicy", f"命名空间 {ns}", "CLD-10")

@@ -200,6 +200,8 @@ def register(sub) -> None:
     s.add_parser("plan", help="只显示将要执行的步骤").add_argument("alert")
     x = s.add_parser("run")
     x.add_argument("alert"), x.add_argument("--by", required=True)
+    x = s.add_parser("start", help="没有告警时，由安全人员直接启动剧本")
+    x.add_argument("playbook", choices=list(load())), x.add_argument("params", nargs="+", metavar="名称=值", help="例如 target=wiki"), x.add_argument("--by", required=True)
     x = s.add_parser("undo")
     x.add_argument("case"), x.add_argument("--by", required=True)
     s.add_parser("show").add_argument("case")
@@ -219,6 +221,11 @@ def register(sub) -> None:
         elif a.action == "run":
             people.login(a.by)
             steps(respond(a.alert, a.by))
+        elif a.action == "start":
+            if bad := [x for x in a.params if "=" not in x]:
+                raise ValueError(f"参数要写成 名称=值：{'、'.join(bad)}")
+            people.login(a.by)
+            steps(run(a.playbook, dict(x.split("=", 1) for x in a.params), a.by))
         elif a.action == "undo":
             people.login(a.by)
             print("\n".join(undo(a.case, a.by)))

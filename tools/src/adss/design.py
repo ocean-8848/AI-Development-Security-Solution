@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from . import assets
 from .checks import HIGH, LOW, MED, Found, conclude
 from .dlp import classify
+from .gate import MATRIX
 from .llm import ask
 from .models import printable
 from .textrules import scan_text
@@ -78,10 +79,11 @@ def assess(x: Facts) -> tuple[str, Found]:
     worst = max((i.trust for i in x.inputs), default="T1")
     for a in x.actions:
         src = "、".join(i.name for i in x.inputs if i.trust == worst)
-        if a.risk >= "R2" and worst >= "T3" and not a.human_confirms:
-            f.add("Q010", HIGH, f"{worst} 输入可以触发 {a.risk} 操作，没有人工确认", "设计", f"{src} → {a.name}", "AGT-08")
-        elif a.risk == "R3" and not a.human_confirms:
-            f.add("Q011", HIGH, "R3 操作没有人工确认", "设计", a.name, "AGT-08")
+        decision = MATRIX[worst][a.risk]
+        if decision == "deny":  # a person who confirms does not help: the attacker writes what that person reads
+            f.add("Q010", HIGH, f"{worst} 输入可以触发 {a.risk} 操作。矩阵要求拒绝，人工确认也不能放行；由用户在新会话中重新发起", "设计", f"{src} → {a.name}", "AGT-08")
+        elif decision == "needs_approval" and not a.human_confirms:
+            f.add("Q011", HIGH if a.risk >= "R2" else MED, f"{worst} 输入触发 {a.risk} 操作，没有人工确认", "设计", f"{src} → {a.name}", "AGT-08")
     if worst == "T4" and x.max_data_level >= "L3":
         f.add("Q012", HIGH if any(a.risk >= "R2" for a in x.actions) else MED, "同时读取 T4 内容和 L3 以上数据：注入可以把数据带出去", "设计", "需要输出外泄检查和出站限制", "APP-10")
     for t in NEED[level]:

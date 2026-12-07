@@ -1,23 +1,42 @@
-# AI Development Security Solution
+# AI研发安全方案与产品（ADSS）
 
-> AI 开发安全解决方案 —— 思考与沉淀
+企业怎样安全地使用、开发和运营 AI。仓库有两部分：
 
-本仓库用于记录和沉淀 AI 开发过程中的安全问题、解决方案与实践思考。
+| 部分 | 内容 | 状态 |
+|---|---|---|
+| 安全方案 [`handbook/`](handbook/README.md) | 22 章。每条控制写明要求、理由和证据。附模板、路线图和交互工具 | 可以使用。分级、数值和基线是本方案的设计，没有用真实企业验证 |
+| 安全产品 [`tools/`](tools/README.md) | 32 个组件的最小版本，共用命令 `adss` | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
 
-## AI研发安全方案与产品
+**核心想法只有一个：** 模型会被它读到的内容误导，所以关键决定由模型之外的程序做出。程序看两件事：内容从哪里来（T0–T4），动作有多危险（R0–R3）。
 
-正式方案位于 [`handbook/`](handbook/README.md)：
+## 从哪里开始
 
-- 正文：[handbook/README.md](handbook/README.md)（安全方案 01–23 章，安全产品 P00–P10，3 份模板）
-- 产品总览：[handbook/products/P00-overview.md](handbook/products/P00-overview.md)
-- 产品代码：[tools/](tools/README.md)（全部 32 个组件的 MVP，命令为 `adss`）
-- 调研报告：[docs/research/](docs/research/README.md)
-- 目标与验收标准：[docs/GOAL.md](docs/GOAL.md)
-- 交互工具：[handbook/interactive/](handbook/interactive/)
-- 编写规范：[handbook/docs/WRITING-GUIDE.md](handbook/docs/WRITING-GUIDE.md)
-- 修改之前先读：[CLAUDE.md](CLAUDE.md)（每个事实的来源、修改步骤和边界）
+| 你想 | 先看 | 用时（估计） |
+|---|---|---|
+| 知道这件事和我有什么关系 | [方案总览](handbook/README.md)第 1 节和第 5 节 | 10 分钟 |
+| 在一个小团队里马上行动 | [第 18 章](handbook/chapters/18-implementation-roadmap.md) 2.3 节：首周五件事 | 15 分钟 |
+| 给一个 AI 场景定级，并拿到控制清单 | 下载仓库后在浏览器打开 [定级工具](handbook/interactive/scenario-scoping.html) | 10 分钟 |
+| 看产品运行 | 下面的命令 | 5 分钟 |
+| 修改方案或代码 | [CLAUDE.md](CLAUDE.md)：每个事实在哪里改、怎样检查 | 10 分钟 |
 
-构建单页版（输出到 `handbook/dist/index.html`），并检查编号、统计、组件和链接：
+```bash
+cd tools && uv sync && uv run python examples/lifecycle.py --llm off
+```
+
+不需要读完全部章节。先读第 01 章的分级，再读自己场景的那一章。
+
+## 目录
+
+| 位置 | 内容 |
+|---|---|
+| `handbook/chapters/` | 方案正文。控制要求只在这里定义 |
+| `handbook/products/` | 产品说明：解决什么、做到什么、局限 |
+| `handbook/templates/`、`handbook/interactive/` | 模板和交互工具 |
+| `handbook/dist/` | 程序生成的单页版，不要手工修改 |
+| `tools/src/adss/` | 产品代码，一个模块对应一个组件 |
+| `docs/research/` | 调研报告和检索笔记。不是方案的一部分，用来追溯来源 |
+
+修改后运行：
 
 ```bash
 cd handbook/tools && npm ci && node sync.mjs && node build.mjs && node check.mjs

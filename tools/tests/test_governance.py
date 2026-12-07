@@ -1,5 +1,6 @@
 import subprocess
 import time
+from pathlib import Path
 from datetime import date, timedelta
 
 import jwt
@@ -46,6 +47,10 @@ def test_intake_flow(staff):
     with db() as c:
         c.execute("UPDATE assets SET next_review='2020-01-01'")
     assert not assets.approved("refund")
+    assert assets.approve(aid, "biz2") == "review" and not assets.approved("refund")  # one person cannot renew an S3 asset with the old approvals
+    assert [assets.approve(aid, x) for x in ("sec", "ciso")] == ["review", "approved"]
+    assets.set_state(aid, "suspended", "sec")
+    assert assets.approve(aid, "biz2") == "review"
 
 
 def test_jit_from_the_command_line(agent, person, monkeypatch):
@@ -172,3 +177,6 @@ def test_secret_scan_tree_and_history(tmp_path):
     assert not secretstore.scan_tree(tmp_path) and len(secretstore.scan_history(tmp_path)) == 1
     (tmp_path / "b.py").write_text(f"t = '{key}'  # adss:allow-secret\n")
     assert not secretstore.scan_tree(tmp_path)
+    (tmp_path / "big.log").write_text("x" * 2_000_001), (tmp_path / "c.docx").write_bytes(b"PK\0\0")
+    skipped = []
+    assert not secretstore.scan_tree(tmp_path, skipped) and {Path(x).name for x in skipped} == {"big.log", "c.docx"}

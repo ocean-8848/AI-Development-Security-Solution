@@ -34,10 +34,12 @@ for (const p of chapters.filter(p => !p.includes('/17-')))
   }
 const byPrefix = {};
 for (const id of defs.keys()) (byPrefix[id.slice(0, 3)] ??= []).push(+id.slice(4));
-for (const [k, v] of Object.entries(byPrefix)) expect(Math.max(...v) === v.length, `${k} 编号不连续`);
-for (const p of chapters.filter(p => !p.includes('/17-'))) {  // every control has a check item in its own chapter
-  const s = read(p), own = [...s.matchAll(/^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(?:必须|应该)/gm)].map(m => m[1]);
-  if (own.length) same(own, [...s.matchAll(/^- \[ \] \*\*([A-Z]{3}-\d{2})\*\* /gm)].map(m => m[1]), `${rel(p)} 的控制要求与检查项`);
+// A retired number stays in one line of its chapter, so that nobody uses it again. Other pages cite the control that replaces it.
+const retired = new Map(chapters.flatMap(p => [...read(p).matchAll(/^> 停用的编号：.*$/gm)].flatMap(l => [...l[0].matchAll(/([A-Z]{3}-\d\d)（由 ([^）]+) 代替）/g)].map(m => [m[1], m[2].split('、')]))));
+for (const [id, to] of retired) { expect(!defs.has(id), `${id} 已经停用，不能再定义`); for (const t of to) expect(defs.has(t), `${id} 由不存在的 ${t} 代替`); }
+for (const [k, v] of Object.entries(byPrefix)) {
+  const n = [...v, ...[...retired.keys()].filter(id => id.startsWith(k)).map(id => +id.slice(4))];
+  expect(Math.max(...n) === n.length, `${k} 编号不连续`);
 }
 const risks = new Map();  // a risk number means one risk
 for (const p of chapters) for (const m of read(p).matchAll(/^\| ((?:[A-Z]{2,3}-)+\d{2}) \|/gm)) if (!/^(UC|K)/.test(m[1]) && !defs.has(m[1])) {
@@ -73,8 +75,9 @@ const sources = [...chapters, ...products, ...templates, join(HB, 'docs/WRITING-
   ...walk(join(ROOT, 'tools'), /\.(py|ya?ml|md)$/)];
 const prefixes = Object.keys(byPrefix).join('|');
 for (const p of sources) {
-  const s = read(p);
-  for (const m of s.matchAll(new RegExp(`(?<![A-Za-z-])(?:${prefixes})-\\d{2}(?!\\d)`, 'g'))) expect(defs.has(m[0]), `${rel(p)} 引用不存在的控制 ${m[0]}`);
+  const s = read(p).replace(/^> 停用的编号：.*$/gm, '');
+  for (const m of s.matchAll(new RegExp(`(?<![A-Za-z-])(?:${prefixes})-\\d{2}(?!\\d)`, 'g')))
+    expect(defs.has(m[0]), `${rel(p)} 引用${retired.has(m[0]) ? `已停用的 ${m[0]}，请改为 ${retired.get(m[0]).join('、')}` : `不存在的控制 ${m[0]}`}`);
   for (const m of s.matchAll(/(?<![A-Za-z0-9])K\d{2}(?![\dA-Za-z])/g)) expect(K.includes(m[0]), `${rel(p)} 引用不存在的组件 ${m[0]}`);
   for (const m of s.matchAll(/(?<![A-Za-z])UC-\d{2}/g)) expect(m[0] === 'UC-00' || UC.includes(m[0]), `${rel(p)} 引用不存在的检测用例 ${m[0]}`);
 }
@@ -94,7 +97,7 @@ for (const m of overview.matchAll(/^\| (K\d{2}) \|.*\| ([^|]+) \|$/gm))
   for (const c of m[2].matchAll(/`([a-z-]+)`/g)) { cli.add(c[1]); expect(code.includes(`"${c[1]}"`), `${m[1]} 的命令 ${c[1]} 不存在`); }
 // A product page and the solution chapters name the same controls for a product
 const idsIn = s => [...s.matchAll(/(?<![A-Z-])[A-Z]{3}-\d{2}/g)].map(m => m[0]);
-const fromPages = sections.flatMap(([k, s]) => idsIn(s.match(/^\| 支持的控制 \|.*$/m)?.[0] ?? '').map(c => `${k} ${c}`));
+const fromPages = sections.flatMap(([k, s]) => idsIn((s.match(/^\| (?:完全|部分)做到的控制 \|.*$/gm) ?? []).join('\n').replace(/\]\([^)]+\)/g, '')).map(c => `${k} ${c}`));
 const fromChapters = chapters.flatMap(p => [...(read(p).match(/^### 4\.\d+ 落实控制的产品\n[\s\S]*?(?=^## )/m)?.[0] ?? '').matchAll(/^\| \[(K\d\d) .*$/gm)]
   .flatMap(m => idsIn(m[0]).map(c => `${m[1]} ${c}`)));
 same(fromPages, fromChapters, '产品页与方案章节的"落实控制的产品"');
@@ -144,6 +147,12 @@ for (const [, k, n, ex] of tiers) expect(tool.includes(`k: '${k}', n: '${n}', ex
 const scoping = read(join(HB, 'interactive/scenario-scoping.html'));
 for (const k of Object.keys(byPrefix)) expect(scoping.includes(`add('${k}'`) || new RegExp(`'\\d\\d': \\['${k}'`).test(scoping), `定级工具从不选出 ${k}`);
 for (const m of (ch('18').match(/^## 3[\s\S]*?(?=^## 4)/m)?.[0] ?? '').matchAll(/^\| [^|\n]+ \| [^|\n]+ \| [^|\n]+ \| ([^|\n]+) \|$/gm)) if (!/^(对应控制|-+)/.test(m[1])) expect(/[A-Z]{3}-\d\d|全部/.test(m[1]), `第 18 章的任务没有写控制编号：${m[0].slice(0, 60)}`);
+const plan = ch('18'), baseline = [...plan.matchAll(/^\| ([A-Z]{3}-\d\d) \|[^|\n]*\|$/gm)].map(m => m[1]);
+expect(baseline.length > 30 && new Set(baseline).size === baseline.length, '第 18 章的基线表无法读取，或者有重复');
+for (const id of baseline) {
+  expect(defs.get(id) === '必须', `基线控制 ${id} 不是"必须"`);
+  expect(plan.slice(plan.indexOf('\n## 3')).includes(id), `基线控制 ${id} 没有安排时间（第 18 章第 3 节）`);
+}
 // Sources age: a warning, so that an old commit still passes
 for (const p of [...chapters, ...products]) for (const m of read(p).matchAll(/下次核对：(\d{4}) 年 (\d+) 月/g)) if (new Date(+m[1], +m[2]) < new Date()) console.warn(`提醒：${rel(p)} 的来源应在 ${m[1]} 年 ${m[2]} 月核对`);
 

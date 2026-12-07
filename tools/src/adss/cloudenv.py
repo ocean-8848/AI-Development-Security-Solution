@@ -98,7 +98,9 @@ def github(text: str, file: str) -> Found:
             continue
         perms = job.get("permissions", d.get("permissions"))
         writes = perms in (None, "write-all") or (isinstance(perms, dict) and any(v == "write" for v in perms.values()))
-        named = {x for x in re.findall(r"secrets\.([A-Za-z0-9_]+)", body) if x.upper() not in OWN_SECRETS}
+        # A secret in `env` of the whole workflow reaches this job too.
+        used = re.findall(r"secrets\.([A-Za-z0-9_]+)", body + str(d.get("env") or ""))
+        named = {x for x in used if x.upper() not in OWN_SECRETS}
         if hot and (writes or named):
             f.add("I012", CRIT if named else HIGH, "外部人员可以触发的 AI Agent 有写权限或密钥", file,
                   f"{jn}: 触发 {'、'.join(hot)}；" + (f"密钥 {'、'.join(sorted(named))}" if named else f"permissions {perms or '默认'}"), "PDL-17", ln)
@@ -108,7 +110,7 @@ def github(text: str, file: str) -> Found:
             f.add("I014", HIGH if hot else MED, "Agent 跳过权限检查运行", file, f"{jn}: {y[0]}", "CLD-26", ln)
         env = job.get("environment")
         if DEPLOY.search(body) or re.search(r"(?i)^prod", str(env.get("name") if isinstance(env, dict) else env or "")):
-            f.add("I015", HIGH, "写代码的 Agent 和部署在同一个任务中，共用凭证", file, jn, "CLD-03", ln)
+            f.add("I015", HIGH, "写代码的 Agent 和部署在同一个任务中，共用凭证", file, jn, "PDL-19", ln)
         if perms is None:
             f.add("I016", MED, "Agent 任务没有声明 permissions", file, jn, "CLD-04", ln)
         if not job.get("timeout-minutes"):

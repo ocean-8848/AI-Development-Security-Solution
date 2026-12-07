@@ -31,7 +31,7 @@ def load(path: Path) -> dict:
             if not UUID.match(str(u)):
                 raise ValueError(f"login.{k} 需要 UUID：{u}")
     if not any(login.get(k) for k in ("claude_org", "chatgpt_workspace", "bedrock", "gateway")):
-        raise ValueError("login 至少写一种公司采购的方式：claude_org、chatgpt_workspace、bedrock 或 gateway（CLD-40）")
+        raise ValueError("login 至少写一种公司采购的方式：claude_org、chatgpt_workspace、bedrock 或 gateway（USE-06）")
     return d
 
 
@@ -205,7 +205,7 @@ def accounts(text: str, company: list[str]) -> tuple[Found, list[str]]:
             kind = "个人账号" if "@" in acc else "其他组织"
             seen[(r["user"], s["app"], kind)] = seen.get((r["user"], s["app"], kind), 0) + 1
     for (u, app, kind), n in sorted(seen.items(), key=lambda x: -x[1]):
-        f.add("H010", HIGH if kind != "未登录或无法识别" else MED, f"用{kind}使用 AI 服务" if kind != "未登录或无法识别" else "AI 服务的登录账号不明", app, f"{u} × {n}", "CLD-40")
+        f.add("H010", HIGH if kind != "未登录或无法识别" else MED, f"用{kind}使用 AI 服务" if kind != "未登录或无法识别" else "AI 服务的登录账号不明", app, f"{u} × {n}", "USE-06")
     emit("account_report", "accounts", users=len({k[0] for k in seen}), apps=sorted({k[1] for k in seen}))
     return f, [f"{unknown} 条记录没有账号信息" if unknown else "全部记录都有账号信息"]
 
@@ -236,9 +236,9 @@ def extensions(root: Path, allowed: list[str]) -> Found:
         if eid in allowed:
             continue
         if ai_sites or (_AI_NAME.search(name) and wide):
-            f.add("H011", HIGH, "未批准的扩展可以读取 AI 对话或全部网页", eid, f"{name}：{'、'.join((wide + ai_sites + power)[:8])}", "CLD-43")
+            f.add("H011", HIGH, "未批准的扩展可以读取 AI 对话或全部网页", eid, f"{name}：{'、'.join((wide + ai_sites + power)[:8])}", "USE-04")
         elif wide:
-            f.add("H012", LOW, "未批准的扩展可以读取全部网页", eid, name, "CLD-43")
+            f.add("H012", LOW, "未批准的扩展可以读取全部网页", eid, name, "USE-04")
     return f
 
 

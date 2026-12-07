@@ -139,7 +139,7 @@ def publish(name: str, version: str, reviewer: str) -> dict:
         if who["role"] not in ("security", "reviewer", "admin"):
             raise RegistryError("只有安全或评审人员可以发布")
         if reviewer == r["publisher"]:
-            raise RegistryError("发布者不能评审自己的组件（CLD-28）")
+            raise RegistryError("发布者不能评审自己的组件（SCM-03）")
         info = json.loads(r["report"])
         wait = r["submitted"] + COOLDOWN[info["origin"]] - time.time()
         if wait > 0:
