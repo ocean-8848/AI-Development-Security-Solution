@@ -1,0 +1,15 @@
+# 教学样本：常见的错误部署。不要使用。
+services:
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+  litellm:
+    image: ghcr.io/berriai/litellm:main
+    ports: ["4000:4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-1234}
+      DATABASE_PASSWORD: postgres
+  agent:
+    image: example/agent:1.0.0
+    privileged: true
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]

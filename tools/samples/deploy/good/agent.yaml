@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: support-agent, namespace: ai}
+spec:
+  selector: {matchLabels: {app: support-agent}}
+  template:
+    metadata: {labels: {app: support-agent}}
+    spec:
+      automountServiceAccountToken: false
+      runtimeClassName: gvisor
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: agent
+        image: registry.example.com/support-agent:1.4.2
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+        resources: {limits: {cpu: "1", memory: 1Gi}}
+        env: [{name: CRM_API_KEY, valueFrom: {secretKeyRef: {name: crm, key: token}}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: support-agent-egress, namespace: ai}
+spec:
+  podSelector: {matchLabels: {app: support-agent}}
+  policyTypes: [Egress]
+  egress:
+  - to: [{podSelector: {matchLabels: {app: egress-proxy}}}]
+    ports: [{port: 8792}]

@@ -1,0 +1,12 @@
+# 教学样本：推理服务只在内部网络，对外只有带鉴权的网关。
+services:
+  ollama:
+    image: ollama/ollama@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    networks: [inner]
+  gateway:
+    image: registry.example.com/adss-gateway:0.3.0
+    ports: ["127.0.0.1:8791:8791"]
+    networks: [inner, edge]
+networks:
+  inner: {internal: true}
+  edge: {}

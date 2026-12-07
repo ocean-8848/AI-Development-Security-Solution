@@ -106,7 +106,7 @@ class Proxy:
         agent = self.cfg.tokens.get(password)
         return agent if agent and user in ("", agent) else None
 
-    async def _client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+    async def _client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, rec: dict | None = None) -> None:
         up = down = 0
         agent, host, port, reason, start, note = "", "", 0, None, time.time(), ""
         logged = False
@@ -186,8 +186,10 @@ class Proxy:
             reason = reason or "请求无效"
         finally:
             if logged:
-                emit("egress", "egress", agent=agent, host=host, port=port, decision="deny" if reason else "allow", reason=reason or note,
-                     bytes_up=up, bytes_down=down, latency_ms=round((time.time() - start) * 1000))
+                e = {"agent": agent, "host": host, "port": port, "decision": "deny" if reason else "allow", "reason": reason or note, "bytes_up": up, "bytes_down": down}
+                emit("egress", "egress", **e, latency_ms=round((time.time() - start) * 1000))
+                if rec is not None:
+                    rec.update(e)
             w.close()
 
 

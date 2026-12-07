@@ -1,0 +1,272 @@
+"""K13 and K30: one policy file, compiled for each client. K13 covers coding agents, K30 covers accounts, browsers and the cloud model platform.
+
+The tool writes files and compares them. It does not install anything: an administrator does that with MDM.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+import yaml
+
+from .checks import HIGH, LOW, MED, Found, conclude
+from .store import emit
+
+UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
+        "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra"}
+
+
+def load(path: Path) -> dict:
+    d = yaml.safe_load(path.read_text("utf-8"))
+    if not isinstance(d, dict) or (bad := set(d) - FIELDS):
+        raise ValueError(f"未知的基线字段：{bad if isinstance(d, dict) else d}")
+    login = d.get("login") or {}
+    for k in ("claude_org", "chatgpt_workspace"):
+        for u in login.get(k) or []:
+            if not UUID.match(str(u)):
+                raise ValueError(f"login.{k} 需要 UUID：{u}")
+    if not any(login.get(k) for k in ("claude_org", "chatgpt_workspace", "bedrock", "gateway")):
+        raise ValueError("login 至少写一种公司采购的方式：claude_org、chatgpt_workspace、bedrock 或 gateway（CLD-40）")
+    return d
+
+
+def claude(d: dict) -> dict:
+    login = d["login"]
+    env, providers = {}, []
+    if login.get("claude_org"):
+        providers.append("anthropic")
+    if login.get("bedrock"):
+        providers.append("bedrock")
+        env |= {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": login["bedrock"]["region"]}
+    if login.get("gateway"):
+        providers.append("customEndpoint")
+        env |= {"ANTHROPIC_BASE_URL": login["gateway"]}
+    deny = d.get("deny_read") or []
+    out = {
+        "permissions": {"deny": [f"{t}({p})" for p in deny for t in ("Read", "Edit")] + [f"Bash({c} *)" for c in d.get("deny_commands") or []], "ask": [f"Bash({c} *)" for c in d.get("ask_commands") or []],
+                        "disableBypassPermissionsMode": "disable"},
+        "allowManagedPermissionRulesOnly": True, "allowManagedHooksOnly": True, "enableAllProjectMcpServers": False,
+        "allowManagedMcpServersOnly": True, "allowedMcpServers": [{"serverUrl": u} for u in d.get("mcp_urls") or []],
+        "strictKnownMarketplaces": [{"source": "github", "repo": r} for r in d.get("marketplaces") or []],
+        "sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "filesystem": {"denyRead": deny},
+                    "network": {"allowedDomains": d.get("network_allow") or [], "allowManagedDomainsOnly": True}},
+        "allowedProviders": providers,
+    }
+    if login.get("claude_org"):
+        out |= {"forceLoginMethod": "claudeai", "forceLoginOrgUUID": login["claude_org"]}
+    if env:
+        out["env"] = env
+    return out
+
+
+def codex(d: dict) -> str:
+    q, login = json.dumps, d["login"]
+    methods = (["chatgpt"] if login.get("chatgpt_workspace") else []) + (["api"] if login.get("bedrock") or login.get("gateway") else [])
+    rule = lambda c, dec: "{pattern = [" + ", ".join("{token = %s}" % q(t) for t in c.split()) + f'], decision = "{dec}", justification = "公司基线"}}'
+    out = ["# 由 adss baseline 生成。不要手工修改。", 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]', 'allowed_web_search_modes = ["cached", "disabled"]',
+           f"allowed_login_methods = {q(methods or ['chatgpt'])}"]
+    if login.get("chatgpt_workspace"):
+        out.append(f"allowed_chatgpt_workspaces = {q(login['chatgpt_workspace'])}")
+    out += ['cli_auth_credentials_store = "keyring"', "", "[rules]", "prefix_rules = ["]
+    out += [f"  {rule(c, 'forbidden')}," for c in d.get("deny_commands") or []] + [f"  {rule(c, 'prompt')}," for c in d.get("ask_commands") or []] + ["]"]
+    for i, u in enumerate(d.get("mcp_urls") or []):
+        out += ["", f"[mcp_servers.company_{i + 1}]", f"identity = {{url = {q(u.rstrip('*'))}}}"]
+    text = "\n".join(out) + "\n"
+    tomllib.loads(text)
+    return text
+
+
+def chrome(d: dict) -> dict:
+    b = d.get("browser") or {}
+    hosts = b.get("sensitive_hosts") or []
+    # An entry of its own does not inherit runtime_blocked_hosts from "*", so it is repeated for each extension.
+    ext = {"*": {"installation_mode": "blocked", "blocked_install_message": "需要时提交 AI 资产申请", "runtime_blocked_hosts": hosts},
+           **{e: {"installation_mode": "allowed", "update_url": "https://clients2.google.com/service/update2/crx", "runtime_blocked_hosts": hosts} for e in b.get("extensions") or []}}
+    return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "GeminiSettings": 0 if b.get("allow_gemini") else 1, "GeminiActOnWebSettings": 1, "SearchContentSharingSettings": 1, "ThirdPartyAiChatSettings": 1,
+            "GenAiDefaultSettings": 1 if b.get("allow_gemini") else 2, "URLBlocklist": sorted(b.get("blocked_urls") or [])}
+
+
+def edge(d: dict) -> dict:
+    c = chrome(d)
+    ok = bool((d.get("browser") or {}).get("allow_copilot"))
+    ext = {k: {x: y for x, y in v.items() if x != "update_url"} for k, v in c["ExtensionSettings"].items()}
+    return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "EdgeCopilotEnabled": ok, "CopilotPageContext": False, "EdgeEntraCopilotPageContext": False, "URLBlocklist": c["URLBlocklist"]}
+
+
+def headers(d: dict) -> list[tuple[str, list[str], str]]:
+    """(header, hosts, value) for a proxy that opens TLS for these hosts."""
+    login, out = d["login"], []
+    none = "00000000-0000-0000-0000-000000000000"  # nothing bought from this vendor: an id that no organisation has
+    out.append(("ChatGPT-Allowed-Workspace-Id", ["chatgpt.com"], ",".join(login.get("chatgpt_workspace") or [none])))
+    out.append(("anthropic-allowed-org-ids", ["claude.ai", "claude.com", "api.anthropic.com", "anthropic.com"], ",".join(login.get("claude_org") or [none])))
+    if login.get("google_domains"):
+        out.append(("X-GoogApps-Allowed-Domains", [".google.com", ".googleapis.com"], ",".join(login["google_domains"])))
+        out.append(("X-GeminiCodeAssist-Allowed-Domains", ["cloudcode-pa.googleapis.com"], ",".join(login["google_domains"])))
+    if m := login.get("microsoft"):
+        out.append(("sec-Restrict-Tenant-Access-Policy", ["login.microsoftonline.com", "login.microsoft.com", "login.windows.net", "login.live.com"], f"{m['tenant']}:{m['policy']}"))
+    return out
+
+
+def squid(d: dict) -> str:
+    lines = ["# 由 adss baseline 生成。前提：这些域名已经启用 TLS 解密（ssl_bump），终端信任公司证书。", "# 没有 TLS 解密时，代理不能加入请求头，这个文件没有作用。"]
+    for i, (h, hosts, v) in enumerate(headers(d)):
+        dom = [x if x.startswith(".") else "." + x for x in hosts]
+        dom = [x for x in dom if not any(x != y and x.endswith(y) for y in dom)]
+        lines += [f"acl ai_tenant_{i} dstdomain {' '.join(dom)}", f"request_header_access {h} deny ai_tenant_{i}", f"request_header_add {h} \"{v}\" ai_tenant_{i}"]
+    lines += ["# 未登录也能使用的入口", r"acl chatgpt_anon url_regex ^https://chatgpt\.com/backend-anon/", "http_access deny chatgpt_anon"]
+    return "\n".join(lines) + "\n"
+
+
+def aws(d: dict) -> dict[str, dict]:
+    """A service control policy for the organisation, and the policy of the VPC endpoint."""
+    b = (d.get("login") or {}).get("bedrock")
+    if not b:
+        return {}
+    invoke = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    st = [{"Sid": "OnlyApprovedModels", "Effect": "Deny", "Action": invoke, "NotResource": b["model_arns"]},
+          {"Sid": "NoBedrockApiKeys", "Effect": "Deny", "Action": ["iam:CreateServiceSpecificCredential", "bedrock:CallWithBearerToken", "bedrock-mantle:CallWithBearerToken"], "Resource": "*"},
+          {"Sid": "KeepInvocationLogs", "Effect": "Deny", "Action": ["bedrock:DeleteModelInvocationLoggingConfiguration", "bedrock:PutModelInvocationLoggingConfiguration"], "Resource": "*",
+           "Condition": {"ArnNotLike": {"aws:PrincipalArn": b.get("admin_role_arn", "arn:aws:iam::*:role/ai-platform-admin")}}}]
+    if not b.get("allow_mantle"):  # invocation logging does not cover this endpoint
+        st.append({"Sid": "NoUnloggedEndpoint", "Effect": "Deny", "Action": ["bedrock-mantle:CreateInference"], "Resource": "*"})
+    if b.get("guardrail_arn"):
+        st.append({"Sid": "RequireGuardrail", "Effect": "Deny", "Action": invoke, "Resource": "*", "Condition": {"StringNotEquals": {"bedrock:GuardrailIdentifier": b["guardrail_arn"]}}})
+    if b.get("vpc_endpoints"):
+        st.append({"Sid": "OnlyFromCompanyNetwork", "Effect": "Deny", "Action": invoke, "Resource": "*", "Condition": {"StringNotEquals": {"aws:SourceVpce": b["vpc_endpoints"]}}})
+    out = {"aws-scp.json": {"Version": "2012-10-17", "Statement": st}}
+    if b.get("organization"):  # a personal AWS account has another organisation id, so its keys do not work through this endpoint
+        out["aws-vpce-policy.json"] = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": "*", "Action": invoke, "Resource": "*", "Condition": {"StringEquals": {"aws:PrincipalOrgID": b["organization"]}}}]}
+    return out
+
+
+def build(d: dict) -> dict[str, str]:
+    js = lambda x: json.dumps(x, ensure_ascii=False, indent=2) + "\n"
+    return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), "chrome-policy.json": js(chrome(d)), "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), **{k: js(v) for k, v in aws(d).items()}}
+
+
+def _covers(want, have, path: str = "") -> list[str]:
+    """Places where the live file is weaker than the baseline. Extra entries in a deny list are fine, in an allow list they are not."""
+    if isinstance(want, dict):
+        return [x for k, v in want.items() for x in (_covers(v, have[k], f"{path}.{k}") if isinstance(have, dict) and k in have else [f"{path}.{k} 缺失"])]
+    if isinstance(want, list):
+        if not isinstance(have, list):
+            return [f"{path} 不是列表"]
+        out = [f"{path} 缺少 {json.dumps(x, ensure_ascii=False)}" for x in want if x not in have] if re.search(r"(?i)deny|ask|rules", path) else []
+        if not re.search(r"(?i)deny|ask|rules", path):
+            out = [f"{path} 多出 {json.dumps(x, ensure_ascii=False)}" for x in have if x not in want]
+        return out
+    return [] if want == have else [f"{path} 应为 {json.dumps(want, ensure_ascii=False)}，实际为 {json.dumps(have, ensure_ascii=False)}"]
+
+
+def drift(d: dict, live: dict[str, Path]) -> Found:
+    f = Found()
+    for client, p in live.items():
+        if not p.exists():
+            f.add("H001", HIGH, "没有下发基线", str(p), client, "DEV-03")
+            continue
+        try:
+            text = p.read_text("utf-8")
+            want, have = (claude(d), json.loads(text)) if client == "claude" else (tomllib.loads(codex(d)), tomllib.loads(text))
+        except (ValueError, PermissionError) as e:
+            f.add("H002", HIGH, "无法读取或解析", str(p), e, "DEV-03")
+            continue
+        for x in _covers(want, have, client):
+            f.add("H003", HIGH if re.search(r"(?i)sandbox|bypass|provider|login|deny", x) else MED, "实际配置弱于基线", str(p), x, "DEV-03")
+    return f
+
+
+# ---------- what people really use ----------
+
+def accounts(text: str, company: list[str]) -> tuple[Found, list[str]]:
+    """CSV from a proxy or browser with the columns user, host and account (mail address or organisation id of the AI login)."""
+    import csv
+    import io
+
+    from .shadow import service
+    f, seen, unknown = Found(), {}, 0
+    rows = csv.DictReader(io.StringIO(text))
+    if not {"user", "host", "account"} <= set(rows.fieldnames or []):
+        raise ValueError("CSV 需要 user、host 和 account 列")
+    for r in rows:
+        s = service((r["host"] or "").lower())
+        if not s:
+            continue
+        acc = (r["account"] or "").strip().lower()
+        if not acc:
+            unknown += 1
+            seen.setdefault((r["user"], s["app"], "未登录或无法识别"), 0)
+            seen[(r["user"], s["app"], "未登录或无法识别")] += 1
+        elif not any(acc == c or acc.endswith("@" + c) for c in map(str.lower, company)):
+            kind = "个人账号" if "@" in acc else "其他组织"
+            seen[(r["user"], s["app"], kind)] = seen.get((r["user"], s["app"], kind), 0) + 1
+    for (u, app, kind), n in sorted(seen.items(), key=lambda x: -x[1]):
+        f.add("H010", HIGH if kind != "未登录或无法识别" else MED, f"用{kind}使用 AI 服务" if kind != "未登录或无法识别" else "AI 服务的登录账号不明", app, f"{u} × {n}", "CLD-40")
+    emit("account_report", "accounts", users=len({k[0] for k in seen}), apps=sorted({k[1] for k in seen}))
+    return f, [f"{unknown} 条记录没有账号信息" if unknown else "全部记录都有账号信息"]
+
+
+_AI_NAME = re.compile(r"(?i)\b(ai|gpt|chatgpt|claude|gemini|copilot|deepseek|assistant|llm|kimi|grok)\b|助手|智能")
+
+
+def extensions(root: Path, allowed: list[str]) -> Found:
+    """root: the `Extensions` folder of a browser profile. Reads manifests only."""
+    f = Found()
+    for m in sorted(root.glob("*/*/manifest.json")):
+        d, eid = json.loads(m.read_text("utf-8-sig", "replace")), m.parts[-3]
+        name = str(d.get("name", ""))
+        if name.startswith("__MSG_"):
+            key = name[6:-2].lower()
+            for loc in (d.get("default_locale", "en"), "en"):
+                try:
+                    msgs = {k.lower(): v for k, v in json.loads((m.parent / "_locales" / loc / "messages.json").read_text("utf-8-sig")).items()}
+                    name = msgs[key]["message"]
+                    break
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+        perms = {str(x) for k in ("permissions", "host_permissions", "optional_host_permissions") for x in d.get(k) or []} | {x for c in d.get("content_scripts") or [] for x in c.get("matches") or []}
+        wide = sorted(perms & {"<all_urls>", "*://*/*", "https://*/*", "http://*/*"})
+        ai_sites = sorted(x for x in perms if re.search(r"chatgpt\.com|openai\.com|claude\.ai|gemini\.google|deepseek\.com|kimi", x))
+        power = sorted(perms & {"debugger", "cookies", "webRequest", "nativeMessaging", "tabs", "scripting", "history"})
+        if eid in allowed:
+            continue
+        if ai_sites or (_AI_NAME.search(name) and wide):
+            f.add("H011", HIGH, "未批准的扩展可以读取 AI 对话或全部网页", eid, f"{name}：{'、'.join((wide + ai_sites + power)[:8])}", "CLD-43")
+        elif wide:
+            f.add("H012", LOW, "未批准的扩展可以读取全部网页", eid, name, "CLD-43")
+    return f
+
+
+def register(sub) -> None:
+    p = sub.add_parser("baseline", help="K13 编码 Agent 安全基线；K30 公司账号、浏览器和云模型平台策略")
+    s = p.add_subparsers(dest="action", required=True)
+    x = s.add_parser("compile", help="生成各客户端的策略文件")
+    x.add_argument("policy", type=Path), x.add_argument("--out", type=Path, required=True)
+    x = s.add_parser("check", help="只读比对本机的托管配置")
+    x.add_argument("policy", type=Path), x.add_argument("--claude", type=Path), x.add_argument("--codex", type=Path)
+    x = s.add_parser("accounts", help="从代理日志找出个人账号")
+    x.add_argument("log", type=Path), x.add_argument("--company", action="append", required=True, metavar="域名或组织 ID")
+    x = s.add_parser("extensions", help="检查浏览器扩展目录")
+    x.add_argument("path", type=Path), x.add_argument("--allow", action="append", default=[])
+
+    def run(a) -> int:
+        if a.action == "compile":
+            out = build(load(a.policy))
+            a.out.mkdir(parents=True, exist_ok=True)
+            for n, t in out.items():
+                (a.out / n).write_text(t, "utf-8")
+                print(a.out / n)
+            return 0
+        if a.action == "check":
+            plat = "darwin" if sys.platform == "darwin" else "linux"
+            live = {c: getattr(a, c) or Path(LIVE[c][plat]) for c in LIVE}
+            return conclude(drift(load(a.policy), live), "baseline", "本机托管配置")
+        if a.action == "accounts":
+            f, notes = accounts(a.log.read_text("utf-8", "replace"), a.company)
+            return conclude(f, "accounts", str(a.log), notes=notes)
+        return conclude(extensions(a.path, a.allow), "accounts", str(a.path))
+    p.set_defaults(fn=run)

@@ -12,7 +12,8 @@ from pathlib import Path
 from .models import Report, Verdict, printable
 
 # Each module has register(subparsers). They load when the command starts, so a broken one is found at once.
-COMPONENTS = ["assets", "people", "shadow", "modelgw", "rag", "dlp", "secretstore", "identity", "sandbox", "egress", "verify"]
+COMPONENTS = ["assets", "people", "shadow", "modelgw", "rag", "dlp", "secretstore", "identity", "sandbox", "egress", "verify", "deploy", "workflow", "runtime", "cloudenv",
+              "admission", "modelfile", "registry", "gwaudit", "baseline"]
 ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
 
 

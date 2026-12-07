@@ -1,0 +1,21 @@
+# 一份策略，编译成各客户端的文件。示例 ID 都是虚构的。
+deny_read: ["~/.ssh/**", "~/.aws/**", "~/.config/gh/**", "~/.kube/**", "**/.env", "**/*.pem"]
+deny_commands: [sudo, "git push --force", "terraform destroy", "kubectl delete"]
+ask_commands: ["git push", "npm publish", docker, curl]
+network_allow: [github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org]
+mcp_urls: ["https://mcp.corp.example.com/*"]
+marketplaces: [example-corp/agent-skills]
+login:
+  claude_org: [11111111-2222-3333-4444-555555555555]
+  chatgpt_workspace: [66666666-7777-8888-9999-000000000000]
+  google_domains: [corp.example.com]
+  bedrock:
+    region: us-east-1
+    organization: o-exampleorgid
+    model_arns: ["arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5*", "arn:aws:bedrock:*:*:inference-profile/*anthropic.claude-sonnet-5-5*"]
+    guardrail_arn: arn:aws:bedrock:us-east-1:111122223333:guardrail/abcd1234
+    vpc_endpoints: [vpce-0123456789abcdef0]
+browser:
+  extensions: [aaaabbbbccccddddeeeeffffgggghhhh]
+  sensitive_hosts: ["*://*.corp.example.com", "*://mail.example.com"]
+  blocked_urls: []

@@ -1,0 +1,18 @@
+app: {name: refund-helper, mode: workflow, description: 教学样本}
+kind: app
+version: 0.7.0
+workflow:
+  environment_variables:
+  - {id: a1, name: ERP_TOKEN, value_type: secret, value: ''}
+  graph:
+    nodes:
+    - {id: start, type: custom, data: {type: start, title: 用户输入, variables: []}}
+    - {id: kb, type: custom, data: {type: knowledge-retrieval, title: 查询政策}}
+    - {id: llm, type: custom, data: {type: llm, title: 起草建议}}
+    - {id: human, type: custom, data: {type: human-input, title: 人工确认}}
+    - {id: refund, type: custom, data: {type: http-request, title: 发起退款, method: post, url: 'https://erp.example.com/refund', authorization: {type: api-key, config: {api_key: '{{#env.ERP_TOKEN#}}'}}}}
+    edges:
+    - {source: start, target: kb}
+    - {source: kb, target: llm}
+    - {source: llm, target: human}
+    - {source: human, target: refund}

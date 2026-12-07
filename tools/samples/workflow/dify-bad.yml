@@ -1,0 +1,19 @@
+app: {name: refund-helper, mode: workflow, description: 教学样本}
+kind: app
+version: 0.7.0
+dependencies: []
+workflow:
+  environment_variables:
+  - {id: a1, name: ERP_TOKEN, value_type: secret, value: demo-not-a-real-token}
+  graph:
+    nodes:
+    - {id: start, type: custom, data: {type: start, title: 用户输入, variables: [{variable: url, type: text-input}]}}
+    - {id: fetch, type: custom, data: {type: http-request, title: 抓取网页, method: get, url: '{{#start.url#}}', authorization: {type: no-auth}}}
+    - {id: llm, type: custom, data: {type: llm, title: 总结并决定, prompt_template: [{role: user, text: '{{#fetch.body#}}'}]}}
+    - {id: refund, type: custom, data: {type: http-request, title: 发起退款, method: post, url: 'https://erp.example.com/refund', authorization: {type: no-auth}, body: {type: json, data: '{{#llm.text#}}'}}}
+    - {id: code, type: custom, data: {type: code, title: 计算, code_language: python3, code: "def main(x):\n    return {'r': eval(x)}"}}
+    edges:
+    - {source: start, target: fetch}
+    - {source: fetch, target: llm}
+    - {source: llm, target: refund}
+    - {source: llm, target: code}

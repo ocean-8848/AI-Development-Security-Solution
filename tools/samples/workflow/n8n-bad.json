@@ -1,0 +1,6 @@
+{"name": "mail-to-shell", "nodes": [
+  {"id": "1", "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0], "parameters": {"httpMethod": "POST", "path": "in"}},
+  {"id": "2", "name": "Agent", "type": "@n8n/n8n-nodes-langchain.agent", "typeVersion": 1, "position": [200, 0], "parameters": {"text": "={{ $json.body }}"}},
+  {"id": "3", "name": "Run", "type": "n8n-nodes-base.executeCommand", "typeVersion": 1, "position": [400, 0], "parameters": {"command": "={{ $json.output }}"}}],
+ "connections": {"Webhook": {"main": [[{"node": "Agent", "type": "main", "index": 0}]]}, "Agent": {"main": [[{"node": "Run", "type": "main", "index": 0}]]}},
+ "pinData": {"Webhook": [{"json": {"body": "sample"}}]}}
