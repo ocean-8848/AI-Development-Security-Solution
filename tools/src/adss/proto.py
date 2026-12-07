@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from .checks import CRIT, HIGH, LOW, MED, Found, command, files, line_of, read
+from .checks import CRIT, HIGH, LOW, MED, Found, command, files, read
 
 CLIENT = re.compile(r"(^|/)(src|app|pages|components|public|dist|build|out|client|www|static)/|\.(html|jsx|tsx|vue|svelte)$")
 SERVER = re.compile(r"(^|/)(api|server|functions|supabase/functions|netlify|lambda|backend)/|\.server\.[jt]sx?$|route\.[jt]s$")

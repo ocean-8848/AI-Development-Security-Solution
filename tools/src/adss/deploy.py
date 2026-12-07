@@ -9,6 +9,7 @@ import yaml
 from .checks import CRIT, HIGH, LOW, MED, Found, command, files, line_of, read, yaml_docs
 from .secretstore import scan_lines
 from .store import Audit
+from .textrules import host_matches
 
 # Services of an AI stack that have no authentication by default, or whose admin API must not be public.
 AI_SERVICES = [(re.compile(p), n, port) for p, n, port in (
@@ -211,7 +212,6 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
 
 def drift(agent: str, declared: dict, events: list[dict] | None = None) -> Found:
     """declared: {hosts: [...], tools: [...], models: [...], max_calls_per_hour: n}. Observed: the shared audit log."""
-    from .egress import matches
     f, hours = Found(), {}
     if unknown := set(declared) - {"hosts", "tools", "models", "max_calls_per_hour"}:
         raise ValueError(f"未知的基线字段：{unknown}")
@@ -226,7 +226,7 @@ def drift(agent: str, declared: dict, events: list[dict] | None = None) -> Found
             hours[e["time"][:13]] = hours.get(e["time"][:13], 0) + 1
     title = {"hosts": "访问了基线之外的地址", "tools": "调用了基线之外的工具", "models": "使用了基线之外的模型"}
     for (kind, value), n in sorted(seen.items()):
-        if not (matches(value, declared.get(kind, [])) if kind == "hosts" else value in declared.get(kind, [])):
+        if not (host_matches(value, declared.get(kind, [])) if kind == "hosts" else value in declared.get(kind, [])):
             f.add("B030", HIGH, title[kind], agent, f"{value} × {n}", "CLD-12")
     if (cap := declared.get("max_calls_per_hour")) and (peak := max(hours.values(), default=0)) > cap:
         f.add("B031", MED, "调用频率超过基线", agent, f"每小时最高 {peak}，基线 {cap}", "CLD-12")

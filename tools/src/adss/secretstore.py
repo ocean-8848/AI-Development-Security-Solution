@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .guard import SECRETS
 from .keys import derive
-from .models import Finding, Severity
+from .models import SKIP_DIRS, Finding, Severity
 from .store import db, emit, new_id, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT);
@@ -185,7 +185,7 @@ def overdue() -> list[dict]:
 # ---------- scanner ----------
 
 _ASSIGN = re.compile(r"(?i)(?:secret|token|key|passw(?:or)?d|credential|auth)[\w.-]{0,20}[\"']?\s*[:=]\s*[\"']([A-Za-z0-9+/_=.-]{20,120})[\"']")
-_SKIP = {".git", "node_modules", ".venv", "__pycache__", "dist", "build"}
+_SKIP = SKIP_DIRS | {"dist", "build"}
 _PLACEHOLDER = re.compile(r"(?i)example|placeholder|dummy|changeme|your[_-]|xxxx|\.\.\.|<|\$\{|vault://|0000000")
 IGNORE = re.compile(r"adss:allow-secret")
 _CODE = re.compile(r"(?:import\.meta|self|this|config|settings|cfg|req|request)\.\w|[A-Za-z_][\w.]*\(|[A-Za-z_]\w*[)\]}]+$")  # an expression, not a value
@@ -220,7 +220,11 @@ def scan_lines(text: str, file: str) -> list[tuple[Finding, str]]:
 
 def scan_tree(root: Path) -> list[tuple[Finding, str]]:
     out = []
-    files = [root] if root.is_file() else (Path(d) / f for d, dirs, fs in os.walk(root) if not dirs.__setitem__(slice(None), [x for x in dirs if x not in _SKIP]) for f in fs)
+    files = [root] if root.is_file() else []
+    if not files:
+        for cur, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in _SKIP]
+            files += [Path(cur) / n for n in names]
     for p in files:
         try:
             if p.is_symlink() or p.stat().st_size > 2_000_000:

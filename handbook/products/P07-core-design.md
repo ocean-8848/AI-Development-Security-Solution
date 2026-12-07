@@ -200,10 +200,10 @@ tools:
       - {arg: amount, gt: 200, to: R3}            # 示例值
     daily_sum: {arg: amount, max: 5000}           # 示例值
 limits: {calls_per_session: 100}
-egress_allowlist: [example.com]
+resource_hosts: [example.com]
 ```
 
-完整示例见 `tools/examples/gateway.yaml`。没有写 `result_trust` 的工具按 T4 处理。`egress_allowlist` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 AGT-19 的白名单控制。
+完整示例见 `tools/examples/gateway.yaml`。没有写 `result_trust` 的工具按 T4 处理。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 AGT-19 的白名单控制。
 
 ## 6. 护栏
 

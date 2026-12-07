@@ -2,7 +2,6 @@
 import io
 import json
 import random
-import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 

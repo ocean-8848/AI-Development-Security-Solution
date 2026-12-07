@@ -7,6 +7,10 @@ from enum import IntEnum
 from pathlib import Path
 
 
+# Not the code of the component itself. A check that skips more adds it to this set.
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
+
+
 class Severity(IntEnum):
     LOW = 1
     MEDIUM = 2

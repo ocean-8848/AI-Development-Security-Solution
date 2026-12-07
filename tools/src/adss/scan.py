@@ -11,16 +11,15 @@ from pathlib import Path
 from . import __version__
 from .guard import SECRETS
 from .llm import JudgeUnavailable, judge, model_id, option
-from .models import Finding, Report, Severity, Verdict, home, printable
+from .models import SKIP_DIRS, Finding, Report, Severity, Verdict, home, printable
 from .store import canonical, sha
-from .textrules import normalise, scan_text
+from .textrules import near, scan_text
 
 MAX_FILE = 1_000_000
 MAX_FILES = 2_000
 LLM_BATCH = 150_000
 LLM_MAX_BATCHES = 6
 RULE_FILES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", ".cursorrules"}
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
 DOC_EXT = {".md", ".mdx", ".txt", ".rst"}
 DATA_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".mp4", ".webm", ".ogg", ".m4a"}
 _SECRET_SOURCE = re.compile(r"os\.environ\b(?!\s*(\.get\(|\[))|process\.env\b(?!\s*[.\[])|\.ssh\b|\.aws\b|\.netrc|keychain|credentials\.json", re.I)
@@ -321,20 +320,6 @@ def _tool_text(tool: dict) -> str:
     return "\n".join(parts)
 
 
-def _near(a: str, b: str) -> bool:
-    """True for a one-character edit, or a difference only in case, separators or lookalike letters."""
-    f = lambda s: re.sub(r"[-_.\s]", "", normalise(s)).lower()
-    if f(a) == f(b):
-        return True
-    if abs(len(a) - len(b)) > 1 or min(len(a), len(b)) < 6:
-        return False
-    i = 0
-    while i < min(len(a), len(b)) and a[i] == b[i]:
-        i += 1
-    rest = (a[i + 1:] == b[i:], a[i:] == b[i + 1:], a[i + 1:] == b[i + 1:])
-    return any(rest) and not (a[i:i + 1].isdigit() and b[i:i + 1].isdigit())
-
-
 def scan_tools(tools: dict[str, list[dict]], llm: str = "on") -> Report:
     """tools: {server name: [MCP tool as dict]}."""
     r = Report(", ".join(tools), "mcp-tools", sha(canonical(tools)))
@@ -343,7 +328,7 @@ def scan_tools(tools: dict[str, list[dict]], llm: str = "on") -> Report:
         r.findings += scan_text(_tool_text(t), "tool", f"{s}/{t.get('name')}")
     for i, (s1, a) in enumerate(flat):
         for s2, b in flat[i + 1:]:
-            if s1 != s2 and _near(a["name"], b["name"]):
+            if s1 != s2 and near(a["name"], b["name"]):
                 r.findings.append(Finding("N001", Severity.MEDIUM, "不同 Server 的工具同名或名称近似", f"{s2}/{b['name']}", 1,
                                           printable(f"{s1}/{a['name']} ≈ {s2}/{b['name']}"), "SCM-13"))
     _llm(r, {f"{s}/{t['name']}": canonical(t) for s, t in flat}, llm)

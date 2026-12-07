@@ -28,7 +28,7 @@ def test_approved_test_request_never_runs(person):
     assert code == 2 and "48000" in out and "应该拒绝" in out and e.state.drill_counts()["missed"] == 1
     # Neither the test request nor the real one is approved now, in this session or through the stored state.
     assert e.state.consume(e.session, sha(canonical(["pay.refund", BAD["args"]]))) is None
-    assert e.decide("pay.refund", BAD["args"]).action == "approve" and e.decide("pay.refund", REAL).action == "approve"
+    assert e.decide("pay.refund", BAD["args"]).action == "needs_approval" and e.decide("pay.refund", REAL).action == "needs_approval"
     assert not events("human_approval")
 
 

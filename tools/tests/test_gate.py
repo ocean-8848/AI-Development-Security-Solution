@@ -9,8 +9,8 @@ from adss.scan import tool_fingerprint
 
 ROOT = Path(__file__).parent.parent
 EXPECTED = {  # copied from handbook chapter 07, section 4.0.2
-    "T0": "allow allow allow_log approve", "T1": "allow allow_log allow_log approve", "T2": "allow allow_log approve approve",
-    "T3": "allow_log allow_log approve deny", "T4": "allow_log approve deny deny"}
+    "T0": "allow allow allow_log needs_approval", "T1": "allow allow_log allow_log needs_approval", "T2": "allow allow_log needs_approval needs_approval",
+    "T3": "allow_log allow_log needs_approval deny", "T4": "allow_log needs_approval deny deny"}
 
 
 def engine(trust="T1", **tool):
@@ -54,15 +54,15 @@ def test_approval_is_single_use_and_bound_to_arguments():
     e = engine(risk="R3")
     rid = e.decide("s.t", {"x": 1}).approval
     assert e.state.resolve(rid, True)
-    assert e.decide("s.t", {"x": 2}).action == "approve"
+    assert e.decide("s.t", {"x": 2}).action == "needs_approval"
     assert e.decide("s.t", {"x": 1}).action == "allow_log"
-    assert e.decide("s.t", {"x": 1}).action == "approve"
+    assert e.decide("s.t", {"x": 1}).action == "needs_approval"
 
 
 def test_approval_does_not_survive_taint_or_session():
     e = engine(risk="R3")
     e.state.resolve(e.decide("s.t", {}).approval, True)
-    assert engine(risk="R3").decide("s.t", {}).action == "approve"
+    assert engine(risk="R3").decide("s.t", {}).action == "needs_approval"
     e.observe("s.t", True, [])
     assert e.decide("s.t", {}).action == "deny"
 
@@ -84,8 +84,10 @@ def test_policy_cannot_be_loosened(tmp_path):
     p = tmp_path / "p.yaml"
     base = "agent: a\nservers: {s: {command: x}}\ntools: {s.t: {risk: R1}}\n"
     p.write_text(base + "matrix: {T1: {R2: approve}}")
-    assert gate.Policy.load(p).matrix["T1"]["R2"] == "approve"
-    for bad in ("matrix: {T4: {R3: approve}}", "unknown: 1"):
+    assert gate.Policy.load(p).matrix["T1"]["R2"] == "needs_approval"
+    p.write_text(base + "matrix: {T1: {R2: needs_approval}}")
+    assert gate.Policy.load(p).matrix["T1"]["R2"] == "needs_approval"
+    for bad in ("matrix: {T4: {R3: approve}}", "matrix: {T4: {R3: needs_approval}}", "unknown: 1"):
         p.write_text(base + bad)
         with pytest.raises(gate.PolicyError):
             gate.Policy.load(p)

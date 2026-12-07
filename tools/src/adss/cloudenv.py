@@ -73,11 +73,10 @@ def github(text: str, file: str) -> Found:
     on = d.get("on", d.get(True)) or {}
     events = {on} if isinstance(on, str) else set(on)
     hot = sorted(events & UNTRUSTED)
-    if m := INJECT.search(text):
-        for run in re.finditer(r"run:\s*(\|[-+]?\n(?:[ \t]+.*\n?)+|.*)", text):
-            if x := INJECT.search(run[1]):
-                f.add("I010", HIGH, "把外部文本直接拼进 Shell 命令", file, x[0], "PDL-17", line_of(text, x[0]))
-                break
+    for run in re.finditer(r"run:\s*(\|[-+]?\n(?:[ \t]+.*\n?)+|.*)", text):
+        if x := INJECT.search(run[1]):
+            f.add("I010", HIGH, "把外部文本直接拼进 Shell 命令", file, x[0], "PDL-17", line_of(text, x[0]))
+            break
     for jn, job in (d.get("jobs") or {}).items():
         if not isinstance(job, dict):
             continue

@@ -404,11 +404,11 @@ tools:
     base_risk: R3
 
 matrix:                                      # 本方案 T×R 矩阵，只允许改得更严
-  T0: { R0: allow, R1: allow,       R2: allow_log, R3: approve }
-  T1: { R0: allow, R1: allow_log,   R2: allow_log, R3: approve }
-  T2: { R0: allow, R1: allow_log,   R2: approve,   R3: approve }
-  T3: { R0: allow_log, R1: allow_log, R2: approve, R3: deny }
-  T4: { R0: allow_log, R1: approve, R2: deny,      R3: deny }
+  T0: { R0: allow, R1: allow,       R2: allow_log, R3: needs_approval }
+  T1: { R0: allow, R1: allow_log,   R2: allow_log, R3: needs_approval }
+  T2: { R0: allow, R1: allow_log,   R2: needs_approval, R3: needs_approval }
+  T3: { R0: allow_log, R1: allow_log, R2: needs_approval, R3: deny }
+  T4: { R0: allow_log, R1: needs_approval, R2: deny, R3: deny }
 
 limits:
   refund_amount_per_day: 5000                # 示例值，单位：元

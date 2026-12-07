@@ -6,4 +6,4 @@ models:
     - {id: qwen-token-plan/deepseek-v4.1-flash-1017, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2}
 callers:
   support-assistant: {models: [general], rpm: 30, daily_tokens: 500000, user_rpm: 10, user_daily_tokens: 50000, max_output: 2048, max_data_level: L3, images: false}
-allow_hosts: [example.com]        # 输出中允许出现的链接域名
+resource_hosts: [example.com]     # 输出中，这些域名的图片可以保留；*.example.com 表示全部子域名

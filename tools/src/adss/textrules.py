@@ -1,4 +1,4 @@
-"""Text engine: normalisation, invisible characters, YAML rules. Used by scanner and guardrail."""
+"""Text engine: normalisation, invisible characters, YAML rules, and comparison of names and hosts."""
 from __future__ import annotations
 
 import base64
@@ -31,6 +31,26 @@ def normalise(text: str) -> str:
     """Undo cheap evasion. Keeps newlines, so line numbers stay correct."""
     kept = "".join(c for c in text if ord(c) not in _ZERO_WIDTH and ord(c) not in _BIDI and not _is_tag(ord(c)))
     return unicodedata.normalize("NFKC", kept).translate(_LATIN_LOOKALIKE)
+
+
+def near(a: str, b: str) -> bool:
+    """True for a one-character edit, or a difference only in case, separators or lookalike letters."""
+    f = lambda s: re.sub(r"[-_.\s]", "", normalise(s)).lower()
+    if f(a) == f(b):
+        return True
+    if abs(len(a) - len(b)) > 1 or min(len(a), len(b)) < 6:
+        return False
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    rest = (a[i + 1:] == b[i:], a[i:] == b[i + 1:], a[i + 1:] == b[i + 1:])
+    return any(rest) and not (a[i:i + 1].isdigit() and b[i:i + 1].isdigit())
+
+
+def host_matches(host: str, patterns: list[str]) -> bool:
+    """example.com is this host only. *.example.com is every host below it, and not example.com itself."""
+    host = host.rstrip(".").lower()
+    return any(host.endswith(p[1:]) if p.startswith("*.") else host == p for p in map(str.lower, patterns))
 
 
 def hidden_characters(text: str, file: str) -> list[Finding]:

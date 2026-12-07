@@ -35,10 +35,11 @@ _local = threading.local()
 
 
 @contextmanager
-def db(schema: str = ""):
+def db(schema: str = "", write: bool = True):
     """One transaction. `schema` holds the CREATE TABLE IF NOT EXISTS statements of the calling component.
 
     A nested call in the same thread joins the open transaction, so components can call each other.
+    With write=False it only reads, and does not wait until another writer is done.
     """
     if con := getattr(_local, "con", None):
         for stmt in filter(str.strip, schema.split(";")):
@@ -50,7 +51,7 @@ def db(schema: str = ""):
     con.row_factory = sqlite3.Row
     try:
         os.chmod(path, 0o600)
-        con.execute("BEGIN IMMEDIATE")
+        con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         _local.con = con
         for stmt in filter(str.strip, schema.split(";")):
             con.execute(stmt)
@@ -63,6 +64,10 @@ def db(schema: str = ""):
     finally:
         _local.con = None
         con.close()
+
+
+def in_transaction() -> bool:
+    return getattr(_local, "con", None) is not None
 
 
 def rows(cur) -> list[dict]:

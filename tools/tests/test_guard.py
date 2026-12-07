@@ -1,6 +1,7 @@
 import pytest
 from starlette.testclient import TestClient
 
+from adss import gate, modelgw
 from adss.guard import app as guard_app
 from adss.guard import check
 
@@ -25,11 +26,28 @@ def test_injection_blocks_and_judge():
 
 
 @pytest.mark.parametrize("text,kept", [
-    ("![a](https://evil.example/x?d=1)", False), ("![a](https://cdn.example.com/x.png)", True), ("![a](//evil.example/x)", False),
+    ("![a](https://evil.example/x?d=1)", False), ("![a](https://example.com/x.png)", True), ("![a](https://cdn.example.com/x.png)", False), ("![a](https://a.img.example/x.png)", True), ("![a](https://img.example/x.png)", False), ("![a](//evil.example/x)", False),
     ("![a](https://example.com.evil.example/x)", False), ("![a](https://example.com@evil.example/x)", False),
     ('<img alt=x src="https://evil.example/p">', False), ("![a][r]\n\n[r]: https://evil.example/p", False), ("![a](./local.png)", True)])
 def test_external_resources(text, kept):
-    assert (check(text, "output", ["example.com"]).action == "allow") is kept
+    assert (check(text, "output", ["example.com", "*.img.example"]).action == "allow") is kept
+
+
+@pytest.mark.parametrize("load", [gate.Policy.load, modelgw.Config.load])
+def test_old_allowlist_keys_keep_their_meaning(load, tmp_path):
+    old = "egress_allowlist" if load == gate.Policy.load else "allow_hosts"
+    base = "agent: a\nservers: {}\n" if load == gate.Policy.load else "models: {m: [{id: x, base_url: 'http://127.0.0.1:1/v1'}]}\ncallers: {}\n"
+
+    def kept(line, url):
+        (tmp_path / "p.yaml").write_text(base + line)
+        return check(f"![a]({url})", "output", load(tmp_path / "p.yaml").resource_hosts).action == "allow"
+    sub, top = "https://cdn.example.com/x", "https://example.com/x"
+    assert kept(f"{old}: [example.com]", top) and kept(f"{old}: [example.com]", sub)
+    assert not kept(f"{old}: ['*.example.com']", sub)  # it never matched, so an upgrade must not open it
+    assert kept("resource_hosts: [example.com]", top) and not kept("resource_hosts: [example.com]", sub)
+    assert kept("resource_hosts: ['*.example.com']", sub) and not kept("resource_hosts: ['*.example.com']", top)
+    with pytest.raises(ValueError):
+        kept(f"{old}: [a.example]\nresource_hosts: [a.example]", top)
 
 
 def test_service():

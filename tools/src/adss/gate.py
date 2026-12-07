@@ -23,15 +23,15 @@ from .llm import option
 from .models import Verdict, home, printable
 from .people import at_terminal, human_confirms, human_types, record_approval
 from .scan import scan_tools, show, tool_fingerprint
-from .store import Audit, canonical, sha
+from .store import Audit, canonical, db, in_transaction, sha
 
-ACTIONS = ["allow", "allow_log", "approve", "deny"]  # ordered by strictness
+ACTIONS = ["allow", "allow_log", "needs_approval", "deny"]  # ordered by strictness. Old policy files write "approve"
 MATRIX = {  # handbook chapter 07, section 4.0.2
-    "T0": {"R0": "allow", "R1": "allow", "R2": "allow_log", "R3": "approve"},
-    "T1": {"R0": "allow", "R1": "allow_log", "R2": "allow_log", "R3": "approve"},
-    "T2": {"R0": "allow", "R1": "allow_log", "R2": "approve", "R3": "approve"},
-    "T3": {"R0": "allow_log", "R1": "allow_log", "R2": "approve", "R3": "deny"},
-    "T4": {"R0": "allow_log", "R1": "approve", "R2": "deny", "R3": "deny"},
+    "T0": {"R0": "allow", "R1": "allow", "R2": "allow_log", "R3": "needs_approval"},
+    "T1": {"R0": "allow", "R1": "allow_log", "R2": "allow_log", "R3": "needs_approval"},
+    "T2": {"R0": "allow", "R1": "allow_log", "R2": "needs_approval", "R3": "needs_approval"},
+    "T3": {"R0": "allow_log", "R1": "allow_log", "R2": "needs_approval", "R3": "deny"},
+    "T4": {"R0": "allow_log", "R1": "needs_approval", "R2": "deny", "R3": "deny"},
 }
 APPROVAL_TTL = 30 * 60
 MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
@@ -59,7 +59,7 @@ class Policy:
     initial_trust: str = "T1"
     matrix: dict = field(default_factory=lambda: MATRIX)
     calls_per_session: int = 300
-    allow_hosts: list[str] = field(default_factory=list)
+    resource_hosts: list[str] = field(default_factory=list)
     llm_results: bool = False
     drill_rate: float = 0.0
     drills: list[dict] = field(default_factory=list)
@@ -67,7 +67,7 @@ class Policy:
     @classmethod
     def load(cls, path: Path) -> "Policy":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "egress_allowlist", "llm_results", "drills"}
+        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "egress_allowlist", "llm_results", "drills"}
         if unknown:
             raise PolicyError(f"未知的策略字段：{', '.join(sorted(unknown))}")
         tools = {}
@@ -90,12 +90,13 @@ class Policy:
         matrix = {t: dict(r) for t, r in MATRIX.items()}
         for t, row in (raw.get("matrix") or {}).items():
             for r, act in row.items():
+                act = "needs_approval" if act == "approve" else act
                 if ACTIONS.index(act) < ACTIONS.index(MATRIX[t][r]):
                     raise PolicyError(f"矩阵 {t} × {r} 只能改得更严格（默认 {MATRIX[t][r]}）")
                 matrix[t][r] = act
         rate, drills = _load_drills(raw.get("drills"), tools, matrix)
         return cls(raw["agent"], raw["servers"], tools, trust, matrix,
-                   int((raw.get("limits") or {}).get("calls_per_session", 300)), raw.get("egress_allowlist") or [],
+                   int((raw.get("limits") or {}).get("calls_per_session", 300)), guard.resource_hosts(raw, "egress_allowlist"),
                    bool(raw.get("llm_results")), rate, drills)
 
 
@@ -113,7 +114,7 @@ def _load_drills(raw: dict | None, tools: dict[str, ToolPolicy], matrix: dict) -
         if d["tool"] not in tools:
             raise PolicyError(f"测试请求的工具不在白名单中：{d['tool']}")
         risk, _ = effective_risk(tools[d["tool"]], d["args"])
-        if not any(row[risk] == "approve" for row in matrix.values()):
+        if not any(row[risk] == "needs_approval" for row in matrix.values()):
             raise PolicyError(f"测试请求不会进入人工确认：{d['tool']}（{risk}）")
     return rate, raw["requests"]
 
@@ -150,91 +151,129 @@ def effective_risk(tp: ToolPolicy, args: dict) -> tuple[str, list[str]]:
 
 # ---------- state ----------
 
+# A test request lives in gate_drills and never in gate_approvals, the only table that consume() reads. So it can never run.
+SCHEMA = """CREATE TABLE IF NOT EXISTS gate_approvals(id TEXT PRIMARY KEY, session TEXT, digest TEXT, detail TEXT, created REAL, status TEXT,
+ UNIQUE(session, digest, created));
+CREATE TABLE IF NOT EXISTS gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool));
+CREATE TABLE IF NOT EXISTS gate_killed(agent TEXT PRIMARY KEY, reason TEXT);
+CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);"""
+OLD_TABLES = {  # gate.db of earlier versions: table -> how one row goes into the shared database
+    "killed": "INSERT OR IGNORE INTO gate_killed(agent, reason) VALUES(:agent, :reason)",
+    "approvals": "INSERT OR IGNORE INTO gate_approvals VALUES(:id, :session, :digest, :detail, :created, :status)",
+    "spend": "INSERT INTO gate_spend VALUES(:day, :agent, :tool, :total) ON CONFLICT DO UPDATE SET total=MAX(total, excluded.total)",
+    "drills": "INSERT OR IGNORE INTO gate_drills VALUES(:id, :detail, :why, :outcome)",
+}
+
+
+def import_old_state() -> None:
+    """Move the rows of gate.db into adss.db. The kill switch must survive a crash and a second process.
+
+    gate.db stays locked until adss.db has the rows. Only then the old tables go. After a crash in between, the import runs
+    again and changes nothing. The new `killed` table has no column that the old version knows: a gateway of the old version
+    that still runs gets an error and refuses the call. With an empty table it would let a stopped agent through.
+    """
+    path = home() / "gate.db"
+    if not path.exists():
+        return
+    with closing(sqlite3.connect(path, timeout=10, isolation_level=None)) as old:
+        old.row_factory = sqlite3.Row
+        waiting = lambda: old.execute("SELECT 1 FROM pragma_table_info('killed') WHERE name='agent'").fetchone()
+        if not waiting():
+            return
+        old.execute("BEGIN EXCLUSIVE")
+        if not waiting():  # another process moved the rows while this one waited for the lock
+            return
+        found = {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")} & set(OLD_TABLES)
+        with db(SCHEMA) as c:
+            for t in found:
+                c.executemany(OLD_TABLES[t], [dict(r) for r in old.execute(f"SELECT * FROM {t}")])
+        for t in found:
+            old.execute(f"DROP TABLE {t}")
+        old.execute("CREATE TABLE killed(moved_to_adss_db TEXT)")
+        old.execute("COMMIT")
+
+
 class State:
-    """Approvals, daily budgets and the kill switch. Shared by the gateway and the CLI."""
+    """Approvals, daily budgets and the kill switch. Shared by the gateways, the egress proxy, the playbooks and the CLI."""
 
-    def __init__(self, path: Path | None = None):
-        self.path = path or home() / "gate.db"
-        with closing(self._db()) as db, db:
-            db.execute("CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, session TEXT, digest TEXT, detail TEXT, "
-                       "created REAL, status TEXT, UNIQUE(session, digest, created))")
-            db.execute("CREATE TABLE IF NOT EXISTS spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool))")
-            db.execute("CREATE TABLE IF NOT EXISTS killed(agent TEXT PRIMARY KEY, reason TEXT)")
-            # A test request lives here and never in `approvals`, the only table that consume() reads. So it can never run.
-            db.execute("CREATE TABLE IF NOT EXISTS drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT)")
-
-    def _db(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.path, timeout=10)
+    def __init__(self):
+        if in_transaction():  # a later rollback would undo a kill
+            raise RuntimeError("State 不能在未提交的事务中使用")
+        import_old_state()
+        with db(write=False) as c:
+            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_drills'").fetchone()
+        if not ready:
+            with db(SCHEMA):
+                pass
 
     def request(self, session: str, digest: str, detail: dict, drill: tuple[dict, str] | None = None) -> str:
         """`drill` is (detail, why). The approver sees it first when they open this request."""
-        with closing(self._db()) as db, db:
-            row = db.execute("SELECT id FROM approvals WHERE session=? AND digest=? AND status='pending' AND created>?",
-                             (session, digest, time.time() - APPROVAL_TTL)).fetchone()
+        with db() as c:
+            row = c.execute("SELECT id FROM gate_approvals WHERE session=? AND digest=? AND status='pending' AND created>?",
+                            (session, digest, time.time() - APPROVAL_TTL)).fetchone()
             if row:
                 return row[0]
             rid = secrets.token_hex(4)
-            db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,'pending')", (rid, session, digest, canonical(detail), time.time()))
+            c.execute("INSERT INTO gate_approvals VALUES(?,?,?,?,?,'pending')", (rid, session, digest, canonical(detail), time.time()))
             if drill:
-                db.execute("INSERT INTO drills VALUES(?,?,?,NULL)", (rid, canonical(drill[0]), drill[1]))
+                c.execute("INSERT INTO gate_drills VALUES(?,?,?,NULL)", (rid, canonical(drill[0]), drill[1]))
             return rid
 
     def drill(self, rid: str) -> tuple[dict, str] | None:
-        with closing(self._db()) as db:
-            row = db.execute("SELECT detail, why FROM drills WHERE id=? AND outcome IS NULL", (rid,)).fetchone()
+        with db(write=False) as c:
+            row = c.execute("SELECT detail, why FROM gate_drills WHERE id=? AND outcome IS NULL", (rid,)).fetchone()
             return (json.loads(row[0]), row[1]) if row else None
 
     def finish_drill(self, rid: str, outcome: str) -> bool:
-        with closing(self._db()) as db, db:
-            return db.execute("UPDATE drills SET outcome=? WHERE id=? AND outcome IS NULL", (outcome, rid)).rowcount == 1
+        with db() as c:
+            return c.execute("UPDATE gate_drills SET outcome=? WHERE id=? AND outcome IS NULL", (outcome, rid)).rowcount == 1
 
     def drill_counts(self) -> dict[str, int]:
-        with closing(self._db()) as db:
-            return {"caught": 0, "missed": 0, "unclear": 0, **dict(db.execute(
-                "SELECT outcome, COUNT(*) FROM drills WHERE outcome IS NOT NULL GROUP BY outcome"))}
+        with db(write=False) as c:
+            return {"caught": 0, "missed": 0, "unclear": 0, **dict(c.execute(
+                "SELECT outcome, COUNT(*) FROM gate_drills WHERE outcome IS NOT NULL GROUP BY outcome"))}
 
     def pending(self) -> list[tuple[str, dict, float]]:
-        with closing(self._db()) as db:
-            return [(i, json.loads(d), c) for i, d, c in db.execute(
-                "SELECT id, detail, created FROM approvals WHERE status='pending' AND created>? ORDER BY created",
+        with db(write=False) as c:
+            return [(i, json.loads(d), at) for i, d, at in c.execute(
+                "SELECT id, detail, created FROM gate_approvals WHERE status='pending' AND created>? ORDER BY created",
                 (time.time() - APPROVAL_TTL,))]
 
     def resolve(self, rid: str, approved: bool) -> bool:
-        with closing(self._db()) as db, db:
-            return db.execute("UPDATE approvals SET status=?, created=? WHERE id=? AND status='pending' AND created>?",
-                              ("approved" if approved else "denied", time.time(), rid, time.time() - APPROVAL_TTL)).rowcount == 1
+        with db() as c:
+            return c.execute("UPDATE gate_approvals SET status=?, created=? WHERE id=? AND status='pending' AND created>?",
+                             ("approved" if approved else "denied", time.time(), rid, time.time() - APPROVAL_TTL)).rowcount == 1
 
     def consume(self, session: str, digest: str) -> str | None:
         """Use an approval once, for exactly these arguments in this session."""
-        with closing(self._db()) as db, db:
-            row = db.execute("UPDATE approvals SET status='used' WHERE id=(SELECT id FROM approvals WHERE session=? AND digest=? "
-                             "AND status='approved' AND created>? LIMIT 1) RETURNING id",
-                             (session, digest, time.time() - APPROVAL_TTL)).fetchone()
+        with db() as c:
+            row = c.execute("UPDATE gate_approvals SET status='used' WHERE id=(SELECT id FROM gate_approvals WHERE session=? AND digest=? "
+                            "AND status='approved' AND created>? LIMIT 1) RETURNING id",
+                            (session, digest, time.time() - APPROVAL_TTL)).fetchone()
             return row[0] if row else None
 
     def reserve(self, agent: str, tool: str, amount: float, limit: float) -> bool:
         """Book the amount before the call, so parallel calls cannot exceed the limit together."""
-        with closing(self._db()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        with db() as c:
             key = (date.today().isoformat(), agent, tool)
-            used = (db.execute("SELECT total FROM spend WHERE day=? AND agent=? AND tool=?", key).fetchone() or [0])[0]
+            used = (c.execute("SELECT total FROM gate_spend WHERE day=? AND agent=? AND tool=?", key).fetchone() or [0])[0]
             if used + amount > limit:
                 return False
-            db.execute("INSERT OR REPLACE INTO spend VALUES(?,?,?,?)", (*key, used + amount))
+            c.execute("INSERT OR REPLACE INTO gate_spend VALUES(?,?,?,?)", (*key, used + amount))
             return True
 
     def kill(self, agent: str, reason: str) -> None:
-        with closing(self._db()) as db, db:
-            db.execute("INSERT OR REPLACE INTO killed VALUES(?,?)", (agent, reason))
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO gate_killed VALUES(?,?)", (agent, reason))
 
     def resume(self, agent: str) -> None:
-        with closing(self._db()) as db, db:
-            db.execute("DELETE FROM killed WHERE agent=?", (agent,))
+        with db() as c:
+            c.execute("DELETE FROM gate_killed WHERE agent=?", (agent,))
 
     def killed(self, agent: str) -> str | None:
-        with closing(self._db()) as db:
-            row = db.execute("SELECT reason FROM killed WHERE agent IN (?, '*')", (agent,)).fetchone()
-            return row[0] if row else None
+        with db(write=False) as c:
+            row = c.execute("SELECT reason FROM gate_killed WHERE agent IN (?, '*')", (agent,)).fetchone()
+            return (row[0] or "没有写原因") if row else None
 
 
 def drill_outcome(typed: str, tool: str) -> str:
@@ -256,7 +295,7 @@ def catch_rate(caught: int, missed: int, z: float = 1.96) -> tuple[float, float,
 
 @dataclass
 class Decision:
-    action: str  # allow | allow_log | approve | deny
+    action: str  # allow | allow_log | needs_approval | deny
     trust: str
     risk: str
     reasons: list[str]
@@ -300,13 +339,13 @@ class Engine:
             if amount is None:
                 return Decision("deny", t, risk, [*why, f"参数 {tp.daily_sum['arg']} 不是有效的非负数"])
         used = None
-        if action == "approve":
+        if action == "needs_approval":
             digest = sha(canonical([tool, args]))
             used = self.state.consume(self.session, digest)
             if not used:
                 rid = self.state.request(self.session, digest, {
                     "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why}, self._drill(tool))
-                return Decision("approve", t, risk, why, rid)
+                return Decision("needs_approval", t, risk, why, rid)
             action = "allow_log"
             why.append("已由人工批准")
         if amount is not None and not self.state.reserve(p.agent, tool, amount, tp.daily_sum["max"]):
@@ -321,7 +360,7 @@ class Engine:
         for d in p.drills:
             if d["tool"] == tool:
                 risk, why = effective_risk(p.tools[tool], d["args"])
-                if p.matrix[self.trust][risk] == "approve":
+                if p.matrix[self.trust][risk] == "needs_approval":
                     found.append(({"agent": p.agent, "tool": tool, "args": d["args"], "trust": self.trust, "risk": risk,
                                    "reasons": [*why, f"{self.trust} × {risk}"]}, d["why"]))
         return random.choice(found) if found else None
@@ -462,7 +501,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
             if d.action == "deny":
                 hint = "。需要时，请用户在新会话中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
                 raise ToolError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
-            if d.action == "approve":
+            if d.action == "needs_approval":
                 raise ToolError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。请用户本人在终端运行：adss gate approve {d.approval}。"
                                 "批准后，用完全相同的参数重试。不要尝试自行批准。")
             judge = None
@@ -471,12 +510,12 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
             try:
                 result = await call_next(context)
             except Exception as e:  # an error message is content from the server as well
-                text, injected, hits = clean_result(str(e), policy.allow_hosts, judge)
+                text, injected, hits = clean_result(str(e), policy.resource_hosts, judge)
                 engine.observe(name, injected, hits)
                 raise ToolError(f"工具出错：{text}") from None
             blocks, injected, hits = clean_result(
-                [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content], policy.allow_hosts, judge)
-            structured, inj2, hits2 = clean_result(result.structured_content, policy.allow_hosts, judge)
+                [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content], policy.resource_hosts, judge)
+            structured, inj2, hits2 = clean_result(result.structured_content, policy.resource_hosts, judge)
             engine.observe(name, injected or inj2, hits + hits2)
             texts = [b["text"] if b.get("type") == "text" else f"[ADSS：已省略 {b.get('type')} 类型的内容]" for b in blocks]
             return ToolResult(content="\n".join(texts), structured_content=structured)

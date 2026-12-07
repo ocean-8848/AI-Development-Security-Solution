@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .llm import option
 from .models import Verdict
-from .scan import load_mcp_config, scan_path, scan_tools
+from .scan import scan_path, scan_tools
 
 
 def scan_sample(p: Path, llm: str):

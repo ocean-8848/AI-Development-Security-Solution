@@ -130,9 +130,9 @@ for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), 
 }
 
 // 10. The same rule in text, tool and code
-const word = { 放行: 'allow', 记录后放行: 'allow_log', 人工确认: 'approve', 拒绝: 'deny' };
+const word = { 放行: 'allow', 记录后放行: 'allow_log', 人工确认: 'needs_approval', 拒绝: 'deny' };
 const matrix = [...ch('07').matchAll(/^\| \*\*(T\d)\*\* [^|]+\|(.+)\|$/gm)].map(m => m[2].split('|').map(c => word[c.replace(/\*/g, '').trim()]));
-const inCode = read(join(ROOT, 'tools/src/adss/gate.py')).match(/^MATRIX[\s\S]*?^[}\])]/m)?.[0] ?? '', words = s => [...s.matchAll(/\b(allow_log|allow|approve|deny)\b/gi)].map(m => m[1].toLowerCase());
+const inCode = read(join(ROOT, 'tools/src/adss/gate.py')).match(/^MATRIX[\s\S]*?^[}\])]/m)?.[0] ?? '', words = s => [...s.matchAll(/\b(allow_log|allow|needs_approval|deny)\b/gi)].map(m => m[1].toLowerCase());
 expect(matrix.length === 5 && matrix.flat().every(Boolean), '第 07 章的决策矩阵无法读取');
 expect(words(inCode).join() === matrix.flat().join(), `gate.py 的矩阵与第 07 章不同：${words(inCode)}`);
 const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));

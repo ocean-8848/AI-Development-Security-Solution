@@ -19,9 +19,8 @@ import yaml
 from . import people
 from .checks import HIGH, LOW, MED, Found, conclude
 from .keys import derive
-from .scan import _near
 from .store import db, emit, new_id, rows, sha
-from .textrules import normalise
+from .textrules import near, normalise
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS phish_reports(id TEXT PRIMARY KEY, reporter TEXT, sender TEXT, subject TEXT, digest TEXT, verdict TEXT, rules TEXT, state TEXT, at REAL, closed REAL, campaign TEXT);
 CREATE TABLE IF NOT EXISTS drills(id TEXT PRIMARY KEY, template TEXT, at REAL);
@@ -66,7 +65,7 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
         add("F001", HIGH, "发件人自称来自公司域名，但没有通过验证", f"{addr} {'、'.join('='.join(x) for x in failed) or '没有验证结果'}")
     elif any(x[0].lower() == "dmarc" and x[1].lower() == "fail" for x in failed):
         add("F001", HIGH, "发件域名验证失败（DMARC）", addr)
-    if not inside and (like := next((d for d in own + known if dom != d and not dom.endswith("." + d) and (_near(d, dom) or _near(d.split(".")[0], dom.split(".")[0]) and len(d.split(".")[0]) >= 5)), None)):
+    if not inside and (like := next((d for d in own + known if dom != d and not dom.endswith("." + d) and (near(d, dom) or near(d.split(".")[0], dom.split(".")[0]) and len(d.split(".")[0]) >= 5)), None)):
         add("F002", HIGH, "发件域名与已知域名相似", f"{dom} ≈ {like}")
     if not inside and (vip := next((v for v in cfg.get("vips") or [] if v.lower() in normalise(name).lower()), None)):
         add("F003", HIGH, "显示名称是公司人员，地址却在公司之外", f"{vip} <{addr}>")
@@ -80,7 +79,7 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
             add("F005", HIGH, "链接显示的地址与真实地址不同", f"{s[0]} → {host}")
         if "xn--" in host or re.fullmatch(r"[\d.]+|\[.*\]", host) or "@" in (urlsplit(url).netloc or ""):
             add("F006", MED, "链接使用 IP 地址、国际化域名或用户名", url)
-        elif host and not any(host == d or host.endswith("." + d) for d in own) and (like := next((d for d in own if _near(d, host)), None)):
+        elif host and not any(host == d or host.endswith("." + d) for d in own) and (like := next((d for d in own if near(d, host)), None)):
             add("F002", HIGH, "链接域名与公司域名相似", f"{host} ≈ {like}")
     for p in m.iter_attachments():
         if BAD_EXT.search(p.get_filename() or ""):

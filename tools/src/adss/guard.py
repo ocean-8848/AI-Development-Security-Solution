@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from .models import Severity
-from .textrules import normalise, scan_text
+from .textrules import host_matches, normalise, scan_text
 
 # (name, data level, pattern). Level follows handbook 4.5: L4 restricted, L3 confidential.
 SECRETS = [
@@ -110,7 +110,17 @@ def _host_allowed(url: str, allow: list[str]) -> bool:
         return False
     if not host:  # relative path or data: URI makes no external request
         return parts.scheme in ("", "data")
-    return any(host == a or host.endswith("." + a) for a in (x.lower() for x in allow))
+    return host_matches(host, allow)
+
+
+def resource_hosts(raw: dict, old_key: str) -> list[str]:
+    """`resource_hosts` of a policy file: hosts whose images and other auto-loaded resources may stay.
+
+    Under the old key a plain name also covered its subdomains, and an entry with * matched nothing. Both stay that way.
+    """
+    if old_key in raw and "resource_hosts" in raw:
+        raise ValueError(f"{old_key} 是 resource_hosts 的旧名称，只能写一个")
+    return raw.get("resource_hosts") or [p for h in raw.get(old_key) or [] if "*" not in h for p in (h, f"*.{h}")]
 
 
 def strip_external_resources(text: str, allow: list[str]) -> tuple[str, list[dict]]:
@@ -196,7 +206,7 @@ def register(sub) -> None:
     s = p.add_subparsers(dest="action", required=True)
     for n in ("check", "serve"):
         x = s.add_parser(n)
-        x.add_argument("--allow-host", action="append")
+        x.add_argument("--allow-host", action="append", help="这个域名的图片可以保留；*.example.com 表示全部子域名")
         option(x, "off")
         if n == "serve":
             x.add_argument("--port", type=int, default=8790)

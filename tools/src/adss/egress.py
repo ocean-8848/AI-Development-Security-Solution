@@ -9,6 +9,7 @@ import base64
 import ipaddress
 import re
 import socket
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from .store import emit
+from .textrules import host_matches
 
 HOST = re.compile(r"(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*$")
 
@@ -48,10 +50,6 @@ class Config:
         return cls(agents, {str(v): k for k, v in (raw.get("tokens") or {}).items()}, raw.get("help_text", cls.help_text))
 
 
-def matches(host: str, patterns: list[str]) -> bool:
-    return any(host.endswith(p[1:]) if p.startswith("*.") else host == p for p in patterns)
-
-
 def decide(rule: Rule, host: str, port: int) -> str | None:
     """Return the reason to refuse, or None. An IP address as host is always refused."""
     host = host.lower().rstrip(".")
@@ -64,7 +62,7 @@ def decide(rule: Rule, host: str, port: int) -> str | None:
         return "域名无效"
     if port not in rule.ports:
         return f"端口 {port} 不允许"
-    if not matches(host, rule.allow + rule.private):
+    if not host_matches(host, rule.allow + rule.private):
         return "域名不在白名单中"
     return None
 
@@ -82,7 +80,7 @@ async def resolve(rule: Rule, host: str, port: int) -> str:
     """Resolve once and connect to that address. A second lookup could give another answer (DNS rebinding)."""
     infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     for *_, addr in infos:
-        if public(addr[0]) or matches(host.lower().rstrip("."), rule.private):
+        if public(addr[0]) or host_matches(host, rule.private):
             return addr[0]
     raise PermissionError("域名解析到内网地址")
 
@@ -186,8 +184,11 @@ class Proxy:
 
             async def watch():
                 nonlocal note
-                while not State().killed(agent):
-                    await asyncio.sleep(KILL_POLL)
+                try:
+                    while not State().killed(agent):
+                        await asyncio.sleep(KILL_POLL)
+                except sqlite3.Error:  # unknown is not "allowed": close the connection
+                    pass
                 note = "kill_switch"
                 uw.transport.abort()
                 w.transport.abort()

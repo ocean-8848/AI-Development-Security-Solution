@@ -15,9 +15,10 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .guard import PII, SECRETS, redact_sensitive
+from .guard import redact_sensitive
 from .keys import derive
-from .store import db, emit, rows
+from .models import SKIP_DIRS
+from .store import db, emit
 from .textrules import normalise
 
 K, WINDOW = 18, 8            # characters per shingle; one of every WINDOW hashes is kept (winnowing)
@@ -68,7 +69,7 @@ def register_repo(root: Path, level: str = "L3") -> tuple[int, int]:
     """Fingerprint the source files of a repository. Returns (files, skipped because short)."""
     done = short = 0
     for cur, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in {".git", "node_modules", ".venv", "dist", "build", "vendor", "third_party", "__pycache__"}]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS | {"dist", "build", "vendor", "third_party"}]
         for f in files:
             p = Path(cur) / f
             if p.suffix in CODE and not p.is_symlink() and p.stat().st_size < 500_000:

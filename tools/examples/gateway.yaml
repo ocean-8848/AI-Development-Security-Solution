@@ -22,7 +22,7 @@ tools:                       # 白名单。未列出的工具不可见，也不�
     daily_sum: {arg: amount, max: 5000}
 
 limits: {calls_per_session: 100}
-egress_allowlist: [example.com]
+resource_hosts: [example.com]   # 返回内容中，这些域名的图片可以保留。不控制网络出站
 llm_results: false           # true：工具返回内容再由大模型检测注入（更慢，会产生费用）
 
 drills:                      # 测试审批人有没有看参数。先告知审批人会有测试。测试请求永远不会执行

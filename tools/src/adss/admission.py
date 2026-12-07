@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from .checks import CRIT, HIGH, LOW, MED, SKIP, Found, conclude
-from .egress import matches
+from .textrules import host_matches
 
 # question -> (severity when the answer is bad, title, control). The good answer is `true`.
 QUESTIONS = {
@@ -76,7 +76,7 @@ def package(root: Path, declared: list[str]) -> Found:
             for rule, sev, title, ctl, rx, also in CODE_SIGNS:
                 if (m := rx.search(data)) and (also is None or also.search(data)) and not any(x.rule == rule for x in f):
                     f.add(rule, sev, title, rel, m[0][:80].decode("latin-1"), ctl, data.count(b"\n", 0, m.start()) + 1)
-    extra = {h: p for h, p in hosts.items() if not matches(h, declared + _BENIGN)}
+    extra = {h: p for h, p in hosts.items() if not host_matches(h, declared + _BENIGN)}
     if extra:
         shown = sorted(extra)[:15]
         f.add("X014", MED, f"程序中有 {len(extra)} 个卡片没有声明的域名", next(iter(extra.values())), "、".join(shown) + ("…" if len(extra) > 15 else ""), "CLD-24")

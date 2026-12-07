@@ -41,14 +41,14 @@ class Target:
 class Config:
     models: dict[str, list[Target]]  # alias -> targets in order of preference
     callers: dict[str, dict]
-    allow_hosts: list[str] = field(default_factory=list)
+    resource_hosts: list[str] = field(default_factory=list)
     require_registered: bool = True
     timeout: float = 120
 
     @classmethod
     def load(cls, path: Path) -> "Config":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        if unknown := set(raw) - {"models", "callers", "allow_hosts", "require_registered", "timeout"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -60,7 +60,7 @@ class Config:
         for name, c in raw["callers"].items():
             if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection"}:
                 raise ValueError(f"{name}：未知字段 {bad}")
-        return cls(models, raw["callers"], raw.get("allow_hosts") or [], raw.get("require_registered", True), raw.get("timeout", 120))
+        return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120))
 
 
 def disable_model(model: str, reason: str) -> None:
@@ -203,7 +203,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             _settle(who, estimate, used)
         out_hits = []
         if isinstance(msg.get("content"), str):
-            g = guard.check(msg["content"], "output", cfg.allow_hosts)
+            g = guard.check(msg["content"], "output", cfg.resource_hosts)
             msg["content"], out_hits = g.text, g.hits
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
                 "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}

@@ -22,6 +22,7 @@ from .models import Severity, Verdict, home
 from .packages import _safe
 from .scan import scan_path, tree_digest
 from .store import canonical, db, emit, now_iso, rows, sha
+from .textrules import near
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS reg(name TEXT, version TEXT, publisher TEXT, digest TEXT, tree TEXT, state TEXT, submitted REAL, reviewer TEXT, report TEXT, manifest TEXT, sig TEXT, reason TEXT,
  PRIMARY KEY(name, version));
@@ -109,9 +110,8 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         if owner and owner[0] != publisher:
             raise RegistryError(f"名称 {name} 属于 {owner[0]}")
         old = [r[0] for r in c.execute("SELECT name FROM reg_owners WHERE name<>?", (name,))]
-        from .scan import _near
-        if near := [o for o in old if _near(o, name)]:
-            raise RegistryError(f"名称与已有组件过于相似：{near[0]}")
+        if similar := [o for o in old if near(o, name)]:
+            raise RegistryError(f"名称与已有组件过于相似：{similar[0]}")
         if c.execute("SELECT 1 FROM reg WHERE name=? AND version=? AND state<>'rejected'", (name, version)).fetchone():
             raise RegistryError("这个版本已经存在。版本不能覆盖，请提高版本号")
         c.execute("INSERT OR IGNORE INTO reg_owners VALUES(?,?)", (name, publisher))

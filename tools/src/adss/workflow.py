@@ -149,7 +149,7 @@ def audit(data: dict, file: str) -> Found:
             if (auth.get("config") or {}).get("api_key") and "{{" not in str(auth["config"]["api_key"]):
                 f.add("W001", HIGH, "导出文件中有密钥", file, f"{where} authorization", "CLD-33")
         url = str(n.data.get("url", ""))
-        if url and (refs := _REF.findall(url)) and re.match(r"\s*(=\s*)?(https?://)?\{\{", url):
+        if _REF.search(url) and re.match(r"\s*(=\s*)?(https?://)?\{\{", url):
             f.add("W002", HIGH, "请求地址由变量决定，可以用来访问内网（SSRF）", file, f"{where} {url}", "CLD-34")
         if _PRIVATE.search(url):
             f.add("W003", MED, "直接访问内网或元数据地址", file, f"{where} {url}", "CLD-34")

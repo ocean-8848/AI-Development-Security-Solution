@@ -7,11 +7,11 @@ from pathlib import Path
 
 import yaml
 
-from .models import Finding, Severity, printable
+from .models import SKIP_DIRS, Finding, Severity, printable
 from .store import emit
 
 LOW, MED, HIGH, CRIT = Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL
-SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next/cache", "vendor", ".terraform"}
+SKIP = SKIP_DIRS | {"venv", "vendor", ".terraform"}
 
 
 class Found(list):
