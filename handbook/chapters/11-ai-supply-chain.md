@@ -1,4 +1,4 @@
-# 11 AI 供应链：模型、数据集、插件与依赖
+# 11 AI 供应链
 
 > 适用范围：本章适用于企业引入的全部第三方 AI 组件：模型文件与模型 API、数据集、插件（Skill、MCP Server、IDE 扩展）和软件依赖包。本章同时适用于企业内部发布、供其他团队使用的上述组件。
 > 责任角色：应用安全 / 供应链安全团队（主责）；平台工程、数据团队、采购与法务、各 AI 资产负责人（协同）
@@ -86,7 +86,7 @@ flowchart LR
 - 四条入口路径都不需要攻击者接触企业网络。攻击者只需在公共仓库中发布内容，然后等待。
 - 进入企业后有两种生效方式：直接执行代码（安装脚本、模型加载），或通过工具描述影响模型。第二种方式绕过全部传统代码扫描。
 - "只从内部仓库获取"（SCM-05）是总闸。它让其他控制有一个统一的执行位置。
-- 局限：本图未包含模型 API 供应商被入侵的情形。第三方模型 API 和 AI SaaS 通过 [T03 AI 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md) 评估。
+- 局限：本图未包含模型 API 供应商被入侵的情形。第三方模型 API 和 AI SaaS 通过 [T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md) 评估。
 
 ## 3. 控制目标
 
@@ -128,7 +128,7 @@ flowchart LR
 
 - **SCM-18**（必须）在确认组件恶意后立即从内部仓库下架并阻断。理由：下架后，新安装和自动更新随即停止。然后依据 AI-BOM 定位受影响系统，并轮换这些系统可访问的全部凭证。处置流程见 [T02 AI 事件处置手册](../templates/T02-ai-incident-runbook.md)。
 - **SCM-19**（应该）订阅公开的漏洞和恶意包情报源。理由：多数恶意组件由社区先发现。可以使用 OSV、GitHub Advisory Database 等开放数据源，并与 AI-BOM 自动比对。
-- **SCM-20**（应该）用评估问卷审查第三方模型 API 和 AI SaaS 供应商。理由：API 形态的组件无法做代码审查，只能评估供应商的控制。使用 [T03 AI 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)。
+- **SCM-20**（应该）用评估问卷审查第三方模型 API 和 AI SaaS 供应商。理由：API 形态的组件无法做代码审查，只能评估供应商的控制。使用 [T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)。
 
 ## 5. 参考架构
 

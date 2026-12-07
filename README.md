@@ -8,7 +8,8 @@
 
 正式方案位于 [`handbook/`](handbook/README.md)：
 
-- 正文：[handbook/README.md](handbook/README.md)（01–18 章 + 3 份模板）
+- 正文：[handbook/README.md](handbook/README.md)（01–20 章 + 3 份模板）
+- 工具 MVP：[tools/](tools/README.md)（组件准入扫描器、MCP 策略网关、护栏）
 - 交互工具：[handbook/interactive/](handbook/interactive/)
 - 编写规范：[handbook/docs/WRITING-GUIDE.md](handbook/docs/WRITING-GUIDE.md)
 

@@ -183,7 +183,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>防御架构探索器</h1>
   </header>
-  <p class="lead">本工具展示本方案的整体防御架构：治理层在上，五类使用场景共用一条请求路径。点击任一节点，查看职责、实现方式、控制前缀、局限和缺失后果。打开"失效模拟"，检查关掉某个控制后哪些威胁失去覆盖。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控、检测与响应</a>。</p>
+  <p class="lead">本工具展示本方案的整体防御架构：治理层在上，五类使用场景共用一条请求路径。点击任一节点，查看职责、实现方式、控制前缀、局限和缺失后果。打开"失效模拟"，检查关掉某个控制后哪些威胁失去覆盖。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -237,12 +237,12 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 (function () {
   var CH = {
     GOV: ['02-ai-governance.md', '02 治理'], CMP: ['03-standards-compliance.md', '03 标准与合规'],
-    USE: ['04-employee-ai-assistants.md', '04 员工使用 AI 助手'], DEV: ['05-ai-assisted-development.md', '05 AI 辅助研发'],
+    USE: ['04-employee-ai-assistants.md', '04 员工使用 AI'], DEV: ['05-ai-assisted-development.md', '05 AI 辅助研发'],
     APP: ['06-ai-applications-rag.md', '06 AI 应用与 RAG'], AGT: ['07-agent-automation.md', '07 Agent 与自动化'],
-    BIZ: ['08-ai-business-decisions.md', '08 AI 参与业务决策'], MDL: ['09-model-security.md', '09 模型安全'],
+    BIZ: ['08-ai-business-decisions.md', '08 AI 业务决策'], MDL: ['09-model-security.md', '09 模型安全'],
     DAT: ['10-data-security-privacy.md', '10 数据安全与隐私'], SCM: ['11-ai-supply-chain.md', '11 AI 供应链'],
     OUT: ['12-ai-output-security.md', '12 AI 输出安全'], IAM: ['13-identity-access-secrets.md', '13 身份、权限与密钥'],
-    AUD: ['14-ai-assisted-security-audit.md', '14 AI 辅助安全审计'], DET: ['15-monitoring-detection-response.md', '15 监控、检测与响应'],
+    AUD: ['14-ai-assisted-security-audit.md', '14 AI 辅助安全审计'], DET: ['15-monitoring-detection-response.md', '15 监控与响应'],
     PPL: ['16-people-awareness.md', '16 人员与意识']
   };
 
@@ -292,7 +292,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
       limit: '清单只记录已知资产。员工用个人设备访问外部 AI 服务时，清单无法发现。',
       miss: '安全团队不知道要保护什么。影子 AI 和未登记插件绕过全部后续控制。' },
     { id: 'gov-risk', label: '风险分级', phase: 'gov', x: 305, y: 28, w: 135, h: 42,
-      duty: '按 D1–D4、R0–R3 和 S1–S3 给每个场景定级。定级决定必须实施哪些控制。',
+      duty: '按 L1–L4、R0–R3 和 S1–S3 给每个场景定级。定级决定必须实施哪些控制。',
       mech: ['准入时用场景定级规则判定 S1/S2/S3', 'S2 场景上线前安全评审；S3 场景加红队测试', '场景新增写接口或新数据源时重新定级', '对影响业务决策的输出要求人工复核'],
       pfx: ['GOV', 'BIZ', 'CMP'],
       limit: '分级依赖申请人如实填写。系统上线后功能变化，分级可能过时。',
@@ -305,14 +305,14 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
       miss: '人工确认找不到有权限的审批人，最终变成自动放行。出事后无人负责处置和整改。' },
     { id: 'gov-policy', label: '政策', phase: 'gov', x: 615, y: 28, w: 135, h: 42,
       duty: '规定员工和系统可以怎样使用 AI：允许的工具、禁止输入的数据、合规义务。',
-      mech: ['AI 可接受使用政策，列出批准的 AI 服务', '数据输入规则：D3 只进企业租户；D4 禁止输入', '员工意识培训：识别 AI 钓鱼和深度伪造', '法规义务清单：个人信息、内容标识、高风险 AI'],
+      mech: ['AI 可接受使用政策，列出批准的 AI 服务', '数据输入规则：L3 只进企业租户；L4 禁止输入', '员工意识培训：识别 AI 钓鱼和深度伪造', '法规义务清单：个人信息、内容标识、高风险 AI'],
       pfx: ['GOV', 'USE', 'PPL', 'CMP'],
       limit: '政策本身不执行任何检查。没有技术控制配合，政策只能事后追责。',
       miss: '员工不知道哪些数据不能输入外部 AI。企业缺少履行法规义务的依据。' },
     // 场景
     { id: 'sc-04', label: '员工 AI 助手', sub: '04 · USE', phase: 'none', scen: true, x: 14, y: 104, w: 137, h: 44,
       duty: '员工直接使用对话、写作、翻译、分析类 AI 服务。',
-      mech: ['企业租户 + SSO 登录', 'DLP 拦截 D3/D4 数据输入外部服务', '批准服务清单与影子 AI 发现'],
+      mech: ['企业租户 + SSO 登录', 'DLP 拦截 L3/L4 数据输入外部服务', '批准服务清单与影子 AI 发现'],
       pfx: ['USE', 'DAT'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
     { id: 'sc-05', label: 'AI 辅助研发', sub: '05 · DEV', phase: 'none', scen: true, x: 163, y: 104, w: 137, h: 44,
       duty: 'IDE 助手、Coding Agent、命令行 AI 工具参与编码。',
@@ -343,7 +343,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
       miss: '任何人可以接入任何模型和插件。被劫持的插件和长期凭证直接进入生产。' },
     { id: 'in-check', label: '输入检查', sub: '约束', phase: 'constrain', x: COLX[2], y: ROWY[0],
       duty: '在输入进入模型前检查和标记：脱敏机密数据，标记来源信任等级，检测已知注入模式。',
-      mech: ['DLP：识别并拦截或脱敏 D3/D4 数据', '来源标记：把 T4 内容包裹为数据，不当作指令', '注入检测分类器（辅助手段）', '知识库入库校验：来源签名、内容扫描'],
+      mech: ['DLP：识别并拦截或脱敏 L3/L4 数据', '来源标记：把 T4 内容包裹为数据，不当作指令', '注入检测分类器（辅助手段）', '知识库入库校验：来源签名、内容扫描'],
       pfx: ['DAT', 'APP', 'USE'],
       limit: '注入检测基于模式和分类器，存在漏报。新型注入和编码混淆可以绕过。不能作为唯一防线。',
       miss: '机密数据流入外部模型。注入内容和投毒数据不加标记地进入上下文。' },

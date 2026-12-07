@@ -175,20 +175,20 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     <form class="card" id="form" onsubmit="return false">
       <label for="scen" style="margin-top:0;font-weight:600">场景类型</label>
       <select id="scen">
-        <option value="04">04 员工使用 AI 助手</option>
+        <option value="04">04 员工使用 AI</option>
         <option value="05">05 AI 辅助研发</option>
         <option value="06">06 AI 应用与 RAG</option>
         <option value="07" selected>07 Agent 与自动化</option>
-        <option value="08">08 AI 参与业务决策</option>
+        <option value="08">08 AI 业务决策</option>
       </select>
 
       <fieldset>
         <legend>处理的数据等级（可多选）</legend>
         <div class="opts">
-          <label class="opt"><input type="checkbox" name="data" value="1">D1 公开</label>
-          <label class="opt"><input type="checkbox" name="data" value="2" checked>D2 内部</label>
-          <label class="opt"><input type="checkbox" name="data" value="3">D3 机密</label>
-          <label class="opt"><input type="checkbox" name="data" value="4">D4 受限</label>
+          <label class="opt"><input type="checkbox" name="data" value="1">L1 公开</label>
+          <label class="opt"><input type="checkbox" name="data" value="2" checked>L2 内部</label>
+          <label class="opt"><input type="checkbox" name="data" value="3">L3 机密</label>
+          <label class="opt"><input type="checkbox" name="data" value="4">L4 受限</label>
         </div>
       </fieldset>
 
@@ -286,11 +286,11 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
   // 第 01 章第 5 节：按最高风险项定级
   function classify(f) {
     var s3 = [], s2 = [];
-    if (f.data.indexOf(4) >= 0) s3.push('处理 D4 受限数据');
+    if (f.data.indexOf(4) >= 0) s3.push('处理 L4 受限数据');
     if (f.risk === 3) s3.push('能执行 R3 不可逆或高影响操作');
     if (f.use === 'impact') s3.push('输出直接影响客户、资金、法律或人身安全');
     if (f.exp === 'public') s3.push('面向公众开放');
-    if (f.data.indexOf(3) >= 0) s2.push('处理 D3 机密数据');
+    if (f.data.indexOf(3) >= 0) s2.push('处理 L3 机密数据');
     if (f.risk === 2) s2.push('能执行 R2 有外部副作用的操作');
     if (f.use === 'flow') s2.push('输出进入业务流程');
     var lv = s3.length ? 3 : s2.length ? 2 : 1;
@@ -304,14 +304,14 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     add(SCEN[f.scen][0], '场景主责章节');
     if (f.t4) { add('APP', '读取 T4 内容：间接提示注入防护、来源标记'); add('AGT', '读取 T4 内容：T4 不得触发 R2 及以上操作'); }
     if (f.plug) add('SCM', '使用第三方插件：插件准入审查、AI-BOM、版本锁定');
-    if (f.maxD >= 3) add('DAT', '处理 D' + f.maxD + ' 数据：分级、脱敏、DLP、留存');
-    if (f.maxD === 4) add('IAM', '处理 D4 数据：密钥托管、访问最小化');
+    if (f.maxD >= 3) add('DAT', '处理 L' + f.maxD + ' 数据：分级、脱敏、DLP、留存');
+    if (f.maxD === 4) add('IAM', '处理 L4 数据：密钥托管、访问最小化');
     if (f.risk >= 2) { add('AGT', '能执行 R' + f.risk + ' 操作：策略网关、决策矩阵' + (f.risk === 3 ? '、人工确认' : '')); add('IAM', '能执行 R' + f.risk + ' 操作：独立身份、短期令牌、最小权限'); }
     if (f.use === 'flow') add('OUT', '输出进入业务流程：输出校验与格式约束');
     if (f.use === 'impact') { add('BIZ', '输出影响业务决策：人工复核、可解释记录'); add('OUT', '输出影响业务决策：事实核验、置信阈值'); }
     if (f.exp === 'public') { add('MDL', '面向公众：越狱防护与模型评测'); add('OUT', '面向公众：输出过滤与内容标识'); add('CMP', '面向公众：内容标识与个人信息义务'); }
     if (f.exp === 'partner') add('IAM', '合作方访问：外部身份管理与访问期限');
-    if (f.maxD === 4 && !m.CMP) add('CMP', '处理 D4 数据：个人信息保护义务');
+    if (f.maxD === 4 && !m.CMP) add('CMP', '处理 L4 数据：个人信息保护义务');
     if (lv >= 2 && !m.OUT && (f.scen === '05' || f.scen === '06')) add('OUT', 'S' + lv + ' 场景：输出校验');
     add('DET', '全部场景：审计日志、检测规则、响应流程');
     return Object.keys(m).sort(function (a, b) { return +CH[a][0] - +CH[b][0]; }).map(function (p) { return { p: p, why: m[p] }; });
@@ -338,7 +338,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     var rs = [];
     c.s3.forEach(function (r) { rs.push('<span class="pill sell">S3</span> ' + r); });
     c.s2.forEach(function (r) { rs.push('<span class="pill warn">S2</span> ' + r + (c.lv === 3 ? '（已被 S3 条件覆盖）' : '')); });
-    if (!rs.length) rs.push('<span class="pill buy">S1</span> 全部 S3 和 S2 条件为否：只处理 D1–D2 数据，只执行 R0–R1 操作，输出只供个人参考。');
+    if (!rs.length) rs.push('<span class="pill buy">S1</span> 全部 S3 和 S2 条件为否：只处理 L1–L2 数据，只执行 R0–R1 操作，输出只供个人参考。');
     if (!f.data.length) rs.push('<span class="pill info">提示</span> 未勾选数据等级。请至少勾选一项，否则定级可能偏低。');
     if (f.exp === 'partner') rs.push('<span class="pill info">提示</span> 面向合作方不单独改变定级，但需要外部身份管理（IAM）。');
     if (f.t4 && f.risk >= 2) rs.push('<span class="pill info">提示</span> 读取 T4 内容且能执行 R' + f.risk + ' 操作：必须部署策略网关，T4 污染的会话不得触发 R2 及以上操作。');
@@ -359,7 +359,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     var lines = [];
     lines.push('【AI 使用场景定级摘要】');
     lines.push('场景类型：' + f.scen + ' ' + SCEN[f.scen][1]);
-    lines.push('数据等级：' + (f.data.length ? f.data.map(function (d) { return 'D' + d; }).join('、') : '未填写'));
+    lines.push('数据等级：' + (f.data.length ? f.data.map(function (d) { return 'L' + d; }).join('、') : '未填写'));
     lines.push('最高操作风险：R' + f.risk);
     lines.push('开放范围：' + EXP[f.exp]);
     lines.push('输出用途：' + USE[f.use]);

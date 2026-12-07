@@ -1,17 +1,17 @@
-# T01 AI 系统准入评审单
+# T01 准入评审单
 
 > 用途：评审一个新的 AI 系统或 AI 使用场景能否上线，并确定它的场景风险等级（S1–S3）和必须实施的控制。
 > 使用时机：AI 系统首次上线前；新增工具、插件、数据源或模型时；场景发生变化需要重新定级时；年度复评时。
 > 填写人：AI 系统负责人（业务方或研发方），安全团队协助填写第 4–11 部分。
 > 审批人：业务负责人、安全负责人、法务与合规、数据保护官（DPO）。S3 场景还需要 CISO 签字。
-> 关联章节：[01 全景与威胁模型](../chapters/01-landscape-threat-model.md)、[02 治理](../chapters/02-ai-governance.md)、[11 AI 供应链](../chapters/11-ai-supply-chain.md)、[13 身份、权限与密钥](../chapters/13-identity-access-secrets.md)、[15 监控、检测与响应](../chapters/15-monitoring-detection-response.md)
+> 关联章节：[01 全景与威胁模型](../chapters/01-landscape-threat-model.md)、[02 治理](../chapters/02-ai-governance.md)、[11 AI 供应链](../chapters/11-ai-supply-chain.md)、[13 身份、权限与密钥](../chapters/13-identity-access-secrets.md)、[15 监控与响应](../chapters/15-monitoring-detection-response.md)
 
 ## 填写说明
 
 1. 按顺序填写全部部分。不适用的项写"不适用"，并写一句原因。不要留空。
-2. 分级术语（T0–T4、R0–R3、D1–D4、S1–S3）的定义见 [01 全景与威胁模型](../chapters/01-landscape-threat-model.md)。
+2. 分级术语（T0–T4、R0–R3、L1–L4、S1–S3）的定义见 [01 全景与威胁模型](../chapters/01-landscape-threat-model.md)。
 3. 第 5 部分的"工具与操作"表必须列出**全部**工具。少列一个工具，定级就可能偏低。
-4. 如果使用第三方 AI 服务，先完成 [T03 AI 供应商安全问卷](T03-ai-vendor-security-questionnaire.md)，再填写第 7 部分。
+4. 如果使用第三方 AI 服务，先完成 [T03 供应商安全问卷](T03-ai-vendor-security-questionnaire.md)，再填写第 7 部分。
 5. 评审结论只有三种：**批准**、**有条件批准**、**拒绝**。有条件批准必须写明条件和截止日期。
 6. 表格中的 ☐ 是勾选框。选中时改为 ☑。表格外的 `- [ ]` 选中时改为 `- [x]`。
 
@@ -61,10 +61,10 @@
 
 | 数据分级 | 是否处理 | 数据类型说明 | 数据来源 | 数据去向（含模型服务方） |
 |---|---|---|---|---|
-| D1 公开 | ☐ | | | |
-| D2 内部 | ☐ | | | |
-| D3 机密 | ☐ | | | |
-| D4 受限 | ☐ | | | |
+| L1 公开 | ☐ | | | |
+| L2 内部 | ☐ | | | |
+| L3 机密 | ☐ | | | |
+| L4 受限 | ☐ | | | |
 
 补充问题：
 
@@ -124,7 +124,7 @@
 
 | 条件 | 是 / 否 | 依据（引用本表单的部分编号） |
 |---|---|---|
-| 处理 D4 数据 | | |
+| 处理 L4 数据 | | |
 | 能执行 R3 操作 | | |
 | 面向公众开放 | | |
 | 输出直接影响客户、资金、法律或人身安全 | | |
@@ -135,7 +135,7 @@
 
 | 条件 | 是 / 否 | 依据 |
 |---|---|---|
-| 处理 D3 数据 | | |
+| 处理 L3 数据 | | |
 | 能执行 R2 操作 | | |
 | 输出进入业务流程 | | |
 
@@ -198,7 +198,7 @@
 
 ## 11. 日志与监控
 
-要求见 [15 监控、检测与响应](../chapters/15-monitoring-detection-response.md)。
+要求见 [15 监控与响应](../chapters/15-monitoring-detection-response.md)。
 
 | 日志对象 | 是否记录 | 存储位置 | 保留期 |
 |---|---|---|---|
@@ -211,7 +211,7 @@
 | 插件安装与变更 | ☐ | | |
 
 - [ ] 每条日志带可关联的会话 ID 和用户 / Agent 身份。
-- [ ] 日志中的 D4 数据已脱敏。
+- [ ] 日志中的 L4 数据已脱敏。
 - [ ] 日志已接入企业安全监控平台。
 - [ ] 已配置成本 / 调用量异常告警。
 - [ ] 已配置紧急停止开关（Kill Switch），并写明操作人：＿＿＿＿
@@ -260,7 +260,7 @@ S3 场景必须完成。S2 场景应该完成。
 | ☐ | 已登记到 AI 资产清单，有业务负责人 | | [02](../chapters/02-ai-governance.md) |
 | ☐ | 使用企业批准的账号或租户，不使用个人账号 | | [04](../chapters/04-employee-ai-assistants.md) |
 | ☐ | 用户已阅读 AI 使用政策 | | [16](../chapters/16-people-awareness.md) |
-| ☐ | 不输入 D3、D4 数据 | | [10](../chapters/10-data-security-privacy.md) |
+| ☐ | 不输入 L3、L4 数据 | | [10](../chapters/10-data-security-privacy.md) |
 
 **S2 追加（S2、S3 场景）**
 
@@ -281,7 +281,7 @@ S3 场景必须完成。S2 场景应该完成。
 |---|---|---|---|
 | ☐ | R3 操作全部人工确认 | | [07](../chapters/07-agent-automation.md) |
 | ☐ | 已完成红队测试，高危发现已修复 | | [09](../chapters/09-model-security.md) |
-| ☐ | D4 数据已脱敏或隔离，有数据保护影响评估 | | [10](../chapters/10-data-security-privacy.md) |
+| ☐ | L4 数据已脱敏或隔离，有数据保护影响评估 | | [10](../chapters/10-data-security-privacy.md) |
 | ☐ | 面向公众的输出有内容安全过滤和 AI 生成标识 | | [12](../chapters/12-ai-output-security.md) |
 | ☐ | 影响客户或资金的决策有人工复核和申诉渠道 | | [08](../chapters/08-ai-business-decisions.md) |
 | ☐ | 紧急停止开关已演练 | | [15](../chapters/15-monitoring-detection-response.md) |

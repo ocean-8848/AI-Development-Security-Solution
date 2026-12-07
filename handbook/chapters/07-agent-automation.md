@@ -1,9 +1,9 @@
-# 07 Agent 与自动化：工具调用、MCP 与人工确认
+# 07 Agent 与自动化
 
 > 适用范围：本章适用于所有能调用工具、执行动作的 AI 系统，包括业务流程 Agent、运维 Agent、研发 Agent、基于 MCP 的集成和多 Agent 工作流。本章定义全书的核心决策规则：信任 × 风险决策矩阵。
 > 责任角色：安全架构师（主责）；Agent 负责人、平台工程团队、IAM 团队、业务负责人（协同）
 > 控制前缀：AGT
-> 关联章节：[05 AI 辅助研发](05-ai-assisted-development.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控、检测与响应](15-monitoring-detection-response.md)
+> 关联章节：[05 AI 辅助研发](05-ai-assisted-development.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)、[攻击路径模拟器](../interactive/attack-path-simulator.html)、[防御架构探索器](../interactive/defense-architecture.html)
 
 ## 1. 概述
@@ -165,7 +165,7 @@ stateDiagram-v2
 
 | 条件 | 升级后 |
 |---|---|
-| 写入目标在企业外部（外部邮箱、公开仓库、外部 URL） | 至少 R2；如果携带 D3–D4 数据，升为 R3 |
+| 写入目标在企业外部（外部邮箱、公开仓库、外部 URL） | 至少 R2；如果携带 L3–L4 数据，升为 R3 |
 | 单次金额超过该 Agent 的金额上限 | R3 |
 | 单次影响的记录数超过上限（建议值：100 条） | R3 |
 | 目标环境是生产环境，且操作是删除、结构变更或权限变更 | R3 |
@@ -215,7 +215,7 @@ stateDiagram-v2
 
 ### 4.3 观测
 
-**AGT-20**（必须）为每个工具调用写入审计日志。理由：没有日志的控制无法证明有效。日志字段至少包括：时间、会话 ID、Agent 身份、代表的用户、触发信任等级及其来源、工具名、R 等级、参数摘要、决策、矩阵规则编号、审批人、执行结果。日志保留 ≥ 180 天（建议值）。日志接入方法见 [15 监控、检测与响应](15-monitoring-detection-response.md)。
+**AGT-20**（必须）为每个工具调用写入审计日志。理由：没有日志的控制无法证明有效。日志字段至少包括：时间、会话 ID、Agent 身份、代表的用户、触发信任等级及其来源、工具名、R 等级、参数摘要、决策、矩阵规则编号、审批人、执行结果。日志保留 ≥ 180 天（建议值）。日志接入方法见 [15 监控与响应](15-monitoring-detection-response.md)。
 
 **AGT-21**（应该）检测 Agent 的异常行为。理由：拒绝和告警的模式能揭示正在进行的攻击。检测规则至少包括：MCP 工具描述的哈希变化、新工具出现、拒绝率突增、单会话内"读机密 → 写外部"的调用序列、预算接近上限。
 
@@ -370,7 +370,7 @@ tools:
   - name: ticket.reply
     base_risk: R2
     escalate:
-      - when: "attachment_data_level in [D3, D4]"
+      - when: "attachment_data_level in [L3, L4]"
         to: R3                               # 向外部发送机密附件，升为 R3
   - name: payment.refund
     base_risk: R2
@@ -435,7 +435,7 @@ MCP（Model Context Protocol）：一个开放协议，规定 AI 应用怎样发
 | R 等级由人标定 | 工具 R 等级被低估 | 参数升级规则；红队测试；季度复核 |
 | 网关只看单次调用和会话状态 | 跨会话的慢速攻击（例如通过长期记忆传递指令） | 长期记忆写入按来源打标（见 [06 AI 应用与 RAG](06-ai-applications-rag.md)）；记忆内容按其来源等级参与污点计算 |
 | 恶意 MCP Server 本身是代码 | 绕过网关直接执行 | 准入审查、沙箱、出站白名单 |
-| 矩阵不判断业务合理性 | T1 用户本人发起的错误操作被记录后放行 | 预算上限；业务侧审批流程（见 [08 AI 参与业务决策](08-ai-business-decisions.md)） |
+| 矩阵不判断业务合理性 | T1 用户本人发起的错误操作被记录后放行 | 预算上限；业务侧审批流程（见 [08 AI 业务决策](08-ai-business-decisions.md)） |
 
 ## 8. 检查项
 

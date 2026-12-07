@@ -14,7 +14,7 @@ AI 正在进入企业的每一个环节：员工用它写作和分析，研发�
 | 方案要素 | 内容 |
 |---|---|
 | 一个控制模型 | **4+1 控制模型**：治理贯穿；准入 → 约束 → 观测 → 响应形成闭环 |
-| 一套分级体系 | 输入来源信任等级 T0–T4、操作风险等级 R0–R3、数据分级 D1–D4、场景风险等级 S1–S3、成熟度 L1–L4 |
+| 一套分级体系 | 输入来源信任等级 T0–T4、操作风险等级 R0–R3、数据分级 L1–L4、场景风险等级 S1–S3、成熟度 ML1–ML4 |
 | 一条核心规则 | 由模型之外的组件，按"输入来源信任等级 × 操作风险等级"决定放行、记录、人工确认或拒绝 |
 | 五个使用场景 | 员工 AI 助手、AI 辅助研发、AI 应用与 RAG、Agent 与自动化、AI 参与业务决策 |
 | 八个安全域 | 模型、数据与隐私、供应链、输出、身份与权限、AI 辅助审计、监控与响应、人员 |
@@ -94,19 +94,19 @@ flowchart TB
 
 | # | 章节 | 核心内容 | 控制前缀 |
 |---|---|---|---|
-| 01 | [企业 AI 安全全景与威胁模型](chapters/01-landscape-threat-model.md) | 使用场景、资产、攻击面、威胁目录、4+1 控制模型、场景定级 | — |
+| 01 | [全景与威胁模型](chapters/01-landscape-threat-model.md) | 使用场景、资产、攻击面、威胁目录、4+1 控制模型、场景定级 | — |
 | 02 | [AI 安全治理](chapters/02-ai-governance.md) | AI 资产清单、责任矩阵、准入流程、风险登记与例外 | GOV |
-| 03 | [标准与合规对照](chapters/03-standards-compliance.md) | NIST AI RMF、ISO/IEC 42001、EU AI Act、OWASP、国内法规 | CMP |
+| 03 | [标准与合规](chapters/03-standards-compliance.md) | NIST AI RMF、ISO/IEC 42001、EU AI Act、OWASP、国内法规 | CMP |
 
 ### 第二篇 · 使用场景
 
 | # | 章节 | 核心内容 | 控制前缀 |
 |---|---|---|---|
-| 04 | [员工使用 AI 助手](chapters/04-employee-ai-assistants.md) | 影子 AI、企业租户、提示与上传的数据防泄漏 | USE |
+| 04 | [员工使用 AI](chapters/04-employee-ai-assistants.md) | 影子 AI、企业租户、提示与上传的数据防泄漏 | USE |
 | 05 | [AI 辅助研发](chapters/05-ai-assisted-development.md) | IDE / Coding Agent / CLI 的权限、沙箱、密钥隔离 | DEV |
-| 06 | [构建 AI 应用：LLM 应用与 RAG](chapters/06-ai-applications-rag.md) | 提示注入、按权限检索、上下文隔离、上线前红队 | APP |
+| 06 | [AI 应用与 RAG](chapters/06-ai-applications-rag.md) | 提示注入、按权限检索、上下文隔离、上线前红队 | APP |
 | 07 | [Agent 与自动化](chapters/07-agent-automation.md) | 信任 × 风险决策矩阵、策略网关、人工确认、MCP | AGT |
-| 08 | [AI 参与业务决策](chapters/08-ai-business-decisions.md) | 自治等级、人工复核、责任归属、回滚 | BIZ |
+| 08 | [AI 业务决策](chapters/08-ai-business-decisions.md) | 自治等级、人工复核、责任归属、回滚 | BIZ |
 
 ### 第三篇 · 横切安全域
 
@@ -117,25 +117,26 @@ flowchart TB
 | 11 | [AI 供应链](chapters/11-ai-supply-chain.md) | 模型、数据集、插件与依赖的准入、锁定与重新扫描 | SCM |
 | 12 | [AI 输出安全](chapters/12-ai-output-security.md) | 输出即不可信输入、外链外泄、生成代码门禁 | OUT |
 | 13 | [身份、权限与密钥](chapters/13-identity-access-secrets.md) | 非人类身份、代表用户访问、短期凭证、职责分离 | IAM |
-| 14 | [用 AI 做安全审计](chapters/14-ai-assisted-security-audit.md) | 多模型交叉验证工作流、能力边界、人工签核 | AUD |
-| 15 | [监控、检测与响应](chapters/15-monitoring-detection-response.md) | AI 遥测字段、检测用例、事件响应、红队 | DET |
+| 14 | [AI 辅助安全审计](chapters/14-ai-assisted-security-audit.md) | 多模型交叉验证工作流、能力边界、人工签核 | AUD |
+| 15 | [监控与响应](chapters/15-monitoring-detection-response.md) | AI 遥测字段、检测用例、事件响应、红队 | DET |
 | 16 | [人员与意识](chapters/16-people-awareness.md) | AI 钓鱼、深度伪造、分角色培训、带外核验 | PPL |
 
 ### 第四篇 · 落地与评估
 
 | # | 章节 | 核心内容 |
 |---|---|---|
-| 17 | [审计清单与成熟度模型](chapters/17-audit-checklist-maturity.md) | 全部控制要求汇总、L1–L4 判定规则、审计方法 |
+| 17 | [审计与成熟度](chapters/17-audit-checklist-maturity.md) | 全部控制要求汇总、ML1–ML4 判定规则、审计方法 |
 | 18 | [实施路线图](chapters/18-implementation-roadmap.md) | 90 天三阶段计划、组织与预算、里程碑与度量 |
-| 19 | [场景拆解与产品工具](chapters/19-scenario-tooling.md) | 5 个场景维度 × 6 个横切层的拆解、风险归属规则、22 个组件目录、场景 × 组件矩阵、建设顺序 |
+| 19 | [场景拆解与工具](chapters/19-scenario-tooling.md) | 5 个场景维度 × 6 个横切层的拆解、风险归属规则、22 个组件目录、场景 × 组件矩阵、业界厂商与产品对照、建设顺序 |
+| 20 | [工具设计与 MVP](chapters/20-tool-mvp.md) | 组件准入扫描器、MCP 策略网关、护栏的详细设计；开源选型；检测规则；验证结果；局限 |
 
 ### 附录 · 模板
 
 | # | 模板 | 用途 |
 |---|---|---|
-| T01 | [AI 系统准入评审单](templates/T01-ai-system-intake-review.md) | 新 AI 场景上线前的定级与评审 |
-| T02 | [AI 安全事件响应手册](templates/T02-ai-incident-runbook.md) | AI 相关事件的分级、处置与复盘 |
-| T03 | [AI 供应商安全问卷](templates/T03-ai-vendor-security-questionnaire.md) | 评估 AI SaaS、模型 API 与插件供应商 |
+| T01 | [准入评审单](templates/T01-ai-system-intake-review.md) | 新 AI 场景上线前的定级与评审 |
+| T02 | [事件响应手册](templates/T02-ai-incident-runbook.md) | AI 相关事件的分级、处置与复盘 |
+| T03 | [供应商安全问卷](templates/T03-ai-vendor-security-questionnaire.md) | 评估 AI SaaS、模型 API 与插件供应商 |
 
 ## 4. 交互工具
 
@@ -166,6 +167,6 @@ flowchart TB
 
 - **公开事实**：标准与法规原文、厂商公告、CVE、法院判决、研究机构报告。时效性内容写明"截至 2026 年 12 月公开资料"。
 - **业界通用做法**：没有单一权威来源、但被广泛采用的做法。
-- **本方案设计**：4+1 控制模型、T0–T4、R0–R3、D1–D4、S1–S3、L1–L4、控制编号与决策矩阵。
+- **本方案设计**：4+1 控制模型、T0–T4、R0–R3、L1–L4、S1–S3、ML1–ML4、控制编号与决策矩阵。
 
 > 💡 注意：法规和标准会更新。实施前，由法务与合规团队核对第 03 章所列条款的最新状态。

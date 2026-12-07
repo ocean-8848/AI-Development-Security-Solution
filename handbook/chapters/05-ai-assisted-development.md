@@ -1,9 +1,9 @@
-# 05 AI 辅助研发：IDE、Coding Agent 与 CLI
+# 05 AI 辅助研发
 
 > 适用范围：本章适用于企业内所有使用 AI 编写、修改、审查或运行代码的场景，包括 IDE 内的 AI 助手、Coding Agent、命令行 AI 工具（AI CLI），以及在 CI/CD 流水线中运行的 AI Agent。
 > 责任角色：研发效能 / 平台工程负责人（主责）；应用安全团队、基础设施团队、各研发团队负责人（协同）
 > 控制前缀：DEV
-> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控、检测与响应](15-monitoring-detection-response.md)
+> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -17,7 +17,7 @@ AI 辅助研发工具分为四类：
 | AI CLI | 开发者终端 | 与 Coding Agent 相同，但直接继承终端的全部权限 | 读取主目录下的全部凭证 |
 | CI Agent | CI/CD 流水线 | 处理 Issue、提交 PR、修复测试 | 持有仓库写令牌 |
 
-这些工具与普通 AI 助手的根本区别是：**它们能执行命令，并且运行在开发者的身份和机器上**。开发者机器上通常有源代码（D3）、云凭证和 SSH 私钥（D4），还能访问内网。所以一个被提示注入的 Coding Agent，等同于一个获得开发者权限的攻击者。
+这些工具与普通 AI 助手的根本区别是：**它们能执行命令，并且运行在开发者的身份和机器上**。开发者机器上通常有源代码（L3）、云凭证和 SSH 私钥（L4），还能访问内网。所以一个被提示注入的 Coding Agent，等同于一个获得开发者权限的攻击者。
 
 本章定义三个术语：
 
@@ -294,7 +294,7 @@ grep -rnP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}
 | "询问"模式依赖开发者判断 | 批准疲劳，开发者习惯性批准 | 拒绝列表不受批准影响（DEV-08）；T4 会话的 R2+ 操作直接拒绝 |
 | 允许 Agent 访问企业代码仓库 | 被注入的 Agent 可以读取并修改其他内部代码 | 按任务限定仓库范围的短期令牌（DEV-10）；人工审查（DEV-14） |
 | 无法检查模型推理过程 | 注入成功但未触发拒绝规则的行为不被发现 | 完整命令日志（DEV-16）；定期红队验证 |
-| 开发者可以在非受管设备上使用个人 AI 工具 | 影子 AI 绕过全部控制 | 代码托管平台只接受受管设备访问；见 [04 员工使用 AI 助手](04-employee-ai-assistants.md) |
+| 开发者可以在非受管设备上使用个人 AI 工具 | 影子 AI 绕过全部控制 | 代码托管平台只接受受管设备访问；见 [04 员工使用 AI](04-employee-ai-assistants.md) |
 
 ## 8. 检查项
 

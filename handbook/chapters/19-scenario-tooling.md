@@ -1,4 +1,4 @@
-# 19 场景拆解与产品工具
+# 19 场景拆解与工具
 
 > 适用范围：本章适用于把本方案落地为具体产品、工具和自研程序的规划、选型与建设。
 > 责任角色：安全架构师（主责）；AI 平台团队、研发效能团队、IT 运维、业务风控、采购（协同）
@@ -143,9 +143,9 @@ flowchart TB
 | K05 | 红队与评估流水线 | 攻击样本库；接入 CI；T × R 矩阵用例；越狱率、拒答率和幻觉率趋势；事故样本回归 | 开源 + 自研样本库 | garak、PyRIT、promptfoo |
 | K06 | 模型网关 | 调用方认证；模型批准清单；版本固定；按数据等级路由；速率与费用上限；提示 DLP 接口；统一日志 | 开源或采购 | LiteLLM、Kong AI Gateway、云厂商 API 管理产品的 AI 网关功能 |
 | K07 | 策略网关（工具调用网关 / MCP 代理） | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 | **自研**（策略引擎可选开源） | 策略引擎：OPA、Cedar |
-| K08 | 护栏 | 输入侧：提示注入分类、PII 与密钥检测；输出侧：结构化模式校验、URL 与图片允许列表、SSRF 防护、内容安全、敏感数据检测 | 开源或云服务 + 自研规则 | LLM Guard、NeMo Guardrails、Llama Guard / Prompt Guard、Azure AI Content Safety、Amazon Bedrock Guardrails |
+| K08 | 护栏 | 输入侧：提示注入分类、PII 与密钥检测；输出侧：结构化模式校验、URL 与图片允许列表、SSRF 防护、内容安全、敏感数据检测 | 开源或云服务 + 自研规则 | NeMo Guardrails、Llama Guard / Prompt Guard、Azure AI Content Safety、Amazon Bedrock Guardrails |
 | K09 | RAG 安全层 | 按用户身份检索并同步 ACL；来源标签；T4 内容隔离；入库扫描；记忆写入管控；按源或按文档下线；租户隔离 | 自研 | 向量库的元数据过滤能力 + 自研检索中间件 |
-| K10 | DLP 与敏感数据识别 | 提示和上传文件检测；D3 字段自动脱敏；日志脱敏；输出敏感数据检测；训练数据清洗 | 采购 + 开源 | 企业 DLP；Microsoft Presidio |
+| K10 | DLP 与敏感数据识别 | 提示和上传文件检测；L3 字段自动脱敏；日志脱敏；输出敏感数据检测；训练数据清洗 | 采购 + 开源 | 企业 DLP；Microsoft Presidio |
 | K11 | 密钥管理与密钥扫描 | 集中托管密钥；短期令牌签发；扫描代码、提示模板、知识库、日志、训练集中的密钥 | 采购或开源 | HashiCorp Vault、云 KMS / Secrets Manager；gitleaks、TruffleHog |
 | K12 | 身份与短期凭证 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 | 采购 + 配置 | 企业 IdP（例如 Entra ID、Okta）；OAuth 2.0 令牌交换（RFC 8693）；SPIFFE / SPIRE |
 | K13 | 研发 Agent 基线管理 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 | 配置 + 自研分发 | 各 AI 研发工具的企业托管配置；MDM 下发 |
@@ -157,9 +157,11 @@ flowchart TB
 | K19 | 内容标识 | 对外 AI 生成内容的显式标识和隐式标识 | 自研或采购 | C2PA；按 CMP-05 适用的法规要求实现 |
 | K20 | AI 审计工作台 | 审计任务编排；多模型交叉分析；结构化发现；人工验证与签字；精确率与召回率度量 | 自研 + 采购 SAST | Semgrep、CodeQL + K06 + K14 |
 | K21 | 反钓鱼与上报 | 邮件与即时通讯的钓鱼检测；一键上报入口与统计；钓鱼模拟演练（含 AI 生成内容） | 采购 + 配置 | 邮件安全网关；钓鱼模拟平台 |
-| K22 | 关键操作带外核验 | 付款、变更收款账户、重置凭证与 MFA、导出 D3 数据前的回拨核验；系统强制双人复核；疑似深度伪造的快速冻结 | 配置 + 流程 | 资金系统与 ERP 的复核配置；帮助台身份核验流程 |
+| K22 | 关键操作带外核验 | 付款、变更收款账户、重置凭证与 MFA、导出 L3 数据前的回拨核验；系统强制双人复核；疑似深度伪造的快速冻结 | 配置 + 流程 | 资金系统与 ERP 的复核配置；帮助台身份核验流程 |
 
 > ⚠️ 警告：K07 策略网关和 K09 RAG 安全层必须自研或深度定制。原因：它们的规则依赖企业自己的信任等级、风险等级、权限模型和业务规则，通用产品无法直接提供。采购的护栏产品（K08）不能替代 K07。
+
+> 💡 注意：K03、K07、K08 和 K10 有可运行的最小版本。设计、测试结果和局限见 [20 工具设计与 MVP](20-tool-mvp.md)。
 
 ## 4. SC-1 员工使用安全
 
@@ -216,12 +218,12 @@ flowchart TB
 
 | 环节 | 控制点 | 组件 | 控制编号 |
 |---|---|---|---|
-| 准入 | 发布批准工具清单，标出数据等级上限；只批准有企业租户的服务处理 D2 及以上数据 | K01 | USE-01、USE-02 |
+| 准入 | 发布批准工具清单，标出数据等级上限；只批准有企业租户的服务处理 L2 及以上数据 | K01 | USE-01、USE-02 |
 | 准入 | 用安全问卷评估 AI SaaS 供应商 | K01 | USE-03 |
 | 准入 | 浏览器扩展和会议机器人白名单 | MDM / 浏览器管理策略 | USE-04 |
 | 运行时 | 企业 SSO 登录，禁止个人账号处理企业数据 | K12 | USE-06 |
 | 运行时 | 按网址类别阻断未批准服务，阻断页引导到批准工具 | K02 | USE-08 |
-| 运行时 | 提示和上传文件 DLP；D3 字段自动脱敏 | K10（部署在 AI 网关或 SWG 上） | USE-07、USE-09 |
+| 运行时 | 提示和上传文件 DLP；L3 字段自动脱敏 | K10（部署在 AI 网关或 SWG 上） | USE-07、USE-09 |
 | 运行时 | 连接器单独审批，最小范围授权 | K12 + K01 | USE-05 |
 | 运行时 | 会议机器人入会告知 | 会议平台配置 | USE-11 |
 | 运行时 | 输出外发前人工核对 | 政策 + 培训 | USE-10 |
@@ -236,7 +238,7 @@ flowchart TB
 
 - S1：K01 工具清单、K12 SSO、K02 阻断未批准服务。
 - S2：S1 全部 + K10 提示 DLP + K16 日志入 SIEM + 连接器审批。
-- S3（例如连接器读取 D3 数据）：S2 全部 + D3 自动脱敏 + 连接器季度复核（USE-14）。
+- S3（例如连接器读取 L3 数据）：S2 全部 + L3 自动脱敏 + 连接器季度复核（USE-14）。
 
 ## 5. SC-2 研发安全
 
@@ -321,10 +323,10 @@ AI 审计工具也是一个 AI 系统。它的核心立场是：AI 产出候选�
 
 | 环节 | 控制点 | 组件 | 控制编号 |
 |---|---|---|---|
-| 准入 | 只用批准处理 D3 的模型读取源代码 | K06 | AUD-01 |
+| 准入 | 只用批准处理 L3 的模型读取源代码 | K06 | AUD-01 |
 | 准入 | 每类审计任务登记 AI 适用度和必需的人工控制 | K01 | AUD-03 |
 | 准入 | 用植入已知漏洞的基准代码库测召回率 | K05 + K20 | AUD-04 |
-| 运行时 | 含 D4 数据的材料脱敏后再交给 AI | K10 | AUD-02 |
+| 运行时 | 含 L4 数据的材料脱敏后再交给 AI | K10 | AUD-02 |
 | 运行时 | 被审计材料按 T4 输入处理；结构化输出发现 | K20 | AUD-05、AUD-06 |
 | 运行时 | PoC 和审计 Agent 的工具调用在隔离沙箱中执行 | K14 | AUD-08 |
 | 运行时 | 多模型或多提示并行分析 | K20 + K06 | AUD-10 |
@@ -579,7 +581,7 @@ flowchart TB
 | 准入 | 向员工公布批准的 AI 工具清单和获取渠道 | K01 + 内部门户 | PPL-06 |
 | 准入 | 减少高管音视频的不必要公开 | 对外沟通流程 | PPL-07 |
 | 准入 | 入职 30 天内完成 AI 安全培训；四类角色专项培训 | 培训平台 | PPL-01、PPL-02 |
-| 运行时 | 付款、变更收款账户、重置凭证、导出 D3 数据前带外核验 | K22 | PPL-04 |
+| 运行时 | 付款、变更收款账户、重置凭证、导出 L3 数据前带外核验 | K22 | PPL-04 |
 | 运行时 | 付款和收款账户变更系统强制双人复核 | K22 | PPL-05 |
 | 观测 | 每季度钓鱼模拟，每年至少一次含 AI 生成内容 | K21 | PPL-08 |
 | 观测 | 邮件和即时通讯一键上报，并统计上报率 | K21 | PPL-09 |
@@ -609,7 +611,7 @@ flowchart TB
 | 运行时 | 推理服务不直接暴露公网 | K15 | MDL-08 |
 | 运行时 | 每个推理请求认证并经过网关 | K06 + K12 | MDL-09 |
 | 运行时 | 对外接口限流，关闭非必要能力（例如 logprobs） | K06 | MDL-10 |
-| 运行时 | 权重按 D3 或更高等级保护 | K11 | MDL-11 |
+| 运行时 | 权重按 L3 或更高等级保护 | K11 | MDL-11 |
 | 运行时 | 生产调用固定模型版本；变更前回归评估 | K06 + K05 | MDL-12、MDL-13 |
 | 运行时 | 备用模型和切换策略 | K06 | MDL-14 |
 | 观测 | 记录模型标识、版本、调用方和令牌用量 | K06 → K16 | MDL-15 |
@@ -733,7 +735,7 @@ flowchart TB
 | 观测 | 记录数据血缘 | K04 + K01 | DAT-11 |
 | 观测 | 监控知识库和训练数据变更，更新后运行评测集 | K09 + K05 | DAT-12 |
 | 观测 | 定期做训练数据提取测试 | K05 | DAT-13 |
-| 观测 | 日志写入前脱敏 D4 数据；限制完整提示和输出的访问 | K10 + K16 | DET-06、DET-07 |
+| 观测 | 日志写入前脱敏 L4 数据；限制完整提示和输出的访问 | K10 + K16 | DET-06、DET-07 |
 | 响应 | 每类数据副本设定保留期，删除请求覆盖全部副本 | K09 + K16 | DAT-14 |
 | 响应 | 数据泄露时隔离受影响的索引或数据集 | K09 + K17 | DAT-15 |
 | 响应 | 权重含必须删除的数据时，评估重训、过滤或退役 | K05 + K01 | DAT-16 |
@@ -831,7 +833,130 @@ flowchart TB
 - SC-3 使用的组件最多。自建 AI 应用与 Agent 是企业控制力最强、也是建设投入最大的场景。
 - K13、K18、K20、K21、K22 只服务一个场景，可以按对应场景的上线计划建设。K21、K22 以配置和流程为主，成本低，可以提前。
 
-## 16. 建设顺序
+## 16. 业界方案对照
+
+本节对照安全行业已公开的方案和产品，回答三个问题：哪些厂商在做；各自覆盖本方案的哪些组件；哪些组件市场上买不到。
+
+> ⚠️ 警告：本节信息来自厂商官网、新闻稿和公开报道，截至 2026 年 12 月。AI 安全市场并购频繁，产品名称和归属变化快。采购前，必须向厂商核实产品当前的名称、功能、部署形态和数据出境情况。本节不构成产品推荐。
+
+### 16.1 市场格局
+
+```mermaid
+flowchart TB
+  subgraph B1["独立初创公司（2023–2024 年集中出现）"]
+    direction LR
+    S1["护栏 / 提示注入检测"] --- S2["模型扫描 / 红队"] --- S3["Agent / MCP 安全"] --- S4["员工 AI 使用管控"]
+  end
+  subgraph B2["2025–2026 年并购整合"]
+    direction LR
+    M1["网络与 SASE 厂商<br/>Palo Alto · Check Point · Cato · Zscaler · F5 · Cisco"] --- M2["终端与云厂商<br/>SentinelOne · CrowdStrike"] --- M3["开发安全厂商<br/>Snyk"]
+  end
+  subgraph B3["当前形态"]
+    direction LR
+    P1["平台型套件<br/>AI 能力并入现有平台"] --- P2["云与模型厂商原生能力<br/>Microsoft · Google · AWS · NVIDIA · Meta"] --- P3["仍独立的专业厂商<br/>HiddenLayer · Zenity · Noma · Lasso 等"] --- P4["国内厂商<br/>护栏 + 评测 + 一体机"]
+  end
+  B1 ==> B2 ==> B3
+  style B1 fill:#ece6f8,stroke:#6b4fbb
+  style B2 fill:#e3ebf9,stroke:#2f66c9
+  style B3 fill:#f8edcc,stroke:#b38300
+```
+
+读图要点：
+
+- 2025 年中到 2026 年初，大部分独立的 AI 安全初创公司被网络、终端和开发安全厂商收购。收购方把它们并入原有平台，按原有产品线销售。
+- 结果：企业已有的安全平台很可能已经包含部分 AI 安全能力。先盘点现有合同，再考虑新采购。
+- 云和模型厂商把护栏、提示注入检测和 AI 资产态势管理作为原生功能提供，与自家模型服务绑定最紧。
+
+**主要并购事件**
+
+| 被收购方 | 原方向 | 收购方 | 时间 | 并入产品 |
+|---|---|---|---|---|
+| Robust Intelligence | 模型验证、AI 防火墙 | Cisco | 2024 年 | Cisco AI Defense |
+| Protect AI | 模型扫描、AI 红队、运行时防护 | Palo Alto Networks | 2025 年 7 月完成 | Prisma AIRS |
+| Invariant Labs | MCP 与 Agent 扫描（mcp-scan） | Snyk | 2025 年 | Snyk Agent Scan |
+| Aim Security | 员工 AI 使用管控、AI 应用防护 | Cato Networks | 2025 年 9 月 | Cato SASE 平台 |
+| Prompt Security | 员工 AI 使用管控、AI 应用防护 | SentinelOne | 2025 年 9 月 | SentinelOne Singularity 平台 |
+| CalypsoAI | 护栏、红队 | F5 | 2025 年 9 月 | F5 AI Guardrails / AI Red Team |
+| Pangea | AI 护栏 API | CrowdStrike | 2025 年 9 月宣布 | CrowdStrike Falcon 平台 |
+| Lakera | 提示注入检测（Lakera Guard）、红队 | Check Point | 2025 年 | Check Point AI 安全产品线 |
+| SPLX | AI 红队、运行时防护 | Zscaler | 2025 年 11 月 | Zscaler AI 安全产品线 |
+| CyberArk | 特权访问、机器身份 | Palo Alto Networks | 2025 年宣布 | 身份安全产品线（含 AI Agent 身份） |
+| Wiz | 云安全、AI-SPM | Google | 2026 年完成 | Google Cloud 安全产品线 |
+| Promptfoo | 开源 LLM 评估与红队 | OpenAI | 2026 年宣布 | 开源项目继续维护情况需核实 |
+
+### 16.2 按组件对照
+
+下表按第 3 节的组件编号，列出公开可得的商业产品和开源项目。"市场成熟度"表示能否直接采购满足本方案"主要能力"一栏的产品。
+
+| 组件 | 海外商业产品 | 国内商业产品 | 开源项目 | 市场成熟度 |
+|---|---|---|---|---|
+| K01 资产与准入平台 | ServiceNow AI Control Tower、OneTrust AI Governance、Credo AI | 各 GRC 厂商的 AI 治理模块 | — | 中：治理流程可买，S 等级规则需自己配置 |
+| K02 影子 AI 发现 | Netskope、Zscaler、Microsoft Defender for Cloud Apps、Palo Alto AI Access Security、Cato（Aim）、SentinelOne（Prompt Security） | 各 SASE / 上网行为管理厂商的 AI 应用识别 | — | 高 |
+| K03 AI 组件准入扫描器 | Snyk Agent Scan、Prisma AIRS 模型扫描、HiddenLayer 模型扫描、JFrog 模型扫描 | 腾讯朱雀 AI-Infra-Guard（开源，可私有化） | Cisco mcp-scanner、modelscan、picklescan、fickling、GuardDog、AI-Infra-Guard | 中：MCP 与模型文件扫描已有产品；Skill、规则文件、IDE 插件的覆盖仍不完整 |
+| K04 内部制品仓库与 MCP 注册中心 | JFrog Artifactory（含模型仓库）、Sonatype Nexus、各云厂商的私有 MCP 目录 | 各云厂商的模型与插件市场私有化版本 | Harbor、官方 MCP Registry、CycloneDX | 中：制品仓库成熟；MCP 注册中心多为早期产品 |
+| K05 红队与评估 | Prisma AIRS 红队、F5 AI Red Team（CalypsoAI）、Zscaler（SPLX）、Check Point（Lakera Red）、Mindgard、HiddenLayer | 绿盟、360、奇安信、蚂蚁集团（蚁天鉴）等的大模型安全评测产品 | garak、PyRIT、promptfoo、AI-Infra-Guard | 高：攻击样本库可买；企业自己的事故样本需自建 |
+| K06 模型网关 | Kong AI Gateway、Cloudflare AI Gateway、Azure API Management、各云厂商的模型路由 | 各云厂商的大模型服务平台 | LiteLLM、Envoy AI Gateway | 高 |
+| K07 策略网关 | Zenity、Noma、Prisma AIRS Agent 防护、Cisco AI Defense 的 Agent 与 MCP 防护 | 少数厂商推出 Agent 安全网关，功能早期 | OPA、Cedar；MCP 代理类开源项目 | **低**：产品能检测和拦截通用风险，但不能执行企业自己的 T × R 矩阵、预算和爆炸半径规则 |
+| K08 护栏 | Azure AI Content Safety（Prompt Shields）、Google Model Armor、Amazon Bedrock Guardrails、Lakera Guard、Cisco AI Defense、F5 AI Guardrails、CrowdStrike（Pangea） | 阿里云 AI 安全护栏、深信服大模型安全护栏、奇安信大模型卫士、360 大模型卫士、火山引擎大模型应用防火墙 | NeMo Guardrails、LLM Guard（已归档，不建议新采用）、Llama Guard / Prompt Guard / LlamaFirewall、中国电信"见微" | 高：中文内容安全以国内产品为主 |
+| K09 RAG 安全层 | 部分 AI-SPM 产品检查向量库配置；Microsoft Purview 对 Copilot 检索的标签控制 | — | 向量库元数据过滤 | **低**：按用户身份检索、来源标签和 T4 隔离必须自研 |
+| K10 DLP 与敏感数据识别 | Microsoft Purview DSPM for AI、Netskope、Zscaler、Cyera、Varonis、Nightfall | 各数据安全厂商的 AI 场景 DLP | Presidio | 高 |
+| K11 密钥管理与扫描 | HashiCorp Vault、云 KMS / Secrets Manager、GitGuardian | 各云厂商 KMS | gitleaks、TruffleHog | 高 |
+| K12 身份与短期凭证 | Microsoft Entra Agent ID、Okta for AI Agents、CyberArk Secure AI Agents、Astrix、Aembit、Amazon Bedrock AgentCore Identity | 各 IAM / 4A 厂商的非人类身份模块 | SPIFFE / SPIRE | 中：Agent 身份产品 2025–2026 年刚进入正式发布阶段 |
+| K13 研发 Agent 基线管理 | 各 AI 研发工具的企业托管配置 | 同左 | — | 中：依赖各工具厂商提供的管控能力 |
+| K14 一次性沙箱 | E2B、Daytona、各云厂商的 Agent 运行时沙箱 | 各云厂商的函数计算与容器沙箱 | gVisor、Firecracker、Dev Containers | 高 |
+| K15 出站控制与终端检测 | 各 EDR 厂商（CrowdStrike、SentinelOne、Microsoft Defender） | 各 EDR 厂商 | — | 中：AI 工具专项检测规则需自己补充 |
+| K16 AI 遥测与 SIEM 检测 | Microsoft Defender for Cloud AI 威胁防护、CrowdStrike Falcon、Splunk、Google SecOps | 各 SIEM / 态势感知厂商 | OpenTelemetry GenAI 语义约定 | 中：日志可以接入；AI 专用检测用例需自建 |
+| K17 止损编排 | 各 SOAR 平台 | 各 SOAR 平台 | — | 中：平台成熟；AI 剧本需自建 |
+| K18 决策记录与质检 | Arize、Fiddler 等模型监控平台 | — | Evidently | 中：漂移监控可买；决策记录与复核界面需自建 |
+| K19 内容标识 | Adobe Content Credentials、Google SynthID | 各大模型服务商按国内标识办法提供的标识功能 | C2PA 开源库 | 中 |
+| K20 AI 审计工作台 | Snyk、Semgrep、GitHub Advanced Security 的 AI 辅助修复与分析 | 安恒恒脑、深信服安全 GPT 等"用 AI 做安全"产品 | Semgrep、CodeQL | 中：多模型交叉验证和人工签字流程需自建 |
+| K21 反钓鱼与上报 | Abnormal Security、Proofpoint、Microsoft Defender for Office 365 | 各邮件安全网关厂商 | — | 高 |
+| K22 关键操作带外核验 | Pindrop、Reality Defender 等深度伪造检测 | 部分金融反欺诈厂商的深度伪造检测 | — | 中：检测可买；回拨核验和双人复核靠流程 |
+
+### 16.3 国内厂商概览
+
+| 厂商 | 主要产品或方案 | 对应组件 | 说明 |
+|---|---|---|---|
+| 奇安信 | 大模型卫士 | K08、K10 | 面向大模型和 Agent 的数据泄露与提示词攻击防护；支持软件和软硬件一体部署 |
+| 360 | 大模型卫士防护系统 | K08、K05 | 内容护栏与内容评测两类能力 |
+| 深信服 | 大模型安全护栏；安全 GPT | K08；K20 | 前者防护 AI 自身，后者是"用 AI 做安全" |
+| 阿里云 | AI 安全护栏（AI 云盾系列） | K08、K10 | 覆盖模型服务、AI 应用和 Agent；API 调用模式 |
+| 火山引擎 | 大模型应用防火墙 | K08 | 面向 OWASP LLM Top 10 风险 |
+| 腾讯 | 朱雀实验室 AI-Infra-Guard（开源） | K03、K05 | AI 基础设施漏洞扫描、MCP Server 与 Skill 扫描、越狱评估 |
+| 绿盟科技 | 大模型安全评估类产品 | K05 | 公开资料较少，需向厂商核实当前产品 |
+| 安恒信息 | 恒脑安全智能体 | K20 | 定位为"用 AI 做安全"，不直接防护 AI 自身 |
+| 蚂蚁集团 | 蚁天鉴 | K05、K08 | 大模型安全检测与防御 |
+| 中国电信 | "见微"大模型安全护栏 | K08 | 2025 年开源 |
+
+国内产品的特点：
+
+- 护栏和内容评测成熟，中文内容安全和国内合规要求（备案评估、内容标识）覆盖好。
+- 多提供私有化部署或一体机，适合 L3 数据不能出境或不能上公有云的企业。
+- Agent 策略网关、MCP 注册中心和 Agent 身份类产品的公开资料较少。
+
+### 16.4 对照结论
+
+1. **可以直接采购的组件**：K02、K06、K08、K10、K11、K14、K21。这些组件的市场成熟，优先评估现有平台合同中是否已包含。
+2. **采购后需要大量配置的组件**：K01、K03、K05、K12、K15、K16、K17。产品提供引擎，企业补充自己的分级规则、检测用例和剧本。
+3. **市场上买不到完整产品的组件**：K07、K09、K18 的核心部分，以及 K22 的流程部分。这与第 3 节的结论一致：K07 和 K09 依赖企业自己的信任等级、风险等级和权限模型。
+4. **护栏产品不能替代策略网关**。护栏判断"这段内容是否危险"；策略网关判断"这个会话在当前污点状态下能否执行这个 R 等级的操作"。两者都需要。
+5. **防止被单一平台锁定**。并购使 AI 安全能力集中到少数平台。K07 的策略定义和 K16 的遥测字段要保持厂商中立（例如使用 OPA / Cedar 和 OpenTelemetry），以便更换底层产品。
+
+### 16.5 选型检查项
+
+对任何候选产品，按下列问题核实，并把答案记入 [T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)：
+
+| 检查项 | 要求 |
+|---|---|
+| 覆盖范围 | 产品对应哪些组件编号；"主要能力"一栏中哪些项不支持 |
+| 部署形态 | SaaS、私有化或一体机；提示和输出内容是否离开企业网络 |
+| 中文能力 | 中文提示注入和中文敏感内容的检出率；用企业自己的样本测试 |
+| 延迟与可用性 | 在线护栏的增加延迟；产品故障时是放行还是阻断（必须可配置） |
+| 证据输出 | 裁决是否带原因和证据；日志能否按 OpenTelemetry GenAI 字段导出到 K16 |
+| 规则可定制 | 能否接入企业的 T / R / L 等级；能否调用外部策略引擎 |
+| 厂商稳定性 | 是否处于并购过渡期；产品路线和支持期限 |
+
+## 17. 建设顺序
 
 建设顺序与 [18 实施路线图](18-implementation-roadmap.md)的三个阶段对齐。
 
@@ -844,9 +969,9 @@ flowchart TB
 
 > 💡 注意：K07 最小版只需要两条硬规则：R3 一律人工确认；会话读过 T4 内容后，R2 及以上一律拒绝。这两条规则不依赖完整的工具 R 等级评审，可以在第 2 阶段先上线。
 
-## 17. 局限与残余风险
+## 18. 局限与残余风险
 
 - 两条轴的划分是本方案的设计。不同企业的组织结构不同，可以把场景维度映射到自己的团队，但同一个控制只能有一个主归属。
 - 组件齐全不等于控制有效。每个组件上线后，都要用第 [17](17-audit-checklist-maturity.md) 章的方法收集配置、日志和测试证据。
-- 本章的示例产品会过时。产品更换时，只需要保证替代产品满足第 3 节"主要能力"一栏，控制编号不变。
+- 本章的示例产品和第 16 节的厂商信息会过时。产品更换时，只需要保证替代产品满足第 3 节"主要能力"一栏，控制编号不变。
 - 横切层的控制点表是摘要。完整要求以第 09–16 章为准。

@@ -1,9 +1,9 @@
-# 03 标准与合规对照
+# 03 标准与合规
 
 > 适用范围：本章适用于需要证明 AI 安全控制符合外部标准或法规的企业，包括在中国境内提供生成式 AI 服务、向欧盟市场提供或部署 AI 系统、处理个人信息或向境外传输数据的企业。
 > 责任角色：法务与合规负责人（主责）；CISO / 安全负责人、数据保护官、业务负责人、内部审计（协同）
 > 控制前缀：CMP
-> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[02 AI 安全治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控、检测与响应](15-monitoring-detection-response.md)、[17 审计清单与成熟度](17-audit-checklist-maturity.md)
+> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[02 AI 安全治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)、[17 审计清单与成熟度](17-audit-checklist-maturity.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[成熟度自评](../interactive/maturity-assessment.html)
 
 > 最后核对：2026-12-04
@@ -118,7 +118,7 @@ AI 场景的 PIA 应在通用模板之外补充下列问题（示例）：
 
 | 记录类型 | 内容 | 保存期限 |
 |---|---|---|
-| 模型与工具调用日志 | 见 [15 监控、检测与响应](15-monitoring-detection-response.md) | ≥ 180 天（建议值）；法规有更长要求时从其规定 |
+| 模型与工具调用日志 | 见 [15 监控与响应](15-monitoring-detection-response.md) | ≥ 180 天（建议值）；法规有更长要求时从其规定 |
 | 个人信息保护影响评估报告和处理情况记录 | 评估结论、处理措施 | ≥ 3 年（《个人信息保护法》第五十六条） |
 | 准入评审、风险接受、例外记录 | 见 [02 AI 安全治理](02-ai-governance.md) | 资产停用后 ≥ 3 年（建议值） |
 | 备案、登记、安全评估材料 | 提交版本和回执 | 服务存续期间 + 3 年（建议值） |
@@ -204,18 +204,18 @@ flowchart TB
 |---|---|---|
 | GOV | [02 AI 安全治理](02-ai-governance.md) | 治理 |
 | CMP | 本章 | 治理 |
-| USE | [04 员工使用 AI 助手](04-employee-ai-assistants.md) | 准入、约束 |
+| USE | [04 员工使用 AI](04-employee-ai-assistants.md) | 准入、约束 |
 | DEV | [05 AI 辅助研发](05-ai-assisted-development.md) | 准入、约束 |
 | APP | [06 AI 应用与 RAG](06-ai-applications-rag.md) | 约束 |
 | AGT | [07 Agent 与自动化](07-agent-automation.md) | 约束 |
-| BIZ | [08 AI 参与业务决策](08-ai-business-decisions.md) | 约束、观测 |
+| BIZ | [08 AI 业务决策](08-ai-business-decisions.md) | 约束、观测 |
 | MDL | [09 模型安全](09-model-security.md) | 准入、约束 |
 | DAT | [10 数据安全与隐私](10-data-security-privacy.md) | 约束 |
 | SCM | [11 AI 供应链](11-ai-supply-chain.md) | 准入 |
 | OUT | [12 AI 输出安全](12-ai-output-security.md) | 约束 |
 | IAM | [13 身份、权限与密钥](13-identity-access-secrets.md) | 约束 |
 | AUD | [14 AI 辅助安全审计](14-ai-assisted-security-audit.md) | 观测 |
-| DET | [15 监控、检测与响应](15-monitoring-detection-response.md) | 观测、响应 |
+| DET | [15 监控与响应](15-monitoring-detection-response.md) | 观测、响应 |
 | PPL | [16 人员与意识](16-people-awareness.md) | 约束、观测 |
 
 ### 5.3 NIST AI RMF 1.0 与 NIST AI 600-1
@@ -381,14 +381,14 @@ MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT
 
 ## 6. 实施要点
 
-### 6.1 最小可行配置（适用于 L1 → L2）
+### 6.1 最小可行配置（适用于 ML1 → ML2）
 
 1. 法务与合规负责人按业务地域列出适用法规清单。起点：本章第 5.5 节和第 5.9 节。
 2. 在 T01 准入表单中增加五个是否题：处理个人信息？境内公众服务？对外生成内容？数据出境？欧盟市场？任一为"是"，合规团队必须参与评审。
 3. 对现有对外生成内容的系统，核查显式和隐式标识是否已按 GB 45438-2025 实施。
 4. 列出全部境外模型 API 调用，逐个完成出境路径判定。
 
-### 6.2 完整配置（适用于 L3 → L4）
+### 6.2 完整配置（适用于 ML3 → ML4）
 
 1. 建立义务登记表：每条义务一行，关联控制编号、责任人、证据位置和复核日期。
 2. 订阅官方公报、监管机构网站和标准委员会公告；法规变更自动生成影响分析工单。
