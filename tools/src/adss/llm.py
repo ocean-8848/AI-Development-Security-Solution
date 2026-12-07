@@ -211,3 +211,7 @@ def judge_content(text: str) -> str:
         return judge("content read by an agent", {"content": text})[0].verdict
     except JudgeUnavailable:
         return "unavailable"
+
+
+def option(parser, default: str = "on") -> None:
+    parser.add_argument("--llm", choices=["on", "off"], default=default, help="大模型判定；on 时不可用则裁决为 REVIEW")

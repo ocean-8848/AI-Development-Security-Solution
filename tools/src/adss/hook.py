@@ -8,6 +8,8 @@ import shlex
 import sys
 from pathlib import Path
 
+from .llm import option
+
 _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
 _CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$"
 _RULES = r"(?:^|/)(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?)\.md$|\.claude/(?:rules|commands|agents)/"
@@ -200,3 +202,10 @@ def main(client: str, llm: str) -> int:
     except Exception as e:  # fail closed: exit code 2 blocks the call in both clients
         print(f"ADSS Hook 出错，已阻断：{type(e).__name__}: {e}", file=sys.stderr)
         return 2
+
+
+def register(sub) -> None:
+    p = sub.add_parser("hook", help="供 Claude Code 和 Codex 调用")
+    p.add_argument("--client", choices=["claude", "codex"], required=True)
+    option(p)
+    p.set_defaults(fn=lambda a: main(a.client, a.llm))

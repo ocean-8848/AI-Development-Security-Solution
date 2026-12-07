@@ -10,8 +10,8 @@ from pathlib import Path
 
 from . import __version__
 from .guard import SECRETS
-from .llm import JudgeUnavailable, judge, model_id
-from .models import Finding, Report, Severity, home, printable
+from .llm import JudgeUnavailable, judge, model_id, option
+from .models import Finding, Report, Severity, Verdict, home, printable
 from .store import canonical, sha
 from .textrules import normalise, scan_text
 
@@ -348,3 +348,91 @@ def scan_tools(tools: dict[str, list[dict]], llm: str = "on") -> Report:
                                           printable(f"{s1}/{a['name']} ≈ {s2}/{b['name']}"), "SCM-13"))
     _llm(r, {f"{s}/{t['name']}": canonical(t) for s, t in flat}, llm)
     return r
+
+
+# ---------- command line ----------
+
+ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
+
+
+def show(r: Report) -> None:
+    v = r.verdict.name
+    print(f"{ICON[v]} {v}  {r.kind}  {printable(r.target)}")
+    for f in sorted(r.findings, key=lambda f: -f.severity):
+        print(f"   [{f.severity.name}] {f.rule} {f.title}  {f.file}:{f.line}  ({f.control})")
+        if f.evidence:
+            print(f"        {f.evidence}")
+    for g in r.gaps:
+        print(f"   [未覆盖] {g}")
+    if r.llm_summary:
+        print(f"   大模型（{r.llm}）：{r.llm_summary}")
+
+
+def sarif(reports: list[Report], root: Path) -> dict:
+    level = {4: "error", 3: "error", 2: "warning", 1: "note"}
+    rules, results = {}, []
+    for r in reports:
+        base = Path(r.target)
+        for f in r.findings:
+            rules[f.rule] = {"id": f.rule, "shortDescription": {"text": f.title if f.engine == "rules" else f.rule}}
+            path = base / f.file if base.is_dir() else base
+            try:
+                uri = path.resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                uri = path.name
+            results.append({"ruleId": f.rule, "level": level[int(f.severity)], "message": {"text": f"{f.title}：{f.evidence}（{f.control}）"},
+                            "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": f.line}}}]})
+    return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results}]}
+
+
+def discover(root: Path) -> list[tuple[Path, str]]:
+    """Find every agent component in a repository."""
+    out: list[tuple[Path, str]] = []
+    for cur, dirs, files in os.walk(root):
+        here = Path(cur)
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS | {"samples"}]
+        if "SKILL.md" in files:
+            out.append((here, "skill"))
+            dirs.clear()
+            continue
+        in_agent_dir = any(p in (".claude", ".codex", ".agents") for p in here.parts)
+        for n in files:
+            if n in ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md"):
+                out.append((here / n, "rule"))
+            elif n == ".mcp.json" or (n == "config.toml" and here.name == ".codex"):
+                out.append((here / n, "mcp-config"))
+            elif in_agent_dir and n.endswith((".md", ".json", ".sh", ".py", ".js")):
+                out.append((here / n, "rule"))
+    return out
+
+
+def register(sub) -> None:
+    p = sub.add_parser("scan", help="K03 扫描 Skill、MCP 配置、规则文件、插件或整个仓库")
+    p.add_argument("path", type=Path)
+    p.add_argument("--kind", choices=["auto", "skill", "plugin", "rule", "mcp-config", "package"], default="auto")
+    p.add_argument("--format", choices=["text", "json", "sarif"], default="text")
+    p.add_argument("--fail-on", choices=["review", "reject"], default="review")
+    p.add_argument("--no-cache", action="store_true")
+    option(p)
+
+    def go(a) -> int:
+        if a.kind != "auto":
+            targets = [(a.path, a.kind)]
+        elif a.path.is_dir():
+            targets = [(a.path, "skill")] if (a.path / "SKILL.md").exists() else discover(a.path)
+        else:
+            targets = [(a.path, "mcp-config" if a.path.suffix in (".json", ".toml") else "rule")]
+        reports = [scan_path(path, kind, a.llm, not a.no_cache) for path, kind in targets]
+        if a.format == "json":
+            print(json.dumps([r.to_dict() for r in reports], ensure_ascii=False, indent=2))
+        elif a.format == "sarif":
+            print(json.dumps(sarif(reports, Path.cwd()), ensure_ascii=False, indent=2))
+        else:
+            for r in reports:
+                show(r)
+            if not reports:
+                print("没有找到 Agent 组件")
+        worst = max((r.verdict for r in reports), default=Verdict.PASS)
+        return int(worst) if worst >= Verdict[a.fail_on.upper()] else 0
+    p.set_defaults(fn=go)

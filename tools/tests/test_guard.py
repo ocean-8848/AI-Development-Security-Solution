@@ -1,7 +1,7 @@
 import pytest
 from starlette.testclient import TestClient
 
-from adss.cli import guard_app
+from adss.guard import app as guard_app
 from adss.guard import check
 
 

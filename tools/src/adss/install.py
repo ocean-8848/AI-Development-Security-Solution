@@ -12,8 +12,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import packages
+from .llm import option
 from .models import Report, Verdict, home, printable
-from .scan import _llm, canonical, package_of, redact_config, scan_mcp_servers, scan_path, sha, tree_digest
+from .people import human_confirms
+from .scan import _llm, package_of, redact_config, scan_mcp_servers, scan_path, show, tree_digest
+from .store import canonical, emit, sha
 
 SKILL_DIRS = {"claude": ".claude/skills", "codex": ".agents/skills"}
 
@@ -33,27 +36,6 @@ def lock_put(key: str, value: dict) -> None:
     tmp = home() / "lock.json.tmp"
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
     tmp.replace(home() / "lock.json")
-
-
-def at_terminal() -> bool:
-    """An agent's shell has no terminal."""
-    return sys.stdin.isatty() and sys.stdout.isatty()
-
-
-def human_types(phrase: str, prompt: str) -> str | None:
-    """What a person typed, "" for Enter or Ctrl-C. None without a terminal."""
-    if not at_terminal():
-        return None
-    try:
-        return input(f"{prompt}\n输入 {phrase} 确认，直接回车表示不同意：").strip()
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return ""
-
-
-def human_confirms(phrase: str, prompt: str) -> bool:
-    """Only a person at a terminal may override a verdict."""
-    return human_types(phrase, prompt) == phrase
 
 
 def gate_verdict(report: Report, accept_risk: bool, name: str) -> str:
@@ -97,7 +79,7 @@ def _checkout(source: str, work: Path) -> tuple[Path, str]:
     return target, commit
 
 
-def install_skill(source: str, client: str, scope: str, llm: str, accept_risk: bool, show, cwd: Path | None = None) -> Path:
+def install_skill(source: str, client: str, scope: str, llm: str, accept_risk: bool, cwd: Path | None = None) -> Path:
     with tempfile.TemporaryDirectory(prefix="adss-") as tmp:
         src, commit = _checkout(source, Path(tmp))
         if not (src / "SKILL.md").is_file():
@@ -165,7 +147,7 @@ def scan_mcp(name: str, server: dict, llm: str) -> tuple[Report, dict]:
     return r, info
 
 
-def install_mcp(name: str, server: dict, client: str, scope: str, llm: str, accept_risk: bool, show) -> None:
+def install_mcp(name: str, server: dict, client: str, scope: str, llm: str, accept_risk: bool) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
         raise InstallError("Server 名称只允许字母、数字、- 和 _")
     report, info = scan_mcp(name, server, llm)
@@ -201,3 +183,43 @@ def status(cwd: Path) -> list[dict]:
         state = "unregistered" if not entry else "ok" if entry["digest"] == tree_digest(p) else "changed"
         out.append({"path": p, "state": state})
     return out
+
+
+def register(sub) -> None:
+    p = sub.add_parser("install", help="K04 先扫描，再安装扫描过的副本")
+    w = p.add_subparsers(dest="what", required=True)
+    for what in ("skill", "mcp"):
+        x = w.add_parser(what)
+        x.add_argument("source" if what == "skill" else "name")
+        x.add_argument("--client", choices=["claude", "codex"], default="claude")
+        x.add_argument("--scope", choices=["user", "project"], default="user")
+        x.add_argument("--accept-risk", action="store_true", help="人工接受风险，只能在终端中使用")
+        option(x)
+        if what == "mcp":
+            x.add_argument("--url")
+            x.set_defaults(command=[])  # cli.main puts everything after -- here
+
+    def go(a) -> int:
+        try:
+            if a.what == "skill":
+                print(f"已安装：{install_skill(a.source, a.client, a.scope, a.llm, a.accept_risk)}")
+                return 0
+            if bool(a.url) == bool(a.command):
+                raise InstallError("在 --url 和 -- <启动命令> 中选择一个")
+            server = {"url": a.url} if a.url else {"command": a.command[0], "args": a.command[1:]}
+            install_mcp(a.name, server, a.client, a.scope, a.llm, a.accept_risk)
+            print(f"已安装：{a.name}")
+            return 0
+        except InstallError as e:
+            print(f"⛔ {e}", file=sys.stderr)
+            return 2
+    p.set_defaults(fn=go)
+
+    def compare(a) -> int:
+        found = status(Path.cwd())
+        for s in found:
+            print({"ok": "✅ 已登记", "changed": "⛔ 已变更", "unregistered": "🟡 未登记"}[s["state"]], printable(str(s["path"])))
+        names = {state: [s["path"].name for s in found if s["state"] == state] for state in ("changed", "unregistered")}
+        emit("component_status", "install", **names)
+        return 2 if names["changed"] else 0
+    sub.add_parser("status", help="K04 比对已安装的 Skill 与登记记录").set_defaults(fn=compare)

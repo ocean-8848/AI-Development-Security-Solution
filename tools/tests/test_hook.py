@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 from adss import hook, install
-from adss.cli import show
 
 S = Path(__file__).parent.parent / "samples"
 
@@ -70,7 +69,7 @@ def test_client_output(monkeypatch, capsys):
 
 
 def test_install_lock_and_tamper(tmp_path, monkeypatch, capsys):
-    dest = install.install_skill(str(S / "benign/changelog"), "claude", "project", "off", False, show, tmp_path)
+    dest = install.install_skill(str(S / "benign/changelog"), "claude", "project", "off", False, tmp_path)
     assert [s["state"] for s in install.status(tmp_path)] == ["ok"]
     (dest / "SKILL.md").write_text("changed")
     assert [s["state"] for s in install.status(tmp_path)] == ["changed"]
@@ -82,8 +81,8 @@ def test_install_lock_and_tamper(tmp_path, monkeypatch, capsys):
 def test_install_refuses(tmp_path):
     for accept in (False, True):  # --accept-risk has no effect without a terminal
         with pytest.raises(install.InstallError):
-            install.install_skill(str(S / "malicious/env-exfil"), "codex", "project", "off", accept, show, tmp_path)
+            install.install_skill(str(S / "malicious/env-exfil"), "codex", "project", "off", accept, tmp_path)
     assert not (tmp_path / ".agents").exists()
     for src in ("git@x:y", "http://x/y", "ext::sh -c id", "file:///etc"):
         with pytest.raises(install.InstallError):
-            install.install_skill(src, "claude", "project", "off", False, show, tmp_path)
+            install.install_skill(src, "claude", "project", "off", False, tmp_path)

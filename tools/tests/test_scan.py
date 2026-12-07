@@ -95,7 +95,7 @@ def test_archive_traversal_and_host(tmp_path):
 
 
 def test_sarif():
-    from adss.cli import sarif
+    from adss.scan import sarif
     out = sarif([scan.scan_path(S / "malicious/env-exfil", "skill", "off")], S)
     loc = out["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
     assert loc["artifactLocation"]["uri"] == "malicious/env-exfil/scripts/check.py" and json.dumps(out)

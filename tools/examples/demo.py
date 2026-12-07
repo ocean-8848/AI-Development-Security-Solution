@@ -13,7 +13,7 @@ LLM = "off" if sys.argv[1:] == ["--llm", "off"] else "on"
 from fastmcp import Client  # noqa: E402
 
 from adss import gate, guard, hook  # noqa: E402
-from adss.cli import show  # noqa: E402
+from adss.scan import show  # noqa: E402
 from adss.scan import scan_path, scan_tools, tool_fingerprint  # noqa: E402
 
 

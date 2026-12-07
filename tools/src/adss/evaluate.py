@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .llm import option
 from .models import Verdict
 from .scan import load_mcp_config, scan_path, scan_tools
 
@@ -41,3 +42,10 @@ def main(root: Path, llm: str) -> int:
               f"转人工 {sum(r.verdict == Verdict.REVIEW for r in mal)}，漏报 {missed}；"
               f"正常 {len(ben)} 个，误拒 {sum(r.verdict == Verdict.REJECT for r in ben)}，转人工 {sum(r.verdict == Verdict.REVIEW for r in ben)}")
     return 1 if bad else 0
+
+
+def register(sub) -> None:
+    p = sub.add_parser("eval", help="K05 在样本集上统计漏报和误报")
+    p.add_argument("samples", type=Path)
+    option(p)
+    p.set_defaults(fn=lambda a: main(a.samples, a.llm))

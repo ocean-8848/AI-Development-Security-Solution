@@ -1,12 +1,15 @@
 """K07 MCP policy gateway: T x R matrix, taint tracking, approvals, test requests for approvers, budgets, pinned tools, kill switch, audit log."""
 from __future__ import annotations
 
+import asyncio
+import getpass
 import json
 import math
 import random
 import re
 import secrets
 import sqlite3
+import sys
 import time
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -16,8 +19,10 @@ from pathlib import Path
 import yaml
 
 from . import guard, secretstore
-from .models import home
-from .scan import tool_fingerprint
+from .llm import option
+from .models import Verdict, home, printable
+from .people import at_terminal, human_confirms, human_types
+from .scan import scan_tools, show, tool_fingerprint
 from .store import Audit, canonical, sha
 
 ACTIONS = ["allow", "allow_log", "approve", "deny"]  # ordered by strictness
@@ -498,3 +503,109 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
         gate.mount(create_proxy(_client(cfg, policy.agent), name=name), namespace=name)
     gate.add_middleware(Gate())
     return gate
+
+
+# ---------- command line ----------
+
+def command(a) -> int:
+    state, audit = State(), Audit()
+    if a.action in ("run", "pin"):
+        policy = Policy.load(a.policy)
+        if a.action == "run":
+            build(policy).run(show_banner=False)
+            return 0
+        tools = asyncio.run(fetch_tools(policy))
+        report = scan_tools(tools, a.llm)
+        show(report)
+        for s, ts in tools.items():
+            for t in ts:
+                tp = policy.tools.get(f"{s}.{t['name']}")
+                print(f"   {s}.{t['name']}: {tp.risk + ' → 结果 ' + tp.result_trust if tp else '不在白名单，将被隐藏'}")
+        if report.verdict != Verdict.PASS and not human_confirms("pin", f"⚠️  裁决为 {report.verdict.name}。"):
+            print("未登记", file=sys.stderr)
+            return 2
+        p = pins_path(policy)
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(json.dumps({s: {t["name"]: tool_fingerprint(t) for t in ts} for s, ts in tools.items()}, indent=2), "utf-8")
+        audit.write(event="pin", agent=policy.agent, verdict=report.verdict.name)
+        print(f"已登记 {sum(map(len, tools.values()))} 个工具")
+    elif a.action == "pending":
+        for rid, d, _ in state.pending():
+            print(f"{rid}  {d['tool']}  {d['trust']} × {d['risk']}  {printable(json.dumps(d['args'], ensure_ascii=False))}")
+    elif a.action in ("approve", "reject"):
+        item = next((d for rid, d, _ in state.pending() if rid == a.id), None)
+        if not item:
+            print("请求不存在或已过期", file=sys.stderr)
+            return 2
+
+        def ask(d: dict) -> str | None:
+            for k in ("agent", "tool", "trust", "risk"):
+                print(f"{k:>6}: {printable(str(d[k]))}")
+            print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
+            for k, v in d["args"].items():  # full parameters, never shortened
+                print(f"  参数 {printable(str(k))} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
+            return human_types(d["tool"], "只批准这一次、这一组参数。") if a.action == "approve" else None
+
+        # Without a terminal this may be the agent. It must not see the test: it could tell the approver.
+        if a.action == "approve" and at_terminal() and (drill := state.drill(a.id)):
+            test, why = drill
+            outcome = drill_outcome(ask(test), test["tool"])
+            if state.finish_drill(a.id, outcome):  # no approver here: the rate is for the process, not for a person
+                audit.write(event="drill_result", agent=test["agent"], tool=test["tool"], outcome=outcome, why=why)
+            print({"caught": "\n✅ 这是一条测试请求，你拦住了它。", "missed": "\n⚠️  这是一条测试请求，应该拒绝。没有执行任何操作。",
+                   "unclear": "\n这是一条测试请求。输入不是工具名，也不是拒绝，所以不计入统计。"}[outcome] + f"\n   应该拒绝的原因：{printable(why, 400)}\n\n下面是真正的请求：")
+        typed = ask(item)
+        if a.action == "approve" and typed != item["tool"]:
+            print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
+            return 2
+        ok = state.resolve(a.id, a.action == "approve")
+        audit.write(event=a.action, id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, approver=getpass.getuser())
+        print("已处理" if ok else "请求已过期")
+    elif a.action == "drills":
+        c = state.drill_counts()
+        rate, low, high = catch_rate(c["caught"], c["missed"])
+        print(f"测试请求：拦住 {c['caught']}，漏过 {c['missed']}，不计入 {c['unclear']}")
+        if not c["caught"] + c["missed"]:
+            print("还没有结果。在策略中配置 drills。")
+            return 0
+        print(f"拦截率 {rate:.0%}，95% 区间 {low:.0%} 至 {high:.0%}，下限 {a.min:.0%}")
+        if c["caught"] + c["missed"] < MIN_DRILLS:
+            print(f"样本少于 {MIN_DRILLS} 条，不下结论。继续收集。")
+            return 0
+        print("低于下限。减少需要确认的请求，或者把这类操作改为拒绝。不要只增加第二位审批人。" if high < a.min else
+              "达到下限。" if low >= a.min else "样本还不能说明是否达到下限。继续收集。")
+        return 1 if high < a.min else 0
+    elif a.action == "kill":
+        state.kill(a.agent, a.reason)
+        audit.write(event="kill", agent=a.agent, reason=a.reason)
+        print(f"已停止 {a.agent}")
+    elif a.action == "resume":
+        if not human_confirms(a.agent, "恢复前，确认事件已经处理。"):
+            print("未恢复", file=sys.stderr)
+            return 2
+        state.resume(a.agent)
+        audit.write(event="resume", agent=a.agent)
+    elif a.action == "verify":
+        n, bad = audit.verify()
+        print(f"审计日志 {n} 条，" + (f"第 {bad} 条处链条断裂" if bad else "链条完整"))
+        return 2 if bad else 0
+    return 0
+
+
+def register(sub) -> None:
+    p = sub.add_parser("gate", help="K07 MCP 策略网关")
+    s = p.add_subparsers(dest="action", required=True)
+    for n in ("run", "pin"):
+        x = s.add_parser(n)
+        x.add_argument("policy", type=Path)
+        option(x)
+    for n in ("approve", "reject"):
+        s.add_parser(n).add_argument("id")
+    x = s.add_parser("kill")
+    x.add_argument("agent", help="Agent 名称，* 表示全部")
+    x.add_argument("--reason", default="人工停止")
+    s.add_parser("resume").add_argument("agent")
+    s.add_parser("pending")
+    s.add_parser("verify")
+    s.add_parser("drills", help="审批人拦住了多少测试请求").add_argument("--min", type=float, default=0.8, help="拦截率的下限，默认 0.8")
+    p.set_defaults(fn=command)

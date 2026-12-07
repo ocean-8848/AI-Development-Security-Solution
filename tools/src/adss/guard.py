@@ -1,7 +1,9 @@
 """K08 guardrail: secrets, personal data, injection and exfiltration links, for text in either direction."""
 from __future__ import annotations
 
+import json
 import re
+import sys
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -157,3 +159,58 @@ def check(text: str, direction: str = "input", allow_hosts: list[str] | None = N
     if block:
         return GuardResult("block", "[内容已拦截：检测到提示注入]", hits)
     return GuardResult("redact" if clean != text else "allow", clean, hits)
+
+
+def app(llm: bool = False, allow_hosts: list[str] | None = None):
+    from starlette.applications import Starlette
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    async def handle(request):
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > 1_000_000:
+                return JSONResponse({"error": "内容过大"}, 413)
+        try:
+            data = json.loads(body)
+            text, direction = data["text"], data.get("direction", "input")
+            if not isinstance(text, str) or direction not in ("input", "output"):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return JSONResponse({"error": "需要 text（字符串）和 direction（input 或 output）"}, 400)
+        judge = None
+        if llm:
+            from .llm import judge_content as judge
+        r = await run_in_threadpool(check, text, direction, allow_hosts, judge)
+        return JSONResponse({"action": r.action, "text": r.text, "data_level": r.data_level, "hits": r.hits})
+
+    return Starlette(routes=[Route("/v1/check", handle, methods=["POST"]),
+                             Route("/healthz", lambda r: JSONResponse({"ok": True}))])
+
+
+def register(sub) -> None:
+    from .llm import judge_content, option
+    p = sub.add_parser("guard", help="K08 输入输出护栏")
+    s = p.add_subparsers(dest="action", required=True)
+    for n in ("check", "serve"):
+        x = s.add_parser(n)
+        x.add_argument("--allow-host", action="append")
+        option(x, "off")
+        if n == "serve":
+            x.add_argument("--port", type=int, default=8790)
+        else:
+            x.add_argument("--direction", choices=["input", "output"], default="input")
+
+    def go(a) -> int:
+        hosts = a.allow_host or []
+        if a.action == "serve":
+            import uvicorn
+            uvicorn.run(app(a.llm == "on", hosts), host="127.0.0.1", port=a.port, log_level="warning")
+            return 0
+        judge = judge_content if a.llm == "on" and a.direction == "input" else None
+        r = check(sys.stdin.read(), a.direction, hosts, judge)
+        print(json.dumps({"action": r.action, "text": r.text, "data_level": r.data_level, "hits": r.hits}, ensure_ascii=False, indent=2))
+        return 2 if r.action == "block" else 0
+    p.set_defaults(fn=go)
