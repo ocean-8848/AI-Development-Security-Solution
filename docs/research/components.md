@@ -1,6 +1,6 @@
 # 组件调研：K01 至 K32
 
-标记的含义见[调研报告](README.md)第 1 节。命令和测试结果见[第 23 章](../../handbook/chapters/23-full-mvp.md)。"不采用"说明 MVP 主动放弃的能力，企业可以用采购产品补上。
+标记的含义见[调研报告](README.md)第 1 节。命令和测试结果见[产品总览](../../handbook/products/P00-overview.md)。"不采用"说明 MVP 主动放弃的能力，企业可以用采购产品补上。
 
 ## 1. 治理、人员和业务
 
@@ -41,7 +41,7 @@
 |---|---|---|---|
 | K06 模型网关 | LiteLLM（MIT，`enterprise/` 除外）；Kong（Apache-2.0）；Envoy AI Gateway（Apache-2.0，仓库已改名） | 虚拟密钥、预算、备用模型 | 管理界面、数据库中的明文上游密钥、正文日志 |
 | K07 策略网关 | OPA、Cedar；MCP 规范 | 决策和执行分开；默认拒绝 | 通用策略语言。T × R 矩阵足够小，直接写成表 |
-| K08 护栏 | NeMo Guardrails、Prompt Guard、Bedrock Guardrails | 输入和输出分开检查 | 本地分类模型。MVP 使用规则，所以漏报较多，见第 23 章 |
+| K08 护栏 | NeMo Guardrails、Prompt Guard、Bedrock Guardrails | 输入和输出分开检查 | 本地分类模型。MVP 使用规则，所以漏报较多，见 P08 第 2.4 节 |
 | K09 RAG 安全层 | Azure AI Search 文档级权限；Bedrock 元数据过滤；Qdrant `is_tenant`；OpenFGA | 权限随分块保存；先过滤再检索；来源隔离（spotlighting，微软说明它是概率性的） | 向量检索。MVP 使用关键词，权限逻辑相同 |
 | K10 DLP | Microsoft Purview 精确匹配和文档指纹；Presidio | 指纹用于识别改写过的代码；可逆脱敏 | 终端代理、图片识别 |
 | K11 密钥管理与扫描 | Vault（BUSL-1.1〔未核实〕）；gitleaks（MIT，维护模式）；TruffleHog（AGPL-3.0） | 租约有期限；按 Agent 整批吊销；轮换、清单和对账见 [AI 应用密钥管理](app-secrets.md) | 在线验证密钥。它会把密钥发给第三方 |

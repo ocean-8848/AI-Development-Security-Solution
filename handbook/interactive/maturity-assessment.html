@@ -233,7 +233,7 @@ var STATE_TXT = { 0: '未实施', 0.5: '部分', 1: '已实施' };
 
 function summaryText(ans, date) {
   var L = levelOf(ans), ds = domainScores(ans), g = topGaps(ans, 5), lines = [];
-  lines.push('ADSS 企业 AI 安全方案 · 成熟度自评结果' + (date ? '（' + date + '）' : ''));
+  lines.push('AI研发安全方案与产品 · 成熟度自评结果' + (date ? '（' + date + '）' : ''));
   lines.push('总体等级：ML' + L.level + ' ' + LEVELS[L.level]);
   lines.push('等级规则：≤ MLk 的检查项中“已实施”≥ 80% 即达到 MLk，逐级判定。');
   L.conds.forEach(function (c) { lines.push('  ML' + c.k + ' 条件：' + c.done + ' / ' + c.total + ' 已实施（需 ≥ ' + c.need + '）' + (c.met ? ' 满足' : ' 未满足')); });

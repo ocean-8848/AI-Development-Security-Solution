@@ -3,7 +3,7 @@
 > 适用范围：本章适用于员工在日常工作中直接使用的 AI 工具，包括对话助手、写作与翻译工具、AI 会议纪要工具、带 AI 功能的浏览器扩展，以及 SaaS 产品中内嵌的 AI 功能。员工用 AI 写代码的场景见 [05 AI 辅助研发](05-ai-assisted-development.md)。
 > 责任角色：CISO / 安全负责人（主责）；IT 运维、采购、法务与合规、数据保护官、人力资源（协同）
 > 控制前缀：USE
-> 关联章节：[22 云端研发、部署与外部 AI](22-cloud-deployment-external-ai.md)（个人账号、浏览器助手）、[02 治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[16 人员与意识](16-people-awareness.md)
+> 关联章节：[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)（个人账号、浏览器助手）、[02 治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[16 人员与意识](16-people-awareness.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[防御架构探索器](../interactive/defense-architecture.html)
 
 ## 1. 概述
@@ -141,6 +141,20 @@ DLP 处理规则：
 **USE-15**（必须）制定"误输入"处置流程：员工在 24 小时内报告，安全团队删除会话、向供应商申请删除，并轮换涉及的凭证。理由：越早处置，数据被保留或复制的可能性越低。
 
 **USE-16**（必须）在员工离职当天停用其 AI 账号，撤销连接器令牌，并转移其创建的共享资产。理由：AI 账号中保存了大量会话历史和连接的数据。
+
+### 4.5 落实控制的产品
+
+下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+
+| 产品 | 在本章的作用 | 控制编号 |
+|---|---|---|
+| [K02 影子 AI 发现](../products/P01-governance-people.md#k02) | 从日志中找出未批准的 AI 服务和使用者 | USE-08、USE-12 |
+| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | USE-07、USE-09 |
+| [K30 AI 账号与浏览器管控](../products/P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | USE-04、USE-06 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | USE-01 |
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | USE-07 |
+
+MVP 没有覆盖的控制：USE-02、USE-03、USE-05、USE-10、USE-11、USE-13、USE-14、USE-15、USE-16。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

@@ -21,6 +21,7 @@ const same = (a, b, what) => {
 
 const chapters = walk(join(HB, 'chapters'), /\.md$/).sort();
 const ch = n => read(chapters.find(p => p.includes(`/${n}-`)));
+const products = walk(join(HB, 'products'), /\.md$/).sort(), overview = read(products.find(p => p.includes('/P00-')));
 const audit = ch('17');
 
 // 1. Controls: defined once, numbered without gaps
@@ -55,9 +56,10 @@ expect(total.join() === sum.join(), `合计行 ${total} 与各行之和 ${sum} �
 for (const m of ch('01').matchAll(/(\d{3}) 条控制/g)) expect(+m[1] === defs.size, `第 01 章写 ${m[1]} 条控制，实际 ${defs.size}`);
 
 // 4. Every reference to a control, component or use case exists (UC-00 is the built-in alert for a broken audit chain)
-const K = [...ch('19').matchAll(/^\| (K\d{2}) \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$/gm)].map(m => m[1]);
+const K = [...overview.matchAll(/^\| (K\d{2}) \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$/gm)].map(m => m[1]);
+expect(new Set(K).size === K.length, '产品目录有重复的编号');
 const UC = [...ch('15').matchAll(/^\| (UC-\d{2}) \|/gm)].map(m => m[1]);
-const sources = [...chapters, ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
+const sources = [...chapters, ...products, ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
   ...walk(join(ROOT, 'tools'), /\.(py|ya?ml|md)$/)];
 const prefixes = Object.keys(byPrefix).join('|');
 for (const p of sources) {
@@ -67,15 +69,25 @@ for (const p of sources) {
   for (const m of s.matchAll(/(?<![A-Za-z])UC-\d{2}/g)) expect(m[0] === 'UC-00' || UC.includes(m[0]), `${rel(p)} 引用不存在的检测用例 ${m[0]}`);
 }
 
-// 5. Components: catalogue, chapter 23 and the research report
+// 5. Components: catalogue (P00), product pages, matrix in chapter 19, market table (P09) and the research report
 const rowsOf = s => [...s.matchAll(/^\| (K\d{2}) /gm)].map(m => m[1]);
-same(K, rowsOf(ch('23')), '组件目录与第 23 章');
-same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '组件目录与调研报告');
-for (const p of [...chapters, join(ROOT, 'README.md'), join(HB, 'README.md')])
+const sections = products.flatMap(p => read(p).split(/^(?=###? )/m).filter(s => /^### <a id="k\d\d">/.test(s)).map(s => [s.match(/<\/a>(K\d\d)/)[1], s, p]));
+expect(sections.length === new Set(sections.map(s => s[0])).size, '有产品被介绍了两次');
+same(K, sections.map(s => s[0]), '产品目录与产品页');
+same(K, rowsOf(ch('19')), '产品目录与第 19 章矩阵');
+same(K, rowsOf(read(products.find(p => p.includes('/P09-')))), '产品目录与 P09');
+same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录与调研报告');
+for (const p of [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md')])
   for (const m of read(p).matchAll(/(?:全部|定义了) ?(\d+) 个组件/g)) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`);
 const code = walk(join(ROOT, 'tools/src'), /\.py$/).map(read).join('\n'), cli = new Set();
-for (const m of ch('23').matchAll(/^\| (K\d{2}) \| ([^|]+) \|/gm))
+for (const m of overview.matchAll(/^\| (K\d{2}) \|.*\| ([^|]+) \|$/gm))
   for (const c of m[2].matchAll(/`([a-z-]+)`/g)) { cli.add(c[1]); expect(code.includes(`"${c[1]}"`), `${m[1]} 的命令 ${c[1]} 不存在`); }
+// A product page and the solution chapters name the same controls for a product
+const idsIn = s => [...s.matchAll(/(?<![A-Z-])[A-Z]{3}-\d{2}/g)].map(m => m[0]);
+const fromPages = sections.flatMap(([k, s]) => idsIn(s.match(/^\| 支持的控制 \|.*$/m)?.[0] ?? '').map(c => `${k} ${c}`));
+const fromChapters = chapters.flatMap(p => [...(read(p).match(/^### 4\.\d+ 落实控制的产品\n[\s\S]*?(?=^## )/m)?.[0] ?? '').matchAll(/^\| \[(K\d\d) .*$/gm)]
+  .flatMap(m => idsIn(m[0]).map(c => `${m[1]} ${c}`)));
+same(fromPages, fromChapters, '产品页与方案章节的"落实控制的产品"');
 
 // 6. Use cases: chapter 15 and the detection rules
 same(UC, [...read(join(ROOT, 'tools/src/adss/detections.yaml')).matchAll(/\bid: (UC-\d{2})/g)].map(m => m[1]), '第 15 章与检测规则');
@@ -91,6 +103,8 @@ for (const p of sources.concat(join(ROOT, 'README.md')).filter(p => p.endsWith('
   const s = read(p).replace(/^(`{3,})[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
   for (const m of s.matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g))
     expect(existsSync(resolve(dirname(p), decodeURIComponent(m[1]))), `${rel(p)} 链接失效：${m[1]}`);
+  for (const m of s.matchAll(/\]\(([^)#\s:]*)#(k\d\d)\)/g))
+    expect(read(m[1] ? resolve(dirname(p), m[1]) : p).includes(`<a id="${m[2]}">`), `${rel(p)} 的产品链接失效：${m[0]}`);
 }
 
 // 9. dist was built from these sources

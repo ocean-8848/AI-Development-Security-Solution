@@ -1,9 +1,9 @@
-# 21 产研全流程安全
+# 20 产研全流程安全
 
 > 适用范围：本章适用于产品和研发的全部阶段：需求、设计、原型、编码、评审、测试、构建、发布、运维和下线。它同时覆盖两件事：产研人员用 AI 工作，以及产研团队开发带 AI 的产品。
 > 责任角色：产研负责人（主责）；产品、设计、研发、测试、运维、应用安全（协同）
 > 控制前缀：PDL
-> 关联章节：[05 AI 辅助研发](05-ai-assisted-development.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[07 Agent 与自动化](07-agent-automation.md)、[12 AI 输出安全](12-ai-output-security.md)、[22 云端研发、部署与外部 AI](22-cloud-deployment-external-ai.md)、[23 全组件 MVP](23-full-mvp.md)
+> 关联章节：[05 AI 辅助研发](05-ai-assisted-development.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[07 Agent 与自动化](07-agent-automation.md)、[12 AI 输出安全](12-ai-output-security.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[P02 产研流程产品](../products/P02-development.md)
 > 交互工具：[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)、[使用场景定级与控制选取](../interactive/scenario-scoping.html)
 
 ## 1. 概述
@@ -148,6 +148,22 @@ flowchart LR
 
 **PDL-23**（必须）按清单下线 AI 功能。清单包括身份、密钥、数据、索引、记忆、定时任务和资产登记。理由：停掉页面不会停掉 Agent 身份和向量索引。
 
+### 4.7 落实控制的产品
+
+下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+
+| 产品 | 在本章的作用 | 控制编号 |
+|---|---|---|
+| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | PDL-09、PDL-10、PDL-11、PDL-12、PDL-13 |
+| [K24 设计评审助手](../products/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | PDL-02、PDL-03、PDL-04、PDL-05 |
+| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | PDL-02、PDL-15 |
+| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-06、PDL-07 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | PDL-01 |
+| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | PDL-18 |
+| [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | PDL-17 |
+
+MVP 没有覆盖的控制：PDL-08、PDL-14、PDL-16、PDL-19、PDL-20、PDL-21、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
+
 ## 5. 参考架构
 
 ```mermaid
@@ -189,7 +205,7 @@ flowchart TB
 
 读图要点：
 
-- 每条横带是一段工作，绿色节点是出口检查。K 编号对应 [19 章](19-scenario-tooling.md)和 [23 章](23-full-mvp.md)的组件。
+- 每条横带是一段工作，绿色节点是出口检查。K 编号对应的产品见 [P00 产品总览](../products/P00-overview.md)。
 - 层间传递的不只是产物，还有证据：定级、批准人、评估结果和组件清单。下一层用证据判断，不重新猜测。
 - 发现问题时回到产生问题的阶段修改。例如部署检查发现 T4 输入直连退款接口时，回到设计评审。
 - 局限：自动检查只能发现已知的模式。业务逻辑是否正确仍由人判断。
@@ -216,7 +232,7 @@ flowchart TB
 
 ### 6.3 流水线配置示例
 
-以下为**示例**。命令来自本方案的 MVP，见 [23 章](23-full-mvp.md)。
+以下为**示例**。命令来自 ADSS 产品，见 [P02](../products/P02-development.md) 和 [P05](../products/P05-posture.md)。
 
 ```yaml
 # 示例：合并前检查。本任务只读，不含任何密钥

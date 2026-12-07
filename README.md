@@ -4,12 +4,13 @@
 
 本仓库用于记录和沉淀 AI 开发过程中的安全问题、解决方案与实践思考。
 
-## ADSS 企业 AI 安全方案
+## AI研发安全方案与产品
 
 正式方案位于 [`handbook/`](handbook/README.md)：
 
-- 正文：[handbook/README.md](handbook/README.md)（01–23 章 + 3 份模板）
-- 工具 MVP：[tools/](tools/README.md)（第 19 章的全部 32 个组件，命令为 `adss`）
+- 正文：[handbook/README.md](handbook/README.md)（安全方案 01–21 章，安全产品 P00–P09，3 份模板）
+- 产品总览：[handbook/products/P00-overview.md](handbook/products/P00-overview.md)
+- 产品代码：[tools/](tools/README.md)（全部 32 个组件的 MVP，命令为 `adss`）
 - 调研报告：[docs/research/](docs/research/README.md)
 - 目标与验收标准：[docs/GOAL.md](docs/GOAL.md)
 - 交互工具：[handbook/interactive/](handbook/interactive/)

@@ -1,9 +1,10 @@
 # ADSS 工具 MVP
 
-方案第 19 章全部 32 个组件的可运行版本，共用一个命令 `adss`。演示级别，不用于生产。
+《AI研发安全方案与产品》全部 32 个组件的可运行版本，共用一个命令 `adss`。演示级别，不用于生产。
 
-- 组件清单、测试结果和局限：[第 23 章](../handbook/chapters/23-full-mvp.md)
-- 扫描器、策略网关和护栏的详细设计：[第 20 章](../handbook/chapters/20-tool-mvp.md)
+- 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
+- 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
+- 测试结果和公共局限：[P08](../handbook/products/P08-verification.md)
 - 参考产品：[调研报告](../docs/research/README.md)
 
 | 用途 | 命令 |

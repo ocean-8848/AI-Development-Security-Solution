@@ -15,12 +15,15 @@ const NAV = [
   ['p1', '第一篇 · 全景与治理', ['01', '02', '03']],
   ['p2', '第二篇 · 使用场景', ['04', '05', '06', '07', '08']],
   ['p3', '第三篇 · 横切安全域', ['09', '10', '11', '12', '13', '14', '15', '16']],
-  ['p4', '第四篇 · 落地与评估', ['17', '18', '19', '20']],
-  ['p5', '第五篇 · 产研全流程与外部边界', ['21', '22', '23']],
+  ['p4', '第四篇 · 落地与评估', ['17', '18', '19']],
+  ['p5', '第五篇 · 产研全流程与外部边界', ['20', '21']],
+  ['d1', '产品总览', ['products/P00-overview.md']],
+  ['d2', '分类介绍', ['P01', 'P02', 'P03', 'P04', 'P05', 'P06']],
+  ['d3', '设计、验证与选型', ['P07', 'P08', 'P09']],
   ['tpl', '附录 · 模板', 'templates'],
 ];
-const NAV_PARTS = { sol: 'ADSS 方案正文', app: '附录' };
-const partOf = key => key === 'start' ? null : key === 'tpl' ? 'app' : 'sol';
+const NAV_PARTS = { sol: '第一部分 · 安全方案', prod: '第二部分 · 安全产品', app: '附录' };
+const partOf = key => key === 'start' ? null : key === 'tpl' ? 'app' : key[0] === 'd' ? 'prod' : 'sol';
 
 // Interactive tools: [file stem, title]. Missing files are skipped.
 const LABS = [
@@ -36,13 +39,14 @@ const idOf = file => {
   if (file === 'docs/WRITING-GUIDE.md') return 'guide';
   let m;
   if ((m = file.match(/^chapters\/(\d\d)-/))) return 'c' + m[1];
+  if ((m = file.match(/^products\/P(\d\d)-/))) return 'p' + m[1];
   if ((m = file.match(/^templates\/T(\d\d)-/))) return 't' + m[1];
   throw new Error('no id for ' + file);
 };
-const top = fs.readdirSync(path.join(ROOT, 'chapters')).filter(f => /^\d\d-.*\.md$/.test(f)).map(f => 'chapters/' + f);
+const top = ['chapters', 'products'].flatMap(d => fs.readdirSync(path.join(ROOT, d)).filter(f => /^P?\d\d-.*\.md$/.test(f)).map(f => d + '/' + f));
 const filesFor = spec => typeof spec === 'string'
   ? fs.readdirSync(path.join(ROOT, spec)).filter(f => f.endsWith('.md')).sort().map(f => spec + '/' + f)
-  : spec.map(x => /^\d\d$/.test(x) ? top.find(f => f.startsWith('chapters/' + x + '-')) : x).filter(Boolean);
+  : spec.map(x => /^P?\d\d$/.test(x) ? top.find(f => f.split('/')[1].startsWith(x + '-')) : x).filter(Boolean);
 
 const nav = [], order = [];
 for (const [key, name, spec] of NAV) {
@@ -52,14 +56,24 @@ for (const [key, name, spec] of NAV) {
   nav.push({ key, name, part, full: part ? `${NAV_PARTS[part]} · ${name}` : name, items: files.map(idOf) });
   for (const f of files) order.push([f, key]);
 }
+// Outside links, code, headings and diagrams. A product's own section does not link to itself.
+const linkProducts = html => html.split(/(?=<h[23]>)/).map(sec => {
+  const own = sec.match(/^<h3><a id="(k\d\d)">/)?.[1].toUpperCase();
+  return sec.split(/(<(a|pre|code|h[1-6])\b[\s\S]*?<\/\2>|<[^>]+>)/).map((s, i) => i % 3 === 2 ? '' : i % 3 ? s :
+    s.replace(/(?<![\w-])K\d\d(?!\w)/g, k => products[k] && k !== own ? `<a class="kref" href="#${products[k].join('/')}" data-nav="${products[k].join('/')}">${k}</a>` : k)).join('');
+}).join('');
 const mdMap = {};
 for (const [f] of order) mdMap[f] = idOf(f);
+
+// Product pages define each component once: K07 in any text links to its section.
+const products = {};
+for (const [f] of order) if (f.startsWith('products/')) for (const m of rd(f).matchAll(/^### <a id="(k\d\d)">/gm)) products[m[1].toUpperCase()] = [idOf(f), m[1]];
 
 const docs = {};
 for (const [file, group] of order) {
   const md = rd(file);
   const id = idOf(file);
-  docs[id] = { id, file, title: titleOf(md), group, html: convert(md, file, mdMap) };
+  docs[id] = { id, file, title: titleOf(md), group, html: linkProducts(convert(md, file, mdMap)) };
 }
 
 // Tool cards: read groups, numbers, descriptions and tags from interactive/index.html.
@@ -100,7 +114,7 @@ fs.writeFileSync(path.join(ROOT, 'dist/index.html'), page);
 const commonCss = fs.existsSync(path.join(ROOT, 'interactive/assets/common.css')) ? rd('interactive/assets/common.css') : '';
 for (const [f] of LABS) fs.writeFileSync(path.join(ROOT, 'dist/interactive', f + '.html'),
   rd('interactive/' + f + '.html').replace('<link rel="stylesheet" href="assets/common.css">', () => '<style>\n' + commonCss + '\n</style>'));
-const skel = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n';
+const skel = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n';
 fs.writeFileSync(path.join(ROOT, 'dist/preview.html'), skel + page);
 fs.writeFileSync(path.join(ROOT, 'dist/sources.sha256'), sourcesHash(path.resolve(ROOT)) + '\n');
 console.log(`docs ${Object.keys(docs).length}, tools ${DATA.labs.length}, ${(page.length / 1024).toFixed(0)} KB`);

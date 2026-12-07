@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业内所有使用 AI 编写、修改、审查或运行代码的场景，包括 IDE 内的 AI 助手、Coding Agent、命令行 AI 工具（AI CLI），以及在 CI/CD 流水线中运行的 AI Agent。
 > 责任角色：研发效能 / 平台工程负责人（主责）；应用安全团队、基础设施团队、各研发团队负责人（协同）
 > 控制前缀：DEV
-> 关联章节：[21 产研全流程安全](21-product-lifecycle.md)、[22 云端研发、部署与外部 AI](22-cloud-deployment-external-ai.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
+> 关联章节：[20 产研全流程安全](20-product-lifecycle.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -141,6 +141,24 @@ sequenceDiagram
 - **DEV-19**（必须）为研发 Agent 事件制定处置手册。理由：凭证泄露的处置以分钟计。手册至少包括：隔离主机或沙箱、吊销会话中出现过的全部令牌、回滚可疑提交、排查同一仓库的其他会话。模板见 [T02 AI 事件处置手册](../templates/T02-ai-incident-runbook.md)。
 - **DEV-20**（必须）在确认 AI 研发工具或扩展存在恶意版本后 24 小时内（建议值）完成全员排查和卸载。理由：恶意版本随自动更新快速扩散。依据 DEV-01 的登记清单定位受影响主机。
 - **DEV-21**（应该）把每次事件和险情的结论更新到基线配置。理由：拒绝列表、路径列表和出站列表需要随攻击手法变化。更新后通过 DEV-02 的机制统一下发。
+
+### 4.5 落实控制的产品
+
+下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+
+| 产品 | 在本章的作用 | 控制编号 |
+|---|---|---|
+| [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | DEV-02、DEV-06、DEV-08、DEV-09 |
+| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | DEV-14、DEV-15、DEV-18 |
+| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | DEV-05、DEV-15 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | DEV-01 |
+| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | DEV-20 |
+| [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | DEV-10 |
+| [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | DEV-07 |
+| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | DEV-11 |
+| [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | DEV-04 |
+
+MVP 没有覆盖的控制：DEV-03、DEV-12、DEV-13、DEV-16、DEV-17、DEV-19、DEV-21。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

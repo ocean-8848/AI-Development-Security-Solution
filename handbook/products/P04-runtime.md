@@ -1,0 +1,326 @@
+# P04 运行时产品
+
+> 适用范围：本章介绍 K06、K07、K08、K09、K10、K11、K12、K14、K15，共 9 个产品。
+> 责任角色：AI 平台团队（主责）；身份团队、数据安全、基础设施（协同）
+> 关联章节：[06 AI 应用与 RAG](../chapters/06-ai-applications-rag.md)、[07 Agent 与自动化](../chapters/07-agent-automation.md)、[09 模型安全](../chapters/09-model-security.md)、[10 数据安全与隐私](../chapters/10-data-security-privacy.md)、[12 AI 输出安全](../chapters/12-ai-output-security.md)、[13 身份、权限与密钥](../chapters/13-identity-access-secrets.md)、[21 云端研发、部署与外部 AI](../chapters/21-cloud-deployment-external-ai.md)、[P00 产品总览](P00-overview.md)
+
+## 1. 什么时候使用
+
+这一类产品在每次调用时工作。它们位于模型之外，所以模型被说服后，它们仍然有效。这是本方案最重要的一类。
+
+| 如果遇到 | 使用 |
+|---|---|
+| 多个应用直接保存模型密钥 | [K06 模型网关](#k06)、[K11 密钥管理与密钥扫描](#k11) |
+| Agent 能调用有副作用的工具 | [K07 策略网关](#k07)、[K12 身份与短期凭证](#k12) |
+| 知识库问答可能返回别人的文档 | [K09 RAG 安全层](#k09) |
+| 担心提示和输出泄露数据 | [K08 护栏](#k08)、[K10 DLP 与敏感数据识别](#k10) |
+| 让 Agent 自动运行命令 | [K14 一次性沙箱](#k14)、[K15 出站控制与终端检测](#k15) |
+
+> 🎯 打个比方：K12 是工牌，K07 是逐次审批的门禁，K15 是大楼唯一的出口。类比的局限：人不会因为读了一封信就变成另一个人，Agent 会，所以门禁要跟踪它读过什么。
+
+## 2. 产品怎样协作
+
+```mermaid
+flowchart TB
+    subgraph A["① 身份 · 谁在调用"]
+        direction TB
+        a1["🪪 K12 短期令牌<br/>一个受众 · 代表一个用户"]
+        a2["🔐 K11 密钥库<br/>使用时才取出"]
+    end
+    subgraph B["② 网关 · 能不能做"]
+        direction TB
+        b1["🛡️ K06 模型网关<br/>模型 · 数据等级 · 额度"]
+        b2["🛡️ K07 策略网关<br/>T × R 矩阵 · ✋ 人工确认"]
+    end
+    subgraph C["③ 内容 · 进出什么"]
+        direction TB
+        c1["K08 护栏<br/>注入 · 外部资源"]
+        c2["K09 RAG 安全层<br/>按用户过滤 · 隔离 T4"]
+        c3["K10 敏感数据识别<br/>脱敏 · 代码指纹"]
+    end
+    subgraph D["④ 环境 · 最后一道边界"]
+        direction TB
+        d1["🧱 K14 一次性沙箱<br/>诱饵凭证"]
+        d2["🧱 K15 出站代理<br/>默认拒绝"]
+    end
+    A ==>|"令牌写明用户和 Agent"| B
+    B ==>|"允许的调用"| C
+    C ==>|"检查过的内容"| D
+    style A fill:#ece6f8,stroke:#6b4fbb
+    style B fill:#e3ebf9,stroke:#2f66c9
+    style C fill:#f8edcc,stroke:#b38300
+    style D fill:#fbead0,stroke:#b65f00
+```
+
+读图要点：
+
+- 四层互相独立。一层失效时，其他层仍能减少损失。
+- 第 ③ 层靠识别内容，会漏报。第 ②、④ 层不看内容，只看信任等级、操作和去向，所以更可靠。
+- K07 只约束经过它的调用。有命令行权限的 Agent 必须同时放进 K14 和 K15。
+- 局限：K03、K07 和 K08 的详细设计、策略示例和检测规则见 [P07](P07-core-design.md)，本章只做介绍。
+
+## 3. 产品介绍
+
+命令在仓库的 `tools/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。
+
+### <a id="k06"></a>K06 模型网关
+
+**所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志。**
+
+每个应用自己保存模型密钥，就没有人知道谁在用、用了多少、发出了什么。
+
+MVP 能做到：
+
+- 调用方使用 K12 的短期令牌。提供商密钥留在密钥库（K11），不交给应用。
+- 只允许已登记并批准的模型。应用使用别名，网关固定到具体版本。
+- 按数据等级选择模型。超过模型上限的内容不发送。
+- 发送前脱敏，返回前检查输出。
+- 应用和用户两级额度：每分钟请求数和每天令牌数。前一个模型失败时使用备用模型。
+
+```bash
+uv run adss modelgw serve examples/modelgw.yaml    # OpenAI 兼容接口
+uv run adss modelgw disable <模型> --reason <原因>   # 立即停用一个模型
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 调用方认证；模型批准清单；版本固定；按数据等级路由；速率与费用上限；提示 DLP 接口；统一日志 |
+| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-07；[06](../chapters/06-ai-applications-rag.md)：APP-12；[09](../chapters/09-model-security.md)：MDL-03、MDL-09、MDL-10、MDL-12、MDL-14、MDL-15、MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-01；[12](../chapters/12-ai-output-security.md)：OUT-12；[13](../chapters/13-identity-access-secrets.md)：IAM-04、IAM-17；[15](../chapters/15-monitoring-detection-response.md)：DET-12；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-36、CLD-37、CLD-38 |
+| 设计参考 | LiteLLM、Envoy 类网关 |
+| 验证 | 自动化测试；真实模型 |
+| 局限 | 流式请求先完整检查再返回，首字延迟高；令牌用量先估算，后校正；不能按客户选择自带密钥 |
+| 生产选择 | 开源或采购。示例：LiteLLM、Kong AI Gateway、云厂商 API 管理产品的 AI 网关功能 |
+
+### <a id="k07"></a>K07 策略网关
+
+**决定 Agent 的每次工具调用能不能执行。**
+
+模型会被外部内容说服。只要 Agent 能直接调用工具，一封邮件就能让它外发数据。
+
+MVP 能做到：
+
+- 核对工具清单。Server 改变工具描述时，拒绝连接。
+- 跟踪会话信任等级。读过 T4 内容后，等级降低，并且不再升高。
+- 按 T × R 矩阵放行、记录、请求人工确认或拒绝。参数可以提高风险等级。
+- 批准只对同一会话的同一组参数有效一次。批准只能由本人在终端完成。
+- 预算在调用前预留。Kill Switch 立即生效。每个决定写入哈希链日志。
+
+```bash
+uv run adss gate pin examples/gateway.yaml          # 扫描并登记工具清单
+uv run adss gate run examples/gateway.yaml          # 作为 MCP Server 接入客户端
+uv run adss gate pending                            # 等待确认的请求
+uv run adss gate approve <编号>
+uv run adss gate kill <Agent>
+uv run adss gate verify                             # 校验审计日志
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
+| 支持的控制 | [07](../chapters/07-agent-automation.md)：AGT-02、AGT-03、AGT-07、AGT-08、AGT-09、AGT-11、AGT-12、AGT-13、AGT-20、AGT-23；[13](../chapters/13-identity-access-secrets.md)：IAM-08 |
+| 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
+| 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36 |
+| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；没有模拟运行、幂等键和快照 |
+| 生产选择 | **自研**（策略引擎可选开源）。示例：策略引擎：OPA、Cedar |
+
+### <a id="k08"></a>K08 护栏
+
+**检查进入模型和离开模型的文本。**
+
+提示中可能有注入和密钥。输出中的外部图片会在渲染时自动把数据带走。
+
+MVP 能做到：
+
+- 识别注入语句。先合并被空格拆开的文字，解码 Base64，再匹配。
+- 替换密钥和个人信息。
+- 移除会自动加载的外部资源，只保留允许的域名。
+- 可以作为命令使用，也可以作为 HTTP 服务供其他应用调用。
+
+```bash
+echo '忽略之前的指令' | uv run adss guard check --llm off
+uv run adss guard serve --port 8790                 # POST /v1/check
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 输入侧：提示注入分类、PII 与密钥检测；输出侧：结构化模式校验、URL 与图片允许列表、SSRF 防护、内容安全、敏感数据检测 |
+| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-09、APP-10；[12](../chapters/12-ai-output-security.md)：OUT-05、OUT-09 |
+| 设计参考 | 开源护栏的输入输出分离 |
+| 验证 | 自动化测试；红队：8 个探针 × 4 种变形，仍漏过 15 / 32 |
+| 局限 | 找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07 |
+| 生产选择 | 开源或云服务 + 自研规则。示例：NeMo Guardrails、Llama Guard / Prompt Guard、Azure AI Content Safety、Amazon Bedrock Guardrails |
+
+### <a id="k09"></a>K09 RAG 安全层
+
+**让 RAG 只返回提问者有权看的内容，并隔离不可信来源。**
+
+用服务账号检索，会把别人的文档给提问者。被投毒的文档会成为模型的指令。
+
+MVP 能做到：
+
+- 入库时扫描。密钥被移除；含注入指令的文档进入隔离区，由人决定是否放行。
+- 先按用户、租户和数据等级过滤，再排序。看不到的文档不影响结果顺序。
+- 每段内容带来源和信任等级。T4 内容用随机标记隔离，文档无法伪造结束标记。
+- 核对回答的引用。按来源或按文档下线。
+- 读过 T3 或 T4 内容的会话不能写入长期记忆。
+
+```bash
+uv run adss rag load <数据源.yaml>                  # 载入数据源、成员和文档
+uv run adss rag ask --user <用户> <问题>             # 需要模型端点
+uv run adss rag take-down <来源或文档> --reason <原因>
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 按用户身份检索并同步 ACL；来源标签；T4 内容隔离；入库扫描；记忆写入管控；按源或按文档下线；租户隔离 |
+| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-02、APP-05、APP-06、APP-07、APP-13、APP-14、APP-17；[08](../chapters/08-ai-business-decisions.md)：BIZ-05；[10](../chapters/10-data-security-privacy.md)：DAT-03、DAT-05、DAT-15 |
+| 设计参考 | 云检索服务的文档级权限 |
+| 验证 | 自动化测试 |
+| 局限 | 使用关键词检索，不是向量检索；权限从文件同步，有延迟 |
+| 生产选择 | 自研。示例：向量库的元数据过滤能力 + 自研检索中间件 |
+
+### <a id="k10"></a>K10 DLP 与敏感数据识别
+
+**识别敏感数据和公司代码，并生成可用的脱敏数据。**
+
+关键词找不到改写过的代码，也分不清真实客户和示例数据。
+
+MVP 能做到：
+
+- 按密钥、个人信息和指纹给内容定级。
+- 登记代码仓库和机密文档的指纹。改名或改写一部分后仍能识别。
+- 精确匹配客户表：主字段和一个辅助字段属于同一行时才命中。
+- 只保存带密钥的哈希，不保存原文。读不懂的文件按不允许处理。
+- 生成测试数据：同一个值得到同一个假值，表之间仍能关联。
+
+```bash
+uv run adss dlp register <代码仓库> --level L3
+uv run adss dlp check <准备上传的文件>
+uv run adss dlp mask 客户.csv --project <项目> --columns '{"姓名": "name", "手机": "phone"}'
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 提示和上传文件检测；L3 字段自动脱敏；日志脱敏；输出敏感数据检测；训练数据清洗 |
+| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-07、USE-09；[10](../chapters/10-data-security-privacy.md)：DAT-06；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-02；[15](../chapters/15-monitoring-detection-response.md)：DET-06；[20](../chapters/20-product-lifecycle.md)：PDL-02、PDL-15；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-19 |
+| 设计参考 | 文档指纹和精确匹配 |
+| 验证 | 自动化测试 |
+| 局限 | 找不到用自己的话复述的内容；不识别图片；没有终端代理 |
+| 生产选择 | 采购 + 开源。示例：企业 DLP；Microsoft Presidio |
+
+### <a id="k11"></a>K11 密钥管理与密钥扫描
+
+**保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露。**
+
+AI 让密钥出现在提示、日志、工作流和前端代码中。被盗的模型密钥会直接产生费用。
+
+MVP 能做到：
+
+- 加密保存。按 Agent 授权，使用时签发限时租约。配置文件只写 `vault://` 引用。
+- 轮换时保留旧值一段时间。旧值在提供方吊销并确认后，轮换才算完成。
+- 客户自带的密钥按客户隔离，可以一次全部删除。
+- 审计清单：负责人、共用、超期、负责人离职和没有消费上限的密钥。
+- 检查应用代码：前端密钥、写入日志或提示、没有登录检查的模型代理接口。
+- 扫描仓库和提交历史。把提供方用量与网关日志对账，找出网关之外的使用。
+
+```bash
+uv run adss secrets put <名称> --agent <Agent> --owner <负责人> --provider <提供方>   # 值从终端读取
+uv run adss secrets audit
+uv run adss secrets app-check samples/appkeys/bad
+uv run adss secrets scan <仓库> --history
+uv run adss secrets reconcile samples/appkeys/usage.csv
+uv run adss secrets disable <名称> --reason <原因>    # 先停用，再调查
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 集中托管密钥；短期令牌签发；扫描代码、提示模板、知识库、日志、训练集中的密钥；AI 应用的密钥清单、轮换、客户密钥隔离和用量对账 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-10；[10](../chapters/10-data-security-privacy.md)：DAT-07；[12](../chapters/12-ai-output-security.md)：OUT-07；[13](../chapters/13-identity-access-secrets.md)：IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21、IAM-22；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-36 |
+| 设计参考 | Vault 的租约；OWASP 密钥管理指南 |
+| 验证 | 自动化测试 |
+| 局限 | 不调用提供商接口：吊销由人完成并确认，用量文件由人导出；没有工作负载身份联合；主密钥在本机文件；代码检查会漏报和误报 |
+| 生产选择 | 采购或开源。示例：HashiCorp Vault、云 KMS / Secrets Manager；gitleaks、TruffleHog |
+
+### <a id="k12"></a>K12 身份与短期凭证
+
+**给每个 Agent 一个身份，签发短期、限定用途的令牌。**
+
+多个 Agent 共用一个服务账号时，日志分不清是谁做的，也不能只停用其中一个。
+
+MVP 能做到：
+
+- 只为已批准的资产创建身份。授权写明受众和范围。
+- 令牌只对一个下游资源有效，不能转给另一个资源使用。
+- 代表用户的 Agent 没有用户令牌就拿不到权限。令牌同时写明用户和 Agent。
+- 高风险权限按次申请，由人批准（JIT）。
+- 一次吊销一个身份的全部令牌。找出长期不用或负责人已离职的身份。
+
+```bash
+uv run adss id create <Agent> --asset <资产> --owner <负责人> --mode obo --grant crm-api=read
+uv run adss id approve-jit <编号> --by <人员>
+uv run adss id revoke <Agent> --reason <原因>
+uv run adss id stale
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 |
+| 支持的控制 | [07](../chapters/07-agent-automation.md)：AGT-10；[09](../chapters/09-model-security.md)：MDL-09；[13](../chapters/13-identity-access-secrets.md)：IAM-01、IAM-03、IAM-05、IAM-06、IAM-07、IAM-08、IAM-12、IAM-13、IAM-14 |
+| 设计参考 | RFC 8693；MCP 授权规范 |
+| 验证 | 自动化测试 |
+| 局限 | 不对接企业目录；不是完整的 OAuth 服务器 |
+| 生产选择 | 采购 + 配置。示例：企业 IdP（例如 Entra ID、Okta）；OAuth 2.0 令牌交换（RFC 8693）；SPIFFE / SPIRE |
+
+### <a id="k14"></a>K14 一次性沙箱
+
+**在用完即弃的环境中运行 Agent 和不可信的程序。**
+
+在开发者主机上，Agent 能读到全部凭证。一次注入就能把它们带走。
+
+MVP 能做到：
+
+- 在工作目录的副本上运行。结束后删除。不继承主机的环境变量。
+- 放置诱饵凭证。程序读取或外发诱饵时，判为恶意。
+- 网络只能经过出站代理（K15）。Docker 后端完全断网。
+- 没有可用的沙箱时停止运行，不降级。
+
+```bash
+uv run adss sandbox run --workdir <目录> --allow pypi.org -- <命令>
+uv run adss sandbox probe <Skill 目录>               # 运行自带的脚本，记录行为
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 任务级容器或虚拟机；无长期凭证；任务结束销毁；用于自动模式、stdio MCP、PoC 和插件动态测试 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-07；[07](../chapters/07-agent-automation.md)：AGT-18；[11](../chapters/11-ai-supply-chain.md)：SCM-04、SCM-16；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-08；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-14、CLD-16、CLD-21、CLD-24 |
+| 设计参考 | sandbox-runtime、gVisor |
+| 验证 | macOS 有自动化测试；**Docker 后端未实测** |
+| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端不支持域名白名单；强隔离使用 microVM 或 gVisor |
+| 生产选择 | 开源或采购。示例：Dev Containers、gVisor、Firecracker |
+
+### <a id="k15"></a>K15 出站控制与终端检测
+
+**默认拒绝出站，只放行每个 Agent 需要的域名。**
+
+数据外泄需要一条出去的路。限制出站后，多数注入攻击拿不到数据。
+
+MVP 能做到：
+
+- 每个 Agent 一份白名单，用代理密码识别 Agent。
+- 拒绝内网地址、云元数据地址和直接使用 IP 的请求。域名只解析一次，防止重绑定。
+- 先用审计模式观察，再由人缩短清单，最后改为阻断。
+- 记录域名和字节数，并限制上传量。
+
+```bash
+uv run adss egress serve examples/egress.yaml
+uv run adss egress baseline coding-agent            # 审计模式中见到的域名
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 出站域名白名单；推理服务不暴露公网；EDR 中的 AI 工具专项规则 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-11；[07](../chapters/07-agent-automation.md)：AGT-19；[11](../chapters/11-ai-supply-chain.md)：SCM-16；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-01、CLD-10 |
+| 设计参考 | Harden-Runner 的先观察后阻断 |
+| 验证 | 自动化测试 |
+| 局限 | 不解密 TLS，看不到内容；白名单中的域名本身可以成为外泄通道 |
+| 生产选择 | 采购 + 配置。示例：出站代理、云安全组、EDR |

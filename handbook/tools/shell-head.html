@@ -1,4 +1,5 @@
-<title>ADSS 企业 AI 安全方案</title>
+<title>AI研发安全方案与产品</title>
+<meta name="claude:search" content="AI研发安全方案与产品（ADSS）：企业引入、开发和运营 AI 的安全手册。第一部分是安全方案：治理、五个使用场景、八个安全域、审计清单、路线图、产研全流程和云端部署，共 329 条控制要求。第二部分是安全产品：32 个组件（K01–K32）按六类介绍，含命令、支持的控制、测试结果、局限和业界产品对照。附准入评审、事件响应和供应商问卷模板，以及 5 个交互工具。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;800&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -40,7 +41,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html { height: 100%; }
+body { min-height: 100%; }  /* a fixed height would end the sticky header after one screen */
 body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.8; -webkit-font-smoothing: antialiased; }
 a { color: var(--info); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
@@ -285,11 +287,14 @@ ul.ck-done + *, ol.ck-done { }
 .hljs-addition { background: var(--buy-soft); } .hljs-deletion { background: var(--sell-soft); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hljs-keyword, :root:not([data-theme="light"]) .hljs-built_in { color: #c4a1ff; } :root:not([data-theme="light"]) .hljs-type, :root:not([data-theme="light"]) .hljs-title.class_ { color: #6cc7e0; } :root:not([data-theme="light"]) .hljs-title.function_, :root:not([data-theme="light"]) .hljs-title { color: #8ab4ff; } :root:not([data-theme="light"]) .hljs-string { color: #7fd6a8; } :root:not([data-theme="light"]) .hljs-number, :root:not([data-theme="light"]) .hljs-literal { color: #f0a340; } :root:not([data-theme="light"]) .hljs-comment { color: #8f8c82; } :root:not([data-theme="light"]) .hljs-meta, :root:not([data-theme="light"]) .hljs-attr, :root:not([data-theme="light"]) .hljs-variable, :root:not([data-theme="light"]) .hljs-params { color: #f08cbf; } }
 :root[data-theme="dark"] .hljs-keyword, :root[data-theme="dark"] .hljs-built_in { color: #c4a1ff; } :root[data-theme="dark"] .hljs-type, :root[data-theme="dark"] .hljs-title.class_ { color: #6cc7e0; } :root[data-theme="dark"] .hljs-title.function_, :root[data-theme="dark"] .hljs-title { color: #8ab4ff; } :root[data-theme="dark"] .hljs-string { color: #7fd6a8; } :root[data-theme="dark"] .hljs-number, :root[data-theme="dark"] .hljs-literal { color: #f0a340; } :root[data-theme="dark"] .hljs-comment { color: #8f8c82; } :root[data-theme="dark"] .hljs-meta, :root[data-theme="dark"] .hljs-attr, :root[data-theme="dark"] .hljs-variable, :root[data-theme="dark"] .hljs-params { color: #f08cbf; }
+@media (max-width: 560px) { .bar { gap: 8px; padding-inline: 10px; } .bar .icon-btn { flex: none; white-space: nowrap; padding-inline: 8px; } .bar .spacer { display: none; } .bar .brand { flex: 1; min-width: 0; } .bar .brand b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; } }
+a.kref { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+a.kref:hover { color: var(--info); }
 </style>
 
 <header class="bar">
   <button class="icon-btn" id="menuBtn" aria-label="打开目录">☰ 目录</button>
-  <a class="brand" href="#home" data-nav="home"><b>ADSS 企业 AI 安全方案</b><span class="tick">治理 · 准入 · 约束 · 观测 · 响应</span></a>
+  <a class="brand" href="#home" data-nav="home"><b>AI研发安全方案与产品</b><span class="tick">治理 · 准入 · 约束 · 观测 · 响应</span></a>
   <span class="spacer"></span>
   <button class="icon-btn" id="themeBtn" type="button" title="切换浅色 / 深色主题" aria-label="切换主题">☾</button>
   <a class="icon-btn" href="#labs" data-nav="labs" style="display:inline-flex;align-items:center;text-decoration:none">交互工具</a>

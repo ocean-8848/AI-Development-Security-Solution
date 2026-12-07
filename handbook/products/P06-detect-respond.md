@@ -1,0 +1,119 @@
+# P06 观测与响应产品
+
+> 适用范围：本章介绍 K16、K17，共 2 个产品。
+> 责任角色：安全运营（主责）；AI 平台团队、值班工程师（协同）
+> 关联章节：[13 身份、权限与密钥](../chapters/13-identity-access-secrets.md)、[15 监控与响应](../chapters/15-monitoring-detection-response.md)、[P00 产品总览](P00-overview.md)
+
+## 1. 什么时候使用
+
+这一类产品在事后工作。全部产品把事件写进同一份日志。K16 从中找出攻击，K17 停止攻击涉及的对象，控制台显示当前状态。
+
+| 如果遇到 | 使用 |
+|---|---|
+| AI 系统有日志，但没有人看 | [K16 AI 遥测与 SIEM 检测](#k16) |
+| 确认事件后，需要在几分钟内停下来 | [K17 止损编排](#k17) |
+
+> 🎯 打个比方：K16 是烟雾报警器，K17 是写好步骤的消防预案。类比的局限：火灾很明显，AI 外泄看起来像正常调用，所以要关联多条事件。
+
+## 2. 产品怎样协作
+
+```mermaid
+flowchart TB
+    subgraph A["① 事件 · 全部产品写入"]
+        direction TB
+        a1["📜 统一事件格式"]
+        a2["📜 哈希链<br/>修改可被发现"]
+    end
+    subgraph B["② 检测 · K16"]
+        direction LR
+        b1["匹配 · 计数 · 序列<br/>突增 · 新值 · 中断"] --> b2["🚨 告警<br/>证据 · 建议的剧本"]
+    end
+    subgraph C["③ 响应 · K17"]
+        direction LR
+        c1["显示计划"] --> c2["✋ 安全人员执行"] --> c3["停用 Agent · 身份 · 密钥<br/>模型 · 组件 · 知识源"] --> c4["人工步骤<br/>调查后复原"]
+    end
+    A ==>|"按时间窗口关联"| B
+    B ==>|"告警编号"| C
+    style A fill:#f8edcc,stroke:#b38300
+    style B fill:#e3ebf9,stroke:#2f66c9
+    style C fill:#fbead0,stroke:#b65f00
+```
+
+读图要点：
+
+- 止损不需要 Agent 配合。K17 在网关、身份和密钥库三个地方同时停用它。
+- 日志中断也会告警（UC-12）。攻击者关闭日志时，不会变成"没有告警"。
+- 局限：能改写状态目录的人，可以重写整份日志。生产环境要把事件实时发送到另一个系统。
+
+## 3. 产品介绍
+
+命令在仓库的 `tools/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。
+
+### <a id="k16"></a>K16 AI 遥测与 SIEM 检测
+
+**把全部产品的事件关联起来，找出攻击和异常。**
+
+单条日志看不出攻击。"读取客户数据"和"连接新域名"各自正常，连在一起就是外泄。
+
+MVP 能做到：
+
+- 17 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-17。
+- 支持匹配、计数、去重计数、有序序列、突增、新值和日志中断。
+- 告警带证据和建议的剧本。重复运行不产生重复告警。
+- 导入外部事件。按 OpenTelemetry GenAI 约定导出。
+- 事件写入哈希链，修改任何一条都能被发现。
+
+```bash
+uv run adss siem run                                # 运行检测规则
+uv run adss siem alerts
+uv run adss siem show <告警编号>
+uv run adss siem ingest <外部事件.jsonl>
+uv run adss siem otel
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 统一遥测字段；会话与输入来源关联；必选检测用例；采集完整性监控；用量突增告警 |
+| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-16；[07](../chapters/07-agent-automation.md)：AGT-21；[12](../chapters/12-ai-output-security.md)：OUT-15；[13](../chapters/13-identity-access-secrets.md)：IAM-22；[15](../chapters/15-monitoring-detection-response.md)：DET-04、DET-05、DET-09、DET-10、DET-11、DET-12 |
+| 设计参考 | Sigma 关联规则 |
+| 验证 | 自动化测试 |
+| 局限 | 批处理，不是实时；突增和新值规则需要历史数据；生产环境把规则和字段迁移到 SIEM |
+| 生产选择 | 采购 + 开源规范。示例：SIEM；OpenTelemetry GenAI 语义约定 |
+
+### <a id="k17"></a>K17 止损编排
+
+**按剧本止损，先显示计划，再由有权限的人执行。**
+
+事故中最先要做的是停下来。临时查找命令会浪费时间，也会漏掉一条凭证。
+
+MVP 能做到：
+
+- 按告警生成计划，显示每一步和它的对象。
+- 7 个剧本：停止 Agent、密钥泄露、模型密钥在网关之外使用、处理异常检索、下架组件、停用模型、下线知识源。
+- 先保存取证快照。一步失败时，其余步骤继续执行。
+- 不能撤销的动作留给人完成，并写进清单。调查后可以按相反顺序复原。
+
+```bash
+uv run adss respond plan <告警编号>                  # 只显示步骤
+uv run adss respond run <告警编号> --by <安全人员>
+uv run adss respond undo <处置编号> --by <安全人员>
+```
+
+| 项目 | 内容 |
+|---|---|
+| 完整产品的能力 | 一键执行：吊销令牌、禁用插件、下架组件、Kill Switch、下线索引、回滚模型 |
+| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-17；[07](../chapters/07-agent-automation.md)：AGT-24；[09](../chapters/09-model-security.md)：MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-15；[11](../chapters/11-ai-supply-chain.md)：SCM-18；[13](../chapters/13-identity-access-secrets.md)：IAM-14、IAM-15；[15](../chapters/15-monitoring-detection-response.md)：DET-02、DET-16 |
+| 设计参考 | CACAO；SOAR 的逐步审批 |
+| 验证 | 自动化测试 |
+| 局限 | 只能停用 ADSS 管理的对象；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |
+| 生产选择 | 采购 SOAR + 自研剧本。示例：SOAR 平台 + T02 事件响应手册 |
+
+### 控制台
+
+**在一个只读页面上查看全部产品的状态。**
+
+控制台只监听本机，需要令牌，并检查 Host 请求头。它没有批准和处置按钮：这些动作只能由本人在终端完成，Agent 没有入口。
+
+```bash
+uv run adss console
+```

@@ -3,7 +3,7 @@ const { docs, nav, labs, mdMap, aliases = {} } = DATA;
 const order = nav.flatMap(g => g.items);
 const groupName = Object.fromEntries(nav.map(g => [g.key, g.full || g.name]));
 const codeOf = id => id === 'home' ? '·' : id === 'guide' ? '规范' : id === 'examples' ? 'SOL' : (docs[id] && /^([A-Z]?\d\d[a-z]?)\s/.test(docs[id].title)) ? docs[id].title.split(/\s/)[0] : /^[atrb]\d\d$/.test(id) ? id.toUpperCase() : /^k\d\d$/.test(id) ? 'C' + id.slice(1) : id.replace(/^[cs]/, '');
-const shortTitle = t => t.replace(/^[A-Z]?\d\d[a-z]?\s+/, '').replace(/^ADSS 企业 AI 安全方案.*$/, '方案总览');
+const shortTitle = t => t.replace(/^[A-Z]?\d\d[a-z]?\s+/, '').replace(/^AI研发安全方案与产品.*$/, '方案总览');
 
 // ---------- sidebar ----------
 const navEl = document.getElementById('navGroups');
@@ -343,7 +343,7 @@ function assignHeadingIds(docId) {
     }
   });
 }
-function scrollToSection(sec) {
+function scrollToSection(sec, behavior = 'smooth') {
   if (!sec) return false;
   const norm = sec.replace(/^#/, '').trim();
   const numNorm = 's-' + norm.replace(/^s-/, '').replace(/\./g, '-');
@@ -351,7 +351,7 @@ function scrollToSection(sec) {
   const hit = heads.find(h => h.id === norm || h.id === numNorm)
     || heads.find(h => h.textContent.replace(/#$/, '').trim().toLowerCase().includes(norm.toLowerCase()));
   if (!hit) return false;
-  hit.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  hit.scrollIntoView({ behavior, block: 'start' });
   hit.classList.add('sec-flash');
   setTimeout(() => hit.classList.remove('sec-flash'), 1600);
   return true;
@@ -368,9 +368,10 @@ function showDoc(id, sec) {
   assignHeadingIds(id);
   initChecks(id);
   enhanceCode(view);
-  renderMermaid(view).then(() => { if (sec) scrollToSection(sec); });
+  // Diagrams and fonts move the text, so find the section again when they are ready.
+  renderMermaid(view).then(() => document.fonts.ready).then(() => { if (sec && curDocId === id) scrollToSection(sec, 'instant'); });
   buildToc();
-  if (sec) setTimeout(() => scrollToSection(sec), 80);
+  if (sec) setTimeout(() => scrollToSection(sec, 'instant'), 80);
 }
 // ---------- 幻灯讲解：顶栏「▶ Slides」打开全屏播放器，拟物化 / 3b1b 两种风格切换，只加载当前那套 ----------
 const slides = (() => {
@@ -629,7 +630,7 @@ q.addEventListener('input', () => {
   hits.sort((a, b) => b.score - a.score);
   results.hidden = false; navEl.hidden = true;
   results.innerHTML = hits.length ? hits.slice(0, 30).map(h => `<a class="result" href="#${h.id}" data-nav="${h.id}"><b>${codeOf(h.id)} · ${shortTitle(docs[h.id].title)} <span>(${h.count})</span></b><span>${h.snip}</span></a>`).join('')
-    : '<p class="result"><span>没有找到。换一个词试试，例如"重入"或"钓鱼"。</span></p>';
+    : '<p class="result"><span>没有找到。换一个词试试，例如"提示注入"或"策略网关"。</span></p>';
 });
 
 route();

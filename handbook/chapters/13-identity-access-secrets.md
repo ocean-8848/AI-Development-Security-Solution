@@ -3,7 +3,7 @@
 > 适用范围：本章适用于 AI 应用、Agent、MCP Server、AI 工作流和模型调用所使用的全部身份、权限和密钥，包括模型提供商的 API Key、OAuth 令牌、云服务凭证和数据库账号。
 > 责任角色：IAM 团队（主责）；安全架构师、平台工程团队、AI 应用负责人、Agent 负责人（协同）
 > 控制前缀：IAM
-> 关联章节：[06 AI 应用与 RAG](06-ai-applications-rag.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[15 监控与响应](15-monitoring-detection-response.md)、[22 云端研发、部署与外部 AI](22-cloud-deployment-external-ai.md)
+> 关联章节：[06 AI 应用与 RAG](06-ai-applications-rag.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[15 监控与响应](15-monitoring-detection-response.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)
 > 交互工具：[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)、[攻击路径模拟器](../interactive/attack-path-simulator.html)
 
 ## 1. 概述
@@ -141,6 +141,24 @@ flowchart LR
 **IAM-21**（必须）在人员离职、供应商事件和组件投毒后轮换相关密钥。（响应）理由：定期轮换太慢，这三类事件中密钥很可能已被别人知道。用 IAM-16 的清单确定范围，24 小时内完成（建议值）。
 
 **IAM-22**（必须）把提供商的用量与网关日志对账。（观测）理由：被盗的密钥不经过网关，网关日志看不到它。每天按密钥比较。提供商的用量明显高于网关记录时，说明密钥被盗，或者有应用绕过网关。检测规则见 [15 监控与响应](15-monitoring-detection-response.md) 的 UC-17。
+
+### 4.6 落实控制的产品
+
+下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+
+| 产品 | 在本章的作用 | 控制编号 |
+|---|---|---|
+| [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21、IAM-22 |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | IAM-01、IAM-03、IAM-05、IAM-06、IAM-07、IAM-08、IAM-12、IAM-13、IAM-14 |
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | IAM-04、IAM-17 |
+| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | IAM-14、IAM-15 |
+| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | IAM-08 |
+| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | IAM-22 |
+| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | IAM-17 |
+| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | IAM-18 |
+| [K31 Agent 运行环境体检](../products/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | IAM-18 |
+
+MVP 没有覆盖的控制：IAM-02。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

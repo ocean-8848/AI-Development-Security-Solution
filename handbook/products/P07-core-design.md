@@ -1,12 +1,12 @@
-# 20 工具设计与 MVP
+# P07 核心产品详细设计
 
 > 适用范围：本章适用于组件准入扫描器（K03）、MCP 策略网关（K07）和护栏（K08、K10）的设计、验证和二次开发。
 > 责任角色：安全架构师（主责）；AI 平台团队、研发效能团队（协同）
-> 关联章节：[05 AI 辅助研发](05-ai-assisted-development.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 输出安全](12-ai-output-security.md)、[19 场景拆解与工具](19-scenario-tooling.md)
+> 关联章节：[05 AI 辅助研发](../chapters/05-ai-assisted-development.md)、[07 Agent 与自动化](../chapters/07-agent-automation.md)、[11 AI 供应链](../chapters/11-ai-supply-chain.md)、[12 输出安全](../chapters/12-ai-output-security.md)、[19 场景拆解与产品映射](../chapters/19-scenario-tooling.md)
 
 ## 1. 概述
 
-[19](19-scenario-tooling.md) 定义了 32 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。全部组件的 MVP、测试结果和局限见 [23 全组件 MVP](23-full-mvp.md)。
+[P00](P00-overview.md) 列出了全部 32 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。其他产品见 [P01](P01-governance-people.md) 至 [P06](P06-detect-respond.md)，测试结果见 [P08](P08-verification.md)。
 
 | 工具 | 组件 | 回答的问题 | 命令 |
 |---|---|---|---|
@@ -208,7 +208,7 @@ egress_allowlist: [example.com]
 
 | 方向 | 检测 | 动作 | 控制编号 |
 |---|---|---|---|
-| 输入 | 提示注入（规则；可选大模型） | 拦截 | 见第 [06](06-ai-applications-rag.md) 章 |
+| 输入 | 提示注入（规则；可选大模型） | 拦截 | 见第 [06](../chapters/06-ai-applications-rag.md) 章 |
 | 输入、输出 | 密钥、身份证号、银行卡号（L4）；手机号、邮箱（L3） | 脱敏 | DAT-06、OUT-09 |
 | 输出 | 自动加载的图片、脚本和外部资源 | 移除不在允许列表中的资源 | OUT-05 |
 
