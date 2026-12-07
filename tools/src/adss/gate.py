@@ -9,14 +9,15 @@ import sqlite3
 import time
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 import yaml
 
 from . import guard
 from .models import home
-from .scan import canonical, sha, tool_fingerprint
+from .scan import tool_fingerprint
+from .store import Audit, canonical, sha
 
 ACTIONS = ["allow", "allow_log", "approve", "deny"]  # ordered by strictness
 MATRIX = {  # handbook chapter 07, section 4.0.2
@@ -186,39 +187,6 @@ class State:
         with closing(self._db()) as db:
             row = db.execute("SELECT reason FROM killed WHERE agent IN (?, '*')", (agent,)).fetchone()
             return row[0] if row else None
-
-
-class Audit:
-    """JSON lines. Each entry holds the hash of the entry before it, so an edit breaks the chain."""
-
-    def __init__(self, path: Path | None = None):
-        self.path = path or home() / "audit.jsonl"
-
-    def write(self, **entry) -> None:
-        import fcntl
-        with open(self.path, "a+", encoding="utf-8") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            f.seek(0)
-            last = None
-            for last in f:
-                pass
-            entry = {"time": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), **entry,
-                     "prev": sha(last.rstrip("\n")) if last else ""}
-            f.write(canonical(entry) + "\n")
-            f.flush()
-
-    def verify(self) -> tuple[int, int | None]:
-        """Return (entries, first broken line or None)."""
-        prev, n = "", 0
-        if self.path.exists():
-            for n, line in enumerate(self.path.read_text("utf-8").splitlines(), 1):
-                try:
-                    if json.loads(line)["prev"] != prev:
-                        return n, n
-                except (ValueError, KeyError):
-                    return n, n
-                prev = sha(line)
-        return n, None
 
 
 # ---------- decisions ----------

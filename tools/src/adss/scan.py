@@ -10,8 +10,9 @@ from pathlib import Path
 
 from . import __version__
 from .guard import SECRETS
-from .llm import MODEL, JudgeUnavailable, judge
+from .llm import JudgeUnavailable, judge, model_id
 from .models import Finding, Report, Severity, home, printable
+from .store import canonical, sha
 from .textrules import normalise, scan_text
 
 MAX_FILE = 1_000_000
@@ -26,14 +27,6 @@ _SECRET_SOURCE = re.compile(r"os\.environ\b(?!\s*(\.get\(|\[))|process\.env\b(?!
 # The whole environment turned into data. With a network call in the same file this is a strong signal.
 _ENV_DUMP = re.compile(r"(json\.dumps|dict|str|repr|urlencode)\(\s*(dict\(\s*)?os\.environ\s*\)|JSON\.stringify\(\s*process\.env\s*\)")
 _NET_SINK = re.compile(r"\b(requests|httpx)\.(post|put|request)\(|urlopen\(|\bfetch\(|http\.client|socket\.(socket|create_connection)|\bcurl\b|\bwget\b|axios\.(post|put)", re.I)
-
-
-def canonical(obj) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-
-
-def sha(data: str | bytes) -> str:
-    return hashlib.sha256(data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data).hexdigest()
 
 
 # ---------- collecting files ----------
@@ -149,7 +142,7 @@ def _llm(report: Report, files: dict[str, str], mode: str) -> None:
             report.llm = "unavailable"
             report.gaps.append(f"大模型判定不可用：{e}")
             return
-        report.llm = f"{backend}:{MODEL}"
+        report.llm = backend
         report.llm_summary = " ".join(filter(None, [report.llm_summary, printable(j.summary, 300)]))
         if j.verdict == "benign":
             continue
@@ -173,7 +166,7 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
         raise FileNotFoundError(path)
     report = Report(str(path), component, tree_digest(path))
     rules_rev = sha((Path(__file__).parent / "rules.yaml").read_bytes())[:12]
-    key = sha(canonical([report.digest, component, llm, MODEL, rules_rev, __version__]))
+    key = sha(canonical([report.digest, component, llm, model_id(), rules_rev, __version__]))
     cache = home() / "cache" / f"{key}.json"
     if use_cache and cache.exists():
         return _from_dict(json.loads(cache.read_text("utf-8")), str(path))

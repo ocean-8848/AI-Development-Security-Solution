@@ -1,0 +1,117 @@
+"""Shared state: one SQLite file, one hash-chained audit log, one event format. Every component writes here."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .models import home
+
+
+def canonical(x) -> str:
+    return json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def sha(data: str | bytes) -> str:
+    return hashlib.sha256(data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data).hexdigest()
+
+
+def now_iso(t: float | None = None) -> str:
+    return datetime.fromtimestamp(t if t is not None else time.time(), timezone.utc).isoformat(timespec="milliseconds")
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}-{secrets.token_hex(4)}"
+
+
+@contextmanager
+def db(schema: str = ""):
+    """One transaction. `schema` holds the CREATE TABLE IF NOT EXISTS statements of the calling component."""
+    path = home() / "adss.db"
+    con = sqlite3.connect(path, timeout=10, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    try:
+        os.chmod(path, 0o600)
+        if schema:
+            con.executescript(schema)
+        con.execute("BEGIN IMMEDIATE")
+        yield con
+        con.execute("COMMIT")
+    except BaseException:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
+        raise
+    finally:
+        con.close()
+
+
+def rows(cur) -> list[dict]:
+    return [dict(r) for r in cur.fetchall()]
+
+
+class Audit:
+    """JSON lines. Each entry holds the hash of the entry before it, so an edit breaks the chain."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or home() / "audit.jsonl"
+
+    @staticmethod
+    def _last_line(f) -> bytes:
+        f.seek(0, os.SEEK_END)
+        pos, tail = f.tell(), b""
+        while pos > 0:
+            step = min(8192, pos)
+            pos -= step
+            f.seek(pos)
+            tail = f.read(step) + tail
+            if b"\n" in tail.rstrip(b"\n"):
+                break
+        return tail.rstrip(b"\n").rpartition(b"\n")[2]
+
+    def write(self, **entry) -> dict:
+        import fcntl
+        with open(self.path, "ab+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            last = self._last_line(f)
+            entry = {"time": now_iso(), **entry, "prev": sha(last) if last else ""}
+            f.write(canonical(entry).encode("utf-8", "backslashreplace") + b"\n")
+            f.flush()
+        return entry
+
+    def verify(self) -> tuple[int, int | None]:
+        """Return (entries, first broken line or None)."""
+        prev, n = "", 0
+        if self.path.exists():
+            with open(self.path, "rb") as f:
+                for n, line in enumerate(f, 1):
+                    line = line.rstrip(b"\n")
+                    try:
+                        if json.loads(line)["prev"] != prev:
+                            return n, n
+                    except (ValueError, KeyError, TypeError):
+                        return n, n
+                    prev = sha(line)
+        return n, None
+
+    def read(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        out = []
+        with open(self.path, "rb") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+        return out
+
+
+def emit(event: str, component: str, **fields) -> dict:
+    """Write one event. Free text and arguments must be redacted by the caller before they get here."""
+    return Audit().write(event=event, component=component, **fields)
