@@ -3,7 +3,7 @@
 > 适用范围：本章适用于产品和研发的全部阶段：需求、设计、原型、编码、评审、测试、构建、发布、运维和下线。它同时覆盖两件事：产研人员用 AI 工作，以及产研团队开发带 AI 的产品。
 > 责任角色：产研负责人（主责）；产品、设计、研发、测试、运维、应用安全（协同）
 > 控制前缀：PDL
-> 关联章节：[05 AI 辅助研发](05-ai-assisted-development.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[07 Agent 与自动化](07-agent-automation.md)、[12 AI 输出安全](12-ai-output-security.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[P02 产研流程产品](../products/P02-development.md)
+> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[05 AI 辅助研发](05-ai-assisted-development.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[07 Agent 与自动化](07-agent-automation.md)、[12 AI 输出安全](12-ai-output-security.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[P02 产研流程产品](../products/P02-development.md)
 > 交互工具：[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)、[使用场景定级与控制选取](../interactive/scenario-scoping.html)
 
 ## 1. 概述
@@ -92,7 +92,7 @@ flowchart LR
 
 ### 4.1 需求
 
-**PDL-01**（必须）为每个产研阶段登记 AI 用途、输入等级和产出去向。理由：没有登记的用途没有关口。登记使用 [T01 AI 系统准入评审](../templates/T01-ai-system-intake-review.md)，一个团队一份即可。
+**PDL-01**（必须）为每个产研阶段登记 AI 用途、输入等级和产出去向。理由：没有登记的用途没有关口。登记使用 [T01 准入评审单](../templates/T01-ai-system-intake-review.md)，一个团队一份即可。
 
 **PDL-02**（必须）在需求材料进入 AI 之前分级和脱敏，并写明保留时间。理由：访谈和合同常含 L3 数据。AI 只需要内容，不需要姓名和号码。
 

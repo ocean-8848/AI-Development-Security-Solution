@@ -152,6 +152,14 @@ def test_audit_flow(tmp_path):
         auditai.judge(fid, "ann", False, "改主意")
 
 
+def test_audit_names_what_it_skipped(tmp_path):
+    (tmp_path / "vendor").mkdir()
+    for n in ("a.py", "b.kt", "c.kt", "vendor/d.py", "Makefile"):
+        (tmp_path / n).write_text("x = 1\n")
+    gaps = "\n".join(auditai.run(tmp_path, ["m1", "m2"], lambda *a, prefer=None, **k: (auditai.Vulns(findings=[]), prefer))["gaps"])
+    assert ".kt 2" in gaps and "vendor" in gaps and "Makefile" in gaps and ".py" not in gaps
+
+
 def test_audit_score():
     f = [{"file": "a.py", "line": 10, "cwe": "CWE-1", "title": "", "models": ["m1", "m2"]}, {"file": "a.py", "line": 50, "cwe": "CWE-2", "title": "", "models": ["m1"]}]
     e = [{"file": "a.py", "line": 12, "cwe": "CWE-1"}, {"file": "b.py", "line": 1, "cwe": "CWE-3"}]

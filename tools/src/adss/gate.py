@@ -1,4 +1,4 @@
-"""MCP policy gateway: T x R matrix, taint tracking, approvals, budgets, pinned tools, kill switch, audit log."""
+"""K07 MCP policy gateway: T x R matrix, taint tracking, approvals, budgets, pinned tools, kill switch, audit log."""
 from __future__ import annotations
 
 import json

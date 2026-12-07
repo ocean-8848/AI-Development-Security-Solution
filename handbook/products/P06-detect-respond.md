@@ -78,8 +78,8 @@ uv run adss siem otel
 | 设计参考 | Sigma 关联规则 |
 | 验证 | 自动化测试 |
 | 局限 | 批处理，不是实时；突增和新值规则需要历史数据；生产环境把规则和字段迁移到 SIEM |
-| 引入的风险 | 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。 |
-| 实现难点 | 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。 |
+| 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。 |
+| 实现难点 | **没有"正常的 AI 行为"可以对照。** 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。 |
 | 降低方法 | 默认只保存摘要和哈希。日志访问另外授权并记录。分析日志的模型没有写权限。每条规则写明预期告警量 |
 | 生产选择 | 采购 + 开源规范。示例：SIEM；OpenTelemetry GenAI 语义约定 |
 
@@ -105,13 +105,13 @@ uv run adss respond undo <处置编号> --by <安全人员>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 一键执行：吊销令牌、禁用插件、下架组件、Kill Switch、下线索引、回滚模型 |
-| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-17；[07](../chapters/07-agent-automation.md)：AGT-24；[09](../chapters/09-model-security.md)：MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-15；[11](../chapters/11-ai-supply-chain.md)：SCM-18；[13](../chapters/13-identity-access-secrets.md)：IAM-14、IAM-15；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-24；[15](../chapters/15-monitoring-detection-response.md)：DET-02、DET-16 |
+| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-17；[07](../chapters/07-agent-automation.md)：AGT-24；[09](../chapters/09-model-security.md)：MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-15；[11](../chapters/11-ai-supply-chain.md)：SCM-18；[13](../chapters/13-identity-access-secrets.md)：IAM-14、IAM-15；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-24（部分：停止和吊销，没有清理步骤）；[15](../chapters/15-monitoring-detection-response.md)：DET-02、DET-16 |
 | 设计参考 | CACAO；SOAR 的逐步审批 |
 | 验证 | 自动化测试 |
 | 局限 | 只能停用 ADSS 管理的对象；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |
-| 引入的风险 | 止损工具能停用全部 AI，权限极高。攻击者可以伪造告警，让它停掉正常业务。 |
-| 实现难点 | 依赖关系不完整，停一个身份可能停掉多个应用。外部平台的吊销接口不统一，部分只能人工完成。Agent 已经做出的操作不能全部撤回。 |
-| 降低方法 | 先显示计划和影响。自动动作只限可恢复的操作，并自动到期。每季度演练一次（建议值） |
+| 引入的风险 | **误止损造成业务中断；自己被用来拒绝服务。** 止损工具能停用全部 AI，权限极高。攻击者可以伪造告警，让它停掉正常业务。 |
+| 实现难点 | **不知道停掉一个对象会影响谁。** 依赖关系不完整，停一个身份可能停掉多个应用。外部平台的吊销接口不统一，部分只能人工完成。Agent 已经做出的操作不能全部撤回。 |
+| 降低方法 | 先显示计划和影响。自动动作只限可恢复的操作。停止开关不自动到期。每季度演练一次（建议值） |
 | 生产选择 | 采购 SOAR + 自研剧本。示例：SOAR 平台 + T02 事件响应手册 |
 
 ### 控制台

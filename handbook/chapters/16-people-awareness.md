@@ -5,7 +5,7 @@
 > 控制前缀：PPL
 > 关联章节：[02 AI 安全治理](02-ai-governance.md)、[04 员工使用 AI](04-employee-ai-assistants.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)
-> 配套模板：[T02 AI 事件响应手册](../templates/T02-ai-incident-runbook.md)
+> 配套模板：[T02 事件响应手册](../templates/T02-ai-incident-runbook.md)
 
 ## 1. 概述
 
@@ -117,7 +117,7 @@ flowchart LR
 
 ### 4.4 响应
 
-**PPL-10**（必须）建立疑似深度伪造诈骗的快速响应流程：员工上报后 30 分钟内（建议值）冻结相关付款、联系收款银行、保全证据、报警。理由：资金追回成功率随时间快速下降。流程纳入 [T02 AI 事件响应手册](../templates/T02-ai-incident-runbook.md)。
+**PPL-10**（必须）建立疑似深度伪造诈骗的快速响应流程：员工上报后 30 分钟内（建议值）冻结相关付款、联系收款银行、保全证据、报警。理由：资金追回成功率随时间快速下降。流程纳入 [T02 事件响应手册](../templates/T02-ai-incident-runbook.md)。
 
 **PPL-11**（应该）对模拟演练中受骗的员工提供即时补训，不做公开通报或处罚；对主动上报的员工给予正向反馈。理由：惩罚会让员工隐瞒失误，延误响应。
 

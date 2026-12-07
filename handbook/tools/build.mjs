@@ -1,4 +1,4 @@
-// Build the published solution: dist/index.html (+ preview.html for local viewing).
+// Build the published solution: dist/index.html and dist/interactive/. Both are complete pages.
 // Usage: node tools/build.mjs   (run from anywhere; needs `npm i` in tools/ once)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +17,7 @@ const NAV = [
   ['p3', '第三篇 · 横切安全域', ['09', '10', '11', '12', '13', '14', '15', '16']],
   ['p4', '第四篇 · 落地与评估', ['17', '18', '19']],
   ['p5', '第五篇 · 产研全流程与外部边界', ['20', '21']],
+  ['p6', '第六篇 · AI 赋能安全与跨领域方法', ['22', '23']],
   ['d1', '产品总览', ['products/P00-overview.md']],
   ['d2', '分类介绍', ['P01', 'P02', 'P03', 'P04', 'P05', 'P06']],
   ['d3', '设计、验证、选型与风险', ['P07', 'P08', 'P09', 'P10']],
@@ -104,17 +105,15 @@ const DATA = {
   parts: NAV_PARTS, docs, nav,
   labs: LABS.map(([f, title]) => ({ id: 'lab-' + f, file: f + '.html', title, ...(LAB_META.get(f) || { group: '其他工具', groupSub: '', num: '', desc: '', tags: [] }) })),
   mdMap: Object.fromEntries(Object.entries(mdMap).map(([k, v]) => ['../' + k, v])),
-  aliases: {}, decks: [],
 };
 const json = JSON.stringify(DATA).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 const page = rd('tools/shell-head.html') + 'const DATA = ' + json + rd('tools/shell-tail.html');
 fs.mkdirSync(path.join(ROOT, 'dist/interactive'), { recursive: true });
-fs.writeFileSync(path.join(ROOT, 'dist/index.html'), page);
 // Tool pages are published as standalone files: inline the shared stylesheet so each page is self-contained.
 const commonCss = fs.existsSync(path.join(ROOT, 'interactive/assets/common.css')) ? rd('interactive/assets/common.css') : '';
 for (const [f] of LABS) fs.writeFileSync(path.join(ROOT, 'dist/interactive', f + '.html'),
   rd('interactive/' + f + '.html').replace('<link rel="stylesheet" href="assets/common.css">', () => '<style>\n' + commonCss + '\n</style>'));
 const skel = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n';
-fs.writeFileSync(path.join(ROOT, 'dist/preview.html'), skel + page);
+fs.writeFileSync(path.join(ROOT, 'dist/index.html'), skel + page);
 fs.writeFileSync(path.join(ROOT, 'dist/sources.sha256'), sourcesHash(path.resolve(ROOT)) + '\n');
 console.log(`docs ${Object.keys(docs).length}, tools ${DATA.labs.length}, ${(page.length / 1024).toFixed(0)} KB`);

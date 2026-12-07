@@ -3,9 +3,9 @@
 > 适用范围：本章适用于企业内全部 AI 资产和 AI 使用场景，包括外购 AI SaaS、第三方模型 API、自托管模型、自研 AI 应用、Agent 和插件。
 > 责任角色：CISO / 安全负责人（主责）；CIO、CTO、业务负责人、法务与合规、数据保护官、采购（协同）
 > 控制前缀：GOV
-> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[03 标准与合规](03-standards-compliance.md)、[11 AI 供应链](11-ai-supply-chain.md)、[17 审计清单与成熟度](17-audit-checklist-maturity.md)、[18 实施路线图](18-implementation-roadmap.md)
+> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[03 标准与合规](03-standards-compliance.md)、[11 AI 供应链](11-ai-supply-chain.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)、[18 实施路线图](18-implementation-roadmap.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[成熟度自评](../interactive/maturity-assessment.html)
-> 配套模板：[T01 AI 系统准入评审表](../templates/T01-ai-system-intake-review.md)、[T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)
+> 配套模板：[T01 准入评审单](../templates/T01-ai-system-intake-review.md)、[T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)
 
 ## 1. 概述
 

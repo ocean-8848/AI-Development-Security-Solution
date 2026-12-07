@@ -3,7 +3,7 @@
 > 适用范围：本章适用于 AI 输出进入业务决策的场景，包括审批（授信、理赔、退款）、评分与排序（招聘筛选、风控评分）、推荐（定价、产品推荐），以及面向客户的 AI 回答。AI 自主执行工具调用的控制见 [07 Agent 与自动化](07-agent-automation.md)；输出内容本身的过滤见 [12 AI 输出安全](12-ai-output-security.md)。
 > 责任角色：业务负责人（主责）；风险管理、法务与合规、安全负责人、数据科学团队（协同）
 > 控制前缀：BIZ
-> 关联章节：[02 治理](02-ai-governance.md)、[03 标准与合规](03-standards-compliance.md)、[09 模型安全](09-model-security.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)
+> 关联章节：[02 AI 安全治理](02-ai-governance.md)、[03 标准与合规](03-standards-compliance.md)、[09 模型安全](09-model-security.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -227,7 +227,7 @@ sequenceDiagram
 
 ### 6.2 完整配置
 
-1. 上线前离线评估和偏差评估，结果纳入准入评审（见 [T01 AI 系统准入评审](../templates/T01-ai-system-intake-review.md)）。
+1. 上线前离线评估和偏差评估，结果纳入准入评审（见 [T01 准入评审单](../templates/T01-ai-system-intake-review.md)）。
 2. 置信度阈值用历史样本校准，每季度复验。
 3. 漂移监控接入监控平台（见 [15 监控与响应](15-monitoring-detection-response.md)），设置告警阈值。
 4. 复核人同意率监控：某复核人同意率持续 ≥ 99% 时，触发抽查。

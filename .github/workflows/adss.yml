@@ -29,6 +29,11 @@ jobs:
           uv run --frozen --project tools adss scan . --llm "$LLM" --format sarif --fail-on reject > adss.sarif
       - name: Check handbook consistency
         run: node handbook/tools/check.mjs
+      - name: Rebuild the handbook and compare with the committed pages
+        run: |
+          npm ci --ignore-scripts --prefix handbook/tools
+          node handbook/tools/build.mjs
+          git diff --exit-code --stat -- handbook/dist
       # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable ADSS_CODE_SCANNING to true after you enable it.
       - name: Upload results
         if: always() && hashFiles('adss.sarif') != '' && github.event.pull_request.head.repo.fork != true && (!github.event.repository.private || vars.ADSS_CODE_SCANNING == 'true')

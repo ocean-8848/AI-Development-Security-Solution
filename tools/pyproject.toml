@@ -1,7 +1,7 @@
 [project]
 name = "adss-tools"
 version = "0.1.0"
-description = "ADSS MVP: AI component scanner, MCP policy gateway and guardrail"
+description = "ADSS MVP: runnable versions of the 32 security components in the handbook"
 requires-python = ">=3.11"
 dependencies = [
     "fastmcp>=4.2,<5",

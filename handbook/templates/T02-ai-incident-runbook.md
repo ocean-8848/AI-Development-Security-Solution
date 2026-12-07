@@ -46,6 +46,8 @@
 | C5 | 向客户输出有害内容 | 客户投诉；输出违法、歧视、虚假或危险内容；输出被公开传播 | 下线或降级对外功能；切换到人工服务 | [12](../chapters/12-ai-output-security.md)、[06](../chapters/06-ai-applications-rag.md) |
 | C6 | 深度伪造诈骗 | 伪造高管音视频要求付款或改账户；伪造客户身份通过验证 | 冻结相关交易；通过已知渠道回拨核实 | [16](../chapters/16-people-awareness.md) |
 | C7 | Agent 破坏性操作 | 删除或覆盖生产数据；错误部署；批量修改权限或配置 | 开启紧急停止开关；从备份恢复 | [07](../chapters/07-agent-automation.md)、[05](../chapters/05-ai-assisted-development.md) |
+| C8 | 渗透测试 Agent 越界或造成中断 | 出现授权范围外的请求；业务探针失败；出现未登记的账号或载荷 | 按 AUD-24 停止测试 Agent；切断已建立的连接 | [14](../chapters/14-ai-assisted-security-audit.md) |
+| C9 | AI 网关或内容检查故障 | 失败请求比例上升；应用直连提供商 | 按 CLD-46 的预案拒绝或切换；禁止直连 | [21](../chapters/21-cloud-deployment-external-ai.md) |
 
 > 💡 注意：一次事件可能同时属于多个类别。例如恶意插件（C3）读取密钥后导致成本突增（C4）。按影响最大的类别定级，按全部类别执行止损。
 

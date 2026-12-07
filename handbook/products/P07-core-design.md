@@ -2,7 +2,7 @@
 
 > 适用范围：本章适用于组件准入扫描器（K03）、MCP 策略网关（K07）和护栏（K08、K10）的设计、验证和二次开发。
 > 责任角色：安全架构师（主责）；AI 平台团队、研发效能团队（协同）
-> 关联章节：[05 AI 辅助研发](../chapters/05-ai-assisted-development.md)、[07 Agent 与自动化](../chapters/07-agent-automation.md)、[11 AI 供应链](../chapters/11-ai-supply-chain.md)、[12 输出安全](../chapters/12-ai-output-security.md)、[19 场景拆解与产品映射](../chapters/19-scenario-tooling.md)
+> 关联章节：[05 AI 辅助研发](../chapters/05-ai-assisted-development.md)、[07 Agent 与自动化](../chapters/07-agent-automation.md)、[11 AI 供应链](../chapters/11-ai-supply-chain.md)、[12 AI 输出安全](../chapters/12-ai-output-security.md)、[19 场景拆解与产品映射](../chapters/19-scenario-tooling.md)
 
 ## 1. 概述
 

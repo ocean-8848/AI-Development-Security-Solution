@@ -68,6 +68,35 @@ async def test_proxy_end_to_end(monkeypatch):
     assert {e["decision"] for e in log} == {"allow", "deny"} and any(e["reason"] == "upload_limit" for e in log)
 
 
+async def test_kill_closes_open_tunnels(monkeypatch):
+    async def echo(r, w):
+        while data := await r.read(100):
+            w.write(data)
+    up = await asyncio.start_server(echo, "127.0.0.1", 0)
+    op = up.sockets[0].getsockname()[1]
+
+    async def fake(rule, host, port):
+        return "127.0.0.1"
+    monkeypatch.setattr(egress, "resolve", fake)
+    monkeypatch.setattr(egress, "KILL_POLL", 0.05)
+    px = egress.Proxy(egress.Config({"bot": egress.Rule(["ok.example.com"], [op])}, {"pw": "bot"}))
+    r, w = await asyncio.open_connection("127.0.0.1", await px.start())
+    w.write(f"CONNECT ok.example.com:{op} HTTP/1.1\r\nProxy-Authorization: Basic ".encode() + base64.b64encode(b"bot:pw") + b"\r\n\r\n")
+    await r.readuntil(b"\r\n\r\n")
+    w.write(b"ping")
+    assert await asyncio.wait_for(r.read(100), 5) == b"ping"
+    await asyncio.sleep(0.2)
+    w.write(b"ping")
+    assert await asyncio.wait_for(r.read(100), 5) == b"ping", "an open tunnel stays open without a kill"
+    gate.State().kill("bot", "incident")
+    try:
+        assert await asyncio.wait_for(r.read(100), 5) == b""
+    except ConnectionError:
+        pass
+    await asyncio.sleep(0.05)
+    assert [e["reason"] for e in Audit().read() if e["event"] == "egress"] == ["kill_switch"]
+
+
 def test_egress_config(tmp_path):
     for bad in ("{a: {allow: ['*']}}", "{a: {allow: ['*.com']}}", "{a: {allow: [x.com], mode: off}}"):
         (tmp_path / "e.yaml").write_text(f"agents: {bad}\n")

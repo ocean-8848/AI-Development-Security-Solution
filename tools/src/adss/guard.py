@@ -1,4 +1,4 @@
-"""Guardrail: secrets, personal data, injection and exfiltration links, for text in either direction."""
+"""K08 guardrail: secrets, personal data, injection and exfiltration links, for text in either direction."""
 from __future__ import annotations
 
 import re

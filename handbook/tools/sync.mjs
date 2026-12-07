@@ -1,0 +1,101 @@
+// Rewrite every table that repeats facts from another page. Edit the source, then run this; never edit the derived tables.
+//   Source: product pages P01–P06 (name, bold one-liner, 支持的控制, bold lead of 引入的风险 and 实现难点)
+//           solution chapters (control definitions) and the checklist groups in chapter 17
+//           the component number in the first line of each module in tools/src/adss
+//   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, section 4 of P10, wording and totals in chapter 17 (its groups stay by hand:
+//            they hold the phase of each control), "NNN 条控制", link titles, the module table in tools/README.md
+// Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, dirname, resolve, basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
+const read = p => readFileSync(p, 'utf8');
+const list = d => readdirSync(join(HB, d)).filter(f => f.endsWith('.md')).sort().map(f => join(HB, d, f));
+const DEF = /^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm;
+const swap = (s, re, text, what) => { if (!re.test(s)) throw new Error(`找不到要更新的位置：${what}`); return s.replace(re, () => text); };
+
+/** One entry per product section. `controls` maps a control to a note, which is empty for full rows and text for 部分. */
+export function readProducts() {
+  const out = [];
+  for (const p of list('products')) for (const sec of read(p).split(/^(?=##? |### )/m)) {
+    const h = sec.match(/^### <a id="(k\d\d)"><\/a>(K\d\d) (.+)$/m);
+    if (!h) continue;
+    const row = n => sec.match(new RegExp(`^\\| ${n} \\| (.*) \\|$`, 'm'))?.[1] ?? (() => { throw new Error(`${h[2]} 缺少"${n}"`); })();
+    const lead = n => row(n).match(/^\*\*(.+?)。\*\*/)?.[1] ?? (() => { throw new Error(`${h[2]} 的"${n}"要以一句加粗的概括开头`); })();
+    out.push({ k: h[2], name: h[3].trim(), file: basename(p), group: read(p).match(/^# P\d\d (.+)$/m)[1], one: sec.match(/^\*\*(.+?)。\*\*$/m)[1],
+      risk: lead('引入的风险'), hard: lead('实现难点'),
+      controls: new Map([...row('支持的控制').matchAll(/([A-Z]{3}-\d{2})(?:（部分：([^）]+)）)?/g)].map(m => [m[1], m[2] ?? ''])) });
+  }
+  return out;
+}
+
+export function derive() {
+  const out = new Map(), get = p => out.get(p) ?? read(p), P = readProducts();
+  const link = (x, base = '') => `[${x.k} ${x.name}](${base}${x.file}#${x.k.toLowerCase()})`;
+  const chapters = list('chapters'), find = n => chapters.find(p => basename(p).startsWith(n + '-'));
+  const strength = new Map();
+
+  for (const p of chapters.filter(p => !basename(p).startsWith('17-'))) {
+    const s = read(p), ids = [...s.matchAll(DEF)].map(m => (strength.set(m[1], m[2]), m[1])).sort();
+    if (!ids.length) continue;
+    const rows = P.map(x => [x, [...x.controls].filter(([c]) => c.slice(0, 3) === ids[0].slice(0, 3)).sort()]).filter(r => r[1].length)
+      .sort((a, b) => b[1].length - a[1].length || a[0].k.localeCompare(b[0].k));
+    const notes = new Map();
+    for (const [, cs] of rows) for (const [c, n] of cs) notes.set(c, [...(notes.get(c) ?? []), n]);
+    const none = ids.filter(c => !notes.has(c)), partly = ids.filter(c => notes.get(c)?.every(Boolean));
+    const table = ['下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。', '',
+      '| 产品 | 在本章的作用 | 控制编号 |', '|---|---|---|', ...rows.map(([x, cs]) => `| ${link(x, '../products/')} | ${x.one} | ${cs.map(([c]) => c).join('、')} |`), '',
+      ...partly.length ? [`MVP 只做到很小一部分的控制：${partly.map(c => `${c}（${[...new Set(notes.get(c))].join('；')}）`).join('、')}。`, ''] : [],
+      ...none.length ? [`MVP 没有覆盖的控制：${none.join('、')}。它们靠制度、流程、合同或其他系统落实。`, ''] : []].join('\n');
+    out.set(p, swap(s, /(?<=^### 4\.\d+ 落实控制的产品\n\n)[\s\S]*?(?=^## 5)/m, table + '\n', basename(p)));
+  }
+
+  const p00 = list('products').find(p => p.includes('P00-'));
+  out.set(p00, get(p00).replace(/^\| (K\d\d) \| [^|]+ \| [^|]+ \|/gm, (m, k) => {
+    const x = P.find(x => x.k === k); return x ? `| ${k} | [${x.name}](${x.file}#${k.toLowerCase()}) | ${x.one} |` : m;
+  }));
+
+  const p10 = list('products').find(p => p.includes('P10-')), groups = [...new Set(P.map(x => x.group))];
+  out.set(p10, swap(get(p10), /(?<=<!-- sync:products -->\n)[\s\S]*?(?=<!-- \/sync -->)/, groups.map((g, i) => [`\n### 4.${i + 1} ${g}`, '',
+    '| 产品 | 解决什么 | 带来的风险 | 实现难点 |', '|---|---|---|---|', ...P.filter(x => x.group === g).map(x => `| ${link(x)} | ${x.one} | ${x.risk} | ${x.hard} |`), ''].join('\n')).join('') + '\n', 'P10 第 4 节'));
+
+  // Chapter 17: the text up to 理由 of each definition. A reference to a section gets the number of its chapter.
+  const a = find('17'), text = new Map();
+  for (const p of chapters.filter(p => !basename(p).startsWith('17-'))) for (const m of read(p).matchAll(/^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)）(.+?)(?=（(?:准入|约束|观测|响应)）|理由：|$)/gm))
+    text.set(m[1], `（${m[2]}）${m[3].trim().replace(/(?<!章)第 (5[\d.]*) 节/g, `第 ${basename(p).slice(0, 2)} 章第 $1 节`)}`);
+  out.set(a, get(a).replace(/^(- \[ \] \*\*([A-Z]{3}-\d\d)\*\*).*$/gm, (m, h, c) => text.has(c) ? h + text.get(c) : m));
+  // Count the checklist by group
+  const  count = {}; let stage = -1;
+  for (const l of get(a).split('\n')) {
+    const g = l.match(/^\*\*(准入|约束|观测|响应)\*\*$/), c = l.match(/^- \[ \] \*\*([A-Z]{3})-\d\d\*\*（(必须|应该)/);
+    if (/^##/.test(l)) stage = -1;
+    if (g) stage = ['准入', '约束', '观测', '响应'].indexOf(g[1]);
+    if (c) { const n = count[c[1]] ??= Array(7).fill(0); if (stage < 0) throw new Error(`第 17 章的 ${l} 不在准入、约束、观测或响应之下`); n[stage]++; n[c[2] === '必须' ? 4 : 5]++; n[6]++; }
+  }
+  const sum = Object.values(count).reduce((x, y) => x.map((v, i) => v + y[i]), Array(7).fill(0));
+  out.set(a, get(a).replace(/^(\| \[[^|]+ \| ([A-Z]{3}) \|)[ \d|]+$/gm, (m, h, k) => count[k] ? `${h} ${count[k].join(' | ')} |` : m)
+    .replace(/^\| \*\*合计\*\* .*$/m, `| **合计** | — | ${sum.map(n => `**${n}**`).join(' | ')} |`));
+  // A link such as [13 身份、权限与密钥](13-….md) always carries the title of its target
+  const title = new Map(['chapters', 'products', 'templates'].flatMap(list).map(p => [basename(p), read(p).match(/^# (.+)$/m)[1].trim()]));
+  for (const p of [...['chapters', 'products', 'templates'].flatMap(list), join(HB, 'README.md')])
+    out.set(p, get(p).replace(/\[([PT]?\d\d) (?!章)([^\]]+)\](?=\((?:[^)#\s]*\/)?([PT]?\d\d-[^)#\/\s]+\.md)\))/g, (m, n, t, f) => title.has(f) && !/第 ?\d/.test(t) ? `[${title.get(f)}]` : m));
+
+  // tools/README.md: component, command, module
+  const tr = join(ROOT, 'tools/README.md'), src = join(ROOT, 'tools/src/adss'), mods = {};
+  for (const f of readdirSync(src).filter(f => f.endsWith('.py')).sort()) for (const k of (read(join(src, f)).match(/^"""(K\d\d(?: and K\d\d)?)/)?.[1] ?? '').match(/K\d\d/g) ?? []) (mods[k] ??= []).push(f);
+  const cat = [...get(p00).matchAll(/^\| (K\d\d) \| \[([^\]]+)\].*\| ([^|]+) \|$/gm)].sort((x, y) => x[1].localeCompare(y[1]));
+  out.set(tr, swap(get(tr), /(?<=<!-- sync:modules -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 组件 | 名称 | 命令 | 模块（`src/adss/`） |', '|---|---|---|---|', ...cat.map(([, k, n, c]) => {
+    if (!mods[k]) throw new Error(`没有模块在第一行写明 ${k}`);
+    return `| ${k} | ${n} | ${c} | ${mods[k].map(f => `\`${f}\``).join('、')} |`; })].join('\n') + '\n', 'tools/README.md'));
+
+  for (const p of [find('01'), join(HB, 'tools/shell-head.html')]) out.set(p, get(p).replace(/\d{3}(?= 条控制)/g, strength.size));
+  return out;
+}
+
+export const stale = () => [...derive()].filter(([p, s]) => s !== read(p)).map(([p]) => p.slice(ROOT.length + 1));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const d = [...derive()].filter(([p, s]) => s !== read(p));
+  for (const [p, s] of d) { writeFileSync(p, s); console.log('更新', p.slice(ROOT.length + 1)); }
+  console.log(d.length ? `共更新 ${d.length} 个文件` : '没有需要更新的内容');
+}

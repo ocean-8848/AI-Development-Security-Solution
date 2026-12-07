@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业引入的全部第三方 AI 组件：模型文件与模型 API、数据集、插件（Skill、MCP Server、IDE 扩展）和软件依赖包。本章同时适用于企业内部发布、供其他团队使用的上述组件。
 > 责任角色：应用安全 / 供应链安全团队（主责）；平台工程、数据团队、采购与法务、各 AI 资产负责人（协同）
 > 控制前缀：SCM
-> 关联章节：[02 治理](02-ai-governance.md)、[05 AI 辅助研发](05-ai-assisted-development.md)、[07 Agent 与自动化](07-agent-automation.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)
+> 关联章节：[02 AI 安全治理](02-ai-governance.md)、[05 AI 辅助研发](05-ai-assisted-development.md)、[07 Agent 与自动化](07-agent-automation.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -126,7 +126,7 @@ flowchart LR
 
 ### 4.4 响应
 
-- **SCM-18**（必须）在确认组件恶意后立即从内部仓库下架并阻断。理由：下架后，新安装和自动更新随即停止。然后依据 AI-BOM 定位受影响系统，并轮换这些系统可访问的全部凭证。处置流程见 [T02 AI 事件处置手册](../templates/T02-ai-incident-runbook.md)。
+- **SCM-18**（必须）在确认组件恶意后立即从内部仓库下架并阻断。理由：下架后，新安装和自动更新随即停止。然后依据 AI-BOM 定位受影响系统，并轮换这些系统可访问的全部凭证。处置流程见 [T02 事件响应手册](../templates/T02-ai-incident-runbook.md)。
 - **SCM-19**（应该）订阅公开的漏洞和恶意包情报源。理由：多数恶意组件由社区先发现。可以使用 OSV、GitHub Advisory Database 等开放数据源，并与 AI-BOM 自动比对。
 - **SCM-20**（应该）用评估问卷审查第三方模型 API 和 AI SaaS 供应商。理由：API 形态的组件无法做代码审查，只能评估供应商的控制。使用 [T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)。
 

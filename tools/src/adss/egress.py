@@ -69,6 +69,9 @@ def decide(rule: Rule, host: str, port: int) -> str | None:
     return None
 
 
+KILL_POLL = 1.0  # seconds between checks of the kill switch while a connection is open
+
+
 def public(ip: str) -> bool:
     a = ipaddress.ip_address(ip)
     a = getattr(a, "ipv4_mapped", None) or a
@@ -172,7 +175,7 @@ class Proxy:
                 except (OSError, asyncio.IncompleteReadError):
                     pass
                 finally:
-                    if note == "upload_limit":
+                    if note in ("upload_limit", "kill_switch"):
                         uw.transport.abort()
                         w.transport.abort()
                     elif dst.can_write_eof():
@@ -180,7 +183,19 @@ class Proxy:
                             dst.write_eof()
                         except OSError:
                             pass
-            await asyncio.gather(pump(r, uw, True), pump(ur, w, False))
+
+            async def watch():
+                nonlocal note
+                while not State().killed(agent):
+                    await asyncio.sleep(KILL_POLL)
+                note = "kill_switch"
+                uw.transport.abort()
+                w.transport.abort()
+            guard = asyncio.create_task(watch())
+            try:
+                await asyncio.gather(pump(r, uw, True), pump(ur, w, False))
+            finally:
+                guard.cancel()
             uw.close()
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError, ConnectionError):
             reason = reason or "请求无效"

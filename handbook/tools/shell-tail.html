@@ -1,5 +1,5 @@
 ;
-const { docs, nav, labs, mdMap, aliases = {} } = DATA;
+const { docs, nav, labs, mdMap } = DATA;
 const order = nav.flatMap(g => g.items);
 const groupName = Object.fromEntries(nav.map(g => [g.key, g.full || g.name]));
 const codeOf = id => id === 'home' ? '·' : id === 'guide' ? '规范' : id === 'examples' ? 'SOL' : (docs[id] && /^([A-Z]?\d\d[a-z]?)\s/.test(docs[id].title)) ? docs[id].title.split(/\s/)[0] : /^[atrb]\d\d$/.test(id) ? id.toUpperCase() : /^k\d\d$/.test(id) ? 'C' + id.slice(1) : id.replace(/^[cs]/, '');
@@ -307,13 +307,6 @@ function setCurrent(id) {
   });
   const cur = document.querySelector(`.navlink[data-nav="${CSS.escape(id)}"]`);
   for (let g = cur && cur.closest('details.group'); g; g = g.parentElement && g.parentElement.closest('details.group')) if (!g.open) g.open = true;
-  const sbtn = document.getElementById('slidesBtn');
-  if (sbtn) {
-    const has = slides.has(id), total = (DATA.decks || []).length;
-    sbtn.classList.toggle('has-deck', has);
-    sbtn.textContent = has ? '▶ 本章幻灯' : `▶ 幻灯库 (${total})`;
-    sbtn.title = has ? '打开本章幻灯讲解' : `当前页暂无独立幻灯，点击浏览全部 ${total} 章主线幻灯`;
-  }
 }
 function headingSlug(text, i) {
   const num = text.match(/^(\d+(?:\.\d+)*)\b/);
@@ -373,57 +366,6 @@ function showDoc(id, sec) {
   buildToc();
   if (sec) setTimeout(() => scrollToSection(sec, 'instant'), 80);
 }
-// ---------- 幻灯讲解：顶栏「▶ Slides」打开全屏播放器，拟物化 / 3b1b 两种风格切换，只加载当前那套 ----------
-const slides = (() => {
-  const decks = DATA.decks || [], byId = Object.fromEntries(decks.map(d => [d.id, d]));
-  const box = document.getElementById('slides'), port = document.getElementById('slidesPort'), title = document.getElementById('slidesTitle');
-  const hint = document.getElementById('slidesHint'), sel = document.getElementById('slSel'), tabs = [...box.querySelectorAll('[role="tab"]')];
-  const HINT = { skeuo: '拟物化：每页直接显示结论画面，点「▶ 看过程」（P）看推导；点画面或按 → 翻页，N 看讲稿，F 全屏。', '3b1b': '3b1b 风格：每页一个想法，配要点和讲稿，最后 3 道自测题；点画面或按 → 翻页，N 看讲稿，Z 放大，F 全屏。' };
-  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } };
-  const knowDecks = decks.filter(d => !/^x\d\d$/.test(d.id)), archDecks = decks.filter(d => /^x\d\d$/.test(d.id));
-  const opt = d => `<option value="${d.id}">${esc(docs[d.id].title)}</option>`;
-  sel.innerHTML = archDecks.length
-    ? `<optgroup label="Web3 安全知识 (${knowDecks.length})">${knowDecks.map(opt).join('')}</optgroup><optgroup label="Web3 架构与运营安全 (${archDecks.length})">${archDecks.map(opt).join('')}</optgroup>`
-    : decks.map(opt).join('');
-  let cur = null, start = null, style = store('deckStyle') || 'skeuo', lastFocus = null;
-  function load(id, st) {
-    const d = byId[id]; if (!d) return;
-    if (st) style = st;
-    if (!d[style]) style = d.skeuo ? 'skeuo' : '3b1b';
-    cur = id; store('deckLast', id);
-    title.textContent = docs[id].title; sel.value = id; hint.textContent = HINT[style];
-    tabs.forEach(b => { b.hidden = !d[b.dataset.deck]; b.setAttribute('aria-selected', String(b.dataset.deck === style)); });
-    const i = decks.indexOf(d);
-    document.getElementById('slPrev').disabled = i === 0; document.getElementById('slNext').disabled = i === decks.length - 1;
-    port.innerHTML = `<iframe src="${d[style]}" title="${esc(docs[id].title)} 幻灯讲解" allow="fullscreen" allowfullscreen></iframe>`;
-    port.firstChild.focus();
-  }
-  function open(id, st) {
-    if (!decks.length) return;
-    const here = (location.hash || '').slice(1).split('/')[0];
-    id = byId[id] ? id : byId[here] ? here : byId[store('deckLast')] ? store('deckLast') : decks[0].id;
-    lastFocus = document.activeElement;
-    box.hidden = false; document.body.classList.add('slides-open');
-    load(id, st); start = cur;
-  }
-  function close() {
-    if (box.hidden) return;
-    box.hidden = true; port.innerHTML = ''; document.body.classList.remove('slides-open');
-    if (cur !== start) go(cur);  // 在播放器里换过章：关闭后打开那一章的原文
-    if (lastFocus && lastFocus.focus) lastFocus.focus();
-  }
-  const step = k => { const i = decks.findIndex(d => d.id === cur) + k; if (decks[i]) load(decks[i].id); };
-  tabs.forEach(b => b.addEventListener('click', () => { store('deckStyle', b.dataset.deck); load(cur, b.dataset.deck); }));
-  sel.addEventListener('change', () => load(sel.value));
-  document.getElementById('slPrev').addEventListener('click', () => step(-1));
-  document.getElementById('slNext').addEventListener('click', () => step(1));
-  document.getElementById('slClose').addEventListener('click', close);
-  document.getElementById('slidesBtn')?.addEventListener('click', () => open());
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) close(); });
-  return { open, close, has: id => !!byId[id] };
-})();
-let deckWant = null;  // 从旧链接 #vNN / #dNN 跳来：打开对应章节的播放器和风格
 // ---------- 本页目录（悬浮） ----------
 const tocEl = document.getElementById('toc'), tocList = document.getElementById('tocList'), tocFab = document.getElementById('tocFab'), mainEl = document.getElementById('main');
 let tocHeads = [];
@@ -581,8 +523,6 @@ function route() {
   const slash = raw.indexOf('/');
   let id = slash >= 0 ? raw.slice(0, slash) : raw;
   const sec = slash >= 0 ? decodeURIComponent(raw.slice(slash + 1)) : '';
-  if (/^[vd]\d\d$/.test(id) && aliases[id]) deckWant = id[0] === 'v' ? 'skeuo' : '3b1b';
-  if (aliases[id]) { id = aliases[id]; history.replaceState(null, '', '#' + id + (sec ? '/' + encodeURIComponent(sec) : '')); }
   document.body.classList.remove('menu-open');
   if (docs[id]) showDoc(id, sec);
   else if (id === 'labs') showLabs();
@@ -590,7 +530,6 @@ function route() {
   else { showDoc('home'); }
   setCurrent(id);
   if (!id.startsWith('lab') && !sec) window.scrollTo(0, 0);
-  if (deckWant) { const st = deckWant; deckWant = null; if (slides.has(id)) slides.open(id, st); }
 }
 function go(id) { if (location.hash === '#' + id) route(); else location.hash = id; }
 document.addEventListener('click', e => {

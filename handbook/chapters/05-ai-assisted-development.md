@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业内所有使用 AI 编写、修改、审查或运行代码的场景，包括 IDE 内的 AI 助手、Coding Agent、命令行 AI 工具（AI CLI），以及在 CI/CD 流水线中运行的 AI Agent。
 > 责任角色：研发效能 / 平台工程负责人（主责）；应用安全团队、基础设施团队、各研发团队负责人（协同）
 > 控制前缀：DEV
-> 关联章节：[20 产研全流程安全](20-product-lifecycle.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
+> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[20 产研全流程安全](20-product-lifecycle.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -138,7 +138,7 @@ sequenceDiagram
 
 ### 4.4 响应
 
-- **DEV-19**（必须）为研发 Agent 事件制定处置手册。理由：凭证泄露的处置以分钟计。手册至少包括：隔离主机或沙箱、吊销会话中出现过的全部令牌、回滚可疑提交、排查同一仓库的其他会话。模板见 [T02 AI 事件处置手册](../templates/T02-ai-incident-runbook.md)。
+- **DEV-19**（必须）为研发 Agent 事件制定处置手册。理由：凭证泄露的处置以分钟计。手册至少包括：隔离主机或沙箱、吊销会话中出现过的全部令牌、回滚可疑提交、排查同一仓库的其他会话。模板见 [T02 事件响应手册](../templates/T02-ai-incident-runbook.md)。
 - **DEV-20**（必须）在确认 AI 研发工具或扩展存在恶意版本后 24 小时内（建议值）完成全员排查和卸载。理由：恶意版本随自动更新快速扩散。依据 DEV-01 的登记清单定位受影响主机。
 - **DEV-21**（应该）把每次事件和险情的结论更新到基线配置。理由：拒绝列表、路径列表和出站列表需要随攻击手法变化。更新后通过 DEV-02 的机制统一下发。
 

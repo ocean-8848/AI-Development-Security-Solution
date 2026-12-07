@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
@@ -12,7 +14,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 from . import assets, people
-from .checks import files, read
+from .checks import SKIP, files, read
 from .dlp import classify
 from .llm import JudgeUnavailable, ask, models
 from .models import printable
@@ -21,6 +23,7 @@ from .store import canonical, db, emit, new_id, rows, sha
 SCHEMA = """CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY, target TEXT, digest TEXT, models TEXT, prompt TEXT, files TEXT, gaps TEXT, at REAL, signed_by TEXT, signed_at REAL);
 CREATE TABLE IF NOT EXISTS audit_findings(id TEXT PRIMARY KEY, audit TEXT, file TEXT, line INTEGER, cwe TEXT, severity TEXT, title TEXT, trigger_ TEXT, quote TEXT, models TEXT, state TEXT, person TEXT, note TEXT, proof TEXT);"""
 CHUNK = 24_000
+KINDS = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".rs", ".php", ".rb", ".sol", ".c", ".cpp", ".cs", ".sh")
 
 
 class Vuln(BaseModel):
@@ -75,6 +78,19 @@ def merge(found: list[tuple[str, Vuln]], fs: dict[str, str]) -> tuple[list[dict]
     return out, dropped
 
 
+def skipped(path: Path) -> list[str]:
+    """What a reader could take for "checked": other file types and the directories that files() leaves out."""
+    if not path.is_dir():
+        return []
+    other, dirs = Counter(), []
+    for cur, ds, names in os.walk(path):
+        dirs += [(Path(cur) / d).relative_to(path).as_posix() for d in ds if d in SKIP and d != ".git"]
+        ds[:] = [d for d in ds if d not in SKIP]
+        other.update(Path(n).suffix or n for n in names if Path(n).suffix not in KINDS)
+    out = [f"不支持的文件类型，没有送审：{'、'.join(f'{printable(k)} {n}' for k, n in other.most_common())}"] if other else []
+    return out + ([f"没有送审的目录：{'、'.join(printable(d) for d in sorted(dirs))}"] if dirs else [])
+
+
 def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: bool = False) -> dict:
     """Secrets are replaced before the code leaves. With require_registered, only models approved for L3 may read code (AUD-01)."""
     use = use or models()[:2]
@@ -83,12 +99,13 @@ def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: b
     if require_registered and (bad := [m for m in use if not assets.approved(m, "model") or assets.get(m)["card"].get("max_data_level", "L1") < "L3"]):
         raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}")
     root, fs, gaps = path if path.is_dir() else path.parent, {}, []
-    for p in files(path, "*.py", "*.js", "*.ts", "*.tsx", "*.jsx", "*.go", "*.java", "*.rs", "*.php", "*.rb", "*.sol", "*.c", "*.cpp", "*.cs", "*.sh", limit=500):
+    for p in files(path, *(f"*{x}" for x in KINDS), limit=500):
         rel, c = p.relative_to(root).as_posix(), classify(read(p))
         if c.clean_level == "L4":
             gaps.append(f"{rel}：L4 内容，没有送审")
         else:
             fs[rel] = c.clean
+    gaps += skipped(path)
     if not fs:
         raise ValueError("没有可以审计的代码")
     jobs = [(m, ch) for m in use for ch in _chunks(fs)]

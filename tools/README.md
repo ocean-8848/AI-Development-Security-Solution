@@ -16,6 +16,47 @@
 | 配置检查 | `baseline`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
 | 观测和响应 | `siem`、`respond`、`console` |
 
+### 组件、命令和模块
+
+由 `handbook/tools/sync.mjs` 从 P00 的目录和每个模块第一行的编号生成。
+
+<!-- sync:modules -->
+| 组件 | 名称 | 命令 | 模块（`src/adss/`） |
+|---|---|---|---|
+| K01 | AI 资产与准入平台 | `asset` | `assets.py` |
+| K02 | 影子 AI 发现 | `shadow` | `shadow.py` |
+| K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `modelfile.py`、`scan.py` |
+| K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `registry.py` |
+| K05 | 红队与评估流水线 | `redteam`、`eval` | `redteam.py` |
+| K06 | 模型网关 | `modelgw` | `modelgw.py` |
+| K07 | 策略网关 | `gate` | `gate.py` |
+| K08 | 护栏 | `guard` | `guard.py` |
+| K09 | RAG 安全层 | `rag` | `rag.py` |
+| K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
+| K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
+| K12 | 身份与短期凭证 | `id` | `identity.py` |
+| K13 | 研发 Agent 基线管理 | `baseline` | `baseline.py` |
+| K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
+| K15 | 出站控制与终端检测 | `egress` | `egress.py` |
+| K16 | AI 遥测与 SIEM 检测 | `siem` | `siem.py` |
+| K17 | 止损编排 | `respond` | `playbook.py` |
+| K18 | 决策记录与质检平台 | `decision` | `decision.py` |
+| K19 | 内容标识 | `label` | `label.py` |
+| K20 | AI 审计工作台 | `audit` | `auditai.py` |
+| K21 | 反钓鱼与上报 | `phish` | `phish.py` |
+| K22 | 关键操作带外核验 | `verify` | `verify.py` |
+| K23 | AI 变更闸门 | `pr-gate` | `prgate.py` |
+| K24 | 设计评审助手 | `design-review` | `design.py` |
+| K25 | 原型与生成应用检查 | `proto-check` | `proto.py` |
+| K26 | AI 部署与行为基线检查 | `deploy-check`、`behaviour` | `deploy.py` |
+| K27 | 工作流编排审计 | `workflow-check` | `workflow.py` |
+| K28 | 外部 Agent 准入 | `agent-admit` | `admission.py` |
+| K29 | AI 网关配置审计 | `gateway-check` | `gwaudit.py` |
+| K30 | AI 账号与浏览器管控 | `baseline` | `baseline.py` |
+| K31 | Agent 运行环境体检 | `runtime` | `runtime.py`、`runtime_probe.py` |
+| K32 | 云端研发环境检查 | `cloud-check` | `cloudenv.py` |
+<!-- /sync -->
+
 ## 快速开始
 
 需要 [uv](https://docs.astral.sh/uv/)。以下命令在 `tools/` 目录运行。
@@ -76,6 +117,11 @@ claude --plugin-dir ./tools               # 在仓库根目录运行，只对本
 ```
 
 Hook 在 Agent 安装、写入或加载 Skill、MCP 配置和规则文件之前扫描。Hook 出错时阻断。
+
+| Skill | 用途 |
+|---|---|
+| `skills/adss-scan/` | 指导 Agent 使用准入扫描器 |
+| `skills/secure-review/` | 评审代码变更：Agent 找问题，另一个子 Agent 反驳，`scripts/check_review.py` 核对引文和覆盖。方法见[第 22 章](../handbook/chapters/22-ai-for-security.md) 3.3 |
 
 > 用户自己在终端运行 `claude mcp add` 或 `/plugin install` 时，没有 Hook 会触发。请用 `adss install` 代替；会话启动时，插件也会检查未登记和被改动的 Skill。
 

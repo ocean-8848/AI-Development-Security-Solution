@@ -1,4 +1,4 @@
-"""Component scanner: Skills, MCP configuration, MCP tool lists, instruction files and packages."""
+"""K03 component scanner: Skills, MCP configuration, MCP tool lists, instruction files and packages."""
 from __future__ import annotations
 
 import hashlib

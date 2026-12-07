@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourcesHash } from './sources.mjs';
+import { stale } from './sync.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -22,7 +23,7 @@ const same = (a, b, what) => {
 const chapters = walk(join(HB, 'chapters'), /\.md$/).sort();
 const ch = n => read(chapters.find(p => p.includes(`/${n}-`)));
 const products = walk(join(HB, 'products'), /\.md$/).sort(), overview = read(products.find(p => p.includes('/P00-')));
-const audit = ch('17');
+const audit = ch('17'), templates = walk(join(HB, 'templates'), /\.md$/).sort();
 
 // 1. Controls: defined once, numbered without gaps
 const defs = new Map();
@@ -34,6 +35,15 @@ for (const p of chapters.filter(p => !p.includes('/17-')))
 const byPrefix = {};
 for (const id of defs.keys()) (byPrefix[id.slice(0, 3)] ??= []).push(+id.slice(4));
 for (const [k, v] of Object.entries(byPrefix)) expect(Math.max(...v) === v.length, `${k} 编号不连续`);
+for (const p of chapters.filter(p => !p.includes('/17-'))) {  // every control has a check item in its own chapter
+  const s = read(p), own = [...s.matchAll(/^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(?:必须|应该)/gm)].map(m => m[1]);
+  if (own.length) same(own, [...s.matchAll(/^- \[ \] \*\*([A-Z]{3}-\d{2})\*\* /gm)].map(m => m[1]), `${rel(p)} 的控制要求与检查项`);
+}
+const risks = new Map();  // a risk number means one risk
+for (const p of chapters) for (const m of read(p).matchAll(/^\| ((?:[A-Z]{2,3}-)+\d{2}) \|/gm)) if (!/^(UC|K)/.test(m[1]) && !defs.has(m[1])) {
+  expect(!risks.has(m[1]) || risks.get(m[1]) === p, `${m[1]} 在 ${rel(p)} 和 ${rel(risks.get(m[1]) ?? p)} 中含义不同`);
+  risks.set(m[1], p);
+}
 
 // 2. The checklist in chapter 17 repeats every control with the same strength
 const list = new Map([...audit.matchAll(/^- \[ \] \*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm)].map(m => [m[1], m[2]]));
@@ -59,7 +69,7 @@ for (const m of ch('01').matchAll(/(\d{3}) 条控制/g)) expect(+m[1] === defs.s
 const K = [...overview.matchAll(/^\| (K\d{2}) \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$/gm)].map(m => m[1]);
 expect(new Set(K).size === K.length, '产品目录有重复的编号');
 const UC = [...ch('15').matchAll(/^\| (UC-\d{2}) \|/gm)].map(m => m[1]);
-const sources = [...chapters, ...products, ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
+const sources = [...chapters, ...products, ...templates, join(HB, 'docs/WRITING-GUIDE.md'), ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
   ...walk(join(ROOT, 'tools'), /\.(py|ya?ml|md)$/)];
 const prefixes = Object.keys(byPrefix).join('|');
 for (const p of sources) {
@@ -78,7 +88,7 @@ same(K, rowsOf(ch('19')), '产品目录与第 19 章矩阵');
 same(K, rowsOf(read(products.find(p => p.includes('/P09-')))), '产品目录与 P09');
 same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录与调研报告');
 for (const p of [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md')])
-  for (const m of read(p).matchAll(/(?:全部|定义了) ?(\d+) 个组件/g)) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`);
+  for (const m of read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`);
 const code = walk(join(ROOT, 'tools/src'), /\.py$/).map(read).join('\n'), cli = new Set();
 for (const m of overview.matchAll(/^\| (K\d{2}) \|.*\| ([^|]+) \|$/gm))
   for (const c of m[2].matchAll(/`([a-z-]+)`/g)) { cli.add(c[1]); expect(code.includes(`"${c[1]}"`), `${m[1]} 的命令 ${c[1]} 不存在`); }
@@ -107,7 +117,38 @@ for (const p of sources.concat(join(ROOT, 'README.md')).filter(p => p.endsWith('
     expect(read(m[1] ? resolve(dirname(p), m[1]) : p).includes(`<a id="${m[2]}">`), `${rel(p)} 的产品链接失效：${m[0]}`);
 }
 
-// 9. dist was built from these sources
+// 9. References by number: 第 NN 章 exists, and a bare 第 N.N 节 is a heading of the same file
+const heads = s => new Set([...s.matchAll(/^#{2,4} (\d+(?:\.\d+)*)\.? /gm)].map(m => m[1]));
+for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), join(HB, 'docs/WRITING-GUIDE.md')]) {
+  const s = read(p), own = heads(s);
+  for (const m of s.matchAll(/第 (\d\d) 章(?:第 (\d+(?:\.\d+)*) 节)?/g)) {
+    const t = chapters.find(q => q.includes(`/${m[1]}-`));
+    expect(t, `${rel(p)} 引用不存在的第 ${m[1]} 章`);
+    if (t && m[2]) expect(heads(read(t)).has(m[2]), `${rel(p)}：第 ${m[1]} 章没有第 ${m[2]} 节`);
+  }
+  for (const m of s.matchAll(/(.{0,12})第 (\d+(?:\.\d+)+) 节/g)) if (!/[章)》P\d]\s?(的)?\s?$/.test(m[1])) expect(own.has(m[2]), `${rel(p)} 没有第 ${m[2]} 节：${m[0]}`);
+}
+
+// 10. The same rule in text, tool and code
+const word = { 放行: 'allow', 记录后放行: 'allow_log', 人工确认: 'approve', 拒绝: 'deny' };
+const matrix = [...ch('07').matchAll(/^\| \*\*(T\d)\*\* [^|]+\|(.+)\|$/gm)].map(m => m[2].split('|').map(c => word[c.replace(/\*/g, '').trim()]));
+const inCode = read(join(ROOT, 'tools/src/adss/gate.py')).match(/^MATRIX[\s\S]*?^[}\])]/m)?.[0] ?? '', words = s => [...s.matchAll(/\b(allow_log|allow|approve|deny)\b/gi)].map(m => m[1].toLowerCase());
+expect(matrix.length === 5 && matrix.flat().every(Boolean), '第 07 章的决策矩阵无法读取');
+expect(words(inCode).join() === matrix.flat().join(), `gate.py 的矩阵与第 07 章不同：${words(inCode)}`);
+const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));
+const tiers = [...ch('01').matchAll(/^\| (T\d) \| ([^|]+) \| ([^|]+) \| [^|]+ \|$/gm)];
+expect(tiers.length === 5, '第 01 章的信任等级表无法读取');
+for (const [, k, n, ex] of tiers) expect(tool.includes(`k: '${k}', n: '${n}', ex: '${ex}'`), `决策矩阵工具的 ${k} 与第 01 章不同`);
+const scoping = read(join(HB, 'interactive/scenario-scoping.html'));
+for (const k of Object.keys(byPrefix)) expect(scoping.includes(`add('${k}'`) || new RegExp(`'\\d\\d': \\['${k}'`).test(scoping), `定级工具从不选出 ${k}`);
+for (const m of (ch('18').match(/^## 3[\s\S]*?(?=^## 4)/m)?.[0] ?? '').matchAll(/^\| [^|\n]+ \| [^|\n]+ \| [^|\n]+ \| ([^|\n]+) \|$/gm)) if (!/^(对应控制|-+)/.test(m[1])) expect(/[A-Z]{3}-\d\d|全部/.test(m[1]), `第 18 章的任务没有写控制编号：${m[0].slice(0, 60)}`);
+// Sources age: a warning, so that an old commit still passes
+for (const p of [...chapters, ...products]) for (const m of read(p).matchAll(/下次核对：(\d{4}) 年 (\d+) 月/g)) if (new Date(+m[1], +m[2]) < new Date()) console.warn(`提醒：${rel(p)} 的来源应在 ${m[1]} 年 ${m[2]} 月核对`);
+
+// 11. Derived tables and link titles are up to date
+for (const f of stale()) expect(false, `${f} 的派生内容过期，请运行 node sync.mjs`);
+
+// 12. dist was built from these sources
 const stamp = join(HB, 'dist/sources.sha256');
 expect(existsSync(stamp) && read(stamp).trim() === sourcesHash(HB), 'dist 不是由当前源文件构建的，请运行 node build.mjs');
 
