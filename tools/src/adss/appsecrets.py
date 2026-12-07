@@ -44,7 +44,10 @@ def source(text: str, rel: str) -> Found:
         if x.rule in ("V010", "V011", "V012"):
             f.add("APP01", CRIT, "客户端代码中有密钥，或直接调用模型：" + x.title, rel, x.evidence, "IAM-17", x.line)
     for x, _ in scan_lines(text, rel):
-        f.add("APP07" if client else "APP11", CRIT if client else HIGH, "安装包或页面中有密钥" if client else "代码或配置中有明文密钥", rel, x.evidence, "IAM-17" if client else "IAM-05", x.line)
+        if client:
+            f.add("APP07", CRIT, "安装包或页面中有密钥", rel, x.evidence, "IAM-17", x.line)
+        else:
+            f.add("APP11", HIGH, "代码或配置中有明文密钥", rel, x.evidence, "IAM-05", x.line)
     for rule, sev, title, control, rx in RULES:
         for m in rx.finditer(text):
             if not re.match(r"\s*(#|//|\*)", lines[n(m.start()) - 1]):
@@ -123,15 +126,17 @@ def reconcile(path: Path, tolerance: float = 0.1, floor: int = 1000) -> list[dic
     """
     from . import secretstore
     from .store import Audit, emit
-    ids = {s["upstream"]: s["name"] for s in secretstore.listing() if s.get("upstream")} | {o["upstream"]: o["name"] for o in secretstore.retired() if o["upstream"]}
-    names = {s["name"] for s in secretstore.listing()}
+    stored = secretstore.listing()
+    ids = {s["upstream"]: s["name"] for s in [*stored, *secretstore.retired()] if s.get("upstream")}
+    names = {s["name"] for s in stored}
     billed, seen = defaultdict(int), defaultdict(int)
     with Path(path).open(encoding="utf-8-sig", newline="") as fh:
         r = csv.DictReader(fh)
         if miss := {"day", "key", "tokens"} - set(r.fieldnames or []):
             raise ValueError(f"用量文件缺少列：{sorted(miss)}")
         for row in r:
-            billed[(datetime.strptime(row["day"], "%Y-%m-%d").date().isoformat(), ids.get(row["key"], row["key"]))] += int(row["tokens"])
+            day = datetime.strptime(row["day"], "%Y-%m-%d").date().isoformat()
+            billed[(day, ids.get(row["key"], row["key"]))] += int(row["tokens"])
     for e in Audit().read():
         if e.get("event") == "model_call" and e.get("key"):
             day = datetime.fromisoformat(e["time"]).astimezone(timezone.utc).date().isoformat()

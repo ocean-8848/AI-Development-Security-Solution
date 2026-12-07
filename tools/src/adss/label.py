@@ -172,6 +172,7 @@ def register(sub) -> None:
             r = read(f)
             ok = r["visible"] is not False and (r["signature"] or f.suffix == ".txt")
             bad += not ok
-            print(f"{'✅' if ok else '⛔'} {f}  显式标识 {'需要人工查看' if r['visible'] is None else '有' if r['visible'] else '没有'}  元数据 {'有' if r['meta'] else '没有'}  签名 {'有效' if r['signature'] else '无效或没有'}")
+            visible = {None: "需要人工查看", True: "有", False: "没有"}[r["visible"]]
+            print(f"{'✅' if ok else '⛔'} {f}  显式标识 {visible}  元数据 {'有' if r['meta'] else '没有'}  签名 {'有效' if r['signature'] else '无效或没有'}")
         return 2 if bad else 0
     p.set_defaults(fn=go)

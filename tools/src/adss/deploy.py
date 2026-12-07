@@ -22,7 +22,10 @@ HOST_PATHS = re.compile(r"^(/|/etc|/root|/home|/var/run|/var/lib/(docker|kubelet
 
 
 def ai_service(image: str, name: str = "") -> tuple[str, int] | None:
-    return next(((n, port) for rx, n, port in AI_SERVICES if rx.search(image.lower())), None) or (("MCP Server", 0) if re.search(r"(^|[-_/])mcp([-_:/]|$)", f"{image} {name}".lower()) else None)
+    for rx, n, port in AI_SERVICES:
+        if rx.search(image.lower()):
+            return n, port
+    return ("MCP Server", 0) if re.search(r"(^|[-_/])mcp([-_:/]|$)", f"{image} {name}".lower()) else None
 
 
 def _image(f: Found, image: str, file: str, where: str, line: int = 1) -> None:
@@ -122,55 +125,79 @@ def _open_egress(rule: dict) -> str | None:
     return None
 
 
+def _pod(d: dict) -> tuple[dict, dict]:
+    """(pod spec, labels) of a Pod, of a CronJob, or of any workload with a template. ({}, {}) for another kind."""
+    spec = d.get("spec") or {}
+    if d.get("kind") == "Pod":
+        return spec, (d.get("metadata") or {}).get("labels") or {}
+    t = ((spec.get("jobTemplate") or {}).get("spec") or spec).get("template") or {}
+    return t.get("spec") or {}, (t.get("metadata") or {}).get("labels") or {}
+
+
+def _limits_egress(policy: dict, ns: str, labels: dict) -> bool:
+    """Does this NetworkPolicy restrict what the pod can reach?"""
+    spec = policy.get("spec") or {}
+    if (policy.get("metadata") or {}).get("namespace", "default") != ns or not _selects(spec.get("podSelector"), labels):
+        return False
+    return "Egress" in spec["policyTypes"] if spec.get("policyTypes") else "egress" in spec
+
+
+def _container(add, c: dict, pod: dict) -> None:
+    """The settings of one container. `add` reports with the name and the line of the workload."""
+    sc, psc = c.get("securityContext") or {}, pod.get("securityContext") or {}
+    if sc.get("privileged"):
+        add("B010", CRIT, "特权容器", c.get("name"), "CLD-11")
+    if sc.get("allowPrivilegeEscalation") is not False:
+        add("B022", LOW, "没有禁止提升权限", c.get("name"), "CLD-11")
+    if not (sc.get("runAsNonRoot") or psc.get("runAsNonRoot")):
+        add("B006", MED, "没有要求非 root 运行", c.get("name"), "CLD-11")
+    if caps := DANGEROUS_CAPS & {str(x).upper() for x in (sc.get("capabilities") or {}).get("add") or []}:
+        add("B012", HIGH, "高危能力", "、".join(sorted(caps)), "CLD-11")
+    if not (c.get("resources") or {}).get("limits"):
+        add("B023", LOW, "没有资源上限", c.get("name"), "CLD-11")
+    for e in c.get("env") or []:
+        if re.search(r"(?i)(secret|token|password|api_?key)", str(e.get("name"))) and len(str(e.get("value") or "")) >= 4:
+            add("B015", HIGH, "清单中有明文密钥", e["name"], "CLD-02")
+
+
 def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
     """docs: (manifest, file, text). Policies and workloads can be in different files, so all are read first."""
     f = Found()
-    policies = [(d, file) for d, file, _ in docs if d.get("kind") == "NetworkPolicy"]
+    policies = [d for d, _, _ in docs if d.get("kind") == "NetworkPolicy"]
     services = [(d, file) for d, file, _ in docs if d.get("kind") in ("Service", "Ingress")]
     for d, file, text in docs:
-        kind, meta, spec = d.get("kind"), d.get("metadata") or {}, d.get("spec") or {}
-        name, ns = meta.get("name", "?"), meta.get("namespace", "default")
-        pod, labels = {"Pod": (spec, meta.get("labels"))}.get(kind) or \
-            ((((spec.get("jobTemplate") or {}).get("spec") or spec).get("template") or {}).get("spec"), (((spec.get("jobTemplate") or {}).get("spec") or spec).get("template") or {}).get("metadata", {}).get("labels"))
-        if not pod or "containers" not in pod:
+        pod, labels = _pod(d)
+        if "containers" not in pod:
             continue
-        labels, ln = labels or {}, line_of(text, f"name: {name}")
+        kind, meta = d.get("kind"), d.get("metadata") or {}
+        name, ns = meta.get("name", "?"), meta.get("namespace", "default")
+        ln = line_of(text, f"name: {name}")
         add = lambda r, s, t, ev, c: f.add(r, s, t, file, f"{kind}/{name}: {ev}", c, ln)
         for k in ("hostNetwork", "hostPID", "hostIPC"):
             if pod.get(k):
                 add("B011", HIGH, "共用主机命名空间", k, "CLD-11")
         for v in pod.get("volumes") or []:
             if (hp := (v.get("hostPath") or {}).get("path")) is not None:
-                add("B013", CRIT if "sock" in hp or hp == "/" else HIGH if HOST_PATHS.search(hp) else MED, "挂载主机路径", hp, "CLD-11")
+                sev = CRIT if "sock" in hp or hp == "/" else HIGH if HOST_PATHS.search(hp) else MED
+                add("B013", sev, "挂载主机路径", hp, "CLD-11")
         if pod.get("automountServiceAccountToken") is not False:
             add("B020", MED, "自动挂载集群令牌，被注入的 Agent 可以调用集群 API", "automountServiceAccountToken 不是 false", "CLD-11")
         agentic = any("agent" in str(x).lower() or "sandbox" in str(x).lower() for x in [name, *labels.values()])
         if agentic and not pod.get("runtimeClassName"):
             add("B021", MED, "运行 Agent 的 Pod 没有使用隔离运行时（gVisor、Kata）", "没有 runtimeClassName", "CLD-14")
-        psc = pod.get("securityContext") or {}
         for c in (pod.get("containers") or []) + (pod.get("initContainers") or []):
-            sc, image = c.get("securityContext") or {}, str(c.get("image", ""))
+            image = str(c.get("image", ""))
             _image(f, image, file, f"{kind}/{name}", ln)
-            if sc.get("privileged"):
-                add("B010", CRIT, "特权容器", c.get("name"), "CLD-11")
-            if sc.get("allowPrivilegeEscalation") is not False:
-                add("B022", LOW, "没有禁止提升权限", c.get("name"), "CLD-11")
-            if not (sc.get("runAsNonRoot") or psc.get("runAsNonRoot")):
-                add("B006", MED, "没有要求非 root 运行", c.get("name"), "CLD-11")
-            if caps := DANGEROUS_CAPS & {str(x).upper() for x in (sc.get("capabilities") or {}).get("add") or []}:
-                add("B012", HIGH, "高危能力", "、".join(sorted(caps)), "CLD-11")
-            if not (c.get("resources") or {}).get("limits"):
-                add("B023", LOW, "没有资源上限", c.get("name"), "CLD-11")
-            for e in c.get("env") or []:
-                if re.search(r"(?i)(secret|token|password|api_?key)", str(e.get("name"))) and len(str(e.get("value") or "")) >= 4:
-                    add("B015", HIGH, "清单中有明文密钥", e["name"], "CLD-02")
-            if ai := ai_service(image, name):
-                for s, sfile in services:
-                    ss = s.get("spec") or {}
-                    if s["kind"] == "Service" and ss.get("type") in ("LoadBalancer", "NodePort") and ss.get("selector") and all(labels.get(k) == v for k, v in ss["selector"].items()):
-                        f.add("B014", HIGH, f"{ai[0]} 通过 {ss['type']} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
-        mine = [p for p, _ in policies if (p.get("metadata") or {}).get("namespace", "default") == ns and _selects((p.get("spec") or {}).get("podSelector"), labels)
-                and "Egress" in ((p.get("spec") or {}).get("policyTypes") or (["Egress"] if "egress" in (p.get("spec") or {}) else []))]
+            _container(add, c, pod)
+            if not (ai := ai_service(image, name)):
+                continue
+            for s, sfile in services:
+                ss = s.get("spec") or {}
+                if s["kind"] != "Service" or ss.get("type") not in ("LoadBalancer", "NodePort"):
+                    continue
+                if ss.get("selector") and all(labels.get(k) == v for k, v in ss["selector"].items()):
+                    f.add("B014", HIGH, f"{ai[0]} 通过 {ss['type']} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
+        mine = [p for p in policies if _limits_egress(p, ns, labels)]
         if not mine:
             add("B017", HIGH, "没有限制出站的 NetworkPolicy", f"命名空间 {ns}", "CLD-10")
         for p in mine:
@@ -219,10 +246,9 @@ def drift(agent: str, declared: dict, events: list[dict] | None = None) -> Found
     for e in events if events is not None else Audit().read():
         if e.get("agent") != agent:
             continue
-        ev = e.get("event")
-        key = ("hosts", e.get("host", "")) if ev == "egress" else ("tools", e.get("tool", "")) if ev == "decision" else ("models", e.get("model", "")) if ev == "model_call" else None
-        if key and key[1]:
-            seen[key] = seen.get(key, 0) + 1
+        kind, field = {"egress": ("hosts", "host"), "decision": ("tools", "tool"), "model_call": ("models", "model")}.get(e.get("event"), ("", ""))
+        if value := e.get(field, ""):
+            seen[kind, value] = seen.get((kind, value), 0) + 1
             hours[e["time"][:13]] = hours.get(e["time"][:13], 0) + 1
     title = {"hosts": "访问了基线之外的地址", "tools": "调用了基线之外的工具", "models": "使用了基线之外的模型"}
     for (kind, value), n in sorted(seen.items()):

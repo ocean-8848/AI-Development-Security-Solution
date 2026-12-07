@@ -127,7 +127,9 @@ def trial(cmd: list[str], declared: list[str], install: Path | None = None, time
 
 def decide(findings: Found) -> str:
     worst = max((x.severity for x in findings), default=0)
-    return "拒绝" if worst == CRIT or sum(x.severity == HIGH for x in findings) >= 3 else "只在隔离环境中使用，不接触公司代码" if worst == HIGH else "限制使用，整改后复评" if worst == MED else "准入"
+    if worst == CRIT or sum(x.severity == HIGH for x in findings) >= 3:
+        return "拒绝"
+    return {HIGH: "只在隔离环境中使用，不接触公司代码", MED: "限制使用，整改后复评"}.get(worst, "准入")
 
 
 def register(sub) -> None:

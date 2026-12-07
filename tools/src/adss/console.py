@@ -23,8 +23,20 @@ section{margin:12px 0;overflow-x:auto}table{border-collapse:collapse;width:100%;
 
 
 def _table(head: list[str], body: list[list], empty: str) -> str:
-    cell = lambda v: f'<td class="{html.escape(v[1])}">{html.escape(str(v[0]))}</td>' if isinstance(v, tuple) else f"<td>{html.escape(str(v))}</td>"
-    return "<table><tr>" + "".join(f"<th>{h}</th>" for h in head) + "</tr>" + "".join("<tr>" + "".join(map(cell, r)) + "</tr>" for r in body) + "</table>" if body else f"<p>{empty}</p>"
+    """A cell is a value, or (value, CSS class)."""
+    if not body:
+        return f"<p>{empty}</p>"
+
+    def cell(v) -> str:
+        if isinstance(v, tuple):
+            return f'<td class="{html.escape(v[1])}">{html.escape(str(v[0]))}</td>'
+        return f"<td>{html.escape(str(v))}</td>"
+    lines = ["".join(f"<th>{h}</th>" for h in head), *("".join(map(cell, r)) for r in body)]
+    return "<table>" + "".join(f"<tr>{x}</tr>" for x in lines) + "</table>"
+
+
+def _state(state: str, good: str, other: str = "bad") -> tuple[str, str]:
+    return state, "ok" if state == good else other
 
 
 def page() -> str:
@@ -34,18 +46,52 @@ def page() -> str:
     al = [a for a in siem.alerts() if a["state"] == "open"]
     ass, reg, pend = assets.listing(), registry.listing(), State().pending()
     when = lambda t: datetime.fromisoformat(t).astimezone().strftime("%m-%d %H:%M:%S") if "T" in str(t) else str(t)
-    nums = [("未处理告警", len(al), "bad" if al else "ok"), ("待批准操作", len(pend), "warn" if pend else "ok"), ("待复核决定", len(decision.pending()), ""), ("AI 资产", len(ass), ""), ("到期事项", len(assets.due()), ""),
-            ("已发布组件", sum(r["state"] == "published" for r in reg), ""), ("审计记录", n, ""), ("日志链", "断裂" if broken else "完整", "bad" if broken else "ok")]
+    nums = [
+        ("未处理告警", len(al), "bad" if al else "ok"),
+        ("待批准操作", len(pend), "warn" if pend else "ok"),
+        ("待复核决定", len(decision.pending()), ""),
+        ("AI 资产", len(ass), ""),
+        ("到期事项", len(assets.due()), ""),
+        ("已发布组件", sum(r["state"] == "published" for r in reg), ""),
+        ("审计记录", n, ""),
+        ("日志链", "断裂" if broken else "完整", "bad" if broken else "ok"),
+    ]
     skip = {"time", "prev", "event", "component", "agent", "user"}
     parts = [
-        ("告警", _table(["时间", "等级", "规则", "对象", "次数", "编号"], [[when(a["last"]), (a["severity"], a["severity"]), f"{a['rule']} {a['title']}", a["grp"], a["count"], a["id"]] for a in reversed(al)], "没有未处理的告警。")),
-        ("处置", _table(["编号", "剧本", "状态", "止损用时"], [[c["id"], c["playbook"], c["state"], f"{(c['contained'] or c['opened']) - c['opened']:.1f} 秒"] for c in playbook.listing()], "没有处置记录。")),
-        ("等待批准的工具调用", _table(["编号", "Agent", "工具", "信任 × 风险"], [[i, d["agent"], d["tool"], f"{d['trust']} × {d['risk']}"] for i, d, _ in pend], "没有等待批准的调用。批准在终端中完成。")),
-        ("AI 资产", _table(["编号", "名称", "等级", "状态", "下次复审"], [[a["id"], a["name"], a["level"], (a["state"], "ok" if a["state"] == "approved" else "warn"), a["next_review"] or "-"] for a in ass], "还没有登记资产。")),
-        ("Agent 身份", _table(["Agent", "状态"], [[x["id"], (x["state"], "ok" if x["state"] == "active" else "bad")] for x in identity.listing()], "还没有 Agent 身份。")),
-        ("组件仓库", _table(["名称", "版本", "状态", "扫描", "发布 → 评审"], [[r["name"], r["version"], (r["state"], "ok" if r["state"] == "published" else "bad" if r["state"] in ("revoked", "rejected") else "warn"), r["report"]["verdict"], f"{r['publisher']} → {r['reviewer'] or '-'}"] for r in reg], "仓库是空的。")),
-        ("密钥", _table(["名称", "可用的 Agent", "状态"], [[s["name"], "、".join(s["allow"]), (s["state"], "ok" if s["state"] == "active" else "bad")] for s in secretstore.listing()], "密钥库是空的。")),
-        ("最近的记录", _table(["时间", "组件", "事件", "主体", "内容"], [[when(e["time"]), e.get("component", "gate"), e["event"], e.get("agent") or e.get("user") or "", canonical({k: v for k, v in e.items() if k not in skip})[:220]] for e in reversed(ev[-40:])], "还没有记录。")),
+        ("告警", _table(
+            ["时间", "等级", "规则", "对象", "次数", "编号"],
+            [[when(a["last"]), (a["severity"], a["severity"]), f"{a['rule']} {a['title']}", a["grp"], a["count"], a["id"]] for a in reversed(al)],
+            "没有未处理的告警。")),
+        ("处置", _table(
+            ["编号", "剧本", "状态", "止损用时"],
+            [[c["id"], c["playbook"], c["state"], f"{(c['contained'] or c['opened']) - c['opened']:.1f} 秒"] for c in playbook.listing()],
+            "没有处置记录。")),
+        ("等待批准的工具调用", _table(
+            ["编号", "Agent", "工具", "信任 × 风险"],
+            [[i, d["agent"], d["tool"], f"{d['trust']} × {d['risk']}"] for i, d, _ in pend],
+            "没有等待批准的调用。批准在终端中完成。")),
+        ("AI 资产", _table(
+            ["编号", "名称", "等级", "状态", "下次复审"],
+            [[a["id"], a["name"], a["level"], _state(a["state"], "approved", "warn"), a["next_review"] or "-"] for a in ass],
+            "还没有登记资产。")),
+        ("Agent 身份", _table(
+            ["Agent", "状态"],
+            [[x["id"], _state(x["state"], "active")] for x in identity.listing()],
+            "还没有 Agent 身份。")),
+        ("组件仓库", _table(
+            ["名称", "版本", "状态", "扫描", "发布 → 评审"],
+            [[r["name"], r["version"], _state(r["state"], "published", "bad" if r["state"] in ("revoked", "rejected") else "warn"),
+              r["report"]["verdict"], f"{r['publisher']} → {r['reviewer'] or '-'}"] for r in reg],
+            "仓库是空的。")),
+        ("密钥", _table(
+            ["名称", "可用的 Agent", "状态"],
+            [[s["name"], "、".join(s["allow"]), _state(s["state"], "active")] for s in secretstore.listing()],
+            "密钥库是空的。")),
+        ("最近的记录", _table(
+            ["时间", "组件", "事件", "主体", "内容"],
+            [[when(e["time"]), e.get("component", "gate"), e["event"], e.get("agent") or e.get("user") or "",
+              canonical({k: v for k, v in e.items() if k not in skip})[:220]] for e in reversed(ev[-40:])],
+            "还没有记录。")),
     ]
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ADSS 控制台</title><style>{CSS}</style><main>
 <h1>ADSS 控制台</h1><p>只读。批准、处置和恢复在终端中由本人完成。</p><div class="nums">{"".join(f'<div class="num"><b class="{c}">{v}</b><span>{t}</span></div>' for t, v, c in nums)}</div>

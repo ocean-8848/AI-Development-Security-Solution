@@ -25,6 +25,10 @@ def _jsonc(text: str) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+# The agent itself needs these. Any other secret is one that it can leak.
+OWN_SECRETS = {"GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}
+
+
 def devcontainer(d: dict, text: str, file: str) -> Found:
     f = Found()
     for k in ("initializeCommand", "onCreateCommand", "updateContentCommand", "postCreateCommand", "postStartCommand", "postAttachCommand"):
@@ -32,7 +36,9 @@ def devcontainer(d: dict, text: str, file: str) -> Found:
             continue
         cmd = json.dumps(d[k], ensure_ascii=False)
         bad = [x for x in scan_text(cmd, "script", file) if x.severity >= HIGH]
-        f.add("I001", HIGH if bad or k == "initializeCommand" else MED, "打开仓库时自动在本机运行命令" if k == "initializeCommand" else "打开仓库时自动运行命令", file, f"{k}: {cmd}", "CLD-06", line_of(text, k))
+        on_host = k == "initializeCommand"  # the others run inside the container
+        title = "打开仓库时自动在本机运行命令" if on_host else "打开仓库时自动运行命令"
+        f.add("I001", HIGH if bad or on_host else MED, title, file, f"{k}: {cmd}", "CLD-06", line_of(text, k))
     args = " ".join(map(str, d.get("runArgs") or []))
     if d.get("privileged") or re.search(r"--privileged|--(network|net|pid)[= ]host|SYS_ADMIN", args):
         f.add("I002", HIGH, "开发容器权限过大", file, args or "privileged", "CLD-11")
@@ -84,13 +90,15 @@ def github(text: str, file: str) -> Found:
         ln = line_of(text, f"{jn}:")
         for s in job.get("steps") or []:
             uses = str((s or {}).get("uses", ""))
-            if uses and not uses.startswith("./") and not re.search(r"@[0-9a-f]{40}$|@sha256:", uses) and (AGENT_ACTION.search(uses) or not re.match(r"(actions|github)/", uses)):
+            if not uses or uses.startswith("./") or re.search(r"@[0-9a-f]{40}$|@sha256:", uses):
+                continue
+            if AGENT_ACTION.search(uses) or not re.match(r"(actions|github)/", uses):
                 f.add("I011", MED, "Action 没有锁定到提交哈希", file, uses, "SCM-06", line_of(text, uses))
         if not AGENT_ACTION.search(body):
             continue
         perms = job.get("permissions", d.get("permissions"))
         writes = perms in (None, "write-all") or (isinstance(perms, dict) and any(v == "write" for v in perms.values()))
-        named = {x for x in re.findall(r"secrets\.([A-Za-z0-9_]+)", body) if not re.search(r"(?i)^(GITHUB_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)$", x)}
+        named = {x for x in re.findall(r"secrets\.([A-Za-z0-9_]+)", body) if x.upper() not in OWN_SECRETS}
         if hot and (writes or named):
             f.add("I012", CRIT if named else HIGH, "外部人员可以触发的 AI Agent 有写权限或密钥", file,
                   f"{jn}: 触发 {'、'.join(hot)}；" + (f"密钥 {'、'.join(sorted(named))}" if named else f"permissions {perms or '默认'}"), "PDL-17", ln)

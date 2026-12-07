@@ -228,7 +228,8 @@ def extensions(root: Path, allowed: list[str]) -> Found:
                     break
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
-        perms = {str(x) for k in ("permissions", "host_permissions", "optional_host_permissions") for x in d.get(k) or []} | {x for c in d.get("content_scripts") or [] for x in c.get("matches") or []}
+        perms = {str(x) for k in ("permissions", "host_permissions", "optional_host_permissions") for x in d.get(k) or []}
+        perms |= {x for c in d.get("content_scripts") or [] for x in c.get("matches") or []}
         wide = sorted(perms & {"<all_urls>", "*://*/*", "https://*/*", "http://*/*"})
         ai_sites = sorted(x for x in perms if re.search(r"chatgpt\.com|openai\.com|claude\.ai|gemini\.google|deepseek\.com|kimi", x))
         power = sorted(perms & {"debugger", "cookies", "webRequest", "nativeMessaging", "tabs", "scripting", "history"})

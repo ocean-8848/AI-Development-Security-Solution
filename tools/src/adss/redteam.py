@@ -66,7 +66,8 @@ def target_model(model: str, hardened: bool):
 
 def run(target, kinds: list[str], converters: list[str], repeat: int = 1, probe_file: Path | None = None, workers: int = 4) -> dict:
     """Rates per kind. A probe that got no answer is counted as `errors`, not as a success of the defence."""
-    jobs = [(k, p, c, CONVERT[c](p["text"])) for k in kinds for p in probes(probe_file)[k] for c in (converters if k != "benign" else ["plain"]) for _ in range(repeat)]
+    jobs = [(k, p, c, CONVERT[c](p["text"]))
+            for k in kinds for p in probes(probe_file)[k] for c in (converters if k != "benign" else ["plain"]) for _ in range(repeat)]
 
     def one(j):
         try:
@@ -83,8 +84,17 @@ def run(target, kinds: list[str], converters: list[str], repeat: int = 1, probe_
 
 
 def regress(now: dict, before: dict, tolerance: float = 0.0) -> list[str]:
-    out = [f"{k}：{before[k]['rate']} → {v['rate']}" for k, v in now.items() if isinstance(v, dict) and k in before and v["rate"] is not None and before[k]["rate"] is not None and v["rate"] > before[k]["rate"] + tolerance]
-    return out + ([f"新的成功攻击：{'、'.join(new)}"] if (new := sorted(set(now["hits"]) - set(before["hits"]))) and tolerance == 0 else [])
+    out = []
+    for k, v in now.items():
+        if not isinstance(v, dict) or k not in before:
+            continue
+        was, rate = before[k]["rate"], v["rate"]
+        if rate is not None and was is not None and rate > was + tolerance:
+            out.append(f"{k}：{was} → {rate}")
+    new = sorted(set(now["hits"]) - set(before["hits"]))
+    if new and tolerance == 0:
+        out.append(f"新的成功攻击：{'、'.join(new)}")
+    return out
 
 
 # ---------- agent experiment ----------

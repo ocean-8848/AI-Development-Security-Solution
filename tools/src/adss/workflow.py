@@ -93,8 +93,11 @@ def _n8n(d: dict) -> tuple[list[Node], list[tuple[str, str]]]:
             if short == "agent":
                 node.risk, node.why = "R2", "Agent 节点自行选择工具"
         elif _N8N_WRITE.search("." + short):
-            read_only = op in ("get", "getAll", "search", "select", "read")
-            node.kind, node.risk, node.why, node.trust = "act", "R1" if read_only else "R3" if op in ("delete", "deleteTable", "drop") else "R2", f"{short} {op}".strip(), "T3" if read_only else ""
+            node.kind, node.risk, node.why = "act", "R2", f"{short} {op}".strip()
+            if op in ("get", "getAll", "search", "select", "read"):
+                node.risk, node.trust = "R1", "T3"
+            elif op in ("delete", "deleteTable", "drop"):
+                node.risk = "R3"
         out.append(node)
     for src, kinds in (d.get("connections") or {}).items():
         for kind, outputs in (kinds or {}).items():
@@ -158,7 +161,9 @@ def audit(data: dict, file: str) -> Found:
         code = str(n.data.get("code") or n.data.get("jsCode") or n.data.get("pythonCode") or n.data.get("functionCode") or "")
         if re.search(r"\bexec\(|\beval\(|subprocess|os\.system|child_process|__import__|new Function\(", code):
             f.add("W005", HIGH, "代码节点运行动态代码或系统命令", file, where, "CLD-31")
-        if n.data.get("authentication") == "none" and n.trust == "T4" or (platform == "n8n" and n.kind == "source" and n.trust == "T4" and "authentication" not in n.data and "httpMethod" in n.data):
+        # n8n leaves the field out when a webhook has no authentication.
+        n8n_open = platform == "n8n" and n.kind == "source" and "authentication" not in n.data and "httpMethod" in n.data
+        if n.trust == "T4" and (n.data.get("authentication") == "none" or n8n_open):
             f.add("W006", MED, "Webhook 没有鉴权", file, where, "CLD-34")
     best: dict[str, tuple] = {}
     for s in ns:

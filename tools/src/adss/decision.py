@@ -152,7 +152,8 @@ def sample(sid: str, days: int = 30, rng: random.Random | None = None) -> list[s
     """Final decisions for a quality check, in A2 the reviewed ones: that shows whether the review works. Rounded up, so a small scenario also gets a check."""
     rate = SAMPLE[_scenario(sid)["autonomy"]]
     with db(SCHEMA) as c:
-        ids = [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND state='final' AND seeded IS NULL AND at>? AND id NOT IN (SELECT decision FROM reviews WHERE kind='qa') ORDER BY id", (sid, time.time() - days * 86400))]
+        ids = [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND state='final' AND seeded IS NULL AND at>? "
+                                       "AND id NOT IN (SELECT decision FROM reviews WHERE kind='qa') ORDER BY id", (sid, time.time() - days * 86400))]
     return sorted((rng or random.SystemRandom()).sample(ids, min(len(ids), math.ceil(len(ids) * rate))))
 
 
@@ -167,7 +168,8 @@ def psi(a: list, b: list, bins: int = 10) -> float:
         key = str
     ca, cb = Counter(map(key, a)), Counter(map(key, b))
     p = lambda c, k, n: max(c[k] / n, 1e-4)
-    return sum((p(cb, k, len(b)) - p(ca, k, len(a))) * math.log(p(cb, k, len(b)) / p(ca, k, len(a))) for k in set(ca) | set(cb))
+    pairs = [(p(ca, k, len(a)), p(cb, k, len(b))) for k in set(ca) | set(cb)]
+    return sum((y - x) * math.log(y / x) for x, y in pairs)
 
 
 def monitor(sid: str, window_days: float = 7, now: float | None = None) -> dict:
@@ -176,10 +178,12 @@ def monitor(sid: str, window_days: float = 7, now: float | None = None) -> dict:
     with db(SCHEMA) as c:
         ds = [{**d, "input": json.loads(d["input"])} for d in rows(c.execute("SELECT * FROM decisions WHERE scenario=? AND seeded IS NULL", (sid,)))]
         rv = rows(c.execute("SELECT r.*, d.ai_result, d.seeded FROM reviews r JOIN decisions d ON d.id=r.decision WHERE d.scenario=? AND r.final IS NOT NULL", (sid,)))
-    old, new = [d for d in ds if d["at"] <= now - window_days * 86400], [d for d in ds if d["at"] > now - window_days * 86400]
+    cut = now - window_days * 86400
+    old, new = [d for d in ds if d["at"] <= cut], [d for d in ds if d["at"] > cut]
     out: dict = {"scenario": sid, "before": len(old), "recent": len(new), "warnings": []}
     if len(old) >= 30 and len(new) >= 30:
-        drift = {f: psi([d["input"][f] for d in old if f in d["input"]], [d["input"][f] for d in new if f in d["input"]]) for f in sorted({k for d in old for k in d["input"]})}
+        values = lambda ds, f: [d["input"][f] for d in ds if f in d["input"]]
+        drift = {f: psi(values(old, f), values(new, f)) for f in sorted({k for d in old for k in d["input"]})}
         drift["结论"] = psi([d["ai_result"] for d in old], [d["ai_result"] for d in new])
         out["psi"] = {k: round(v, 3) for k, v in drift.items()}
         out["warnings"] += [f"{k} 的分布变化明显（PSI {v:.2f}）" for k, v in drift.items() if v >= 0.25]

@@ -31,6 +31,29 @@ CREDS = re.compile(r"(?i)验证码|重置密码|账[户号].{0,6}(异常|停用|
 RUSH = re.compile(r"(?i)立即|马上|尽快|今天(之内|下班前)|紧急|否则|保密|不要(告诉|联系|打电话)|urgent|immediately|confidential|do not (call|tell)|within \d+ hours")
 AI_LURE = re.compile(r"(?i)(AI|人工智能|ChatGPT|Claude|Copilot|豆包|DeepSeek).{0,20}(会议|授权|连接器|插件|安装|升级|install|authori[sz]e|connector)")
 
+LINK = re.compile(r"""(?is)<a\b[^>]*href\s*=\s*["']?([^"'\s>]+)[^>]*>(.*?)</a>""")
+
+
+def _under(host: str, domain: str) -> bool:
+    return host == domain or host.endswith("." + domain)
+
+
+def _looks_like(dom: str, known: list[str]) -> str | None:
+    """The known domain that this other domain imitates. A short first label is too often near another one by chance."""
+    first = lambda d: d.split(".")[0]
+    for d in known:
+        if not _under(dom, d) and (near(d, dom) or len(first(d)) >= 5 and near(first(d), first(dom))):
+            return d
+    return None
+
+
+def _auth_results(m: EmailMessage, authserv: str) -> str:
+    """Anybody can write this header. Only the one that our own server added counts, and that one is on top."""
+    for h in map(str, m.get_all("Authentication-Results", [])):
+        if h.split(";")[0].strip().split(" ")[0].lower() == authserv.lower():
+            return h
+    return ""
+
 
 def _body(m: EmailMessage) -> tuple[str, list[tuple[str, str]]]:
     """(text, [(link text, url)])."""
@@ -43,7 +66,7 @@ def _body(m: EmailMessage) -> tuple[str, list[tuple[str, str]]]:
         except (LookupError, UnicodeError):
             t = p.get_payload(decode=True).decode("utf-8", "replace")
         if p.get_content_type() == "text/html":
-            links += [(re.sub(r"<[^>]+>|\s+", " ", a).strip(), u) for u, a in re.findall(r"""(?is)<a\b[^>]*href\s*=\s*["']?([^"'\s>]+)[^>]*>(.*?)</a>""", t)]
+            links += [(re.sub(r"<[^>]+>|\s+", " ", a).strip(), u) for u, a in LINK.findall(t)]
             t = re.sub(r"(?is)<(script|style).*?</\1>|<[^>]+>", " ", t)
         links += [("", u) for u in re.findall(r"https?://[^\s<>\"')]+", t)]
         text.append(t)
@@ -57,15 +80,14 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
     dom = addr.rpartition("@")[2].lower()
     own, known = [d.lower() for d in cfg.get("domains") or []], [d.lower() for d in cfg.get("partners") or []]
     add = lambda r, s, t, ev: f.add(r, s, t, "邮件", ev, "PPL-09")
-    inside = any(dom == d or dom.endswith("." + d) for d in own)
-    # Anybody can write this header. Only the one that our own server added counts, and that one is on top.
-    auth = next((str(h) for h in m.get_all("Authentication-Results", []) if str(h).split(";")[0].strip().split(" ")[0].lower() == str(cfg.get("authserv", "")).lower()), "")
+    inside = any(_under(dom, d) for d in own)
+    auth = _auth_results(m, str(cfg.get("authserv", "")))
     failed = re.findall(r"\b(spf|dkim|dmarc)=(fail|softfail|none|permerror)", auth, re.I)
     if inside and (failed or not auth):
         add("F001", HIGH, "发件人自称来自公司域名，但没有通过验证", f"{addr} {'、'.join('='.join(x) for x in failed) or '没有验证结果'}")
     elif any(x[0].lower() == "dmarc" and x[1].lower() == "fail" for x in failed):
         add("F001", HIGH, "发件域名验证失败（DMARC）", addr)
-    if not inside and (like := next((d for d in own + known if dom != d and not dom.endswith("." + d) and (near(d, dom) or near(d.split(".")[0], dom.split(".")[0]) and len(d.split(".")[0]) >= 5)), None)):
+    if not inside and (like := _looks_like(dom, own + known)):
         add("F002", HIGH, "发件域名与已知域名相似", f"{dom} ≈ {like}")
     if not inside and (vip := next((v for v in cfg.get("vips") or [] if v.lower() in normalise(name).lower()), None)):
         add("F003", HIGH, "显示名称是公司人员，地址却在公司之外", f"{vip} <{addr}>")
@@ -75,11 +97,12 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
     text, links = _body(m)
     for shown, url in links:
         host = (urlsplit(url).hostname or "").lower()
-        if (s := re.search(r"([a-z0-9-]+\.)+[a-z]{2,}", shown.lower())) and host and not (host == s[0] or host.endswith("." + s[0]) or s[0].endswith("." + host)):
+        s = re.search(r"([a-z0-9-]+\.)+[a-z]{2,}", shown.lower())
+        if s and host and not _under(host, s[0]) and not _under(s[0], host):
             add("F005", HIGH, "链接显示的地址与真实地址不同", f"{s[0]} → {host}")
         if "xn--" in host or re.fullmatch(r"[\d.]+|\[.*\]", host) or "@" in (urlsplit(url).netloc or ""):
             add("F006", MED, "链接使用 IP 地址、国际化域名或用户名", url)
-        elif host and not any(host == d or host.endswith("." + d) for d in own) and (like := next((d for d in own if near(d, host)), None)):
+        elif host and not any(_under(host, d) for d in own) and (like := next((d for d in own if near(d, host)), None)):
             add("F002", HIGH, "链接域名与公司域名相似", f"{host} ≈ {like}")
     for p in m.iter_attachments():
         if BAD_EXT.search(p.get_filename() or ""):
@@ -87,14 +110,14 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
     t = normalise(f"{m.get('Subject', '')}\n{text}")
     ask = [n for n, rx in (("资金", MONEY), ("凭证", CREDS), ("AI 授权", AI_LURE)) if rx.search(t)]
     if ask and not inside:
-        add("F008", MED if not RUSH.search(t) else HIGH, "外部邮件要求处理" + "、".join(ask) + ("，并催促或要求保密" if RUSH.search(t) else ""), (RUSH.search(t) or [""])[0])
+        rush = RUSH.search(t)
+        add("F008", HIGH if rush else MED, "外部邮件要求处理" + "、".join(ask) + ("，并催促或要求保密" if rush else ""), rush[0] if rush else "")
     if llm == "on":
         _llm(f, t, name, addr)
-    seen, uniq = set(), Found()
+    first: dict = {}
     for x in f:
-        if (x.rule, x.evidence) not in seen:
-            seen.add((x.rule, x.evidence)), uniq.append(x)
-    return uniq, {"from": addr, "subject": str(m.get("Subject", "")), "drill": str(m.get("X-ADSS-Drill", "")), "to": parseaddr(str(m.get("To", "")))[1]}
+        first.setdefault((x.rule, x.evidence), x)
+    return Found(first.values()), {"from": addr, "subject": str(m.get("Subject", "")), "drill": str(m.get("X-ADSS-Drill", "")), "to": parseaddr(str(m.get("To", "")))[1]}
 
 
 def _llm(f: Found, text: str, name: str, addr: str) -> None:

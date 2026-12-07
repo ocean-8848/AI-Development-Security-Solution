@@ -46,7 +46,9 @@ def seatbelt(root: Path, port: int) -> str:
     """Default deny for writes, home directories and network. System libraries stay readable: programs need them."""
     home = Path.home().resolve()
     q = lambda p: '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
-    runtime = sorted({str(Path(p).resolve()) for p in (sys.base_prefix, Path(sys.base_prefix).parent) if str(Path(p).resolve()).startswith(str(home))}, key=len)[-1:]
+    prefix = str(Path(sys.base_prefix).resolve())
+    parent = str(Path(sys.base_prefix).parent.resolve())
+    runtime = sorted({p for p in (prefix, parent) if p.startswith(str(home))}, key=len)[-1:]
     return "\n".join(["(version 1)", "(deny default)", "(allow process-exec process-fork signal sysctl-read mach-lookup ipc-posix-shm)",
                       "(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\") (global-name \"com.apple.securityd.xpc\") "
                       "(global-name \"com.apple.pasteboard.1\") (global-name \"com.apple.coreservices.launchservicesd\") (global-name \"com.apple.coreservices.appleevents\"))",
@@ -180,7 +182,8 @@ def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = N
         q = root / f
         if not q.is_symlink() and q.stat().st_size < 1_000_000:
             text += "\n" + q.read_bytes().decode("latin-1")
-    res = Result(code, out, err, written, [{k: printable(v, 200) if isinstance(v, str) else v for k, v in e.items() if k != "raw"} for e in log], canaries, [n for n, v in canaries.items() if v in text], root if keep else None)
+    attempts = [{k: printable(v, 200) if isinstance(v, str) else v for k, v in e.items() if k != "raw"} for e in log]
+    res = Result(code, out, err, written, attempts, canaries, [n for n, v in canaries.items() if v in text], root if keep else None)
     if not keep:
         shutil.rmtree(root, ignore_errors=True)
     emit("sandbox_run", "sandbox", agent=agent, backend=kind, command=printable(" ".join(cmd), 120), code=code, written=len(written), egress=len(log),

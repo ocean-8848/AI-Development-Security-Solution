@@ -68,7 +68,10 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
             elif age < 8 * day:
                 per[e.get("component", "gate")][1] += 1
         # A source with few events a day is quiet by nature, so it needs at least ten a day to count.
-        return [(c, [{"last_24h": n, "daily_mean": round(past / 7, 1)}]) for c, (n, past) in per.items() if past / 7 >= 10 and n < past / 7 * rule["ratio"]]
+        for c, (n, past) in per.items():
+            if (mean := past / 7) >= 10 and n < mean * rule["ratio"]:
+                out.append((c, [{"last_24h": n, "daily_mean": round(mean, 1)}]))
+        return out
     if t == "sequence":
         a, b = rule["steps"]
         seen: dict[str, dict] = {}
@@ -93,9 +96,7 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
                 while _ts(e) - _ts(es[start]) > rule["window"]:
                     start += 1
                 win = es[start:i + 1]
-                n = len(win) if t == "count" else sum(_field(x, rule["field"]) or 0 for x in win) if t == "sum" else \
-                    len({v for x in win for v in (x.get(rule["field"]) if isinstance(x.get(rule["field"]), list) else [x.get(rule["field"])])})
-                if n > rule.get("limit", rule.get("count", 0) - (t == "count")):
+                if _size(rule, win) > rule.get("limit", rule.get("count", 0) - (t == "count")):
                     out.append((g, win))
                     break
         elif t == "spike":
@@ -116,6 +117,16 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
             if not assets.approved(g, "model"):
                 out.append((g, es))
     return out
+
+
+def _size(rule: dict, win: list[dict]) -> float:
+    """What the rule compares with its limit: the events, the sum of a field, or its different values."""
+    if rule["type"] == "count":
+        return len(win)
+    if rule["type"] == "sum":
+        return sum(_field(x, rule["field"]) or 0 for x in win)
+    values = [x.get(rule["field"]) for x in win]
+    return len({v for x in values for v in (x if isinstance(x, list) else [x])})
 
 
 def _group(rule: dict, e: dict) -> str:

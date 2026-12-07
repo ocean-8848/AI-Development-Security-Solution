@@ -121,7 +121,10 @@ def plan(name: str, params: dict) -> list[dict]:
             out.append({"manual": s["manual"]})
             continue
         args = {k: re.sub(r"\{(\w+)\}", lambda m: params.get(m[1], ""), v) for k, v in (s.get("with") or {}).items()}
-        out.append({"do": s["do"], "with": args} if all(args.values()) else {"manual": f"告警中没有 {'、'.join(k for k, v in args.items() if not v)}，请人工确认后执行 {s['do']}"})
+        if missing := [k for k, v in args.items() if not v]:
+            out.append({"manual": f"告警中没有 {'、'.join(missing)}，请人工确认后执行 {s['do']}"})
+        else:
+            out.append({"do": s["do"], "with": args})
     return out
 
 

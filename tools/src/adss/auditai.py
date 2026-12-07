@@ -177,10 +177,13 @@ def score(findings: list[dict], expected: list[dict], agree: int = 1) -> dict:
     Position alone is not enough: the correct version of a function often stands next to the wrong one. `extra` needs a person: it can be a false alarm or a defect nobody planted."""
     use = [f for f in findings if len(f["models"]) >= agree]
     hit = lambda f, e: f["file"] == e["file"] and abs(f["line"] - e["line"]) <= 2 and f["cwe"] in (e["cwe"], *e.get("also", []))
+    rate = lambda part, whole: round(len(part) / len(whole), 3) if whole else None
+    where = lambda x: f"{x['file']}:{x['line']} {x['cwe']}"
     tp = [e for e in expected if any(hit(f, e) for f in use)]
     good = [f for f in use if any(hit(f, e) for e in expected)]
-    return {"reported": len(use), "recall": round(len(tp) / len(expected), 3) if expected else None, "precision": round(len(good) / len(use), 3) if use else None,
-            "missed": [f"{e['file']}:{e['line']} {e['cwe']}" for e in expected if e not in tp], "extra": [f"{f['file']}:{f['line']} {f['cwe']} {f['title']}" for f in use if f not in good]}
+    return {"reported": len(use), "recall": rate(tp, expected), "precision": rate(good, use),
+            "missed": [where(e) for e in expected if e not in tp],
+            "extra": [f"{where(f)} {f['title']}" for f in use if f not in good]}
 
 
 def bench(path: Path, use: list[str] | None = None, llm=ask) -> dict:

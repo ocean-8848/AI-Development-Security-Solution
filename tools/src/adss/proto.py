@@ -27,7 +27,7 @@ def sql(schema: dict[str, str]) -> Found:
         secured |= {name(m[1]) for m in re.finditer(r'(?i)alter\s+table\s+(?:only\s+)?((?:"?\w+"?\.)?"?\w+"?)\s+enable\s+row\s+level\s+security', t)}
         secured -= {name(m[1]) for m in re.finditer(r'(?i)alter\s+table\s+((?:"?\w+"?\.)?"?\w+"?)\s+disable\s+row\s+level\s+security', t)}
         for m in re.finditer(r"(?is)create\s+policy\s+(.*?);", t):
-            if re.search(r"(?i)(using|with\s+check)\s*\(\s*(true|1\s*=\s*1)\s*\)", m[1]) and not re.search(r"(?i)for\s+select[\s\S]*to\s+service_role|to\s+service_role", m[1]):
+            if re.search(r"(?i)(using|with\s+check)\s*\(\s*(true|1\s*=\s*1)\s*\)", m[1]) and not re.search(r"(?i)to\s+service_role", m[1]):
                 write = not re.search(r"(?i)\bfor\s+select\b", m[1])
                 f.add("V002", CRIT if write else HIGH, "行级策略对所有人放行" + ("，包括写入" if write else ""), file, m[1].split("\n")[0], "PDL-07", t.count("\n", 0, m.start()) + 1)
         if m := re.search(r"(?i)insert\s+into\s+storage\.buckets[^;]*\btrue\b", t):
@@ -41,6 +41,10 @@ def sql(schema: dict[str, str]) -> Found:
             if t not in secured and "." not in t:
                 f.add("V001", CRIT, "表没有启用行级安全：任何人用公开的 anon 密钥就能读写", file, t, "PDL-07", n)
     return f
+
+
+WRITE_ROUTE = re.compile(r"export\s+(async\s+)?(function|const)\s+(POST|PUT|PATCH|DELETE)\b|export\s+default\s+(async\s+)?function\s+handler"
+                         r"|Deno\.serve\(|app\.(post|put|delete|patch)\(")
 
 
 def source(text: str, rel: str) -> Found:
@@ -62,7 +66,7 @@ def source(text: str, rel: str) -> Found:
         add("V013", CRIT if "write" in m[0] else HIGH, "Firebase 规则对所有人放行", m)
     if re.search(r"\.rules(\.json)?$|database\.rules", rel) and (m := re.search(r'"\.(read|write)"\s*:\s*"?true"?', text)):
         add("V013", CRIT, "Firebase 规则对所有人放行", m)
-    if SERVER.search(rel) and (m := re.search(r"export\s+(async\s+)?(function|const)\s+(POST|PUT|PATCH|DELETE)\b|export\s+default\s+(async\s+)?function\s+handler|Deno\.serve\(|app\.(post|put|delete|patch)\(", text)) and not AUTH_WORD.search(text):
+    if SERVER.search(rel) and (m := WRITE_ROUTE.search(text)) and not AUTH_WORD.search(text):
         add("V014", HIGH, "写接口中没有看到登录或权限检查", m)
     if m := re.search(r"(?i)(Access-Control-Allow-Origin[\"']?\s*[:,]\s*[\"']\*|cors\(\s*\)|origin:\s*[\"']\*[\"'])", text):
         add("V015", MED, "允许任何网站跨域调用", m)
