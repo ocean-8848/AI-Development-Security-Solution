@@ -48,6 +48,7 @@ def test_gate_people(repo):
     assert rules(prgate.check(r, "HEAD~1")[0]) == {"R004"}
     assert "R003" in rules(prgate.check(r, "HEAD~1", approver="Ann@corp.example")[0])
     assert "R003" in rules(prgate.check(r, "HEAD~1", requester="pm@corp.example", approver="pm@corp.example")[0])
+    assert "R003" in rules(prgate.check(r, "HEAD~1", approver="copilot[bot]")[0]) and "R003" not in rules(prgate.check(r, "HEAD~1", approver="claude.m@corp.example")[0])
     commit({"a.py": "x = 2\n"}, "bot", "Claude <noreply@anthropic.com>")
     assert "R001" in rules(prgate.check(r, "HEAD~1", approver="bob@corp.example")[0])
 
@@ -97,7 +98,14 @@ def test_design_review():
     assert r["level"] == "S3" and {"Q010", "Q012", "Q020"} <= rules(r["findings"]) and r["card"]["type"] == "agent" and r["card"]["reads_t4"]
     assert "Q002" not in rules(r["findings"])
     r = design.review(text, lambda *a, **k: (facts(actions=[{"name": "退款", "risk": "R3", "human_confirms": True, "quote": "不存在的原文"}]), "m"))
-    assert "Q010" not in rules(r["findings"]) and "Q002" in rules(r["findings"])
+    assert {"Q010", "Q002"} <= rules(r["findings"])  # T4 x R3 is denied by the matrix, with or without a person
+
+
+@pytest.mark.parametrize("trust,risk,confirms,rule", [("T4", "R2", True, "Q010"), ("T3", "R3", True, "Q010"), ("T3", "R2", False, "Q011"), ("T3", "R2", True, None),
+                                                      ("T4", "R1", False, "Q011"), ("T2", "R2", False, "Q011"), ("T1", "R3", False, "Q011"), ("T1", "R2", False, None)])
+def test_design_review_follows_the_matrix(trust, risk, confirms, rule):
+    x = facts(inputs=[{"name": "来源", "trust": trust, "quote": "q"}], actions=[{"name": "操作", "risk": risk, "human_confirms": confirms, "quote": "q"}])
+    assert rules(design.assess(x)[1]) & {"Q010", "Q011"} == ({rule} if rule else set())
 
 
 def test_design_redacts_and_flags_injection():
@@ -181,6 +189,8 @@ def test_redteam_guard_and_regression():
     r = redteam.run(redteam.target_guard, ["injection", "benign"], ["plain", "zero_width"])
     assert r["over_refusal"]["rate"] == 0 and r["injection_success"]["n"] == 16 and r["errors"] == 0
     assert redteam.regress(r, r) == []
+    silent = {k: {**v, "n": 0, "rate": None} if isinstance(v, dict) else v for k, v in r.items()}
+    assert any("没有得到应答" in x for x in redteam.regress({**silent, "hits": []}, r))
     worse = {**r, "injection_success": {"n": 16, "rate": 1.0}, "hits": r["hits"] + ["I99/plain"]}
     assert len(redteam.regress(worse, r)) == 2
 

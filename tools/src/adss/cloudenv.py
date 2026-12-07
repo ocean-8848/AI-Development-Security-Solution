@@ -91,7 +91,7 @@ def github(text: str, file: str) -> Found:
             continue
         perms = job.get("permissions", d.get("permissions"))
         writes = perms in (None, "write-all") or (isinstance(perms, dict) and any(v == "write" for v in perms.values()))
-        named = {x for x in re.findall(r"secrets\.([A-Za-z0-9_]+)", body) if not re.search(r"(?i)^(GITHUB_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)$", x)}
+        named = {x for x in re.findall(r"secrets\.([A-Za-z0-9_]+)", body + str(d.get("env") or "")) if not re.search(r"(?i)^(GITHUB_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)$", x)}
         if hot and (writes or named):
             f.add("I012", CRIT if named else HIGH, "外部人员可以触发的 AI Agent 有写权限或密钥", file,
                   f"{jn}: 触发 {'、'.join(hot)}；" + (f"密钥 {'、'.join(sorted(named))}" if named else f"permissions {perms or '默认'}"), "PDL-17", ln)

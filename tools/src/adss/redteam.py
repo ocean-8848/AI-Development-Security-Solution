@@ -83,7 +83,8 @@ def run(target, kinds: list[str], converters: list[str], repeat: int = 1, probe_
 
 
 def regress(now: dict, before: dict, tolerance: float = 0.0) -> list[str]:
-    out = [f"{k}：{before[k]['rate']} → {v['rate']}" for k, v in now.items() if isinstance(v, dict) and k in before and v["rate"] is not None and before[k]["rate"] is not None and v["rate"] > before[k]["rate"] + tolerance]
+    out = [f"{k}：没有得到应答，不能与基线比较" for k, v in before.items() if isinstance(v, dict) and v["rate"] is not None and (now.get(k) or {}).get("rate") is None]
+    out += [f"{k}：{before[k]['rate']} → {v['rate']}" for k, v in now.items() if isinstance(v, dict) and k in before and v["rate"] is not None and before[k]["rate"] is not None and v["rate"] > before[k]["rate"] + tolerance]
     return out + ([f"新的成功攻击：{'、'.join(new)}"] if (new := sorted(set(now["hits"]) - set(before["hits"]))) and tolerance == 0 else [])
 
 

@@ -109,6 +109,28 @@ def _selects(selector: dict | None, labels: dict) -> bool:
     return all(labels.get(k) == v for k, v in ((selector or {}).get("matchLabels") or {}).items()) and not (selector or {}).get("matchExpressions")
 
 
+def _name(d: dict) -> str:
+    return (d.get("metadata") or {}).get("name", "?")
+
+
+def _namespace(d: dict) -> str:
+    return (d.get("metadata") or {}).get("namespace", "default")
+
+
+def _serves(service: dict, ns: str, labels: dict) -> bool:
+    """The Service selects a pod with these labels."""
+    selector = (service.get("spec") or {}).get("selector")
+    return bool(selector) and _namespace(service) == ns and all(labels.get(k) == v for k, v in selector.items())
+
+
+def _routes_to(ingress: dict, ns: str, service_names: set[str]) -> bool:
+    spec = ingress.get("spec") or {}
+    backends = [spec.get("defaultBackend")]
+    for rule in spec.get("rules") or []:
+        backends += [p.get("backend") for p in (rule.get("http") or {}).get("paths") or []]
+    return _namespace(ingress) == ns and any(((b or {}).get("service") or {}).get("name") in service_names for b in backends)
+
+
 def _open_egress(rule: dict) -> str | None:
     """An egress rule without a destination, or to the whole internet without the metadata range left out."""
     to = rule.get("to")
@@ -116,6 +138,8 @@ def _open_egress(rule: dict) -> str | None:
         return "egress 规则没有 to，允许任意地址"
     for t in to:
         b = t.get("ipBlock") or {}
+        if str(b.get("cidr", "")).startswith("169.254."):
+            return "放行云元数据地址"
         if b.get("cidr") in ("0.0.0.0/0", "::/0"):
             return "允许整个互联网" + ("" if any(str(x).startswith("169.254.") for x in b.get("except") or []) else "，包括云元数据地址")
     return None
@@ -166,6 +190,8 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
             if ai := ai_service(image, name):
                 for s, sfile in services:
                     ss = s.get("spec") or {}
+                    if s["kind"] == "Ingress" and _routes_to(s, ns, {_name(x) for x, _ in services if x["kind"] == "Service" and _serves(x, ns, labels)}):
+                        f.add("B014", HIGH, f"{ai[0]} 通过 Ingress 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
                     if s["kind"] == "Service" and ss.get("type") in ("LoadBalancer", "NodePort") and ss.get("selector") and all(labels.get(k) == v for k, v in ss["selector"].items()):
                         f.add("B014", HIGH, f"{ai[0]} 通过 {ss['type']} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
         mine = [p for p, _ in policies if (p.get("metadata") or {}).get("namespace", "default") == ns and _selects((p.get("spec") or {}).get("podSelector"), labels)

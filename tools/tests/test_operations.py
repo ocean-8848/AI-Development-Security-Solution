@@ -119,6 +119,17 @@ def test_containment_goes_on_after_a_failed_step(staff):
     assert "manual" in playbook.plan("contain-agent", {})[1]
 
 
+def test_security_staff_can_start_a_playbook_without_an_alert(staff, monkeypatch, capsys):
+    from adss import cli, rag
+    rag.add_source("wiki", "main", "T2", "ann")
+    rag.ingest("wiki", "报销制度", "报销上限为每晚六百元。", ["group:all"], "exp")
+    monkeypatch.setattr(people, "login", lambda who: people.get(who))
+    monkeypatch.setattr("sys.argv", ["adss", "respond", "start", "poisoned-source", "target=wiki", "--by", "sec"])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert not e.value.code and "已下线 1 篇文档" in capsys.readouterr().out
+
+
 # ---------- K18 ----------
 
 SPEC = {"id": "refund", "autonomy": "A3", "level": "S2", "reversible": True, "owner": "own", "outcomes": ["批准", "拒绝"], "min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}, "always_review": ["拒绝"], "group_field": "region"}

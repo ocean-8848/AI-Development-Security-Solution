@@ -12,6 +12,7 @@ from .models import Severity
 from .secretstore import scan_lines
 from .textrules import scan_text
 
+AGENT_ACCOUNT = re.compile(r"(?i)\[bot\]|noreply@(anthropic|openai)\.com|cursoragent@|^copilot$")  # narrow: a person can be called Claude
 AGENT_MAIL = re.compile(r"(?i)(claude|anthropic|copilot|codex|openai|cursor|devin|gemini|jules|\bbot\b|\[bot\]|zcode|deepseek)")
 TRAILER = re.compile(r"(?im)^(Assisted-by|Co-authored-by|Generated-by):\s*(.+)$")
 TEST = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+\.py$|[._](test|spec)\.[jt]sx?$|_test\.(go|py)$|Test\.java$")
@@ -117,6 +118,8 @@ def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approv
                 f.add("R002", HIGH, "Agent 不能替人签署 Signed-off-by", h, "", "PDL-09")
     if approver and approver.lower() in authors | {requester.lower()}:
         f.add("R003", CRIT, "发起人或作者批准了自己的变更", "评审", approver, "PDL-10")
+    if AGENT_ACCOUNT.search(approver or ""):
+        f.add("R003", CRIT, "批准人是 Agent，不是人", "评审", approver, "PDL-10")
     if ai and not approver:
         f.add("R004", MED, "AI 变更需要另一个人批准", "评审", "没有批准人", "PDL-10")
     gone = added = 0

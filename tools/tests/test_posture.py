@@ -36,6 +36,15 @@ def test_network_policy_must_match_the_pod():
     assert not has(pol({})) and not has(pol({"matchLabels": {"app": "a"}}))
     open_ = deploy.kubernetes([(x, "f", "") for x in (pod, pol({}, egress=[{}]))])
     assert "B018" in rules(open_)
+    assert "B018" in rules(deploy.kubernetes([(x, "f", "") for x in (pod, pol({}, egress=[{"to": [{"ipBlock": {"cidr": "169.254.169.254/32"}}]}]))]))
+
+
+def test_ingress_exposes_an_inference_service():
+    pod = {"kind": "Pod", "metadata": {"name": "llm", "labels": {"app": "llm"}}, "spec": {"containers": [{"name": "a", "image": "ollama/ollama:0.5"}]}}
+    service = {"kind": "Service", "metadata": {"name": "llm"}, "spec": {"selector": {"app": "llm"}}}
+    ingress = lambda name: {"kind": "Ingress", "metadata": {"name": "i"}, "spec": {"rules": [{"http": {"paths": [{"backend": {"service": {"name": name}}}]}}]}}
+    has = lambda *d: "B014" in rules(deploy.kubernetes([(x, "f", "") for x in (pod, service, *d)]))
+    assert has(ingress("llm")) and not has() and not has(ingress("other"))
 
 
 def test_behaviour_drift():
@@ -75,12 +84,32 @@ def test_n8n_tool_edge_reaches_the_tool():
     assert any("R3" in x.title and "DB" in x.evidence for x in f)
 
 
+@pytest.mark.parametrize("resume,stops", [("timeInterval", False), ("webhook", False), ("form", True)])
+def test_n8n_wait_is_a_person_only_with_a_form(resume, stops):
+    d = {"nodes": [{"name": "Mail", "type": "n8n-nodes-base.gmailTrigger", "parameters": {}}, {"name": "W", "type": "n8n-nodes-base.wait", "parameters": {"resume": resume}},
+                   {"name": "DB", "type": "n8n-nodes-base.postgres", "parameters": {"operation": "delete"}}],
+         "connections": {"Mail": {"main": [[{"node": "W"}]]}, "W": {"main": [[{"node": "DB"}]]}}}
+    assert ("W007" in rules(workflow.audit(d, "f"))) != stops
+
+
+def test_workflow_finds_a_key_in_a_request_header():
+    node = lambda value: {"nodes": [{"name": "H", "type": "n8n-nodes-base.httpRequest", "parameters": {"headerParameters": {"parameters": [value]}}}], "connections": {}}
+    for bad in ({"name": "Authorization", "value": "Bearer " + "q7w8" * 6}, {"name": "X-API-Key", "value": "q7w8" * 6}):
+        assert "W001" in rules(workflow.audit(node(bad), "f"))
+    assert "W001" not in rules(workflow.audit(node({"name": "Authorization", "value": "=Bearer {{ $env.CRM_TOKEN }}"}), "f"))
+
+
 # ---------- K32 ----------
 
 def test_cloud_samples():
     bad, _ = cloudenv.check(SAMPLES / "cloud/bad")
     assert {"I001", "I003", "I004", "I006", "I007", "I009", "I010", "I011", "I012", "I013", "I014", "I015", "I016"} <= rules(bad)
     assert cloudenv.check(SAMPLES / "cloud/good")[0] == []
+
+
+def test_a_secret_at_workflow_level_reaches_the_agent():
+    text = "on: issue_comment\npermissions: {contents: read}\nenv: {T: '${{ secrets.DEPLOY_TOKEN }}'}\njobs:\n  a:\n    timeout-minutes: 5\n    steps:\n    - uses: anthropics/claude-code-action@" + "a" * 40 + "\n"
+    assert "I012" in rules(cloudenv.github(text, "f")) and "I012" not in rules(cloudenv.github(text.replace("DEPLOY_TOKEN", "ANTHROPIC_API_KEY"), "f"))
 
 
 def test_jsonc_keeps_urls_in_strings():
@@ -286,6 +315,8 @@ def test_gateway_samples():
     f, _ = gwaudit.check(SAMPLES / "gateway", [])
     assert {"G001", "G002", "G003", "G004", "G005", "G006", "G008", "G009", "G011", "G012", "G020", "G023", "G025", "G026", "G027"} <= rules(f)
     assert gwaudit.check(SAMPLES / "gateway/litellm-good.yaml", [])[0] == []
+    alias = lambda m: rules(gwaudit.litellm({"model_list": [{"model_name": "m", "litellm_params": {"model": m}}]}, "", "f", []))
+    assert "G004" in alias("openai/chatgpt-4o-latest") and "G004" not in alias("openai/gpt-4o-2024-11-20")
     assert "G021" in rules(gwaudit.image("berriai/litellm:v1.90.0", {}, "f", "n", 1)) and "G020" not in rules(gwaudit.image("berriai/litellm:v1.110.0", {}, "f", "n", 1))
 
 

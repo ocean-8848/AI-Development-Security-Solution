@@ -13,7 +13,8 @@ from .checks import HIGH, LOW, MED, Found, command, files, read
 from .guard import SECRETS
 from .models import printable
 
-_HUMAN = re.compile(r"human[-_]?input|approval|\bwait\b|sendandwait", re.I)
+_HUMAN = re.compile(r"human[-_]?input|approval|sendandwait", re.I)
+_HEADER_KEY = re.compile(r"(?i)\bbearer\s+[a-z0-9._~+/-]{16,}|\b(x-)?api-key\b[\"\s:,]*(\"value\":\s*\")?[a-z0-9._-]{16,}")
 _REF = re.compile(r"\{\{\s*#?([^}]*?)#?\s*\}\}")
 _PRIVATE = re.compile(r"//(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|metadata\.|100\.100\.100\.200|\[?::1)", re.I)
 _WRITE_WORD = re.compile(r"(?i)(send|post|create|update|delete|insert|write|execute|deploy|pay|transfer|refund|merge|push|发送|创建|更新|删除|写入|执行|部署|支付|转账|退款)")
@@ -79,7 +80,7 @@ def _n8n(d: dict) -> tuple[list[Node], list[tuple[str, str]]]:
             node.kind, node.trust = "source", "T4"
         elif re.search(r"(?i)emailRead|gmailTrigger|rss|telegramTrigger|slackTrigger|githubTrigger|jiraTrigger", short):
             node.kind, node.trust = "source", "T4"
-        elif _HUMAN.search(short) or op == "sendAndWait":
+        elif _HUMAN.search(short) or op == "sendAndWait" or (short == "wait" and p.get("resume") == "form"):  # a wait for some time or a webhook is not a person
             node.kind = "human"
         elif short in ("code", "function", "functionItem"):
             node.kind, node.risk, node.why = "code", "R2", "运行代码"
@@ -146,8 +147,8 @@ def audit(data: dict, file: str) -> Found:
                 break
         else:
             auth = n.data.get("authorization") or {}
-            if (auth.get("config") or {}).get("api_key") and "{{" not in str(auth["config"]["api_key"]):
-                f.add("W001", HIGH, "导出文件中有密钥", file, f"{where} authorization", "CLD-33")
+            if (auth.get("config") or {}).get("api_key") and "{{" not in str(auth["config"]["api_key"]) or _HEADER_KEY.search(n.text):
+                f.add("W001", HIGH, "导出文件中有密钥", file, f"{where} 请求头或 authorization", "CLD-33")
         url = str(n.data.get("url", ""))
         if url and (refs := _REF.findall(url)) and re.match(r"\s*(=\s*)?(https?://)?\{\{", url):
             f.add("W002", HIGH, "请求地址由变量决定，可以用来访问内网（SSRF）", file, f"{where} {url}", "CLD-34")
