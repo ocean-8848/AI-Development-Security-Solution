@@ -12,8 +12,6 @@
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |
 | [notes-ai-for-security.md](notes-ai-for-security.md) | 检索笔记原文（英文）：AI 用于安全运营、代码安全、终端安全 |
-| [cross-domain-patterns.md](cross-domain-patterns.md) | 安全难题是不是其他领域经典问题的变体：14 对比较、断点、可以借用的方法 |
-| [notes-cross-domain.md](notes-cross-domain.md) | 检索笔记原文（英文）：14 对跨领域比较 |
 
 ## 1. 方法和可信度
 
@@ -39,7 +37,6 @@
 7. **同一个身份既写代码又部署，是最贵的错误。** Replit、PocketOS 和 Cline 三个事件都有这个条件。
 8. **审计的瓶颈从发现变成验证和修复。** AI 让发现变得便宜，没有让验证变得便宜。没有任何公开研究能证明一次 AI 审计已经找全漏洞。
 9. **有效的安全 AI 有相近的结构。** 规则先过滤，代码取证，范围很窄的模型判断，独立核对，最后由代码或人决定。见第 22 章。
-10. **安全难题只有一部分是经典问题的变体。** 14 对比较中 5 对结构相同，8 对部分成立，1 对不成立。见 [cross-domain-patterns.md](cross-domain-patterns.md)。
 
 ## 3. 调研对设计的影响
 

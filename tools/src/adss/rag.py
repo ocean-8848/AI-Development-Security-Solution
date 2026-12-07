@@ -64,7 +64,8 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
         s = c.execute("SELECT * FROM rag_sources WHERE id=?", (source,)).fetchone()
         if not s:
             raise RagError("数据源未登记（APP-02）")
-        if (old := c.execute("SELECT source FROM rag_docs WHERE id=?", (did,)).fetchone()) and old[0] != source:
+        old = c.execute("SELECT source, state FROM rag_docs WHERE id=?", (did,)).fetchone()
+        if old and old["source"] != source:
             raise RagError("文档编号属于另一个数据源")
         r = dlp.classify(text)
         level = max(r.clean_level, "L2" if s["trust"] < "T4" else "L1")
@@ -76,6 +77,8 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
             state, note = "quarantine", f"内容为 {level}，超过数据源上限 {s['max_level']}"
         elif inj:
             state, note = "quarantine", f"含指令性内容：{'、'.join(inj)}"
+        elif old and old["state"] == "offline":  # the next import must not undo a take-down
+            state, note = "quarantine", "这篇文档曾被下线，需要人工放行"
         c.execute("INSERT OR REPLACE INTO rag_docs VALUES(?,?,?,?,?,?,?,?)", (did, source, title, level, s["trust"], json.dumps(acl), state, note))
         c.execute("DELETE FROM rag_chunks WHERE doc=?", (did,))
         for n, i in enumerate(range(0, max(len(r.clean), 1), CHUNK)):

@@ -192,7 +192,7 @@ flowchart TB
 agent: refund-assistant
 initial_trust: T1
 tools:
-  mail.read_inbox: {risk: R0, result_trust: T4}   # 外部人员撰写的内容
+  mail.read_inbox: {risk: R0, result_trust: T4}   # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
   pay.refund:
     risk: R2
     result_trust: T2

@@ -3,7 +3,7 @@
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module in tools/src/adss
 //   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
-//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions of SEV1–SEV4 in T02 (source: chapter 15), the module table in tools/README.md
+//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
@@ -67,6 +67,8 @@ export function derive() {
   const b = find('18'), short = c => text.get(c).replace(/^（..）/, '').replace(/ ?证据：.*$/, ''), group = {};
   out.set(b, get(b).replace(/^\| ([A-Z]{3}-\d\d) \|[^|\n]*\|$/gm, (m, c) => text.has(c) ? `| ${c} | ${short(c)} |` : m));
   for (const m of get(b).matchAll(/^\*\*([甲乙丙])组：[^\n]+\n\n((?:\|.*\n)+)/gm)) for (const c of m[2].matchAll(/^\| ([A-Z]{3}-\d\d) /gm)) group[c[1]] = m[1];
+  const hr = join(HB, 'README.md');
+  out.set(hr, swap(get(hr), /\d+ 条基线控制/, `${Object.keys(group).length} 条基线控制`, '基线控制的数量'));
   // The scoping tool lists the controls themselves: [number, 必须 = 1, baseline group, text]
   const sc = join(HB, 'interactive/scenario-scoping.html');
   out.set(sc, swap(get(sc), /(?<=\/\* sync:controls \*\/\n)[\s\S]*?(?=\s*\/\* \/sync \*\/)/, '  var CONTROLS = [\n' + [...text].sort(([x], [y]) => x < y ? -1 : 1)
@@ -95,10 +97,10 @@ export function derive() {
     if (!mods[k]) throw new Error(`没有模块在第一行写明 ${k}`);
     return `| ${k} | ${n} | ${c} | ${mods[k].map(f => `\`${f}\``).join('、')} |`; })].join('\n') + '\n', 'tools/README.md'));
 
-  // T02: the conditions of each severity level come from chapter 15
-  const t02 = list('templates').find(p => p.includes('T02-')), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+) \|/gm)].map(m => [m[1], m[2]]));
+  // T02: the conditions and deadlines of each severity level come from chapter 15
+  const t02 = list('templates').find(p => p.includes('T02-')), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+ \| [^|]+) \|/gm)].map(m => [m[1], m[2]]));
   if (sev.size !== 4) throw new Error('第 15 章的 SEV 表无法读取');
-  out.set(t02, get(t02).replace(/^(\| (SEV\d) [^|]+ \|) [^|]+ \|/gm, (m, h, k) => `${h} ${sev.get(k)} |`));
+  out.set(t02, get(t02).replace(/^(\| (SEV\d) [^|]+ \|) [^|]+ \| [^|]+ \|/gm, (m, h, k) => `${h} ${sev.get(k)} |`));
 
   for (const p of [find('01'), join(HB, 'tools/shell-head.html')]) out.set(p, get(p).replace(/\d{3}(?= 条控制)/g, strength.size));
   return out;

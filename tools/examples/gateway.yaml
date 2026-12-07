@@ -7,7 +7,7 @@ servers:
   pay: {command: .venv/bin/python, args: [examples/demo_servers.py, pay]}
 
 tools:                       # 白名单。未列出的工具不可见，也不能调用
-  mail.read_inbox: {risk: R0, result_trust: T4}      # 邮件由外部人员撰写，按作者定级为 T4
+  mail.read_inbox: {risk: R0, result_trust: T4}      # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
   mail.send:
     risk: R2
     result_trust: T2

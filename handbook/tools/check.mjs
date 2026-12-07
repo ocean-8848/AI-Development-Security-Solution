@@ -5,6 +5,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourcesHash } from './sources.mjs';
 import { stale } from './sync.mjs';
+import { draw } from './figures.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -89,6 +90,8 @@ expect(sections.length === new Set(sections.map(s => s[0])).size, '有产品被�
 same(K, sections.map(s => s[0]), '产品目录与产品页');
 same(K, rowsOf(ch('19')), '产品目录与第 19 章矩阵');
 same(K, rowsOf(read(products.find(p => p.includes('/P09-')))), '产品目录与 P09');
+const advice = read(products.find(p => p.includes('/P09-'))).match(/^## 5\. [\s\S]*?(?=^## 6)/m)?.[0] ?? '';
+for (const k of K) expect(advice.includes(k), `P09 第 5 节没有说明 ${k} 采购还是自研`);
 same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录与调研报告');
 for (const p of [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md')])
   for (const m of read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`);
@@ -159,7 +162,15 @@ for (const p of [...chapters, ...products]) for (const m of read(p).matchAll(/�
 // 11. Derived tables and link titles are up to date
 for (const f of stale()) expect(false, `${f} 的派生内容过期，请运行 node sync.mjs`);
 
-// 12. dist was built from these sources
+// 12. Every picture is what figures.mjs draws, and a page shows it
+const drawn = draw(), pages = [join(HB, 'README.md'), ...chapters, ...products, ...templates].map(read).join('\n');
+same(Object.keys(drawn), readdirSync(join(HB, 'figures')), 'figures.mjs 与 handbook/figures');
+for (const [f, svg] of Object.entries(drawn)) {
+  expect(existsSync(join(HB, 'figures', f)) && read(join(HB, 'figures', f)) === svg, `figures/${f} 不是由 figures.mjs 画的，请运行 node figures.mjs`);
+  expect(pages.includes(`figures/${f})`), `figures/${f} 没有页面使用`);
+}
+
+// 13. dist was built from these sources
 const stamp = join(HB, 'dist/sources.sha256');
 expect(existsSync(stamp) && read(stamp).trim() === sourcesHash(HB), 'dist 不是由当前源文件构建的，请运行 node build.mjs');
 

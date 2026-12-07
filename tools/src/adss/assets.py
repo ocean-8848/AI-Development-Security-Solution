@@ -33,7 +33,7 @@ def grade(card: dict) -> tuple[str, list[str]]:
     if d not in DATA or r not in OPS:
         raise AssetError("max_data_level 必须是 L1–L4，max_operation_level 必须是 R0–R3")
     s3 = [t for ok, t in ((d == "L4", "处理 L4 数据"), (r == "R3", "能执行 R3 操作"), (card.get("public", True), "面向公众开放"),
-                          (card.get("affects_people_or_money", True), "输出直接影响客户、资金、法律或人身安全")) if ok]
+                          (card.get("affects_people_or_money", True), "输出直接影响资金、法律权益或人身安全")) if ok]
     if s3:
         return "S3", s3
     s2 = [t for ok, t in ((d == "L3", "处理 L3 数据"), (r == "R2", "能执行 R2 操作"), (card.get("in_business_process", True), "输出进入业务流程")) if ok]
