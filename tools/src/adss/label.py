@@ -52,7 +52,7 @@ def mark_text(text: str, fmt: str, producer: str) -> str:
         return f"【{TEXT}】\n\n{text}"
     if fmt == "md":
         body = f"> {TEXT}\n\n{text}"
-        m = canonical(_meta(body.encode(), producer))
+        m = canonical(_meta(body.encode(), producer)).replace("'", "\\u0027")  # valid JSON and valid in a quoted YAML string
         return f"---\nAIGC: '{m}'\n---\n{body}" if not text.startswith("---\n") else _raise("文件已有 front matter，请先移走")
     if fmt == "html":
         banner = f'<p role="note" class="aigc-label">{TEXT}</p>'

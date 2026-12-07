@@ -69,6 +69,8 @@ def submit(sid: str, subject: str, data: dict, evidence: list[str], result: str,
         why.append("熔断开关已启用")
     if s["autonomy"] == "A1":
         why.append("A1：AI 只提供建议")
+    elif s["autonomy"] == "A2":
+        why.append("A2：每个决定生效前由人复核")
     if not isinstance(confidence, (int, float)) or math.isnan(confidence) or confidence < s["min_confidence"]:
         why.append(f"置信度低于 {s['min_confidence']}")
     if not [e for e in evidence if str(e).strip()]:
@@ -140,16 +142,17 @@ def finish(did: str, person: str, final: str, reason: str = "") -> None:
         if (final != r["own"] or final != d["ai_result"]) and not reason.strip():
             raise DecisionError("修改 AI 结论或自己的判断时，必须写理由")
         c.execute("UPDATE reviews SET final=?, reason=? WHERE id=?", (final, reason, r["id"]))
+        c.execute("UPDATE decisions SET seen=NULL WHERE id=?", (did,))  # the next person must look at the evidence too
         if d["state"] != "final" or final != d["final"]:
             c.execute("UPDATE decisions SET final=?, state='final' WHERE id=?", (final, did))
     emit("decision_reviewed", "decision", id=did, kind=r["kind"], user=person, changed=final != d["ai_result"], seconds=round(r["seconds"], 1), switched=final != r["own"])
 
 
 def sample(sid: str, days: int = 30, rng: random.Random | None = None) -> list[str]:
-    """Automatic decisions to check by hand. Rounded up, so a small scenario also gets a check."""
+    """Final decisions for a quality check, in A2 the reviewed ones: that shows whether the review works. Rounded up, so a small scenario also gets a check."""
     rate = SAMPLE[_scenario(sid)["autonomy"]]
     with db(SCHEMA) as c:
-        ids = [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND route='auto' AND at>? AND id NOT IN (SELECT decision FROM reviews) ORDER BY id", (sid, time.time() - days * 86400))]
+        ids = [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND state='final' AND seeded IS NULL AND at>? AND id NOT IN (SELECT decision FROM reviews WHERE kind='qa') ORDER BY id", (sid, time.time() - days * 86400))]
     return sorted((rng or random.SystemRandom()).sample(ids, min(len(ids), math.ceil(len(ids) * rate))))
 
 

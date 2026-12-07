@@ -18,8 +18,8 @@ CSS = """:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:1180px;margin:0 auto;padding:24px 16px 64px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}p{margin:0 0 16px;color:var(--mute)}.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
 .num,section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}.num b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.num span{color:var(--mute);font-size:13px}
-section{margin:12px 0;overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;color:var(--mute);font-weight:500}th,td{padding:6px 12px 6px 0;border-top:1px solid var(--line);vertical-align:top}tr:first-child th{border:0}
-.critical,.high,.bad{color:var(--bad);font-weight:600}.medium,.warn{color:var(--warn);font-weight:600}.ok{color:var(--ok)}code{font-size:13px;overflow-wrap:anywhere}"""
+section{margin:12px 0;overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;color:var(--mute);font-weight:500}th,td{padding:6px 12px 6px 0;overflow-wrap:break-word;border-top:1px solid var(--line);vertical-align:top}tr:first-child th{border:0}
+.critical,.high,.bad{color:var(--bad);font-weight:600}.medium,.warn{color:var(--warn);font-weight:600}.ok{color:var(--ok)}td:last-child{overflow-wrap:anywhere}"""
 
 
 def _table(head: list[str], body: list[list], empty: str) -> str:

@@ -1,0 +1,11 @@
+# K01 资产卡片。adss asset add examples/agent-card.yaml
+name: support-assistant
+type: agent
+owners: {business: own, technical: ann}
+max_data_level: L3
+max_operation_level: R2
+public: true
+affects_people_or_money: true
+in_business_process: true
+reads_t4: true
+kill_switch: true

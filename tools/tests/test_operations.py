@@ -105,7 +105,7 @@ def test_containment_and_undo(staff):
         identity.check(tok, "crm", "read")
     with pytest.raises(ValueError):
         secretstore.lease("crm/key", "bot")
-    assert len(playbook.undo(case, "sec")) == 2 and not gate.State().killed("bot")
+    assert len(playbook.undo(case, "sec")) == 2 and not gate.State().killed("bot") and playbook.show(case)["state"] == "undone"
     assert secretstore.lease("crm/key", "bot")[1] == "value-of-the-key"
     with pytest.raises(ValueError):  # the identity stays revoked until somebody issues a new secret
         identity.check(tok, "crm", "read")
@@ -120,7 +120,7 @@ def test_containment_goes_on_after_a_failed_step(staff):
 
 # ---------- K18 ----------
 
-SPEC = {"id": "refund", "autonomy": "A2", "level": "S2", "reversible": True, "owner": "own", "outcomes": ["批准", "拒绝"], "min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}, "always_review": ["拒绝"], "group_field": "region"}
+SPEC = {"id": "refund", "autonomy": "A3", "level": "S2", "reversible": True, "owner": "own", "outcomes": ["批准", "拒绝"], "min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}, "always_review": ["拒绝"], "group_field": "region"}
 
 
 def put(result="批准", conf=0.95, amount=50, region="n", model="m1", ev=("订单 1",)):
@@ -140,6 +140,18 @@ def test_decision_routing(staff):
         put(result="送他一辆车")
     decision.switch("refund", False, "own", "错误率上升")
     assert put()["reasons"] == ["熔断开关已启用"]
+
+
+def test_a2_never_takes_effect_without_a_person(staff):
+    decision.define({**SPEC, "autonomy": "A2"})
+    d = put()
+    assert d["route"] == "review" and d["final"] is None and decision.sample("refund") == []
+    decision.open_case(d["id"], "bob"), decision.own_judgement(d["id"], "bob", "批准"), decision.finish(d["id"], "bob", "批准")
+    assert decision.sample("refund") == [d["id"]]
+    with pytest.raises(decision.DecisionError, match="证据"):
+        decision.own_judgement(d["id"], "cat", "批准")
+    decision.open_case(d["id"], "cat"), decision.own_judgement(d["id"], "cat", "批准"), decision.finish(d["id"], "cat", "批准")
+    assert decision.sample("refund") == []
 
 
 def test_review_order_is_enforced(staff):
@@ -175,7 +187,7 @@ def test_sampling_drift_seeds_and_groups(staff):
         c.execute("UPDATE decisions SET final=ai_result WHERE final IS NULL")
     m = decision.monitor("refund")
     assert m["psi"]["amount"] > 0.25 and m["groups"] == {"n": 1.0, "s": 0.5} and any("五分之一" in w for w in m["warnings"])
-    assert len(decision.sample("refund")) == 3
+    assert len(decision.sample("refund")) == 6
     s = decision.seed("refund", {"amount": 5000, "region": "n"}, ["订单 2"], "批准", "拒绝")
     decision.open_case(s, "bob"), decision.own_judgement(s, "bob", "批准"), decision.finish(s, "bob", "批准")
     assert decision.monitor("refund")["seed_catch_rate"] == 0.0
@@ -283,9 +295,10 @@ def test_console(staff):
     from adss import console
     emit("sandbox_run", "sandbox", agent="<script>alert(1)</script>", canaries=["ssh"])
     siem.run()
-    c = TestClient(console.app("tok", 80), base_url="http://127.0.0.1:80", headers={"host": "127.0.0.1:80"})
+    c = TestClient(console.app("tok", 80), cookies={}, base_url="http://127.0.0.1:80", headers={"host": "127.0.0.1:80"})
     assert c.get("/").status_code == 401 and c.get("/?token=bad").status_code == 401
     assert c.get("/", headers={"host": "evil.example"}).status_code == 421
-    r = c.get("/", cookies={"adss": "tok"})
+    c.cookies.set("adss", "tok")
+    r = c.get("/")
     assert r.status_code == 200 and "<script>" not in r.text and "&lt;script&gt;" in r.text and "UC-13" in r.text
-    assert c.post("/", cookies={"adss": "tok"}).status_code == 405
+    assert c.post("/").status_code == 405

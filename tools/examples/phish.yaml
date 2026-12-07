@@ -1,0 +1,5 @@
+# K21。adss phish check samples/mail/fraud.eml --config examples/phish.yaml
+domains: [example.com]            # 公司自己的域名
+partners: [partner.example.org]   # 经常往来的域名
+vips: [王总]                      # 攻击者常冒充的姓名
+authserv: mx.example.com          # 只采信自己的邮件服务器写入的验证结果

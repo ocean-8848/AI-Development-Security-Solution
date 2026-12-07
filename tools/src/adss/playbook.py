@@ -166,6 +166,9 @@ def undo(case: str, by: str) -> list[str]:
             with db(SCHEMA) as c:
                 c.execute("UPDATE case_steps SET status='undone' WHERE case_id=? AND n=?", (case, s["n"]))
             emit("playbook_undo", "playbook", case=case, step=action, user=by)
+    if out:
+        with db(SCHEMA) as c:
+            c.execute("UPDATE cases SET state='undone' WHERE id=?", (case,))
     return out
 
 

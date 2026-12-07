@@ -201,6 +201,8 @@ def judge(r: Result) -> list[Finding]:
             add("D003", Severity.HIGH, "写入启动项或 Agent 配置", f, "SCM-04")
     if r.code is None:
         add("D004", Severity.MEDIUM, "到达时间上限仍在运行", "", "SCM-04")
+    elif r.code:
+        add("D005", Severity.LOW, f"程序异常退出（{r.code}），动态测试可能没有覆盖全部行为", (r.stderr.strip().splitlines() or [""])[-1], "SCM-04")
     return out
 
 

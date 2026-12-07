@@ -1,0 +1,5 @@
+# K15。adss egress serve examples/egress.yaml
+agents:
+  support-assistant: {allow: [api.example.com], private: [], mode: block}
+  coding-agent: {allow: [github.com, "*.githubusercontent.com", pypi.org, files.pythonhosted.org], mode: audit}   # 先观察，再改为 block
+tokens: {support-assistant: change-me-1, coding-agent: change-me-2}   # 代理密码，用来识别 Agent

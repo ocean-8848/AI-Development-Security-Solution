@@ -156,11 +156,12 @@ def get(aid: str) -> dict:
 
 
 def score(findings: list[dict], expected: list[dict], agree: int = 1) -> dict:
-    """expected: {file, line, cwe}. A hit is the same file within 5 lines. Extra findings count against precision, so a person should read them once."""
+    """expected: {file, line, cwe, also: [other CWE numbers for the same defect]}. A hit needs the same file, a line at most 2 away and a matching CWE.
+    Position alone is not enough: the correct version of a function often stands next to the wrong one. `extra` needs a person: it can be a false alarm or a defect nobody planted."""
     use = [f for f in findings if len(f["models"]) >= agree]
-    near = lambda f, e: f["file"] == e["file"] and abs(f["line"] - e["line"]) <= 5
-    tp = [e for e in expected if any(near(f, e) for f in use)]
-    good = [f for f in use if any(near(f, e) for e in expected)]
+    hit = lambda f, e: f["file"] == e["file"] and abs(f["line"] - e["line"]) <= 2 and f["cwe"] in (e["cwe"], *e.get("also", []))
+    tp = [e for e in expected if any(hit(f, e) for f in use)]
+    good = [f for f in use if any(hit(f, e) for e in expected)]
     return {"reported": len(use), "recall": round(len(tp) / len(expected), 3) if expected else None, "precision": round(len(good) / len(use), 3) if use else None,
             "missed": [f"{e['file']}:{e['line']} {e['cwe']}" for e in expected if e not in tp], "extra": [f"{f['file']}:{f['line']} {f['cwe']} {f['title']}" for f in use if f not in good]}
 

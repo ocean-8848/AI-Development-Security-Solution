@@ -1,0 +1,10 @@
+# K18。adss decision define examples/decision.yaml
+id: refund
+autonomy: A3                      # A1 AI 建议；A2 AI 决定，逐一人工复核；A3 AI 决定，事后抽查
+level: S2
+reversible: true
+owner: own                        # adss people 中的业务责任人
+outcomes: [批准, 拒绝]
+min_confidence: 0.8
+limits: {amount: {min: 0, max: 500}}   # 超出范围转人工，A3 只处理低额退款
+group_field: region               # 按这个字段比较各组的通过率

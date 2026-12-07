@@ -155,6 +155,7 @@ def test_audit_flow(tmp_path):
 def test_audit_score():
     f = [{"file": "a.py", "line": 10, "cwe": "CWE-1", "title": "", "models": ["m1", "m2"]}, {"file": "a.py", "line": 50, "cwe": "CWE-2", "title": "", "models": ["m1"]}]
     e = [{"file": "a.py", "line": 12, "cwe": "CWE-1"}, {"file": "b.py", "line": 1, "cwe": "CWE-3"}]
+    assert auditai.score([{**f[0], "line": 14, "cwe": "CWE-9"}, {**f[0], "line": 15}], e)["recall"] == 0, "near is not enough"
     assert auditai.score(f, e)["recall"] == 0.5 and auditai.score(f, e)["precision"] == 0.5 and auditai.score(f, e, 2)["precision"] == 1.0
 
 

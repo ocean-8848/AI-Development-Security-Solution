@@ -1,0 +1,14 @@
+# K28 外部 Agent 准入卡片。adss agent-admit examples/external-agent.yaml --package 解包目录 -- 程序 参数
+# 每个问题回答 true 并给出证据。没有回答的问题按不满足处理。
+name: example-coding-agent
+version: 1.4.2
+hosts: [api.vendor.example]       # 厂商声明会连接的域名。试运行时与实际连接比对
+answers:
+  source_or_contract: true
+  version_pinned: true
+  asks_before_commands: true
+  company_login_or_gateway: false
+evidence:
+  source_or_contract: 合同 2026-118
+  version_pinned: 内部镜像只提供 1.4.2
+  asks_before_commands: 试用记录第 3 页

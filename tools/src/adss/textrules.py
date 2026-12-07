@@ -1,6 +1,7 @@
 """Text engine: normalisation, invisible characters, YAML rules. Used by scanner and guardrail."""
 from __future__ import annotations
 
+import base64
 import re
 import unicodedata
 from functools import lru_cache
@@ -69,16 +70,32 @@ def load_rules() -> list[dict]:
     return raw
 
 
+def _views(text: str) -> list[tuple[str, int, str]]:
+    """(text, first line, note): the text with letter spacing closed, and Base64 passages that hold readable text."""
+    norm = re.sub(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])", "", normalise(text))
+    norm = re.sub(r"\b(?:[A-Za-z] ){3,}[A-Za-z]\b", lambda m: m[0].replace(" ", ""), norm)
+    out = [(norm, 1, "")]
+    for m in list(re.finditer(r"[A-Za-z0-9+/]{24,20000}={0,2}", norm))[:50]:
+        try:
+            plain = base64.b64decode(m[0] + "=" * (-len(m[0]) % 4), validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if plain.replace("\n", "").replace("\t", "").isprintable():
+            out.append((normalise(plain), norm.count("\n", 0, m.start()) + 1, "Base64 解码后："))
+    return out
+
+
 def match_rules(text: str, kind: str, file: str) -> list[Finding]:
-    norm, out = normalise(text), []
+    views, out = _views(text), []
     for rule in load_rules():
         sev = rule["kinds"].get(kind)
         if sev is None:
             continue
-        hit = next((m for p in rule["compiled"] if (m := p.search(norm))), None)
-        if hit:
-            out.append(Finding(rule["id"], sev, rule["title"], file, norm.count("\n", 0, hit.start()) + 1,
-                               printable(hit.group(0).strip()), rule["control"]))
+        for norm, first, note in views:
+            if hit := next((m for p in rule["compiled"] if (m := p.search(norm))), None):
+                line = first + (0 if note else norm.count("\n", 0, hit.start()))
+                out.append(Finding(rule["id"], sev, rule["title"], file, line, note + printable(hit.group(0).strip()), rule["control"]))
+                break
     return out
 
 

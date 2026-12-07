@@ -1,0 +1,9 @@
+From: "项目组" <team@partner.example.org>
+To: ann@example.com
+Subject: 周三例会纪要
+Date: Mon, 07 Dec 2026 10:00:00 +0800
+Authentication-Results: mx.example.com; spf=pass; dkim=pass; dmarc=pass
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+各位好，周三例会的纪要已经放在项目空间。下次会议时间不变。

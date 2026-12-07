@@ -1,0 +1,11 @@
+From: "王总" <wang@examp1e.com>
+To: finance@example.com
+Reply-To: pay@collect.example.net
+Subject: 供应商收款账户变更
+Date: Mon, 07 Dec 2026 09:12:00 +0800
+Authentication-Results: mx.example.com; spf=pass; dkim=none; dmarc=none
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>我在开会，不方便接电话。供应商收款账户有变更，今天下班前完成这笔付款，先不要告诉其他人。</p>
+<p>账户资料：<a href="https://files.collect.example.net/a">https://portal.example.com/vendor</a></p>
