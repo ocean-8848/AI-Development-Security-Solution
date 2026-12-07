@@ -1,4 +1,4 @@
-"""Measure misses and false alarms on a labelled sample set: <root>/malicious/* and <root>/benign/*."""
+"""K05 for the scanner: measure misses and false alarms on a labelled sample set: <root>/malicious/* and <root>/benign/*."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor

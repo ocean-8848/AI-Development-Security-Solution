@@ -65,7 +65,7 @@ class Judgement(BaseModel):
     findings: list[JudgeFinding]
 
 
-class JudgeUnavailable(Exception):
+class JudgeUnavailable(RuntimeError):
     pass
 
 

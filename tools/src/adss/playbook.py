@@ -214,10 +214,10 @@ def register(sub) -> None:
             for i, x in enumerate(plan(al["playbook"], params_of(al)), 1):
                 print(f"  {i}. " + (f"自动：{x['do']} {x['with']}" if "do" in x else f"人工：{x['manual']}"))
         elif a.action == "run":
-            people.at_terminal(a.by)
+            people.login(a.by)
             steps(respond(a.alert, a.by))
         elif a.action == "undo":
-            people.at_terminal(a.by)
+            people.login(a.by)
             print("\n".join(undo(a.case, a.by)))
         elif a.action == "show":
             steps(a.case)

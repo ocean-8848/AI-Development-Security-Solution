@@ -277,7 +277,7 @@ def register(sub) -> None:
                 print(f"   [{f['severity']}] {f['rule']} {f['title']}  {f['file']}:{f['line']}")
             return 2 if r["state"] == "rejected" else 0
         if a.action == "publish":
-            people.at_terminal(a.by)
+            people.login(a.by)
             print(json.dumps(publish(a.name, a.version, a.by), ensure_ascii=False))
         elif a.action == "install":
             print("已安装：", install(a.name, a.version, a.client, Path.home() if a.scope == "user" else Path.cwd()))

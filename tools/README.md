@@ -26,8 +26,8 @@
 | K01 | AI 资产与准入平台 | `asset` | `assets.py` |
 | K02 | 影子 AI 发现 | `shadow` | `shadow.py` |
 | K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `modelfile.py`、`scan.py` |
-| K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `registry.py` |
-| K05 | 红队与评估流水线 | `redteam`、`eval` | `redteam.py` |
+| K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
+| K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `modelgw.py` |
 | K07 | 策略网关 | `gate` | `gate.py` |
 | K08 | 护栏 | `guard` | `guard.py` |
@@ -86,7 +86,7 @@ uv run adss runtime                             # 当前环境能接触到的凭
 
 ## 大模型判定
 
-`scan`、`install`、`audit`、`design-review` 等命令默认调用 Claude（`claude-opus-5-5`），会产生费用。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
+`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`design-review`、`redteam`、`rag` 和 `phish` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
 
 | 变量 | 作用 |
 |---|---|

@@ -284,7 +284,7 @@ def test_phish_report_and_drill(staff, tmp_path):
     # The same header in a mail to somebody else is not a drill: an attacker could have copied it.
     assert phish.report(raw, "cat", CFG)["verdict"] != "drill"
     mark = phish._mark(d, "bob")
-    assert phish.fell(mark) and not phish.fell(mark[:-1] + "0") and not phish.fell("x")
+    assert phish.fell(mark) and not phish.fell(mark[:-1] + ("1" if mark[-1] == "0" else "0")) and not phish.fell("x")
     assert phish.metrics(d) | {"first_report_minutes": 0, "median_report_minutes": 0} == {"people": 2, "report_rate": 0.5, "open_rate": 0.5, "first_report_minutes": 0, "median_report_minutes": 0}
 
 
@@ -303,3 +303,17 @@ def test_console(staff):
     r = c.get("/")
     assert r.status_code == 200 and "<script>" not in r.text and "&lt;script&gt;" in r.text and "UC-13" in r.text
     assert c.post("/").status_code == 405
+
+
+# ---------- command line ----------
+
+@pytest.mark.parametrize("argv", [["gate", "run", "bad.yaml"], ["design-review", "doc.md"]])
+def test_expected_errors_have_no_traceback(argv, tmp_path, monkeypatch, capsys):
+    from adss import cli
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "bad.yaml").write_text("agent: a\nservers: {}\ntools: {x.y: {risk: R9}}\n")
+    (tmp_path / "doc.md").write_text("设计：一个 Agent 读取邮件。")
+    monkeypatch.setattr("sys.argv", ["adss", *argv])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert e.value.code == 3 and "Traceback" not in capsys.readouterr().err

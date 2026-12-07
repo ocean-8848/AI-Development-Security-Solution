@@ -264,7 +264,7 @@ def register(sub) -> None:
             for h in search(a.user, a.tenant, a.query):
                 print(f"{h['doc']}  {h['trust']} {h['level']}  {h['title']}")
         elif a.action == "ask":
-            people.at_terminal(a.user)
+            people.login(a.user)
             print(json.dumps(answer(a.user, a.tenant, a.query), ensure_ascii=False, indent=2))
         elif a.action == "docs":
             for d in docs():
@@ -272,7 +272,7 @@ def register(sub) -> None:
         elif a.action == "take-down":
             print("已下线", take_down(a.target, a.reason, a.delete), "个文档")
         else:
-            people.at_terminal(a.by)
+            people.login(a.by)
             release(a.doc, a.by)
         return 0
     p.set_defaults(fn=run)

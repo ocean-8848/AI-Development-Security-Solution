@@ -221,7 +221,7 @@ def register(sub) -> None:
             r = report(a.eml.read_bytes(), a.by, yaml.safe_load(a.config.read_text("utf-8")), a.llm)
             print(f"{r['id']}  {r['reply']}")
         elif a.action == "close":
-            people.at_terminal(a.by)
+            people.login(a.by)
             close(a.id, a.by, a.verdict)
         elif a.action == "drill":
             print(drill(yaml.safe_load(a.template.read_text("utf-8")), a.to, a.out, a.sender), "已生成邮件文件，没有发送")

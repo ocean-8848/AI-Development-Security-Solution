@@ -1,4 +1,4 @@
-"""Safe install: quarantine -> scan -> install the scanned copy -> record it in the lock file."""
+"""K04 safe install: quarantine -> scan -> install the scanned copy -> record it in the lock file."""
 from __future__ import annotations
 
 import json
@@ -18,7 +18,7 @@ from .scan import _llm, canonical, package_of, redact_config, scan_mcp_servers, 
 SKILL_DIRS = {"claude": ".claude/skills", "codex": ".agents/skills"}
 
 
-class InstallError(Exception):
+class InstallError(RuntimeError):
     pass
 
 

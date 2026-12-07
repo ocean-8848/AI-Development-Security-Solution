@@ -265,7 +265,7 @@ def register(sub) -> None:
         elif a.action == "pending":
             print("\n".join(f"{d['id']}  {d['scenario']}" for d in pending()) or "没有待复核的决定")
         elif a.action == "review":
-            people.at_terminal(a.by)
+            people.login(a.by)
             c = open_case(a.id, a.by)
             print(yaml.safe_dump(c, allow_unicode=True, sort_keys=False))
             r = own_judgement(a.id, a.by, input("你的判断：").strip())
@@ -281,7 +281,7 @@ def register(sub) -> None:
             for d in affected(a.scenario, a.model, a.prompt):
                 print(f"{d['id']}  {d['subject']}  AI {d['ai_result']} → {d['final']}")
         else:
-            people.at_terminal(a.by)
+            people.login(a.by)
             switch(a.scenario, False, a.by, a.reason)
         return 0
     p.set_defaults(fn=go)

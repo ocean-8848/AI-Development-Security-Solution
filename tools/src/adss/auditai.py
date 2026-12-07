@@ -218,10 +218,10 @@ def register(sub) -> None:
         if a.action == "bench":
             print(json.dumps(bench(a.path, a.model), ensure_ascii=False, indent=2))
         elif a.action == "judge":
-            people.at_terminal(a.by)
+            people.login(a.by)
             judge(a.id, a.by, a.result == "confirm", a.note, a.proof)
         elif a.action == "sign":
-            people.at_terminal(a.by)
+            people.login(a.by)
             sign(a.id, a.by)
         else:
             print(json.dumps(get(a.id), ensure_ascii=False, indent=2))

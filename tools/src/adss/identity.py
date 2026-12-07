@@ -207,10 +207,10 @@ def register(sub) -> None:
             revoke_agent(a.agent, a.reason)
             print("已吊销")
         elif a.action == "restore":
-            people.at_terminal(a.by)
+            people.login(a.by)
             print("新的客户端凭证（只显示一次）：", restore(a.agent, a.by))
         elif a.action == "approve-jit":
-            people.at_terminal(a.by)
+            people.login(a.by)
             approve_jit(a.id, a.by)
         else:
             for r in listing() if a.action == "list" else stale():

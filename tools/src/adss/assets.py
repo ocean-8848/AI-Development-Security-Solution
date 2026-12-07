@@ -194,13 +194,13 @@ def register(sub) -> None:
         elif a.action == "show":
             print(yaml.safe_dump(get(a.id), allow_unicode=True, sort_keys=False))
         elif a.action == "approve":
-            people.at_terminal(a.by)
+            people.login(a.by)
             print(approve(a.id, a.by))
         elif a.action in ("reject", "retire"):
-            people.at_terminal(a.by)
+            people.login(a.by)
             set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
         elif a.action == "accept-risk":
-            people.at_terminal(a.by)
+            people.login(a.by)
             print(accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days))
         elif a.action == "due":
             for r in due():

@@ -72,7 +72,7 @@ def authenticate(pid: str, passphrase: str) -> dict | None:
     return get(pid)
 
 
-def at_terminal(pid: str) -> dict:
+def login(pid: str) -> dict:
     """Log a person in at the terminal. An agent's shell has no terminal and no passphrase."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
         raise PeopleError("这一步必须由本人在终端中完成")

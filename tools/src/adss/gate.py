@@ -32,7 +32,7 @@ APPROVAL_TTL = 30 * 60
 MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
 
 
-class PolicyError(Exception):
+class PolicyError(RuntimeError):
     pass
 
 

@@ -211,8 +211,8 @@ def register(sub) -> None:
         elif a.action == "show":
             print(json.dumps(get(a.id), ensure_ascii=False, indent=2))
         elif a.action == "close":
-            from .people import at_terminal
-            at_terminal(a.by)
+            from .people import login
+            login(a.by)
             close(a.id, a.by, a.note)
         elif a.action == "ingest":
             n = 0

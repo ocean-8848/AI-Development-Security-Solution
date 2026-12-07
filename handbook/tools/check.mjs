@@ -136,6 +136,8 @@ const inCode = read(join(ROOT, 'tools/src/adss/gate.py')).match(/^MATRIX[\s\S]*?
 expect(matrix.length === 5 && matrix.flat().every(Boolean), '第 07 章的决策矩阵无法读取');
 expect(words(inCode).join() === matrix.flat().join(), `gate.py 的矩阵与第 07 章不同：${words(inCode)}`);
 const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));
+const inTool = [...(tool.match(/var MATRIX = \[[\s\S]*?\];/)?.[0] ?? '').matchAll(/'([^']+)'/g)].map(m => word[m[1]]);
+expect(inTool.join() === matrix.flat().join(), `决策矩阵工具与第 07 章不同：${inTool}`);
 const tiers = [...ch('01').matchAll(/^\| (T\d) \| ([^|]+) \| ([^|]+) \| [^|]+ \|$/gm)];
 expect(tiers.length === 5, '第 01 章的信任等级表无法读取');
 for (const [, k, n, ex] of tiers) expect(tool.includes(`k: '${k}', n: '${n}', ex: '${ex}'`), `决策矩阵工具的 ${k} 与第 01 章不同`);

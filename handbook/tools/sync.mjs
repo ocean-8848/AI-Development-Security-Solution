@@ -3,7 +3,7 @@
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module in tools/src/adss
 //   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, section 4 of P10, wording and totals in chapter 17 (its groups stay by hand:
-//            they hold the phase of each control), "NNN 条控制", link titles, the module table in tools/README.md
+//            they hold the phase of each control), "NNN 条控制", link titles, the conditions of SEV1–SEV4 in T02 (source: chapter 15), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
@@ -88,6 +88,11 @@ export function derive() {
   out.set(tr, swap(get(tr), /(?<=<!-- sync:modules -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 组件 | 名称 | 命令 | 模块（`src/adss/`） |', '|---|---|---|---|', ...cat.map(([, k, n, c]) => {
     if (!mods[k]) throw new Error(`没有模块在第一行写明 ${k}`);
     return `| ${k} | ${n} | ${c} | ${mods[k].map(f => `\`${f}\``).join('、')} |`; })].join('\n') + '\n', 'tools/README.md'));
+
+  // T02: the conditions of each severity level come from chapter 15
+  const t02 = list('templates').find(p => p.includes('T02-')), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+) \|/gm)].map(m => [m[1], m[2]]));
+  if (sev.size !== 4) throw new Error('第 15 章的 SEV 表无法读取');
+  out.set(t02, get(t02).replace(/^(\| (SEV\d) [^|]+ \|) [^|]+ \|/gm, (m, h, k) => `${h} ${sev.get(k)} |`));
 
   for (const p of [find('01'), join(HB, 'tools/shell-head.html')]) out.set(p, get(p).replace(/\d{3}(?= 条控制)/g, strength.size));
   return out;

@@ -22,7 +22,7 @@ NEW_DAYS = 30
 _HOSTS = {"registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
 
 
-class PackageError(Exception):
+class PackageError(RuntimeError):
     pass
 
 

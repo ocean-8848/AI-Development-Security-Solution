@@ -225,15 +225,15 @@ def register(sub) -> None:
             rid = request(a.kind, a.by, a.channel, a.subject)
             print(rid, "→ 回拨：", canonical(contact_for(rid)))
         elif a.action == "contact":
-            people.at_terminal(a.by)
+            people.login(a.by)
             set_contact(a.payee, a.phone, a.by)
         elif a.action == "callback":
-            people.at_terminal(a.by)
+            people.login(a.by)
             print(callback(a.id, a.by, a.channel, a.result))
         elif a.action == "approve":
             r = status(a.id)
             print(f"{r['kind']}  请求人 {r['requester']}  内容 {canonical(r['subject'])}")
-            people.at_terminal(a.by)
+            people.login(a.by)
             print("还缺：", "；".join(approve(a.id, a.by)["missing"]) or "无，可以放行")
         elif a.action == "release":
             print(release(a.id))
