@@ -134,7 +134,7 @@ uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查 AI 参与标注、独立批准、测试弱化、新增依赖、控制文件修改和变更大小 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-14、DEV-15、DEV-18；[12](../chapters/12-ai-output-security.md)：OUT-08；[20](../chapters/20-product-lifecycle.md)：PDL-09、PDL-10、PDL-11、PDL-12、PDL-13；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-06 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-14、DEV-15；[11](../chapters/11-ai-supply-chain.md)：SCM-10；[12](../chapters/12-ai-output-security.md)：OUT-08；[20](../chapters/20-product-lifecycle.md)：PDL-09、PDL-10、PDL-11、PDL-13；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-06 |
 | 设计参考 | 代码平台对 Agent PR 的限制；Linux 内核的标注格式 |
 | 验证 | 自动化测试 |
 | 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写 |

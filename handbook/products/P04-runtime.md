@@ -345,7 +345,7 @@ uv run adss egress baseline coding-agent            # 审计模式中见到的�
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 出站域名白名单；推理服务不暴露公网；EDR 中的 AI 工具专项规则 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-11；[07](../chapters/07-agent-automation.md)：AGT-19；[11](../chapters/11-ai-supply-chain.md)：SCM-16；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-20（部分：只限制域名和端口，没有速率和并发上限）；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-01、CLD-10 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-11；[11](../chapters/11-ai-supply-chain.md)：SCM-16；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-20（部分：只限制域名和端口，没有速率和并发上限）；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-10 |
 | 设计参考 | Harden-Runner 的先观察后阻断 |
 | 验证 | 自动化测试 |
 | 局限 | 不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接 |

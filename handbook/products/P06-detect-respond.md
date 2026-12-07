@@ -105,7 +105,7 @@ uv run adss respond undo <处置编号> --by <安全人员>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 一键执行：吊销令牌、禁用插件、下架组件、Kill Switch、下线索引、回滚模型 |
-| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-17；[07](../chapters/07-agent-automation.md)：AGT-24；[09](../chapters/09-model-security.md)：MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-15；[11](../chapters/11-ai-supply-chain.md)：SCM-18；[13](../chapters/13-identity-access-secrets.md)：IAM-14、IAM-15；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-24（部分：停止和吊销，没有清理步骤）；[15](../chapters/15-monitoring-detection-response.md)：DET-02、DET-16 |
+| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-17；[09](../chapters/09-model-security.md)：MDL-18；[10](../chapters/10-data-security-privacy.md)：DAT-15；[11](../chapters/11-ai-supply-chain.md)：SCM-18；[13](../chapters/13-identity-access-secrets.md)：IAM-14、IAM-15；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-24（部分：停止和吊销，没有清理步骤）；[15](../chapters/15-monitoring-detection-response.md)：DET-02、DET-15、DET-16 |
 | 设计参考 | CACAO；SOAR 的逐步审批 |
 | 验证 | 自动化测试 |
 | 局限 | 只能停用 ADSS 管理的对象；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |

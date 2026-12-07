@@ -77,7 +77,7 @@ uv run adss baseline check examples/baseline.yaml
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-02、DEV-06、DEV-08、DEV-09；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-26、CLD-27、CLD-42 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-02、DEV-06、DEV-08、DEV-09；[11](../chapters/11-ai-supply-chain.md)：SCM-05；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-26、CLD-42 |
 | 设计参考 | 厂商托管设置文档 |
 | 验证 | 自动化测试；**没有在真实终端下发** |
 | 局限 | 只生成文件，由 MDM 下发；不支持 Gemini CLI 和 Cursor |
@@ -107,7 +107,7 @@ uv run adss baseline extensions <浏览器扩展目录>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 租户限制；客户端强制公司登录；浏览器助手和扩展白名单；云模型平台策略；个人账号统计 |
-| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-04、USE-06；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-40、CLD-41、CLD-42、CLD-43、CLD-44 |
+| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-04、USE-06；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-41、CLD-42、CLD-44 |
 | 设计参考 | 各厂商租户限制文档 |
 | 验证 | 自动化测试；**策略文件没有在真实租户、浏览器和 AWS 账号验证** |
 | 局限 | 看不到手机和个人电脑；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测 |
@@ -168,7 +168,7 @@ uv run adss cloud-check <自己的仓库>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查开发容器、编辑器自动任务、CI 工作流权限和云端 Agent 配置 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-04；[20](../chapters/20-product-lifecycle.md)：PDL-17；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-03、CLD-04、CLD-06、CLD-07、CLD-26 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-04、DEV-12；[20](../chapters/20-product-lifecycle.md)：PDL-17、PDL-19；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-04、CLD-06、CLD-07、CLD-26 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查；看不到云平台和代码平台的在线设置 |
@@ -198,7 +198,7 @@ uv run adss behaviour <行为基线.yaml> --agent <Agent>
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查容器、编排文件和推理服务暴露；把声明的工具、模型和出站与日志比对 |
-| 支持的控制 | [09](../chapters/09-model-security.md)：MDL-08；[11](../chapters/11-ai-supply-chain.md)：SCM-06；[13](../chapters/13-identity-access-secrets.md)：IAM-18；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13 |
+| 支持的控制 | [11](../chapters/11-ai-supply-chain.md)：SCM-06；[13](../chapters/13-identity-access-secrets.md)：IAM-18；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13 |
 | 设计参考 | Pod 安全标准；agent-sandbox |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查，线上配置可能与文件不同；行为比对只看得到 ADSS 日志中的事件 |

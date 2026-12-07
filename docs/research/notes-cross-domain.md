@@ -2,7 +2,7 @@
 
 检索笔记原文（英文），2026 年 12 月 7 日。由检索代理读取和汇总。正文采用的数字，作者另外打开原页或摘要核对过一遍；例外见下。
 
-结论写在[第 23 章](../../handbook/chapters/23-cross-domain-patterns.md)。只由检索代理读过、作者没有再打开成功的来源：ISA-18.2 用于 SIEM 的论文（DOAJ）、Hardy 1988、arXiv 2501.07913 和 2511.05914、AWS 博客、NCSC 影子 AI 指南。
+结论写在[跨领域原型报告](cross-domain-patterns.md)。只由检索代理读过、作者没有再打开成功的来源：ISA-18.2 用于 SIEM 的论文（DOAJ）、Hardy 1988、arXiv 2501.07913 和 2511.05914、AWS 博客、NCSC 影子 AI 指南。
 
 ## Cross-field analogies for AI security: verification report (2026-12-07)
 

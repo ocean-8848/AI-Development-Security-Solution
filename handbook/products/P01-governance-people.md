@@ -1,7 +1,7 @@
 # P01 治理、人员与业务产品
 
 > 适用范围：本章介绍 K01、K02、K18、K19、K21、K22，共 6 个产品。
-> 责任角色：安全负责人（主责）；业务负责人、财务、人力资源、法务（协同）
+> 责任角色：安全负责人（主责）；业务责任人、财务、人力资源、法务（协同）
 > 关联章节：[02 AI 安全治理](../chapters/02-ai-governance.md)、[04 员工使用 AI](../chapters/04-employee-ai-assistants.md)、[08 AI 业务决策](../chapters/08-ai-business-decisions.md)、[16 人员与意识](../chapters/16-people-awareness.md)、[P00 产品总览](P00-overview.md)
 
 ## 1. 什么时候使用

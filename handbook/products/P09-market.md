@@ -38,22 +38,7 @@ flowchart TB
 - 结果：企业已有的安全平台很可能已经包含部分 AI 安全能力。先盘点现有合同，再考虑新采购。
 - 云和模型厂商把护栏、提示注入检测和 AI 资产态势管理作为原生功能提供，与自家模型服务绑定最紧。
 
-**主要并购事件**
-
-| 被收购方 | 原方向 | 收购方 | 时间 | 并入产品 |
-|---|---|---|---|---|
-| Robust Intelligence | 模型验证、AI 防火墙 | Cisco | 2024 年 | Cisco AI Defense |
-| Protect AI | 模型扫描、AI 红队、运行时防护 | Palo Alto Networks | 2025 年 7 月完成 | Prisma AIRS |
-| Invariant Labs | MCP 与 Agent 扫描（mcp-scan） | Snyk | 2025 年 | Snyk Agent Scan |
-| Aim Security | 员工 AI 使用管控、AI 应用防护 | Cato Networks | 2025 年 9 月 | Cato SASE 平台 |
-| Prompt Security | 员工 AI 使用管控、AI 应用防护 | SentinelOne | 2025 年 9 月 | SentinelOne Singularity 平台 |
-| CalypsoAI | 护栏、红队 | F5 | 2025 年 9 月 | F5 AI Guardrails / AI Red Team |
-| Pangea | AI 护栏 API | CrowdStrike | 2025 年 9 月宣布 | CrowdStrike Falcon 平台 |
-| Lakera | 提示注入检测（Lakera Guard）、红队 | Check Point | 2025 年 | Check Point AI 安全产品线 |
-| SPLX | AI 红队、运行时防护 | Zscaler | 2025 年 11 月 | Zscaler AI 安全产品线 |
-| CyberArk | 特权访问、机器身份 | Palo Alto Networks | 2025 年宣布 | 身份安全产品线（含 AI Agent 身份） |
-| Wiz | 云安全、AI-SPM | Google | 2026 年完成 | Google Cloud 安全产品线 |
-| Promptfoo | 开源 LLM 评估与红队 | OpenAI | 2026 年宣布 | 开源项目继续维护情况需核实 |
+具体的并购事件变化很快，记录在仓库 `docs/research/market-acquisitions.md`。本章每季度核对一次；下次核对：2027 年 3 月。
 
 ## 3. 按组件对照
 
@@ -119,7 +104,7 @@ flowchart TB
 
 1. **可以直接采购的组件**：K02、K06、K08、K10、K11、K14、K21。这些组件的市场成熟，优先评估现有平台合同中是否已包含。
 2. **采购后需要大量配置的组件**：K01、K03、K05、K12、K15、K16、K17。产品提供引擎，企业补充自己的分级规则、检测用例和剧本。
-3. **市场上买不到完整产品的组件**：K07、K09、K18 的核心部分，以及 K22 的流程部分。这与 [P00](P00-overview.md) 第 3 节的结论一致：K07 和 K09 依赖企业自己的信任等级、风险等级和权限模型。
+3. **市场上买不到完整产品的组件**：K07、K09、K18 的核心部分，以及 K22 的流程部分。原因：它们依赖企业自己的信任等级、风险等级、权限模型和业务规则。
 4. **护栏产品不能替代策略网关**。护栏判断"这段内容是否危险"；策略网关判断"这个会话在当前污点状态下能否执行这个 R 等级的操作"。两者都需要。
 5. **防止被单一平台锁定**。并购使 AI 安全能力集中到少数平台。K07 的策略定义和 K16 的遥测字段要保持厂商中立（例如使用 OPA / Cedar 和 OpenTelemetry），以便更换底层产品。
 

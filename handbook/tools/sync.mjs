@@ -2,8 +2,8 @@
 //   Source: product pages P01–P06 (name, bold one-liner, 支持的控制, bold lead of 引入的风险 and 实现难点)
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module in tools/src/adss
-//   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, section 4 of P10, wording and totals in chapter 17 (its groups stay by hand:
-//            they hold the phase of each control), "NNN 条控制", link titles, the conditions of SEV1–SEV4 in T02 (source: chapter 15), the module table in tools/README.md
+//   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
+//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions of SEV1–SEV4 in T02 (source: chapter 15), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
@@ -56,15 +56,19 @@ export function derive() {
     const x = P.find(x => x.k === k); return x ? `| ${k} | [${x.name}](${x.file}#${k.toLowerCase()}) | ${x.one} |` : m;
   }));
 
-  const p10 = list('products').find(p => p.includes('P10-')), groups = [...new Set(P.map(x => x.group))];
-  out.set(p10, swap(get(p10), /(?<=<!-- sync:products -->\n)[\s\S]*?(?=<!-- \/sync -->)/, groups.map((g, i) => [`\n### 4.${i + 1} ${g}`, '',
-    '| 产品 | 解决什么 | 带来的风险 | 实现难点 |', '|---|---|---|---|', ...P.filter(x => x.group === g).map(x => `| ${link(x)} | ${x.one} | ${x.risk} | ${x.hard} |`), ''].join('\n')).join('') + '\n', 'P10 第 4 节'));
-
-  // Chapter 17: the text up to 理由 of each definition. A reference to a section gets the number of its chapter.
-  const a = find('17'), text = new Map();
+  // Chapter 17: the text up to 理由 of each definition, and its 证据. A reference to a section gets the number of its chapter.
+  const a = find('17'), text = new Map(), evidence = m => m.input.slice(m.index, m.input.indexOf('\n', m.index)).match(/证据：.+$/)?.[0] ?? (() => { throw new Error(`${m[1]} 没有写证据`); })();
   for (const p of chapters.filter(p => !basename(p).startsWith('17-'))) for (const m of read(p).matchAll(/^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)）(.+?)(?=（(?:准入|约束|观测|响应)）|理由：|$)/gm))
-    text.set(m[1], `（${m[2]}）${m[3].trim().replace(/(?<!章)第 (5[\d.]*) 节/g, `第 ${basename(p).slice(0, 2)} 章第 $1 节`)}`);
+    text.set(m[1], `（${m[2]}）${`${m[3].trim()}${evidence(m)}`.replace(/(?<!章)第 (5[\d.]*) 节/g, `第 ${basename(p).slice(0, 2)} 章第 $1 节`)}`);
   out.set(a, get(a).replace(/^(- \[ \] \*\*([A-Z]{3}-\d\d)\*\*).*$/gm, (m, h, c) => text.has(c) ? h + text.get(c) : m));
+  // Chapter 18: the text of each baseline control. The rows are chosen by hand.
+  const b = find('18'), short = c => text.get(c).replace(/^（..）/, '').replace(/ ?证据：.*$/, ''), group = {};
+  out.set(b, get(b).replace(/^\| ([A-Z]{3}-\d\d) \|[^|\n]*\|$/gm, (m, c) => text.has(c) ? `| ${c} | ${short(c)} |` : m));
+  for (const m of get(b).matchAll(/^\*\*([甲乙丙])组：[^\n]+\n\n((?:\|.*\n)+)/gm)) for (const c of m[2].matchAll(/^\| ([A-Z]{3}-\d\d) /gm)) group[c[1]] = m[1];
+  // The scoping tool lists the controls themselves: [number, 必须 = 1, baseline group, text]
+  const sc = join(HB, 'interactive/scenario-scoping.html');
+  out.set(sc, swap(get(sc), /(?<=\/\* sync:controls \*\/\n)[\s\S]*?(?=\s*\/\* \/sync \*\/)/, '  var CONTROLS = [\n' + [...text].sort(([x], [y]) => x < y ? -1 : 1)
+    .map(([c, t]) => '    ' + JSON.stringify([c, +t.startsWith('（必须'), group[c] ?? '', short(c).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')])).join(',\n') + '\n  ];', '定级工具的控制清单'));
   // Count the checklist by group
   const  count = {}; let stage = -1;
   for (const l of get(a).split('\n')) {

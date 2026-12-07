@@ -114,7 +114,7 @@ uv run adss status                                  # 比对已安装的 Skill �
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 唯一获取来源；版本锁定与哈希校验；隔离区；一键下架；生成 AI-BOM |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-20；[07](../chapters/07-agent-automation.md)：AGT-04；[11](../chapters/11-ai-supply-chain.md)：SCM-01、SCM-05、SCM-06、SCM-12、SCM-15、SCM-17、SCM-18；[20](../chapters/20-product-lifecycle.md)：PDL-18；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-27、CLD-28、CLD-29、CLD-30 |
+| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-20；[07](../chapters/07-agent-automation.md)：AGT-04；[11](../chapters/11-ai-supply-chain.md)：SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-15、SCM-17、SCM-18；[20](../chapters/20-product-lifecycle.md)：PDL-18 |
 | 设计参考 | 插件市场清单；制品库冷静期 |
 | 验证 | 自动化测试 |
 | 局限 | 没有图形界面；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务 |
@@ -143,7 +143,7 @@ uv run adss agent-admit examples/external-agent.yaml --package <解包目录> --
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 准入问卷；程序包检查；沙箱试运行；实际出站与声明比对 |
-| 支持的控制 | [11](../chapters/11-ai-supply-chain.md)：SCM-20；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-17、CLD-20、CLD-23、CLD-24、CLD-25、CLD-26 |
+| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-03；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-17、CLD-20、CLD-23、CLD-24、CLD-25、CLD-26 |
 | 设计参考 | 公开事件中的抓包方法 |
 | 验证 | 自动化测试 |
 | 局限 | 试运行时间短；遇到登录页就停止；不解密流量；上线后要持续监控上传量 |
