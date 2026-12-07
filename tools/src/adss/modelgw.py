@@ -58,7 +58,7 @@ class Config:
                 if t.max_data_level not in ("L1", "L2", "L3", "L4") or (t.api_key and not t.api_key.startswith("vault://")):
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
         for name, c in raw["callers"].items():
-            if bad := set(c) - {"models", "rpm", "daily_tokens", "max_output", "max_data_level", "images", "injection"}:
+            if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection"}:
                 raise ValueError(f"{name}：未知字段 {bad}")
         return cls(models, raw["callers"], raw.get("allow_hosts") or [], raw.get("require_registered", True), raw.get("timeout", 120))
 
@@ -75,23 +75,24 @@ def enable_model(model: str) -> None:
     emit("model_enabled", "modelgw", model=model)
 
 
-def _limits(caller: str, cfg: dict, estimate: int) -> None:
-    """Book before the call, so parallel requests cannot pass the limit together."""
+def _limits(who: dict[str, tuple[int, int]], estimate: int) -> None:
+    """who: name -> (requests a minute, tokens a day). Book before the call, so parallel requests cannot pass the limit together."""
     now, day = time.time(), date.today().isoformat()
     with db(SCHEMA) as c:
         c.execute("DELETE FROM gw_calls WHERE at<?", (now - 60,))
-        if c.execute("SELECT count(*) FROM gw_calls WHERE caller=?", (caller,)).fetchone()[0] >= cfg.get("rpm", 30):
-            raise Refused(429, "超过每分钟请求上限")
-        used = (c.execute("SELECT tokens FROM gw_usage WHERE day=? AND caller=?", (day, caller)).fetchone() or [0])[0]
-        if used + estimate > cfg.get("daily_tokens", 200_000):
-            raise Refused(429, "超过当日令牌上限")
-        c.execute("INSERT INTO gw_calls VALUES(?,?)", (caller, now))
-        c.execute("INSERT OR REPLACE INTO gw_usage VALUES(?,?,?)", (day, caller, used + estimate))
+        for name, (rpm, daily) in who.items():  # a refusal rolls back all of them
+            if c.execute("SELECT count(*) FROM gw_calls WHERE caller=?", (name,)).fetchone()[0] >= rpm:
+                raise Refused(429, "超过每分钟请求上限")
+            used = (c.execute("SELECT tokens FROM gw_usage WHERE day=? AND caller=?", (day, name)).fetchone() or [0])[0]
+            if used + estimate > daily:
+                raise Refused(429, "超过当日令牌上限")
+            c.execute("INSERT INTO gw_calls VALUES(?,?)", (name, now))
+            c.execute("INSERT OR REPLACE INTO gw_usage VALUES(?,?,?)", (day, name, used + estimate))
 
 
-def _settle(caller: str, estimate: int, actual: int) -> None:
+def _settle(who: dict, estimate: int, actual: int) -> None:
     with db(SCHEMA) as c:
-        c.execute("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", (actual - estimate, date.today().isoformat(), caller))
+        c.executemany("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", [(actual - estimate, date.today().isoformat(), n) for n in who])
 
 
 def _inspect(messages: list, caller: dict) -> tuple[list, str, str, list[dict]]:
@@ -172,12 +173,15 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(403 if usable else 503, f"没有获准处理 {after} 数据的模型" if usable else "没有可用的已批准模型")
         limit = min(int(body.get("max_tokens") or body.get("max_completion_tokens") or 1024), caller.get("max_output", 4096))
         estimate = len(json.dumps(messages, ensure_ascii=False)) // 2 + limit
-        _limits(agent, caller, estimate)
+        who = {agent: (caller.get("rpm", 30), caller.get("daily_tokens", 200_000))}
+        if claims["sub"] != agent:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
+            who[f"{agent}|{claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
+        _limits(who, estimate)
         sent = {k: v for k, v in body.items() if k in PASS} | {"messages": messages, "max_tokens": limit}
         used, data, errors = 0, None, []
         try:
             for t in targets:
-                log["model"] = t.id
+                log |= {"model": t.id, "key": t.api_key.removeprefix("vault://")}
                 try:
                     headers = {"Authorization": f"Bearer {secretstore.resolve(t.api_key, 'adss-model-gateway')}"} if t.api_key else {}
                     r = httpx2.post(f"{t.base_url.rstrip('/')}/chat/completions", json=sent | {"model": t.id}, headers=headers, timeout=cfg.timeout)
@@ -196,7 +200,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             usage = data.get("usage") or {}
             used = usage.get("total_tokens") or estimate
         finally:
-            _settle(agent, estimate, used)
+            _settle(who, estimate, used)
         out_hits = []
         if isinstance(msg.get("content"), str):
             g = guard.check(msg["content"], "output", cfg.allow_hosts)

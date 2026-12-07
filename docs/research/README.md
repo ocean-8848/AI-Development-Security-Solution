@@ -6,6 +6,7 @@
 |---|---|
 | [components.md](components.md) | 32 个组件：参考产品、借鉴点、不采用的部分、来源 |
 | [risk-points.md](risk-points.md) | 11 个新增关注点：事实、公开事件、对应的控制和组件 |
+| [app-secrets.md](app-secrets.md) | AI 应用的密钥管理：提供商能力、客户端令牌、事件和交付方式 |
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |
 

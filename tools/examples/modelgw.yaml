@@ -5,5 +5,5 @@ models:
     - {id: workbuddy/glm-5.3-flash, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2}
     - {id: qwen-token-plan/deepseek-v4.1-flash-1017, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2}
 callers:
-  support-assistant: {models: [general], rpm: 30, daily_tokens: 500000, max_output: 2048, max_data_level: L3, images: false}
+  support-assistant: {models: [general], rpm: 30, daily_tokens: 500000, user_rpm: 10, user_daily_tokens: 50000, max_output: 2048, max_data_level: L3, images: false}
 allow_hosts: [example.com]        # 输出中允许出现的链接域名

@@ -52,6 +52,12 @@ def _secrets_of(case: str, agent: str):
     return f"已停用密钥：{'、'.join(names) or '无'}", ["enable_secrets", {"names": names}] if names else None
 
 
+def _disable_secret(case: str, name: str):
+    from . import secretstore
+    users = secretstore.disable(name, case)
+    return f"已停用密钥 {name}。24 小时内的使用者：{'、'.join(users) or '无'}", ["enable_secrets", {"names": [name]}]
+
+
 def _enable_secrets(case: str, names: list):
     from . import secretstore
     for n in names:
@@ -86,14 +92,14 @@ def _snapshot(case: str, **_):
     with db(SCHEMA) as c:
         r = c.execute("SELECT alert, params FROM cases WHERE id=?", (case,)).fetchone()
     keys = {v for v in json.loads(r["params"]).values() if v}
-    ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source") if e.get(k)}]
+    ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source", "key") if e.get(k)}]
     p = home() / "cases"
     p.mkdir(exist_ok=True, mode=0o700)
     (p / f"{case}.jsonl").write_text("\n".join(map(canonical, ev)), "utf-8")
     return f"已保存 {len(ev)} 条相关记录", None
 
 
-ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity, "disable_secrets_of": _secrets_of, "enable_secrets": _enable_secrets,
+ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity, "disable_secrets_of": _secrets_of, "disable_secret": _disable_secret, "enable_secrets": _enable_secrets,
            "disable_model": _disable_model, "enable_model": _enable_model, "take_down": _take_down, "revoke_component": _revoke_component}
 
 
@@ -101,7 +107,7 @@ def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
     comp = next((x for e in ev for x in (e.get("changed") or []) + (e.get("unregistered") or [])), "")
-    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("name") or comp, "target": pick("source")}
+    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("name") or comp, "target": pick("source"), "key": pick("key")}
 
 
 def plan(name: str, params: dict) -> list[dict]:

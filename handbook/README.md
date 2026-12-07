@@ -126,7 +126,7 @@ flowchart TB
 | 10 | [数据安全与隐私](chapters/10-data-security-privacy.md) | 数据分级与模型部署方式、知识库权限、投毒、留存 | DAT |
 | 11 | [AI 供应链](chapters/11-ai-supply-chain.md) | 模型、数据集、插件与依赖的准入、锁定与重新扫描 | SCM |
 | 12 | [AI 输出安全](chapters/12-ai-output-security.md) | 输出即不可信输入、外链外泄、生成代码门禁 | OUT |
-| 13 | [身份、权限与密钥](chapters/13-identity-access-secrets.md) | 非人类身份、代表用户访问、短期凭证、职责分离 | IAM |
+| 13 | [身份、权限与密钥](chapters/13-identity-access-secrets.md) | 非人类身份、代表用户访问、短期凭证、职责分离、AI 应用的密钥管理 | IAM |
 | 14 | [AI 辅助安全审计](chapters/14-ai-assisted-security-audit.md) | 多模型交叉验证工作流、能力边界、人工签核 | AUD |
 | 15 | [监控与响应](chapters/15-monitoring-detection-response.md) | AI 遥测字段、检测用例、事件响应、红队 | DET |
 | 16 | [人员与意识](chapters/16-people-awareness.md) | AI 钓鱼、深度伪造、分角色培训、带外核验 | PPL |

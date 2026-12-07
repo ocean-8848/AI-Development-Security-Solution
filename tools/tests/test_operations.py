@@ -49,6 +49,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-14": [{"event": "egress", "time": at(i), "agent": "a14", "host": "h", "bytes_up": 4_000_000} for i in (3, 2, 1)],
         "UC-15": [{"event": "shadow_report", "time": at(1), "unapproved": ["X"]}],
         "UC-16": [{"event": "token_denied", "time": at(1), "agent": "a"}] * 5,
+        "UC-17": [{"event": "key_usage_gap", "time": at(1), "key": "llm/prod", "billed": 90000, "gateway": 0}],
     }
     assert set(cases) == {r["id"] for r in siem.load()}
     for uc, ev in cases.items():

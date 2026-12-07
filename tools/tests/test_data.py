@@ -139,6 +139,16 @@ def test_gateway_fallback_kill_registration(gw):
     assert gw().status_code == 403
 
 
+def test_one_user_cannot_spend_the_budget_of_the_application(gw):
+    """A browser can hold such a token (IAM-17)."""
+    secret = identity.create("web", "qa", "dev", {modelgw.AUDIENCE: ["model:invoke"]})
+    gw.cfg.callers["web"] = {"models": ["general"], "rpm": 50, "daily_tokens": 100_000, "user_rpm": 2, "max_output": 100}
+    tok = {u: identity.issue("web", secret, modelgw.AUDIENCE, ["model:invoke"], identity.user_token(u), ttl=60) for u in ("dev", "biz")}
+    assert [gw(tok=tok["dev"]).status_code for _ in range(3)] == [200, 200, 429]
+    assert gw(tok=tok["biz"]).status_code == 200
+    assert Audit().read()[-1]["key"] == "cloud"
+
+
 def test_gateway_limits_and_params(gw):
     gw(max_tokens=99999, logprobs=True, n=5)
     assert gw.calls[-1][0]["max_tokens"] == 500 and not {"logprobs", "n"} & set(gw.calls[-1][0])

@@ -37,6 +37,7 @@ ADSS_HOME=<演示显示的目录> uv run adss console
 ```bash
 uv run adss deploy-check samples/deploy/bad     # 容器和编排文件
 uv run adss proto-check samples/proto/bad       # 生成的原型
+uv run adss secrets app-check samples/appkeys/bad  # AI 应用怎样使用密钥
 uv run adss shadow host                         # 本机的 AI 工具配置，只读
 uv run adss runtime                             # 当前环境能接触到的凭证和网络，不显示值
 ```

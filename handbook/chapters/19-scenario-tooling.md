@@ -156,7 +156,7 @@ flowchart TB
 | K08 | 护栏 | 输入侧：提示注入分类、PII 与密钥检测；输出侧：结构化模式校验、URL 与图片允许列表、SSRF 防护、内容安全、敏感数据检测 | 开源或云服务 + 自研规则 | NeMo Guardrails、Llama Guard / Prompt Guard、Azure AI Content Safety、Amazon Bedrock Guardrails |
 | K09 | RAG 安全层 | 按用户身份检索并同步 ACL；来源标签；T4 内容隔离；入库扫描；记忆写入管控；按源或按文档下线；租户隔离 | 自研 | 向量库的元数据过滤能力 + 自研检索中间件 |
 | K10 | DLP 与敏感数据识别 | 提示和上传文件检测；L3 字段自动脱敏；日志脱敏；输出敏感数据检测；训练数据清洗 | 采购 + 开源 | 企业 DLP；Microsoft Presidio |
-| K11 | 密钥管理与密钥扫描 | 集中托管密钥；短期令牌签发；扫描代码、提示模板、知识库、日志、训练集中的密钥 | 采购或开源 | HashiCorp Vault、云 KMS / Secrets Manager；gitleaks、TruffleHog |
+| K11 | 密钥管理与密钥扫描 | 集中托管密钥；短期令牌签发；扫描代码、提示模板、知识库、日志、训练集中的密钥；AI 应用的密钥清单、轮换、客户密钥隔离和用量对账 | 采购或开源 | HashiCorp Vault、云 KMS / Secrets Manager；gitleaks、TruffleHog |
 | K12 | 身份与短期凭证 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 | 采购 + 配置 | 企业 IdP（例如 Entra ID、Okta）；OAuth 2.0 令牌交换（RFC 8693）；SPIFFE / SPIRE |
 | K13 | 研发 Agent 基线管理 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 | 配置 + 自研分发 | 各 AI 研发工具的企业托管配置；MDM 下发 |
 | K14 | 一次性沙箱 | 任务级容器或虚拟机；无长期凭证；任务结束销毁；用于自动模式、stdio MCP、PoC 和插件动态测试 | 开源或采购 | Dev Containers、gVisor、Firecracker |
@@ -778,6 +778,13 @@ flowchart TB
 | 观测 | 每季度复核全部 AI 相关非人类身份 | K12 + K01 | IAM-13 |
 | 响应 | 按 AI 身份一次吊销全部凭证 | K12 + K17 | IAM-14 |
 | 响应 | 发现密钥泄露时先吊销，再调查 | K11 + K17 | IAM-15 |
+| 准入 | 为每个 AI 应用维护密钥清单 | K11 + K01 | IAM-16 |
+| 运行时 | 客户端不持有提供商密钥；代理接口检查登录并限制每个用户 | K06 + K11 + K25 | IAM-17 |
+| 运行时 | 密钥不进入镜像、日志、追踪和子进程 | K11 + K26 + K31 | IAM-18 |
+| 运行时 | 在提供商处限制权限、地址和消费 | K11 + 提供商控制台 | IAM-19 |
+| 运行时 | 按客户隔离自带的密钥 | K11 | IAM-20 |
+| 响应 | 离职、供应商事件和投毒后轮换 | K11 + K17 | IAM-21 |
+| 观测 | 提供商用量与网关日志对账 | K11 + K06 + K16 | IAM-22 |
 
 ## 13. X5 输出安全
 

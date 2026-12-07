@@ -15,6 +15,14 @@ leaked-secret:
     - {do: disable_secrets_of, with: {agent: "{agent}"}}
     - {manual: 在提供方控制台吊销并更换这个密钥。停用保险库中的条目不会让已泄露的值失效}
     - {manual: 检查泄露之后这个密钥的使用记录}
+leaked-provider-key:
+  title: 模型密钥在网关之外被使用
+  steps:
+    - {do: snapshot}
+    - {do: disable_secret, with: {name: "{key}"}}
+    - {manual: 在提供方控制台吊销这个密钥，生成新的密钥，再用 adss secrets put 轮换}
+    - {manual: 在提供方导出来源地址和模型，判断是盗用，还是有应用绕过网关}
+    - {manual: 用 adss secrets scan --history 查找泄露位置}
 contain-user:
   title: 停止一个用户的检索
   steps:
