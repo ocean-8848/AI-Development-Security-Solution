@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { convert, titleOf } from './md2data.mjs';
+import { sourcesHash } from './sources.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -101,4 +102,5 @@ for (const [f] of LABS) fs.writeFileSync(path.join(ROOT, 'dist/interactive', f +
   rd('interactive/' + f + '.html').replace('<link rel="stylesheet" href="assets/common.css">', () => '<style>\n' + commonCss + '\n</style>'));
 const skel = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n';
 fs.writeFileSync(path.join(ROOT, 'dist/preview.html'), skel + page);
+fs.writeFileSync(path.join(ROOT, 'dist/sources.sha256'), sourcesHash(path.resolve(ROOT)) + '\n');
 console.log(`docs ${Object.keys(docs).length}, tools ${DATA.labs.length}, ${(page.length / 1024).toFixed(0)} KB`);

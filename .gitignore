@@ -4,6 +4,7 @@
 # Editors
 .idea/
 .vscode/
+!tools/samples/**/.vscode/
 *.swp
 
 # Secrets

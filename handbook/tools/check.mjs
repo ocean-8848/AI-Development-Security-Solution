@@ -1,8 +1,9 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match.
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourcesHash } from './sources.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -92,10 +93,9 @@ for (const p of sources.concat(join(ROOT, 'README.md')).filter(p => p.endsWith('
     expect(existsSync(resolve(dirname(p), decodeURIComponent(m[1]))), `${rel(p)} 链接失效：${m[1]}`);
 }
 
-// 9. dist is newer than its sources
-const built = statSync(join(HB, 'dist/index.html')).mtimeMs;
-for (const p of [...chapters, ...walk(join(HB, 'interactive'), /\.html$/), join(HB, 'README.md')])
-  expect(statSync(p).mtimeMs <= built, `${rel(p)} 比 dist 新，请重新构建`);
+// 9. dist was built from these sources
+const stamp = join(HB, 'dist/sources.sha256');
+expect(existsSync(stamp) && read(stamp).trim() === sourcesHash(HB), 'dist 不是由当前源文件构建的，请运行 node build.mjs');
 
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1); }
