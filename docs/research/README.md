@@ -7,6 +7,7 @@
 | [components.md](components.md) | 32 个组件：参考产品、借鉴点、不采用的部分、来源 |
 | [risk-points.md](risk-points.md) | 11 个新增关注点：事实、公开事件、对应的控制和组件 |
 | [app-secrets.md](app-secrets.md) | AI 应用的密钥管理：提供商能力、客户端令牌、事件和交付方式 |
+| [product-risks.md](product-risks.md) | 产品自身的风险和行业难点：检索范围、采用的事实、没有采用的数字 |
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |
 
@@ -32,6 +33,8 @@
 5. **安全组件本身是高价值目标。** LiteLLM 在 2026 年两次被投毒，并有多个漏洞进入 CISA KEV。网关要锁定摘要、不暴露公网、及时更新。
 6. **沙箱逃逸有共同模式。** 沙箱内的进程写下一个文件，沙箱外的可信进程随后执行它。所以 Agent 不能写自己的配置文件、Hook 和 Git 配置。
 7. **同一个身份既写代码又部署，是最贵的错误。** Replit、PocketOS 和 Cline 三个事件都有这个条件。
+
+8. **审计的瓶颈从发现变成验证和修复。** AI 让发现变得便宜，没有让验证变得便宜。没有任何公开研究能证明一次 AI 审计已经找全漏洞。
 
 ## 3. 调研对设计的影响
 

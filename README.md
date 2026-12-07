@@ -8,7 +8,7 @@
 
 正式方案位于 [`handbook/`](handbook/README.md)：
 
-- 正文：[handbook/README.md](handbook/README.md)（安全方案 01–21 章，安全产品 P00–P09，3 份模板）
+- 正文：[handbook/README.md](handbook/README.md)（安全方案 01–21 章，安全产品 P00–P10，3 份模板）
 - 产品总览：[handbook/products/P00-overview.md](handbook/products/P00-overview.md)
 - 产品代码：[tools/](tools/README.md)（全部 32 个组件的 MVP，命令为 `adss`）
 - 调研报告：[docs/research/](docs/research/README.md)
