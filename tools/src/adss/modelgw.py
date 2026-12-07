@@ -1,0 +1,285 @@
+"""K06 model gateway: OpenAI-compatible. Identity, approved and pinned models, data level routing, limits, guardrail, one log.
+
+The caller presents a K12 token for the audience `adss-model-gateway`. Provider keys stay in the vault (K11).
+"""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+import yaml
+
+from . import assets, dlp, guard, identity, secretstore
+from .store import db, emit, new_id
+
+AUDIENCE = "adss-model-gateway"
+SCHEMA = """CREATE TABLE IF NOT EXISTS gw_calls(caller TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS gw_usage(day TEXT, caller TEXT, tokens INTEGER, PRIMARY KEY(day, caller));
+CREATE TABLE IF NOT EXISTS gw_disabled(model TEXT PRIMARY KEY, reason TEXT);"""
+PASS = {"temperature", "top_p", "stop", "tools", "tool_choice", "response_format", "seed", "presence_penalty", "frequency_penalty", "reasoning_effort"}
+MAX_BODY = 4_000_000
+
+
+class Refused(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass
+class Target:
+    id: str                          # exact upstream model, never an alias such as "latest"
+    base_url: str
+    max_data_level: str = "L2"
+    api_key: str = ""                # vault:// reference
+
+
+@dataclass
+class Config:
+    models: dict[str, list[Target]]  # alias -> targets in order of preference
+    callers: dict[str, dict]
+    allow_hosts: list[str] = field(default_factory=list)
+    require_registered: bool = True
+    timeout: float = 120
+
+    @classmethod
+    def load(cls, path: Path) -> "Config":
+        raw = yaml.safe_load(Path(path).read_text("utf-8"))
+        if unknown := set(raw) - {"models", "callers", "allow_hosts", "require_registered", "timeout"}:
+            raise ValueError(f"未知的网关字段：{unknown}")
+        models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
+        for ts in models.values():
+            for t in ts:
+                if t.id.rsplit("/")[-1] in ("latest", "default", "auto") or t.id.endswith((":latest", "-latest")):
+                    raise ValueError(f"{t.id} 不是固定版本（MDL-12）")
+                if t.max_data_level not in ("L1", "L2", "L3", "L4") or (t.api_key and not t.api_key.startswith("vault://")):
+                    raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
+        for name, c in raw["callers"].items():
+            if bad := set(c) - {"models", "rpm", "daily_tokens", "max_output", "max_data_level", "images", "injection"}:
+                raise ValueError(f"{name}：未知字段 {bad}")
+        return cls(models, raw["callers"], raw.get("allow_hosts") or [], raw.get("require_registered", True), raw.get("timeout", 120))
+
+
+def disable_model(model: str, reason: str) -> None:
+    with db(SCHEMA) as c:
+        c.execute("INSERT OR REPLACE INTO gw_disabled VALUES(?,?)", (model, reason))
+    emit("model_disabled", "modelgw", model=model, reason=reason)
+
+
+def enable_model(model: str) -> None:
+    with db(SCHEMA) as c:
+        c.execute("DELETE FROM gw_disabled WHERE model=?", (model,))
+    emit("model_enabled", "modelgw", model=model)
+
+
+def _limits(caller: str, cfg: dict, estimate: int) -> None:
+    """Book before the call, so parallel requests cannot pass the limit together."""
+    now, day = time.time(), date.today().isoformat()
+    with db(SCHEMA) as c:
+        c.execute("DELETE FROM gw_calls WHERE at<?", (now - 60,))
+        if c.execute("SELECT count(*) FROM gw_calls WHERE caller=?", (caller,)).fetchone()[0] >= cfg.get("rpm", 30):
+            raise Refused(429, "超过每分钟请求上限")
+        used = (c.execute("SELECT tokens FROM gw_usage WHERE day=? AND caller=?", (day, caller)).fetchone() or [0])[0]
+        if used + estimate > cfg.get("daily_tokens", 200_000):
+            raise Refused(429, "超过当日令牌上限")
+        c.execute("INSERT INTO gw_calls VALUES(?,?)", (caller, now))
+        c.execute("INSERT OR REPLACE INTO gw_usage VALUES(?,?,?)", (day, caller, used + estimate))
+
+
+def _settle(caller: str, estimate: int, actual: int) -> None:
+    with db(SCHEMA) as c:
+        c.execute("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", (actual - estimate, date.today().isoformat(), caller))
+
+
+def _inspect(messages: list, caller: dict) -> tuple[list, str, str, list[dict]]:
+    """Return (redacted messages, level before, level after, hits)."""
+    out, before, after, hits = [], "L1", "L1", []
+
+    def one(text: str, role: str) -> str:
+        nonlocal before, after
+        r = dlp.classify(text)
+        before, after = max(before, r.level), max(after, r.clean_level)
+        hits.extend(r.hits)
+        # Tool results and retrieved content are data. An instruction in them has no good reason.
+        g = guard.check(r.clean, "input")
+        inj = [h for h in g.hits if h["type"] == "injection"]
+        hits.extend({k: h[k] for k in ("type", "name")} | {"role": role} for h in inj)
+        if g.action == "block" and (role == "tool" or caller.get("injection") == "block"):
+            if role != "tool":
+                raise Refused(400, "检测到提示注入")
+            return g.text
+        return r.clean
+
+    for m in messages:
+        if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user", "assistant", "tool"):
+            raise Refused(400, "消息格式无效")
+        m = {k: m[k] for k in ("role", "content", "tool_calls", "tool_call_id", "name") if k in m}
+        c = m.get("content")
+        if isinstance(c, str):
+            m["content"] = one(c, m["role"])
+        elif isinstance(c, list):
+            parts = []
+            for p in c:
+                if p.get("type") == "text":
+                    parts.append({"type": "text", "text": one(p["text"], m["role"])})
+                elif caller.get("images"):
+                    parts.append(p)
+                else:
+                    raise Refused(400, "图片和文件无法检查，这个调用方没有获准发送")
+            m["content"] = parts
+        if m.get("tool_calls"):
+            m["tool_calls"] = json.loads(json.dumps(m["tool_calls"]))
+            for t in m["tool_calls"]:
+                t["function"]["arguments"] = one(t["function"].get("arguments", ""), "assistant")
+        out.append(m)
+    return out, before, after, hits
+
+
+def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "") -> tuple[dict, str]:
+    """One chat completion. Returns (OpenAI response, upstream model)."""
+    import httpx2
+
+    from .gate import State
+    start, rid = time.time(), new_id("MC")
+    log = {"id": rid, "session": session, "trust": trust if trust in ("T0", "T1", "T2", "T3", "T4") else "T4", "agent": "", "user": "", "model": "", "data_level": "L1"}
+    try:
+        try:
+            claims = identity.check(token, AUDIENCE, "model:invoke")
+        except (identity.IdentityError, ValueError) as e:
+            raise Refused(401, str(e)) from e
+        agent = claims["act"]["sub"]
+        log |= {"agent": agent, "user": claims["sub"]}
+        if reason := State().killed(agent):
+            raise Refused(403, f"Kill Switch 已启用：{reason}")
+        caller = cfg.callers.get(agent)
+        alias = body.get("model")
+        if caller is None or alias not in caller.get("models", []) or alias not in cfg.models:
+            raise Refused(403, f"没有获准使用模型 {alias}")
+        if not isinstance(body.get("messages"), list) or not body["messages"]:
+            raise Refused(400, "需要 messages")
+        messages, before, after, hits = _inspect(body["messages"], caller)
+        log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
+        if after > caller.get("max_data_level", "L3"):
+            raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
+        with db(SCHEMA) as c:
+            off = {r[0] for r in c.execute("SELECT model FROM gw_disabled")}
+        usable = [t for t in cfg.models[alias] if t.id not in off and (not cfg.require_registered or assets.approved(t.id, "model"))]
+        targets = [t for t in usable if t.max_data_level >= after]
+        if not targets:
+            raise Refused(403 if usable else 503, f"没有获准处理 {after} 数据的模型" if usable else "没有可用的已批准模型")
+        limit = min(int(body.get("max_tokens") or body.get("max_completion_tokens") or 1024), caller.get("max_output", 4096))
+        estimate = len(json.dumps(messages, ensure_ascii=False)) // 2 + limit
+        _limits(agent, caller, estimate)
+        sent = {k: v for k, v in body.items() if k in PASS} | {"messages": messages, "max_tokens": limit}
+        used, data, errors = 0, None, []
+        try:
+            for t in targets:
+                log["model"] = t.id
+                try:
+                    headers = {"Authorization": f"Bearer {secretstore.resolve(t.api_key, 'adss-model-gateway')}"} if t.api_key else {}
+                    r = httpx2.post(f"{t.base_url.rstrip('/')}/chat/completions", json=sent | {"model": t.id}, headers=headers, timeout=cfg.timeout)
+                    if r.status_code == 200:
+                        data = r.json()
+                        msg = data["choices"][0]["message"]
+                        break
+                    errors.append(str(r.status_code))
+                    if r.status_code in (400, 413, 422):  # the request is at fault; another model will not help
+                        break
+                except (httpx2.HTTPError, ValueError, KeyError, IndexError, secretstore.SecretError) as e:
+                    data = None
+                    errors.append(type(e).__name__)
+            if data is None:
+                raise Refused(502, f"上游模型失败：{'、'.join(errors)}")
+            usage = data.get("usage") or {}
+            used = usage.get("total_tokens") or estimate
+        finally:
+            _settle(agent, estimate, used)
+        out_hits = []
+        if isinstance(msg.get("content"), str):
+            g = guard.check(msg["content"], "output", cfg.allow_hosts)
+            msg["content"], out_hits = g.text, g.hits
+        log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
+                "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}
+        clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
+                 "choices": [{"index": 0, "finish_reason": data["choices"][0].get("finish_reason"),
+                              "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
+        return clean, log["model"]
+    except Refused as e:
+        log |= {"decision": "deny", "reason": str(e), "status": e.status}
+        raise
+    finally:
+        emit("model_call", "modelgw", **log, latency_ms=round((time.time() - start) * 1000))
+
+
+def app(cfg: Config):
+    from starlette.applications import Starlette
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse, Response
+    from starlette.routing import Route
+
+    error = lambda status, text: JSONResponse({"error": {"message": f"ADSS：{text}", "type": "adss_policy"}}, status)
+
+    async def chat(request):
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BODY:
+                return error(413, "内容过大")
+        try:
+            data = json.loads(body)
+            assert isinstance(data, dict)
+        except (ValueError, AssertionError):
+            return error(400, "不是有效的 JSON 对象")
+        token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        try:
+            out, _ = await run_in_threadpool(handle, cfg, token, data, request.headers.get("x-adss-trust", "T1"), request.headers.get("x-adss-session", "")[:64])
+        except Refused as e:
+            return error(e.status, str(e))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return error(400, "请求格式无效")
+        if data.get("stream"):
+            # The output check needs the whole text, so the answer arrives in one chunk.
+            ch = out["choices"][0]
+            delta = dict(ch["message"])
+            if delta.get("tool_calls"):
+                delta["tool_calls"] = [{"index": i, **t} for i, t in enumerate(delta["tool_calls"])]
+            base = {k: out[k] for k in ("id", "created", "model")} | {"object": "chat.completion.chunk"}
+            events = [base | {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+                      base | {"choices": [{"index": 0, "delta": {}, "finish_reason": ch["finish_reason"]}], "usage": out["usage"]}]
+            return Response("".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in events) + "data: [DONE]\n\n", media_type="text/event-stream")
+        return JSONResponse(out)
+
+    async def models(request):
+        try:
+            c = identity.check(request.headers.get("authorization", "").removeprefix("Bearer ").strip(), AUDIENCE, "model:invoke")
+        except ValueError as e:
+            return error(401, str(e))
+        return JSONResponse({"object": "list", "data": [{"id": m, "object": "model"} for m in cfg.callers.get(c["act"]["sub"], {}).get("models", [])]})
+
+    return Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"]), Route("/v1/models", models)])
+
+
+def register(sub) -> None:
+    p = sub.add_parser("modelgw", help="K06 模型网关")
+    s = p.add_subparsers(dest="action", required=True)
+    x = s.add_parser("serve")
+    x.add_argument("config", type=Path)
+    x.add_argument("--port", type=int, default=8791)
+    x = s.add_parser("disable")
+    x.add_argument("model")
+    x.add_argument("--reason", required=True)
+    s.add_parser("enable").add_argument("model")
+
+    def run(a) -> int:
+        if a.action == "serve":
+            import uvicorn
+            uvicorn.run(app(Config.load(a.config)), host="127.0.0.1", port=a.port, log_level="warning")
+        elif a.action == "disable":
+            disable_model(a.model, a.reason)
+        else:
+            enable_model(a.model)
+        return 0
+    p.set_defaults(fn=run)

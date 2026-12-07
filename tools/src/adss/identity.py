@@ -1,0 +1,219 @@
+"""K12 non-human identities. Short tokens for one audience, on behalf of one user, revocable per identity at once.
+
+Claims follow RFC 8693: `sub` is the user (or the agent itself), `act.sub` the agent, `aud` exactly one resource.
+"""
+from __future__ import annotations
+
+import json
+import secrets
+import time
+
+import jwt
+
+from . import assets, people
+from .keys import public_key, signing_key
+from .store import canonical, db, emit, new_id, rows, sha
+
+ISSUER = "adss-identity"
+MAX_TTL = 3600
+JIT_TTL = 900
+SCHEMA = """CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, asset TEXT, owner TEXT, mode TEXT, grants TEXT, secret_hash TEXT,
+ state TEXT, last_used REAL, epoch INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS revoked(jti TEXT PRIMARY KEY, at REAL);
+CREATE TABLE IF NOT EXISTS jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,
+ approver TEXT, until REAL);"""
+
+
+class IdentityError(ValueError):
+    pass
+
+
+def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mode: str = "obo") -> str:
+    """Return the client secret. It is shown once and stored as a hash. grants: {audience: [scope, …]}."""
+    a = assets.get(asset)
+    if a["state"] != "approved":
+        raise IdentityError("资产尚未批准，不能签发身份（IAM-01）")
+    people.get(owner)
+    if mode not in ("obo", "service"):
+        raise IdentityError("mode 必须是 obo（代表用户）或 service")
+    for aud, scopes in grants.items():
+        if "*" in aud or not scopes or any("*" in s or s in ("all", "admin") for s in scopes):
+            raise IdentityError(f"拒绝通配范围：{aud} {scopes}（IAM-03）")
+    secret = secrets.token_urlsafe(32)
+    with db(SCHEMA) as c:
+        if c.execute("SELECT 1 FROM agents WHERE id=?", (agent,)).fetchone():
+            raise IdentityError(f"{agent} 已存在；每个 Agent 使用独立身份")
+        c.execute("INSERT INTO agents VALUES(?,?,?,?,?,?,'active',?,0)", (agent, a["id"], owner, mode, canonical(grants), sha(secret), time.time()))
+    emit("identity_created", "identity", agent=agent, asset=a["id"], owner=owner, audiences=sorted(grants))
+    return secret
+
+
+def _agent(c, agent: str) -> dict:
+    r = c.execute("SELECT * FROM agents WHERE id=?", (agent,)).fetchone()
+    if not r or r["state"] != "active":
+        raise IdentityError("Agent 身份不存在或已停用")
+    return {**dict(r), "grants": json.loads(r["grants"])}
+
+
+def user_token(person: str, ttl: int = 900) -> str:
+    """Stands in for the company SSO. Issue only after the person has authenticated."""
+    people.get(person)
+    now = int(time.time())
+    return jwt.encode({"iss": ISSUER, "sub": person, "aud": "adss-token-exchange", "iat": now, "exp": now + min(ttl, MAX_TTL), "typ": "user"},
+                      signing_key(), "EdDSA")
+
+
+def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_token: str | None = None, ttl: int = 900) -> str:
+    """Token exchange. An agent in `obo` mode gets nothing without a user token."""
+    with db(SCHEMA) as c:
+        a = _agent(c, agent)
+        if not secrets.compare_digest(a["secret_hash"], sha(secret)):
+            emit("token_denied", "identity", agent=agent, reason="secret")
+            raise IdentityError("客户端凭证错误")
+        user = None
+        if subject_token:
+            try:
+                user = jwt.decode(subject_token, public_key(), ["EdDSA"], audience="adss-token-exchange", issuer=ISSUER,
+                                  options={"require": ["exp", "sub"]})["sub"]
+            except jwt.PyJWTError as e:
+                raise IdentityError(f"用户令牌无效：{type(e).__name__}") from e
+            people.get(user)
+        elif a["mode"] == "obo":
+            raise IdentityError("代表用户模式需要用户令牌（IAM-02）")
+        now = time.time()
+        jit_rows = rows(c.execute("SELECT id, scope FROM jit WHERE agent=? AND audience=? AND state='approved' AND until>? AND requested_for=?",
+                                  (agent, audience, now, user or agent)))
+        extra = {r["scope"]: r["id"] for r in jit_rows}
+        allowed = set(a["grants"].get(audience, [])) | set(extra)
+        if not scopes or not set(scopes) <= allowed:
+            emit("token_denied", "identity", agent=agent, user=user, audience=audience, scopes=scopes, reason="scope")
+            raise IdentityError(f"范围超出授权：{sorted(set(scopes) - allowed)}")
+        if used := set(scopes) & set(extra):
+            ttl = min(ttl, 300)
+            for s in used:  # one elevation, one token
+                c.execute("UPDATE jit SET state='used' WHERE id=?", (extra[s],))
+        c.execute("UPDATE agents SET last_used=? WHERE id=?", (now, agent))
+        claims = {"iss": ISSUER, "sub": user or agent, "act": {"sub": agent}, "aud": audience, "scope": " ".join(sorted(scopes)),
+                  "iat": int(now), "exp": int(now) + max(30, min(ttl, MAX_TTL)), "jti": secrets.token_hex(12), "epoch": a["epoch"], "typ": "agent"}
+    emit("token_issued", "identity", agent=agent, user=user or "", audience=audience, scopes=sorted(scopes), jti=claims["jti"], exp=claims["exp"])
+    return jwt.encode(claims, signing_key(), "EdDSA")
+
+
+def check(token: str, audience: str, scope: str | None = None) -> dict:
+    """Called by a resource. A token for another audience is refused, so it cannot be passed through."""
+    try:
+        t = jwt.decode(token, public_key(), ["EdDSA"], audience=audience, issuer=ISSUER, options={"require": ["exp", "aud", "sub", "jti"]})
+    except jwt.PyJWTError as e:
+        raise IdentityError(f"令牌无效：{type(e).__name__}") from e
+    if t.get("typ") != "agent" or not isinstance(t["aud"], str):
+        raise IdentityError("令牌类型错误")
+    with db(SCHEMA) as c:
+        a = _agent(c, t["act"]["sub"])
+        if t["epoch"] != a["epoch"] or c.execute("SELECT 1 FROM revoked WHERE jti=?", (t["jti"],)).fetchone():
+            raise IdentityError("令牌已吊销")
+    if scope and scope not in t["scope"].split():
+        raise IdentityError(f"令牌没有范围 {scope}")
+    return t
+
+
+def revoke_agent(agent: str, reason: str) -> None:
+    """All tokens, the client secret and open elevations end now (IAM-14)."""
+    with db(SCHEMA) as c:
+        n = c.execute("UPDATE agents SET state='revoked', epoch=epoch+1, secret_hash='' WHERE id=?", (agent,)).rowcount
+        c.execute("UPDATE jit SET state='cancelled' WHERE agent=? AND state IN ('pending','approved')", (agent,))
+    if not n:
+        raise IdentityError("Agent 身份不存在")
+    emit("identity_revoked", "identity", agent=agent, reason=reason)
+
+
+def revoke_token(jti: str) -> None:
+    with db(SCHEMA) as c:
+        c.execute("INSERT OR IGNORE INTO revoked VALUES(?,?)", (jti, time.time()))
+    emit("token_revoked", "identity", jti=jti)
+
+
+def restore(agent: str, by: str) -> str:
+    """Re-enable after an incident, with a new secret. Old tokens stay invalid."""
+    people.get(by)
+    secret = secrets.token_urlsafe(32)
+    with db(SCHEMA) as c:
+        if not c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent)).rowcount:
+            raise IdentityError("Agent 身份不存在")
+    emit("identity_restored", "identity", agent=agent, user=by)
+    return secret
+
+
+def request_jit(agent: str, audience: str, scope: str, requested_for: str, reason: str) -> str:
+    with db(SCHEMA) as c:
+        _agent(c, agent)
+        jid = new_id("JIT")
+        c.execute("INSERT INTO jit VALUES(?,?,?,?,?,?,'pending',NULL,NULL)", (jid, agent, audience, scope, reason, requested_for))
+    emit("jit_requested", "identity", agent=agent, user=requested_for, audience=audience, scopes=[scope], id=jid)
+    return jid
+
+
+def approve_jit(jid: str, approver: str) -> None:
+    who = people.get(approver)
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT * FROM jit WHERE id=? AND state='pending'", (jid,)).fetchone()
+        if not r:
+            raise IdentityError("申请不存在或已处理")
+        if approver == r["requested_for"] or who["role"] not in ("security", "admin"):
+            raise IdentityError("批准人不能是受益用户，且必须是安全角色（IAM-08）")
+        c.execute("UPDATE jit SET state='approved', approver=?, until=? WHERE id=?", (approver, time.time() + JIT_TTL, jid))
+    emit("jit_approved", "identity", id=jid, agent=r["agent"], approver=approver)
+
+
+def stale(days: int = 90) -> list[dict]:
+    """Identities without use, or whose owner left (IAM-13)."""
+    active = {p["id"] for p in people.listing() if p["active"]}
+    with db(SCHEMA) as c:
+        return [{**r, "why": "负责人已离开" if r["owner"] not in active else f"{days} 天未使用"}
+                for r in rows(c.execute("SELECT id, owner, last_used FROM agents WHERE state='active'"))
+                if r["owner"] not in active or r["last_used"] < time.time() - days * 86400]
+
+
+def listing() -> list[dict]:
+    with db(SCHEMA) as c:
+        return rows(c.execute("SELECT id, asset, owner, mode, grants, state, last_used FROM agents ORDER BY id"))
+
+
+def register(sub) -> None:
+    p = sub.add_parser("id", help="K12 Agent 身份与短期令牌")
+    s = p.add_subparsers(dest="action", required=True)
+    x = s.add_parser("create")
+    x.add_argument("agent")
+    x.add_argument("--asset", required=True)
+    x.add_argument("--owner", required=True)
+    x.add_argument("--mode", choices=["obo", "service"], default="obo")
+    x.add_argument("--grant", action="append", required=True, metavar="受众=范围,范围")
+    x = s.add_parser("revoke")
+    x.add_argument("agent")
+    x.add_argument("--reason", required=True)
+    x = s.add_parser("restore")
+    x.add_argument("agent")
+    x.add_argument("--by", required=True)
+    x = s.add_parser("approve-jit")
+    x.add_argument("id")
+    x.add_argument("--by", required=True)
+    s.add_parser("list")
+    s.add_parser("stale")
+
+    def run(a) -> int:
+        if a.action == "create":
+            grants = {k: v.split(",") for k, _, v in (g.partition("=") for g in a.grant)}
+            print("客户端凭证（只显示一次）：", create(a.agent, a.asset, a.owner, grants, a.mode))
+        elif a.action == "revoke":
+            revoke_agent(a.agent, a.reason)
+            print("已吊销")
+        elif a.action == "restore":
+            people.at_terminal(a.by)
+            print("新的客户端凭证（只显示一次）：", restore(a.agent, a.by))
+        elif a.action == "approve-jit":
+            people.at_terminal(a.by)
+            approve_jit(a.id, a.by)
+        else:
+            for r in listing() if a.action == "list" else stale():
+                print("  ".join(f"{k}={v}" for k, v in r.items()))
+        return 0
+    p.set_defaults(fn=run)

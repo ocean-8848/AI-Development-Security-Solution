@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -30,17 +31,29 @@ def new_id(prefix: str) -> str:
     return f"{prefix}-{secrets.token_hex(4)}"
 
 
+_local = threading.local()
+
+
 @contextmanager
 def db(schema: str = ""):
-    """One transaction. `schema` holds the CREATE TABLE IF NOT EXISTS statements of the calling component."""
+    """One transaction. `schema` holds the CREATE TABLE IF NOT EXISTS statements of the calling component.
+
+    A nested call in the same thread joins the open transaction, so components can call each other.
+    """
+    if con := getattr(_local, "con", None):
+        for stmt in filter(str.strip, schema.split(";")):
+            con.execute(stmt)
+        yield con
+        return
     path = home() / "adss.db"
     con = sqlite3.connect(path, timeout=10, isolation_level=None)
     con.row_factory = sqlite3.Row
     try:
         os.chmod(path, 0o600)
-        if schema:
-            con.executescript(schema)
         con.execute("BEGIN IMMEDIATE")
+        _local.con = con
+        for stmt in filter(str.strip, schema.split(";")):
+            con.execute(stmt)
         yield con
         con.execute("COMMIT")
     except BaseException:
@@ -48,6 +61,7 @@ def db(schema: str = ""):
             con.execute("ROLLBACK")
         raise
     finally:
+        _local.con = None
         con.close()
 
 

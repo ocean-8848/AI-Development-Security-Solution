@@ -1,0 +1,212 @@
+"""K01 asset inventory and intake. The level follows from the answers; nobody types it in."""
+from __future__ import annotations
+
+import json
+import time
+from datetime import date, timedelta
+from pathlib import Path
+
+import yaml
+
+from . import people
+from .store import canonical, db, emit, rows
+
+TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV"}
+DATA, OPS = ["L1", "L2", "L3", "L4"], ["R0", "R1", "R2", "R3"]
+REVIEW_DAYS = {"S1": 365, "S2": 182, "S3": 91}          # GOV-11
+ACCEPT_DAYS = {"S1": 365, "S2": 365, "S3": 182}         # GOV-07
+APPROVALS = {"S1": {"any": 1}, "S2": {"security": 1}, "S3": {"security": 1, "business": 1, "admin": 1}}  # GOV-06; admin = committee chair
+SCHEMA = """CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, type TEXT, name TEXT, card TEXT, level TEXT, state TEXT, reviewed TEXT,
+ next_review TEXT);
+CREATE TABLE IF NOT EXISTS asset_approvals(asset TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(asset, person));
+CREATE TABLE IF NOT EXISTS risks(id TEXT PRIMARY KEY, asset TEXT, kind TEXT, control TEXT, text TEXT, compensating TEXT, accepted_by TEXT,
+ expires TEXT, state TEXT);"""
+
+
+class AssetError(ValueError):
+    pass
+
+
+def grade(card: dict) -> tuple[str, list[str]]:
+    """Handbook 4.6. Returns (level, reasons). A missing answer counts as the worst answer."""
+    d, r = card.get("max_data_level", "L4"), card.get("max_operation_level", "R3")
+    if d not in DATA or r not in OPS:
+        raise AssetError("max_data_level 必须是 L1–L4，max_operation_level 必须是 R0–R3")
+    s3 = [t for ok, t in ((d == "L4", "处理 L4 数据"), (r == "R3", "能执行 R3 操作"), (card.get("public", True), "面向公众开放"),
+                          (card.get("affects_people_or_money", True), "输出直接影响客户、资金、法律或人身安全")) if ok]
+    if s3:
+        return "S3", s3
+    s2 = [t for ok, t in ((d == "L3", "处理 L3 数据"), (r == "R2", "能执行 R2 操作"), (card.get("in_business_process", True), "输出进入业务流程")) if ok]
+    return ("S2", s2) if s2 else ("S1", ["没有命中 S2 和 S3 条件"])
+
+
+def problems(card: dict) -> list[str]:
+    """Combinations that the intake review must not let through unexplained."""
+    out = []
+    if card.get("reads_t4", True) and card.get("max_operation_level", "R3") >= "R2" and not card.get("policy_gateway"):
+        out.append("读取 T4 内容，又能执行 R2 及以上操作，但没有接入策略网关（AGT-07）")
+    if card.get("max_operation_level", "R3") == "R3" and not card.get("human_approval"):
+        out.append("能执行 R3 操作，但没有人工确认（AGT-08）")
+    if card.get("type") in ("agent", "app") and not card.get("kill_switch"):
+        out.append("没有登记止损手段（DET-02）")
+    if card.get("autonomy") == "A3" and card.get("reversible") is not True and grade(card)[0] == "S3":
+        out.append("S3 且不可逆的决定不能使用 A3（BIZ-06）")
+    return out
+
+
+def add(card: dict) -> str:
+    if card.get("type") not in TYPES or not card.get("name"):
+        raise AssetError(f"需要 name 和 type（{'、'.join(TYPES)}）")
+    owners = card.get("owners") or {}
+    if not owners.get("business") or not owners.get("technical"):
+        raise AssetError("需要业务责任人和技术责任人（GOV-02）")
+    level, why = grade(card)
+    with db(SCHEMA) as c:
+        n = c.execute("SELECT count(*) FROM assets WHERE type=?", (card["type"],)).fetchone()[0] + 1
+        aid = f"AI-{TYPES[card['type']]}-{n:04d}"
+        c.execute("INSERT INTO assets VALUES(?,?,?,?,?,'review',NULL,NULL)", (aid, card["type"], card["name"], canonical(card), level))
+    emit("asset_added", "assets", asset=aid, level=level, reasons=why)
+    return aid
+
+
+def get(aid: str) -> dict:
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT * FROM assets WHERE id=? OR name=?", (aid, aid)).fetchone()
+        if not r:
+            raise AssetError(f"资产未登记：{aid}")
+        r = dict(r)
+        r["approvals"] = rows(c.execute("SELECT person, role FROM asset_approvals WHERE asset=?", (r["id"],)))
+        r["risks"] = rows(c.execute("SELECT * FROM risks WHERE asset=?", (r["id"],)))
+    r["card"] = json.loads(r["card"])
+    return r
+
+
+def change(aid: str, **fields) -> str:
+    """Any change of model, tools, data or exposure sends the asset back to review (GOV-12)."""
+    a = get(aid)
+    card = {**a["card"], **fields}
+    level, _ = grade(card)
+    with db(SCHEMA) as c:
+        c.execute("UPDATE assets SET card=?, level=?, state='review' WHERE id=?", (canonical(card), level, a["id"]))
+        c.execute("DELETE FROM asset_approvals WHERE asset=?", (a["id"],))
+    emit("asset_changed", "assets", asset=a["id"], fields=sorted(fields), level_before=a["level"], level=level)
+    return level
+
+
+def approve(aid: str, person: str) -> str:
+    """Returns the new state. The caller has authenticated `person`."""
+    who, a = people.get(person), get(aid)
+    if a["state"] == "retired":
+        raise AssetError("资产已退役")
+    if person in a["card"]["owners"].values() and a["level"] != "S1":
+        raise AssetError("责任人不能批准自己的 S2–S3 资产")
+    covered = {r["control"] for r in a["risks"] if r["state"] == "open" and r["expires"] >= date.today().isoformat()}
+    if gaps := [p for p in problems(a["card"]) if p.rpartition("（")[2].rstrip("）") not in covered]:
+        raise AssetError("不能批准：" + "；".join(gaps))
+    with db(SCHEMA) as c:
+        c.execute("INSERT OR REPLACE INTO asset_approvals VALUES(?,?,?,?)", (a["id"], person, who["role"], time.time()))
+        have = [r[0] for r in c.execute("SELECT role FROM asset_approvals WHERE asset=?", (a["id"],))]
+        done = all(len(have) >= n if role == "any" else have.count(role) >= n for role, n in APPROVALS[a["level"]].items())
+        if done:
+            c.execute("UPDATE assets SET state='approved', reviewed=?, next_review=? WHERE id=?",
+                      (date.today().isoformat(), (date.today() + timedelta(REVIEW_DAYS[a["level"]])).isoformat(), a["id"]))
+    emit("asset_approved", "assets", asset=a["id"], approver=person, complete=done)
+    return "approved" if done else "review"
+
+
+def set_state(aid: str, state: str, by: str) -> None:
+    if state not in ("rejected", "retired", "suspended"):
+        raise AssetError("状态无效")
+    a = get(aid)
+    with db(SCHEMA) as c:
+        c.execute("UPDATE assets SET state=? WHERE id=?", (state, a["id"]))
+    emit("asset_state", "assets", asset=a["id"], state=state, user=by)
+
+
+def accept_risk(aid: str, control: str, text: str, compensating: str, person: str, days: int) -> str:
+    a, who = get(aid), people.get(person)
+    if not compensating.strip():
+        raise AssetError("风险接受必须写明补偿控制（GOV-07）")
+    if days < 1 or days > ACCEPT_DAYS[a["level"]]:
+        raise AssetError(f"{a['level']} 的有效期最长 {ACCEPT_DAYS[a['level']]} 天（GOV-07）")
+    if a["level"] == "S3" and control == "AGT-08":
+        raise AssetError("不能对 S3 场景的 R3 人工确认要求批准例外（GOV-08）")
+    if (a["level"] == "S3" and who["role"] != "admin") or (a["level"] == "S2" and who["role"] not in ("admin", "security")):
+        raise AssetError("没有这个等级的风险接受权限（GOV-06）")
+    with db(SCHEMA) as c:
+        rid = f"RA-{date.today().year}-{c.execute('SELECT count(*) FROM risks').fetchone()[0] + 1:03d}"
+        c.execute("INSERT INTO risks VALUES(?,?,'acceptance',?,?,?,?,?,'open')",
+                  (rid, a["id"], control, text, compensating, person, (date.today() + timedelta(days)).isoformat()))
+    emit("risk_accepted", "assets", asset=a["id"], id=rid, control=control, approver=person, days=days)
+    return rid
+
+
+def due(today: str | None = None, window: int = 14) -> list[dict]:
+    """Reviews and risk acceptances that are late or end within `window` days."""
+    limit = (date.fromisoformat(today) if today else date.today()) + timedelta(window)
+    with db(SCHEMA) as c:
+        return [{"what": "复审", **r} for r in rows(c.execute(
+                    "SELECT id, name, next_review AS date FROM assets WHERE state='approved' AND next_review<=?", (limit.isoformat(),)))] + \
+               [{"what": "风险接受到期", **r} for r in rows(c.execute(
+                   "SELECT id, asset AS name, expires AS date FROM risks WHERE state='open' AND expires<=?", (limit.isoformat(),)))]
+
+
+def listing() -> list[dict]:
+    with db(SCHEMA) as c:
+        out = rows(c.execute("SELECT * FROM assets ORDER BY id"))
+    return [{**r, "card": json.loads(r["card"])} for r in out]
+
+
+def approved(name_or_id: str, kind: str | None = None) -> bool:
+    """Used by other components. Only an approved asset with a valid review date counts."""
+    try:
+        a = get(name_or_id)
+    except AssetError:
+        return False
+    return a["state"] == "approved" and (a["next_review"] or "") >= date.today().isoformat() and kind in (None, a["type"])
+
+
+def register(sub) -> None:
+    p = sub.add_parser("asset", help="K01 资产清单与准入")
+    s = p.add_subparsers(dest="action", required=True)
+    s.add_parser("add", help="从 YAML 资产卡片登记").add_argument("card", type=Path)
+    s.add_parser("show").add_argument("id")
+    for n in ("approve", "reject", "retire"):
+        x = s.add_parser(n)
+        x.add_argument("id")
+        x.add_argument("--by", required=True)
+    x = s.add_parser("accept-risk")
+    x.add_argument("id")
+    for f in ("control", "text", "compensating", "by"):
+        x.add_argument(f"--{f}", required=True)
+    x.add_argument("--days", type=int, default=90)
+    s.add_parser("list")
+    s.add_parser("due")
+
+    def run(a) -> int:
+        if a.action == "add":
+            card = yaml.safe_load(a.card.read_text("utf-8"))
+            aid = add(card)
+            r = get(aid)
+            print(f"{aid}  {r['level']}：{'；'.join(grade(card)[1])}")
+            for x in problems(card):
+                print("  ⛔", x)
+        elif a.action == "show":
+            print(yaml.safe_dump(get(a.id), allow_unicode=True, sort_keys=False))
+        elif a.action == "approve":
+            people.at_terminal(a.by)
+            print(approve(a.id, a.by))
+        elif a.action in ("reject", "retire"):
+            people.at_terminal(a.by)
+            set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
+        elif a.action == "accept-risk":
+            people.at_terminal(a.by)
+            print(accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days))
+        elif a.action == "due":
+            for r in due():
+                print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}")
+        else:
+            for r in listing():
+                print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}")
+        return 0
+    p.set_defaults(fn=run)

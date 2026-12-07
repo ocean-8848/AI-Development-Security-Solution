@@ -1,0 +1,31 @@
+# Catalogue of AI services for discovery (K02) and for the egress proxy (K15). Example data, not complete.
+# risk: 1 low … 5 high, from three public facts: training on input by default, personal accounts, place of processing.
+- {app: ChatGPT, category: assistant, risk: 4, domains: [chatgpt.com, chat.openai.com, oaiusercontent.com]}
+- {app: OpenAI API, category: model_api, risk: 3, domains: [api.openai.com]}
+- {app: Claude, category: assistant, risk: 3, domains: [claude.ai]}
+- {app: Anthropic API, category: model_api, risk: 3, domains: [api.anthropic.com]}
+- {app: Gemini, category: assistant, risk: 4, domains: [gemini.google.com, aistudio.google.com, generativelanguage.googleapis.com]}
+- {app: Microsoft Copilot, category: assistant, risk: 3, domains: [copilot.microsoft.com]}
+- {app: Perplexity, category: assistant, risk: 4, domains: [perplexity.ai]}
+- {app: DeepSeek, category: assistant, risk: 4, domains: [chat.deepseek.com, api.deepseek.com]}
+- {app: 豆包, category: assistant, risk: 4, domains: [doubao.com]}
+- {app: Kimi, category: assistant, risk: 4, domains: [kimi.com, kimi.moonshot.cn, api.moonshot.cn]}
+- {app: 通义千问, category: assistant, risk: 4, domains: [tongyi.aliyun.com, qianwen.com, chat.qwen.ai, dashscope.aliyuncs.com]}
+- {app: 智谱 Z.ai, category: assistant, risk: 4, domains: [z.ai, chatglm.cn, bigmodel.cn]}
+- {app: 腾讯元宝, category: assistant, risk: 4, domains: [yuanbao.tencent.com]}
+- {app: Cursor, category: coding, risk: 4, domains: [cursor.com, cursor.sh]}
+- {app: GitHub Copilot, category: coding, risk: 3, domains: [githubcopilot.com, copilot-proxy.githubusercontent.com]}
+- {app: Windsurf, category: coding, risk: 4, domains: [windsurf.com, codeium.com]}
+- {app: Trae, category: coding, risk: 4, domains: [trae.ai, trae.cn]}
+- {app: CodeBuddy, category: coding, risk: 4, domains: [codebuddy.ai, codebuddy.cn, copilot.tencent.com]}
+- {app: OpenRouter, category: model_api, risk: 4, domains: [openrouter.ai]}
+- {app: Hugging Face, category: model_hub, risk: 3, domains: [huggingface.co, hf.co]}
+- {app: Replit, category: cloud_build, risk: 5, domains: [replit.com, replit.app, replit.dev]}
+- {app: Lovable, category: cloud_build, risk: 5, domains: [lovable.dev, lovable.app]}
+- {app: v0, category: cloud_build, risk: 4, domains: [v0.dev, v0.app]}
+- {app: Bolt, category: cloud_build, risk: 5, domains: [bolt.new]}
+- {app: Dify Cloud, category: workflow, risk: 4, domains: [cloud.dify.ai, api.dify.ai, udify.app]}
+- {app: Coze, category: workflow, risk: 4, domains: [coze.com, coze.cn]}
+- {app: Otter, category: meeting, risk: 5, domains: [otter.ai]}
+- {app: Fireflies, category: meeting, risk: 5, domains: [fireflies.ai]}
+- {app: Grammarly, category: extension, risk: 4, domains: [grammarly.com, grammarly.io]}

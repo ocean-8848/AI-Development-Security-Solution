@@ -1,8 +1,9 @@
-"""adss: scan, install, status, gate, guard, hook, eval and demo."""
+"""adss: one command for every component. The components with their own module add their own subcommand."""
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import json
 import os
 import sys
@@ -10,6 +11,8 @@ from pathlib import Path
 
 from .models import Report, Verdict, printable
 
+# Each module has register(subparsers). They load when the command starts, so a broken one is found at once.
+COMPONENTS = ["assets", "people", "shadow", "modelgw", "rag", "dlp", "secretstore", "identity", "sandbox", "egress", "verify"]
 ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
 
 
@@ -291,8 +294,11 @@ def main() -> None:
     llm(s)
     s.set_defaults(fn=lambda a: __import__("adss.evaluate", fromlist=["main"]).main(a.samples, a.llm))
 
+    for m in COMPONENTS:
+        importlib.import_module(f"adss.{m}").register(sub)
+
     argv, command = sys.argv[1:], []
-    if argv[:2] == ["install", "mcp"] and "--" in argv:
+    if "--" in argv:
         i = argv.index("--")
         argv, command = argv[:i], argv[i + 1:]
     a = p.parse_args(argv)
@@ -300,8 +306,8 @@ def main() -> None:
         a.command = command
     try:
         code = a.fn(a)
-    except (FileNotFoundError, ValueError) as e:
-        print(f"错误：{e}", file=sys.stderr)
+    except (OSError, ValueError, KeyError, RuntimeError, PermissionError) as e:
+        print(f"错误：{printable(str(e), 400)}", file=sys.stderr)
         code = 3
     sys.exit(code)
 
