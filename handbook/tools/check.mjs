@@ -89,6 +89,8 @@ expect(sections.length === new Set(sections.map(s => s[0])).size, '有产品被�
 same(K, sections.map(s => s[0]), '产品目录与产品页');
 same(K, rowsOf(ch('19')), '产品目录与第 19 章矩阵');
 same(K, rowsOf(read(products.find(p => p.includes('/P09-')))), '产品目录与 P09');
+const advice = read(products.find(p => p.includes('/P09-'))).match(/^## 5\. [\s\S]*?(?=^## 6)/m)?.[0] ?? '';
+for (const k of K) expect(advice.includes(k), `P09 第 5 节没有说明 ${k} 采购还是自研`);
 same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录与调研报告');
 for (const p of [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md')])
   for (const m of read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`);

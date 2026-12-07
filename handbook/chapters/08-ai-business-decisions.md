@@ -16,7 +16,7 @@ AI 参与业务决策时，风险的来源从"被攻击"转向"出错"。模型�
 |---|---|---|---|---|
 | A1 | AI 建议 | 提供信息、草稿或候选方案 | 独立做出决定 | 合同条款摘要、客服回复草稿 |
 | A2 | AI 决定，人工复核 | 给出决定和依据 | 每个决定生效前批准或驳回 | 理赔初审、招聘简历初筛 |
-| A3 | AI 决定 | 直接做出并执行决定 | 事后抽样复核，处理申诉 | 低额退款、垃圾内容过滤 |
+| A3 | AI 决定 | 直接做出并执行决定 | 事后抽样复核，处理申诉 | 内部工单分派、垃圾内容过滤 |
 
 在 4+1 控制模型中，本章的重点是**准入**（这个决策能交给 AI 到什么程度）、**观测**（决策质量是否在下降）和**响应**（发现错误后怎样回溯和纠正）。
 
@@ -180,7 +180,7 @@ flowchart TB
 读图要点：
 
 - 两个维度决定自主等级：场景风险（S 级）和可逆性。S 级越高、越不可逆，AI 的自主程度越低。
-- S3 场景最多到 A2。即使决定可以撤销，S3 场景也不允许 A3。
+- S3 场景最多到 A2。即使决定可以撤销，S3 场景也不允许 A3。自动退款影响资金，所以是 S3，金额再小也要由人复核。
 - S2 场景只有在"可撤销"且"单笔影响低于阈值"时才能用 A3。阈值由业务责任人设定并书面确认。
 - 局限：本流程是起点，不是终点。法规可能对特定领域（例如信贷、招聘）设定更严格的要求，以法规为准（见 [03 标准与合规](03-standards-compliance.md)）。
 
@@ -237,17 +237,16 @@ sequenceDiagram
 
 ```yaml
 # 示例：AI 决策场景登记，字段名为示意
-scenario: refund-auto-approval
-owner: 客服运营总监          # 决策责任人
+scenario: internal-ticket-routing
+owner: IT 服务总监            # 决策责任人
 scenario_level: S2
 autonomy: A3
 reversible: true
 limits:
-  max_amount: 500            # 示例：单笔上限，超过转 A2
-  currency: CNY
+  max_tickets_per_hour: 200  # 示例：超过时转人工，防止错误批量扩散
 grounding:
   required: true
-  sources: [refund-policy-v12, terms-of-service-v8]
+  sources: [ticket-categories-v12]
 confidence:
   threshold: 0.85            # 用历史样本校准后的值，示例
   below_threshold: route_to_human
@@ -257,9 +256,9 @@ drift_monitor:
   metrics: [input_distribution, approval_rate, sampled_accuracy, group_disparity]
   alert_on_change: 0.10      # 示例：相对基线变化 10% 告警
 kill_switch:
-  owner_role: 客服运营值班经理
+  owner_role: 服务台值班经理
   target_time_minutes: 15    # 建议值
-appeal_channel: https://support.example.com/appeal   # 示例地址
+appeal_channel: https://helpdesk.example.com/appeal   # 示例地址
 ```
 
 ### 6.4 漂移与质量监控指标

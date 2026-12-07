@@ -176,7 +176,7 @@ flowchart TB
     end
     subgraph ING["② 入库控制"]
         direction LR
-        C1["C1 分级与扫描<br/>L 级标注 · PII · 凭证"] --> C2["C2 最小化<br/>删除 · 脱敏 · 假名化"]
+        C1["分级与扫描<br/>L 级标注 · PII · 凭证"] --> C2["最小化<br/>删除 · 脱敏 · 假名化"]
     end
     subgraph STORE["③ AI 数据存储"]
         direction TB
@@ -185,7 +185,7 @@ flowchart TB
     end
     subgraph USE["④ 使用控制"]
         direction LR
-        C3["C3 权限感知检索<br/>按用户身份过滤"] --> C4["C4 部署类型路由<br/>L 级 × 部署类型矩阵"]
+        C3["权限感知检索<br/>按用户身份过滤"] --> C4["部署类型路由<br/>L 级 × 部署类型矩阵"]
     end
     subgraph MODEL["⑤ 模型"]
         direction TB
@@ -194,7 +194,7 @@ flowchart TB
     end
     subgraph OUTL["⑥ 输出控制"]
         direction LR
-        C5["C5 输出检查<br/>PII · 机密泄露"] --> OUT["👤 用户 / 业务系统"]
+        C5["输出检查<br/>PII · 机密泄露"] --> OUT["👤 用户 / 业务系统"]
     end
     subgraph TRACE["贯穿各层 · 可追溯"]
         direction TB
@@ -222,8 +222,8 @@ flowchart TB
 
 读图要点：
 
-- 五个控制点（C1–C5）按数据流动顺序排列。C1 和 C2 在数据进入 AI 存储之前执行，成本最低、效果最好。
-- C3 和 C4 是运行时控制：C3 决定"这个用户能看到什么"，C4 决定"这份数据能发给哪个模型"。
+- 五个绿色的控制点按数据流动顺序排列。入库控制在数据进入 AI 存储之前执行，成本最低、效果最好。
+- 使用控制在运行时执行：权限感知检索决定"这个用户能看到什么"，部署类型路由决定"这份数据能发给哪个模型"。
 - 血缘记录（虚线）连接源、处理步骤和存储。删除请求和泄露评估都依赖它。
 - 局限：本图没有表示供应商侧的副本。企业 API 的数据处理只能通过合同（DAT-04）和删除回执（DAT-14）控制。
 

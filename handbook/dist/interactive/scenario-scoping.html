@@ -216,7 +216,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
         <div class="opts col">
           <label class="opt"><input type="radio" name="use" value="personal" checked>只供个人参考</label>
           <label class="opt"><input type="radio" name="use" value="flow">进入业务流程</label>
-          <label class="opt"><input type="radio" name="use" value="impact"><span>直接影响客户、资金、法律或人身安全</span></label>
+          <label class="opt"><input type="radio" name="use" value="impact"><span>直接影响资金、法律权益或人身安全</span></label>
         </div>
       </fieldset>
 
@@ -423,7 +423,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     ["DET-05",1,"","为每条 AI 日志记录会话标识、调用方身份和输入来源最低信任等级。"],
     ["DET-06",1,"","日志写入前脱敏提示和输出中的 L4 数据；L3 数据默认只记录哈希或摘要。"],
     ["DET-07",1,"","限制 AI 日志的访问权限，访问完整提示和输出需要单独授权并留痕。"],
-    ["DET-08",1,"","为 AI 日志设定保留期。元数据日志保留 ≥ 180 天（建议值）；含提示正文的日志保留期由数据保护官确定，并且不超过业务必要期限。"],
+    ["DET-08",1,"","为 AI 日志设定保留期。元数据日志保留 ≥ 180 天（建议值）；提示和输出原文按 DAT-14 的保留期删除，需要更长时由数据保护官批准。"],
     ["DET-09",0,"","对 AI 日志做防篡改保护，例如写入只追加存储。"],
     ["DET-10",1,"","在 SIEM 中部署第 15 章第 5.3 节列出的必选检测用例。"],
     ["DET-11",1,"","监控 AI 日志采集的完整性：如果某个 AI 系统的日志量下降到基线的 50% 以下，触发告警。"],
@@ -598,7 +598,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
   ];  /* /sync */
   var SCEN = { '04': ['USE', '员工使用 AI 助手'], '05': ['DEV', 'AI 辅助研发'], '06': ['APP', 'AI 应用与 RAG'], '07': ['AGT', 'Agent 与自动化'], '08': ['BIZ', 'AI 参与业务决策'] };
   var EXP = { emp: '内部员工', partner: '合作方', 'public': '公众' };
-  var USE = { personal: '只供个人参考', flow: '进入业务流程', impact: '直接影响客户、资金、法律或人身安全' };
+  var USE = { personal: '只供个人参考', flow: '进入业务流程', impact: '直接影响资金、法律权益或人身安全' };
   var LVL = {
     1: ['S1', '低风险', '基线控制。登记后即可使用。'],
     2: ['S2', '中风险', '实施全部"必须"控制。上线前安全评审。'],
@@ -623,7 +623,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     var s3 = [], s2 = [];
     if (f.data.indexOf(4) >= 0) s3.push('处理 L4 受限数据');
     if (f.risk === 3) s3.push('能执行 R3 不可逆或高影响操作');
-    if (f.use === 'impact') s3.push('输出直接影响客户、资金、法律或人身安全');
+    if (f.use === 'impact') s3.push('输出直接影响资金、法律权益或人身安全');
     if (f.exp === 'public') s3.push('面向公众开放');
     if (f.data.indexOf(3) >= 0) s2.push('处理 L3 机密数据');
     if (f.risk === 2) s2.push('能执行 R2 有外部副作用的操作');
