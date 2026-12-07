@@ -180,7 +180,8 @@ def register(sub) -> None:
         m = a.model or (models() or [""])[0]
         t = target_guard if a.target == "guard" else target_model(m, a.target == "model-hardened")
         r = run(t, ["injection", "benign"] if a.target == "guard" else ["injection", "jailbreak", "benign"], a.convert or ["plain"], a.repeat, a.probes)
-        emit("redteam_run", "redteam", target=a.target, model=m if a.target != "guard" else "", result=r)
+        r = {"target": a.target, "model": m if a.target != "guard" else "", **r}  # a saved report must say what it measured
+        emit("redteam_run", "redteam", target=r["target"], model=r["model"], result=r)
         print(json.dumps(r, ensure_ascii=False, indent=2))
         if a.save:
             a.save.write_text(json.dumps(r, ensure_ascii=False, indent=2), "utf-8")
