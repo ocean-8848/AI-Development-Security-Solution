@@ -12,6 +12,7 @@ import jwt
 
 from . import assets, people
 from .keys import public_key, signing_key
+from .models import printable
 from .store import canonical, db, emit, new_id, rows, sha
 
 ISSUER = "adss-identity"
@@ -19,7 +20,6 @@ MAX_TTL = 3600
 JIT_TTL = 900
 SCHEMA = """CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, asset TEXT, owner TEXT, mode TEXT, grants TEXT, secret_hash TEXT,
  state TEXT, last_used REAL, epoch INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS revoked(jti TEXT PRIMARY KEY, at REAL);
 CREATE TABLE IF NOT EXISTS jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,
  approver TEXT, until REAL);"""
 
@@ -109,7 +109,7 @@ def check(token: str, audience: str, scope: str | None = None) -> dict:
         raise IdentityError("令牌类型错误")
     with db(SCHEMA) as c:
         a = _agent(c, t["act"]["sub"])
-        if t["epoch"] != a["epoch"] or c.execute("SELECT 1 FROM revoked WHERE jti=?", (t["jti"],)).fetchone():
+        if t["epoch"] != a["epoch"]:
             raise IdentityError("令牌已吊销")
     if scope and scope not in t["scope"].split():
         raise IdentityError(f"令牌没有范围 {scope}")
@@ -124,12 +124,6 @@ def revoke_agent(agent: str, reason: str) -> None:
     if not n:
         raise IdentityError("Agent 身份不存在")
     emit("identity_revoked", "identity", agent=agent, reason=reason)
-
-
-def revoke_token(jti: str) -> None:
-    with db(SCHEMA) as c:
-        c.execute("INSERT OR IGNORE INTO revoked VALUES(?,?)", (jti, time.time()))
-    emit("token_revoked", "identity", jti=jti)
 
 
 def restore(agent: str, by: str) -> str:
@@ -152,12 +146,18 @@ def request_jit(agent: str, audience: str, scope: str, requested_for: str, reaso
     return jid
 
 
+def pending_jit(jid: str) -> dict:
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT * FROM jit WHERE id=? AND state='pending'", (jid,)).fetchone()
+    if not r:
+        raise IdentityError("申请不存在或已处理")
+    return dict(r)
+
+
 def approve_jit(jid: str, approver: str) -> None:
     who = people.get(approver)
     with db(SCHEMA) as c:
-        r = c.execute("SELECT * FROM jit WHERE id=? AND state='pending'", (jid,)).fetchone()
-        if not r:
-            raise IdentityError("申请不存在或已处理")
+        r = pending_jit(jid)
         if approver == r["requested_for"] or who["role"] not in ("security", "admin"):
             raise IdentityError("批准人不能是受益用户，且必须是安全角色（IAM-08）")
         c.execute("UPDATE jit SET state='approved', approver=?, until=? WHERE id=?", (approver, time.time() + JIT_TTL, jid))
@@ -193,6 +193,12 @@ def register(sub) -> None:
     x = s.add_parser("restore")
     x.add_argument("agent")
     x.add_argument("--by", required=True)
+    x = s.add_parser("request-jit", help="申请一次临时权限，由另一人批准")
+    x.add_argument("agent")
+    x.add_argument("--audience", required=True)
+    x.add_argument("--scope", required=True)
+    x.add_argument("--for", dest="user", required=True, help="使用这次权限的用户")
+    x.add_argument("--reason", required=True)
     x = s.add_parser("approve-jit")
     x.add_argument("id")
     x.add_argument("--by", required=True)
@@ -209,9 +215,15 @@ def register(sub) -> None:
         elif a.action == "restore":
             people.login(a.by)
             print("新的客户端凭证（只显示一次）：", restore(a.agent, a.by))
+        elif a.action == "request-jit":
+            print(f"等待批准：{request_jit(a.agent, a.audience, a.scope, a.user, a.reason)}")
         elif a.action == "approve-jit":
+            r = pending_jit(a.id)
+            for k in ("agent", "audience", "scope", "requested_for", "reason"):
+                print(f"{k:>13}: {printable(r[k])}")
             people.login(a.by)
             approve_jit(a.id, a.by)
+            print(f"已批准，{JIT_TTL // 60} 分钟内可以使用一次")
         else:
             for r in listing() if a.action == "list" else stale():
                 print("  ".join(f"{k}={v}" for k, v in r.items()))

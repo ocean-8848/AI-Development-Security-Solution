@@ -48,6 +48,15 @@ def test_intake_flow(staff):
     assert not assets.approved("refund")
 
 
+def test_jit_from_the_command_line(agent, person, monkeypatch):
+    _, out = person("id", "request-jit", "refund", "--audience", "https://pay", "--scope", "refund:bulk", "--for", "biz", "--reason", "月末")
+    jid = out.strip().rpartition("：")[2]
+    monkeypatch.setattr(people, "login", lambda who: people.get(who))
+    code, out = person("id", "approve-jit", jid, "--by", "sec")
+    assert code == 0 and "refund:bulk" in out and "月末" in out  # the approver sees what it is
+    assert identity.issue("refund", agent, "https://pay", ["refund:bulk"], identity.user_token("biz"))
+
+
 def test_toxic_combination_blocks_and_exception_rules(staff):
     aid = assets.add({**CARD, "policy_gateway": False})
     with pytest.raises(assets.AssetError, match="AGT-07"):
