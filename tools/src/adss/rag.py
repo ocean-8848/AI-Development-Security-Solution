@@ -200,7 +200,7 @@ def release(doc: str, by: str) -> None:
         if not r or not json.loads(r[0]):
             raise RagError("文档不在隔离区，或没有访问控制列表")
         c.execute("UPDATE rag_docs SET state='online', note=? WHERE id=?", (f"由 {by} 放行", doc))
-    emit("rag_release", "rag", doc=doc, user=by)
+    people.record_approval("document_release", doc, by, "rag")
 
 
 def remember(person: str, text: str, session_trust: str) -> str:

@@ -129,7 +129,7 @@ def approve(rid: str, approver: str) -> dict:
         if r["callback"] != "confirmed":
             raise VerifyError("回拨核验尚未通过")
         c.execute("INSERT OR IGNORE INTO oob_approvals VALUES(?,?,?)", (rid, approver, time.time()))
-    emit("oob_approved", "verify", id=rid, approver=approver)
+    people.record_approval("verified_request", rid, approver, "verify")
     return status(rid)
 
 

@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import approvals
 
 from adss import auditai, design, people, prgate, proto, redteam
 from adss.llm import JudgeUnavailable
@@ -148,6 +149,7 @@ def test_audit_flow(tmp_path):
     with pytest.raises(ValueError, match="签字"):
         auditai.sign(r["id"], "ann")
     auditai.sign(r["id"], "sec")
+    assert approvals()[-1] == ("audit_report", r["id"], "sec")
     with pytest.raises(ValueError):
         auditai.judge(fid, "ann", False, "改主意")
 

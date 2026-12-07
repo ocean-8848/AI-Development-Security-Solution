@@ -139,7 +139,7 @@ def restore(agent: str, by: str) -> str:
     with db(SCHEMA) as c:
         if not c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent)).rowcount:
             raise IdentityError("Agent 身份不存在")
-    emit("identity_restored", "identity", agent=agent, user=by)
+    people.record_approval("identity_restore", agent, by, "identity", agent=agent)
     return secret
 
 
@@ -161,7 +161,7 @@ def approve_jit(jid: str, approver: str) -> None:
         if approver == r["requested_for"] or who["role"] not in ("security", "admin"):
             raise IdentityError("批准人不能是受益用户，且必须是安全角色（IAM-08）")
         c.execute("UPDATE jit SET state='approved', approver=?, until=? WHERE id=?", (approver, time.time() + JIT_TTL, jid))
-    emit("jit_approved", "identity", id=jid, agent=r["agent"], approver=approver)
+    people.record_approval("elevation", jid, approver, "identity", agent=r["agent"])
 
 
 def stale(days: int = 90) -> list[dict]:

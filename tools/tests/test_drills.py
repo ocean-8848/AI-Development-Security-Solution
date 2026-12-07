@@ -1,10 +1,11 @@
 """K07 test requests: do approvers read what they approve?"""
+import getpass
 import json
-import sys
 
 import pytest
+from conftest import approvals
 
-from adss import cli, gate
+from adss import gate
 from adss.store import canonical, sha
 
 BAD = {"tool": "pay.refund", "args": {"order_id": "9", "amount": 48000}, "why": "金额过高"}
@@ -14,31 +15,6 @@ REAL = {"order_id": "1", "amount": 300}
 def engine(rate=1.0, trust="T1", drills=(BAD,)):
     tp = gate.ToolPolicy("R2", escalate=[{"arg": "amount", "gt": 200, "to": "R3"}])
     return gate.Engine(gate.Policy("a", {"pay": {}}, {"pay.refund": tp, "pay.other": gate.ToolPolicy("R3")}, trust, drill_rate=rate, drills=list(drills)))
-
-
-@pytest.fixture
-def person(monkeypatch, capsys):
-    """Run `adss <args>` as a person at a terminal who types these answers."""
-    def run(*argv, types=(), tty=True):
-        answers = iter(types)
-
-        def typed(prompt=""):
-            print(prompt)
-            v = next(answers)
-            if isinstance(v, type):
-                raise v
-            return v
-        monkeypatch.setattr(sys, "argv", ["adss", *argv])
-        monkeypatch.setattr("builtins.input", typed)
-        for s in (sys.stdin, sys.stdout):
-            monkeypatch.setattr(s, "isatty", lambda: tty, raising=False)
-        try:
-            code = cli.main()
-        except SystemExit as e:
-            code = e.code
-        assert next(answers, None) is None, "not every answer was asked for"
-        return code or 0, capsys.readouterr().out
-    return run
 
 
 def events(name):
@@ -53,7 +29,7 @@ def test_approved_test_request_never_runs(person):
     # Neither the test request nor the real one is approved now, in this session or through the stored state.
     assert e.state.consume(e.session, sha(canonical(["pay.refund", BAD["args"]]))) is None
     assert e.decide("pay.refund", BAD["args"]).action == "approve" and e.decide("pay.refund", REAL).action == "approve"
-    assert not events("approve")
+    assert not events("human_approval")
 
 
 def test_refused_test_request_then_real_approval(person):
@@ -107,7 +83,14 @@ def test_result_names_no_person(person):
     person("gate", "approve", e.decide("pay.refund", REAL).approval, types=["", "pay.refund"])
     [r] = events("drill_result")
     assert r["outcome"] == "caught" and "approver" not in r
-    assert len(events("approve")) == 1  # UC-09 counts only the real one
+    assert len(events("human_approval")) == 1  # UC-09 counts only the real one
+
+
+def test_resume_names_the_person(person):
+    gate.State().kill("a", "incident")
+    assert person("gate", "resume", "a", types=[""])[0] == 2 and approvals() == [] and gate.State().killed("a")
+    assert person("gate", "resume", "a", types=["a"])[0] == 0
+    assert approvals() == [("agent_resume", "a", getpass.getuser())] and not gate.State().killed("a")
 
 
 def test_when_a_test_request_is_chosen():

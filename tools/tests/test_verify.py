@@ -1,6 +1,7 @@
 import time
 
 import pytest
+from conftest import approvals
 
 from adss import people, verify
 from adss.store import Audit, db
@@ -26,7 +27,8 @@ def ready(subject=SUB, approvers=("fin1", "fin2")):
 
 
 def test_happy_path_is_single_use_and_bound_to_values(staff):
-    t = verify.release(ready())
+    t = verify.release(rid := ready())
+    assert approvals() == [("verified_request", rid, "fin1"), ("verified_request", rid, "fin2")]
     with pytest.raises(verify.VerifyError):
         verify.redeem(t, {**SUB, "account": "ACC-2"})
     verify.redeem(t, SUB)

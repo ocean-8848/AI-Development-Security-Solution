@@ -110,7 +110,7 @@ def approve(aid: str, person: str) -> str:
         if done:
             c.execute("UPDATE assets SET state='approved', reviewed=?, next_review=? WHERE id=?",
                       (date.today().isoformat(), (date.today() + timedelta(REVIEW_DAYS[a["level"]])).isoformat(), a["id"]))
-    emit("asset_approved", "assets", asset=a["id"], approver=person, complete=done)
+    people.record_approval("asset", a["id"], person, "assets", complete=done)
     return "approved" if done else "review"
 
 
@@ -137,7 +137,7 @@ def accept_risk(aid: str, control: str, text: str, compensating: str, person: st
         rid = f"RA-{date.today().year}-{c.execute('SELECT count(*) FROM risks').fetchone()[0] + 1:03d}"
         c.execute("INSERT INTO risks VALUES(?,?,'acceptance',?,?,?,?,?,'open')",
                   (rid, a["id"], control, text, compensating, person, (date.today() + timedelta(days)).isoformat()))
-    emit("risk_accepted", "assets", asset=a["id"], id=rid, control=control, approver=person, days=days)
+    people.record_approval("risk", a["id"], person, "assets", id=rid, control=control, days=days)
     return rid
 
 

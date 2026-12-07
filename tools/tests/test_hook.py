@@ -1,9 +1,11 @@
+import getpass
 import io
 import json
 import shutil
 from pathlib import Path
 
 import pytest
+from conftest import approvals
 
 from adss import hook, install
 
@@ -76,6 +78,16 @@ def test_install_lock_and_tamper(tmp_path, monkeypatch, capsys):
     ev = {"hook_event_name": "SessionStart", "cwd": str(tmp_path)}
     capsys.readouterr()
     assert "changelog" in run(monkeypatch, capsys, ev, "claude")[1]["systemMessage"]
+
+
+def test_accepted_risk_names_the_person(person, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cmd = ("install", "skill", str(S / "malicious/env-exfil"), "--scope", "project", "--llm", "off", "--accept-risk")
+    assert person(*cmd, types=[""])[0] == 2 and approvals() == []
+    name = "env-exfil"
+    assert person(*cmd, types=[name])[0] == 0
+    me = getpass.getuser()
+    assert approvals() == [("install", name, me)] and [v["approved_by"] for v in install.lock_load().values()] == [me]
 
 
 def test_install_refuses(tmp_path):

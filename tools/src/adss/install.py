@@ -1,6 +1,7 @@
 """K04 safe install: quarantine -> scan -> install the scanned copy -> record it in the lock file."""
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
@@ -14,7 +15,7 @@ from pathlib import Path
 from . import packages
 from .llm import option
 from .models import Report, Verdict, home, printable
-from .people import human_confirms
+from .people import human_confirms, record_approval
 from .scan import _llm, package_of, redact_config, scan_mcp_servers, scan_path, show, tree_digest
 from .store import canonical, emit, sha
 
@@ -39,10 +40,13 @@ def lock_put(key: str, value: dict) -> None:
 
 
 def gate_verdict(report: Report, accept_risk: bool, name: str) -> str:
+    """Return who lets it in: "scan", or the login name of the person who accepted the risk."""
     if report.verdict == Verdict.PASS:
         return "scan"
     if accept_risk and human_confirms(name, f"⚠️  裁决为 {report.verdict.name}。你将接受这个风险。"):
-        return "human"
+        person = getpass.getuser()
+        record_approval("install", name, person, "install", verdict=report.verdict.name, digest=report.digest)
+        return person
     raise InstallError(f"裁决为 {report.verdict.name}，未安装。人工复核后，由本人在终端中加 --accept-risk 重新运行。")
 
 

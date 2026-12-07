@@ -21,7 +21,7 @@ import yaml
 from . import guard, secretstore
 from .llm import option
 from .models import Verdict, home, printable
-from .people import at_terminal, human_confirms, human_types
+from .people import at_terminal, human_confirms, human_types, record_approval
 from .scan import scan_tools, show, tool_fingerprint
 from .store import Audit, canonical, sha
 
@@ -521,9 +521,11 @@ def command(a) -> int:
             for t in ts:
                 tp = policy.tools.get(f"{s}.{t['name']}")
                 print(f"   {s}.{t['name']}: {tp.risk + ' → 结果 ' + tp.result_trust if tp else '不在白名单，将被隐藏'}")
-        if report.verdict != Verdict.PASS and not human_confirms("pin", f"⚠️  裁决为 {report.verdict.name}。"):
-            print("未登记", file=sys.stderr)
-            return 2
+        if report.verdict != Verdict.PASS:
+            if not human_confirms("pin", f"⚠️  裁决为 {report.verdict.name}。"):
+                print("未登记", file=sys.stderr)
+                return 2
+            record_approval("tool_list", policy.agent, getpass.getuser(), "gate", agent=policy.agent, verdict=report.verdict.name)
         p = pins_path(policy)
         p.parent.mkdir(exist_ok=True)
         p.write_text(json.dumps({s: {t["name"]: tool_fingerprint(t) for t in ts} for s, ts in tools.items()}, indent=2), "utf-8")
@@ -559,7 +561,10 @@ def command(a) -> int:
             print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
             return 2
         ok = state.resolve(a.id, a.action == "approve")
-        audit.write(event=a.action, id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, approver=getpass.getuser())
+        if a.action == "approve":
+            record_approval("tool_call", a.id, getpass.getuser(), "gate", agent=item["agent"], tool=item["tool"], ok=ok)
+        else:
+            audit.write(event="reject", id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, user=getpass.getuser())
         print("已处理" if ok else "请求已过期")
     elif a.action == "drills":
         c = state.drill_counts()
@@ -584,7 +589,7 @@ def command(a) -> int:
             print("未恢复", file=sys.stderr)
             return 2
         state.resume(a.agent)
-        audit.write(event="resume", agent=a.agent)
+        record_approval("agent_resume", a.agent, getpass.getuser(), "gate", agent=a.agent)
     elif a.action == "verify":
         n, bad = audit.verify()
         print(f"审计日志 {n} 条，" + (f"第 {bad} 条处链条断裂" if bad else "链条完整"))

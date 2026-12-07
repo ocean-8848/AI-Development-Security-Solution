@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import jwt
 import pytest
+from conftest import approvals
 
 from adss import assets, identity, people, secretstore
 from adss.keys import signing_key
@@ -57,6 +58,7 @@ def test_toxic_combination_blocks_and_exception_rules(staff):
         assets.accept_risk(aid, "AGT-07", "x", "y", "biz", 30)
     assets.accept_risk(aid, "AGT-07", "30 天内接入", "工具只读", "sec", 30)
     assert assets.approve(aid, "sec") == "approved"
+    assert approvals() == [("risk", aid, "sec"), ("asset", aid, "sec")]
     s3 = assets.add({**CARD, "name": "pay", "max_operation_level": "R3"})
     with pytest.raises(assets.AssetError, match="不能对 S3"):
         assets.accept_risk(s3, "AGT-08", "x", "y", "ciso", 30)
@@ -100,6 +102,7 @@ def test_revoke_all_then_restore(agent):
     with pytest.raises(identity.IdentityError):
         identity.check(t, "https://crm")
     new = identity.restore("refund", "sec")
+    assert approvals()[-1] == ("identity_restore", "refund", "sec")
     with pytest.raises(identity.IdentityError):
         identity.check(t, "https://crm")  # the old token stays dead
     with pytest.raises(identity.IdentityError):
@@ -113,6 +116,7 @@ def test_jit(agent):
     with pytest.raises(identity.IdentityError):
         identity.approve_jit(j, "biz")
     identity.approve_jit(j, "sec")
+    assert approvals()[-1] == ("elevation", j, "sec")
     with pytest.raises(identity.IdentityError):  # elevation belongs to one user
         identity.issue("refund", agent, "https://pay", ["refund:bulk"], identity.user_token("biz2"))
     assert identity.issue("refund", agent, "https://pay", ["refund:bulk"], u)

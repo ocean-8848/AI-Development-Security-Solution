@@ -93,6 +93,11 @@ def human_confirms(phrase: str, prompt: str) -> bool:
     return human_types(phrase, prompt) == phrase
 
 
+def record_approval(kind: str, subject: str, person: str, component: str, **fields) -> None:
+    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule."""
+    emit("human_approval", component, kind=kind, subject=subject, approver=person, **fields)
+
+
 def login(pid: str) -> dict:
     """Log a person in at the terminal. An agent's shell has no terminal and no passphrase."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):

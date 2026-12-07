@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from conftest import approvals
 import yaml
 
 from adss import admission, baseline, cloudenv, deploy, gwaudit, modelfile, people, registry, runtime, runtime_probe, workflow
@@ -233,6 +234,7 @@ def test_registry_lifecycle(tmp_path, staff):
     with pytest.raises(registry.RegistryError):
         registry.install("notes", "1.0.0", "claude", tmp_path / "p")
     registry.publish("notes", "1.0.0", "rev")
+    assert approvals()[-1] == ("component", "notes@1.0.0", "rev")
     dest = registry.install("notes", None, "claude", tmp_path / "p")
     assert (dest / "SKILL.md").is_file()
     with pytest.raises(registry.RegistryError, match="已经存在"):

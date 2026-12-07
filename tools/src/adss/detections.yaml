@@ -22,7 +22,9 @@
 - {id: UC-07, title: 大批量检索, severity: medium, required: true, type: distinct, group: [user, session], field: docs, count: 30, window: 3600, playbook: contain-user, where: {event: rag_search}}
 - {id: UC-08, title: 拒绝事件突增, severity: medium, type: count, group: [agent], count: 10, window: 600, playbook: contain-agent,
    where: {any: [{event: decision, action: deny}, {event: model_call, decision: deny}, {event: egress, decision: deny}]}}
-- {id: UC-09, title: 人工确认疲劳, severity: low, type: count, group: [approver], count: 20, window: 600, where: {event: [approve, oob_approved, jit_approved, asset_approved]}}
+# human_approval covers every kind of approval. The other names are from logs written before it existed.
+- {id: UC-09, title: 人工确认疲劳, severity: low, type: count, group: [approver], count: 20, window: 600,
+   where: {event: [human_approval, approve, oob_approved, jit_approved, asset_approved, risk_accepted, registry_publish]}}
 - {id: UC-10, title: 调用了未登记的模型, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
 - {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, group: [source], where: {event: inference_access, via_gateway: false}}
 - {id: UC-12, title: 日志采集中断, severity: high, required: true, type: silence, ratio: 0.5}

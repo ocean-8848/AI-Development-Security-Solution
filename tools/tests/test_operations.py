@@ -56,6 +56,12 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         assert fired(siem.run(events=ev)) == {uc}, uc
 
 
+def test_approval_fatigue_counts_every_kind():
+    for i in range(20):
+        people.record_approval(f"kind-{i}", "x", "ann", "test")
+    assert fired(siem.run()) == {"UC-09"}
+
+
 def test_sequence_needs_order_session_and_window():
     a = lambda t, s="s": {"event": "rag_search", "time": at(t), "session": s, "data_level": "L3", "docs": []}
     b = lambda t, s="s": {"event": "decision", "time": at(t), "session": s, "trust": "T1", "risk": "R2"}

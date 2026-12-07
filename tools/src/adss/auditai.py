@@ -161,7 +161,7 @@ def sign(aid: str, person: str) -> None:
             raise ValueError(f"还有 {n} 条发现没有人工结论")
         if not c.execute("UPDATE audits SET signed_by=?, signed_at=? WHERE id=? AND signed_by IS NULL", (person, time.time(), aid)).rowcount:
             raise ValueError("审计不存在或已签字")
-    emit("audit_signed", "audit", id=aid, user=person)
+    people.record_approval("audit_report", aid, person, "audit")
 
 
 def get(aid: str) -> dict:

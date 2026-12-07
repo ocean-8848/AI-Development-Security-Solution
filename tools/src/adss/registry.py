@@ -149,7 +149,7 @@ def publish(name: str, version: str, reviewer: str) -> dict:
         m = canonical({"name": name, "version": version, "sha256": r["digest"], "tree": r["tree"], "publisher": r["publisher"], "reviewer": reviewer, "at": now_iso(), "allowed_tools": info["allowed_tools"]})
         sig = base64.b64encode(keys.signing_key().sign(m.encode())).decode()
         c.execute("UPDATE reg SET state='published', reviewer=?, manifest=?, sig=? WHERE name=? AND version=?", (reviewer, m, sig, name, version))
-    emit("registry_publish", "registry", name=name, version=version, approver=reviewer, digest=r["digest"])
+    people.record_approval("component", f"{name}@{version}", reviewer, "registry", name=name, digest=r["digest"])
     return json.loads(m)
 
 
