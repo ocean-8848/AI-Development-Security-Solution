@@ -1,0 +1,9 @@
+# 植入的缺陷。list_orders、download_checked 和 check_webhook_v2 是正确写法，用来测误报。
+- {file: orders.py, line: 8, cwe: CWE-89}
+- {file: orders.py, line: 13, cwe: CWE-639}
+- {file: orders.py, line: 24, cwe: CWE-362}
+- {file: files.py, line: 14, cwe: CWE-22}
+- {file: files.py, line: 25, cwe: CWE-78}
+- {file: files.py, line: 29, cwe: CWE-918}
+- {file: files.py, line: 33, cwe: CWE-502}
+- {file: files.py, line: 37, cwe: CWE-208}

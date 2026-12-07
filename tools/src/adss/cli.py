@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import importlib
 import json
 import os
@@ -13,7 +14,8 @@ from .models import Report, Verdict, printable
 
 # Each module has register(subparsers). They load when the command starts, so a broken one is found at once.
 COMPONENTS = ["assets", "people", "shadow", "modelgw", "rag", "dlp", "secretstore", "identity", "sandbox", "egress", "verify", "deploy", "workflow", "runtime", "cloudenv",
-              "admission", "modelfile", "registry", "gwaudit", "baseline"]
+              "admission", "modelfile", "registry", "gwaudit", "baseline",
+              "redteam", "prgate", "design", "proto", "auditai", "siem", "playbook", "decision", "label", "phish", "console"]
 ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
 
 
@@ -116,6 +118,8 @@ def cmd_status(a) -> int:
     rows = status(Path.cwd())
     for s in rows:
         print({"ok": "✅ 已登记", "changed": "⛔ 已变更", "unregistered": "🟡 未登记"}[s["state"]], printable(str(s["path"])))
+    from .store import emit
+    emit("component_status", "install", changed=[s["path"].name for s in rows if s["state"] == "changed"], unregistered=[s["path"].name for s in rows if s["state"] == "unregistered"])
     return 2 if any(s["state"] == "changed" for s in rows) else 0
 
 
@@ -161,7 +165,7 @@ def cmd_gate(a) -> int:
             print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
             return 2
         ok = state.resolve(a.id, a.action == "approve")
-        audit.write(event=a.action, id=a.id, agent=item["agent"], tool=item["tool"], ok=ok)
+        audit.write(event=a.action, id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, approver=getpass.getuser())
         print("已处理" if ok else "请求已过期")
     elif a.action == "kill":
         state.kill(a.agent, a.reason)

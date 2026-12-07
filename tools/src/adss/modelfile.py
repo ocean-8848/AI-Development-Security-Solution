@@ -60,9 +60,9 @@ def _pickle(f: Found, data: bytes, file: str) -> None:
     names, complete = pickle_globals(data)
     for m, n in sorted(names - ALLOW):
         f.add("L001", CRIT if re.match(r"(os|posix|nt|subprocess|sys|builtins|__builtin__|runpy|socket|shutil|importlib|pty|commands|webbrowser|ctypes)\b", m) else HIGH,
-              "pickle 引用了白名单之外的对象，加载时可能执行代码", file, f"{m}.{n}", "MDL-02")
+              "pickle 引用了白名单之外的对象，加载时可能执行代码", file, f"{m}.{n}", "MDL-04")
     if not complete:
-        f.add("L002", HIGH, "pickle 数据不完整或被破坏，不能确认是否安全", file, "", "MDL-02")
+        f.add("L002", HIGH, "pickle 数据不完整或被破坏，不能确认是否安全", file, "", "MDL-04")
 
 
 def safetensors(data_head: bytes, size: int) -> list[str]:
@@ -116,28 +116,28 @@ def scan(p: Path, rel: str) -> Found:
             h.seek(0)
             n = struct.unpack("<Q", head[:8])[0] if len(head) >= 8 else 0
             for x in safetensors(h.read(min(n, 100_000_000) + 8), size):
-                f.add("L003", HIGH, "safetensors 文件不符合格式", rel, x, "MDL-02")
+                f.add("L003", HIGH, "safetensors 文件不符合格式", rel, x, "MDL-04")
         elif head[:4] == b"PK\x03\x04":
             f += archive(p, rel)
         elif ext in PICKLE_EXT or head[:1] == b"\x80":
             if head[:6] == b"\x93NUMPY":
                 if b"'descr': '|O'" in head + h.read(200):
-                    f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", rel, "dtype=object", "MDL-02")
+                    f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", rel, "dtype=object", "MDL-04")
             elif size > 2_000_000_000:
-                f.add("L004", MED, "文件过大，没有检查", rel, size, "MDL-02")
+                f.add("L004", MED, "文件过大，没有检查", rel, size, "MDL-04")
             else:
                 _pickle(f, head + h.read(), rel)
-                f.add("L005", MED, "使用 pickle 格式。应改用 safetensors", rel, ext, "MDL-02")
+                f.add("L005", MED, "使用 pickle 格式。应改用 safetensors", rel, ext, "MDL-04")
         elif ext in (".h5", ".hdf5", ".keras"):
             if b'"class_name": "Lambda"' in (d := head + h.read(50_000_000)) or b'"Lambda"' in d:
-                f.add("L006", HIGH, "Keras Lambda 层可以携带代码", rel, "Lambda", "MDL-02")
+                f.add("L006", HIGH, "Keras Lambda 层可以携带代码", rel, "Lambda", "MDL-04")
         elif ext == ".gguf":
             d = head + h.read(50_000_000)
             if head[:4] != b"GGUF":
-                f.add("L003", HIGH, "不是 GGUF 文件", rel, head[:4], "MDL-02")
+                f.add("L003", HIGH, "不是 GGUF 文件", rel, head[:4], "MDL-04")
             i = d.find(b"tokenizer.chat_template")
             if i >= 0 and (m := re.search(rb"__(class|globals|builtins|subclasses|import|init)__|\bos\.(popen|system)", d[i:i + 100_000])):
-                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m[0].decode(), "MDL-02")
+                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m[0].decode(), "MDL-04")
     return f
 
 
@@ -148,19 +148,19 @@ def archive(p: Path, rel: str) -> Found:
             for i in z.infolist():
                 if i.filename.endswith((".pkl", ".pickle", ".npy")) or i.filename == "data.pkl":
                     if i.file_size > 500_000_000:
-                        f.add("L004", MED, "内容过大，没有检查", f"{rel}!{i.filename}", i.file_size, "MDL-02")
+                        f.add("L004", MED, "内容过大，没有检查", f"{rel}!{i.filename}", i.file_size, "MDL-04")
                         continue
                     d = z.read(i)
                     if d[:6] != b"\x93NUMPY":
                         _pickle(f, d, f"{rel}!{i.filename}")
                     elif b"'descr': '|O'" in d[:300]:
-                        f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", f"{rel}!{i.filename}", "dtype=object", "MDL-02")
+                        f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", f"{rel}!{i.filename}", "dtype=object", "MDL-04")
                 elif i.filename == "config.json" and b"Lambda" in z.read(i)[:50_000_000]:
-                    f.add("L006", HIGH, "Keras Lambda 层可以携带代码", f"{rel}!{i.filename}", "Lambda", "MDL-02")
+                    f.add("L006", HIGH, "Keras Lambda 层可以携带代码", f"{rel}!{i.filename}", "Lambda", "MDL-04")
                 elif i.filename.endswith(".py") and "/code/" in i.filename:
-                    f.add("L008", MED, "TorchScript 文件带有代码", f"{rel}!{i.filename}", "", "MDL-02")
+                    f.add("L008", MED, "TorchScript 文件带有代码", f"{rel}!{i.filename}", "", "MDL-04")
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:  # torch can load files that zipfile refuses
-        f.add("L002", HIGH, "压缩结构异常，不能确认是否安全", rel, e, "MDL-02")
+        f.add("L002", HIGH, "压缩结构异常，不能确认是否安全", rel, e, "MDL-04")
     return f
 
 
@@ -172,13 +172,13 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
         if p.name == "config.json":
             d = json.loads(p.read_text("utf-8", "replace") or "{}")
             if isinstance(d, dict) and d.get("auto_map"):
-                f.add("L009", MED, "模型需要 trust_remote_code：加载时运行仓库中的代码", rel, d["auto_map"], "MDL-02")
+                f.add("L009", MED, "模型需要 trust_remote_code：加载时运行仓库中的代码", rel, d["auto_map"], "MDL-04")
         elif p.name == "tokenizer_config.json":
             if m := re.search(r"__(class|globals|builtins|subclasses|import|init)__", p.read_text("utf-8", "replace")):
-                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m[0], "MDL-02")
+                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m[0], "MDL-04")
         elif p.suffix == ".py":
             if path.is_dir():
-                f.add("L010", LOW, "模型目录带有代码，加载前评审", rel, "", "MDL-02")
+                f.add("L010", LOW, "模型目录带有代码，加载前评审", rel, "", "MDL-04")
         else:
             f += scan(p, rel)
         n += 1

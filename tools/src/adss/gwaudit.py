@@ -46,7 +46,7 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
         if p.get("api_base"):
             _upstream(f, str(p["api_base"]), file, n, approved, ln)
         if "*" in n or "*" in str(p.get("model", "")):
-            f.add("G004", MED, "通配模型：新模型不经批准就能使用", file, f"{n} → {p.get('model')}", "MDL-04", ln)
+            f.add("G004", MED, "通配模型：新模型不经批准就能使用", file, f"{n} → {p.get('model')}", "MDL-12", ln)
     mk = str(g.get("master_key") or "")
     if not mk:
         f.add("G005", HIGH, "配置文件没有 master_key。确认环境变量中已经设置，否则网关没有鉴权", file, "general_settings.master_key", "CLD-35")

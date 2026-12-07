@@ -54,7 +54,7 @@ def dockerfile(text: str, file: str) -> Found:
         elif word in ("COPY", "ADD") and re.search(r"(^|\s|/)\.env(\s|$)|\.aws|\.ssh|\.claude|\.codex|\.git(\s|/|$)", rest):
             f.add("B004", HIGH, "把凭证、Agent 配置或 Git 历史复制进镜像", file, rest, "CLD-02", n)
         elif word in ("CMD", "ENTRYPOINT") and re.search(r"trust[-_]remote[-_]code", rest):
-            f.add("B005", HIGH, "加载模型时执行远程代码", file, rest, "MDL-02", n)
+            f.add("B005", HIGH, "加载模型时执行远程代码", file, rest, "MDL-04", n)
     if user.split(":")[0] in ("", "root", "0"):
         f.add("B006", MED, "容器以 root 运行", file, user or "没有 USER", "CLD-11")
     return f
@@ -101,7 +101,7 @@ def compose(text: str, file: str) -> Found:
         if ai and not ({*(svc.get("networks") or [])} & nets) and svc.get("network_mode") != "none":
             add("B017", MED, "没有接入 internal 网络，容器可以访问任意外部地址", f"networks: {list(svc.get('networks') or ['default'])}", "CLD-10")
         if re.search(r"trust[-_]remote[-_]code|OLLAMA_ORIGINS=\*", f"{svc.get('command', '')} {' '.join(f'{k}={v}' for k, v in _env(svc).items())}"):
-            add("B005", HIGH, "加载远程代码或放开跨域来源", svc.get("command") or "OLLAMA_ORIGINS=*", "MDL-02")
+            add("B005", HIGH, "加载远程代码或放开跨域来源", svc.get("command") or "OLLAMA_ORIGINS=*", "MDL-04")
     return f
 
 

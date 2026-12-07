@@ -82,6 +82,20 @@ def disable(name: str, reason: str) -> list[str]:
     return users
 
 
+def enable(name: str) -> None:
+    """Only after a false alarm. A value that did leak must be replaced with put()."""
+    with db(SCHEMA) as c:
+        if not c.execute("UPDATE vault SET state='active' WHERE name=?", (name,)).rowcount:
+            raise SecretError("密钥不存在")
+    emit("secret_enabled", "secrets", name=name)
+
+
+def listing() -> list[dict]:
+    """Names and rules, never values."""
+    with db(SCHEMA) as c:
+        return [{**r, "allow": json.loads(r["allow"])} for r in rows(c.execute("SELECT name, allow, rotated, max_age_days, state FROM vault ORDER BY name"))]
+
+
 def overdue() -> list[dict]:
     with db(SCHEMA) as c:
         return [r for r in rows(c.execute("SELECT name, rotated, max_age_days FROM vault WHERE state='active'"))

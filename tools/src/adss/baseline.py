@@ -167,16 +167,16 @@ def drift(d: dict, live: dict[str, Path]) -> Found:
     f = Found()
     for client, p in live.items():
         if not p.exists():
-            f.add("H001", HIGH, "没有下发基线", str(p), client, "DEV-03")
+            f.add("H001", HIGH, "没有下发基线", str(p), client, "DEV-02")
             continue
         try:
             text = p.read_text("utf-8")
             want, have = (claude(d), json.loads(text)) if client == "claude" else (tomllib.loads(codex(d)), tomllib.loads(text))
         except (ValueError, PermissionError) as e:
-            f.add("H002", HIGH, "无法读取或解析", str(p), e, "DEV-03")
+            f.add("H002", HIGH, "无法读取或解析", str(p), e, "DEV-02")
             continue
         for x in _covers(want, have, client):
-            f.add("H003", HIGH if re.search(r"(?i)sandbox|bypass|provider|login|deny", x) else MED, "实际配置弱于基线", str(p), x, "DEV-03")
+            f.add("H003", HIGH if re.search(r"(?i)sandbox|bypass|provider|login|deny", x) else MED, "实际配置弱于基线", str(p), x, "DEV-02")
     return f
 
 

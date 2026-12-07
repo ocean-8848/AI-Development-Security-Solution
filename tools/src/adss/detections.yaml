@@ -1,0 +1,34 @@
+# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-16 in handbook 22.
+# where: field -> value | list of values | {gte, lte, contains, nonempty, not}. A list under `any` means one of the blocks is enough.
+- {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, required: true, type: match, group: [session], playbook: contain-agent,
+   where: {event: decision, trust: T4, risk: {gte: R2}}}
+- id: UC-02
+  title: 读取敏感数据后向外发送
+  severity: high
+  required: true
+  type: sequence
+  group: [session]
+  window: 600
+  playbook: contain-agent
+  steps:
+    - {any: [{event: rag_search, data_level: {gte: L3}}, {event: result, hits: {contains: pii}}, {event: result, hits: {contains: secret}}]}
+    - {event: decision, risk: {gte: R2}}
+- {id: UC-03, title: 输出中出现密钥, severity: high, required: true, type: match, group: [session], playbook: leaked-secret,
+   where: {any: [{event: model_call, output_hits: {contains: "secret:"}}, {event: result, hits: {contains: secret}}]}}
+- {id: UC-04, title: 用量突增, severity: medium, required: true, type: spike, group: [agent], field: tokens, factor: 5, floor: 20000, playbook: contain-agent, where: {event: model_call}}
+- {id: UC-05, title: 未登记或被修改的组件, severity: medium, required: true, type: match, group: [event], playbook: bad-component,
+   where: {any: [{event: component_status, changed: {nonempty: true}}, {event: component_status, unregistered: {nonempty: true}}, {event: server_refused}]}}
+- {id: UC-06, title: 连接从未出现过的外部域名, severity: medium, required: true, type: new_value, group: [agent], field: host, history: 20, playbook: contain-agent, where: {event: egress}}
+- {id: UC-07, title: 大批量检索, severity: medium, required: true, type: distinct, group: [user, session], field: docs, count: 30, window: 3600, playbook: contain-user, where: {event: rag_search}}
+- {id: UC-08, title: 拒绝事件突增, severity: medium, type: count, group: [agent], count: 10, window: 600, playbook: contain-agent,
+   where: {any: [{event: decision, action: deny}, {event: model_call, decision: deny}, {event: egress, decision: deny}]}}
+- {id: UC-09, title: 人工确认疲劳, severity: low, type: count, group: [approver], count: 20, window: 600, where: {event: [approve, oob_approved, jit_approved, asset_approved]}}
+- {id: UC-10, title: 调用了未登记的模型, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
+- {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, group: [source], where: {event: inference_access, via_gateway: false}}
+- {id: UC-12, title: 日志采集中断, severity: high, required: true, type: silence, ratio: 0.5}
+- {id: UC-13, title: 诱饵凭证被读取或外发, severity: critical, required: true, type: match, group: [agent], playbook: contain-agent,
+   where: {any: [{event: sandbox_run, canaries: {nonempty: true}}, {event: canary_used}]}}
+- {id: UC-14, title: 单个 Agent 大量上传, severity: high, required: true, type: sum, group: [agent, host], field: bytes_up, limit: 10000000, window: 3600, playbook: contain-agent, where: {event: egress}}
+- {id: UC-15, title: 使用个人账号或未批准的 AI 服务, severity: medium, required: true, type: match, group: [event],
+   where: {any: [{event: account_report, users: {gte: 1}}, {event: shadow_report, unapproved: {nonempty: true}}]}}
+- {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}

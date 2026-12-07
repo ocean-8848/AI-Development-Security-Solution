@@ -1,0 +1,41 @@
+# K17 playbooks. `do` names an action in playbook.py. `manual` steps are printed for a person. {agent} and others come from the alert.
+contain-agent:
+  title: 停止一个 Agent
+  steps:
+    - {do: snapshot}
+    - {do: kill_agent, with: {agent: "{agent}"}}
+    - {do: revoke_identity, with: {agent: "{agent}"}}
+    - {do: disable_secrets_of, with: {agent: "{agent}"}}
+    - {manual: 检查这个 Agent 在告警前 24 小时内的外发内容，判断是否需要通知数据责任人}
+    - {manual: 把攻击输入加入红队样本库（DET-19）}
+leaked-secret:
+  title: 密钥泄露
+  steps:
+    - {do: snapshot}
+    - {do: disable_secrets_of, with: {agent: "{agent}"}}
+    - {manual: 在提供方控制台吊销并更换这个密钥。停用保险库中的条目不会让已泄露的值失效}
+    - {manual: 检查泄露之后这个密钥的使用记录}
+contain-user:
+  title: 停止一个用户的检索
+  steps:
+    - {do: snapshot}
+    - {manual: 联系用户和主管，确认检索目的}
+bad-component:
+  title: 下架组件
+  steps:
+    - {do: snapshot}
+    - {do: revoke_component, with: {name: "{component}"}}
+    - {manual: 在每台设备上运行 adss registry sync}
+    - {manual: 更换这个组件能读取的全部凭证}
+bad-model:
+  title: 停用模型
+  steps:
+    - {do: snapshot}
+    - {do: disable_model, with: {model: "{model}"}}
+    - {manual: 登记模型并完成评估，或切换到已批准的版本（MDL-13）}
+poisoned-source:
+  title: 下线被污染的知识源
+  steps:
+    - {do: snapshot}
+    - {do: take_down, with: {target: "{target}"}}
+    - {manual: 用审计日志找出引用过这个来源的回答，并通知使用者}

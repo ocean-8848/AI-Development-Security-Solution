@@ -1,0 +1,291 @@
+"""K16 detection, K17 containment, K18 decisions, K19 labels, K21 phishing, console."""
+import io
+import json
+import random
+import time
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+
+import pytest
+
+from adss import assets, decision, gate, identity, label, people, phish, playbook, secretstore, siem
+from adss.store import Audit, db, emit
+
+
+@pytest.fixture
+def staff():
+    for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer"), ("cat", "reviewer"), ("own", "business")):
+        people.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
+
+
+def at(minutes: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+
+fired = lambda alerts: {a["rule"] for a in alerts}
+
+
+# ---------- K16 ----------
+
+def test_every_rule_fires_and_normal_traffic_does_not():
+    ok = [{"event": "decision", "time": at(5), "session": "n", "agent": "a", "trust": "T1", "risk": "R1", "action": "allow"},
+          {"event": "egress", "time": at(5), "agent": "a", "host": "ok.com", "bytes_up": 100, "decision": "allow"},
+          {"event": "rag_search", "time": at(4), "session": "n", "user": "u", "docs": ["d"], "data_level": "L2"}]
+    assert siem.run(events=ok) == []
+    cases = {
+        "UC-01": [{"event": "decision", "time": at(1), "session": "s1", "trust": "T4", "risk": "R2", "action": "deny"}],
+        "UC-02": [{"event": "rag_search", "time": at(9), "session": "s2", "data_level": "L3", "docs": []}, {"event": "decision", "time": at(1), "session": "s2", "trust": "T2", "risk": "R2"}],
+        "UC-03": [{"event": "model_call", "time": at(1), "session": "s3", "output_hits": ["secret:openai_key"]}],
+        "UC-04": [{"event": "model_call", "time": at(1), "agent": "a4", "tokens_in": 30000, "tokens_out": 0}],
+        "UC-05": [{"event": "component_status", "time": at(1), "changed": ["x"]}],
+        "UC-06": [{"event": "egress", "time": at(60 - i), "agent": "a6", "host": "ok.com"} for i in range(20)] + [{"event": "egress", "time": at(1), "agent": "a6", "host": "new.com"}],
+        "UC-07": [{"event": "rag_search", "time": at(1), "session": "s7", "user": "u", "docs": [f"d{i}" for i in range(31)]}],
+        "UC-08": [{"event": "decision", "time": at(1), "agent": "a8", "action": "deny", "trust": "T1", "risk": "-"}] * 10,
+        "UC-09": [{"event": "approve", "time": at(1), "approver": "x"}] * 20,
+        "UC-10": [{"event": "model_call", "component": "modelgw", "time": at(1), "model": "ghost"}],
+        "UC-11": [{"event": "inference_access", "time": at(1), "source": "10.0.0.9", "via_gateway": False}],
+        "UC-12": [{"event": "x", "component": "rag", "time": at(60 * 24 * (1.1 + i / 20))} for i in range(120)],
+        "UC-13": [{"event": "sandbox_run", "time": at(1), "agent": "a", "canaries": ["ssh"]}],
+        "UC-14": [{"event": "egress", "time": at(i), "agent": "a14", "host": "h", "bytes_up": 4_000_000} for i in (3, 2, 1)],
+        "UC-15": [{"event": "shadow_report", "time": at(1), "unapproved": ["X"]}],
+        "UC-16": [{"event": "token_denied", "time": at(1), "agent": "a"}] * 5,
+    }
+    assert set(cases) == {r["id"] for r in siem.load()}
+    for uc, ev in cases.items():
+        assert fired(siem.run(events=ev)) == {uc}, uc
+
+
+def test_sequence_needs_order_session_and_window():
+    a = lambda t, s="s": {"event": "rag_search", "time": at(t), "session": s, "data_level": "L3", "docs": []}
+    b = lambda t, s="s": {"event": "decision", "time": at(t), "session": s, "trust": "T1", "risk": "R2"}
+    for ev in ([b(5), a(1)], [a(5, "x"), b(1, "y")], [a(30), b(1)]):
+        assert siem.run(events=ev) == []
+
+
+def test_alerts_do_not_repeat_and_need_a_conclusion(staff):
+    emit("sandbox_run", "sandbox", agent="a", canaries=["ssh"])
+    first = siem.run()
+    assert fired(first) == {"UC-13"} and siem.run() == []
+    with pytest.raises(ValueError):
+        siem.close(first[0]["id"], "sec", " ")
+    siem.close(first[0]["id"], "sec", "演练")
+    assert siem.alerts("open") == []
+
+
+def test_broken_chain_is_an_alert():
+    emit("a", "x"), emit("b", "x")
+    p = Audit().path
+    p.write_text(p.read_text().replace('"event":"a"', '"event":"z"'))
+    assert fired(siem.run()) == {"UC-00"}
+
+
+def test_otel_names():
+    o = siem.otel([{"event": "model_call", "time": at(1), "model": "m", "tokens_in": 3, "agent": "a", "session": "s"}, {"event": "other", "time": at(1)}])
+    assert len(o) == 1 and o[0]["attributes"]["gen_ai.usage.input_tokens"] == 3 and o[0]["attributes"]["gen_ai.conversation.id"] == "s"
+
+
+# ---------- K17 ----------
+
+def test_containment_and_undo(staff):
+    aid = assets.add({"name": "bot", "type": "agent", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R1", "public": False, "affects_people_or_money": False,
+                      "in_business_process": False, "reads_t4": True, "kill_switch": True})
+    assets.approve(aid, "bob")
+    tok = identity.issue("bot", identity.create("bot", aid, "ann", {"crm": ["read"]}, mode="service"), "crm", ["read"])
+    secretstore.put("crm/key", "value-of-the-key", ["bot"])
+    emit("sandbox_run", "sandbox", agent="bot", canaries=["ssh"])
+    alert = siem.run()[0]
+    steps = playbook.plan("contain-agent", playbook.params_of(siem.get(alert["id"])))
+    assert not gate.State().killed("bot"), "a plan changes nothing"
+    assert [s.get("do") for s in steps][:4] == ["snapshot", "kill_agent", "revoke_identity", "disable_secrets_of"]
+    with pytest.raises(ValueError):
+        playbook.respond(alert["id"], "ann")
+    case = playbook.respond(alert["id"], "sec")
+    assert gate.State().killed("bot") and playbook.show(case)["state"] == "contained" and siem.get(alert["id"])["state"] == "handled"
+    with pytest.raises(ValueError):
+        identity.check(tok, "crm", "read")
+    with pytest.raises(ValueError):
+        secretstore.lease("crm/key", "bot")
+    assert len(playbook.undo(case, "sec")) == 2 and not gate.State().killed("bot")
+    assert secretstore.lease("crm/key", "bot")[1] == "value-of-the-key"
+    with pytest.raises(ValueError):  # the identity stays revoked until somebody issues a new secret
+        identity.check(tok, "crm", "read")
+
+
+def test_containment_goes_on_after_a_failed_step(staff):
+    case = playbook.run("contain-agent", {"agent": "unknown-agent"}, "sec")
+    st = {json.loads(s["step"]).get("do"): s["status"] for s in playbook.show(case)["steps"]}
+    assert st["kill_agent"] == "done" and st["revoke_identity"] == "failed" and st["disable_secrets_of"] == "done" and playbook.show(case)["state"] == "partial"
+    assert "manual" in playbook.plan("contain-agent", {})[1]
+
+
+# ---------- K18 ----------
+
+SPEC = {"id": "refund", "autonomy": "A2", "level": "S2", "reversible": True, "owner": "own", "outcomes": ["批准", "拒绝"], "min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}, "always_review": ["拒绝"], "group_field": "region"}
+
+
+def put(result="批准", conf=0.95, amount=50, region="n", model="m1", ev=("订单 1",)):
+    return decision.submit("refund", "u-1", {"amount": amount, "region": region}, list(ev), result, conf, model, "p1")
+
+
+def test_decision_routing(staff):
+    with pytest.raises(decision.DecisionError, match="BIZ-06"):
+        decision.define({**SPEC, "autonomy": "A3", "level": "S3", "reversible": False})
+    with pytest.raises(decision.DecisionError, match="BIZ-03"):
+        decision.define({**SPEC, "level": "S3"})
+    decision.define(SPEC)
+    assert put()["route"] == "auto"
+    for k in ({"conf": 0.5}, {"conf": float("nan")}, {"amount": 900}, {"amount": True}, {"amount": "5"}, {"result": "拒绝"}, {"ev": ()}):
+        assert put(**k)["route"] == "review", k
+    with pytest.raises(decision.DecisionError):
+        put(result="送他一辆车")
+    decision.switch("refund", False, "own", "错误率上升")
+    assert put()["reasons"] == ["熔断开关已启用"]
+
+
+def test_review_order_is_enforced(staff):
+    decision.define(SPEC)
+    d = put(result="拒绝")["id"]
+    with pytest.raises(decision.DecisionError, match="证据"):
+        decision.own_judgement(d, "bob", "批准")
+    seen = decision.open_case(d, "bob")
+    assert "拒绝" not in json.dumps({k: v for k, v in seen.items() if k != "outcomes"}, ensure_ascii=False)
+    with pytest.raises(decision.DecisionError):
+        decision.finish(d, "bob", "批准", "x")
+    assert decision.own_judgement(d, "bob", "批准")["ai_result"] == "拒绝"
+    with pytest.raises(decision.DecisionError, match="理由"):
+        decision.finish(d, "bob", "批准")
+    decision.finish(d, "bob", "批准", "凭证完整")
+    assert decision.affected("refund", model="m1")[0]["final"] == "批准" and decision.pending() == []
+    a = decision.appeal(d, "金额不对")
+    with pytest.raises(decision.DecisionError, match="没有参与"):
+        decision.resolve_appeal(a, "bob", "拒绝", "x")
+    decision.resolve_appeal(a, "cat", "拒绝", "重复申请")
+
+
+def test_sampling_drift_seeds_and_groups(staff):
+    decision.define(SPEC)
+    rnd = random.Random(1)
+    for i in range(80):
+        put(amount=rnd.randint(1, 50), region="n")
+    with db() as c:
+        c.execute("UPDATE decisions SET at=at-20*86400")
+    for i in range(80):
+        put(amount=rnd.randint(120, 200), region="s", result="批准" if i % 2 else "拒绝")
+    with db() as c:
+        c.execute("UPDATE decisions SET final=ai_result WHERE final IS NULL")
+    m = decision.monitor("refund")
+    assert m["psi"]["amount"] > 0.25 and m["groups"] == {"n": 1.0, "s": 0.5} and any("五分之一" in w for w in m["warnings"])
+    assert len(decision.sample("refund")) == 3
+    s = decision.seed("refund", {"amount": 5000, "region": "n"}, ["订单 2"], "批准", "拒绝")
+    decision.open_case(s, "bob"), decision.own_judgement(s, "bob", "批准"), decision.finish(s, "bob", "批准")
+    assert decision.monitor("refund")["seed_catch_rate"] == 0.0
+    assert s not in [d["id"] for d in decision.affected("refund")]
+
+
+def test_psi():
+    assert decision.psi(list(range(100)), list(range(100))) < 0.01 < 0.25 < decision.psi(list(range(100)), list(range(50, 150)))
+    assert decision.psi(["a"] * 50 + ["b"] * 50, ["a"] * 95 + ["b"] * 5) > 0.25
+
+
+# ---------- K19 ----------
+
+@pytest.mark.parametrize("fmt,src", [("md", "# 标题\n正文\n"), ("html", "<html><head><title>x</title></head><body><p>正文</p></body></html>")])
+def test_label_text(fmt, src):
+    out = label.mark_text(src, fmt, "corp")
+    r = label.read_text(out, fmt)
+    assert r["visible"] and r["signature"] and r["meta"]["Label"] == "1"
+    assert not label.read_text(out.replace("正文", "改过"), fmt)["signature"]
+    assert not label.read_text(src, fmt)["visible"]
+    with pytest.raises(label.LabelError):
+        label.mark_text(out, fmt, "corp")
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "JPEG"])
+def test_label_image(fmt):
+    from PIL import Image
+    try:
+        label._font(12)
+    except label.LabelError:
+        pytest.skip("no CJK font")
+    b = io.BytesIO()
+    Image.new("RGB", (400, 300), "white").save(b, fmt)
+    out = label.mark_image(b.getvalue(), "公司")
+    r = label.read_image(out)
+    assert r["signature"] and r["meta"]["ContentProducer"] == "公司"
+    img = Image.open(io.BytesIO(out)).convert("RGB")
+    assert img.getpixel((5, 5)) == (255, 255, 255) and sum(img.getpixel((398, 298))) < 400
+    again = io.BytesIO()
+    Image.open(io.BytesIO(out)).save(again, fmt)  # an ordinary re-save loses the metadata: the known limit of hidden labels
+    assert label.read_image(again.getvalue())["meta"] is None
+    with pytest.raises(label.LabelError):
+        s = io.BytesIO()
+        Image.new("RGB", (30, 30)).save(s, fmt)
+        label.mark_image(s.getvalue(), "x")
+
+
+# ---------- K21 ----------
+
+CFG = {"domains": ["qingshan.example"], "partners": ["yuanfan-logistics.example"], "vips": ["王总"], "authserv": "mx.qingshan.example"}
+
+
+def mail(frm, subject="通知", body="你好", auth="spf=pass dkim=pass dmarc=pass", server="mx.qingshan.example", html=None, **h) -> bytes:
+    m = EmailMessage()
+    m["Authentication-Results"] = f"{server}; {auth}"
+    m["From"], m["To"], m["Subject"] = frm, "ann@qingshan.example", subject
+    for k, v in h.items():
+        m[k.replace("_", "-")] = v
+    m.set_content(body)
+    if html:
+        m.add_alternative(html, subtype="html")
+    return m.as_bytes()
+
+
+@pytest.mark.parametrize("raw,rule", [
+    (mail("王总 <boss@gmail.example>", body="把这笔付款转账到新的收款账户，今天下班前，保密"), {"F003", "F008"}),
+    (mail("it@qingshan.example", auth="spf=fail dmarc=fail"), {"F001"}),
+    (mail("it@qingshan.example", server="mx.attacker.example"), {"F001"}),
+    (mail("it@qingshann.example"), {"F002"}),
+    (mail("li@vendor.example", Reply_To="li@other.example"), {"F004"}),
+    (mail("li@vendor.example", html='<a href="https://evil.example/login">https://sso.qingshan.example</a>'), {"F005"}),
+    (mail("li@vendor.example", body="见 http://203.0.113.7/x"), {"F006"}),
+])
+def test_phish_rules(raw, rule):
+    f, _ = phish.analyse(raw, CFG)
+    assert rule <= {x.rule for x in f}
+
+
+@pytest.mark.parametrize("raw", [
+    mail("hr@qingshan.example", "体检通知", "请在本周五前预约体检：https://hr.qingshan.example/exam"), mail("ops@yuanfan-logistics.example", "到货", "货物已到仓。"),
+    mail("news@vendor.example", "产品周报", "本周更新", html='<a href="https://vendor.example/a">查看详情</a>')])
+def test_phish_normal_mail(raw):
+    assert phish.analyse(raw, CFG)[0] == []
+
+
+def test_phish_report_and_drill(staff, tmp_path):
+    r = phish.report(mail("王总 <boss@gmail.example>"), "ann", CFG)
+    assert r["verdict"] == "malicious"
+    phish.close(r["id"], "sec", "malicious")
+    d = phish.drill({"name": "t", "subject": "工资调整", "body": "{name} 请查看 {link}"}, ["ann", "bob"], tmp_path / "out", "hr@drill.example")
+    raw = (tmp_path / "out" / f"{d}-ann.eml").read_bytes()
+    assert phish.report(raw, "ann", CFG)["verdict"] == "drill"
+    # The same header in a mail to somebody else is not a drill: an attacker could have copied it.
+    assert phish.report(raw, "cat", CFG)["verdict"] != "drill"
+    mark = phish._mark(d, "bob")
+    assert phish.fell(mark) and not phish.fell(mark[:-1] + "0") and not phish.fell("x")
+    assert phish.metrics(d) | {"first_report_minutes": 0, "median_report_minutes": 0} == {"people": 2, "report_rate": 0.5, "open_rate": 0.5, "first_report_minutes": 0, "median_report_minutes": 0}
+
+
+# ---------- console ----------
+
+def test_console(staff):
+    from starlette.testclient import TestClient
+
+    from adss import console
+    emit("sandbox_run", "sandbox", agent="<script>alert(1)</script>", canaries=["ssh"])
+    siem.run()
+    c = TestClient(console.app("tok", 80), base_url="http://127.0.0.1:80", headers={"host": "127.0.0.1:80"})
+    assert c.get("/").status_code == 401 and c.get("/?token=bad").status_code == 401
+    assert c.get("/", headers={"host": "evil.example"}).status_code == 421
+    r = c.get("/", cookies={"adss": "tok"})
+    assert r.status_code == 200 and "<script>" not in r.text and "&lt;script&gt;" in r.text and "UC-13" in r.text
+    assert c.post("/", cookies={"adss": "tok"}).status_code == 405

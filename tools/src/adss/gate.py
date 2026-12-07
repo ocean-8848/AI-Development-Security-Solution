@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from . import guard
+from . import guard, secretstore
 from .models import home
 from .scan import tool_fingerprint
 from .store import Audit, canonical, sha
@@ -323,12 +323,13 @@ def check_pins(server: str, tools: list[dict], pins: dict) -> str | None:
 
 # ---------- MCP server ----------
 
-def _client(cfg: dict):
+def _client(cfg: dict, agent: str):
+    """vault:// references in env and headers become values here, so the policy file holds no secret (IAM-09)."""
     from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
     from fastmcp.server.providers.proxy import ProxyClient
     if "url" in cfg:
-        return ProxyClient(StreamableHttpTransport(cfg["url"], headers=cfg.get("headers") or {}), forward_incoming_headers=False)
-    return ProxyClient(StdioTransport(cfg["command"], [str(a) for a in cfg.get("args") or []], env=cfg.get("env") or {}))
+        return ProxyClient(StreamableHttpTransport(cfg["url"], headers=secretstore.resolve(cfg.get("headers") or {}, agent)), forward_incoming_headers=False)
+    return ProxyClient(StdioTransport(cfg["command"], [str(a) for a in cfg.get("args") or []], env=secretstore.resolve(cfg.get("env") or {}, agent)))
 
 
 def _as_dict(tool) -> dict:
@@ -339,7 +340,7 @@ def _as_dict(tool) -> dict:
 async def fetch_tools(policy: Policy) -> dict[str, list[dict]]:
     out = {}
     for name, cfg in policy.servers.items():
-        async with _client(cfg) as c:
+        async with _client(cfg, policy.agent) as c:
             out[name] = [_as_dict(t) for t in await c.list_tools()]
     return out
 
@@ -360,7 +361,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
 
     async def refused(server: str) -> str | None:
         try:
-            async with _client(policy.servers[server]) as c:
+            async with _client(policy.servers[server], policy.agent) as c:
                 tools = [_as_dict(t) for t in await c.list_tools()]
         except Exception as e:
             return f"无法连接 Server：{type(e).__name__}"
@@ -423,6 +424,6 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
     from fastmcp.server import create_proxy
     gate = FastMCP("adss-gate")
     for name, cfg in policy.servers.items():
-        gate.mount(create_proxy(_client(cfg), name=name), namespace=name)
+        gate.mount(create_proxy(_client(cfg, policy.agent), name=name), namespace=name)
     gate.add_middleware(Gate())
     return gate

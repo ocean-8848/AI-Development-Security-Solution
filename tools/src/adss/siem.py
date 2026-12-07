@@ -1,0 +1,229 @@
+"""K16 detection: rules over the shared audit log, alerts with evidence, check for silent sources, OpenTelemetry export."""
+from __future__ import annotations
+
+import json
+import time
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+
+from .store import Audit, canonical, db, emit, rows, sha
+
+SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);"""
+TYPES = {"match", "count", "distinct", "sum", "sequence", "spike", "new_value", "unregistered_model", "silence"}
+
+
+def load(path: Path | None = None) -> list[dict]:
+    rs = yaml.safe_load((path or Path(__file__).parent / "detections.yaml").read_text("utf-8"))
+    for r in rs:
+        if r.get("type") not in TYPES or not r.get("id"):
+            raise ValueError(f"检测规则无效：{r.get('id')}")
+    return rs
+
+
+def _one(want, have) -> bool:
+    if isinstance(want, list):
+        return have in want
+    if not isinstance(want, dict):
+        return have == want
+    for op, v in want.items():
+        if op == "gte" and not (have is not None and type(have) is type(v) and have >= v):
+            return False
+        if op == "lte" and not (have is not None and type(have) is type(v) and have <= v):
+            return False
+        if op == "contains" and v not in (have if isinstance(have, str) else canonical(have or [])):
+            return False
+        if op == "nonempty" and bool(have) is not v:
+            return False
+        if op == "not" and have == v:
+            return False
+        if op not in ("gte", "lte", "contains", "nonempty", "not"):
+            raise ValueError(f"未知的条件：{op}")
+    return True
+
+
+def matches(where: dict, e: dict) -> bool:
+    return any(matches(w, e) for w in where["any"]) if "any" in where else all(_one(v, e.get(k)) for k, v in where.items())
+
+
+def _ts(e: dict) -> float:
+    return datetime.fromisoformat(e["time"]).timestamp()
+
+
+def _field(e: dict, name: str):
+    return e.get("tokens_in", 0) + e.get("tokens_out", 0) if name == "tokens" else e.get(name)
+
+
+def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list[dict]]]:
+    """Returns (group, evidence). One burst gives one result."""
+    t, out = rule["type"], []
+    if t == "silence":
+        day, per = 86400, defaultdict(lambda: [0, 0])
+        for e in events:
+            age = now - _ts(e)
+            if 0 <= age < day:
+                per[e.get("component", "gate")][0] += 1
+            elif age < 8 * day:
+                per[e.get("component", "gate")][1] += 1
+        # A source with few events a day is quiet by nature, so it needs at least ten a day to count.
+        return [(c, [{"last_24h": n, "daily_mean": round(past / 7, 1)}]) for c, (n, past) in per.items() if past / 7 >= 10 and n < past / 7 * rule["ratio"]]
+    if t == "sequence":
+        a, b = rule["steps"]
+        seen: dict[str, dict] = {}
+        for e in events:
+            if not (g := _group(rule, e)):
+                continue
+            if g in seen and matches(b, e) and _ts(e) - _ts(seen[g]) <= rule["window"]:
+                out.append((g, [seen.pop(g), e]))
+            if matches(a, e):
+                seen[g] = e
+        return out
+    by: dict[str, list[dict]] = defaultdict(list)
+    for e in events:
+        if matches(rule["where"], e) and (g := _group(rule, e)):
+            by[g].append(e)
+    for g, es in by.items():
+        if t == "match":
+            out.append((g, es))
+        elif t in ("count", "distinct", "sum"):
+            start = 0
+            for i, e in enumerate(es):
+                while _ts(e) - _ts(es[start]) > rule["window"]:
+                    start += 1
+                win = es[start:i + 1]
+                n = len(win) if t == "count" else sum(_field(x, rule["field"]) or 0 for x in win) if t == "sum" else \
+                    len({v for x in win for v in (x.get(rule["field"]) if isinstance(x.get(rule["field"]), list) else [x.get(rule["field"])])})
+                if n > rule.get("limit", rule.get("count", 0) - (t == "count")):
+                    out.append((g, win))
+                    break
+        elif t == "spike":
+            hour = [e for e in es if now - _ts(e) < 3600]
+            past = sum(_field(e, rule["field"]) or 0 for e in es if 3600 <= now - _ts(e) < 7 * 86400)
+            used = sum(_field(e, rule["field"]) or 0 for e in hour)
+            if used > max(rule["floor"], past / 167 * rule["factor"]):
+                out.append((g, hour))
+        elif t == "new_value":
+            known: set = set()
+            for i, e in enumerate(es):
+                v = e.get(rule["field"])
+                if v not in known and i >= rule["history"]:  # the first events are the baseline
+                    out.append((f"{g}|{v}", [e]))
+                known.add(v)
+        elif t == "unregistered_model":
+            from . import assets
+            if not assets.approved(g, "model"):
+                out.append((g, es))
+    return out
+
+
+def _group(rule: dict, e: dict) -> str:
+    vals = [str(e.get(k) or "") for k in rule.get("group", [])]
+    return "|".join(vals) if any(vals) else ""
+
+
+def run(rule_file: Path | None = None, events: list[dict] | None = None, now: float | None = None) -> list[dict]:
+    """Evaluate all rules. Returns the new alerts. Running twice gives no duplicates."""
+    audit = Audit()
+    now = now or time.time()
+    events = [e for e in (audit.read() if events is None else events) if "time" in e and now - _ts(e) < 30 * 86400]
+    found = [(r, g, ev) for r in load(rule_file) for g, ev in evaluate(r, events, now)]
+    n, bad = audit.verify()
+    if bad:
+        found.append(({"id": "UC-00", "title": "审计日志被修改", "severity": "critical"}, f"第 {bad} 条", [{"line": bad}]))
+    new = []
+    with db(SCHEMA) as c:
+        for r, g, ev in found:
+            first = ev[0].get("time", datetime.fromtimestamp(now).date().isoformat())
+            aid = "AL-" + sha(canonical([r["id"], g, first]))[:8]
+            short = [{k: v for k, v in e.items() if k != "prev"} for e in ev[:20]]
+            if c.execute("SELECT 1 FROM alerts WHERE id=?", (aid,)).fetchone():
+                c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (ev[-1].get("time", first), len(ev), aid))
+                continue
+            c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')", (aid, r["id"], r["title"], r["severity"], g, first, ev[-1].get("time", first), len(ev), canonical(short), r.get("playbook", "")))
+            new.append({"id": aid, "rule": r["id"], "title": r["title"], "severity": r["severity"], "group": g, "count": len(ev)})
+    for a in new:
+        emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"])
+    return new
+
+
+def alerts(state: str | None = None) -> list[dict]:
+    with db(SCHEMA) as c:
+        rs = rows(c.execute("SELECT * FROM alerts" + (" WHERE state=?" if state else "") + " ORDER BY first", (state,) if state else ()))
+    return [{**r, "evidence": json.loads(r["evidence"])} for r in rs]
+
+
+def get(aid: str) -> dict:
+    if a := next((x for x in alerts() if x["id"] == aid), None):
+        return a
+    raise ValueError(f"没有这条告警：{aid}")
+
+
+def close(aid: str, by: str, note: str, state: str = "closed") -> None:
+    if not note.strip():
+        raise ValueError("关闭告警必须写结论")
+    get(aid)
+    with db(SCHEMA) as c:
+        c.execute("UPDATE alerts SET state=?, note=? WHERE id=?", (state, note, aid))
+    emit("alert_closed", "siem", id=aid, user=by, note=note)
+
+
+def otel(events: list[dict]) -> list[dict]:
+    """Attributes from the GenAI semantic conventions (still in development, names may change), plus adss.* for the security fields."""
+    out = []
+    for e in events:
+        if e.get("event") == "model_call":
+            a = {"gen_ai.operation.name": "chat", "gen_ai.request.model": e.get("model"), "gen_ai.usage.input_tokens": e.get("tokens_in"), "gen_ai.usage.output_tokens": e.get("tokens_out")}
+        elif e.get("event") == "decision":
+            a = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": e.get("tool"), "adss.risk": e.get("risk"), "adss.decision": e.get("action")}
+        elif e.get("event") == "rag_search":
+            a = {"gen_ai.operation.name": "retrieval", "adss.documents": len(e.get("docs") or [])}
+        else:
+            continue
+        a |= {"gen_ai.agent.name": e.get("agent"), "gen_ai.conversation.id": e.get("session"), "enduser.id": e.get("user"), "adss.trust": e.get("trust"), "adss.data_level": e.get("data_level")}
+        out.append({"time": e["time"], "name": a["gen_ai.operation.name"], "attributes": {k: v for k, v in a.items() if v not in (None, "")}})
+    return out
+
+
+def register(sub) -> None:
+    p = sub.add_parser("siem", help="K16 检测与告警")
+    s = p.add_subparsers(dest="action", required=True)
+    x = s.add_parser("run", help="运行检测规则")
+    x.add_argument("--rules", type=Path)
+    s.add_parser("alerts")
+    s.add_parser("show").add_argument("id")
+    x = s.add_parser("close")
+    x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True)
+    s.add_parser("ingest", help="导入外部事件（每行一个 JSON，需要 event 字段）").add_argument("file", type=Path)
+    s.add_parser("otel", help="按 OpenTelemetry GenAI 约定导出")
+
+    def go(a) -> int:
+        if a.action == "run":
+            new = run(a.rules)
+            for x in new:
+                print(f"🚨 {x['id']}  [{x['severity']}] {x['rule']} {x['title']}  {x['group']}  × {x['count']}")
+            print(f"{len(new)} 条新告警")
+            return 1 if new else 0
+        if a.action == "alerts":
+            for x in alerts():
+                print(f"{x['id']}  {x['state']:<9}{x['severity']:<9}{x['rule']} {x['title']}  {x['grp']}")
+        elif a.action == "show":
+            print(json.dumps(get(a.id), ensure_ascii=False, indent=2))
+        elif a.action == "close":
+            from .people import at_terminal
+            at_terminal(a.by)
+            close(a.id, a.by, a.note)
+        elif a.action == "ingest":
+            n = 0
+            for line in a.file.read_text("utf-8").splitlines():
+                if line.strip():
+                    e = json.loads(line)
+                    emit(str(e.pop("event")), "external", **{k: v for k, v in e.items() if k not in ("time", "prev", "component")})
+                    n += 1
+            print(f"导入 {n} 条")
+        else:
+            for x in otel(Audit().read()):
+                print(json.dumps(x, ensure_ascii=False))
+        return 0
+    p.set_defaults(fn=go)
