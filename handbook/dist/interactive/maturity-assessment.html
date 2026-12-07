@@ -188,7 +188,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>成熟度自评</h1>
   </header>
-  <p class="lead">用 44 个可验证的检查项，评估企业 AI 安全在 8 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计清单与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
+  <p class="lead">用 50 个可验证的检查项，评估企业 AI 安全在 9 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计清单与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -243,6 +243,7 @@ var DOMAINS = [
   { id: 'GC', name: '治理与合规', pre: 'GOV / CMP' },
   { id: 'US', name: '员工使用', pre: 'USE / PPL' },
   { id: 'DV', name: '研发', pre: 'DEV' },
+  { id: 'PC', name: '产研与外部', pre: 'PDL / CLD' },
   { id: 'AA', name: '应用与 Agent', pre: 'APP / AGT' },
   { id: 'DA', name: '数据', pre: 'DAT' },
   { id: 'MS', name: '模型与供应链', pre: 'MDL / SCM' },
@@ -276,6 +277,12 @@ var ITEMS = [
   ['DV-04', 'DV', 3, 'DEV', 'AI 生成的代码与人工代码执行同一套代码评审和 SAST / SCA 检查。', 1],
   ['DV-05', 'DV', 3, 'DEV', '新增依赖在合入前校验包是否真实存在及其来源。', 0],
   ['DV-06', 'DV', 4, 'DEV', '研发 Agent 的提示注入防护每半年接受 1 次红队测试。', 0],
+  ['PC-01', 'PC', 2, 'PDL', 'AI 功能的需求文档写明滥用场景、失败后果、人工兜底和数据清单。', 0.5],
+  ['PC-02', 'PC', 2, 'CLD', '工作用途只使用公司采购的 AI 账号或云模型，员工有可用的公司方案。', 1],
+  ['PC-03', 'PC', 3, 'PDL', '发起人不能批准自己的 AI 变更；编码 Agent 的身份不能部署。', 0.5],
+  ['PC-04', 'PC', 3, 'CLD', '外部 Agent、Skill、工作流和 AI 网关经过评估，并锁定版本。', 0],
+  ['PC-05', 'PC', 3, 'CLD', '推理服务、AI 网关和编排平台不暴露公网，AI 工作负载出站默认拒绝。', 0.5],
+  ['PC-06', 'PC', 4, 'CLD', 'AI 应用的实际行为每天与声明的基线自动比对；诱饵凭证每季度测试。', 0],
   ['AA-01', 'AA', 2, 'AGT', 'R3 操作执行前必须经过人工确认，确认记录可查。', 1],
   ['AA-02', 'AA', 3, 'AGT', '所有 Agent 工具调用经过策略网关，按 T0–T4 × R0–R3 决策。', 0],
   ['AA-03', 'AA', 3, 'APP', 'RAG 检索按最终用户权限过滤，不使用全局服务账号。', 0.5],

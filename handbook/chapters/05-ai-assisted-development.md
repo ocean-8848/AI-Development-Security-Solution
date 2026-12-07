@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业内所有使用 AI 编写、修改、审查或运行代码的场景，包括 IDE 内的 AI 助手、Coding Agent、命令行 AI 工具（AI CLI），以及在 CI/CD 流水线中运行的 AI Agent。
 > 责任角色：研发效能 / 平台工程负责人（主责）；应用安全团队、基础设施团队、各研发团队负责人（协同）
 > 控制前缀：DEV
-> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
+> 关联章节：[21 产研全流程安全](21-product-lifecycle.md)、[22 云端研发、部署与外部 AI](22-cloud-deployment-external-ai.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[11 AI 供应链](11-ai-supply-chain.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述

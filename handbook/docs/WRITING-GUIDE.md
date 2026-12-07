@@ -124,7 +124,8 @@ ASD-STE100（Simplified Technical English，简化技术英语）是航空维修
 | 06 AI 应用与 RAG | APP | 14 AI 辅助安全审计 | AUD |
 | 07 Agent 与自动化 | AGT | 15 监控与响应 | DET |
 | 08 AI 业务决策 | BIZ | 16 人员与意识 | PPL |
-| 09 模型安全 | MDL | | |
+| 09 模型安全 | MDL | 21 产研全流程安全 | PDL |
+| 22 云端研发、部署与外部 AI | CLD | | |
 
 ## 6. 图表规则
 

@@ -3,7 +3,7 @@
 > 适用范围：本章适用于员工在日常工作中直接使用的 AI 工具，包括对话助手、写作与翻译工具、AI 会议纪要工具、带 AI 功能的浏览器扩展，以及 SaaS 产品中内嵌的 AI 功能。员工用 AI 写代码的场景见 [05 AI 辅助研发](05-ai-assisted-development.md)。
 > 责任角色：CISO / 安全负责人（主责）；IT 运维、采购、法务与合规、数据保护官、人力资源（协同）
 > 控制前缀：USE
-> 关联章节：[02 治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[16 人员与意识](16-people-awareness.md)
+> 关联章节：[22 云端研发、部署与外部 AI](22-cloud-deployment-external-ai.md)（个人账号、浏览器助手）、[02 治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[16 人员与意识](16-people-awareness.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[防御架构探索器](../interactive/defense-architecture.html)
 
 ## 1. 概述

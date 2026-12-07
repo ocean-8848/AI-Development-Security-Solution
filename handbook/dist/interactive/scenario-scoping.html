@@ -225,6 +225,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
         <div class="opts col">
           <label class="opt"><input type="checkbox" id="t4"><span>读取 T4 外部内容 <span class="ex">公开网页、外部邮件、上传文件</span></span></label>
           <label class="opt"><input type="checkbox" id="plug"><span>使用第三方插件 <span class="ex">Skill、MCP Server、IDE 扩展</span></span></label>
+          <label class="opt"><input type="checkbox" id="ext"><span>依赖企业边界外的运行环境 <span class="ex">云端 Agent、云 IDE、工作流平台、AI 网关、外部 Agent</span></span></label>
         </div>
       </fieldset>
     </form>
@@ -260,6 +261,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     BIZ: ['08', '08-ai-business-decisions.md', 'AI 参与业务决策'], MDL: ['09', '09-model-security.md', '模型安全'],
     DAT: ['10', '10-data-security-privacy.md', '数据安全与隐私'], SCM: ['11', '11-ai-supply-chain.md', 'AI 供应链'],
     OUT: ['12', '12-ai-output-security.md', 'AI 输出安全'], IAM: ['13', '13-identity-access-secrets.md', '身份、权限与密钥'],
+    PDL: ['21', '21-product-lifecycle.md', '产研全流程安全'], CLD: ['22', '22-cloud-deployment-external-ai.md', '云端研发、部署与外部 AI'],
     DET: ['15', '15-monitoring-detection-response.md', '监控、检测与响应']
   };
   var SCEN = { '04': ['USE', '员工使用 AI 助手'], '05': ['DEV', 'AI 辅助研发'], '06': ['APP', 'AI 应用与 RAG'], '07': ['AGT', 'Agent 与自动化'], '08': ['BIZ', 'AI 参与业务决策'] };
@@ -279,7 +281,8 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
       scen: document.getElementById('scen').value,
       data: data, maxD: data.length ? Math.max.apply(null, data) : 0,
       risk: +val('risk'), exp: val('exp'), use: val('use'),
-      t4: document.getElementById('t4').checked, plug: document.getElementById('plug').checked
+      t4: document.getElementById('t4').checked, plug: document.getElementById('plug').checked,
+      ext: document.getElementById('ext').checked
     };
   }
 
@@ -304,6 +307,9 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
     add(SCEN[f.scen][0], '场景主责章节');
     if (f.t4) { add('APP', '读取 T4 内容：间接提示注入防护、来源标记'); add('AGT', '读取 T4 内容：T4 不得触发 R2 及以上操作'); }
     if (f.plug) add('SCM', '使用第三方插件：插件准入审查、AI-BOM、版本锁定');
+    if (f.ext) add('CLD', '依赖边界外的环境：出站白名单、身份分离、准入评估、版本锁定');
+    if (f.scen === '05') add('PDL', '产研场景：独立批准、测试保护、发布权限分离');
+    if ((f.scen === '06' || f.scen === '07') && lv >= 2) { add('PDL', '自建 AI 功能：需求必填项、设计评审、上线评估、下线清单'); add('CLD', '自建 AI 功能：部署边界和行为基线'); }
     if (f.maxD >= 3) add('DAT', '处理 L' + f.maxD + ' 数据：分级、脱敏、DLP、留存');
     if (f.maxD === 4) add('IAM', '处理 L4 数据：密钥托管、访问最小化');
     if (f.risk >= 2) { add('AGT', '能执行 R' + f.risk + ' 操作：策略网关、决策矩阵' + (f.risk === 3 ? '、人工确认' : '')); add('IAM', '能执行 R' + f.risk + ' 操作：独立身份、短期令牌、最小权限'); }

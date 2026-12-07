@@ -55,6 +55,13 @@ flowchart TB
         direction TB
         C17["17 审计清单与成熟度"]
         C18["18 实施路线图"]
+        C19["19 · 20 组件与工具"]
+    end
+    subgraph P5["第五篇 · 产研全流程与外部边界：场景组合与可运行组件"]
+        direction TB
+        C21["21 产研全流程<br/>需求到下线"]
+        C22["22 云端、部署与外部 AI<br/>11 个关注点"]
+        C23["23 全组件 MVP<br/>32 个组件"]
     end
     subgraph TP["附录 · 模板：直接填写使用"]
         direction TB
@@ -65,7 +72,8 @@ flowchart TB
     P1 ==>|"分级体系和控制模型适用于每个场景"| P2
     P2 ==>|"场景章节引用安全域的控制编号"| P3
     P3 ==>|"全部控制汇总为审计清单和路线图"| P4
-    P4 -.->|"评审、响应、采购时使用"| TP
+    P4 ==>|"组件目录和控制编号"| P5
+    P5 -.->|"评审、响应、采购时使用"| TP
     classDef gov fill:#fffefb,stroke:#b38300
     classDef use fill:#fffefb,stroke:#2f66c9
     classDef dom fill:#fffefb,stroke:#6b4fbb
@@ -73,11 +81,12 @@ flowchart TB
     class C01,C02,C03 gov
     class C04,C05,C06,C07,C08 use
     class C09,C10,C11,C12,C13,C14,C15,C16 dom
-    class C17,C18,T01,T02,T03 imp
+    class C17,C18,C19,C21,C22,C23,T01,T02,T03 imp
     style P1 fill:#f8edcc,stroke:#b38300
     style P2 fill:#e3ebf9,stroke:#2f66c9
     style P3 fill:#ece6f8,stroke:#6b4fbb
     style P4 fill:#fbead0,stroke:#b65f00
+    style P5 fill:#e3ebf9,stroke:#2f66c9
     style TP fill:#fffefb,stroke:#b65f00,stroke-dasharray:4 3
 ```
 
@@ -86,6 +95,7 @@ flowchart TB
 - 第一篇定义全书的分级体系和控制模型。先读第一篇，再读其他章节。
 - 第二篇按"企业怎样用 AI"组织，第三篇按"要保护什么"组织。每条控制要求只在主责章节写一次。
 - 第四篇把全部控制要求汇总成审计清单、成熟度模型和路线图。
+- 第五篇把前面的控制放进两条真实的线：产品从需求到下线，以及数据和代码越过企业边界的每个地方。
 - 局限：章节按主题划分。一个真实系统通常同时涉及多个场景和多个安全域。
 
 ## 3. 章节目录
@@ -127,8 +137,16 @@ flowchart TB
 |---|---|---|
 | 17 | [审计与成熟度](chapters/17-audit-checklist-maturity.md) | 全部控制要求汇总、ML1–ML4 判定规则、审计方法 |
 | 18 | [实施路线图](chapters/18-implementation-roadmap.md) | 90 天三阶段计划、组织与预算、里程碑与度量 |
-| 19 | [场景拆解与工具](chapters/19-scenario-tooling.md) | 5 个场景维度 × 6 个横切层的拆解、风险归属规则、22 个组件目录、场景 × 组件矩阵、业界厂商与产品对照、建设顺序 |
+| 19 | [场景拆解与工具](chapters/19-scenario-tooling.md) | 5 个场景维度 × 6 个横切层的拆解、风险归属规则、32 个组件目录、场景 × 组件矩阵、业界厂商与产品对照、建设顺序 |
 | 20 | [工具设计与 MVP](chapters/20-tool-mvp.md) | 组件准入扫描器、MCP 策略网关、护栏的详细设计；开源选型；检测规则；验证结果；局限 |
+
+### 第五篇 · 产研全流程与外部边界
+
+| # | 章节 | 核心内容 | 控制前缀 |
+|---|---|---|---|
+| 21 | [产研全流程安全](chapters/21-product-lifecycle.md) | 需求、设计、原型、编码、评审、测试、构建、发布、运维、下线；各角色的做法 | PDL |
+| 22 | [云端研发、部署与外部 AI](chapters/22-cloud-deployment-external-ai.md) | 云端 Agent、云 IDE、AI 部署、Agent 运行环境、代码泄密、外部 Agent、Skill 市场、工作流编排、AI 网关、影子 AI | CLD |
+| 23 | [全组件 MVP](chapters/23-full-mvp.md) | 32 个组件的命令、真实模型测试结果、端到端演示、局限 | — |
 
 ### 附录 · 模板
 
@@ -145,9 +163,9 @@ flowchart TB
 | 工具 | 用途 | 对应章节 |
 |---|---|---|
 | [防御架构探索器](interactive/defense-architecture.html) | 点击架构中的每个组件，查看职责、实现、局限和风险；关闭组件，查看哪些威胁失去覆盖 | 01 |
-| [使用场景定级与控制选取](interactive/scenario-scoping.html) | 回答 7 个问题，得到 S 等级、评审要求和适用的控制域 | 01、02 |
+| [使用场景定级与控制选取](interactive/scenario-scoping.html) | 回答 8 个问题，得到 S 等级、评审要求和适用的控制域 | 01、02 |
 | [信任 × 风险决策矩阵](interactive/trust-risk-matrix.html) | 选择输入来源和操作，得到放行、记录、人工确认或拒绝 | 07、13 |
-| [攻击路径模拟器](interactive/attack-path-simulator.html) | 逐步播放 4 条攻击链，开关控制，查看在哪一步被拦截 | 05、06、07、11 |
+| [攻击路径模拟器](interactive/attack-path-simulator.html) | 逐步播放 5 条攻击链，开关控制，查看在哪一步被拦截 | 05、06、07、11、22 |
 | [成熟度自评](interactive/maturity-assessment.html) | 逐项自评，得到各域得分、雷达图、成熟度等级和优先缺口 | 17 |
 
 ## 5. 按角色阅读

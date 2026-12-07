@@ -1,12 +1,19 @@
 # ADSS 工具 MVP
 
-方案第 19 章中三个组件的可运行版本。演示级别，不用于生产。设计说明见[第 20 章](../handbook/chapters/20-tool-mvp.md)。
+方案第 19 章全部 32 个组件的可运行版本，共用一个命令 `adss`。演示级别，不用于生产。
 
-| 工具 | 组件 | 命令 |
-|---|---|---|
-| 组件准入扫描器 | K03、K04 的登记部分 | `adss scan`、`adss install`、`adss status` |
-| MCP 策略网关 | K07 最小版 | `adss gate` |
-| 护栏 | K08、K10 最小版 | `adss guard` |
+- 组件清单、测试结果和局限：[第 23 章](../handbook/chapters/23-full-mvp.md)
+- 扫描器、策略网关和护栏的详细设计：[第 20 章](../handbook/chapters/20-tool-mvp.md)
+- 参考产品：[调研报告](../docs/research/README.md)
+
+| 用途 | 命令 |
+|---|---|
+| 治理、人员和业务 | `asset`、`people`、`shadow`、`decision`、`label`、`phish`、`verify` |
+| 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit` |
+| 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
+| 运行时 | `modelgw`、`gate`、`guard`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress` |
+| 配置检查 | `baseline`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
+| 观测和响应 | `siem`、`respond`、`console` |
 
 ## 快速开始
 
@@ -14,19 +21,37 @@
 
 ```bash
 uv sync
-uv run python examples/demo.py            # 完整演示；不调用大模型时加 --llm off
-uv run pytest -q                          # 自动化测试，不联网
-uv run adss eval samples                  # 统计漏报和误报
+uv run python examples/lifecycle.py --llm off   # 从需求到事件处置；结束时显示状态目录
+uv run python examples/demo.py --llm off        # 扫描器、网关和护栏的演示
+uv run pytest -q                                # 自动化测试，不联网
+```
+
+演示使用临时目录，不写入 `~/.adss`。在浏览器中查看演示结果：
+
+```bash
+ADSS_HOME=<演示显示的目录> uv run adss console
+```
+
+试用各类检查。`samples/` 中的 `bad` 目录应该得到发现：
+
+```bash
+uv run adss deploy-check samples/deploy/bad     # 容器和编排文件
+uv run adss proto-check samples/proto/bad       # 生成的原型
+uv run adss shadow host                         # 本机的 AI 工具配置，只读
+uv run adss runtime                             # 当前环境能接触到的凭证和网络，不显示值
 ```
 
 ## 大模型判定
 
-`scan` 和 `install` 默认调用 Claude（`claude-opus-5-5`），会产生费用。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
+`scan`、`install`、`audit`、`design-review` 等命令默认调用 Claude（`claude-opus-5-5`），会产生费用。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
 
 | 变量 | 作用 |
 |---|---|
+| `ADSS_LLM_BASE_URL` | OpenAI 兼容端点，例如 `http://127.0.0.1:3425/v1`。设置后不再使用 Claude |
+| `ADSS_LLM_MODELS` | 该端点上的模型，用逗号分隔；前一个失败时使用下一个 |
+| `ADSS_LLM_API_KEY` | 该端点的密钥，可选 |
 | `ADSS_LLM_BACKEND` | `auto`（默认）：先用 API，不可用时改用 `claude` 命令；也可以指定 `api` 或 `claude-cli` |
-| `ADSS_LLM_MODEL` | 更换模型 |
+| `ADSS_LLM_MODEL` | 更换 Claude 模型 |
 | `ADSS_HOME` | 状态目录，默认 `~/.adss` |
 
 API 凭证：运行 `ant auth login`，或设置 `ANTHROPIC_API_KEY`。大模型不可用时，裁决最好也只是 REVIEW，不会是 PASS。

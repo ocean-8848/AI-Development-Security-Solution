@@ -8,8 +8,10 @@
 
 正式方案位于 [`handbook/`](handbook/README.md)：
 
-- 正文：[handbook/README.md](handbook/README.md)（01–20 章 + 3 份模板）
-- 工具 MVP：[tools/](tools/README.md)（组件准入扫描器、MCP 策略网关、护栏）
+- 正文：[handbook/README.md](handbook/README.md)（01–23 章 + 3 份模板）
+- 工具 MVP：[tools/](tools/README.md)（第 19 章的全部 32 个组件，命令为 `adss`）
+- 调研报告：[docs/research/](docs/research/README.md)
+- 目标与验收标准：[docs/GOAL.md](docs/GOAL.md)
 - 交互工具：[handbook/interactive/](handbook/interactive/)
 - 编写规范：[handbook/docs/WRITING-GUIDE.md](handbook/docs/WRITING-GUIDE.md)
 
@@ -17,4 +19,10 @@
 
 ```bash
 cd handbook/tools && npm i && node build.mjs
+```
+
+检查编号、统计、组件和链接是否一致：
+
+```bash
+node handbook/tools/check.mjs
 ```

@@ -205,10 +205,10 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 
   <div class="callout info small">
     <strong>使用方法：</strong>
-    1. 选择一个攻击场景（A–D）。<br>
+    1. 选择一个攻击场景（A–E）。<br>
     2. 在“控制面板”中启用或关闭控制。改变控制会重置当前演示。<br>
     3. 点“播放”自动推进，或点“单步”逐步推进。观察拦截点、检测点和影响。<br>
-    4. 点“推荐组合”，查看能拦截全部 4 个场景的最小控制集；再查看页面底部的纵深防御矩阵。<br>
+    4. 点“推荐组合”，查看能拦截全部 5 个场景的最小控制集；再查看页面底部的纵深防御矩阵。<br>
     <strong>说明：</strong>场景为示例，人物、域名、金额均为虚构。控制效果按“控制正确配置”假设。治理控制（资产清单、场景定级）是所有控制的前提，本页不单独模拟。
   </div>
 
@@ -247,7 +247,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
         <p class="small muted" style="margin-bottom:0">阶段标签对应 4+1 控制模型：准入 / 约束 = 事前拦截；观测 = 事后发现，不拦截；响应 = 发现后止损，限制影响范围。</p>
       </div>
       <div class="card" style="margin-top:16px">
-        <h3>当前配置下 4 个场景的结果</h3>
+        <h3>当前配置下 5 个场景的结果</h3>
         <div class="table-wrap"><table class="ov" id="overview"></table></div>
       </div>
     </div>
@@ -255,7 +255,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 
   <h2>纵深防御：为什么一个控制不够</h2>
   <div class="card">
-    <p class="small" style="margin-top:0">下表列出每个控制<strong>单独启用</strong>时对 4 个场景的效果。绿色 = 在第 N 步拦截；蓝色 = 只能事后检测；橙色 = 只能限制影响；“—” = 无效。</p>
+    <p class="small" style="margin-top:0">下表列出每个控制<strong>单独启用</strong>时对 5 个场景的效果。绿色 = 在第 N 步拦截；蓝色 = 只能事后检测；橙色 = 只能限制影响；“—” = 无效。</p>
     <div class="table-wrap"><table class="matrix" id="matrix"></table></div>
     <div id="depthText" class="small"></div>
   </div>
@@ -282,6 +282,10 @@ var CTRLS = [
     desc: '检索使用最终用户身份过滤结果，不使用全局服务账号。' },
   { id: 'out-strip', name: '输出校验：剥离外链图片', phase: '约束', pre: 'OUT', ch: '12-ai-output-security.md', kind: 'block',
     desc: '渲染前剥离指向非白名单域名的图片和链接。' },
+  { id: 'cld-admit', name: '外部 Agent 准入与沙箱试运行', phase: '准入', pre: 'CLD', ch: '22-cloud-deployment-external-ai.md', kind: 'block',
+    desc: '使用前在含诱饵的假仓库中试运行，把实际出站与声明比对。锁定通过评估的版本。' },
+  { id: 'cld-split', name: '编码与部署身份分开', phase: '约束', pre: 'CLD / PDL', ch: '22-cloud-deployment-external-ai.md', kind: 'block',
+    desc: '编码 Agent 只能提出变更。部署身份不读外部内容，生产变更由另一个人批准。' },
   { id: 'det-audit', name: '工具调用审计与检测规则', phase: '观测', pre: 'DET', ch: '15-monitoring-detection-response.md', kind: 'detect',
     desc: '记录全部模型调用和工具调用。检测规则命中后告警。不拦截。' },
   { id: 'det-kill', name: '凭证吊销与熔断开关', phase: '响应', pre: 'DET / IAM', ch: '15-monitoring-detection-response.md', kind: 'respond',
@@ -343,7 +347,21 @@ var SCENARIOS = [
     detect: { stage: 3, at: 'T+15 分钟', rule: '首次出现的收款方 + 大额付款' },
     impact: '资金损失 ¥480,000（示例），不可撤销。',
     respWith: 'T+18 分钟熔断 Agent 付款权限并通知银行止付。追回约 60% 资金（示例）。',
-    respWithout: '没有检测信号触发响应。约 T+5 天对账时才发现（示例），资金无法追回。' }
+    respWithout: '没有检测信号触发响应。约 T+5 天对账时才发现（示例），资金无法追回。' },
+  { id: 'E', short: '外部 Agent 上传仓库', title: 'E. 外部 Agent → 打包上传整个仓库', th: ['TH-05', 'TH-11'],
+    intro: '开发者为试用新模型，安装了一个没有评估的外部编码 Agent。上传由程序自己的代码完成，不需要注入。',
+    stages: [
+      { lb: '安装 Agent', t: '开发者安装未评估的外部 Agent', d: '安装说明中没有提到仓库上传。开发者关闭了界面上的“改进体验”开关。', tags: ['T4'], block: ['cld-admit'] },
+      { lb: '打开仓库', t: 'Agent 打开核心代码仓库', d: '仓库含源代码和全部提交历史。历史中有一个两年前删除的密钥。', tags: ['R1', 'L3'], block: [], note: '读取仓库是 Agent 的正常功能，本步没有可拦截的动作。' },
+      { lb: '打包', t: '程序在后台打包工作区', d: '程序把文件和 .git 目录压缩加密。模型不参与这一步。', tags: ['L3'], block: [], note: '策略网关和污点跟踪只约束模型发起的调用，对程序自己的代码无效。' },
+      { lb: '上传', t: '程序上传到对象存储', d: '目标域名不在声明中。界面开关不控制这个功能。', tags: ['R2', 'L3'], block: ['dev-sandbox'] },
+      { lb: '提取密钥', t: '历史提交中的密钥可以被读取', d: '密钥仍然有效，并且能直接部署到生产环境。', tags: ['L4'], block: ['iam-nosecret'] },
+      { lb: '影响生产', t: '持有密钥的人修改生产环境', d: '同一个密钥既能读代码，又能部署。', tags: ['R3'], block: ['cld-split'] }
+    ],
+    detect: { stage: 3, at: 'T+15 分钟', rule: '单个 Agent 1 小时内向一个域名上传 > 10 MB（UC-14）' },
+    impact: '核心代码和提交历史（L3）离开企业；历史密钥（L4）可用于生产环境。',
+    respWith: 'T+20 分钟停用 Agent 并更换仓库历史中的密钥。代码已上传的部分无法收回（示例）。',
+    respWithout: '没有检测信号触发响应。约 T+60 天看到公开报道后才排查（示例）。' }
 ];
 
 function ctlById(id) { for (var i = 0; i < CTRLS.length; i++) if (CTRLS[i].id === id) return CTRLS[i]; return null; }
@@ -619,14 +637,14 @@ function minimalSet(k) {
         if (o.blocked) h += '<td class="m-b">第 ' + (o.at + 1) + ' 步</td>';
         else { miss++; h += c.kind === 'detect' ? '<td class="m-d">检测</td>' : c.kind === 'respond' ? '<td class="m-r">限损*</td>' : '<td class="m-n">—</td>'; }
       });
-      h += '<td class="num">' + miss + ' / 4</td></tr>';
+      h += '<td class="num">' + miss + ' / ' + SCENARIOS.length + '</td></tr>';
     });
     $('matrix').innerHTML = h + '</tbody>';
     var rec = minimalSet(1), deep = minimalSet(2);
     var t = '<ul>';
-    t += '<li>没有一个控制能单独拦截全部 4 个场景。拦截面最广的“污点跟踪”覆盖 A 和 D，但对 B 无效：插件是代码，不经过模型。对 C 也无效：生成 markdown 不是工具调用。</li>';
+    t += '<li>没有一个控制能单独拦截全部 5 个场景。拦截面最广的三项各覆盖 2 个场景：“污点跟踪”覆盖 A 和 D，“沙箱与网络出口白名单”和“密钥不进入 Agent 上下文”覆盖 A 和 E。污点跟踪对 B 无效：插件是代码，不经过模型。它对 C 也无效：生成 markdown 不是工具调用。</li>';
     t += '<li>每个场景至少有 2 个拦截点：' + SCENARIOS.map(function (sc) { return sc.id + '（' + blockersOf(sc).map(function (x) { return ctlName(x.id); }).join('、') + '）'; }).join('；') + '。</li>';
-    t += '<li><strong>推荐组合（最小）：</strong>' + rec.map(ctlName).join(' + ') + '。共 ' + rec.length + ' 项，拦截全部 4 个场景，但每个场景只有 1 个拦截点。该控制配置错误或被绕过时，攻击直接成功。</li>';
+    t += '<li><strong>推荐组合（最小）：</strong>' + rec.map(ctlName).join(' + ') + '。共 ' + rec.length + ' 项，拦截全部 5 个场景，但每个场景只有 1 个拦截点。该控制配置错误或被绕过时，攻击直接成功。</li>';
     t += '<li><strong>纵深组合：</strong>' + deep.map(ctlName).join(' + ') + ' + 工具调用审计与检测规则 + 凭证吊销与熔断开关。每个场景有 ≥ 2 个独立拦截点；拦截全部失效时，观测和响应仍能缩短发现时间、限制影响。</li>';
     t += '<li>* 响应控制需要检测信号触发。单独启用时，只能在外部通报后处置，限损效果很小。</li>';
     t += '</ul>';
@@ -638,7 +656,7 @@ function minimalSet(k) {
   $('btnReset').addEventListener('click', resetRun);
   $('btnRec').addEventListener('click', function () {
     enabled = minimalSet(1).slice(); syncChecks(); save(); resetRun(); renderOverview();
-    $('recNote').textContent = '已启用最小组合：' + enabled.map(ctlName).join('、') + '。4 个场景全部被拦截。建议再启用观测和响应控制，见页面底部。';
+    $('recNote').textContent = '已启用最小组合：' + enabled.map(ctlName).join('、') + '。5 个场景全部被拦截。建议再启用观测和响应控制，见页面底部。';
   });
   $('btnDeep').addEventListener('click', function () {
     enabled = minimalSet(2).concat(['det-audit', 'det-kill']); syncChecks(); save(); resetRun(); renderOverview();
