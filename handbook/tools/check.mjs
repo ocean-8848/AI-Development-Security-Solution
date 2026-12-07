@@ -5,6 +5,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourcesHash } from './sources.mjs';
 import { stale } from './sync.mjs';
+import { draw } from './figures.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -161,7 +162,15 @@ for (const p of [...chapters, ...products]) for (const m of read(p).matchAll(/�
 // 11. Derived tables and link titles are up to date
 for (const f of stale()) expect(false, `${f} 的派生内容过期，请运行 node sync.mjs`);
 
-// 12. dist was built from these sources
+// 12. Every picture is what figures.mjs draws, and a page shows it
+const drawn = draw(), pages = [join(HB, 'README.md'), ...chapters, ...products, ...templates].map(read).join('\n');
+same(Object.keys(drawn), readdirSync(join(HB, 'figures')), 'figures.mjs 与 handbook/figures');
+for (const [f, svg] of Object.entries(drawn)) {
+  expect(existsSync(join(HB, 'figures', f)) && read(join(HB, 'figures', f)) === svg, `figures/${f} 不是由 figures.mjs 画的，请运行 node figures.mjs`);
+  expect(pages.includes(`figures/${f})`), `figures/${f} 没有页面使用`);
+}
+
+// 13. dist was built from these sources
 const stamp = join(HB, 'dist/sources.sha256');
 expect(existsSync(stamp) && read(stamp).trim() === sourcesHash(HB), 'dist 不是由当前源文件构建的，请运行 node build.mjs');
 

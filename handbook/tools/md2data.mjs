@@ -5,11 +5,17 @@ import path from 'node:path';
 export const EXT_LINKS = {};
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-export function convert(md, mdPath, mdMap, { bookDir = 'handbook' } = {}) {
+export function convert(md, mdPath, mdMap, { bookDir = 'handbook', pictures = {} } = {}) {
   const base = path.posix.dirname(mdPath);
   const marked = new Marked({ gfm: true, breaks: true });
   marked.use({
     renderer: {
+      // An illustration goes into the page as SVG, so that it can be enlarged like a diagram.
+      image(href, title, alt) {
+        const file = path.posix.normalize(path.posix.join(base, href));
+        if (!pictures[file]) throw new Error(`${mdPath}: 没有这张图 ${href}`);
+        return `<div class="mmd-wrap ready pic" tabindex="0" role="button" aria-label="放大查看：${esc(alt)}"><span class="zoom-chip">⤢ 点击放大</span>${pictures[file].trim()}</div>`;
+      },
       code(code, lang) {
         if (lang === 'mermaid') return `<div class="mmd-wrap"><pre class="mmd">${esc(code)}</pre></div>\n`;
         return `<div class="code-wrap"><pre><code${lang ? ` class="language-${lang}"` : ''}>${esc(code)}\n</code></pre></div>\n`;
@@ -22,7 +28,7 @@ export function convert(md, mdPath, mdMap, { bookDir = 'handbook' } = {}) {
     const codes = []; const held = blk.replace(/`[^`\n]*`/g, c => `\u0000${codes.push(c) - 1}\u0000`);
     return held.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>').replace(/\u0000(\d+)\u0000/g, (_, k) => codes[k]);
   }).join('');
-  let out = marked.parse(md);
+  let out = marked.parse(md).replace(/<p>(<div class="mmd-wrap ready pic"[\s\S]*?<\/svg><\/div>)<\/p>/g, '$1');
   out = out.replace(/<table>([\s\S]*?)<\/table>/g, '<div class="table-wrap"><table>$1</table></div>');
   out = out.replace(/<blockquote>([\s\S]*?)<\/blockquote>/g, (m, body) => {
     const first = body.replace(/<[^>]+>/g, '').trim();

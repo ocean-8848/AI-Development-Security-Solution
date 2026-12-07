@@ -70,11 +70,12 @@ for (const [f] of order) mdMap[f] = idOf(f);
 const products = {};
 for (const [f] of order) if (f.startsWith('products/')) for (const m of rd(f).matchAll(/^### <a id="(k\d\d)">/gm)) products[m[1].toUpperCase()] = [idOf(f), m[1]];
 
+const pictures = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'figures')).map(f => ['figures/' + f, rd('figures/' + f)]));
 const docs = {};
 for (const [file, group] of order) {
   const md = rd(file);
   const id = idOf(file);
-  docs[id] = { id, file, title: titleOf(md), group, html: linkProducts(convert(md, file, mdMap)) };
+  docs[id] = { id, file, title: titleOf(md), group, html: linkProducts(convert(md, file, mdMap, { pictures })) };
 }
 
 // Tool cards: read groups, numbers, descriptions and tags from interactive/index.html.
