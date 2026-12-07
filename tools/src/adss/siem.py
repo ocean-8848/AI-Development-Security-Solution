@@ -152,7 +152,8 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
             if c.execute("SELECT 1 FROM alerts WHERE id=?", (aid,)).fetchone():
                 c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (ev[-1].get("time", first), len(ev), aid))
                 continue
-            c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')", (aid, r["id"], r["title"], r["severity"], g, first, ev[-1].get("time", first), len(ev), canonical(short), r.get("playbook", "")))
+            c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')",
+                      (aid, r["id"], r["title"], r["severity"], g, first, ev[-1].get("time", first), len(ev), canonical(short), r.get("playbook", "")))
             new.append({"id": aid, "rule": r["id"], "title": r["title"], "severity": r["severity"], "group": g, "count": len(ev)})
     for a in new:
         emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"])
@@ -185,14 +186,16 @@ def otel(events: list[dict]) -> list[dict]:
     out = []
     for e in events:
         if e.get("event") == "model_call":
-            a = {"gen_ai.operation.name": "chat", "gen_ai.request.model": e.get("model"), "gen_ai.usage.input_tokens": e.get("tokens_in"), "gen_ai.usage.output_tokens": e.get("tokens_out")}
+            a = {"gen_ai.operation.name": "chat", "gen_ai.request.model": e.get("model"), "gen_ai.usage.input_tokens": e.get("tokens_in"),
+                 "gen_ai.usage.output_tokens": e.get("tokens_out")}
         elif e.get("event") == "decision":
             a = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": e.get("tool"), "adss.risk": e.get("risk"), "adss.decision": e.get("action")}
         elif e.get("event") == "rag_search":
             a = {"gen_ai.operation.name": "retrieval", "adss.documents": len(e.get("docs") or [])}
         else:
             continue
-        a |= {"gen_ai.agent.name": e.get("agent"), "gen_ai.conversation.id": e.get("session"), "enduser.id": e.get("user"), "adss.trust": e.get("trust"), "adss.data_level": e.get("data_level")}
+        a |= {"gen_ai.agent.name": e.get("agent"), "gen_ai.conversation.id": e.get("session"), "enduser.id": e.get("user"),
+              "adss.trust": e.get("trust"), "adss.data_level": e.get("data_level")}
         out.append({"time": e["time"], "name": a["gen_ai.operation.name"], "attributes": {k: v for k, v in a.items() if v not in (None, "")}})
     return out
 

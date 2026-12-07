@@ -80,7 +80,8 @@ def _n8n(d: dict) -> tuple[list[Node], list[tuple[str, str]]]:
             node.kind, node.trust = "source", "T4"
         elif re.search(r"(?i)emailRead|gmailTrigger|rss|telegramTrigger|slackTrigger|githubTrigger|jiraTrigger", short):
             node.kind, node.trust = "source", "T4"
-        elif _HUMAN.search(short) or op == "sendAndWait" or (short == "wait" and p.get("resume") == "form"):  # a wait for some time or a webhook is not a person
+        elif _HUMAN.search(short) or op == "sendAndWait" or (short == "wait" and p.get("resume") == "form"):
+            # A wait for some time or for a webhook is not a person.
             node.kind = "human"
         elif short in ("code", "function", "functionItem"):
             node.kind, node.risk, node.why = "code", "R2", "运行代码"

@@ -99,7 +99,8 @@ def _snapshot(case: str, **_):
     return f"已保存 {len(ev)} 条相关记录", None
 
 
-ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity, "disable_secrets_of": _secrets_of, "disable_secret": _disable_secret, "enable_secrets": _enable_secrets,
+ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity,
+           "disable_secrets_of": _secrets_of, "disable_secret": _disable_secret, "enable_secrets": _enable_secrets,
            "disable_model": _disable_model, "enable_model": _enable_model, "take_down": _take_down, "revoke_component": _revoke_component}
 
 
@@ -107,7 +108,8 @@ def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
     comp = next((x for e in ev for x in (e.get("changed") or []) + (e.get("unregistered") or [])), "")
-    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("name") or comp, "target": pick("source"), "key": pick("key")}
+    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("name") or comp,
+            "target": pick("source"), "key": pick("key")}
 
 
 def plan(name: str, params: dict) -> list[dict]:
@@ -201,7 +203,9 @@ def register(sub) -> None:
     x = s.add_parser("run")
     x.add_argument("alert"), x.add_argument("--by", required=True)
     x = s.add_parser("start", help="没有告警时，由安全人员直接启动剧本")
-    x.add_argument("playbook", choices=list(load())), x.add_argument("params", nargs="+", metavar="名称=值", help="例如 target=wiki"), x.add_argument("--by", required=True)
+    x.add_argument("playbook", choices=list(load()))
+    x.add_argument("params", nargs="+", metavar="名称=值", help="例如 target=wiki")
+    x.add_argument("--by", required=True)
     x = s.add_parser("undo")
     x.add_argument("case"), x.add_argument("--by", required=True)
     s.add_parser("show").add_argument("case")

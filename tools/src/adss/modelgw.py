@@ -145,7 +145,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
 
     from .gate import State
     start, rid = time.time(), new_id("MC")
-    log = {"id": rid, "session": session, "trust": trust if trust in ("T0", "T1", "T2", "T3", "T4") else "T4", "agent": "", "user": "", "model": "", "data_level": "L1"}
+    log = {"id": rid, "session": session, "trust": trust if trust in ("T0", "T1", "T2", "T3", "T4") else "T4", "agent": "", "user": "", "model": "",
+           "data_level": "L1"}
     try:
         try:
             claims = identity.check(token, AUDIENCE, "model:invoke")
@@ -239,7 +240,8 @@ def app(cfg: Config):
             return error(400, "不是有效的 JSON 对象")
         token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         try:
-            out, _ = await run_in_threadpool(handle, cfg, token, data, request.headers.get("x-adss-trust", "T1"), request.headers.get("x-adss-session", "")[:64])
+            out, _ = await run_in_threadpool(handle, cfg, token, data, request.headers.get("x-adss-trust", "T1"),
+                                             request.headers.get("x-adss-session", "")[:64])
         except Refused as e:
             return error(e.status, str(e))
         except (ValueError, TypeError, KeyError, AttributeError):

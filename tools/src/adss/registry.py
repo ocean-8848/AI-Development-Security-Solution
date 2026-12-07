@@ -104,7 +104,8 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         tree = tree_digest(Path(d))
     state = "rejected" if report.verdict == Verdict.REJECT else "review"
     tools = head.get("allowed-tools") or head.get("allowed_tools") or ""
-    info = {"verdict": report.verdict.name, "findings": [f.to_dict() for f in report.findings], "gaps": report.gaps, "llm": report.llm, "scripts_run": ran, "allowed_tools": tools, "origin": origin}
+    info = {"verdict": report.verdict.name, "findings": [f.to_dict() for f in report.findings], "gaps": report.gaps, "llm": report.llm,
+            "scripts_run": ran, "allowed_tools": tools, "origin": origin}
     with db(SCHEMA) as c:
         owner = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()
         if owner and owner[0] != publisher:
@@ -115,7 +116,8 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         if c.execute("SELECT 1 FROM reg WHERE name=? AND version=? AND state<>'rejected'", (name, version)).fetchone():
             raise RegistryError("这个版本已经存在。版本不能覆盖，请提高版本号")
         c.execute("INSERT OR IGNORE INTO reg_owners VALUES(?,?)", (name, publisher))
-        c.execute("INSERT OR REPLACE INTO reg VALUES(?,?,?,?,?,?,?,NULL,?,NULL,NULL,NULL)", (name, version, publisher, digest, tree, state, time.time(), json.dumps(info, ensure_ascii=False)))
+        c.execute("INSERT OR REPLACE INTO reg VALUES(?,?,?,?,?,?,?,NULL,?,NULL,NULL,NULL)",
+                  (name, version, publisher, digest, tree, state, time.time(), json.dumps(info, ensure_ascii=False)))
     _blob(digest).write_bytes(data)
     emit("registry_submit", "registry", name=name, version=version, user=publisher, digest=digest, verdict=info["verdict"], state=state)
     return {"name": name, "version": version, "digest": digest, "state": state, **info}
@@ -146,7 +148,8 @@ def publish(name: str, version: str, reviewer: str) -> dict:
             raise RegistryError(f"外部组件还在冷静期，剩余 {wait / 86400:.1f} 天")
         if sha(_blob(r["digest"]).read_bytes()) != r["digest"]:
             raise RegistryError("存储的内容与登记的哈希不同")
-        m = canonical({"name": name, "version": version, "sha256": r["digest"], "tree": r["tree"], "publisher": r["publisher"], "reviewer": reviewer, "at": now_iso(), "allowed_tools": info["allowed_tools"]})
+        m = canonical({"name": name, "version": version, "sha256": r["digest"], "tree": r["tree"], "publisher": r["publisher"], "reviewer": reviewer,
+                       "at": now_iso(), "allowed_tools": info["allowed_tools"]})
         sig = base64.b64encode(keys.signing_key().sign(m.encode())).decode()
         c.execute("UPDATE reg SET state='published', reviewer=?, manifest=?, sig=? WHERE name=? AND version=?", (reviewer, m, sig, name, version))
     people.record_approval("component", f"{name}@{version}", reviewer, "registry", name=name, digest=r["digest"])
@@ -196,7 +199,8 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
 def revoke(name: str, version: str | None, reason: str) -> list[dict]:
     """Returns the installs to remove. `sync` on each device does the removal."""
     with db(SCHEMA) as c:
-        c.execute("UPDATE reg SET state='revoked', reason=? WHERE name=? AND state IN ('published','review')" + (" AND version=?" if version else ""), (reason, name, version) if version else (reason, name))
+        c.execute("UPDATE reg SET state='revoked', reason=? WHERE name=? AND state IN ('published','review')" + (" AND version=?" if version else ""),
+                  (reason, name, version) if version else (reason, name))
         hit = rows(c.execute("SELECT * FROM reg_installs WHERE name=?" + (" AND version=?" if version else ""), (name, version) if version else (name,)))
     emit("registry_revoke", "registry", name=name, version=version or "*", reason=reason, installs=len(hit))
     return hit
@@ -243,9 +247,12 @@ def listing() -> list[dict]:
 def bom() -> dict:
     """CycloneDX 1.6: published components, approved models and their hashes."""
     from . import assets
-    comp = [{"type": "library", "bom-ref": f"skill:{r['name']}@{r['version']}", "name": r["name"], "version": r["version"], "publisher": r["publisher"], "hashes": [{"alg": "SHA-256", "content": r["digest"]}],
-             "properties": [{"name": "adss:kind", "value": "skill"}, {"name": "adss:reviewer", "value": r["reviewer"]}]} for r in listing() if r["state"] == "published"]
-    comp += [{"type": "machine-learning-model", "bom-ref": a["id"], "name": a["name"], "version": str(a["card"].get("version", "")), "properties": [{"name": "adss:level", "value": a["level"]}]}
+    comp = [{"type": "library", "bom-ref": f"skill:{r['name']}@{r['version']}", "name": r["name"], "version": r["version"],
+             "publisher": r["publisher"], "hashes": [{"alg": "SHA-256", "content": r["digest"]}],
+             "properties": [{"name": "adss:kind", "value": "skill"},
+                            {"name": "adss:reviewer", "value": r["reviewer"]}]} for r in listing() if r["state"] == "published"]
+    comp += [{"type": "machine-learning-model", "bom-ref": a["id"], "name": a["name"], "version": str(a["card"].get("version", "")),
+              "properties": [{"name": "adss:level", "value": a["level"]}]}
              for a in assets.listing() if a["type"] == "model" and assets.approved(a["id"])]
     return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "metadata": {"timestamp": now_iso()}, "components": comp}
 

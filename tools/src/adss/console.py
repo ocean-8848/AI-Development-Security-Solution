@@ -113,7 +113,9 @@ def app(token: str, port: int):
             return r
         if not hmac.compare_digest(request.cookies.get("adss", "").encode(), token.encode()):
             return PlainTextResponse("需要启动时显示的地址", 401)
-        return HTMLResponse(await run_in_threadpool(page), headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
+        return HTMLResponse(await run_in_threadpool(page),
+                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+                                     "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
     return Starlette(routes=[Route("/", home)])
 
 

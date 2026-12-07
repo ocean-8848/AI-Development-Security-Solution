@@ -14,10 +14,13 @@ from .checks import CRIT, HIGH, LOW, MED, Found, command, files
 PICKLE_EXT = (".pkl", ".pickle", ".pt", ".pth", ".bin", ".ckpt", ".joblib", ".dill", ".npy", ".npz")
 # Names that a plain weight file needs. Everything else is refused: lists of bad names keep failing (see the CVEs of picklescan and fickling).
 ALLOW = {("collections", "OrderedDict"), ("torch._utils", "_rebuild_tensor_v2"), ("torch._utils", "_rebuild_parameter"), ("torch", "Size"), ("torch", "device"),
-         ("numpy", "dtype"), ("numpy", "ndarray"), ("numpy.core.multiarray", "_reconstruct"), ("numpy._core.multiarray", "_reconstruct"), ("numpy.core.multiarray", "scalar"), ("numpy._core.multiarray", "scalar"),
-         ("_codecs", "encode"), *(("torch", f"{t}Storage") for t in ("Float", "Double", "Half", "BFloat16", "Long", "Int", "Short", "Char", "Byte", "Bool")), ("torch.storage", "UntypedStorage"),
+         ("numpy", "dtype"), ("numpy", "ndarray"), ("numpy.core.multiarray", "_reconstruct"), ("numpy._core.multiarray", "_reconstruct"),
+         ("numpy.core.multiarray", "scalar"), ("numpy._core.multiarray", "scalar"),
+         ("_codecs", "encode"), ("torch.storage", "UntypedStorage"),
+         *(("torch", f"{t}Storage") for t in ("Float", "Double", "Half", "BFloat16", "Long", "Int", "Short", "Char", "Byte", "Bool")),
          *(("torch", t) for t in ("float32", "float16", "bfloat16", "float64", "int64", "int32", "int16", "int8", "uint8", "bool"))}
-DTYPES = {"F64": 8, "I64": 8, "U64": 8, "F32": 4, "I32": 4, "U32": 4, "F16": 2, "BF16": 2, "I16": 2, "U16": 2, "I8": 1, "U8": 1, "BOOL": 1, "F8_E4M3": 1, "F8_E5M2": 1, "C64": 8}
+DTYPES = {"F64": 8, "I64": 8, "U64": 8, "F32": 4, "I32": 4, "U32": 4, "F16": 2, "BF16": 2, "I16": 2, "U16": 2, "I8": 1, "U8": 1, "BOOL": 1,
+          "F8_E4M3": 1, "F8_E5M2": 1, "C64": 8}
 
 
 def pickle_globals(data: bytes) -> tuple[set[tuple[str, str]], bool]:
@@ -56,11 +59,13 @@ def pickle_globals(data: bytes) -> tuple[set[tuple[str, str]], bool]:
     return out, True
 
 
+RUNS_CODE = re.compile(r"(os|posix|nt|subprocess|sys|builtins|__builtin__|runpy|socket|shutil|importlib|pty|commands|webbrowser|ctypes)\b")
+
+
 def _pickle(f: Found, data: bytes, file: str) -> None:
     names, complete = pickle_globals(data)
     for m, n in sorted(names - ALLOW):
-        f.add("L001", CRIT if re.match(r"(os|posix|nt|subprocess|sys|builtins|__builtin__|runpy|socket|shutil|importlib|pty|commands|webbrowser|ctypes)\b", m) else HIGH,
-              "pickle 引用了白名单之外的对象，加载时可能执行代码", file, f"{m}.{n}", "MDL-04")
+        f.add("L001", CRIT if RUNS_CODE.match(m) else HIGH, "pickle 引用了白名单之外的对象，加载时可能执行代码", file, f"{m}.{n}", "MDL-04")
     if not complete:
         f.add("L002", HIGH, "pickle 数据不完整或被破坏，不能确认是否安全", file, "", "MDL-04")
 
@@ -167,7 +172,8 @@ def archive(p: Path, rel: str) -> Found:
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, n = Found(), 0
     root = path if path.is_dir() else path.parent
-    for p in files(path, "*.safetensors", *[f"*{e}" for e in PICKLE_EXT], "*.h5", "*.hdf5", "*.keras", "*.gguf", "config.json", "tokenizer_config.json", "*.py"):
+    for p in files(path, "*.safetensors", *[f"*{e}" for e in PICKLE_EXT], "*.h5", "*.hdf5", "*.keras", "*.gguf", "config.json",
+                   "tokenizer_config.json", "*.py"):
         rel = str(p.relative_to(root))
         if p.name == "config.json":
             d = json.loads(p.read_text("utf-8", "replace") or "{}")

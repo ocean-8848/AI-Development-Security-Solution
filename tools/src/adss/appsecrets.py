@@ -69,7 +69,8 @@ def source(text: str, rel: str) -> Found:
 
 def check(path: Path) -> tuple[Found, list[str]]:
     f, n, root = Found(), 0, path if path.is_dir() else path.parent
-    for p in files(path, "*.py", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.sql", "*.prisma", "*.swift", "*.kt", "*.java", "*.dart", "*.wxml", "*.plist", "*.xml",
+    for p in files(path, "*.py", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.sql", "*.prisma", "*.swift", "*.kt",
+                   "*.java", "*.dart", "*.wxml", "*.plist", "*.xml",
                    "*.json", "*.y*ml", "*.toml", "*.ini", "*.properties", "*.env", ".env", ".env.*", "*.txt", "*.j2", "*.prompt", limit=20_000):
         if p.name.endswith((".example", ".sample", ".template")) or p.name in ("package-lock.json", "pnpm-lock.yaml"):
             continue

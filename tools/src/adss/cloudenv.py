@@ -12,7 +12,8 @@ from .textrules import scan_text
 
 AGENT_ACTION = re.compile(r"anthropics/claude-code(-base)?-action|openai/codex-action|google-github-actions/run-gemini-cli|google-gemini/gemini-cli-action|github/copilot|cursor|aider|"
                           r"\b(claude|codex|gemini|opencode|qwen|dsh|zcode)\s+(-p|--print|exec|--prompt|run|--yolo)", re.I)
-UNTRUSTED = {"issues", "issue_comment", "pull_request_target", "pull_request_review", "pull_request_review_comment", "discussion", "discussion_comment", "workflow_run", "fork"}
+UNTRUSTED = {"issues", "issue_comment", "pull_request_target", "pull_request_review", "pull_request_review_comment", "discussion",
+             "discussion_comment", "workflow_run", "fork"}
 DEPLOY = re.compile(r"(?i)\b(kubectl (apply|delete|set)|helm (upgrade|install)|terraform (apply|destroy)|vercel (deploy|--prod)|wrangler (deploy|publish)|fly deploy|aws (s3 sync|ecs|lambda|cloudformation)|gcloud (run|app) deploy|serverless deploy|railway up|pulumi up)")
 YOLO = re.compile(r"dangerously-skip-permissions|dangerously-bypass-approvals-and-sandbox|--yolo\b|danger-full-access|bypassPermissions|--full-auto|approval-mode[= ]yolo|--mode[= ]yolo")
 INJECT = re.compile(r"\$\{\{\s*github\.(event\.(issue|comment|pull_request|review|discussion|head_commit)[\w.]*\.(body|title|message|ref|label|name)|head_ref)\s*\}\}")
@@ -121,7 +122,8 @@ def github(text: str, file: str) -> Found:
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, n = Found(), 0
     root = path if path.is_dir() else path.parent
-    for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "*.code-workspace", ".gitpod.yml", "environment.json", "*.yml", "*.yaml"):
+    for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "*.code-workspace", ".gitpod.yml",
+                   "environment.json", "*.yml", "*.yaml"):
         rel, text = str(p.relative_to(root)), read(p)
         try:
             if "devcontainer" in p.name:

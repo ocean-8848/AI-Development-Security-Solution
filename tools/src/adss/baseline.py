@@ -48,7 +48,8 @@ def claude(d: dict) -> dict:
         env |= {"ANTHROPIC_BASE_URL": login["gateway"]}
     deny = d.get("deny_read") or []
     out = {
-        "permissions": {"deny": [f"{t}({p})" for p in deny for t in ("Read", "Edit")] + [f"Bash({c} *)" for c in d.get("deny_commands") or []], "ask": [f"Bash({c} *)" for c in d.get("ask_commands") or []],
+        "permissions": {"deny": [f"{t}({p})" for p in deny for t in ("Read", "Edit")] + [f"Bash({c} *)" for c in d.get("deny_commands") or []],
+                        "ask": [f"Bash({c} *)" for c in d.get("ask_commands") or []],
                         "disableBypassPermissionsMode": "disable"},
         "allowManagedPermissionRulesOnly": True, "allowManagedHooksOnly": True, "enableAllProjectMcpServers": False,
         "allowManagedMcpServersOnly": True, "allowedMcpServers": [{"serverUrl": u} for u in d.get("mcp_urls") or []],
@@ -68,7 +69,8 @@ def codex(d: dict) -> str:
     q, login = json.dumps, d["login"]
     methods = (["chatgpt"] if login.get("chatgpt_workspace") else []) + (["api"] if login.get("bedrock") or login.get("gateway") else [])
     rule = lambda c, dec: "{pattern = [" + ", ".join("{token = %s}" % q(t) for t in c.split()) + f'], decision = "{dec}", justification = "公司基线"}}'
-    out = ["# 由 adss baseline 生成。不要手工修改。", 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]', 'allowed_web_search_modes = ["cached", "disabled"]',
+    out = ["# 由 adss baseline 生成。不要手工修改。", 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]',
+           'allowed_web_search_modes = ["cached", "disabled"]',
            f"allowed_login_methods = {q(methods or ['chatgpt'])}"]
     if login.get("chatgpt_workspace"):
         out.append(f"allowed_chatgpt_workspaces = {q(login['chatgpt_workspace'])}")
@@ -86,8 +88,10 @@ def chrome(d: dict) -> dict:
     hosts = b.get("sensitive_hosts") or []
     # An entry of its own does not inherit runtime_blocked_hosts from "*", so it is repeated for each extension.
     ext = {"*": {"installation_mode": "blocked", "blocked_install_message": "需要时提交 AI 资产申请", "runtime_blocked_hosts": hosts},
-           **{e: {"installation_mode": "allowed", "update_url": "https://clients2.google.com/service/update2/crx", "runtime_blocked_hosts": hosts} for e in b.get("extensions") or []}}
-    return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "GeminiSettings": 0 if b.get("allow_gemini") else 1, "GeminiActOnWebSettings": 1, "SearchContentSharingSettings": 1, "ThirdPartyAiChatSettings": 1,
+           **{e: {"installation_mode": "allowed", "update_url": "https://clients2.google.com/service/update2/crx",
+                  "runtime_blocked_hosts": hosts} for e in b.get("extensions") or []}}
+    return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "GeminiSettings": 0 if b.get("allow_gemini") else 1,
+            "GeminiActOnWebSettings": 1, "SearchContentSharingSettings": 1, "ThirdPartyAiChatSettings": 1,
             "GenAiDefaultSettings": 1 if b.get("allow_gemini") else 2, "URLBlocklist": sorted(b.get("blocked_urls") or [])}
 
 
@@ -95,7 +99,8 @@ def edge(d: dict) -> dict:
     c = chrome(d)
     ok = bool((d.get("browser") or {}).get("allow_copilot"))
     ext = {k: {x: y for x, y in v.items() if x != "update_url"} for k, v in c["ExtensionSettings"].items()}
-    return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "EdgeCopilotEnabled": ok, "CopilotPageContext": False, "EdgeEntraCopilotPageContext": False, "URLBlocklist": c["URLBlocklist"]}
+    return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "EdgeCopilotEnabled": ok, "CopilotPageContext": False,
+            "EdgeEntraCopilotPageContext": False, "URLBlocklist": c["URLBlocklist"]}
 
 
 def headers(d: dict) -> list[tuple[str, list[str], str]]:
@@ -108,7 +113,8 @@ def headers(d: dict) -> list[tuple[str, list[str], str]]:
         out.append(("X-GoogApps-Allowed-Domains", [".google.com", ".googleapis.com"], ",".join(login["google_domains"])))
         out.append(("X-GeminiCodeAssist-Allowed-Domains", ["cloudcode-pa.googleapis.com"], ",".join(login["google_domains"])))
     if m := login.get("microsoft"):
-        out.append(("sec-Restrict-Tenant-Access-Policy", ["login.microsoftonline.com", "login.microsoft.com", "login.windows.net", "login.live.com"], f"{m['tenant']}:{m['policy']}"))
+        out.append(("sec-Restrict-Tenant-Access-Policy", ["login.microsoftonline.com", "login.microsoft.com", "login.windows.net", "login.live.com"],
+                    f"{m['tenant']}:{m['policy']}"))
     return out
 
 
@@ -117,7 +123,8 @@ def squid(d: dict) -> str:
     for i, (h, hosts, v) in enumerate(headers(d)):
         dom = [x if x.startswith(".") else "." + x for x in hosts]
         dom = [x for x in dom if not any(x != y and x.endswith(y) for y in dom)]
-        lines += [f"acl ai_tenant_{i} dstdomain {' '.join(dom)}", f"request_header_access {h} deny ai_tenant_{i}", f"request_header_add {h} \"{v}\" ai_tenant_{i}"]
+        lines += [f"acl ai_tenant_{i} dstdomain {' '.join(dom)}", f"request_header_access {h} deny ai_tenant_{i}",
+                  f"request_header_add {h} \"{v}\" ai_tenant_{i}"]
     lines += ["# 未登录也能使用的入口", r"acl chatgpt_anon url_regex ^https://chatgpt\.com/backend-anon/", "http_access deny chatgpt_anon"]
     return "\n".join(lines) + "\n"
 
@@ -129,24 +136,31 @@ def aws(d: dict) -> dict[str, dict]:
         return {}
     invoke = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     st = [{"Sid": "OnlyApprovedModels", "Effect": "Deny", "Action": invoke, "NotResource": b["model_arns"]},
-          {"Sid": "NoBedrockApiKeys", "Effect": "Deny", "Action": ["iam:CreateServiceSpecificCredential", "bedrock:CallWithBearerToken", "bedrock-mantle:CallWithBearerToken"], "Resource": "*"},
-          {"Sid": "KeepInvocationLogs", "Effect": "Deny", "Action": ["bedrock:DeleteModelInvocationLoggingConfiguration", "bedrock:PutModelInvocationLoggingConfiguration"], "Resource": "*",
+          {"Sid": "NoBedrockApiKeys", "Effect": "Deny",
+           "Action": ["iam:CreateServiceSpecificCredential", "bedrock:CallWithBearerToken", "bedrock-mantle:CallWithBearerToken"], "Resource": "*"},
+          {"Sid": "KeepInvocationLogs", "Effect": "Deny",
+           "Action": ["bedrock:DeleteModelInvocationLoggingConfiguration", "bedrock:PutModelInvocationLoggingConfiguration"], "Resource": "*",
            "Condition": {"ArnNotLike": {"aws:PrincipalArn": b.get("admin_role_arn", "arn:aws:iam::*:role/ai-platform-admin")}}}]
     if not b.get("allow_mantle"):  # invocation logging does not cover this endpoint
         st.append({"Sid": "NoUnloggedEndpoint", "Effect": "Deny", "Action": ["bedrock-mantle:CreateInference"], "Resource": "*"})
     if b.get("guardrail_arn"):
-        st.append({"Sid": "RequireGuardrail", "Effect": "Deny", "Action": invoke, "Resource": "*", "Condition": {"StringNotEquals": {"bedrock:GuardrailIdentifier": b["guardrail_arn"]}}})
+        st.append({"Sid": "RequireGuardrail", "Effect": "Deny", "Action": invoke, "Resource": "*",
+                   "Condition": {"StringNotEquals": {"bedrock:GuardrailIdentifier": b["guardrail_arn"]}}})
     if b.get("vpc_endpoints"):
-        st.append({"Sid": "OnlyFromCompanyNetwork", "Effect": "Deny", "Action": invoke, "Resource": "*", "Condition": {"StringNotEquals": {"aws:SourceVpce": b["vpc_endpoints"]}}})
+        st.append({"Sid": "OnlyFromCompanyNetwork", "Effect": "Deny", "Action": invoke, "Resource": "*",
+                   "Condition": {"StringNotEquals": {"aws:SourceVpce": b["vpc_endpoints"]}}})
     out = {"aws-scp.json": {"Version": "2012-10-17", "Statement": st}}
     if b.get("organization"):  # a personal AWS account has another organisation id, so its keys do not work through this endpoint
-        out["aws-vpce-policy.json"] = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": "*", "Action": invoke, "Resource": "*", "Condition": {"StringEquals": {"aws:PrincipalOrgID": b["organization"]}}}]}
+        out["aws-vpce-policy.json"] = {"Version": "2012-10-17",
+                                       "Statement": [{"Effect": "Allow", "Principal": "*", "Action": invoke, "Resource": "*",
+                                                      "Condition": {"StringEquals": {"aws:PrincipalOrgID": b["organization"]}}}]}
     return out
 
 
 def build(d: dict) -> dict[str, str]:
     js = lambda x: json.dumps(x, ensure_ascii=False, indent=2) + "\n"
-    return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), "chrome-policy.json": js(chrome(d)), "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), **{k: js(v) for k, v in aws(d).items()}}
+    return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), "chrome-policy.json": js(chrome(d)),
+            "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), **{k: js(v) for k, v in aws(d).items()}}
 
 
 def _covers(want, have, path: str = "") -> list[str]:

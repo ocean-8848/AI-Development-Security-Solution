@@ -29,7 +29,8 @@ def sql(schema: dict[str, str]) -> Found:
         for m in re.finditer(r"(?is)create\s+policy\s+(.*?);", t):
             if re.search(r"(?i)(using|with\s+check)\s*\(\s*(true|1\s*=\s*1)\s*\)", m[1]) and not re.search(r"(?i)to\s+service_role", m[1]):
                 write = not re.search(r"(?i)\bfor\s+select\b", m[1])
-                f.add("V002", CRIT if write else HIGH, "行级策略对所有人放行" + ("，包括写入" if write else ""), file, m[1].split("\n")[0], "PDL-07", t.count("\n", 0, m.start()) + 1)
+                f.add("V002", CRIT if write else HIGH, "行级策略对所有人放行" + ("，包括写入" if write else ""), file, m[1].split("\n")[0], "PDL-07",
+                      t.count("\n", 0, m.start()) + 1)
         if m := re.search(r"(?i)insert\s+into\s+storage\.buckets[^;]*\btrue\b", t):
             f.add("V003", MED, "公开的存储桶", file, "storage.buckets public = true", "PDL-07", t.count("\n", 0, m.start()) + 1)
         for m in re.finditer(r"(?is)create\s+(?:or\s+replace\s+)?function\s+(\S+?)\s*\(.*?security\s+definer.*?;", t):
@@ -84,7 +85,8 @@ def source(text: str, rel: str) -> Found:
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, schema, n = Found(), {}, 0
     root = path if path.is_dir() else path.parent
-    for p in files(path, "*.sql", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.py", "*.rules", "*.rules.json", ".env", ".env.*", "*.env", limit=20_000):
+    for p in files(path, "*.sql", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.py", "*.rules", "*.rules.json", ".env",
+                   ".env.*", "*.env", limit=20_000):
         rel = p.relative_to(root).as_posix()
         if p.name.endswith((".example", ".sample", ".template")):
             continue

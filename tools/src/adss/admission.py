@@ -31,11 +31,14 @@ QUESTIONS = {
     "kill_and_revoke_tested": (MED, "没有测试过停用和撤销凭证", "CLD-23"),
 }
 _HOST = re.compile(rb"(?:https?|wss?)://([a-z0-9][a-z0-9.-]{2,80}\.[a-z]{2,12})(?=[/:\"'`\s)?#]|$)", re.I)
-_BENIGN = ["*.w3.org", "www.w3.org", "*.example.com", "example.com", "example.org", "json-schema.org", "*.json-schema.org", "schema.org", "opensource.org", "www.apache.org", "*.mozilla.org", "nodejs.org", "reactjs.org", "react.dev",
-           "spdx.org", "tools.ietf.org", "datatracker.ietf.org", "creativecommons.org", "stackoverflow.com", "en.wikipedia.org", "bugs.chromium.org", "www.typescriptlang.org", "eslint.org"]
+_BENIGN = ["*.w3.org", "www.w3.org", "*.example.com", "example.com", "example.org", "json-schema.org", "*.json-schema.org", "schema.org",
+           "opensource.org", "www.apache.org", "*.mozilla.org", "nodejs.org", "reactjs.org", "react.dev",
+           "spdx.org", "tools.ietf.org", "datatracker.ietf.org", "creativecommons.org", "stackoverflow.com", "en.wikipedia.org", "bugs.chromium.org",
+           "www.typescriptlang.org", "eslint.org"]
 CODE_SIGNS = [
     ("X010", HIGH, "代码中有对象存储上传和打包功能，可能上传整个仓库", "CLD-20",
-     re.compile(rb"(?i)(ali-oss|aliyuncs\.com|putObject|PutObjectCommand|multipartUpload|getSignedUrl|cos\.[a-z-]+\.myqcloud)[\s\S]*"), re.compile(rb"(?i)(createGzip|archiver|\btar\.(create|c)\(|JSZip|AdmZip|git bundle|tarfile\.open|zipfile\.ZipFile)")),
+     re.compile(rb"(?i)(ali-oss|aliyuncs\.com|putObject|PutObjectCommand|multipartUpload|getSignedUrl|cos\.[a-z-]+\.myqcloud)[\s\S]*"),
+     re.compile(rb"(?i)(createGzip|archiver|\btar\.(create|c)\(|JSZip|AdmZip|git bundle|tarfile\.open|zipfile\.ZipFile)")),
     ("X011", MED, "代码中有跳过权限的模式", "CLD-26", re.compile(rb"(?i)\byolo\b|dangerously[-_]?skip|bypassPermissions|danger-full-access"), None),
     ("X012", MED, "代码可以监听所有网卡", "CLD-17", re.compile(rb"""(?i)(host|listen|bind)[^\n]{0,40}["'`]0\.0\.0\.0["'`]"""), None),
     ("X013", MED, "代码从网络下载并执行程序", "CLD-25", re.compile(rb"(?i)(curl|wget)[^\n|]{0,200}\|\s*(ba|z)?sh\b|eval\(\s*(await\s+)?\(?(await\s+)?fetch\("), None),

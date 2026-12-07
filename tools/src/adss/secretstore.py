@@ -67,12 +67,14 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
         box = nonce + _aes(tenant).encrypt(nonce, value.encode(), name.encode())
         c.execute("INSERT OR REPLACE INTO vault VALUES(?,?,?,?,?,'active')",
                   (name, box, json.dumps(allow), now if rotated or not old else old["rotated"], max_age_days))
-        c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,?,?,?,?)", (name, fp, tenant, m["created"] if m else now, json.dumps(was | meta, ensure_ascii=False)))
+        c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,?,?,?,?)",
+                  (name, fp, tenant, m["created"] if m else now, json.dumps(was | meta, ensure_ascii=False)))
     emit("secret_rotated" if rotated else "secret_stored", "secrets", name=name, agents=allow, tenant=tenant)
 
 
 def _retire(c, row, fp: str, state: str, until: float, upstream: str) -> None:
-    c.execute("INSERT INTO vault_old VALUES(?,?,?,?,?,?,?,?)", (new_id("OLD"), row["name"], row["box"] if state == "grace" else b"", fp, time.time(), until, state, upstream))
+    c.execute("INSERT INTO vault_old VALUES(?,?,?,?,?,?,?,?)",
+              (new_id("OLD"), row["name"], row["box"] if state == "grace" else b"", fp, time.time(), until, state, upstream))
 
 
 def rollback(name: str) -> None:
@@ -273,7 +275,8 @@ def register(sub) -> None:
     x.add_argument("--max-age", type=int, default=90, help="轮换周期（天）")
     x.add_argument("--grace", type=int, default=24, help="轮换后旧值可以恢复的时间（小时）")
     x.add_argument("--tenant", default="", help="客户自带的密钥：客户编号")
-    for k, h in (("asset", "AI 应用"), ("env", "环境：dev、test、prod"), ("owner", "负责人"), ("provider", "提供方"), ("upstream", "提供方控制台中的密钥编号，不是值"), ("revoke", "吊销地址或步骤"), ("cap", "提供方设置的月消费上限")):
+    for k, h in (("asset", "AI 应用"), ("env", "环境：dev、test、prod"), ("owner", "负责人"), ("provider", "提供方"), ("upstream", "提供方控制台中的密钥编号，不是值"),
+                 ("revoke", "吊销地址或步骤"), ("cap", "提供方设置的月消费上限")):
         x.add_argument(f"--{k}", help=h)
     x = s.add_parser("disable")
     x.add_argument("name")

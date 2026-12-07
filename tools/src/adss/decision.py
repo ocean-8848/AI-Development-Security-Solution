@@ -83,7 +83,8 @@ def submit(sid: str, subject: str, data: dict, evidence: list[str], result: str,
         why.append(f"结论“{result}”必须人工复核")
     did, route = new_id("DEC"), "review" if why else "auto"
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)", (did, sid, time.time(), subject, canonical(data), sha(canonical(data)), canonical(evidence), model, prompt, result, confidence, route,
+        c.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                  (did, sid, time.time(), subject, canonical(data), sha(canonical(data)), canonical(evidence), model, prompt, result, confidence, route,
                                                                                      canonical(why), None if why else result, "pending" if why else "final"))
     emit("decision_recorded", "decision", id=did, scenario=sid, model=model, route=route, reasons=why)
     return {"id": did, "route": route, "final": None if why else result, "reasons": why}
@@ -126,7 +127,8 @@ def own_judgement(did: str, person: str, own: str) -> dict:
     with db(SCHEMA) as c:
         if c.execute("SELECT 1 FROM reviews WHERE decision=? AND person=?", (did, person)).fetchone():
             raise DecisionError("你已经提交过判断")
-        c.execute("INSERT INTO reviews VALUES(?,?,?,?,?,NULL,'',?,?)", (new_id("REV"), did, "qa" if d["state"] == "final" else "review", person, own, time.time() - d["seen"], time.time()))
+        c.execute("INSERT INTO reviews VALUES(?,?,?,?,?,NULL,'',?,?)",
+                  (new_id("REV"), did, "qa" if d["state"] == "final" else "review", person, own, time.time() - d["seen"], time.time()))
     return {"ai_result": d["ai_result"], "confidence": d["confidence"], "same": own == d["ai_result"]}
 
 
@@ -145,7 +147,8 @@ def finish(did: str, person: str, final: str, reason: str = "") -> None:
         c.execute("UPDATE decisions SET seen=NULL WHERE id=?", (did,))  # the next person must look at the evidence too
         if d["state"] != "final" or final != d["final"]:
             c.execute("UPDATE decisions SET final=?, state='final' WHERE id=?", (final, did))
-    emit("decision_reviewed", "decision", id=did, kind=r["kind"], user=person, changed=final != d["ai_result"], seconds=round(r["seconds"], 1), switched=final != r["own"])
+    emit("decision_reviewed", "decision", id=did, kind=r["kind"], user=person, changed=final != d["ai_result"], seconds=round(r["seconds"], 1),
+         switched=final != r["own"])
 
 
 def sample(sid: str, days: int = 30, rng: random.Random | None = None) -> list[str]:

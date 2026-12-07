@@ -58,7 +58,8 @@ def conclude(findings: list[Finding], component: str, target: str, fmt: str = "t
     code = 2 if any(f.severity >= HIGH for f in findings) else 1 if any(f.severity == MED for f in findings) else 0
     emit("check", component, target=printable(target), result=["pass", "review", "reject"][code], rules=sorted({f.rule for f in findings}))
     if fmt == "json":
-        print(json.dumps({"target": target, "result": ["pass", "review", "reject"][code], "findings": [f.to_dict() for f in findings], "notes": list(notes)}, ensure_ascii=False, indent=2))
+        print(json.dumps({"target": target, "result": ["pass", "review", "reject"][code], "findings": [f.to_dict() for f in findings],
+                          "notes": list(notes)}, ensure_ascii=False, indent=2))
         return code
     print(f"{['✅ 通过', '🟡 需要人工评审', '⛔ 不通过'][code]}  {printable(target)}  （{len(findings)} 条发现）")
     for f in findings:

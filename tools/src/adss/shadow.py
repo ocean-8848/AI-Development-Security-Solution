@@ -95,7 +95,8 @@ def report(events) -> dict:
             if _AI_WORD.search(host) and not allowed(host):
                 unknown[host].add(user)
             continue
-        a = apps.setdefault(s["app"], {"app": s["app"], "category": s["category"], "risk": s["risk"], "approved": True, "users": set(), "requests": 0, "bytes_up": 0, "hosts": set()})
+        a = apps.setdefault(s["app"], {"app": s["app"], "category": s["category"], "risk": s["risk"], "approved": True, "users": set(), "requests": 0,
+                                       "bytes_up": 0, "hosts": set()})
         a["approved"] &= allowed(host)
         a["users"].add(user)
         a["hosts"].add(host)
@@ -115,8 +116,10 @@ def blocklist() -> list[str]:
 
 # ---------- tools on this computer ----------
 
-_LOCAL = {"Claude Code": [".claude"], "Codex": [".codex"], "Gemini CLI": [".gemini"], "Cursor": [".cursor"], "Windsurf": [".codeium"], "Trae": [".trae", ".trae-cn"],
-          "OpenCode": [".config/opencode", ".opencode"], "Qwen Code": [".qwen"], "CodeBuddy": [".codebuddy"], "ZCode": [".zcode"], "OpenClaw": [".openclaw", ".clawdbot", ".moltbot"],
+_LOCAL = {"Claude Code": [".claude"], "Codex": [".codex"], "Gemini CLI": [".gemini"], "Cursor": [".cursor"], "Windsurf": [".codeium"],
+          "Trae": [".trae", ".trae-cn"],
+          "OpenCode": [".config/opencode", ".opencode"], "Qwen Code": [".qwen"], "CodeBuddy": [".codebuddy"], "ZCode": [".zcode"],
+          "OpenClaw": [".openclaw", ".clawdbot", ".moltbot"],
           "Continue": [".continue"], "Ollama": [".ollama"], "Aider": [".aider.conf.yml"], "Goose": [".config/goose"]}
 
 

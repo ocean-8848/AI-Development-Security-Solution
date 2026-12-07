@@ -117,7 +117,8 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
     first: dict = {}
     for x in f:
         first.setdefault((x.rule, x.evidence), x)
-    return Found(first.values()), {"from": addr, "subject": str(m.get("Subject", "")), "drill": str(m.get("X-ADSS-Drill", "")), "to": parseaddr(str(m.get("To", "")))[1]}
+    return Found(first.values()), {"from": addr, "subject": str(m.get("Subject", "")), "drill": str(m.get("X-ADSS-Drill", "")),
+                                   "to": parseaddr(str(m.get("To", "")))[1]}
 
 
 def _llm(f: Found, text: str, name: str, addr: str) -> None:
@@ -150,7 +151,9 @@ def report(raw: bytes, reporter: str, cfg: dict, llm: str = "off") -> dict:
     rid = new_id("PH")
     with db(SCHEMA) as c:
         same = c.execute("SELECT count(*) FROM phish_reports WHERE sender=? AND verdict<>'drill'", (info["from"],)).fetchone()[0]
-        c.execute("INSERT INTO phish_reports VALUES(?,?,?,?,?,?,?,?,?,NULL,?)", (rid, reporter, info["from"], info["subject"], sha(raw), verdict, json.dumps(sorted({x.rule for x in f})), "closed" if drill else "open", time.time(), drill or ""))
+        c.execute("INSERT INTO phish_reports VALUES(?,?,?,?,?,?,?,?,?,NULL,?)",
+                  (rid, reporter, info["from"], info["subject"], sha(raw), verdict, json.dumps(sorted({x.rule for x in f})),
+                   "closed" if drill else "open", time.time(), drill or ""))
         if drill:
             c.execute("UPDATE drill_people SET reported=coalesce(reported, ?) WHERE drill=? AND person=?", (time.time(), drill, reporter))
     emit("phish_report", "phish", id=rid, user=reporter, verdict=verdict, sender=info["from"], others=same)
@@ -217,7 +220,8 @@ def metrics(did: str) -> dict:
     if not d or not ps:
         raise ValueError("没有这次演练")
     times = sorted(p["reported"] - d["at"] for p in ps if p["reported"])
-    return {"people": len(ps), "report_rate": round(len(times) / len(ps), 3), "open_rate": round(sum(bool(p["fell"]) for p in ps) / len(ps), 3), "first_report_minutes": round(times[0] / 60, 1) if times else None,
+    return {"people": len(ps), "report_rate": round(len(times) / len(ps), 3), "open_rate": round(sum(bool(p["fell"]) for p in ps) / len(ps), 3),
+            "first_report_minutes": round(times[0] / 60, 1) if times else None,
             "median_report_minutes": round(times[len(times) // 2] / 60, 1) if times else None}
 
 
@@ -232,7 +236,10 @@ def register(sub) -> None:
     x = s.add_parser("close")
     x.add_argument("id"), x.add_argument("verdict", choices=["malicious", "benign"]), x.add_argument("--by", required=True)
     x = s.add_parser("drill", help="生成演练邮件文件，不发送")
-    x.add_argument("template", type=Path), x.add_argument("--to", action="append", required=True), x.add_argument("--out", type=Path, required=True), x.add_argument("--sender", required=True)
+    x.add_argument("template", type=Path)
+    x.add_argument("--to", action="append", required=True)
+    x.add_argument("--out", type=Path, required=True)
+    x.add_argument("--sender", required=True)
     s.add_parser("metrics").add_argument("drill")
 
     def go(a) -> int:

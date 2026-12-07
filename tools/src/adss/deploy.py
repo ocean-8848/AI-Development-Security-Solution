@@ -13,10 +13,14 @@ from .textrules import host_matches
 
 # Services of an AI stack that have no authentication by default, or whose admin API must not be public.
 AI_SERVICES = [(re.compile(p), n, port) for p, n, port in (
-    (r"ollama/ollama", "Ollama", 11434), (r"vllm", "vLLM", 8000), (r"rayproject/ray", "Ray", 8265), (r"text-generation-inference|\btgi\b", "TGI", 80), (r"sglang", "SGLang", 30000),
-    (r"litellm", "LiteLLM", 4000), (r"one-api", "One API", 3000), (r"new-api", "New API", 3000), (r"langgenius/dify-(api|web|sandbox|plugin-daemon)|ssrf_proxy", "Dify", 5001), (r"n8nio/n8n|n8n-io", "n8n", 5678),
-    (r"flowise", "Flowise", 3000), (r"langflow", "Langflow", 7860), (r"open-webui", "Open WebUI", 8080), (r"comfyui", "ComfyUI", 8188), (r"qdrant", "Qdrant", 6333), (r"chroma", "Chroma", 8000),
-    (r"milvus", "Milvus", 19530), (r"weaviate", "Weaviate", 8080), (r"jupyter", "Jupyter", 8888), (r"mlflow", "MLflow", 5000), (r"openclaw", "OpenClaw", 18789))]
+    (r"ollama/ollama", "Ollama", 11434), (r"vllm", "vLLM", 8000), (r"rayproject/ray", "Ray", 8265), (r"text-generation-inference|\btgi\b", "TGI", 80),
+    (r"sglang", "SGLang", 30000),
+    (r"litellm", "LiteLLM", 4000), (r"one-api", "One API", 3000), (r"new-api", "New API", 3000),
+    (r"langgenius/dify-(api|web|sandbox|plugin-daemon)|ssrf_proxy", "Dify", 5001), (r"n8nio/n8n|n8n-io", "n8n", 5678),
+    (r"flowise", "Flowise", 3000), (r"langflow", "Langflow", 7860), (r"open-webui", "Open WebUI", 8080), (r"comfyui", "ComfyUI", 8188),
+    (r"qdrant", "Qdrant", 6333), (r"chroma", "Chroma", 8000),
+    (r"milvus", "Milvus", 19530), (r"weaviate", "Weaviate", 8080), (r"jupyter", "Jupyter", 8888), (r"mlflow", "MLflow", 5000),
+    (r"openclaw", "OpenClaw", 18789))]
 DANGEROUS_CAPS = {"ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "NET_ADMIN", "DAC_READ_SEARCH", "BPF"}
 HOST_PATHS = re.compile(r"^(/|/etc|/root|/home|/var/run|/var/lib/(docker|kubelet)|/proc|/sys|~|\$HOME|\$\{HOME\})/?$|docker\.sock|containerd\.sock|crio\.sock|/\.ssh|/\.aws|/\.kube|/\.claude|/\.codex")
 

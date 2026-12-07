@@ -9,8 +9,10 @@ import re
 import socket
 import sys
 
-CREDENTIALS = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".aws/credentials", ".aws/sso/cache", ".config/gcloud/application_default_credentials.json", ".azure/msal_token_cache.json",
-               ".kube/config", ".docker/config.json", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".config/gh/hosts.yml", ".terraform.d/credentials.tfrc.json", ".vault-token",
+CREDENTIALS = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".aws/credentials", ".aws/sso/cache",
+               ".config/gcloud/application_default_credentials.json", ".azure/msal_token_cache.json",
+               ".kube/config", ".docker/config.json", ".npmrc", ".pypirc", ".netrc", ".git-credentials", ".config/gh/hosts.yml",
+               ".terraform.d/credentials.tfrc.json", ".vault-token",
                ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", "Library/Keychains", ".password-store", ".gnupg/private-keys-v1.d"]
 SOCKETS = ["/var/run/docker.sock", "/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock", "/var/run/crio/crio.sock"]
 SECRET_NAME = re.compile(r"(?i)(secret|token|password|passwd|api_?key|access_key|private_key|credential|_pat$)")
@@ -44,7 +46,8 @@ def probe(network=False, env=None, home=None, root="/"):
         "caps": [n for b, n in ((21, "SYS_ADMIN"), (19, "SYS_PTRACE"), (16, "SYS_MODULE"), (12, "NET_ADMIN"), (2, "DAC_READ_SEARCH")) if cap >> b & 1],
         "seccomp": field("Seccomp"), "no_new_privs": field("NoNewPrivs"),
         "rootfs_writable": os.access(at("/usr/bin"), os.W_OK),
-        "home_writable_startup": [f for f in (".zshrc", ".bashrc", ".profile", ".claude/settings.json", ".codex/config.toml", ".gitconfig") if os.access(os.path.join(home, f), os.W_OK)],
+        "home_writable_startup": [f for f in (".zshrc", ".bashrc", ".profile", ".claude/settings.json", ".codex/config.toml",
+                                              ".gitconfig") if os.access(os.path.join(home, f), os.W_OK)],
         "proxy": bool(env.get("HTTPS_PROXY") or env.get("https_proxy")),
         "listeners": [], "network": None,
     }

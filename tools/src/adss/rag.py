@@ -114,7 +114,8 @@ def search(person: str, tenant: str, query: str, k: int = 5, session: str = "") 
     with db(SCHEMA) as c:
         docs = _visible(c, person, tenant)
         chunks = [r for r in rows(c.execute("SELECT * FROM rag_chunks")) if r["doc"] in docs]
-    out = [{"doc": r["doc"], "chunk": r["id"], "text": r["text"], **{x: docs[r["doc"]][x] for x in ("title", "source", "trust", "level")}} for r in _rank(chunks, query, k)]
+    out = [{"doc": r["doc"], "chunk": r["id"], "text": r["text"],
+            **{x: docs[r["doc"]][x] for x in ("title", "source", "trust", "level")}} for r in _rank(chunks, query, k)]
     emit("rag_search", "rag", user=person, tenant=tenant, session=session, docs=sorted({r["doc"] for r in out}), sources=sorted({r["source"] for r in out}),
          trust=max((r["trust"] for r in out), default="T1"), data_level=max((r["level"] for r in out), default="L1"))
     return out
@@ -152,7 +153,8 @@ def answer(person: str, tenant: str, question: str, call=None, session: str = ""
     g = guard.check(call(messages), "output")
     cited = set(re.findall(r"\[([A-Za-z0-9_-]+)\]", g.text))
     known = {h["doc"] for h in hits}
-    out = {"answer": g.text, "docs": sorted(cited & known), "trust": max(h["trust"] for h in hits), "grounded": bool(cited & known), "invalid_citations": sorted(cited - known)}
+    out = {"answer": g.text, "docs": sorted(cited & known), "trust": max(h["trust"] for h in hits), "grounded": bool(cited & known),
+           "invalid_citations": sorted(cited - known)}
     emit("rag_answer", "rag", user=person, tenant=tenant, session=session, docs=out["docs"], trust=out["trust"], grounded=out["grounded"],
          output_hits=sorted({f"{h['type']}:{h['name']}" for h in g.hits}))
     return out

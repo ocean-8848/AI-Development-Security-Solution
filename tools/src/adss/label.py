@@ -19,7 +19,8 @@ from .store import canonical, emit, new_id, sha
 
 TEXT = "本内容由人工智能生成"
 SHORT = "AI生成"
-FONTS = ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+FONTS = ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
+         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
          "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", "C:/Windows/Fonts/msyh.ttc"]
 _MD = re.compile(r"\A---\n[\s\S]*?^AIGC: '(?P<j>.*)'\n[\s\S]*?^---\n", re.M)
 _HTML = re.compile(r"<meta name=\"AIGC\" content=\"(?P<j>[^\"]*)\">\n?")
@@ -31,7 +32,8 @@ class LabelError(ValueError):
 
 def _meta(body: bytes, producer: str, kind: str = "1") -> dict:
     """Label: 1 generated, 2 possibly generated, 3 suspected. ReservedCode1 carries our signature over the content and the fields."""
-    m = {"Label": kind, "ContentProducer": producer, "ProduceID": new_id("GEN"), "ReservedCode1": "", "ContentPropagator": "", "PropagateID": "", "ReservedCode2": ""}
+    m = {"Label": kind, "ContentProducer": producer, "ProduceID": new_id("GEN"), "ReservedCode1": "", "ContentPropagator": "", "PropagateID": "",
+         "ReservedCode2": ""}
     m["ReservedCode1"] = base64.b64encode(keys.signing_key().sign(canonical([m, sha(body)]).encode())).decode()
     return m
 
@@ -153,7 +155,9 @@ def mark(src: Path, dst: Path, producer: str) -> None:
 
 def read(p: Path) -> dict:
     ext = p.suffix.lower().lstrip(".")
-    return read_image(p.read_bytes()) if ext in ("png", "jpg", "jpeg") else read_text(p.read_text("utf-8", "replace"), {"htm": "html", "markdown": "md"}.get(ext, ext))
+    if ext in ("png", "jpg", "jpeg"):
+        return read_image(p.read_bytes())
+    return read_text(p.read_text("utf-8", "replace"), {"htm": "html", "markdown": "md"}.get(ext, ext))
 
 
 def register(sub) -> None:

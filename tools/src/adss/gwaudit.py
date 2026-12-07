@@ -15,7 +15,8 @@ from .deploy import _env
 LITELLM_BAD = {(1, 82, 7), (1, 82, 8), (1, 107, 0)}          # malicious releases
 LITELLM_MIN = (1, 108, 25)                                   # fix of GHSA-mr5r-2ffj-28wp; also above 1.83.7, 1.84.0, 1.100.4 and 1.103.10
 WEAK = re.compile(r"^(sk-1234|sk-test|123456|password|admin|root|changeme|random_string|secret|test)\w{0,4}$", re.I)
-OFFICIAL = ["openai.com", "anthropic.com", "googleapis.com", "amazonaws.com", "azure.com", "deepseek.com", "bigmodel.cn", "z.ai", "aliyuncs.com", "volces.com", "moonshot.cn", "minimaxi.com", "tencentcloudapi.com", "baidubce.com",
+OFFICIAL = ["openai.com", "anthropic.com", "googleapis.com", "amazonaws.com", "azure.com", "deepseek.com", "bigmodel.cn", "z.ai", "aliyuncs.com",
+            "volces.com", "moonshot.cn", "minimaxi.com", "tencentcloudapi.com", "baidubce.com",
             "mistral.ai", "cohere.com", "groq.com", "x.ai", "siliconflow.cn"]
 
 
@@ -53,7 +54,8 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
     if not mk:
         f.add("G005", HIGH, "配置文件没有 master_key。确认环境变量中已经设置，否则网关没有鉴权", file, "general_settings.master_key", "CLD-35")
     elif not mk.startswith("os.environ/"):
-        f.add("G005", CRIT if WEAK.match(mk) else HIGH, "主密钥写在配置文件中" + ("，而且是示例值" if WEAK.match(mk) else ""), file, "master_key", "CLD-36", line_of(text, "master_key"))
+        f.add("G005", CRIT if WEAK.match(mk) else HIGH, "主密钥写在配置文件中" + ("，而且是示例值" if WEAK.match(mk) else ""), file, "master_key", "CLD-36",
+              line_of(text, "master_key"))
     if g.get("store_prompts_in_spend_logs"):
         f.add("G006", HIGH, "把提示词和回答写进费用日志", file, "store_prompts_in_spend_logs: true", "CLD-37", line_of(text, "store_prompts"))
     if not g.get("maximum_spend_logs_retention_period"):
@@ -68,7 +70,8 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
     if cbs and not s.get("turn_off_message_logging"):
         f.add("G011", HIGH, "把完整的提示词和回答发送给外部日志平台", file, "、".join(cbs), "CLD-37", line_of(text, "callback"))
     for e in g.get("pass_through_endpoints") or []:
-        f.add("G012", HIGH if not e.get("auth") else MED, "透传接口绕过护栏" + ("，而且没有鉴权" if not e.get("auth") else ""), file, f"{e.get('path')} → {e.get('target')}", "CLD-39", line_of(text, str(e.get("path"))))
+        f.add("G012", HIGH if not e.get("auth") else MED, "透传接口绕过护栏" + ("，而且没有鉴权" if not e.get("auth") else ""), file,
+              f"{e.get('path')} → {e.get('target')}", "CLD-39", line_of(text, str(e.get("path"))))
     return f
 
 

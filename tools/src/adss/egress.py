@@ -151,7 +151,8 @@ class Proxy:
             else:  # one request per connection; the Host header always names the host that was checked
                 u = urlsplit(target)
                 keep = [x for x in lines if x and x.partition(":")[0].strip().lower() not in ("proxy-authorization", "proxy-connection", "connection", "host")]
-                out = "\r\n".join([f"{method} {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1", f"Host: {host}{'' if port == 80 else f':{port}'}", "Connection: close", *keep]) + "\r\n\r\n"
+                out = "\r\n".join([f"{method} {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1",
+                                   f"Host: {host}{'' if port == 80 else f':{port}'}", "Connection: close", *keep]) + "\r\n\r\n"
                 uw.write(out.encode("latin-1"))
                 up += len(out)
 
@@ -202,7 +203,8 @@ class Proxy:
             reason = reason or "请求无效"
         finally:
             if logged:
-                e = {"agent": agent, "host": host, "port": port, "decision": "deny" if reason else "allow", "reason": reason or note, "bytes_up": up, "bytes_down": down}
+                e = {"agent": agent, "host": host, "port": port, "decision": "deny" if reason else "allow", "reason": reason or note, "bytes_up": up,
+                     "bytes_down": down}
                 emit("egress", "egress", **e, latency_ms=round((time.time() - start) * 1000))
                 if rec is not None:
                     rec.update(e)

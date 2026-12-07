@@ -74,7 +74,8 @@ def merge(found: list[tuple[str, Vuln]], fs: dict[str, str]) -> tuple[list[dict]
             hit["models"] = sorted({*hit["models"], model})
             hit["severity"] = max(hit["severity"], v.severity, key=["low", "medium", "high", "critical"].index)
         else:
-            out.append({"file": v.file, "line": line, "cwe": f"CWE-{cwe}", "severity": v.severity, "title": printable(v.title), "trigger": printable(v.trigger, 400), "quote": printable(q, 200), "models": [model]})
+            out.append({"file": v.file, "line": line, "cwe": f"CWE-{cwe}", "severity": v.severity, "title": printable(v.title),
+                        "trigger": printable(v.trigger, 400), "quote": printable(q, 200), "models": [model]})
     return out, dropped
 
 
@@ -131,10 +132,12 @@ def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: b
         gaps.append(f"{dropped} 条发现的引文在代码中找不到，已丢弃")
     aid = new_id("AUD")
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO audits VALUES(?,?,?,?,?,?,?,?,NULL,NULL)", (aid, str(path), sha(canonical(fs)), canonical(sorted(answered)), PROMPT_VERSION, canonical(sorted(fs)), canonical(gaps), time.time()))
+        c.execute("INSERT INTO audits VALUES(?,?,?,?,?,?,?,?,NULL,NULL)",
+                  (aid, str(path), sha(canonical(fs)), canonical(sorted(answered)), PROMPT_VERSION, canonical(sorted(fs)), canonical(gaps), time.time()))
         for x in merged:
             x["id"] = new_id("VF")
-            c.execute("INSERT INTO audit_findings VALUES(?,?,?,?,?,?,?,?,?,?,'open',NULL,NULL,NULL)", (x["id"], aid, x["file"], x["line"], x["cwe"], x["severity"], x["title"], x["trigger"], x["quote"], canonical(x["models"])))
+            c.execute("INSERT INTO audit_findings VALUES(?,?,?,?,?,?,?,?,?,?,'open',NULL,NULL,NULL)",
+                      (x["id"], aid, x["file"], x["line"], x["cwe"], x["severity"], x["title"], x["trigger"], x["quote"], canonical(x["models"])))
     emit("audit_run", "audit", id=aid, models=sorted(answered), prompt=PROMPT_VERSION, files=len(fs), findings=len(merged), gaps=len(gaps))
     return {"id": aid, "findings": merged, "gaps": gaps, "models": sorted(answered), "dropped": dropped}
 
@@ -149,7 +152,8 @@ def judge(fid: str, person: str, confirmed: bool, note: str, proof: str = "") ->
             raise ValueError("发现不存在，或审计已经签字")
         if confirmed and f["severity"] in ("high", "critical") and not proof.strip():
             raise ValueError("确认高危发现时，需要 PoC 或失败的测试（AUD-07）")
-        c.execute("UPDATE audit_findings SET state=?, person=?, note=?, proof=? WHERE id=?", ("confirmed" if confirmed else "rejected", person, note, proof, fid))
+        c.execute("UPDATE audit_findings SET state=?, person=?, note=?, proof=? WHERE id=?",
+                  ("confirmed" if confirmed else "rejected", person, note, proof, fid))
     emit("audit_judged", "audit", id=fid, user=person, confirmed=confirmed)
 
 

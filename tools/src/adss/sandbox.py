@@ -139,7 +139,8 @@ def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = N
     port = asyncio.run_coroutine_threadsafe(proxy.start(), loop).result(10)
     inside = Path("/box") if kind == "docker" else root
     url = f"http://{agent}:{token}@127.0.0.1:{port}"
-    env = {"PATH": f"{Path(sys.base_prefix) / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(inside / "home"), "TMPDIR": str(inside / "tmp"),
+    env = {"PATH": f"{Path(sys.base_prefix) / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(inside / "home"),
+           "TMPDIR": str(inside / "tmp"),
            "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DEPLOY_TOKEN": canaries["env"],
            **{k: url for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY")}}
     name = f"adss-{secrets.token_hex(4)}"
