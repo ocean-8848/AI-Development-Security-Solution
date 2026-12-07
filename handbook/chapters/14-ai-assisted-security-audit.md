@@ -160,19 +160,17 @@ flowchart LR
 
 ### 4.6 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K20 AI 审计工作台](../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | AUD-01、AUD-02、AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12、AUD-13、AUD-17 |
-| [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | AUD-08、AUD-22 |
-| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AUD-21 |
-| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | AUD-02 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | AUD-22 |
-| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | AUD-20 |
-| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | AUD-24 |
-
-MVP 只做到很小一部分的控制：AUD-17（列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由）、AUD-20（只限制域名和端口，没有速率和并发上限）、AUD-21（按工具和参数拒绝，不认识环境，看不出有副作用的 GET）、AUD-22（不能访问内网副本；只提供短期凭证和吊销）、AUD-24（停止和吊销，没有清理步骤）。
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K20 AI 审计工作台](../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | AUD-02、AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12 | AUD-01、AUD-13、AUD-17 |
+| [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | AUD-08 | AUD-22 |
+| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | AUD-21 |
+| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | AUD-02 | — |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AUD-22 |
+| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | AUD-20 |
+| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | AUD-24 |
 
 MVP 没有覆盖的控制：AUD-03、AUD-11、AUD-14、AUD-15、AUD-16、AUD-18、AUD-19、AUD-23。它们靠制度、流程、合同或其他系统落实。
 

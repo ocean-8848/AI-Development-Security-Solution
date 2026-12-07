@@ -151,17 +151,17 @@ flowchart LR
 
 ### 4.5 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | MDL-03、MDL-09、MDL-10、MDL-12、MDL-14、MDL-15、MDL-18 |
-| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | MDL-05、MDL-06、MDL-13、MDL-16 |
-| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | MDL-01、MDL-03 |
-| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | MDL-04 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | MDL-09 |
-| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | MDL-18 |
-| [K29 AI 网关配置审计](../products/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | MDL-12 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | MDL-03、MDL-09、MDL-10、MDL-14、MDL-15、MDL-18 | MDL-12 |
+| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | MDL-05 | MDL-06、MDL-13、MDL-16 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | MDL-01、MDL-03 |
+| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | MDL-04 |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | MDL-09 |
+| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | MDL-18 |
+| [K29 AI 网关配置审计](../products/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | — | MDL-12 |
 
 MVP 没有覆盖的控制：MDL-02、MDL-07、MDL-11、MDL-17、MDL-19。它们靠制度、流程、合同或其他系统落实。
 

@@ -158,17 +158,17 @@ sequenceDiagram
 
 ### 4.5 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K09 RAG 安全层](../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | APP-02、APP-05、APP-06、APP-07、APP-13、APP-14、APP-17 |
-| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | APP-04、APP-19 |
-| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | APP-09、APP-10 |
-| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | APP-01 |
-| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | APP-12 |
-| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | APP-16 |
-| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | APP-17 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K09 RAG 安全层](../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | APP-02、APP-07、APP-17 | APP-05、APP-06、APP-13、APP-14 |
+| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | APP-04、APP-19 |
+| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | APP-09、APP-10 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | APP-01 | — |
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | APP-12 |
+| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | APP-16 |
+| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | APP-17 |
 
 MVP 没有覆盖的控制：APP-03、APP-08、APP-11、APP-15、APP-18。它们靠制度、流程、合同或其他系统落实。
 

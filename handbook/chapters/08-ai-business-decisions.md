@@ -143,13 +143,13 @@ flowchart LR
 
 ### 4.5 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | BIZ-07、BIZ-08、BIZ-09、BIZ-10、BIZ-11、BIZ-12、BIZ-13、BIZ-14、BIZ-15 |
-| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | BIZ-01、BIZ-02、BIZ-06 |
-| [K09 RAG 安全层](../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | BIZ-05 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | BIZ-07、BIZ-09、BIZ-10、BIZ-11、BIZ-12 | BIZ-08、BIZ-13、BIZ-14、BIZ-15 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | BIZ-01、BIZ-02、BIZ-06 |
+| [K09 RAG 安全层](../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | — | BIZ-05 |
 
 MVP 没有覆盖的控制：BIZ-03、BIZ-04、BIZ-16。它们靠制度、流程、合同或其他系统落实。
 

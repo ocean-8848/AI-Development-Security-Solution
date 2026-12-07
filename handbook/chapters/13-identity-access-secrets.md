@@ -153,21 +153,19 @@ flowchart LR
 
 ### 4.6 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21、IAM-22 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | IAM-01、IAM-03、IAM-05、IAM-06、IAM-07、IAM-08、IAM-12、IAM-13、IAM-14、IAM-23 |
-| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | IAM-04、IAM-17 |
-| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | IAM-14、IAM-15 |
-| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | IAM-08 |
-| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | IAM-22 |
-| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | IAM-17 |
-| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | IAM-18 |
-| [K31 Agent 运行环境体检](../products/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | IAM-18 |
-
-MVP 只做到很小一部分的控制：IAM-23（只支持用户直接发起，没有委托链和群聊规则）。
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | IAM-22 | IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21 |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | IAM-07 | IAM-01、IAM-03、IAM-05、IAM-06、IAM-08、IAM-12、IAM-13、IAM-14、IAM-23 |
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | IAM-04、IAM-17 |
+| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | IAM-14、IAM-15 |
+| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | IAM-08 |
+| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | IAM-22 |
+| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | IAM-17 |
+| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | IAM-18 |
+| [K31 Agent 运行环境体检](../products/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | — | IAM-18 |
 
 MVP 没有覆盖的控制：IAM-02。它们靠制度、流程、合同或其他系统落实。
 

@@ -132,18 +132,18 @@ flowchart LR
 
 ### 4.5 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-15、SCM-17、SCM-18 |
-| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
-| [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | SCM-04、SCM-16 |
-| [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | SCM-05 |
-| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | SCM-16 |
-| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | SCM-18 |
-| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | SCM-10 |
-| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | SCM-06 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | — | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-15、SCM-17、SCM-18 |
+| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
+| [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | SCM-04、SCM-16 |
+| [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | SCM-05 |
+| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | SCM-16 |
+| [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | SCM-18 |
+| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | SCM-10 |
+| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | SCM-06 |
 
 MVP 没有覆盖的控制：SCM-02、SCM-08、SCM-09、SCM-11、SCM-14、SCM-19。它们靠制度、流程、合同或其他系统落实。
 

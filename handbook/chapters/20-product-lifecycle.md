@@ -150,19 +150,18 @@ flowchart LR
 
 ### 4.7 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | PDL-09、PDL-10、PDL-11、PDL-13 |
-| [K24 设计评审助手](../products/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | PDL-02、PDL-03、PDL-04、PDL-05 |
-| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | PDL-02、PDL-15 |
-| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-06、PDL-07 |
-| [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | PDL-17、PDL-19 |
-| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | PDL-01 |
-| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | PDL-18 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | PDL-10 | PDL-09、PDL-11、PDL-13 |
+| [K24 设计评审助手](../products/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | PDL-02、PDL-04、PDL-05 |
+| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | PDL-15 | PDL-02 |
+| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-07 | PDL-06 |
+| [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | PDL-17、PDL-19 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | PDL-01 |
 
-MVP 没有覆盖的控制：PDL-08、PDL-14、PDL-16、PDL-20、PDL-21、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：PDL-03、PDL-08、PDL-14、PDL-16、PDL-18、PDL-20、PDL-21、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

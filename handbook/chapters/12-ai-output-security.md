@@ -112,19 +112,19 @@ flowchart LR
 
 ### 4.5 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | OUT-05、OUT-09 |
-| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | OUT-17 |
-| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | OUT-12 |
-| [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | OUT-07 |
-| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | OUT-15 |
-| [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | OUT-13 |
-| [K19 内容标识](../products/P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | OUT-11 |
-| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | OUT-08 |
-| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | OUT-03 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | OUT-05、OUT-09 |
+| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | OUT-17 |
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | OUT-12 |
+| [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | OUT-07 |
+| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | OUT-15 |
+| [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | OUT-13 | — |
+| [K19 内容标识](../products/P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | — | OUT-11 |
+| [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | OUT-08 |
+| [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | OUT-03 |
 
 MVP 没有覆盖的控制：OUT-01、OUT-02、OUT-04、OUT-06、OUT-10、OUT-14、OUT-16。它们靠制度、流程、合同或其他系统落实。
 

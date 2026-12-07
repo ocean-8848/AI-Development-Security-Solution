@@ -235,22 +235,19 @@ Agent 事故的定级、证据和处置见 DET-15。
 
 ### 4.5 落实控制的产品
 
-下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。
+下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。
 
-| 产品 | 在本章的作用 | 控制编号 |
-|---|---|---|
-| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-03、AGT-07、AGT-08、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-23 |
-| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | AGT-04、AGT-05 |
-| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | AGT-01 |
-| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | AGT-04 |
-| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | AGT-06 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | AGT-10 |
-| [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | AGT-18 |
-| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | AGT-21 |
+| 产品 | 在本章的作用 | 完全做到 | 部分做到 |
+|---|---|---|---|
+| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-03、AGT-08 | AGT-07、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-23 |
+| [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | AGT-01 |
+| [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | AGT-04 |
+| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | — | AGT-04 |
+| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | AGT-06 |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AGT-10 |
+| [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | AGT-21 |
 
-MVP 只做到很小一部分的控制：AGT-14（混入测试请求并统计拦截率；没有每日数量上限）。
-
-MVP 没有覆盖的控制：AGT-15、AGT-16、AGT-17、AGT-22、AGT-25。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：AGT-05、AGT-15、AGT-16、AGT-17、AGT-18、AGT-22、AGT-25。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

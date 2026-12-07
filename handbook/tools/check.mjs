@@ -97,7 +97,7 @@ for (const m of overview.matchAll(/^\| (K\d{2}) \|.*\| ([^|]+) \|$/gm))
   for (const c of m[2].matchAll(/`([a-z-]+)`/g)) { cli.add(c[1]); expect(code.includes(`"${c[1]}"`), `${m[1]} 的命令 ${c[1]} 不存在`); }
 // A product page and the solution chapters name the same controls for a product
 const idsIn = s => [...s.matchAll(/(?<![A-Z-])[A-Z]{3}-\d{2}/g)].map(m => m[0]);
-const fromPages = sections.flatMap(([k, s]) => idsIn(s.match(/^\| 支持的控制 \|.*$/m)?.[0] ?? '').map(c => `${k} ${c}`));
+const fromPages = sections.flatMap(([k, s]) => idsIn((s.match(/^\| (?:完全|部分)做到的控制 \|.*$/gm) ?? []).join('\n').replace(/\]\([^)]+\)/g, '')).map(c => `${k} ${c}`));
 const fromChapters = chapters.flatMap(p => [...(read(p).match(/^### 4\.\d+ 落实控制的产品\n[\s\S]*?(?=^## )/m)?.[0] ?? '').matchAll(/^\| \[(K\d\d) .*$/gm)]
   .flatMap(m => idsIn(m[0]).map(c => `${m[1]} ${c}`)));
 same(fromPages, fromChapters, '产品页与方案章节的"落实控制的产品"');

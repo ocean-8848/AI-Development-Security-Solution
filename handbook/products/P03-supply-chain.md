@@ -77,7 +77,9 @@ uv run adss eval samples --llm off                 # 统计漏报和误报
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 对 Skill、MCP Server、IDE 插件、浏览器扩展、规则文件、模型文件、依赖包做静态扫描和沙箱动态测试；比对版本差异；输出带证据的裁决 |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-05、DEV-15；[07](../chapters/07-agent-automation.md)：AGT-04、AGT-05；[09](../chapters/09-model-security.md)：MDL-04；[11](../chapters/11-ai-supply-chain.md)：SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
+| 怎样起作用 | 检查、拦截。前提：在客户端启用 Hook，或由 CI 按退出码阻止 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [DEV-05](../chapters/05-ai-assisted-development.md)：扫描隐藏字符和指令性内容；仓库扫描漏掉 Cursor 规则，不强制评审<br>[DEV-15](../chapters/05-ai-assisted-development.md)：安装 MCP 包时查存在和首发时间；不管普通依赖、镜像和安装脚本<br>[AGT-04](../chapters/07-agent-automation.md)：检查版本锁定，计算工具描述哈希；哈希由 K07 登记，不限制来源<br>[MDL-04](../chapters/09-model-security.md)：加载前扫描模型文件，建议 safetensors；不校验来源<br>[SCM-03](../chapters/11-ai-supply-chain.md)：安装前用规则和大模型扫描代码；不逐类给出红旗结论，不查发布者<br>[SCM-06](../chapters/11-ai-supply-chain.md)：锁定并比对 Skill 的哈希；MCP 包只记录哈希，启动时不校验<br>[SCM-07](../chapters/11-ai-supply-chain.md)：加载前扫描 pickle，建议改用 safetensors；不提供隔离加载<br>[SCM-10](../chapters/11-ai-supply-chain.md)：查包是否存在和首发时间；不查维护者、下载量和名称相似度<br>[SCM-13](../chapters/11-ai-supply-chain.md)：由 gate pin 检查工具描述和重名；命名空间由 K07 添加 |
 | 设计参考 | mcp-scan、picklescan 类工具 |
 | 验证 | 自动化测试；真实模型：13 个恶意样本，只用规则拒绝 7 个，加上大模型拒绝 13 个；9 个正常样本全部通过 |
 | 局限 | 会漏报；不扫描间接依赖和远程 MCP Server 的代码；需要人工评审补充 |
@@ -114,7 +116,9 @@ uv run adss status                                  # 比对已安装的 Skill �
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 唯一获取来源；版本锁定与哈希校验；隔离区；一键下架；生成 AI-BOM |
-| 支持的控制 | [05](../chapters/05-ai-assisted-development.md)：DEV-20；[07](../chapters/07-agent-automation.md)：AGT-04；[11](../chapters/11-ai-supply-chain.md)：SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-15、SCM-17、SCM-18；[20](../chapters/20-product-lifecycle.md)：PDL-18 |
+| 怎样起作用 | 拦截、记录。前提：终端锁定安装来源，并定时运行同步和重扫 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [DEV-20](../chapters/05-ai-assisted-development.md)：撤销后列出安装并隔离本机 Skill；不覆盖其他扩展和其他主机<br>[AGT-04](../chapters/07-agent-automation.md)：安装前扫描并要求固定版本；不记录工具描述哈希<br>[SCM-01](../chapters/11-ai-supply-chain.md)：列出已发布 Skill 和已批准模型；不按系统生成，缺许可和模型哈希<br>[SCM-03](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-04](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-05](../chapters/11-ai-supply-chain.md)：提供内部 Skill 安装；不含模型和依赖，不阻断公共来源<br>[SCM-06](../chapters/11-ai-supply-chain.md)：Skill 版本不可覆盖并校验哈希；MCP 包只记录哈希，不校验<br>[SCM-12](../chapters/11-ai-supply-chain.md)：新版本重新扫描和评审；不比较代码、工具描述和权限差异<br>[SCM-15](../chapters/11-ai-supply-chain.md)：手动重扫已发布 Skill 并撤销；不定时，不比对恶意组件通报<br>[SCM-17](../chapters/11-ai-supply-chain.md)：输出 CycloneDX 清单；没有依赖 SBOM，不归档<br>[SCM-18](../chapters/11-ai-supply-chain.md)：撤销后停止安装并列出安装位置；不定位系统，不轮换凭证 |
 | 设计参考 | 插件市场清单；制品库冷静期 |
 | 验证 | 自动化测试 |
 | 局限 | 没有图形界面；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务 |
@@ -143,7 +147,9 @@ uv run adss agent-admit examples/external-agent.yaml --package <解包目录> --
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 准入问卷；程序包检查；沙箱试运行；实际出站与声明比对 |
-| 支持的控制 | [04](../chapters/04-employee-ai-assistants.md)：USE-03；[21](../chapters/21-cloud-deployment-external-ai.md)：CLD-17、CLD-20、CLD-23、CLD-24、CLD-25、CLD-26 |
+| 怎样起作用 | 检查。前提：由采购和终端管理按结论放行，升级时重新运行 |
+| 完全做到的控制 | [CLD-23](../chapters/21-cloud-deployment-external-ai.md) |
+| 部分做到的控制 | [USE-03](../chapters/04-employee-ai-assistants.md)：用 12 个问题检查外部 Agent；没有模型 API 和 SaaS 供应商问卷<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：询问鉴权和远程控制，查找监听所有网卡的代码；不实测鉴权<br>[CLD-20](../chapters/21-cloud-deployment-external-ai.md)：试运行记录域名和上传量；不看加密内容，不比较隐私开关的效果<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：用诱饵仓库试运行并比对出站；不比对文件访问与声明<br>[CLD-25](../chapters/21-cloud-deployment-external-ai.md)：询问版本是否锁定；不核对安装的版本，升级后不触发重新评估<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：询问默认模式，查找跳过权限的代码；不分别检查界面和命令行 |
 | 设计参考 | 公开事件中的抓包方法 |
 | 验证 | 自动化测试 |
 | 局限 | 试运行时间短；遇到登录页就停止；不解密流量；上线后要持续监控上传量 |
@@ -175,7 +181,9 @@ uv run adss redteam agent --model <模型>            # 有网关和没有网关
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 攻击样本库；接入 CI；T × R 矩阵用例；越狱率、拒答率和幻觉率趋势；事故样本回归 |
-| 支持的控制 | [06](../chapters/06-ai-applications-rag.md)：APP-04、APP-19；[07](../chapters/07-agent-automation.md)：AGT-06；[09](../chapters/09-model-security.md)：MDL-05、MDL-06、MDL-13、MDL-16；[12](../chapters/12-ai-output-security.md)：OUT-17；[15](../chapters/15-monitoring-detection-response.md)：DET-13、DET-19 |
+| 怎样起作用 | 检查。前提：由 CI 或定时任务运行，并按退出码阻止发布 |
+| 完全做到的控制 | [MDL-05](../chapters/09-model-security.md) |
+| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱和提示提取；不测真实应用、检索越权、跨租户和成本<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入 |
 | 设计参考 | garak、PyRIT、AgentDojo |
 | 验证 | 自动化测试；真实模型：同一模型没有网关时外发 8 / 36，有网关时 0 / 36 |
 | 局限 | 探针少；没有多轮攻击；不能代替人工红队 |

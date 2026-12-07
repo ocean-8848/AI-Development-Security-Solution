@@ -1,5 +1,5 @@
 // Rewrite every table that repeats facts from another page. Edit the source, then run this; never edit the derived tables.
-//   Source: product pages P01–P06 (name, bold one-liner, 支持的控制, bold lead of 引入的风险 and 实现难点)
+//   Source: product pages P01–P06 (name, bold one-liner, 完全做到的控制, 部分做到的控制, bold lead of 引入的风险 and 实现难点)
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module in tools/src/adss
 //   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
@@ -15,7 +15,7 @@ const list = d => readdirSync(join(HB, d)).filter(f => f.endsWith('.md')).sort()
 const DEF = /^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm;
 const swap = (s, re, text, what) => { if (!re.test(s)) throw new Error(`找不到要更新的位置：${what}`); return s.replace(re, () => text); };
 
-/** One entry per product section. `controls` maps a control to a note, which is empty for full rows and text for 部分. */
+/** One entry per product section. `full` and `part` hold control numbers. The note on a partial control stays on the product page. */
 export function readProducts() {
   const out = [];
   for (const p of list('products')) for (const sec of read(p).split(/^(?=##? |### )/m)) {
@@ -25,7 +25,8 @@ export function readProducts() {
     const lead = n => row(n).match(/^\*\*(.+?)。\*\*/)?.[1] ?? (() => { throw new Error(`${h[2]} 的"${n}"要以一句加粗的概括开头`); })();
     out.push({ k: h[2], name: h[3].trim(), file: basename(p), group: read(p).match(/^# P\d\d (.+)$/m)[1], one: sec.match(/^\*\*(.+?)。\*\*$/m)[1],
       risk: lead('引入的风险'), hard: lead('实现难点'),
-      controls: new Map([...row('支持的控制').matchAll(/([A-Z]{3}-\d{2})(?:（部分：([^）]+)）)?/g)].map(m => [m[1], m[2] ?? ''])) });
+      full: [...row('完全做到的控制').matchAll(/\[([A-Z]{3}-\d{2})\]/g)].map(m => m[1]),
+      part: row('部分做到的控制').split('<br>').filter(x => x !== '没有').map(x => x.match(/^\[([A-Z]{3}-\d{2})\]\([^)]+\)：\S/)?.[1] ?? (() => { throw new Error(`${h[2]} 的"部分做到的控制"要写成"[编号](链接)：做到什么；没有什么"：${x}`); })()) });
   }
   return out;
 }
@@ -39,14 +40,12 @@ export function derive() {
   for (const p of chapters.filter(p => !basename(p).startsWith('17-'))) {
     const s = read(p), ids = [...s.matchAll(DEF)].map(m => (strength.set(m[1], m[2]), m[1])).sort();
     if (!ids.length) continue;
-    const rows = P.map(x => [x, [...x.controls].filter(([c]) => c.slice(0, 3) === ids[0].slice(0, 3)).sort()]).filter(r => r[1].length)
-      .sort((a, b) => b[1].length - a[1].length || a[0].k.localeCompare(b[0].k));
-    const notes = new Map();
-    for (const [, cs] of rows) for (const [c, n] of cs) notes.set(c, [...(notes.get(c) ?? []), n]);
-    const none = ids.filter(c => !notes.has(c)), partly = ids.filter(c => notes.get(c)?.every(Boolean));
-    const table = ['下列产品支持本章的控制。"支持"表示产品实现了其中一部分要求，不表示它独自满足这条控制。能力、命令和局限见链接。', '',
-      '| 产品 | 在本章的作用 | 控制编号 |', '|---|---|---|', ...rows.map(([x, cs]) => `| ${link(x, '../products/')} | ${x.one} | ${cs.map(([c]) => c).join('、')} |`), '',
-      ...partly.length ? [`MVP 只做到很小一部分的控制：${partly.map(c => `${c}（${[...new Set(notes.get(c))].join('；')}）`).join('、')}。`, ''] : [],
+    const mine = cs => cs.filter(c => c.slice(0, 3) === ids[0].slice(0, 3)).sort();
+    const rows = P.map(x => [x, mine(x.full), mine(x.part)]).filter(([, full, part]) => full.length + part.length)
+      .sort((a, b) => b[1].length + b[2].length - a[1].length - a[2].length || a[0].k.localeCompare(b[0].k));
+    const covered = new Set(rows.flatMap(([, full, part]) => [...full, ...part])), none = ids.filter(c => !covered.has(c));
+    const table = ['下表写 MVP 现在做到的程度。"部分做到"的控制差什么，见产品页。产品只做技术部分，制度和流程仍由责任角色落实。', '',
+      '| 产品 | 在本章的作用 | 完全做到 | 部分做到 |', '|---|---|---|---|', ...rows.map(([x, full, part]) => `| ${link(x, '../products/')} | ${x.one} | ${full.join('、') || '—'} | ${part.join('、') || '—'} |`), '',
       ...none.length ? [`MVP 没有覆盖的控制：${none.join('、')}。它们靠制度、流程、合同或其他系统落实。`, ''] : []].join('\n');
     out.set(p, swap(s, /(?<=^### 4\.\d+ 落实控制的产品\n\n)[\s\S]*?(?=^## 5)/m, table + '\n', basename(p)));
   }
@@ -55,6 +54,9 @@ export function derive() {
   out.set(p00, get(p00).replace(/^\| (K\d\d) \| [^|]+ \| [^|]+ \|/gm, (m, k) => {
     const x = P.find(x => x.k === k); return x ? `| ${k} | [${x.name}](${x.file}#${k.toLowerCase()}) | ${x.one} |` : m;
   }));
+
+  const full = new Set(P.flatMap(x => x.full)), part = new Set(P.flatMap(x => x.part).filter(c => !full.has(c)));
+  out.set(p00, swap(get(p00), /^MVP 覆盖控制的程度：.+?。/m, `MVP 覆盖控制的程度：${strength.size} 条控制中，${full.size} 条至少有一个产品完全做到，${part.size} 条只做到一部分，${strength.size - full.size - part.size} 条没有产品。`, 'P00 的覆盖程度'));
 
   // Chapter 17: the text up to 理由 of each definition, and its 证据. A reference to a section gets the number of its chapter.
   const a = find('17'), text = new Map(), evidence = m => m.input.slice(m.index, m.input.indexOf('\n', m.index)).match(/证据：.+$/)?.[0] ?? (() => { throw new Error(`${m[1]} 没有写证据`); })();
