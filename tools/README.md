@@ -136,11 +136,14 @@ uv run adss gate pin examples/gateway.yaml      # 扫描并登记工具清单
 claude mcp add adss-gate -- uv run --project "$PWD" --directory "$PWD" adss gate run examples/gateway.yaml
 uv run adss gate pending                        # 查看等待确认的请求
 uv run adss gate approve <编号>                  # 只能由本人在终端中批准
+uv run adss gate drills                         # 审批人拦住了多少测试请求
 uv run adss gate kill refund-assistant          # 立即停止
 uv run adss gate verify                         # 校验审计日志
 ```
 
 接入网关后，删除客户端中直连这些 Server 的配置，否则 Agent 可以绕过网关。
+
+策略中的 `drills` 让网关在真正的确认请求之前，有时先显示一条应该拒绝的测试请求。审批人回答后立即看到结果。测试请求永远不会执行，记录中没有审批人的姓名。启用前先告知审批人会有测试。少于 10 条结果时，报告不下结论；明确低于下限时退出码为 1。
 
 ## 护栏
 

@@ -125,7 +125,7 @@ def cmd_status(a) -> int:
 
 def cmd_gate(a) -> int:
     from . import gate
-    from .install import human_confirms
+    from .install import at_terminal, human_confirms, human_types
     state, audit = gate.State(), gate.Audit()
     if a.action in ("run", "pin"):
         policy = gate.Policy.load(a.policy)
@@ -156,17 +156,44 @@ def cmd_gate(a) -> int:
         if not item:
             print("请求不存在或已过期", file=sys.stderr)
             return 2
-        for k in ("agent", "tool", "trust", "risk"):
-            print(f"{k:>6}: {printable(str(item[k]))}")
-        print(f"  原因: {printable('；'.join(item['reasons']), 400)}")
-        for k, v in item["args"].items():  # full parameters, never shortened
-            print(f"  参数 {printable(str(k))} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
-        if a.action == "approve" and not human_confirms(item["tool"], "只批准这一次、这一组参数。"):
+
+        def ask(d: dict) -> str | None:
+            for k in ("agent", "tool", "trust", "risk"):
+                print(f"{k:>6}: {printable(str(d[k]))}")
+            print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
+            for k, v in d["args"].items():  # full parameters, never shortened
+                print(f"  参数 {printable(str(k))} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
+            return human_types(d["tool"], "只批准这一次、这一组参数。") if a.action == "approve" else None
+
+        # Without a terminal this may be the agent. It must not see the test: it could tell the approver.
+        if a.action == "approve" and at_terminal() and (drill := state.drill(a.id)):
+            test, why = drill
+            outcome = gate.drill_outcome(ask(test), test["tool"])
+            if state.finish_drill(a.id, outcome):  # no approver here: the rate is for the process, not for a person
+                audit.write(event="drill_result", agent=test["agent"], tool=test["tool"], outcome=outcome, why=why)
+            print({"caught": "\n✅ 这是一条测试请求，你拦住了它。", "missed": "\n⚠️  这是一条测试请求，应该拒绝。没有执行任何操作。",
+                   "unclear": "\n这是一条测试请求。输入不是工具名，也不是拒绝，所以不计入统计。"}[outcome] + f"\n   应该拒绝的原因：{printable(why, 400)}\n\n下面是真正的请求：")
+        typed = ask(item)
+        if a.action == "approve" and typed != item["tool"]:
             print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
             return 2
         ok = state.resolve(a.id, a.action == "approve")
         audit.write(event=a.action, id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, approver=getpass.getuser())
         print("已处理" if ok else "请求已过期")
+    elif a.action == "drills":
+        c = state.drill_counts()
+        rate, low, high = gate.catch_rate(c["caught"], c["missed"])
+        print(f"测试请求：拦住 {c['caught']}，漏过 {c['missed']}，不计入 {c['unclear']}")
+        if not c["caught"] + c["missed"]:
+            print("还没有结果。在策略中配置 drills。")
+            return 0
+        print(f"拦截率 {rate:.0%}，95% 区间 {low:.0%} 至 {high:.0%}，下限 {a.min:.0%}")
+        if c["caught"] + c["missed"] < gate.MIN_DRILLS:
+            print(f"样本少于 {gate.MIN_DRILLS} 条，不下结论。继续收集。")
+            return 0
+        print("低于下限。减少需要确认的请求，或者把这类操作改为拒绝。不要只增加第二位审批人。" if high < a.min else
+              "达到下限。" if low >= a.min else "样本还不能说明是否达到下限。继续收集。")
+        return 1 if high < a.min else 0
     elif a.action == "kill":
         state.kill(a.agent, a.reason)
         audit.write(event="kill", agent=a.agent, reason=a.reason)
@@ -275,6 +302,7 @@ def main() -> None:
     g.add_parser("resume").add_argument("agent")
     g.add_parser("pending")
     g.add_parser("verify")
+    g.add_parser("drills", help="审批人拦住了多少测试请求").add_argument("--min", type=float, default=0.8, help="拦截率的下限，默认 0.8")
     s.set_defaults(fn=cmd_gate)
 
     s = sub.add_parser("guard", help="输入输出护栏")

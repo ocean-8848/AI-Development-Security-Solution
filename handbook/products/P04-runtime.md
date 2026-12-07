@@ -106,6 +106,7 @@ MVP 能做到：
 - 跟踪会话信任等级。读过 T4 内容后，等级降低，并且不再升高。
 - 按 T × R 矩阵放行、记录、请求人工确认或拒绝。参数可以提高风险等级。
 - 批准只对同一会话的同一组参数有效一次。批准只能由本人在终端完成。
+- 按设定的比例，在真正的请求之前先显示一条测试请求，测量审批人有没有看参数。测试请求永远不会执行。
 - 预算在调用前预留。Kill Switch 立即生效。每个决定写入哈希链日志。
 
 ```bash
@@ -113,6 +114,7 @@ uv run adss gate pin examples/gateway.yaml          # 扫描并登记工具清�
 uv run adss gate run examples/gateway.yaml          # 作为 MCP Server 接入客户端
 uv run adss gate pending                            # 等待确认的请求
 uv run adss gate approve <编号>
+uv run adss gate drills                             # 测试请求的拦截率
 uv run adss gate kill <Agent>
 uv run adss gate verify                             # 校验审计日志
 ```
@@ -120,13 +122,13 @@ uv run adss gate verify                             # 校验审计日志
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
-| 支持的控制 | [07](../chapters/07-agent-automation.md)：AGT-02、AGT-03、AGT-07、AGT-08、AGT-09、AGT-11、AGT-12、AGT-13、AGT-20、AGT-23；[13](../chapters/13-identity-access-secrets.md)：IAM-08；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-21（部分：按工具和参数拒绝，不认识环境，看不出有副作用的 GET） |
+| 支持的控制 | [07](../chapters/07-agent-automation.md)：AGT-02、AGT-03、AGT-07、AGT-08、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14（部分：混入测试请求并统计拦截率；没有每日数量上限）、AGT-20、AGT-23；[13](../chapters/13-identity-access-secrets.md)：IAM-08；[14](../chapters/14-ai-assisted-security-audit.md)：AUD-21（部分：按工具和参数拒绝，不认识环境，看不出有副作用的 GET） |
 | 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
 | 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36 |
-| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；没有模拟运行、幂等键和快照 |
+| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容 |
 | 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
 | 实现难点 | **看得懂调用，看不懂意图。** 同一个工具可以安全，也可以危险，取决于参数和上下文。污点在长会话中只增不减。Shell 和浏览器工具几乎能做任何事，难以分级。 |
-| 降低方法 | 先记录，再阻断。把大工具拆成窄工具。T0 和 T1 触发的可撤销操作不进入人工确认。配合 K14 和 K15 堵住旁路 |
+| 降低方法 | 先记录，再阻断。把大工具拆成窄工具。T0 和 T1 触发的可撤销操作不进入人工确认。用测试请求测量拦截率，低于下限时减少确认或改为拒绝。配合 K14 和 K15 堵住旁路 |
 | 生产选择 | **自研**（策略引擎可选开源）。示例：策略引擎：OPA、Cedar |
 
 ### <a id="k08"></a>K08 护栏

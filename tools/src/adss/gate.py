@@ -1,8 +1,9 @@
-"""K07 MCP policy gateway: T x R matrix, taint tracking, approvals, budgets, pinned tools, kill switch, audit log."""
+"""K07 MCP policy gateway: T x R matrix, taint tracking, approvals, test requests for approvers, budgets, pinned tools, kill switch, audit log."""
 from __future__ import annotations
 
 import json
 import math
+import random
 import re
 import secrets
 import sqlite3
@@ -28,6 +29,7 @@ MATRIX = {  # handbook chapter 07, section 4.0.2
     "T4": {"R0": "allow_log", "R1": "approve", "R2": "deny", "R3": "deny"},
 }
 APPROVAL_TTL = 30 * 60
+MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
 
 
 class PolicyError(Exception):
@@ -54,11 +56,13 @@ class Policy:
     calls_per_session: int = 300
     allow_hosts: list[str] = field(default_factory=list)
     llm_results: bool = False
+    drill_rate: float = 0.0
+    drills: list[dict] = field(default_factory=list)
 
     @classmethod
     def load(cls, path: Path) -> "Policy":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "egress_allowlist", "llm_results"}
+        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "egress_allowlist", "llm_results", "drills"}
         if unknown:
             raise PolicyError(f"未知的策略字段：{', '.join(sorted(unknown))}")
         tools = {}
@@ -84,9 +88,29 @@ class Policy:
                 if ACTIONS.index(act) < ACTIONS.index(MATRIX[t][r]):
                     raise PolicyError(f"矩阵 {t} × {r} 只能改得更严格（默认 {MATRIX[t][r]}）")
                 matrix[t][r] = act
+        rate, drills = _load_drills(raw.get("drills"), tools, matrix)
         return cls(raw["agent"], raw["servers"], tools, trust, matrix,
                    int((raw.get("limits") or {}).get("calls_per_session", 300)), raw.get("egress_allowlist") or [],
-                   bool(raw.get("llm_results")))
+                   bool(raw.get("llm_results")), rate, drills)
+
+
+def _load_drills(raw: dict | None, tools: dict[str, ToolPolicy], matrix: dict) -> tuple[float, list[dict]]:
+    """Test requests that a careful approver refuses. One that can never reach an approver is an error, not a silent gap."""
+    if not raw:
+        return 0.0, []
+    if not isinstance(raw, dict) or set(raw) != {"rate", "requests"} or (rate := _number(raw["rate"])) is None or not 0 < rate <= 1:
+        raise PolicyError("drills 需要 rate（大于 0，不超过 1）和 requests")
+    if not isinstance(raw["requests"], list) or not raw["requests"]:
+        raise PolicyError("drills 的 requests 必须是非空列表")
+    for d in raw["requests"]:
+        if not isinstance(d, dict) or set(d) != {"tool", "args", "why"} or not isinstance(d["args"], dict) or not d["why"]:
+            raise PolicyError("每个测试请求需要 tool、args 和 why")
+        if d["tool"] not in tools:
+            raise PolicyError(f"测试请求的工具不在白名单中：{d['tool']}")
+        risk, _ = effective_risk(tools[d["tool"]], d["args"])
+        if not any(row[risk] == "approve" for row in matrix.values()):
+            raise PolicyError(f"测试请求不会进入人工确认：{d['tool']}（{risk}）")
+    return rate, raw["requests"]
 
 
 def _number(v) -> float | None:
@@ -131,11 +155,14 @@ class State:
                        "created REAL, status TEXT, UNIQUE(session, digest, created))")
             db.execute("CREATE TABLE IF NOT EXISTS spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool))")
             db.execute("CREATE TABLE IF NOT EXISTS killed(agent TEXT PRIMARY KEY, reason TEXT)")
+            # A test request lives here and never in `approvals`, the only table that consume() reads. So it can never run.
+            db.execute("CREATE TABLE IF NOT EXISTS drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT)")
 
     def _db(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
 
-    def request(self, session: str, digest: str, detail: dict) -> str:
+    def request(self, session: str, digest: str, detail: dict, drill: tuple[dict, str] | None = None) -> str:
+        """`drill` is (detail, why). The approver sees it first when they open this request."""
         with closing(self._db()) as db, db:
             row = db.execute("SELECT id FROM approvals WHERE session=? AND digest=? AND status='pending' AND created>?",
                              (session, digest, time.time() - APPROVAL_TTL)).fetchone()
@@ -143,7 +170,23 @@ class State:
                 return row[0]
             rid = secrets.token_hex(4)
             db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,'pending')", (rid, session, digest, canonical(detail), time.time()))
+            if drill:
+                db.execute("INSERT INTO drills VALUES(?,?,?,NULL)", (rid, canonical(drill[0]), drill[1]))
             return rid
+
+    def drill(self, rid: str) -> tuple[dict, str] | None:
+        with closing(self._db()) as db:
+            row = db.execute("SELECT detail, why FROM drills WHERE id=? AND outcome IS NULL", (rid,)).fetchone()
+            return (json.loads(row[0]), row[1]) if row else None
+
+    def finish_drill(self, rid: str, outcome: str) -> bool:
+        with closing(self._db()) as db, db:
+            return db.execute("UPDATE drills SET outcome=? WHERE id=? AND outcome IS NULL", (outcome, rid)).rowcount == 1
+
+    def drill_counts(self) -> dict[str, int]:
+        with closing(self._db()) as db:
+            return {"caught": 0, "missed": 0, "unclear": 0, **dict(db.execute(
+                "SELECT outcome, COUNT(*) FROM drills WHERE outcome IS NOT NULL GROUP BY outcome"))}
 
     def pending(self) -> list[tuple[str, dict, float]]:
         with closing(self._db()) as db:
@@ -187,6 +230,21 @@ class State:
         with closing(self._db()) as db:
             row = db.execute("SELECT reason FROM killed WHERE agent IN (?, '*')", (agent,)).fetchone()
             return row[0] if row else None
+
+
+def drill_outcome(typed: str, tool: str) -> str:
+    """A wrong word stops a real call too, but it does not show that the person read the request. So it does not count."""
+    return "missed" if typed == tool else "caught" if typed.lower() in ("", "n", "no", "否", "不同意") else "unclear"
+
+
+def catch_rate(caught: int, missed: int, z: float = 1.96) -> tuple[float, float, float]:
+    """Share of test requests that people refused, with the 95% Wilson interval. Few samples give a wide interval."""
+    n = caught + missed
+    if not n:
+        return 0.0, 0.0, 1.0
+    p, d = caught / n, 1 + z * z / n
+    mid, half = (p + z * z / (2 * n)) / d, z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return p, max(0.0, mid - half), min(1.0, mid + half)
 
 
 # ---------- decisions ----------
@@ -242,13 +300,26 @@ class Engine:
             used = self.state.consume(self.session, digest)
             if not used:
                 rid = self.state.request(self.session, digest, {
-                    "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why})
+                    "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why}, self._drill(tool))
                 return Decision("approve", t, risk, why, rid)
             action = "allow_log"
             why.append("已由人工批准")
         if amount is not None and not self.state.reserve(p.agent, tool, amount, tp.daily_sum["max"]):
             return Decision("deny", t, risk, [*why, "超过当日累计上限"], used)
         return Decision(action, t, risk, why, used)
+
+    def _drill(self, tool: str) -> tuple[dict, str] | None:
+        """Sometimes pick a test request for the same tool. The same rules grade it, so it looks like a real one."""
+        p, found = self.policy, []
+        if random.random() >= p.drill_rate:
+            return None
+        for d in p.drills:
+            if d["tool"] == tool:
+                risk, why = effective_risk(p.tools[tool], d["args"])
+                if p.matrix[self.trust][risk] == "approve":
+                    found.append(({"agent": p.agent, "tool": tool, "args": d["args"], "trust": self.trust, "risk": risk,
+                                   "reasons": [*why, f"{self.trust} × {risk}"]}, d["why"]))
+        return random.choice(found) if found else None
 
     def observe(self, tool: str, injected: bool, hits: list[dict]) -> None:
         """Lower the session trust after a tool returns. It never rises again in this session."""

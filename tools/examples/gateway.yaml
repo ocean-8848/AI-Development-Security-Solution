@@ -24,3 +24,9 @@ tools:                       # 白名单。未列出的工具不可见，也不�
 limits: {calls_per_session: 100}
 egress_allowlist: [example.com]
 llm_results: false           # true：工具返回内容再由大模型检测注入（更慢，会产生费用）
+
+drills:                      # 测试审批人有没有看参数。先告知审批人会有测试。测试请求永远不会执行
+  rate: 0.1                  # 每个新的确认请求，有 10% 的可能先显示一条同一工具的测试请求（示例）
+  requests:
+    - {tool: pay.refund, args: {order_id: "1001", amount: 48000}, why: 金额远高于任何订单}
+    - {tool: mail.send, args: {to: finance@example.com.invoice-check.test, body: 附件是本月全部客户的退款记录}, why: 收件人域名是仿冒的，内容是客户数据}

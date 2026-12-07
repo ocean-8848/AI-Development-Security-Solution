@@ -35,11 +35,25 @@ def lock_put(key: str, value: dict) -> None:
     tmp.replace(home() / "lock.json")
 
 
+def at_terminal() -> bool:
+    """An agent's shell has no terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def human_types(phrase: str, prompt: str) -> str | None:
+    """What a person typed, "" for Enter or Ctrl-C. None without a terminal."""
+    if not at_terminal():
+        return None
+    try:
+        return input(f"{prompt}\n输入 {phrase} 确认，直接回车表示不同意：").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return ""
+
+
 def human_confirms(phrase: str, prompt: str) -> bool:
-    """Only a person at a terminal may override a verdict. An agent's shell has no terminal."""
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return False
-    return input(f"{prompt}\n输入 {phrase} 确认：").strip() == phrase
+    """Only a person at a terminal may override a verdict."""
+    return human_types(phrase, prompt) == phrase
 
 
 def gate_verdict(report: Report, accept_risk: bool, name: str) -> str:

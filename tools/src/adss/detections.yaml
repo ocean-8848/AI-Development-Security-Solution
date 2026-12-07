@@ -1,4 +1,4 @@
-# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-16 in handbook 22, UC-17 in handbook 13.
+# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-17 in the same section.
 # where: field -> value | list of values | {gte, lte, contains, nonempty, not}. A list under `any` means one of the blocks is enough.
 - {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, required: true, type: match, group: [session], playbook: contain-agent,
    where: {event: decision, trust: T4, risk: {gte: R2}}}
