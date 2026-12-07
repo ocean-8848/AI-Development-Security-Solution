@@ -1,0 +1,7 @@
+{
+  "name": "adss",
+  "version": "0.1.0",
+  "description": "在 Agent 安装、写入或加载 Skill 和 MCP 之前扫描投毒风险",
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json"
+}

@@ -1,0 +1,33 @@
+name: adss
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # Pull requests from forks get no secret. They then run with rules only.
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Test
+        run: uv run --frozen --project tools pytest -q tools
+      - name: Scan agent components in this repository
+        run: |
+          LLM=$([ -n "$ANTHROPIC_API_KEY" ] && echo on || echo off)
+          export ADSS_LLM_BACKEND=api
+          uv run --frozen --project tools adss scan . --llm "$LLM" --format sarif --fail-on reject > adss.sarif
+      - name: Upload results
+        if: always() && hashFiles('adss.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: adss.sarif

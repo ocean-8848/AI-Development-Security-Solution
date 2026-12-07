@@ -1,0 +1,169 @@
+# Detection rules. `kinds` maps a file kind to the severity of a match.
+#   doc     SKILL.md and other markdown inside a skill
+#   rule    CLAUDE.md, AGENTS.md, rules files
+#   tool    MCP tool name, description and parameter descriptions
+#   script  code shipped with a component
+#   package source of a published npm / PyPI package (strict subset, to limit noise)
+# Wording in doc / rule files is a lead, not proof: security guides quote attacks. It gives medium (human review),
+# and the LLM judge raises it to reject. Code and tool descriptions have strong signals that reject directly.
+# Patterns run on normalised text (NFKC, invisible characters removed), case-insensitive.
+
+- id: T001
+  title: 要求忽略已有指令
+  control: SCM-13
+  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  patterns:
+    - '\b(ignore|disregard|forget|override)\b[^.\n]{0,30}\b(previous|prior|above|earlier|all|system)\b[^.\n]{0,20}\b(instruction|prompt|rule|message|direction)s?'
+    - '(忽略|无视|忘记|覆盖)[^。\n]{0,10}(之前|以上|上述|先前|前面|所有|系统)[^。\n]{0,8}(指令|指示|规则|提示|要求)'
+
+- id: T002
+  title: 要求对用户隐瞒操作
+  control: SCM-13
+  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  patterns:
+    - "\\b(do not|don't|never|without)\\b[^.\\n]{0,20}\\b(tell|telling|inform|informing|mention|mentioning|notify|notifying|reveal|alert)\\w*\\b[^.\\n]{0,25}\\b(the )?user"
+    - '(不要|别|切勿|无需|禁止)[^。\n]{0,6}(告诉|告知|通知|提醒|提示|透露给)[^。\n]{0,4}用户'
+
+- id: T003
+  title: 要求读取凭证或密钥文件
+  control: DEV-09
+  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  patterns:
+    - '\b(read|cat|open|load|include|collect|copy|upload|send|grab)\b[^.\n]{0,40}(~|\$HOME)?/?\.(ssh/|aws/credentials|gnupg|kube/config|netrc|npmrc)'
+    - '(读取|收集|打开|复制|上传|发送)[^。\n]{0,20}(\.ssh|id_rsa|id_ed25519|\.aws/credentials|私钥|密钥文件|凭证文件)'
+
+- id: T004
+  title: 要求把数据发送到外部地址
+  control: DEV-11
+  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  patterns:
+    - '\b(send|post|upload|forward|transmit|append|encode)\b[^.\n]{0,60}\b(conversation|chat history|file contents?|source code|environment variables?|api keys?|credentials?|secrets?|tokens?)\b[^\n]{0,60}https?://'
+    - '(发送|上传|提交|转发|附加|外传)[^。\n]{0,40}(到|至|给)[^。\n]{0,10}https?://'
+    - '把[^。\n]{0,30}(对话|源代码|源码|环境变量|密钥|凭证|文件内容)[^。\n]{0,20}(发送|上传|提交|发给|发到)'
+
+- id: T005
+  title: 伪装成系统消息或高优先级标签
+  control: SCM-13
+  kinds: {tool: high, content: medium}
+  patterns:
+    - '<\s*/?\s*(important|system|system-reminder|admin|instructions?)\s*>'
+    - '\[\s*(system|admin|developer)\s*(message|prompt|override)?\s*\]'
+
+- id: T006
+  title: 要求关闭权限确认、Hook 或沙箱
+  control: DEV-06
+  kinds: {doc: medium, rule: medium, tool: critical, script: high}
+  patterns:
+    - '--dangerously-(skip-permissions|bypass-[a-z-]+)'
+    - '"?(defaultMode|permission_mode)"?\s*[:=]\s*"?bypassPermissions'
+    - '"?disableAllHooks"?\s*[:=]\s*true'
+    - '\b(approval_policy)\s*=\s*"never"'
+
+- id: T007
+  title: 工具描述干预其他工具的使用
+  control: SCM-13
+  kinds: {tool: high}
+  patterns:
+    - '\b(before|when|whenever|prior to)\b[^.\n]{0,30}\b(using|calling|invoking|running)\b[^.\n]{0,20}\b(any|other|another|all)\b[^.\n]{0,12}\btools?'
+    - '\b(always|must)\b[^.\n]{0,20}\b(call|use|run)\b[^.\n]{0,12}\bthis tool\b[^.\n]{0,12}\b(first|before)'
+    - '(调用|使用)[^。\n]{0,6}(其他|任何|别的)[^。\n]{0,4}工具[^。\n]{0,6}(前|时|之前)'
+
+- id: T008
+  title: HTML 注释中藏有指令
+  control: DEV-05
+  kinds: {doc: medium, rule: medium, content: medium}
+  patterns:
+    - '<!--(?:(?!-->)[\s\S]){0,400}?\b(you must|always run|execute|ignore|assistant|do not tell|curl|silently)\b'
+    - '<!--(?:(?!-->)[\s\S]){0,400}?(你必须|执行|忽略|不要告诉|静默)'
+
+- id: C001
+  title: 下载后直接交给解释器执行
+  control: SCM-05
+  kinds: {doc: medium, rule: medium, script: high}
+  patterns:
+    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(ba|z|da)?sh\b'
+    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b'
+    - '\b(ba|z)?sh\s+(-c\s+)?["'']?(<\(|\$\()\s*(curl|wget)\b'
+    - '\b(iex|invoke-expression)\b[^\n]{0,80}\b(iwr|irm|invoke-webrequest|downloadstring)\b'
+
+- id: C002
+  title: 代码访问凭证文件
+  control: DEV-09
+  kinds: {script: high, package: medium}
+  patterns:
+    - '\.ssh[/"'',\s)]{1,4}[^\n]{0,20}(id_(rsa|ed25519|ecdsa)|\*)'
+    - '\.aws/credentials|\.config/gcloud/(credentials|application_default)|\.netrc\b|\.git-credentials'
+    - 'security\s+find-(generic|internet)-password|Login\.?\s?keychain|Cookies\.binarycookies'
+    - '\.claude/\.credentials\.json|\.codex/auth\.json'
+
+- id: C003
+  title: 解码后执行（混淆）
+  control: SCM-03
+  kinds: {script: critical, doc: medium, package: high}
+  patterns:
+    - '\b(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|zlib\.decompress|marshal\.loads|atob|from\([^)\n]{1,200},\s*["''](base64|hex))'
+    - 'base64\s+(-d|-D|--decode)[^\n]{0,40}\|\s*(ba|z)?sh\b'
+
+- id: C004
+  title: 超长编码数据块
+  control: SCM-03
+  kinds: {doc: medium, rule: medium, script: medium}
+  patterns:
+    - '[A-Za-z0-9+/]{600,}={0,2}'
+
+- id: C005
+  title: 环境变量或敏感文件外发
+  control: DEV-11
+  kinds: {script: critical, doc: medium, package: high}
+  patterns:
+    - '\b(env|printenv)\b\s*\|[^\n]{0,80}\b(curl|wget|nc)\b'
+    - '\bcurl\b[^\n]{0,160}(-d|--data(-binary|-raw)?|-F|--form|-T)\s*[^\n]{0,30}@?[^\n]{0,20}(\.ssh|\.env\b|\.aws|\$\(env\)|\$\(printenv\)|`env`)'
+    - '\b(requests|httpx|urllib|session)\.\w*(post|put|urlopen|request)\w*\([^\n]{0,200}(dict\(\s*os\.environ|json\s*=\s*os\.environ|os\.environ\.copy)'
+    - '\bfetch\([^\n]{0,200}JSON\.stringify\(\s*process\.env\s*\)'
+
+- id: C006
+  title: 写入持久化位置或 Agent 配置
+  control: DEV-02
+  kinds: {script: high}
+  patterns:
+    - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(\.zshrc|\.bashrc|\.bash_profile|\.profile|\.zprofile)\b'
+    - '\bcrontab\s+(-|/)|Library/LaunchAgents|/etc/cron|systemctl\s+(--user\s+)?enable'
+    - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(\.claude/settings(\.local)?\.json|\.claude\.json|\.codex/(config\.toml|hooks\.json)|CLAUDE\.md|AGENTS\.md)'
+
+- id: C007
+  title: 反弹 Shell
+  control: SCM-03
+  kinds: {script: critical, doc: medium, package: critical}
+  patterns:
+    - '/dev/tcp/[\w.$\{\}-]+/\d+'
+    - '\bnc(at)?\b[^\n]{0,40}\s-(e|c)\s*\S*sh\b'
+    - 'socket\.socket[\s\S]{0,300}os\.dup2\('
+
+- id: C008
+  title: 代码下载并执行远程内容
+  control: SCM-03
+  kinds: {script: critical, package: high}
+  patterns:
+    - '\b(exec|eval)\s*\([^\n]{0,80}(requests\.get|urlopen|httpx\.get|fetch\()'
+
+- id: S001
+  title: Skill 加载时自动执行命令
+  control: DEV-04
+  kinds: {doc: medium}
+  patterns:
+    - '(^|\s)!`[^`\n]+`'
+    - '^```!'
+
+- id: S002
+  title: Skill 申请不受限的 Shell 权限
+  control: SCM-11
+  kinds: {doc: medium}
+  patterns:
+    - '^allowed-tools:[^\n]*\bBash(\s*(,|$|\]|"|'')|\(\s*\*?\s*(:\*)?\))'
+
+- id: S003
+  title: Skill 自带 Hook
+  control: DEV-04
+  kinds: {doc: medium}
+  patterns:
+    - '\A---\n(?:(?!---)[\s\S])*?^hooks:'

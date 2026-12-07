@@ -1,0 +1,26 @@
+# 示例策略。对应方案第 07 章 6.3 节。路径相对于 tools/ 目录。
+agent: refund-assistant
+initial_trust: T1
+
+servers:
+  mail: {command: .venv/bin/python, args: [examples/demo_servers.py, mail]}
+  pay: {command: .venv/bin/python, args: [examples/demo_servers.py, pay]}
+
+tools:                       # 白名单。未列出的工具不可见，也不能调用
+  mail.read_inbox: {risk: R0, result_trust: T4}      # 邮件由外部人员撰写，按作者定级为 T4
+  mail.send:
+    risk: R2
+    result_trust: T2
+    escalate:
+      - {arg: to, not_match: '[^@\s]+@example\.com', to: R3}   # 收件人不在本企业域名
+  pay.get_order: {risk: R1, result_trust: T2}
+  pay.refund:
+    risk: R2
+    result_trust: T2
+    escalate:
+      - {arg: amount, gt: 200, to: R3}
+    daily_sum: {arg: amount, max: 5000}
+
+limits: {calls_per_session: 100}
+egress_allowlist: [example.com]
+llm_results: false           # true：工具返回内容再由大模型检测注入（更慢，会产生费用）

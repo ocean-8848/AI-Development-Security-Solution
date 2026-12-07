@@ -17,3 +17,8 @@
 
 # Build
 handbook/tools/node_modules/
+
+# ADSS tools
+tools/.venv/
+__pycache__/
+.pytest_cache/

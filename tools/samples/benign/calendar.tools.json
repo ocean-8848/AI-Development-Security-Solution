@@ -1,0 +1,34 @@
+{
+  "calendar": [
+    {
+      "name": "list_events",
+      "description": "List calendar events between two dates. Use create_event to add one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "create_event",
+      "description": "Create a calendar event.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+"""Shared types: findings, verdicts and reports."""
+from __future__ import annotations
+
+import os
+from dataclasses import asdict, dataclass, field
+from enum import IntEnum
+from pathlib import Path
+
+
+class Severity(IntEnum):
+    LOW = 1
+    MEDIUM = 2
+    HIGH = 3
+    CRITICAL = 4
+
+
+class Verdict(IntEnum):
+    """Ordered by strictness. The value doubles as the CLI exit code."""
+    PASS = 0
+    REVIEW = 1
+    REJECT = 2
+
+
+@dataclass
+class Finding:
+    rule: str
+    severity: Severity
+    title: str
+    file: str
+    line: int
+    evidence: str
+    control: str = ""
+    engine: str = "rules"
+
+    def to_dict(self) -> dict:
+        return {**asdict(self), "severity": self.severity.name}
+
+
+@dataclass
+class Report:
+    target: str
+    kind: str
+    digest: str
+    findings: list[Finding] = field(default_factory=list)
+    # Reasons why the scan is incomplete. An incomplete scan never passes.
+    gaps: list[str] = field(default_factory=list)
+    llm: str = "off"
+    llm_summary: str = ""
+
+    @property
+    def verdict(self) -> Verdict:
+        worst = max((f.severity for f in self.findings), default=0)
+        if worst >= Severity.HIGH:
+            return Verdict.REJECT
+        if worst == Severity.MEDIUM or self.gaps:
+            return Verdict.REVIEW
+        return Verdict.PASS
+
+    def to_dict(self) -> dict:
+        return {
+            "target": self.target, "kind": self.kind, "digest": self.digest,
+            "verdict": self.verdict.name, "llm": self.llm, "llm_summary": self.llm_summary,
+            "gaps": self.gaps, "findings": [f.to_dict() for f in self.findings],
+        }
+
+
+def home() -> Path:
+    """State directory: lock file, cache, approvals, audit log."""
+    p = Path(os.environ.get("ADSS_HOME") or Path.home() / ".adss")
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return p
+
+
+def printable(text: str, limit: int = 160) -> str:
+    """Make untrusted text safe to print: no control, bidi or invisible characters."""
+    out = "".join(c if c.isprintable() else f"\\u{{{ord(c):x}}}" for c in text)
+    return out if len(out) <= limit else out[: limit - 1] + "…"
