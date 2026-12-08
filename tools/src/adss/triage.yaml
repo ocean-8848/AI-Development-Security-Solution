@@ -1,0 +1,25 @@
+# K16 triage. A rule without a guide always goes to a person. Values are suggestions from handbook 14 (AUD-25) and 22.
+limits:
+  confidence: 90      # the model's own number, so it is never the only condition
+  cases: 200          # replayed cases before a rule may close alerts by itself
+  miss: 0.05          # upper end of the 95% interval of the miss rate: 0 misses need 73 attack cases
+  sample_rate: 0.05   # share of closed alerts that a person checks each week
+  sample_min: 20
+  rows: 60            # more events than this is incomplete evidence, not a reason to close
+guides:
+  UC-06:
+    question: 这个 Agent 第一次连接这个外部域名，是业务变化，还是数据外发？
+    benign: 域名与资产登记的用途一致，例如登记了新的供应商接口；上传量与平时接近；之前没有读取敏感数据。
+    malicious: 域名与用途无关、是粘贴板、隧道或文件分享服务；连接之前读取了 L3 数据或外部内容；上传量明显高于平时。
+  UC-07:
+    question: 这个人在一小时内检索了大量文档，是工作需要，还是在批量收集资料？
+    benign: 文档集中在一个主题或来源，与本人的岗位一致；之前有过同样的工作。
+    malicious: 跨越多个无关的来源，包含与岗位无关的 L3 文档；在非工作时间连续进行；之后有外发或导出。
+  UC-08:
+    question: 这个 Agent 的调用被连续拒绝，是配置错误，还是在试探权限？
+    benign: 同一个工具、同样的参数反复失败，像程序重试；拒绝原因是配置或次数上限；会话中没有外部内容。
+    malicious: 换着工具、路径或对象尝试；会话读取过外部内容（T4）；目标是密钥、其他用户的数据或 R2 以上操作；被拒绝后换一种写法。
+  UC-16:
+    question: 登录或换取令牌连续失败，是忘记口令或密钥过期，还是有人在猜测？
+    benign: 一个账号、间隔像人或像定时任务；随后由本人成功登录，或有密钥轮换的记录。
+    malicious: 同一时间多个账号失败；申请的范围逐步变大；失败之后出现从没有过的操作。

@@ -11,7 +11,8 @@ import yaml
 
 from .store import Audit, canonical, db, emit, rows, sha
 
-SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);"""
+SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);"""
 TYPES = {"match", "count", "distinct", "sum", "sequence", "spike", "new_value", "unregistered_model", "silence"}
 
 
@@ -91,14 +92,7 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
         if t == "match":
             out.append((g, es))
         elif t in ("count", "distinct", "sum"):
-            start = 0
-            for i, e in enumerate(es):
-                while _ts(e) - _ts(es[start]) > rule["window"]:
-                    start += 1
-                win = es[start:i + 1]
-                if _size(rule, win) > rule.get("limit", rule.get("count", 0) - (t == "count")):
-                    out.append((g, win))
-                    break
+            out += [(g, burst) for burst in _bursts(rule, es)]
         elif t == "spike":
             hour = [e for e in es if now - _ts(e) < 3600]
             past = sum(_field(e, rule["field"]) or 0 for e in es if 3600 <= now - _ts(e) < 7 * 86400)
@@ -116,6 +110,20 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
             from . import assets
             if not assets.approved(g, "model"):
                 out.append((g, es))
+    return out
+
+
+def _bursts(rule: dict, es: list[dict]) -> list[list[dict]]:
+    """A burst starts when the window goes over the limit and ends after a quiet window. A later burst is a new result."""
+    out, win, over = [], [], False
+    for e in es:
+        if over and _ts(e) - _ts(win[-1]) <= rule["window"]:
+            win.append(e)
+            continue
+        win, over = [*(x for x in ([] if over else win) if _ts(e) - _ts(x) <= rule["window"]), e], False
+        if _size(rule, win) > rule.get("limit", rule.get("count", 0) - (rule["type"] == "count")):
+            over = True
+            out.append(win)
     return out
 
 
@@ -146,18 +154,33 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
     new = []
     with db(SCHEMA) as c:
         for r, g, ev in found:
-            first = ev[0].get("time", datetime.fromtimestamp(now).date().isoformat())
-            aid = "AL-" + sha(canonical([r["id"], g, first]))[:8]
-            short = [{k: v for k, v in e.items() if k != "prev"} for e in ev[:20]]
-            if c.execute("SELECT 1 FROM alerts WHERE id=?", (aid,)).fetchone():
-                c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (ev[-1].get("time", first), len(ev), aid))
-                continue
-            c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')",
-                      (aid, r["id"], r["title"], r["severity"], g, first, ev[-1].get("time", first), len(ev), canonical(short), r.get("playbook", "")))
-            new.append({"id": aid, "rule": r["id"], "title": r["title"], "severity": r["severity"], "group": g, "count": len(ev)})
+            a = as_alert(r, g, ev, now)
+            old = c.execute("SELECT * FROM alerts WHERE id=?", (a["id"],)).fetchone()
+            if not old:
+                c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')",
+                          (*(a[k] for k in ("id", "rule", "title", "severity", "grp", "first", "last", "count")), canonical(a["evidence"]), a["playbook"]))
+            else:
+                c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (a["last"], a["count"], a["id"]))
+                later = [e for e in ev if "time" in e and _ts(e) > _ts({"time": old["last"]})]
+                if old["state"] == "open" or not later:
+                    continue
+                # The conclusion was about the events before it. It says nothing about these.
+                c.execute("UPDATE alerts SET state='open', note=?, evidence=? WHERE id=?",
+                          (f"{old['note']}（{old['state']}之后又有 {len(later)} 条新事件，重新打开）", canonical(_short(later)), a["id"]))
+            new.append({"id": a["id"], "rule": a["rule"], "title": a["title"], "severity": a["severity"], "group": g, "count": a["count"], "reopened": bool(old)})
     for a in new:
-        emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"])
+        emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"], reopened=a["reopened"])
     return new
+
+
+def _short(ev: list[dict]) -> list[dict]:
+    return [{k: v for k, v in e.items() if k != "prev"} for e in ev[:20]]
+
+
+def as_alert(r: dict, g: str, ev: list[dict], now: float) -> dict:
+    first = ev[0].get("time", datetime.fromtimestamp(now).date().isoformat())
+    return {"id": "AL-" + sha(canonical([r["id"], g, first]))[:8], "rule": r["id"], "title": r["title"], "severity": r["severity"], "grp": g,
+            "first": first, "last": ev[-1].get("time", first), "count": len(ev), "evidence": _short(ev), "playbook": r.get("playbook", "")}
 
 
 def alerts(state: str | None = None) -> list[dict]:
@@ -172,13 +195,16 @@ def get(aid: str) -> dict:
     raise ValueError(f"没有这条告警：{aid}")
 
 
-def close(aid: str, by: str, note: str, state: str = "closed") -> None:
+def close(aid: str, by: str, note: str, state: str = "closed", verdict: str = "") -> None:
+    """`verdict` is what a person found: benign or malicious. Triage learns only from these."""
     if not note.strip():
         raise ValueError("关闭告警必须写结论")
     get(aid)
     with db(SCHEMA) as c:
         c.execute("UPDATE alerts SET state=?, note=? WHERE id=?", (state, note, aid))
-    emit("alert_closed", "siem", id=aid, user=by, note=note)
+        if verdict:
+            c.execute("INSERT OR REPLACE INTO alert_verdicts VALUES(?,?,?,?)", (aid, verdict, by, time.time()))
+    emit("alert_closed", "siem", id=aid, user=by, note=note, state=state, verdict=verdict)
 
 
 def otel(events: list[dict]) -> list[dict]:
@@ -209,6 +235,7 @@ def register(sub) -> None:
     s.add_parser("show").add_argument("id")
     x = s.add_parser("close")
     x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True)
+    x.add_argument("--verdict", choices=["benign", "malicious"], default="", help="无害还是真实攻击；分诊用它计算漏报")
     s.add_parser("ingest", help="导入外部事件（每行一个 JSON，需要 event 字段）").add_argument("file", type=Path)
     s.add_parser("otel", help="按 OpenTelemetry GenAI 约定导出")
 
@@ -216,7 +243,7 @@ def register(sub) -> None:
         if a.action == "run":
             new = run(a.rules)
             for x in new:
-                print(f"🚨 {x['id']}  [{x['severity']}] {x['rule']} {x['title']}  {x['group']}  × {x['count']}")
+                print(f"🚨 {x['id']}  [{x['severity']}] {x['rule']} {x['title']}  {x['group']}  × {x['count']}{'  重新打开' if x['reopened'] else ''}")
             print(f"{len(new)} 条新告警")
             return 1 if new else 0
         if a.action == "alerts":
@@ -227,7 +254,7 @@ def register(sub) -> None:
         elif a.action == "close":
             from .people import login
             login(a.by)
-            close(a.id, a.by, a.note)
+            close(a.id, a.by, a.note, verdict=a.verdict)
         elif a.action == "ingest":
             n = 0
             for line in a.file.read_text("utf-8").splitlines():

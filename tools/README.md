@@ -38,7 +38,7 @@
 | K13 | 研发 Agent 基线管理 | `baseline` | `baseline.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
 | K15 | 出站控制与终端检测 | `egress` | `egress.py` |
-| K16 | AI 遥测与 SIEM 检测 | `siem` | `siem.py` |
+| K16 | AI 遥测与 SIEM 检测 | `siem`、`triage` | `siem.py`、`triage.py` |
 | K17 | 止损编排 | `respond` | `playbook.py` |
 | K18 | 决策记录与质检平台 | `decision` | `decision.py` |
 | K19 | 内容标识 | `label` | `label.py` |
@@ -86,7 +86,7 @@ uv run adss runtime                             # 当前环境能接触到的凭
 
 ## 大模型判定
 
-`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`design-review`、`redteam`、`rag` 和 `phish` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
+`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`design-review`、`redteam`、`rag`、`phish` 和 `triage` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
 
 | 变量 | 作用 |
 |---|---|

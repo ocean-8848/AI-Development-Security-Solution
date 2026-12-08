@@ -11,7 +11,7 @@ from .models import printable
 COMPONENTS = ["scan", "install", "gate", "guard", "hook", "evaluate",
               "assets", "people", "shadow", "modelgw", "rag", "dlp", "secretstore", "identity", "sandbox", "egress", "verify",
               "deploy", "workflow", "runtime", "cloudenv", "admission", "modelfile", "registry", "gwaudit", "baseline",
-              "redteam", "prgate", "design", "proto", "auditai", "siem", "playbook", "decision", "label", "phish", "console"]
+              "redteam", "prgate", "design", "proto", "auditai", "siem", "triage", "playbook", "decision", "label", "phish", "console"]
 
 
 def main() -> None:
