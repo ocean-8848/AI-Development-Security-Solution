@@ -41,12 +41,18 @@ const isDark = () => {
   const t = document.documentElement.getAttribute('data-theme');
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
-let mmdTheme = null, mmdSeq = 0;
-// 结构图与实物图用同一种画风：浅色纸面、有厚度的卡片、同一套物件，与页面明暗主题无关。
+let mmdReady = false, mmdSeq = 0;
+// 结构图与实物图用同一套颜色和物件。图源和下面的设置写固定的颜色，画好后换成 objects.mjs 的 CSS 变量，所以切换主题时不用重画。
+const MMD_VAR = {
+  '#fffefb': 'panel', '#b99a6b': 'pe', '#2d2a26': 'ink', '#5b6370': 'soft', '#fbf7ef': 'bg1', '#f6efe1': 'band', '#d9c9a8': 'rule', '#fefefe': 'bg1',
+  '#f8edcc': 'goldT', '#b38300': 'gold', '#e3ebf9': 'sigT', '#2f66c9': 'sig', '#ece6f8': 'violT', '#6b4fbb': 'viol', '#fbead0': 'oraT', '#b65f00': 'ora', '#dcf2e7': 'fixT', '#0e8f63': 'fix', '#fae1e5': 'riskT', '#c93246': 'risk',
+};
+const toHex = (r, g, b) => '#' + [r, g, b].map(v => (+v).toString(16).padStart(2, '0')).join('');
+const followTheme = svg => svg.replace(/#[0-9a-f]{6}\b|rgb\((\d+), ?(\d+), ?(\d+)\)/gi, (m, r, g, b) => { const v = MMD_VAR[r === undefined ? m.toLowerCase() : toHex(r, g, b)]; return v ? `var(--g-${v})` : m; });
 const MMD_BG = '#fbf7ef', MMD_INK = '#2d2a26';
 function initMermaid() {
-  if (mmdTheme !== null) return;
-  mmdTheme = isDark();
+  if (mmdReady) return;
+  mmdReady = true;
   mermaid.initialize({
     startOnLoad: false, securityLevel: 'strict', theme: 'base',
     fontFamily: '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
@@ -59,14 +65,14 @@ function initMermaid() {
       secondaryColor: '#e3ebf9', tertiaryColor: '#f6efe1',
       lineColor: '#5b6370', textColor: MMD_INK, mainBkg: '#fffefb', nodeBorder: '#b99a6b',
       clusterBkg: '#f6efe1', clusterBorder: '#d9c9a8', titleColor: MMD_INK,
-      edgeLabelBackground: MMD_BG, noteBkgColor: '#fff3c9', noteTextColor: MMD_INK, noteBorderColor: '#d8b24a',
-      actorBkg: '#fffefb', actorBorder: '#b99a6b', actorTextColor: MMD_INK, actorLineColor: '#cdbf9f',
+      edgeLabelBackground: MMD_BG, noteBkgColor: '#f8edcc', noteTextColor: MMD_INK, noteBorderColor: '#b38300',
+      actorBkg: '#fffefb', actorBorder: '#b99a6b', actorTextColor: MMD_INK, actorLineColor: '#b99a6b',
       signalColor: '#5b6370', signalTextColor: MMD_INK, labelBoxBkgColor: '#f6efe1', labelBoxBorderColor: '#d9c9a8',
       labelTextColor: MMD_INK, loopTextColor: MMD_INK, activationBkgColor: '#e3ebf9', activationBorderColor: '#2f66c9',
-      sequenceNumberColor: '#ffffff',
-      sectionBkgColor: '#f1e8d4', altSectionBkgColor: '#fbf7ef', sectionBkgColor2: '#f1e8d4',
-      taskBkgColor: '#bcd3f5', taskBorderColor: '#2f66c9', taskTextColor: MMD_INK, taskTextLightColor: MMD_INK, taskTextOutsideColor: MMD_INK,
-      activeTaskBkgColor: '#bfe6d2', activeTaskBorderColor: '#0e8f63', gridColor: '#ddd0b5', todayLineColor: '#c93246',
+      sequenceNumberColor: '#fefefe',
+      sectionBkgColor: '#f6efe1', altSectionBkgColor: '#fbf7ef', sectionBkgColor2: '#f6efe1',
+      taskBkgColor: '#e3ebf9', taskBorderColor: '#2f66c9', taskTextColor: MMD_INK, taskTextLightColor: MMD_INK, taskTextOutsideColor: MMD_INK,
+      activeTaskBkgColor: '#dcf2e7', activeTaskBorderColor: '#0e8f63', gridColor: '#d9c9a8', todayLineColor: '#c93246',
       stateLabelColor: MMD_INK, stateBkg: '#fffefb', stateBorder: '#b99a6b', transitionColor: '#5b6370', transitionLabelColor: MMD_INK,
     },
   });
@@ -93,7 +99,7 @@ function takeMark(root) {
   for (let n; (n = walk.nextNode());) { const m = n.data.match(MARK); if (m) { n.data = n.data.replace(MARK, ' '); return m[0]; } }
   return null;
 }
-function paperStyle(svg) {
+function finish(svg) {
   svg.querySelectorAll('g.cluster > rect').forEach(r => { r.setAttribute('rx', 14); r.setAttribute('ry', 14); });
   svg.querySelectorAll('g.node').forEach(n => {
     const sh = n.querySelector(':scope > rect');
@@ -112,7 +118,8 @@ function paperStyle(svg) {
     t.style.transform = 'translateY(19px)';
     putIcon(t.parentNode, mark, x, y + 4, 36);
   });
-  svg.style.backgroundColor = MMD_BG;
+  svg.classList.add('fig');
+  svg.style.backgroundColor = 'var(--g-bg1)';
 }
 async function renderMermaid(root) {
   if (!window.mermaid) return;
@@ -124,12 +131,12 @@ async function renderMermaid(root) {
     try {
       const { svg } = await mermaid.render('m' + (++mmdSeq), markIcons(src));
       const holder = document.createElement('div');
-      holder.innerHTML = svg;
+      holder.innerHTML = followTheme(svg);
       const el = holder.firstElementChild;
       wrap.querySelectorAll('svg').forEach(s => s.remove());
       pre.hidden = true;
       wrap.appendChild(el);
-      paperStyle(el);
+      finish(el);
       const w = parseFloat(el.style.maxWidth) || 0;
       wrap.classList.toggle('wide', w > 900);
       if (!wrap.classList.contains('ready')) {
@@ -145,7 +152,6 @@ async function renderMermaid(root) {
     } catch (e) { pre.hidden = false; }
   }
 }
-function rerenderForTheme() {}  // 图表配色与页面主题无关，切换主题时不重绘
 
 // ---------- diagram viewer: click a diagram to open it full screen, then pan and zoom ----------
 const viewer = (() => {
@@ -179,7 +185,7 @@ const viewer = (() => {
     let n = wrap.previousElementSibling;
     while (n && !/^H[1-4]$/.test(n.tagName)) n = n.previousElementSibling;
     const doc = view.querySelector('h1');
-    return [doc && doc.textContent, n && n.textContent].filter(Boolean).join(' · ') || '流程图';
+    return [doc && doc.textContent, n && n.textContent.replace(/#$/, '')].filter(Boolean).join(' · ') || '流程图';
   }
   function open(wrap) {
     const el = wrap.querySelector('svg');
@@ -275,8 +281,6 @@ const viewer = (() => {
   });
   return { open, close };
 })();
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rerenderForTheme);
-new MutationObserver(rerenderForTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 // ---------- theme toggle ----------
 (() => {

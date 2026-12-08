@@ -173,6 +173,11 @@ for (const [f, svg] of Object.entries(drawn)) {
   expect(pages.includes(`figures/${f})`), `figures/${f} 没有页面使用`);
 }
 
+// A colour outside MMD_VAR would stay the same in the dark theme
+const themed = new Set([...read(join(HB, 'tools/shell-tail.html')).match(/const MMD_VAR = \{[\s\S]*?\n\};/)[0].matchAll(/'(#[0-9a-f]{6})'/g)].map(m => m[1]));
+for (const p of [join(HB, 'README.md'), ...chapters, ...products, ...templates]) for (const [block] of read(p).matchAll(/^```mermaid\n[\s\S]*?^```/gm))
+  for (const [, c] of block.matchAll(/(?:fill|stroke|color):([^,;\s]+)/g)) expect(c === 'none' || themed.has(c.toLowerCase()), `${rel(p)} 的 Mermaid 图用了不跟随主题的颜色 ${c}`);
+
 // 13. dist was built from these sources
 const stamp = join(HB, 'dist/sources.sha256');
 expect(existsSync(stamp) && read(stamp).trim() === sourcesHash(HB), 'dist 不是由当前源文件构建的，请运行 node build.mjs');

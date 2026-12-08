@@ -149,20 +149,19 @@ a.lab-link::after { content: " ▸"; font-size: .8em; color: var(--gold); }
 .mmd-wrap { margin: 18px 0; padding: 16px; overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
 .mmd-wrap pre.mmd { margin: 0; font-family: var(--f-mono); font-size: 12px; color: var(--ink-2); white-space: pre-wrap; }
 .mmd-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-/* 浅色纸面，与实物图同一种画风 */
-.mmd-wrap { background: #fbf7ef; border-color: #e3d8c4; border-radius: 16px; box-shadow: 0 8px 24px rgba(91,70,48,.12); }
-.mmd-wrap pre.mmd { color: #5b4630; }
-.mmd-wrap.ready .zoom-chip { background: #fffdf8; color: #5b4630; border-color: #e3d8c4; }
+.mmd-wrap { background: var(--g-bg1); border-color: var(--g-rule); border-radius: 14px; }
+.mmd-wrap pre.mmd { color: var(--g-soft); }
+.mmd-wrap.ready .zoom-chip { background: var(--g-panel); color: var(--g-soft); border-color: var(--g-rule); }
 .mmd-wrap.ready { padding-top: 42px; }
 .mmd-wrap.pic { padding: 0; }
 .mmd-wrap.ready.pic .zoom-chip { top: 6px; right: 6px; padding: 1px 7px; }
-.mmd-wrap svg .nodeLabel, .mmd-wrap svg .nodeLabel p, .viewer-port svg .nodeLabel p { color: #2d2a26 !important; }
+.mmd-wrap svg .nodeLabel, .mmd-wrap svg .nodeLabel p, .viewer-port svg .nodeLabel p { color: var(--g-ink) !important; }
 .mmd-wrap.pic svg { width: 100%; min-width: 680px; }
 .mmd-wrap svg .flowchart-link { stroke-width: 2px; stroke-linecap: round; }
 .mmd-wrap svg .edge-thickness-thick { stroke-width: 4px; }
-.mmd-wrap svg .edgeLabel, .mmd-wrap svg .edgeLabel rect { background-color: #fbf7ef !important; fill: #fbf7ef !important; }
-.mmd-wrap svg .node > :first-child, .viewer-port svg .node > :first-child, .mmd-wrap svg rect.actor, .viewer-port svg rect.actor { filter: drop-shadow(0 2px 2px rgba(91,70,48,.22)); }
-.mmd-wrap svg .cluster-label { font-weight: 700; }
+.mmd-wrap svg .edgeLabel, .mmd-wrap svg .edgeLabel rect, .mmd-wrap svg .labelBkg, .viewer-port svg .edgeLabel, .viewer-port svg .edgeLabel rect, .viewer-port svg .labelBkg { background-color: var(--g-bg1) !important; fill: var(--g-bg1) !important; }
+.mmd-wrap svg .node > :first-child, .viewer-port svg .node > :first-child, .mmd-wrap svg rect.actor, .viewer-port svg rect.actor { filter: drop-shadow(0 2px 2px var(--g-shade)); }
+.mmd-wrap svg .cluster-label, .viewer-port svg .cluster-label { font-weight: 700; translate: 0 4px; }
 .mmd-wrap.wide svg { max-width: none; }
 .mmd-wrap.ready { position: relative; cursor: zoom-in; transition: border-color .15s; }
 .mmd-wrap.ready:hover, .mmd-wrap.ready:focus-visible { border-color: var(--gold); }
@@ -179,7 +178,7 @@ a.lab-link::after { content: " ▸"; font-size: .8em; color: var(--gold); }
 .viewer-bar .vbtn:hover { border-color: var(--gold); }
 .viewer-bar .vclose { background: var(--tint); }
 .viewer-hint { width: 100%; font-size: 12px; color: var(--ink-2); }
-.viewer-port { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: #efe7d8; }
+.viewer-port { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: var(--g-bg2); }
 .viewer-port.dragging { cursor: grabbing; }
 .viewer-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .viewer-stage svg { display: block; max-width: none !important; background: var(--paper); border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
@@ -311,7 +310,7 @@ a.kref:hover { color: var(--info); }
     <button class="vbtn vclose" id="vClose" aria-label="关闭">✕ 关闭</button>
     <span class="viewer-hint">拖拽或滚轮平移 · Ctrl+滚轮 / 双指捏合 / + − 缩放 · 双击放大 · 0 适应屏幕 · Esc 关闭</span>
   </div>
-  <div class="viewer-port" id="viewerPort"><div class="viewer-stage" id="viewerStage"></div></div>
+  <div class="viewer-port fig" id="viewerPort"><div class="viewer-stage" id="viewerStage"></div></div>
 </div>
 
 <!--ICONS-->
