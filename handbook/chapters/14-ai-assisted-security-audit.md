@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业安全团队使用大语言模型执行代码审计、威胁建模、日志分诊、漏洞研究和渗透测试的全部活动，包括内部团队和受托的外部审计方。
 > 责任角色：应用安全负责人（主责）；安全运营团队、研发负责人、AI 平台负责人、数据保护官（协同）
 > 控制前缀：AUD
-> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[P10 产品自身的风险与落地难点](../products/P10-risks-challenges.md)、[05 AI 辅助研发](05-ai-assisted-development.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)、[23 AI 赋能安全测试、数据与合规](23-ai-for-testing-data-compliance.md)
+> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[P10 产品自身的风险与落地难点](../products/P10-risks-challenges.md)、[05 AI 辅助研发](05-ai-assisted-development.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)、[23 AI 赋能安全测试](23-ai-for-security-testing.md)
 > 交互工具：[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -127,7 +127,7 @@
 
 ### 4.5 覆盖说明与渗透测试 Agent
 
-渗透测试 Agent（AI Penetration Testing Agent）：能自己探测目标、选择攻击方法并实际利用漏洞的 AI 系统。它与代码审计不同：代码审计读取副本，渗透测试操作真实的目标。所以它的主要风险不是说错，而是做错。两者怎样互相提供线索和证据，见 [23 章](23-ai-for-testing-data-compliance.md)第 2 节。
+渗透测试 Agent（AI Penetration Testing Agent）：能自己探测目标、选择攻击方法并实际利用漏洞的 AI 系统。它与代码审计不同：代码审计读取副本，渗透测试操作真实的目标。所以它的主要风险不是说错，而是做错。两者怎样互相提供线索和证据，见 [23 章](23-ai-for-security-testing.md)第 2 节。
 
 **AUD-17**（必须）在用于发布或合规的 AI 审计报告中，写明覆盖范围、没有检查的部分和停止的理由。（观测）理由：没有人能证明漏洞已经全部找到。读者要能区分"检查过，没有发现"和"没有检查"。内容至少包括：检查对象和覆盖比例、漏洞类别和使用的方法、运行次数。植入漏洞的召回率有数据时写数字，没有时写"未测量"。证据：报告、检查对象清单。
 
@@ -226,7 +226,7 @@ flowchart TB
 | 已知模式漏洞（注入、反序列化、路径遍历） | 高 | 模式清晰，训练数据充分 | 人工复现；PoC 或失败测试 |
 | 已修复漏洞的变体搜索 | 高 | 有明确参照样例 | 人工确认变体可达 |
 | 告警聚类、调查摘要和日志查询 | 高 | 文本归纳是模型强项 | 查询语句和引文由程序核对；抽样复核 |
-| 判断告警是否无害 | 中 | 独立测试中，五种常见设计都漏掉至少 40.4% 的攻击告警，见 [22 章](22-ai-for-security.md) 2.2 | 默认由人关闭；自动关闭只按 AUD-25 |
+| 判断告警是否无害 | 中 | 独立测试中，五种常见设计都漏掉至少 40.4% 的攻击告警，见 [24 章](24-ai-for-soc.md) 2.2 | 默认由人关闭；自动关闭只按 AUD-25 |
 | 依赖与配置检查 | 中 | 规则化工具更可靠，AI 适合解释 | 以确定性工具结果为准 |
 | 威胁建模初稿 | 中 | 能列出常见威胁，但不了解企业上下文 | 架构师逐条确认与补充 |
 | 认证与授权逻辑 | 中 | 需要理解角色模型和全局状态 | 人工构造越权测试用例 |

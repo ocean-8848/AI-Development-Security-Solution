@@ -85,7 +85,7 @@ uv run adss triage sample                             # 本周要抽查的告警
 | 怎样起作用 | 检查、记录。前提：定时运行；由人或 K17 处置告警 |
 | 完全做到的控制 | [DET-10](../chapters/15-monitoring-detection-response.md)、[AUD-25](../chapters/14-ai-assisted-security-audit.md) |
 | 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用 |
-| 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[22 章](../chapters/22-ai-for-security.md)第 2 节） |
+| 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[24 章](../chapters/24-ai-for-soc.md)第 2 节） |
 | 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](P08-verification.md) |
 | 局限 | 批处理，不是实时；突增和新值规则需要历史数据；生产环境把规则和字段迁移到 SIEM。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
 | 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。**分诊会错误地关闭真实攻击**，两个模型也会犯同样的错误。分析员看到建议后，会跟随建议。 |

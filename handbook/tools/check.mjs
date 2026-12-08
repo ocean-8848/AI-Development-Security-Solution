@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { sourcesHash } from './sources.mjs';
 import { stale } from './sync.mjs';
 import { draw } from './figures.mjs';
+import { audit as layers } from './layers.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -43,10 +44,12 @@ for (const [k, v] of Object.entries(byPrefix)) {
   expect(Math.max(...n) === n.length, `${k} 编号不连续`);
 }
 const risks = new Map();  // a risk number means one risk
-for (const p of chapters) for (const m of read(p).matchAll(/^\| ((?:[A-Z]{2,3}-)+\d{2}) \|/gm)) if (!/^(UC|K)/.test(m[1]) && !defs.has(m[1])) {
+for (const p of chapters) for (const m of read(p).matchAll(/^\| ((?:[A-Z]{2,3}-)+R?\d{1,2}) \|/gm)) if (!/^(UC|TH|K)/.test(m[1]) && !defs.has(m[1])) {
   expect(!risks.has(m[1]) || risks.get(m[1]) === p, `${m[1]} 在 ${rel(p)} 和 ${rel(risks.get(m[1]) ?? p)} 中含义不同`);
   risks.set(m[1], p);
 }
+// Every control and every numbered risk belongs to one topic of the layered view, and every external risk is in a topic or out of scope for a stated reason
+errors.push(...layers([...defs.keys()], [...risks.keys()]));
 
 // 2. The checklist in chapter 17 repeats every control with the same strength
 const list = new Map([...audit.matchAll(/^- \[ \] \*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm)].map(m => [m[1], m[2]]));

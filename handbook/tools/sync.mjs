@@ -2,12 +2,15 @@
 //   Source: product pages P01–P06 (name, bold one-liner, 完全做到的控制, 部分做到的控制, bold lead of 引入的风险 and 实现难点)
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module in tools/src/adss
-//   Derived: 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
+//           layers.mjs (layer → risk → control) and frameworks.mjs (external risk lists)
+//   Derived: sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
 //            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LAYERS, REFS, TRACKS, items, topics } from './layers.mjs';
+import { FRAMEWORKS, OUTSIDE } from './frameworks.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -73,6 +76,43 @@ export function derive() {
   const sc = join(HB, 'interactive/scenario-scoping.html');
   out.set(sc, swap(get(sc), /(?<=\/\* sync:controls \*\/\n)[\s\S]*?(?=\s*\/\* \/sync \*\/)/, '  var CONTROLS = [\n' + [...text].sort(([x], [y]) => x < y ? -1 : 1)
     .map(([c, t]) => '    ' + JSON.stringify([c, +t.startsWith('（必须'), group[c] ?? '', short(c).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')])).join(',\n') + '\n  ];', '定级工具的控制清单'));
+
+  // Layers: chapter 01 sections 2.1–2.3, the summary in README.md and the map. Phase of a control: its group in chapter 17. Support: the product pages.
+  const PH = ['准入', '约束', '观测', '响应'], phase = new Map(), ids = cs => Object.entries(cs.reduce((g, c) => ((g[c.slice(0, 3)] ??= []).push(c.slice(4)), g), {})).map(([k, v]) => `${k}-${v.sort().join('、')}`).join('；');
+  { let g = ''; for (const l of get(a).split('\n')) { const h = l.match(/^\*\*(准入|约束|观测|响应)\*\*$/), c = l.match(/^- \[ \] \*\*([A-Z]{3}-\d\d)\*\*/); if (h) g = h[1]; if (c) phase.set(c[1], g); } }
+  const level = c => full.has(c) ? 0 : part.has(c) ? 1 : 2, tally = cs => cs.reduce((n, c) => (n[level(c)]++, n), [0, 0, 0]), of = l => l.topics.flatMap(t => t.controls);
+  const chap = n => `[${n}](${basename(find(n))})`, hits = t => items.filter(i => i.topics.includes(t.id)).length, sumOf = k => LAYERS.reduce((n, l) => n + k(l), 0);
+  const head = l => `${l.n} ${l.name}`, one = find('01'), outs = items.filter(i => !i.topics.length), bare = topics.filter(t => tally(t.controls)[2] === t.controls.length);
+  const empty = LAYERS.flatMap(l => PH.filter(p => !of(l).some(c => phase.get(c) === p)).map(p => `${l.name}（${p}）`));
+  const s21 = ['"准入、约束、观测、响应"是控制所在的阶段。最后一列是 MVP 的支持程度：完全做到 / 部分做到 / 没有产品。没有产品的控制靠制度、流程、合同或其他系统落实。', '',
+    '| 层 | 要回答的问题 | 风险 | 控制 | 准入 | 约束 | 观测 | 响应 | MVP 支持 | 章节 |', '|---|---|---|---|---|---|---|---|---|---|',
+    ...[['一次请求经过的七层', LAYERS.filter(l => !l.across)], ['贯穿每一层的五件事', LAYERS.filter(l => l.across)]].flatMap(([, ls]) => ls.map(l => `| **${head(l)}** | ${l.ask}？ | ${l.topics.length} 类 | ${of(l).length} 条 | ${PH.map(p => of(l).filter(c => phase.get(c) === p).length || '**0**').join(' | ')} | ${tally(of(l)).join(' / ')} | ${l.chapters.map(chap).join('、')} |`)),
+    `| **合计** | — | **${topics.length} 类** | **${sumOf(l => of(l).length)} 条** | ${PH.map(p => `**${sumOf(l => of(l).filter(c => phase.get(c) === p).length)}**`).join(' | ')} | **${tally(LAYERS.flatMap(of)).join(' / ')}** | — |`, ''].join('\n');
+  const s22 = ['每一层用同一种格式。"外部条目"是第 2.3 节的清单中，有多少条归入这一类风险。"参考"是公开的产品、项目和指南，括号中是值得参考的部分；列出不代表推荐。', '', ...LAYERS.flatMap(l => [`**${head(l)}：${l.ask}？**`, '', '| 风险 | 怎样治理 | 控制 | MVP 支持 | 外部条目 |', '|---|---|---|---|---|',
+    ...l.topics.map(t => `| ${t.name} | ${t.plan} | ${ids(t.controls)} | ${tally(t.controls).join(' / ')} | ${hits(t) || '—'} |`), '', `参考：${REFS[l.n].map(([who, name, url, what]) => `${who} [${name}](${url})（${what}）`).join('；')}。`, ''])].join('\n');
+  const s23 = [`把 ${FRAMEWORKS.length} 份公开的风险清单逐条放进上面的表。共 ${items.length} 条：${items.length - outs.length} 条归入至少一类风险，${outs.length} 条在范围外，没有遗漏的条目。一条出现在多份清单中时，重复计算。归类由本方案完成，不是发布方的意见。`, '',
+    '| 清单 | 发布 | 条目 | 已归入 | 范围外 |', '|---|---|---|---|---|', ...FRAMEWORKS.map(f => { const x = items.filter(i => i.f === f.key), n = x.filter(i => !i.topics.length).length; return `| [${f.name}](${f.url}) | ${f.date} | ${x.length} | ${x.length - n} | ${n || '—'} |`; }), '',
+    '范围外的条目和原因：', '', '| 原因 | 条目 |', '|---|---|', ...Object.entries(OUTSIDE).map(([k, why]) => [why, outs.filter(i => i.out[0] === k)]).filter(([, x]) => x.length).map(([why, x]) => `| ${why} | ${x.map(i => `${i.name}（${i.id}）`).join('、')} |`), '',
+    '**从表中能看到的缺口**', '', `- 没有任何产品支持的风险有 ${bare.length} 类：${bare.map(t => `${t.name}（${t.layer.name}）`).join('、')}。`, ...empty.length ? [`- 没有控制的格子：${empty.join('、')}。这些层在该阶段依靠其他层的控制。`] : [],
+    '- 归入一类风险，只说明有对应的控制，不说明控制足够。控制是否有效，要用第 17 章的证据检查。', ''].join('\n');
+  for (const [h, body, next] of [['2.1 十二层一览', s21, '### 2.2 '], ['2.2 每一层的风险和方案', s22, '### 2.3 '], ['2.3 有没有遗漏', s23, '### 2.4 ']])
+    out.set(one, swap(get(one), new RegExp(`(?<=^### ${h.replace('.', '\\.')}\\n\\n)[\\s\\S]*?(?=^${next.replace('.', '\\.')})`, 'm'), body + '\n', `第 01 章 ${h}`));
+  const tracked = topics.filter(t => TRACKS[t.id]);
+  out.set(one, swap(get(one), /(?<=<!-- sync:tracks -->\n)[\s\S]*?(?=<!-- \/sync -->)/, [`${topics.length} 类风险中，${tracked.length} 类有明显的存量，适合拆成三条线：`, '', '| 层和场景 | ① 卡新增和更新 | ② 清存量 | ③ 定期巡查 | 看哪个数字 |', '|---|---|---|---|---|', ...tracked.map(t => `| **${head(t.layer)}**<br>${t.name} | ${TRACKS[t.id].join(' | ')} |`), ''].join('\n') + '\n', '第 01 章的三条线'));
+  // Chapter 22: the products taken apart in section 4 of chapters 23–29
+  const c22 = find('22'), cells = l => l.split('|').slice(1, -1).map(x => x.trim()), dis = ['23', '24', '25', '26', '27', '28', '29'].map(n => { const t = read(find(n)), rows = t.match(/^### 4\.\d+ 一眼对比\n[\s\S]*?((?:^\|.*\n)+)/m)?.[1].trim().split('\n').map(cells); if (!rows) throw new Error(`第 ${n} 章没有"一眼对比"表`); const k = rows[0].indexOf('来源'); if (k < 1) throw new Error(`第 ${n} 章的"一眼对比"没有"来源"一列`); return [n, t.match(/^# \d\d (.+)$/m)[1], rows.slice(2).map(r => [r[0], r[k]])]; });
+  out.set(c22, swap(get(c22), /(?<=<!-- sync:ai4s -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 领域 | 拆解的产品和项目（来源） |', '|---|---|', ...dis.map(([n, t, r]) => `| [${n} ${t}](${basename(find(n))}) | ${r.map(([a, b]) => `${a}（${b}）`).join('；')} |`), '', `共 ${dis.reduce((n, d) => n + d[2].length, 0)} 行。有的行包含几个相近的项目。`, ''].join('\n') + '\n', '第 22 章的产品目录'));
+  const total = tally(LAYERS.flatMap(of));
+  out.set(hr, swap(get(hr), /^十二层共 .*$/m, `十二层共 ${topics.length} 类风险、${sumOf(l => of(l).length)} 条控制。${FRAMEWORKS.length} 份公开风险清单的 ${items.length} 条中，${items.length - outs.length} 条已归入，${outs.length} 条写明了不管的原因。`, 'README 的分层摘要'));
+  const riskName = new Map(chapters.flatMap(p => [...read(p).matchAll(/^\| ((?:[A-Z]{2,3}-)+R?\d{1,2}) \| (.+?) \|(.+)$/gm)].map(m => [m[1], basename(p).startsWith('20-') ? m[3].split('|')[0].trim() : m[2]])));
+  const gm = join(HB, 'interactive/governance-map.html'), plain = t => t.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*`]/g, ''), home = c => [...chapters].find(p => new RegExp(`^(?:- )?\\*\\*${c}\\*\\*（`, 'm').test(read(p)) && !basename(p).startsWith('17-'));
+  const homes = new Map([...text.keys()].map(c => [c.slice(0, 3), 0])); for (const k of homes.keys()) homes.set(k, basename(home([...text.keys()].find(c => c.startsWith(k)))));
+  out.set(gm, swap(get(gm), /(?<=\/\* sync:map \*\/\n)[\s\S]*?(?=\s*\/\* \/sync \*\/)/, '  var MAP = ' + JSON.stringify({
+    layers: LAYERS.map(l => ({ n: l.n, name: l.name, ask: l.ask, across: !!l.across, refs: REFS[l.n], topics: l.topics.map(t => ({ id: t.id, name: t.name, plan: t.plan, tracks: (TRACKS[t.id] ?? []).map(plain), risks: t.risks.map(r => [r, plain(riskName.get(r) ?? '')]), controls: t.controls })) })),
+    controls: Object.fromEntries([...text].map(([c, t]) => [c, [+t.startsWith('（必须'), PH.indexOf(phase.get(c)), level(c), plain(short(c)), P.filter(x => x.full.includes(c)).map(x => x.k), P.filter(x => x.part.includes(c)).map(x => x.k)]])),
+    products: Object.fromEntries(P.map(x => [x.k, [x.name, x.file]])), homes: Object.fromEntries(homes),
+    lists: FRAMEWORKS.map(f => ({ key: f.key, name: f.name, date: f.date, items: items.filter(i => i.f === f.key).map(i => [i.id, i.name, i.topics, i.topics.length ? '' : OUTSIDE[i.out[0]]]) })) }) + ';', '分层治理地图'));
+
   // Count the checklist by group
   const  count = {}; let stage = -1;
   for (const l of get(a).split('\n')) {

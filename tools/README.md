@@ -123,7 +123,7 @@ Hook 在 Agent 安装、写入或加载 Skill、MCP 配置和规则文件之前�
 | Skill | 用途 |
 |---|---|
 | `skills/adss-scan/` | 指导 Agent 使用准入扫描器 |
-| `skills/secure-review/` | 评审代码变更：Agent 找问题，另一个子 Agent 反驳，`scripts/check_review.py` 核对引文和覆盖。方法见[第 22 章](../handbook/chapters/22-ai-for-security.md) 3.3 |
+| `skills/secure-review/` | 评审代码变更：Agent 找问题，另一个子 Agent 反驳，`scripts/check_review.py` 核对引文和覆盖。方法见[第 25 章](../handbook/chapters/25-ai-for-code-security.md) 3.3 |
 
 > 用户自己在终端运行 `claude mcp add` 或 `/plugin install` 时，没有 Hook 会触发。请用 `adss install` 代替；会话启动时，插件也会检查未登记和被改动的 Skill。
 

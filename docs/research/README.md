@@ -1,6 +1,6 @@
 # 调研报告
 
-截至 2026 年 12 月 7 日的公开资料。本报告回答一个问题：**自己写每个组件之前，已有的产品是怎样做的，哪些做法值得借鉴？**
+截至 2026 年 12 月 8 日的公开资料。本报告回答一个问题：**自己写每个组件之前，已有的产品是怎样做的，哪些做法值得借鉴？**
 
 | 文件 | 内容 |
 |---|---|
@@ -12,6 +12,11 @@
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |
 | [notes-ai-for-security.md](notes-ai-for-security.md) | 检索笔记原文（英文）：AI 用于安全运营、代码安全、终端安全 |
+| [notes-products-pentest.md](notes-products-pentest.md) | 检索笔记原文（英文）：AI 渗透测试产品的设计、效果和局限 |
+| [notes-products-soc.md](notes-products-soc.md) | 检索笔记原文（英文）：安全运营产品的设计、效果和局限 |
+| [notes-products-code.md](notes-products-code.md) | 检索笔记原文（英文）：代码安全产品的设计、效果和局限 |
+| [notes-products-data.md](notes-products-data.md) | 检索笔记原文（英文）：数据安全和合规产品的设计、效果和局限 |
+| [notes-products-domains.md](notes-products-domains.md) | 检索笔记原文（英文）：终端、云、身份、网络、情报、响应、反欺诈、意识和供应商的设计、效果和局限 |
 
 ## 1. 方法和可信度
 
@@ -36,7 +41,7 @@
 6. **沙箱逃逸有共同模式。** 沙箱内的进程写下一个文件，沙箱外的可信进程随后执行它。所以 Agent 不能写自己的配置文件、Hook 和 Git 配置。
 7. **同一个身份既写代码又部署，是最贵的错误。** Replit、PocketOS 和 Cline 三个事件都有这个条件。
 8. **审计的瓶颈从发现变成验证和修复。** AI 让发现变得便宜，没有让验证变得便宜。没有任何公开研究能证明一次 AI 审计已经找全漏洞。
-9. **有效的安全 AI 有相近的结构。** 规则先过滤，代码取证，范围很窄的模型判断，独立核对，最后由代码或人决定。见第 22、23 章。
+9. **有效的安全 AI 有相近的结构。** 规则先过滤，代码取证，范围很窄的模型判断，独立核对，最后由代码或人决定。见第 22 至 29 章。
 
 ## 3. 调研对设计的影响
 

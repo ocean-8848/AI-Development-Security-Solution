@@ -133,7 +133,7 @@ MVP 能做到：
 uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
 ```
 
-在编码 Agent 中评审漏洞时，使用 `secure-review` Skill。它先运行本闸门，再由 Agent 查找和反驳，最后由程序核对引文和覆盖。见 [22 AI 赋能安全](../chapters/22-ai-for-security.md) 3.3。
+在编码 Agent 中评审漏洞时，使用 `secure-review` Skill。它先运行本闸门，再由 Agent 查找和反驳，最后由程序核对引文和覆盖。见 [25 章](../chapters/25-ai-for-code-security.md) 3.3。
 
 | 项目 | 内容 |
 |---|---|

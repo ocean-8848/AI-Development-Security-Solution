@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as o from './objects.mjs';
+import { LAYERS } from './layers.mjs';
 
 const OUT = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'figures');
 const { INK, SOFT, RED, GREEN, BLUE, at, text, ground, box, dot, path, line, person, attacker, laptop, chatShot, server, robot, safe, coins, secretPaper, bug, pluginBox, lostKey, hookedMail, moneyGone, idCard, dome, padlock, gate, twoPeople, camera, stopButton, customerList, cross, tick, sheet, clipboard, cabinet, phone, webpage, photo, cloud, globe, bell, book, ledger, bricks, magnifier, calendar, parcel, key, pass, meter, mic, puzzle, stamp, board, modelFile, tag, envelope, codeShot, fakeCallShot, chat, says, step, shelf, plate, note, cable, drop, tab, svg } = o;
@@ -40,6 +41,21 @@ const glassed = art => dome(at(0, -10, art, .42)), noEntry = art => art + at(34,
 // ---------- scenes ----------
 const X = [128, 364, 600, 836, 1072];
 const SCENES = {
+  // The seven layers of one request and the five that cross them. Names and questions come from layers.mjs.
+  layers: (() => {
+    const art = { people: person(), decision: at(0, 0, stamp(), 1.3), app: laptop(), agent: robot(), model: at(0, 0, modelFile(), 1.5), data: cabinet(), runtime: server(), govern: clipboard('规则'), identity: key(), supply: parcel('组件'), build: at(0, 0, bricks(), .9), observe: at(0, -40, camera(), 1.3) };
+    const size = { people: .5, decision: .56, app: .5, agent: .52, model: .5, data: .48, runtime: .4 }, H = 104, top = 190, down = LAYERS.filter(l => !l.across), over = LAYERS.filter(l => l.across), base = top + 7 * H, cw = 92, x0 = 722;
+    return [1200, base + 66, `一次 AI 请求从上到下经过七层：${down.map(l => l.name).join('、')}。右边五件事贯穿每一层：${over.map(l => l.name).join('、')}。`,
+      tab(22, 18, '一次 AI 请求，从上到下经过 7 层', BLUE) + tab(x0, 18, '5 件事，每一层都要做', GREEN)
+      + down.map((l, i) => { const y = top + i * H - H; return box(64, y + 6, 1120, H - 8, 10, i % 2 ? '#f3f7fd' : '#e6eefb', 'stroke="#c3d3ea" stroke-width="1.5"') + at(150, y + H - 12, art[l.icon], size[l.icon])
+        + dot(232, y + H / 2 + 2, 19, BLUE) + text(232, y + H / 2 + 9.5, l.n, 21, { fill: '#fff', w: 700 }) + text(266, y + 47, l.name, 25, { a: 'start', w: 700 }) + text(266, y + 77, l.ask, 19, { a: 'start', fill: SOFT }) + text(700, y + 47, `${l.topics.length} 类风险`, 18, { a: 'end', fill: RED, w: 700 }); }).join('')
+      + line(`M38 ${top - H + 20} V${base - H - 26}`, BLUE, 8) + path(`M22 ${base - H - 30} L54 ${base - H - 30} L38 ${base - H - 4} Z`, BLUE)
+      + over.map((l, i) => { const x = x0 + i * cw, y = top - H - 24, h = 7 * H + 40; return box(x, y, cw - 10, h, 12, '#e2f4ea', 'stroke="#7cc3a0" stroke-width="2" fill-opacity=".94" filter="url(#soft)"')
+        + at(x + cw / 2 - 5, y + 92, art[l.icon], .68) + dot(x + cw / 2 - 5, y + 122, 18, GREEN) + text(x + cw / 2 - 5, y + 129, l.n, l.n > 9 ? 18 : 20, { fill: '#fff', w: 700 })
+        + [...l.name].map((c, j) => text(x + cw / 2 - 5, y + 178 + j * 30, c, 25, { w: 700 })).join('') + (a => a.map((t, k) => [...t].map((c, j) => text(x + cw / 2 - 5 + (a.length > 1 ? 15 - k * 30 : 0), y + 362 + j * 25, c, 18, { fill: SOFT })).join('')).join(''))(l.ask.split('，'))
+        + text(x + cw / 2 - 5, y + h - 16, `${l.topics.length} 类风险`, 15.5, { fill: RED, w: 700 }); }).join('')
+      + box(22, base - H + 34, 1162, 46, 12, '#eef2f7', 'stroke="#c5cfdb"') + text(603, base - H + 64, '横着看：这一层会出什么事。竖着看：这件事在每一层有没有做到。', 19, { w: 700 })].map((v, i) => i === 1 ? base - H + 96 : v);
+  })(),
   journey: [1200, 886, '一次提问从员工出发，经过电脑、服务器和 AI 应用，到达业务系统。每一站上方是可能出的事，下方是挡住它的办法。',
     tab(22, 20, '可能出什么事', RED)
     + note(X[0], 70, 'risk', secretPaper(), '把机密贴给 AI', '数据离开公司') + note(X[1], 70, 'risk', pluginBox(), '装了带毒的插件', '电脑里的文件被偷') + note(X[2], 70, 'risk', lostKey(), '钥匙丢在外面', '别人冒用你的 AI')
@@ -132,6 +148,9 @@ const SCENES = {
   blueprint: story('代码审计像看图纸，指出一扇可能没锁的门。测试的 AI 在隔离的地方去推，推开了才算证实。装上锁，再推一次，最后装上警铃。', [
     { art: bot() + at(62, -4, magnifier(), .7), t: '看图纸', hw: 74, say: ['这扇门好像没锁'] }, { art: glassed(robot()), t: '到副本推门', hw: 66, say: ['真的推开了'], c: RED }, { art: at(0, -4, padlock(), 1.3), t: '装上锁', hw: 52 }, { art: glassed(robot()), t: '再推一次', hw: 66, say: ['推不开了'], c: GREEN }, { art: at(0, -4, bell(), 1.3), t: '装上警铃', hw: 56 },
   ], ['哪扇门', '证据', '修好', '样本'], [[1, clipboard('任务'), '写清怎么推', '谁、哪扇、该怎样'], [2, noEntry(key()), '推不开要说原因', '不等于门没问题'], [4, okay(twoPeople()), '客人照样能进', '换几种推法再试'], [5, ledger(), '每一步留记录', '检查时拿得出来']], '每一步交出什么'),
+  pentest: story('渗透测试产品的五个部分：指挥看地图派活，工人一次只做一件事，在隔离的房间里动手，另一个人验收，最后写进报告。四道限制是：范围由网络挡住、钥匙不放在里面、限制速度和花费、随时能停。', [
+    { art: at(-14, -4, board(['资产', '试过', '证实']), 1.1) + at(62, 0, bot(), .5), t: '看地图派活', hw: 92 }, { art: bot(), t: '一次做一件', hw: 60 }, { art: glassed(webpage()), t: '在副本里动手', hw: 66 }, { art: at(0, -4, magnifier(), 1.3) + at(46, 0, person(), .62), t: '换一个人验收', hw: 74 }, { art: at(0, -4, sheet('报告'), 1.5), t: '写进报告', hw: 50 },
+  ], ['一个目标', '请求', '证据', '成立'], [[2, at(6, 0, gate()), '范围由网络挡', '清单外的去不了'], [2, noEntry(key()), '不放长期钥匙', '工具可能被反咬'], [3, meter(), '限速，限花费', '目标变慢就暂停'], [3, at(0, -22, stopButton(), 1.5), '随时能停', '量一量要多久']], '四道限制'),
   traces: story('一次攻击会留下三处痕迹：一次读了很多客户资料、读过外人的信又往外发、发往没见过的网址。三处都装了警铃。', [
     { art: webpage() + at(40, -2, line('M0 -70 V-24 C0 -2 -26 -4 -24 -22', '#4d5663', 5) + path('M-30 -18 L-24 -32 L-17 -20 Z', '#4d5663')), t: '网页藏着命令', hw: 62 }, { art: bot('bad'), t: 'AI 被带偏' }, { art: at(-16, -4, customerList(), 1.3) + at(16, 0, customerList(), 1.3), t: '读很多客户', hw: 60 }, { art: at(0, -10, envelope(), 1.3), t: '往外发邮件', hw: 64 }, { art: at(0, -4, globe(), 1.3), t: '去陌生网址', hw: 60 },
   ], ['读到', '查询', '打包', '寄出'], [[3, bell(), '一次读太多', '响铃'], [4, bell(), '听了外人还外发', '响铃'], [5, bell(), '网址没见过', '响铃']], '怎么发现'),
@@ -147,6 +166,43 @@ const SCENES = {
   experiment: story('实验：外人的邮件进来后，AI 想读客户清单，网关要求人确认；AI 想往外发，网关拒绝。', [
     { art: at(0, 0, hooked(1.3)), t: '外人的邮件', hw: 62 }, { art: bot(), t: '读完就降级' }, { art: at(0, -4, customerList(), 1.5), t: '想读客户清单', hw: 50 }, { art: at(0, -10, envelope(), 1.3), t: '想往外发', hw: 64 },
   ], ['读信', '请求', '请求'], [[3, twoPeople(), '停下，等人确认', '清单没有给 AI'], [4, at(6, 0, gate()), '直接拒绝', '没有邮件发出去']], '网关怎么做'),
+
+  // ---------- governance in three lines, and chapters 24–29 ----------
+  tracks: [W, 610, '水池的比喻。左边是进水口：一道闸机挡住不合格的新东西和更新。中间是水池：里面已有的旧问题一件件清出去，登记、替换或者停用。右边是巡查：有人按日历看水位，水位升高就回去找漏洞。',
+    box(14, 14, 972, 406, 14, '#f4f8fb', 'stroke="#cfdde8" stroke-width="1.5"')
+    + box(14, 150, 356, 46, 8, '#9aa7b4', 'stroke="#6f7d8b" stroke-width="2"') + box(14, 158, 356, 10, 5, '#c3ccd5') + path('M336 196 h34 v62 h-34 Z', '#8fc7e8', 'opacity=".75"')
+    + at(70, 152, parcel('新'), .72) + at(138, 152, bug(1.1)) + at(236, 152, gate(), .86) + at(318, 152, okay(parcel('新')), .62)
+    + box(322, 214, 384, 190, 12, '#eaf5fb', 'stroke="#7f93a5" stroke-width="5"') + box(325, 256, 378, 145, 10, '#8fc7e8', 'opacity=".75"') + line('M330 256 q24 -9 48 0 t48 0 t48 0 t48 0 t48 0 t48 0 t48 0 t34 0', '#4c95bf', 3)
+    + at(384, 388, lostKey(), .8) + at(474, 388, pluginBox(), .7) + at(556, 384, bug(1.5)) + at(632, 388, server(), .6)
+    + line('M556 300 V132', GREEN, 5, 'stroke-dasharray="3 10"') + path('M544 138 h24 l-12 -18 Z', GREEN) + [['登记', 446], ['替换', 556], ['停用', 666]].map(([t, x]) => at(x, 108, tag(t), .95)).join('')
+    + at(806, 404, person(), .95) + at(922, 404, calendar(), 1.1) + [270, 300, 330, 360].map(y => line(`M684 ${y} h18`, '#4d5663', 3)).join('') + at(704, 300, magnifier(), .85)
+    + [['卡新增和更新', '不合格的进不来', 172], ['清存量', '每一件都有去处', 500], ['定期巡查', '水位升高就找漏洞', 828]].map(([t, m, x], i) => box(x - 152, 438, 304, 92, 12, 'url(#cardG)', 'stroke="#a5d6bd" stroke-width="1.5"') + dot(x - 112, 470, 17, INK) + text(x - 112, 477, i + 1, 20, { fill: '#fff', w: 700 }) + text(x + 14, 478, t, 22, { w: 700 }) + text(x, 512, m, 18)).join('')
+    + text(500, 578, '顺序：先关小进水口，再清水池，然后一直有人看水位。', 20, { w: 700 })],
+  triage: story('告警分诊的五步：规则先筛一遍，程序收集证据，AI 判断，换一个 AI 反驳，最后由人决定。四条规矩是：没查到不等于没有、日志里也有坏人的话、后果重的直接给人、每周抽查关掉的。', [
+    { art: bell(), t: '规则先筛', hw: 54 }, { art: magnifier(), t: '收集证据', hw: 54 }, { art: bot(), t: 'AI 判断', hw: 60 }, { art: bot(), t: '另一个 AI 反驳', hw: 60 }, { art: person(), t: '人来决定', hw: 54 },
+  ], ['留下的', '证据', '结论', '有争议'], [[1, at(0, 0, twoPeople()), '后果重的给人', '不等 AI 的结论'], [2, noEntry(ledger()), '没查到不算没有', '两种结果分开写'], [3, hookedMail(), '日志里有坏话', '只当内容，不照做'], [5, calendar(), '每周抽查', '看关掉的对不对']], '四条规矩'),
+  codereview: story('AI 看代码的五步：程序列出要看的位置，AI 一次看一处，换一个 AI 反驳，在隔离的地方证明，最后由人合并。四条规矩是：没看的写出来、反驳的看不到理由、房间里没有钥匙、写代码的不能批准。', [
+    { art: clipboard('位置'), t: '程序列位置', hw: 50 }, { art: laptop(codeShot()), t: 'AI 看一处', hw: 78 }, { art: bot(), t: '另一个 AI 反驳', hw: 60 }, { art: glassed(bug(2.2)), t: '隔离里证明', hw: 66 }, { art: person(), t: '人来合并', hw: 54 },
+  ], ['一处', '可疑', '成立', '证据'], [[1, ledger('账本'), '没看的写出来', '看了几处，漏了几处'], [3, noEntry(chat()), '不给看理由', '只看同一段代码'], [4, noEntry(key()), '房间里没有钥匙', '也连不到生产'], [5, twoPeople(), '换一个人批准', '写的人不能批']], '四条规矩'),
+  labeling: story('数据分级的五步：先列出数据，规则贴上有固定格式的标签，AI 对剩下的提出建议，数据负责人盖章，标签决定数据能去哪里。', [
+    { art: cabinet('数据'), t: '列出数据', hw: 50 }, { art: tag('身份证'), t: '规则先贴', hw: 50 }, { art: bot(), t: 'AI 提建议', hw: 60 }, { art: at(0, -6, stamp('同意'), 1.4), t: '负责人盖章', hw: 50 }, { art: at(8, 0, gate()), t: '门按标签放行', hw: 74 },
+  ], ['全部', '剩下的', '建议', '生效'], [[1, noEntry(clipboard()), '没定级的先当高', '不等全部做完'], [3, book('标签'), '只能从表里选', '编出来的不收'], [4, twoPeople(), '降级要两个人', '升级可以自动'], [5, parcel('诱饵'), '放诱饵试一试', '门拦住才算有用']], '四条规矩'),
+  evidence: story('合规核对的五步：规则书给出要求，程序从系统收集证据，AI 核对，换一个 AI 挑错，最后由人签字。', [
+    { art: book('要求'), t: '列出要求', hw: 50 }, { art: server(), t: '程序取证据', hw: 54 }, { art: bot(), t: 'AI 来核对', hw: 60 }, { art: bot(), t: '另一个 AI 挑错', hw: 60 }, { art: at(0, -6, stamp('签字'), 1.4), t: '人来签字', hw: 50 },
+  ], ['要什么', '证据', '结论', '有疑问'], [[1, calendar(), '规则一变就重查', '写明是哪一版'], [2, ledger('证据'), '证据来自系统', '有日期，有来源'], [3, noEntry(sheet('符合')), '没证据就写没有', '留空比写错好'], [5, at(0, 0, person(), .5), '签字的人负责', 'AI 不能签']], '四条规矩'),
+  infra: columns('终端、云、身份和网络，各有一种常见的错误和办法：先推给一小批，程序查全而 AI 只读，先停用再删除，先只记录再阻断。', [
+    [laptop(), '终端', [at(0, 0, laptop(), .7) + at(34, -60, cross(), .8), '一次更新全停', '电脑同时打不开'], [meter(), '先推给一小批', '出错就自动停下']],
+    [cloud('云'), '云', [noEntry(clipboard()), '只看了第一页', '就说没有问题'], [okay(clipboard('全部')), '程序查全', 'AI 只看，不改']],
+    [idCard(), '身份', [lostKey(), '权限只加不减', '复核时全点同意'], [padlock(), '先停用，再删除', '留一个应急账号']],
+    [globe(), '网络', [at(0, 0, person(), .5) + at(34, -62, cross(), .8), '正常客人被拦', '规则改错了'], [at(0, -32, camera(), .95), '先只记录，再拦', '看完一个月再开']],
+  ], '业务停了，坏人还在里面'),
+  threats: columns('情报、事件响应、反欺诈、安全意识和供应商，各有一种错误的结论和证明的办法：回到原文、指向日志、回拨电话、看上报、列出缺少的。', [
+    [book('情报'), '威胁情报', [sheet('转述'), '转述写错了', '拿它去封禁'], [magnifier(), '回到原文', '每条写明出处']],
+    [bell(), '事件响应', [at(0, 0, bot('bad'), .55), 'AI 编出经过', '被当成事实'], [ledger('日志'), '每句指向日志', '人再查一遍']],
+    [phone(), '反欺诈', [at(0, 0, laptop(fakeCallShot()), .66), '声音和脸都像', '检测也认不出'], [at(0, 0, phone(), .8), '挂断，再打回去', '号码从通讯录找']],
+    [person(), '安全意识', [hookedMail(), '考试都通过', '真邮件还是点'], [at(0, -22, stopButton(), 1.5), '一键上报', '看上报有多快']],
+    [parcel('供应商'), '供应商', [sheet('摘要'), '只读了摘要', '缺的没人发现'], [clipboard('缺少'), '列出缺了什么', '只追问缺的']],
+  ], '错的结论被当成事实'),
 
   // ---------- chapter 01 and 17 ----------
   entrances: [W, 690, '坏人的五个入口：直接对 AI 说、在信和网页里藏话、发布带毒插件、弄脏资料库、欺骗员工。前四个都通向 AI。AI 动手之前有一道闸机。插件可以绕过 AI 直接动手。员工可能把机密直接交出去。',

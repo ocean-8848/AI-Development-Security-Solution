@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业全部 S1–S3 AI 系统的日志采集、威胁检测、事件响应和持续测试，包括 AI 应用、Agent、插件、模型调用和 AI SaaS 账号。
 > 责任角色：安全运营中心（主责）；AI 平台负责人、事件响应团队、数据保护官、业务系统负责人（协同）
 > 控制前缀：DET
-> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[14 AI 辅助安全审计](14-ai-assisted-security-audit.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)
+> 关联章节：[24 AI 赋能安全运营](24-ai-for-soc.md)、[01 全景与威胁模型](01-landscape-threat-model.md)、[07 Agent 与自动化](07-agent-automation.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[14 AI 辅助安全审计](14-ai-assisted-security-audit.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)
 > 交互工具：[攻击路径模拟器](../interactive/attack-path-simulator.html)、[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -180,7 +180,7 @@ flowchart TB
     end
     subgraph ANA["③ 检测与分诊"]
         direction LR
-        SIEM["🚨 SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 22 章）<br/>关闭条件 AUD-25"]
+        SIEM["🚨 SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 24 章）<br/>关闭条件 AUD-25"]
     end
     subgraph RESP["④ 响应"]
         direction LR

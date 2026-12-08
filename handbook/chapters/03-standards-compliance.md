@@ -3,7 +3,7 @@
 > 适用范围：本章适用于需要证明 AI 安全控制符合外部标准或法规的企业，包括在中国境内提供生成式 AI 服务、向欧盟市场提供或部署 AI 系统、处理个人信息或向境外传输数据的企业。
 > 责任角色：法务与合规负责人（主责）；CISO / 安全负责人、数据保护官、业务责任人、内部审计（协同）
 > 控制前缀：CMP
-> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[02 AI 安全治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)、[23 AI 赋能安全测试、数据与合规](23-ai-for-testing-data-compliance.md)
+> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[02 AI 安全治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)、[27 AI 赋能合规](27-ai-for-compliance.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[成熟度自评](../interactive/maturity-assessment.html)
 
 > 最后核对：2026-12-04
@@ -306,20 +306,24 @@ EU AI Act 于 2024-08-01 生效，按阶段适用。2026-07，欧盟发布 Regul
 | 第 72 条 | 上市后监测 | DET；GOV-11 |
 | 第 73 条 | 严重事件报告 | CMP-10；DET |
 
-### 5.6 OWASP Top 10 for LLM Applications 2025
+### 5.6 OWASP Top 10 for LLM Applications 2026
 
-| 编号 | 风险 | 本方案对应 |
-|---|---|---|
-| LLM01:2025 | 提示注入（Prompt Injection） | APP；AGT；01 章第 4.1 节原则 |
-| LLM02:2025 | 敏感信息泄露 | DAT；OUT；USE |
-| LLM03:2025 | 供应链 | SCM；GOV-04 |
-| LLM04:2025 | 数据与模型投毒 | DAT；MDL |
-| LLM05:2025 | 不当输出处理 | OUT；DEV |
-| LLM06:2025 | 过度代理（Excessive Agency） | AGT；IAM |
-| LLM07:2025 | 系统提示泄露 | APP；OUT |
-| LLM08:2025 | 向量与嵌入弱点 | APP；DAT |
-| LLM09:2025 | 错误信息（Misinformation） | OUT；BIZ |
-| LLM10:2025 | 无限制消耗（Unbounded Consumption） | APP；DET |
+2026-08 发布。从第 3 条起，编号的含义与 2025 版不同，所以引用时必须带年份。
+
+| 2026 编号 | 风险 | 2025 编号 | 本方案对应 |
+|---|---|---|---|
+| LLM01:2026 | 提示注入（Prompt Injection） | 01 | APP；AGT；01 章第 4.1 节原则 |
+| LLM02:2026 | 敏感信息泄露 | 02 | DAT；OUT；USE |
+| LLM03:2026 | 过度代理（Excessive Agency） | 06 | AGT；IAM |
+| LLM04:2026 | 供应链 | 03 | SCM；GOV-04 |
+| LLM05:2026 | 数据与模型投毒 | 04 | DAT；MDL |
+| LLM06:2026 | 无限制消耗（Unbounded Consumption） | 10 | APP；DET |
+| LLM07:2026 | 错误信息（Misinformation） | 09 | OUT；BIZ |
+| LLM08:2026 | 隐藏上下文暴露（2025 版叫系统提示泄露） | 07 | APP；OUT |
+| LLM09:2026 | 向量与嵌入弱点 | 08 | APP；DAT |
+| LLM10:2026 | 输出处理不当（Improper Output Handling） | 05 | OUT；DEV |
+
+来源：[OWASP GenAI LLM Top 10 2026](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/)。更多清单的逐条对应见 [第 01 章第 2.3 节](01-landscape-threat-model.md)。
 
 ### 5.7 OWASP Top 10 for Agentic Applications（2026 版）
 
@@ -340,7 +344,7 @@ OWASP GenAI 安全项目于 2025-12 发布该清单，版本标注为 2026。
 
 ### 5.8 MITRE ATLAS
 
-MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT&CK 相同。ATLAS 持续更新，近年新增了针对生成式 AI 和 Agent 的技术。下表按战术层对应；技术编号以 ATLAS 官网当前版本为准。
+MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT&CK 相同。下表按 v2026.11（2026-11 发布）的 16 个战术对应。ATLAS 从 2026 年 5 月起每月更新，技术编号以官网当前版本为准。来源：[发布记录](https://github.com/mitre-atlas/atlas-data/releases)。
 
 | ATLAS 战术 | 典型技术（示例） | 本方案对应 |
 |---|---|---|
@@ -350,7 +354,8 @@ MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT
 | 执行、持久化 | 通过插件或 Agent 执行命令、投毒持久化 | AGT；SCM；DAT |
 | 权限提升、防御规避 | 越狱、规避检测 | MDL；AGT；DET |
 | 凭证访问、发现、收集 | 窃取 Agent 凭证、枚举工具和数据 | IAM；AGT |
-| AI 攻击准备 | 构造对抗样本、制作投毒数据 | MDL；DAT |
+| AI 攻击适配（2026-08 前叫 AI 攻击准备） | 构造对抗样本、制作投毒数据 | MDL；DAT |
+| 横向移动、命令与控制 | 从被控制的 Agent 进入其他系统；用 AI 服务传递指令 | AGT；IAM；EDG；DET |
 | 数据外泄 | 通过推理 API 或工具调用外泄 | DAT；OUT；DET |
 | 影响 | 拒绝服务、成本滥用、操纵输出 | APP；BIZ；DET |
 
@@ -372,6 +377,7 @@ MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT
 | GB/T 45654-2025《网络安全技术 生成式人工智能服务安全基本要求》 | 2025-04-25 发布；2025-11-01 实施 | 训练数据安全、模型安全、安全措施、安全评估要求 | CMP-04；DAT；MDL；OUT |
 | TC260《人工智能安全治理框架》1.0 版 | 2024-09 发布 | 内生安全风险与应用安全风险；技术应对与综合治理措施 | 01 章；GOV |
 | TC260《人工智能安全治理框架》2.0 版 | 2025-09 发布 | 风险分类细化为技术内生、技术应用、应用衍生三类；新增模型开源风险、"可信应用、防范失控"原则 | 01 章；GOV；AGT；SCM |
+| TC260《人工智能安全治理框架》3.0 版 | 2026-09 发布 | 分为内生、应用、衍生三类风险；附件 2 专门列出智能体的风险。[官方页面](https://www.cac.gov.cn/2026-09/14/c_1791137092283345.htm) | 01 章第 2.3 节逐条对应；AGT；IAM |
 
 > 💡 注意：备案、登记的程序要求常通过监管机构通知和问答更新，没有单一的法规文本。实施 CMP-04 前，必须查阅属地网信部门的最新公告。
 

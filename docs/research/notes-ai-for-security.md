@@ -2,7 +2,7 @@
 
 检索笔记原文（英文），2026 年 12 月 7 日。由检索代理读取和汇总。正文采用的数字，作者另外打开原页或摘要核对过一遍；例外见下。
 
-结论写在[第 22 章](../../handbook/chapters/22-ai-for-security.md)和[第 23 章](../../handbook/chapters/23-ai-for-testing-data-compliance.md)。2026 年 12 月 8 日的第二批检索在最后的 D 节。
+结论写在[第 22 章](../../handbook/chapters/22-ai-for-security.md)至第 29 章。2026 年 12 月 8 日的第二批检索在最后的 D 节。
 
 第一批中，只由检索代理读过、作者没有再打开成功的来源：微软 Project Ire、字节跳动和携程的公众号文章、Sophos、CrowdStrike 根因分析、思科作者的论文、石溪大学论文、arXiv 2503.23175 和 2605.07515。
 
