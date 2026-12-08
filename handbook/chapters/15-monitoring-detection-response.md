@@ -180,7 +180,7 @@ flowchart TB
     end
     subgraph ANA["③ 检测与分诊"]
         direction LR
-        SIEM["🚨 SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 14 章）"]
+        SIEM["🚨 SIEM<br/>AI 检测用例 · 关联规则"] --> TRI["告警分诊<br/>可由 AI 辅助（第 22 章）<br/>关闭条件 AUD-25"]
     end
     subgraph RESP["④ 响应"]
         direction LR

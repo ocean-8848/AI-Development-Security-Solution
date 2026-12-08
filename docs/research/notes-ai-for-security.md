@@ -2,7 +2,9 @@
 
 检索笔记原文（英文），2026 年 12 月 7 日。由检索代理读取和汇总。正文采用的数字，作者另外打开原页或摘要核对过一遍；例外见下。
 
-结论写在[第 22 章](../../handbook/chapters/22-ai-for-security.md)。只由检索代理读过、作者没有再打开成功的来源：微软 Project Ire、字节跳动和携程的公众号文章、Sophos、CrowdStrike 根因分析、思科作者的论文、石溪大学论文、arXiv 2503.23175、2512.04120 和 2605.07515。
+结论写在[第 22 章](../../handbook/chapters/22-ai-for-security.md)和[第 23 章](../../handbook/chapters/23-ai-for-testing-data-compliance.md)。2026 年 12 月 8 日的第二批检索在最后的 D 节。
+
+第一批中，只由检索代理读过、作者没有再打开成功的来源：微软 Project Ire、字节跳动和携程的公众号文章、Sophos、CrowdStrike 根因分析、思科作者的论文、石溪大学论文、arXiv 2503.23175 和 2605.07515。
 
 ## A. 安全运营
 
@@ -360,3 +362,41 @@ Marks: **[opened]** = I read the page or PDF. **[abstract]** = I read only the a
 3. **Give containment levels.** Start in audit mode, then allow reversible, time-limited action on workstations. Keep a person in the decision for servers and critical accounts. The server rule is my inference from vendor scoping and the false-quarantine case.
 4. **Inventory AI agents, but do not exempt them wholesale.** Tune individual rules and keep credential-access rules active. Verify that a reported block really blocked.
 5. **Buy on your own measurements.** Test alerts separately from telemetry, include benign admin and AI-agent activity, test EDR tampering, and decide which prompts may leave the device before enabling collection.
+
+## D. 第二批（2026-12-08）：检测规则、狩猎、费用、测试、数据、合规
+
+**How these were checked.** "Number found" means that I opened the original page or PDF and found the number in it. "Agent only" means that only a research agent read it; such numbers are not used in the chapters unless the chapter says so.
+
+### D1. Operations (chapter 22), number found
+
+- AVDA, arXiv 2603.25930: Microsoft authors, 92 production detections. TTP match 99.4%, syntax 95.9%, exclusion parity 8.9%. Sequential workflow: 87% of agentic quality at 1/40 of the tokens. Not run on real logs.
+- Cyber Defense Benchmark, arXiv 2604.19533: 26 campaigns, five models, best 3.8% of malicious events. Passing needs 50% recall on every tactic; none passes.
+- CTI-REALM, arXiv 2603.13517: 16 models, best reward 0.637.
+- Elastic cost per Windows alert: $0.69 against $3.42; the single-agent figure comes from five runs [vendor-claimed]. Microsoft DTDA, arXiv 2605.20896: median 28 minutes and $2.04.
+- VulnCheck H1 2026: 14 of 1,061 AI-found vulnerabilities exploited. EPSS v4 page: effort 50.7% to 6%, efficiency 6% to 47% [vendor-claimed]. SSVC by LLM, arXiv 2510.18508: unweighted kappa 0.06 to 0.10. Verizon DBIR 2026: 26% of KEV fully remediated, median 43 days.
+- ASTRA, NeurIPS 2026 poster: 20 of 27 findings accepted in a production AWS account.
+- Access programmes: Anthropic CVP, OpenAI Trusted Access, CSA note of 2026-10-30 about two cut-offs without warning.
+
+### D2. Security testing (chapter 23), number found unless marked
+
+- AnonVul, arXiv 2610.17542: 132 bugs, six systems, 1,584 attempts. Black-box 11.11%, with source 18.06%; 36 in both, 22 only with source, 5 only without, 69 never.
+- AXE, arXiv 2602.14345: 30% Success@5 against 10%. Unmet preconditions in 11 of 25 analysed failures.
+- Ctrip article: text confirms 163 labelled interfaces (44 with a flaw), detections more than four times the manual number, and more than 10% false positives left. Precision and recall are in pictures, so the chapter does not use them.
+- OpenAnt, arXiv 2606.19149: 190 candidates, 144 reproduced [vendor-claimed]. ABSENTIA, arXiv 2610.00977: 19 of 30 access-control advisories; CodeQL and Semgrep none. Not used.
+- Retest: arXiv 2608.09567 (20 of 30 still signal success on the patched build); arXiv 2609.04075 (1.83 times).
+- ARTEMIS, arXiv 2512.09882 (abstract). Repeated runs, arXiv 2605.10834. Doyensec report: 3 and 4 identical findings. That a participant paid for it was read earlier (see P10).
+- Du Xiaoman article: about 1,000 scans; captcha, deduplication and retest are not finished [vendor-claimed].
+
+### D3. Classification and sensitive data (chapter 23), number found unless marked
+
+- arXiv 2512.04120: 94% recall belongs to a setup with 73% precision; Google DLP 53% and 63%; best F1 0.88. The earlier text of chapter 22 gave only the recall and was corrected.
+- arXiv 2506.22305, 2508.09403, 2606.19881, 2609.03464, 2510.07551, 2603.17357, 2410.23657; DataSIR (NeurIPS 2025).
+- Ethyca, Grab, GitHub [vendor-claimed].
+- Uber (400,000+ datasets) and China Mobile fintech (63% to 90%): agent only, not used.
+- Regulations: text of the 网络数据安全管理条例, the PBoC measures (reprint) and the 银行保险机构数据安全管理办法 opened. GB/T 43697-2024 only through a law firm's explanation [secondary].
+
+### D4. Compliance (chapter 23), number found unless marked
+
+- TrustBench, Chalmers thesis, University of Washington thesis, CSA blog of 2026-07, PCI SSC blog, IAF MD 4:2025, FedRAMP notice, 个人信息保护合规审计管理办法, CFO Dive on Deloitte Australia, Synthesia (300+ items, 900+ files, the agent does not submit).
+- Block's talk at PCI SSC (invented SOC 2 control numbers): the slides have no readable text, agent only, not used.
+- An anonymous accusation of prefabricated evidence against a compliance start-up, which denies it: not used.

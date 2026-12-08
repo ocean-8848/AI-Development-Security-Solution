@@ -3,7 +3,7 @@
 > 适用范围：本章适用于需要证明 AI 安全控制符合外部标准或法规的企业，包括在中国境内提供生成式 AI 服务、向欧盟市场提供或部署 AI 系统、处理个人信息或向境外传输数据的企业。
 > 责任角色：法务与合规负责人（主责）；CISO / 安全负责人、数据保护官、业务责任人、内部审计（协同）
 > 控制前缀：CMP
-> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[02 AI 安全治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)
+> 关联章节：[01 全景与威胁模型](01-landscape-threat-model.md)、[02 AI 安全治理](02-ai-governance.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[15 监控与响应](15-monitoring-detection-response.md)、[17 审计与成熟度](17-audit-checklist-maturity.md)、[23 AI 赋能安全测试、数据与合规](23-ai-for-testing-data-compliance.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[成熟度自评](../interactive/maturity-assessment.html)
 
 > 最后核对：2026-12-04

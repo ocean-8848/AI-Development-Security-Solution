@@ -3,7 +3,7 @@
 > 适用范围：本章适用于进入 AI 系统的全部数据，包括提示与上传、RAG 知识库、训练与微调数据、向量库、模型调用日志，以及 AI 供应商侧保存的数据。员工直接使用 AI 工具时的数据规则见 [04 员工使用 AI](04-employee-ai-assistants.md)。
 > 责任角色：数据保护官 / 数据安全负责人（主责）；安全负责人、数据平台团队、AI 平台团队、法务与合规（协同）
 > 控制前缀：DAT
-> 关联章节：[03 标准与合规](03-standards-compliance.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[09 模型安全](09-model-security.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)
+> 关联章节：[03 标准与合规](03-standards-compliance.md)、[06 AI 应用与 RAG](06-ai-applications-rag.md)、[09 模型安全](09-model-security.md)、[11 AI 供应链](11-ai-supply-chain.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[23 AI 赋能安全测试、数据与合规](23-ai-for-testing-data-compliance.md)
 > 交互工具：[使用场景定级与控制选取](../interactive/scenario-scoping.html)、[防御架构探索器](../interactive/defense-architecture.html)
 
 ## 1. 概述

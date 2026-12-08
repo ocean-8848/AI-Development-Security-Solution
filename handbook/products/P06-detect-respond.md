@@ -26,7 +26,7 @@ flowchart TB
     end
     subgraph B["② 检测 · K16"]
         direction LR
-        b1["匹配 · 计数 · 序列<br/>突增 · 新值 · 中断"] --> b2["🚨 告警<br/>证据 · 建议的剧本"]
+        b1["匹配 · 计数 · 序列<br/>突增 · 新值 · 中断"] --> b2["🚨 告警<br/>证据 · 建议的剧本"] --> b3["分诊<br/>取证 · 判断 · 反驳"] --> b4["✋ 人决定<br/>一小类可自动关闭"]
     end
     subgraph C["③ 响应 · K17"]
         direction LR
@@ -42,6 +42,7 @@ flowchart TB
 读图要点：
 
 - 止损不需要 Agent 配合。K17 在网关、身份和密钥库三个地方同时停用它。
+- 分诊只能关闭告警或者交给人，不能执行止损。
 - 日志中断也会告警（UC-12）。攻击者关闭日志时，不会变成"没有告警"。
 - 局限：能改写状态目录的人，可以重写整份日志。生产环境要把事件实时发送到另一个系统。
 
@@ -62,6 +63,9 @@ MVP 能做到：
 - 告警带证据和建议的剧本。重复运行不产生重复告警。
 - 导入外部事件。按 OpenTelemetry GenAI 约定导出。
 - 事件写入哈希链，修改任何一条都能被发现。
+- 关闭以后，同一对象又有新事件时，告警重新打开。
+- 告警分诊：代码收集五类证据，一个模型判断，另一个上下文反驳，代码决定能不能关闭。现有四类告警的处理指南：新外部域名（UC-06）、大量检索（UC-07）、连续拒绝（UC-08）、登录失败（UC-16）。其他告警交给人。
+- 每类告警从影子开始，再到建议、自动关闭。升级需要安全人员操作和回放证明。更换模型、提示或指南后，回到影子。
 
 ```bash
 uv run adss siem run                                # 运行检测规则
@@ -69,20 +73,24 @@ uv run adss siem alerts
 uv run adss siem show <告警编号>
 uv run adss siem ingest <外部事件.jsonl>
 uv run adss siem otel
+uv run adss siem close <告警编号> --by <人员> --note <说明> --verdict benign
+uv run adss triage replay samples/triage/cases.yaml   # 测量漏报和误报，需要模型端点
+uv run adss triage run <告警编号>                     # 分诊一条告警
+uv run adss triage sample                             # 本周要抽查的告警
 ```
 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 统一遥测字段；会话与输入来源关联；必选检测用例；采集完整性监控；用量突增告警 |
 | 怎样起作用 | 检查、记录。前提：定时运行；由人或 K17 处置告警 |
-| 完全做到的控制 | [DET-10](../chapters/15-monitoring-detection-response.md) |
+| 完全做到的控制 | [DET-10](../chapters/15-monitoring-detection-response.md)、[AUD-25](../chapters/14-ai-assisted-security-audit.md) |
 | 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用 |
-| 设计参考 | Sigma 关联规则 |
-| 验证 | 自动化测试 |
-| 局限 | 批处理，不是实时；突增和新值规则需要历史数据；生产环境把规则和字段迁移到 SIEM |
-| 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。 |
-| 实现难点 | **没有"正常的 AI 行为"可以对照。** 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。 |
-| 降低方法 | 默认只保存摘要和哈希。日志访问另外授权并记录。分析日志的模型没有写权限。每条规则写明预期告警量 |
+| 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[22 章](../chapters/22-ai-for-security.md)第 2 节） |
+| 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](P08-verification.md) |
+| 局限 | 批处理，不是实时；突增和新值规则需要历史数据；生产环境把规则和字段迁移到 SIEM。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
+| 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。**分诊会错误地关闭真实攻击**，两个模型也会犯同样的错误。分析员看到建议后，会跟随建议。 |
+| 实现难点 | **没有"正常的 AI 行为"可以对照。** 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。分诊缺少有标签的真实攻击：0 次漏报也需要 73 个攻击案例，才能说明漏报率低于 5%。 |
+| 降低方法 | 默认只保存摘要和哈希。日志访问另外授权并记录。分析日志的模型没有写权限。每条规则写明预期告警量。分诊按 AUD-25：涉及 L3 数据或 R2 操作的告警直接交给人；影子阶段不显示结论；每周抽查 |
 | 生产选择 | 采购 + 开源规范。示例：SIEM；OpenTelemetry GenAI 语义约定 |
 
 ### <a id="k17"></a>K17 止损编排

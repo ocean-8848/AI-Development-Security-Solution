@@ -19,7 +19,7 @@
 | 实物图和结构图的图标 | `handbook/tools/figures.mjs`、`objects.mjs` | `handbook/figures/*.svg`，禁止手工修改 |
 | 网页 | `handbook/` 的 Markdown、`figures/` 和 `interactive/` | `handbook/dist/`，禁止手工修改 |
 
-P、T 页面和第 01、17、18、19、22 章不定义控制要求，只引用编号。
+P、T 页面和第 01、17、18、19、22、23 章不定义控制要求，只引用编号。
 
 ## 2. 怎样修改
 
