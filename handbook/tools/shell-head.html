@@ -148,16 +148,20 @@ a.lab-link::after { content: " ▸"; font-size: .8em; color: var(--gold); }
 .mmd-wrap { margin: 18px 0; padding: 16px; overflow-x: auto; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
 .mmd-wrap pre.mmd { margin: 0; font-family: var(--f-mono); font-size: 12px; color: var(--ink-2); white-space: pre-wrap; }
 .mmd-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-/* 3b1b 风格：深色画布、细线条、无阴影 */
-.mmd-wrap { background: #0e0e10; border-color: #26262b; border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.16); }
-.mmd-wrap pre.mmd { color: #b4b2aa; }
-.mmd-wrap.ready:hover, .mmd-wrap.ready:focus-visible { border-color: #f0b90b; }
-.mmd-wrap .zoom-chip { background: #1a1a1e; color: #d9d6cc; border-color: #33333a; }
-.mmd-wrap.pic { padding: 0; background: #f8f3e9; border-color: #e3d8c4; box-shadow: 0 8px 24px rgba(91,70,48,.12); }
+/* 浅色纸面，与实物图同一种画风 */
+.mmd-wrap { background: #fbf7ef; border-color: #e3d8c4; border-radius: 16px; box-shadow: 0 8px 24px rgba(91,70,48,.12); }
+.mmd-wrap pre.mmd { color: #5b4630; }
+.mmd-wrap.ready .zoom-chip { background: #fffdf8; color: #5b4630; border-color: #e3d8c4; }
+.mmd-wrap.ready { padding-top: 42px; }
+.mmd-wrap.pic { padding: 0; }
+.mmd-wrap.ready.pic .zoom-chip { top: 6px; right: 6px; padding: 1px 7px; }
+.mmd-wrap svg .nodeLabel, .mmd-wrap svg .nodeLabel p, .viewer-port svg .nodeLabel p { color: #2d2a26 !important; }
 .mmd-wrap.pic svg { width: 100%; min-width: 680px; }
-.mmd-wrap.pic .zoom-chip { background: #fffdf8; color: #5b4630; border-color: #e3d8c4; }
-.mmd-wrap svg .flowchart-link { stroke-width: 1.4px; stroke-linecap: round; }
-.mmd-wrap svg .edgeLabel, .mmd-wrap svg .edgeLabel rect { background-color: #0e0e10 !important; fill: #0e0e10 !important; }
+.mmd-wrap svg .flowchart-link { stroke-width: 2px; stroke-linecap: round; }
+.mmd-wrap svg .edge-thickness-thick { stroke-width: 4px; }
+.mmd-wrap svg .edgeLabel, .mmd-wrap svg .edgeLabel rect { background-color: #fbf7ef !important; fill: #fbf7ef !important; }
+.mmd-wrap svg .node > :first-child, .viewer-port svg .node > :first-child, .mmd-wrap svg rect.actor, .viewer-port svg rect.actor { filter: drop-shadow(0 2px 2px rgba(91,70,48,.22)); }
+.mmd-wrap svg .cluster-label { font-weight: 700; }
 .mmd-wrap.wide svg { max-width: none; }
 .mmd-wrap.ready { position: relative; cursor: zoom-in; transition: border-color .15s; }
 .mmd-wrap.ready:hover, .mmd-wrap.ready:focus-visible { border-color: var(--gold); }
@@ -174,7 +178,7 @@ a.lab-link::after { content: " ▸"; font-size: .8em; color: var(--gold); }
 .viewer-bar .vbtn:hover { border-color: var(--gold); }
 .viewer-bar .vclose { background: var(--tint); }
 .viewer-hint { width: 100%; font-size: 12px; color: var(--ink-2); }
-.viewer-port { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: #0e0e10; }
+.viewer-port { position: relative; flex: 1; overflow: hidden; cursor: grab; touch-action: none; background: #efe7d8; }
 .viewer-port.dragging { cursor: grabbing; }
 .viewer-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .viewer-stage svg { display: block; max-width: none !important; background: var(--paper); border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
@@ -309,6 +313,7 @@ a.kref:hover { color: var(--info); }
   <div class="viewer-port" id="viewerPort"><div class="viewer-stage" id="viewerStage"></div></div>
 </div>
 
+<!--ICONS-->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.15.0/mermaid.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script>

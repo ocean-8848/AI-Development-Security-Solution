@@ -16,7 +16,7 @@
 | 模块对应哪个组件 | `tools/src/adss/*.py` 第一行的 K 编号 | `tools/README.md` 的组件表 |
 | T、R、L、S 分级 | 第 01 章 4.2 节和第 5 节 | — |
 | 决策矩阵 | 第 07 章 4.0 节 | `gate.py` 和交互工具由人同步，`check.mjs` 比较 |
-| 实物图 | `handbook/tools/figures.mjs` | `handbook/figures/*.svg`，禁止手工修改 |
+| 实物图和结构图的图标 | `handbook/tools/figures.mjs`、`objects.mjs` | `handbook/figures/*.svg`，禁止手工修改 |
 | 网页 | `handbook/` 的 Markdown、`figures/` 和 `interactive/` | `handbook/dist/`，禁止手工修改 |
 
 P、T 页面和第 01、17、18、19、22 章不定义控制要求，只引用编号。

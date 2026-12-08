@@ -14,7 +14,7 @@ export function convert(md, mdPath, mdMap, { bookDir = 'handbook', pictures = {}
       image(href, title, alt) {
         const file = path.posix.normalize(path.posix.join(base, href));
         if (!pictures[file]) throw new Error(`${mdPath}: 没有这张图 ${href}`);
-        return `<div class="mmd-wrap ready pic" tabindex="0" role="button" aria-label="放大查看：${esc(alt)}"><span class="zoom-chip">⤢ 点击放大</span>${pictures[file].trim()}</div>`;
+        return `<div class="mmd-wrap ready pic" tabindex="0" role="button" aria-label="放大查看：${esc(alt)}"><span class="zoom-chip">⤢</span>${pictures[file].trim()}</div>`;
       },
       code(code, lang) {
         if (lang === 'mermaid') return `<div class="mmd-wrap"><pre class="mmd">${esc(code)}</pre></div>\n`;

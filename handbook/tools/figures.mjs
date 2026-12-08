@@ -1,121 +1,41 @@
-// Draws the illustrations in handbook/figures/. Objects look like the real thing: a person, a laptop, a server, a gate.
-// Every object stands on y = 0 and is centred on x = 0, so a scene only says what stands where.
+// Draws the illustrations in handbook/figures/ with the objects of objects.mjs.
 // Usage: node figures.mjs        Edit this file, never the SVG files.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as o from './objects.mjs';
 
 const OUT = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'figures');
-const INK = '#2d2a26', SOFT = '#6d675e', RED = '#b3261e', GREEN = '#0d6b48', BLUE = '#2b5fb4';
-const FONT = `font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif"`;
+const { INK, SOFT, RED, GREEN, BLUE, at, text, ground, box, dot, path, line, person, attacker, laptop, chatShot, server, robot, safe, coins, secretPaper, bug, pluginBox, lostKey, hookedMail, moneyGone, idCard, dome, padlock, gate, twoPeople, camera, stopButton, customerList, cross, tick, sheet, clipboard, cabinet, phone, webpage, photo, cloud, globe, bell, book, ledger, bricks, magnifier, calendar, parcel, key, pass, meter, mic, puzzle, stamp, board, modelFile, tag, envelope, codeShot, fakeCallShot, chat, says, step, shelf, plate, note, cable, drop, tab, svg } = o;
 
-// ---------- paint ----------
-const lin = (id, stops, v = 1) => `<linearGradient id="${id}" x1="0" y1="0" x2="${v ? 0 : 1}" y2="${v ? 1 : 0}">${stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a === undefined ? '' : ` stop-opacity="${a}"`}/>`).join('')}</linearGradient>`;
-const rad = (id, stops, cx = .38, cy = .3) => `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r=".8">${stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a === undefined ? '' : ` stop-opacity="${a}"`}/>`).join('')}</radialGradient>`;
-const PAINT = {
-  wall: lin('wall', [[0, '#fdfbf6'], [1, '#f3ecdf']]), wood: lin('wood', [[0, '#d9ab74'], [.2, '#c8935a'], [1, '#a87141']]), woodEdge: lin('woodEdge', [[0, '#94602f'], [1, '#7a4c22']]),
-  skin: rad('skin', [[0, '#ffdcc0'], [1, '#eeb48c']]), skin2: rad('skin2', [[0, '#e2b08a'], [1, '#bd8058']]), hair: lin('hair', [[0, '#5a4334'], [1, '#2f221b']]), hair2: lin('hair2', [[0, '#3c3f4a'], [1, '#1e2027']]),
-  shirt: lin('shirt', [[0, '#5b93e6'], [1, '#2f62b5']]), shirt2: lin('shirt2', [[0, '#57b894'], [1, '#23805d']]), shirtBad: lin('shirtBad', [[0, '#4b4d57'], [1, '#23242b']]),
-  alu: lin('alu', [[0, '#f2f4f7'], [.5, '#cdd3da'], [1, '#a4acb6']]), bezel: lin('bezel', [[0, '#3a3f48'], [1, '#16181d']]), screen: lin('screen', [[0, '#eaf3ff'], [1, '#bcd6f7']]),
-  rack: lin('rack', [[0, '#555d69'], [1, '#262b33']]), rackSide: lin('rackSide', [[0, '#2d323a'], [1, '#14171b']]), unit: lin('unit', [[0, '#79828f'], [.5, '#596270'], [1, '#434b57']]),
-  shell: rad('shell', [[0, '#ffffff'], [.6, '#e9eef5'], [1, '#b9c5d4']], .35, .2), face: lin('face', [[0, '#25304a'], [1, '#0d1424']]), faceBad: lin('faceBad', [[0, '#5a1c22'], [1, '#22090c']]),
-  steel: lin('steel', [[0, '#c3ccd6'], [.5, '#8e9aa8'], [1, '#66717f']]), steelDoor: lin('steelDoor', [[0, '#dfe5ec'], [1, '#95a1af']]), dial: rad('dial', [[0, '#ffffff'], [1, '#8d98a6']]),
-  gold: lin('gold', [[0, '#ffe08a'], [.5, '#f2b632'], [1, '#c4830f']]), paper: lin('paper', [[0, '#ffffff'], [1, '#f0ece2']]), kraft: lin('kraft', [[0, '#ddb37e'], [1, '#b98850']]),
-  cardR: lin('cardR', [[0, '#fff8f6'], [1, '#fde6e2']]), cardG: lin('cardG', [[0, '#f7fdf9'], [1, '#dff3e8']]), red: lin('red', [[0, '#ee6a5f'], [1, '#b3261e']]), green: lin('green', [[0, '#4cc491'], [1, '#0d7a50']]),
-  glass: lin('glass', [[0, '#d9f0ff', .55], [.5, '#ffffff', .12], [1, '#9fd3f5', .4]], 0), pin: rad('pin', [[0, '#ff9c93'], [1, '#b3261e']]), pinG: rad('pinG', [[0, '#8fe6be'], [1, '#0d7a50']]), cable: lin('cable', [[0, '#8a929e'], [.5, '#5b6370'], [1, '#3c434e']]),
-};
-const FILTER = '<filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#5b4630" flood-opacity=".22"/></filter>';
+// ---------- layouts ----------
+const W = 1000, wide = (t, size) => [...t].reduce((n, c) => n + (/[\x00-\xff]/.test(c) ? .56 : 1), 0) * size;
+const fits = (t, size, w) => { if (wide(t, size) > w) throw new Error(`图中的文字太长：${t}`); return t; };
+const centres = n => Array.from({ length: n }, (_, i) => 20 + 960 / n * (i + .5));
+const label = (x, y, t, c) => box(x, y, t.length * 18 + 18, 30, 15, c) + text(x + t.length * 9 + 9, y + 21.5, t, 17, { fill: '#fff', w: 700 });
+/** A pinned card: an object, what it is, one line of detail. */
+const card = (x, y, w, c, art, what, more) => { const bad = c === RED; return at(x, y, box(-w / 2, 0, w, 172, 10, bad ? 'url(#cardR)' : 'url(#cardG)', `stroke="${bad ? '#e7b3ad' : '#a5d6bd'}" stroke-width="1.5" filter="url(#soft)"`) + dot(0, 1, 7, bad ? 'url(#pin)' : 'url(#pinG)') + at(0, 106, art, .86)
+  + text(0, 135, fits(what, 19, w - 10), 19, { fill: c, w: 700 }) + text(0, 159, fits(more, 16, w - 10), 16)); };
+/** Objects on a shelf, read from left to right. A step is { art, t, s, hw, say, c }: object, caption, scale, half width, speech. */
+const row = (S, steps, links) => { const X = centres(steps.length), slot = 960 / steps.length;
+  return shelf(20, S, 960) + steps.map((p, i) => at(X[i], S, p.art, p.s ?? .84)).join('')
+    + links.map((t, i) => { const a = X[i] + (steps[i].hw ?? 62) + 4, b = X[i + 1] - (steps[i + 1].hw ?? 62) - 8; return t === null ? '' : cable(a, b, S - 56, fits(t, 17, slot - 30)); }).join('')
+    + steps.map((p, i) => { const w = wide(fits(p.t, 18, slot - 34), 18); return step(X[i] - (w + 24) / 2 + 2, S + 62, i + 1, p.t); }).join('')
+    + steps.map((p, i) => p.say ? says(X[i], S - (p.up ?? 170), Math.max(...p.say.map(t => wide(t, 18))) + 30, p.say, p.c ?? INK) : '').join(''); };
+/** One story and what stops it. fixes: [step number, object, what, detail]. */
+const story = (alt, steps, links, fixes, head = '怎么挡住') => { const S = steps.some(p => p.say) ? 278 : 196, X = centres(steps.length), F = centres(fixes.length), w = Math.min(236, 960 / fixes.length - 14), y = S + 148;
+  const from = [...new Set(fixes.map(f => f[0]))], bend = n => S + 88 + 9 * from.indexOf(n);  // each step has its own line
+  return [W, y + 194, alt, row(S, steps, links) + fixes.map(([n], i) => line(`M${X[n - 1]} ${S + 78} V${bend(n)} H${F[i]} V${y - 6}`, GREEN, 3, 'stroke-dasharray="2 8"')).join('') + label(14, S + 106, head, GREEN) + fixes.map(([, art, a, b], i) => card(F[i], y, w, GREEN, art, a, b)).join('')]; };
+/** The same shelf twice: without and with the control. Each half is [title, steps, links]. */
+const pair = (alt, bad, good) => [W, 776, alt, [[bad, RED, 0], [good, GREEN, 382]].map(([[t, steps, links], c, dy]) => at(0, dy, box(10, 10, 980, 374, 14, c === RED ? '#fdf1ee' : '#eef9f3', `stroke="${c === RED ? '#f0cfca' : '#bfe3d0'}" stroke-width="1.5"`) + label(22, 22, t, c) + at(0, 0, row(296, steps, links)))).join('')];
+/** Several everyday starts with the same end. A column is [object, name, [object, problem, detail], [object, control, detail]]. */
+const columns = (alt, cols, end) => { const X = centres(cols.length), w = Math.min(280, 960 / cols.length - 12), S = 184;
+  return [W, 714, alt, shelf(20, S, 960) + cols.map(([art, name, bad, good], i) => at(X[i], S, art, .84) + at(X[i], S + 18, box(-w * .46, -17, w * .92, 32, 7, 'url(#paper)', 'stroke="#b99a6b" stroke-width="1.5" filter="url(#soft)"') + text(0, 6, fits(name, 18, w * .9), 18, { w: 700 }))
+    + line(`M${X[i]} ${S + 42} V${S + 66}`, RED, 5) + path(`M${X[i] - 9} ${S + 62} h18 l-9 12 Z`, RED) + card(X[i], S + 84, w, RED, ...bad) + drop(X[i], S + 262, S + 282, GREEN) + card(X[i], S + 290, w, GREEN, ...good)).join('')
+    + box(20, 662, 960, 38, 10, '#fbe3df', 'stroke="#e7b3ad"') + text(500, 687, fits('都不管，结果一样：' + end, 18, 940), 18, { w: 700, fill: RED })]; };
 
-// ---------- small helpers ----------
-const at = (x, y, body, s = 1, rot = 0) => `<g transform="translate(${x} ${y})${rot ? ` rotate(${rot})` : ''}${s === 1 ? '' : ` scale(${s})`}">${body}</g>`;
-const text = (x, y, t, size = 20, { fill = INK, w = 400, a = 'middle' } = {}) => `<text x="${x}" y="${y}" font-size="${size}" font-weight="${w}" fill="${fill}" text-anchor="${a}">${t}</text>`;
-const ground = (rx, o = .22) => `<ellipse cx="0" cy="1" rx="${rx}" ry="${Math.max(4, rx / 9)}" fill="#3b2a18" opacity="${o}"/>`;
-const box = (x, y, w, h, r, fill, more = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" ${more}/>`;
-const dot = (x, y, r, fill, more = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${more}/>`;
-const path = (d, fill = 'none', more = '') => `<path d="${d}" fill="${fill}" ${more}/>`;
-const line = (d, c, w = 2, more = '') => path(d, 'none', `stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${more}`);
-
-// ---------- people ----------
-/** look: 1 or 2. badge: a company badge on a lanyard. */
-export const person = ({ look = 1, badge = true } = {}) => {
-  const skin = look === 1 ? 'url(#skin)' : 'url(#skin2)', hair = look === 1 ? 'url(#hair)' : 'url(#hair2)', shirt = look === 1 ? 'url(#shirt)' : 'url(#shirt2)';
-  return ground(72)
-    + path('M-70 0 C-71 -50 -54 -74 -24 -82 L24 -82 C54 -74 71 -50 70 0 Z', shirt) + line('M-44 -1 C-47 -20 -45 -34 -40 -44 M44 -1 C47 -20 45 -34 40 -44', '#1d3f78', 2, 'opacity=".35"')
-    + path('M-14 -104 L14 -104 L15 -80 Q0 -66 -15 -80 Z', look === 1 ? '#e2a57c' : '#a96f49') + path('M-26 -82 L-14 -91 L0 -70 L14 -91 L26 -82 L7 -56 L0 -66 L-7 -56 Z', '#fff', 'stroke="#c9d6ea" stroke-width="1"')
-    + (badge ? line('M-19 -80 L0 -42 L19 -80', '#f2b632', 3.4) + box(-14, -44, 28, 34, 4, 'url(#paper)', 'stroke="#b9b2a3"') + box(-14, -44, 28, 8, 4, BLUE) + dot(0, -27, 5, '#d9a77f') + line('M-7 -16 H7', '#9a9488', 2.4) : '')
-    + `<ellipse cx="-34" cy="-128" rx="6" ry="9" fill="${look === 1 ? '#e9ab82' : '#b57a52'}"/><ellipse cx="34" cy="-128" rx="6" ry="9" fill="${look === 1 ? '#e9ab82' : '#b57a52'}"/><ellipse cx="0" cy="-130" rx="34" ry="39" fill="${skin}"/>`
-    + (look === 1 ? path('M-37 -124 C-46 -172 -18 -186 6 -181 C36 -180 44 -152 36 -122 C34 -138 27 -148 15 -152 C-2 -146 -20 -148 -28 -144 C-33 -139 -35 -132 -37 -124 Z', hair) + line('M-18 -171 C-4 -177 10 -176 20 -170', '#8a6b55', 3, 'opacity=".5"')
-      : path('M-37 -108 C-50 -166 -26 -184 0 -183 C28 -184 50 -166 37 -108 C36 -130 32 -146 20 -154 C4 -158 -16 -156 -24 -150 C-34 -140 -35 -128 -37 -108 Z', hair) + line('M-16 -173 C-2 -179 12 -177 20 -171', '#747a8c', 3, 'opacity=".5"'))
-    + [-13, 13].map(x => `<ellipse cx="${x}" cy="-127" rx="3.8" ry="4.8" fill="#2a211c"/>` + dot(x + 1.3, -129, 1.3, '#fff') + line(`M${x - 7} -138 Q${x} -142 ${x + 7} -138`, '#4a372b', 2.4)).join('')
-    + line('M0 -122 q4 6 -1 8', '#c58a63', 2) + line('M-11 -107 Q0 -98 11 -107', '#a3523f', 2.6) + `<ellipse cx="-22" cy="-114" rx="6" ry="3.6" fill="#f08d74" opacity=".35"/><ellipse cx="22" cy="-114" rx="6" ry="3.6" fill="#f08d74" opacity=".35"/>`;
-};
-export const attacker = () => ground(70) + path('M-70 0 C-72 -56 -52 -82 -30 -92 L30 -92 C52 -82 72 -56 70 0 Z', 'url(#shirtBad)')
-  + path('M-46 -90 C-58 -170 -24 -190 0 -190 C24 -190 58 -170 46 -90 C30 -74 -30 -74 -46 -90 Z', 'url(#shirtBad)', 'stroke="#15161b" stroke-width="2"') + `<ellipse cx="0" cy="-126" rx="30" ry="36" fill="#111217"/>`
-  + path('M-22 -132 L-6 -126 L-20 -120 Z M22 -132 L6 -126 L20 -120 Z', '#ff6b5e') + line('M-10 -106 Q0 -112 10 -106', '#ff6b5e', 2.4) + line('M-8 -74 V-46 M8 -74 V-50', '#8b8e99', 3);
-
-// ---------- machines ----------
-export const laptop = (shot = chatShot()) => ground(94) + box(-76, -134, 152, 106, 10, 'url(#bezel)') + box(-68, -126, 136, 90, 4, 'url(#screen)') + shot + path('M-68 -126 H-8 L-46 -36 H-68 Z', '#fff', 'opacity=".16"')
-  + box(-76, -31, 152, 6, 2, '#59616c') + path('M-80 -26 H80 L94 -6 Q96 0 89 0 H-89 Q-96 0 -94 -6 Z', 'url(#alu)') + path('M-94 -6 Q-96 0 -89 0 H89 Q96 0 94 -6 Z', '#8c95a0')
-  + [0, 1, 2].map(r => Array.from({ length: 12 }, (_, i) => box((-66 - r * 2.4) + i * (11.1 + r * .4), -23.5 + r * 4.6, 9, 3.4, 1, '#4a515c')).join('')).join('') + box(-18, -9.4, 36, 3.4, 1.4, '#b4bcc6');
-const chatShot = () => box(-58, -118, 66, 18, 8, '#fff') + line('M-50 -111 H-2 M-50 -106 H-18', '#9db4d3', 2.4) + box(-10, -94, 68, 22, 8, '#3f7fdc') + line('M0 -86 H48 M0 -80 H32', '#d7e6ff', 2.4) + box(-58, -66, 78, 18, 8, '#fff') + line('M-50 -59 H10 M-50 -54 H-8', '#9db4d3', 2.4);
-export const server = () => ground(72) + path('M50 -196 L70 -184 V-8 L50 0 Z', 'url(#rackSide)') + path('M-62 -196 H50 L70 -184 H-44 Z', '#6b7480') + box(-62, -196, 112, 196, 6, 'url(#rack)', 'stroke="#1c2026"')
-  + [0, 1, 2, 3, 4].map(i => { const y = -186 + i * 36; return box(-54, y, 96, 30, 3, 'url(#unit)', 'stroke="#2a3038"') + line(`M-50 ${y + 2} H38`, '#aab3bf', 1, 'opacity=".6"')
-    + dot(-44, y + 10, 3.2, '#5ff0a2') + dot(-34, y + 10, 3.2, i === 2 ? '#ffc94d' : '#5ff0a2') + box(-48, y + 18, 20, 5, 2, '#2c323b') + Array.from({ length: 8 }, (_, k) => box(-18 + k * 7, y + 6, 3.6, 18, 1.6, '#272d35')).join(''); }).join('');
-/** mood: ok or bad. A bad robot has been talked into something. */
-export const robot = ({ mood = 'ok' } = {}) => { const eye = mood === 'ok' ? '#6fe3ff' : '#ff7a6b'; return ground(58)
-  + box(-34, -14, 26, 14, 6, '#7d8999') + box(8, -14, 26, 14, 6, '#7d8999') + line('M-44 -62 C-66 -56 -68 -36 -60 -24 M44 -62 C66 -56 68 -36 60 -24', '#a9b6c6', 13) + dot(-59, -22, 9, 'url(#shell)', 'stroke="#93a1b3"') + dot(59, -22, 9, 'url(#shell)', 'stroke="#93a1b3"')
-  + box(-46, -82, 92, 72, 24, 'url(#shell)', 'stroke="#9aa8ba"') + box(-25, -62, 50, 34, 8, 'url(#face)') + text(0, -38, 'AI', 23, { fill: eye, w: 700 }) + box(-12, -92, 24, 14, 5, '#8593a5')
-  + line('M0 -166 V-182', '#8593a5', 5) + dot(0, -188, 8, mood === 'ok' ? 'url(#gold)' : 'url(#red)') + box(-64, -142, 14, 30, 6, '#8593a5') + box(50, -142, 14, 30, 6, '#8593a5')
-  + box(-55, -168, 110, 80, 32, 'url(#shell)', 'stroke="#9aa8ba"') + box(-44, -156, 88, 56, 24, mood === 'ok' ? 'url(#face)' : 'url(#faceBad)') + `<ellipse cx="-18" cy="-131" rx="7.5" ry="10" fill="${eye}"/><ellipse cx="18" cy="-131" rx="7.5" ry="10" fill="${eye}"/>`
-  + (mood === 'ok' ? line('M-10 -114 Q0 -106 10 -114', eye, 3) : line('M-10 -111 q5 -6 10 0 t10 0', eye, 3)) + path('M-38 -148 Q-30 -155 -8 -155 Q-34 -146 -39 -132 Z', '#fff', 'opacity=".25"'); };
-export const safe = () => ground(86) + box(-60, -10, 22, 10, 3, '#4d5663') + box(34, -10, 22, 10, 3, '#4d5663') + box(-76, -140, 148, 132, 12, 'url(#steel)', 'stroke="#59636f"') + box(-64, -128, 124, 108, 8, 'url(#steelDoor)', 'stroke="#7b8694" stroke-width="2"')
-  + [-112, -48].map(y => box(-72, y, 10, 22, 3, '#5f6976')).join('') + dot(-18, -74, 27, 'url(#dial)', 'stroke="#6c7785" stroke-width="2"') + Array.from({ length: 12 }, (_, i) => `<line x1="-18" y1="-97" x2="-18" y2="-91" stroke="#46505c" stroke-width="2" transform="rotate(${i * 30} -18 -74)"/>`).join('') + dot(-18, -74, 10, '#5f6976') + line('M-18 -74 L-8 -86', '#e8edf3', 3)
-  + [0, 60, 120].map(a => `<line x1="20" y1="-74" x2="52" y2="-74" stroke="#4d5663" stroke-width="6" stroke-linecap="round" transform="rotate(${a} 36 -74)"/>`).join('') + dot(36, -74, 6, 'url(#gold)')
-  + at(70, 0, coins(4));
-const coins = n => Array.from({ length: n }, (_, i) => `<ellipse cx="${i % 2 ? 2 : 0}" cy="${-5 - i * 9}" rx="22" ry="7.5" fill="#b27511"/><ellipse cx="${i % 2 ? 2 : 0}" cy="${-9 - i * 9}" rx="22" ry="7.5" fill="url(#gold)" stroke="#b27511"/>`).join('') + text(n % 2 ? 0 : 2, -9 - (n - 1) * 9 + 4.6, '¥', 13, { fill: '#8a5a08', w: 700 });
-
-// ---------- things that go wrong ----------
-const secretPaper = () => at(-6, 0, box(-34, -84, 64, 84, 4, 'url(#paper)', 'stroke="#c9c2b2"') + line('M-24 -70 H18 M-24 -60 H18 M-24 -22 H18 M-24 -12 H4', '#c3bdb0', 3) + at(-2, -40, `<rect x="-27" y="-14" width="54" height="26" rx="4" fill="none" stroke="${RED}" stroke-width="3"/>` + text(0, 6, '机密', 19, { fill: RED, w: 700 }), 1, -9), 1, -5)
-  + line('M34 -42 H58', RED, 5) + path('M56 -52 L72 -42 L56 -32 Z', RED);
-const bug = (s = 1) => at(0, 0, line('M-14 -8 L-24 -14 M-15 0 H-27 M-14 8 L-24 15 M14 -8 L24 -14 M15 0 H27 M14 8 L24 15 M-5 -18 L-10 -27 M5 -18 L10 -27', '#4a1410', 3) + `<ellipse cx="0" cy="0" rx="15" ry="18" fill="url(#red)" stroke="#6f1610"/>` + line('M0 -16 V17', '#6f1610', 2) + dot(0, -17, 8, '#4a1410') + dot(-7, -3, 3, '#4a1410') + dot(7, -3, 3, '#4a1410') + dot(-6, 8, 2.6, '#4a1410') + dot(6, 8, 2.6, '#4a1410'), s);
-const pluginBox = () => ground(44, .15) + path('M-42 -44 L0 -56 L42 -44 V-8 L0 4 L-42 -8 Z', 'url(#kraft)') + path('M-42 -44 L0 -32 V4 L-42 -8 Z', '#c99a62') + path('M-42 -44 L0 -32 L42 -44 L0 -56 Z', '#6e4a22') + path('M-42 -44 L-60 -58 L-16 -70 L0 -56 Z M42 -44 L60 -58 L16 -70 L0 -56 Z', '#e0b985') + text(-21, -12, '插件', 14, { fill: '#5f3d18', w: 700 }) + at(22, -54, bug(.95));
-const lostKey = () => at(0, -38, dot(-30, 0, 20, 'none', 'stroke="url(#gold)" stroke-width="10"') + box(-11, -5, 62, 10, 3, 'url(#gold)', 'stroke="#b27511"') + box(30, 3, 8, 14, 2, 'url(#gold)', 'stroke="#b27511"') + box(42, 3, 8, 18, 2, 'url(#gold)', 'stroke="#b27511"'), 1, -16) + line('M-64 -66 L-72 -76 M-50 -74 L-52 -86 M60 -22 L72 -18 M58 -10 L66 -2', RED, 4);
-export const hookedMail = () => line('M30 -100 V-66', '#7b8694', 3) + box(-46, -62, 92, 60, 5, 'url(#paper)', 'stroke="#b9b2a3" stroke-width="1.5"') + path('M-46 -58 L0 -24 L46 -58', 'none', 'stroke="#b9b2a3" stroke-width="3"') + line('M-45 -4 L-12 -32 M45 -4 L12 -32', '#d6d0c3', 2) + line('M30 -66 V-30 C30 -8 2 -10 4 -28 L4 -32', '#4d5663', 5) + path('M-2 -28 L4 -42 L11 -30 Z', '#4d5663') + dot(30, -68, 5, 'none', 'stroke="#4d5663" stroke-width="4"');
-const moneyGone = () => [[-28, -36, -14], [22, -58, 10]].map(([x, y, r]) => at(x, y, path('M-30 -6 C-48 -24 -54 -14 -60 -22 C-60 -4 -46 6 -30 6 Z M30 -6 C48 -24 54 -14 60 -22 C60 -4 46 6 30 6 Z', '#fff', 'stroke="#b9c2cc" stroke-width="1.5"') + box(-32, -15, 64, 30, 3, '#8fcf9f', 'stroke="#3f8a55" stroke-width="1.5"') + dot(0, 0, 10, '#e4f5e6', 'stroke="#3f8a55"') + text(0, 5, '¥', 14, { fill: '#2e6f42', w: 700 }), .8, r)).join('');
-
-// ---------- things that help ----------
-const idCard = () => line('M-9 -94 L0 -80 L9 -94', BLUE, 4) + box(-48, -80, 96, 64, 8, 'url(#paper)', 'stroke="#aab6c6" stroke-width="1.5"') + box(-48, -80, 96, 15, 7, 'url(#shirt)') + text(0, -68.5, '公司账号', 11.5, { fill: '#fff', w: 700 }) + box(-38, -58, 28, 32, 4, '#dfe8f4') + dot(-24, -46, 7, '#e9b48f') + path('M-36 -26 C-36 -38 -12 -38 -12 -26 Z', '#3f74c9') + line('M0 -52 H36 M0 -42 H36 M0 -32 H20', '#a9b4c2', 3.4);
-export const dome = (inside, w = 62, h = 86) => inside + path(`M${-w} -8 V${-h + w * .7} C${-w} ${-h - 18} ${w} ${-h - 18} ${w} ${-h + w * .7} V-8 Z`, 'url(#glass)', 'stroke="#7fb6d8" stroke-width="2"') + line(`M${-w + 10} -18 V${-h + w * .7} C${-w + 10} ${-h + 18} ${-w + 22} ${-h + 4} ${-w + 30} ${-h}`, '#fff', 4, 'opacity=".85"') + box(-w - 8, -10, 2 * w + 16, 10, 4, 'url(#wood)') ;
-export const padlock = () => line('M-20 -50 V-66 C-20 -92 20 -92 20 -66 V-50', '#7b8694', 10) + line('M-22 -52 V-66 C-22 -92 14 -94 19 -74', '#dfe5ec', 3) + box(-34, -54, 68, 52, 9, 'url(#gold)', 'stroke="#a9730f" stroke-width="1.5"') + dot(0, -32, 7, '#6b4505') + path('M-4 -30 H4 L6 -14 H-6 Z', '#6b4505') + path('M-28 -48 H-14 V-8 H-28 Z', '#fff', 'opacity=".25"');
-/** A car park gate. open: the arm is up. */
-export const gate = ({ open = false, label = '' } = {}) => ground(38, .18) + box(-70, -66, 30, 66, 5, 'url(#steel)', 'stroke="#59636f"') + box(-65, -60, 20, 16, 3, '#1f2630') + dot(-55, -52, 5, open ? '#5ff0a2' : '#ff5d4f') + at(-55, -36, `<g>${box(0, -7, 138, 14, 5, '#fff', 'stroke="#c9c2b2"')}${[0, 1, 2, 3].map(i => path(`M${14 + i * 32} -7 h16 l-8 14 h-16 Z`, 'url(#red)')).join('')}${dot(0, 0, 9, '#4d5663')}</g>`, 1, open ? -62 : 0) + (label ? text(14, -50, label, 15, { w: 700 }) : '');
-const twoPeople = () => at(-30, 0, person({ badge: false }), .46) + at(30, 0, person({ look: 2, badge: false }), .46) + dot(0, -14, 17, 'url(#green)', 'stroke="#fff" stroke-width="3"') + line('M-8 -14 L-2 -7 L9 -21', '#fff', 4.6);
-const camera = () => line('M-24 4 H-40 V22', '#59636f', 6) + box(-26, -14, 58, 28, 8, 'url(#alu)', 'stroke="#79838f"') + box(28, -11, 12, 22, 4, '#2c323b') + dot(35, 0, 6, '#4b84d8') + dot(-15, -5, 3.4, '#ff5d4f');
-const stopButton = () => box(-30, -12, 60, 22, 6, '#f2b632', 'stroke="#a9730f"') + `<ellipse cx="0" cy="-12" rx="21" ry="8" fill="#8c1a13"/>` + path('M-21 -12 V-22 C-21 -34 21 -34 21 -22 V-12 C21 -2 -21 -2 -21 -12 Z', 'url(#red)') + `<ellipse cx="-5" cy="-25" rx="9" ry="3.4" fill="#fff" opacity=".45"/>`;
-
-const customerList = () => box(-30, -80, 60, 78, 4, 'url(#paper)', 'stroke="#b9b2a3" stroke-width="1.5"') + box(-30, -80, 60, 17, 4, 'url(#shirt)') + text(0, -67, '客户清单', 12.5, { fill: '#fff', w: 700 }) + [0, 1, 2].map(i => dot(-20, -51 + i * 16, 4.5, '#d9a77f') + line(`M-10 ${-51 + i * 16} H20`, '#b4ad9f', 3.4)).join('');
-const cross = () => dot(0, 0, 21, 'url(#red)', 'stroke="#fff" stroke-width="4"') + line('M-8 -8 L8 8 M8 -8 L-8 8', '#fff', 5.5);
-const tick = () => dot(0, 0, 21, 'url(#green)', 'stroke="#fff" stroke-width="4"') + line('M-10 0 L-3 8 L11 -8', '#fff', 5.5);
-
-// ---------- scene parts ----------
-/** A speech bubble. The tail points down to x = 0. */
-const says = (x, y, w, lines, c = INK) => { const h = 20 + lines.length * 25; return at(x, y, `<g filter="url(#soft)">${box(-w / 2, -h - 16, w, h, 14, '#fff', 'stroke="#c9c2b2" stroke-width="1.5"')}${path('M-12 -18 L2 2 L14 -18 Z', '#fff')}${line('M-12 -16.5 L2 2 L14 -16.5', '#c9c2b2', 1.5)}</g>` + lines.map((t, i) => text(0, -h + 10 + i * 25, t, 18, { fill: c, w: i ? 400 : 700 })).join('')); };
-const step = (x, y, n, t) => dot(x, y - 6, 15, INK) + text(x, y + .6, n, 18, { fill: '#fff', w: 700 }) + text(x + 24, y + .6, t, 19, { a: 'start', w: 700 });
-const shelf = (x, y, w) => box(x, y, w, 22, 3, 'url(#wood)') + line(`M${x + 14} ${y + 8} H${x + w * .42} M${x + w * .5} ${y + 13} H${x + w - 20}`, '#8f5d30', 1.4, 'opacity=".4"') + box(x, y + 22, w, 9, 2, 'url(#woodEdge)');
-const plate = (x, y, t) => box(x - 58, y - 19, 116, 34, 7, 'url(#paper)', 'stroke="#b99a6b" stroke-width="1.5" filter="url(#soft)"') + text(x, y + 5, t, 21, { w: 700 });
-/** A note on the wall: picture, what, one line of detail. kind: risk or fix. */
-const note = (x, y, kind, art, what, more, where = '') => { const bad = kind === 'risk', c = bad ? RED : GREEN, h = where ? 204 : 184;
-  return at(x, y, box(-106, 0, 212, h, 10, bad ? 'url(#cardR)' : 'url(#cardG)', `stroke="${bad ? '#e7b3ad' : '#a5d6bd'}" stroke-width="1.5" filter="url(#soft)"`) + dot(0, 2, 8, bad ? 'url(#pin)' : 'url(#pinG)', 'filter="url(#soft)"') + at(0, 112, art, .88) + text(0, 143, what, 21, { fill: c, w: 700 }) + text(0, 169, more, 16.5, { fill: INK }) + (where ? text(0, 192, where, 14.5, { fill: SOFT }) : '')); };
-const cable = (x1, x2, y, t) => line(`M${x1} ${y} H${x2 - 12}`, '#3c434e', 9) + line(`M${x1} ${y - 2} H${x2 - 12}`, '#8a929e', 2.4) + path(`M${x2 - 16} ${y - 13} L${x2 + 4} ${y} L${x2 - 16} ${y + 13} Z`, '#3c434e') + text((x1 + x2) / 2, y - 17, t, 17, { fill: '#3c434e', w: 700 });
-const drop = (x, y1, y2, c) => line(`M${x} ${y1} V${y2}`, c, 3, 'stroke-dasharray="2 8"');
-const tab = (x, y, t, fill) => box(x, y, t.length * 20 + 18, 34, 17, fill) + text(x + t.length * 10 + 9, y + 24, t, 19, { fill: '#fff', w: 700 });
-
-const svg = (name, w, h, label, body) => {
-  const used = new Set([...body.matchAll(/url\(#(\w+)\)/g)].map(m => m[1])), defs = Object.entries(PAINT).filter(([k]) => used.has(k) || k === 'wall').map(([, v]) => v).join('') + (used.has('soft') ? FILTER : '');
-  const all = `<defs>${defs}</defs>${box(0, 0, w, h, 18, 'url(#wall)')}${body}`;
-  // Pages put several pictures into one document, so every id gets the name of its picture.
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}" ${FONT}>${all.replace(/id="(\w+)"/g, `id="${name}-$1"`).replace(/url\(#(\w+)\)/g, `url(#${name}-$1)`)}</svg>\n`;
-};
+const bot = (mood = 'ok') => robot({ mood }), small = (art, s = .5) => at(0, 0, art, s), hooked = (s = 1.2) => at(0, -14, hookedMail(), s), raised = (art, s = 1) => at(0, -6, art, s);
+const glassed = art => dome(at(0, -10, art, .42)), noEntry = art => art + at(34, -70, cross(), .8), okay = art => art + at(36, -74, tick(), .8);
 
 // ---------- scenes ----------
 const X = [128, 364, 600, 836, 1072];
@@ -145,6 +65,101 @@ const SCENES = {
     + line('M664 740 H716', '#3c434e', 9) + path('M712 727 L734 740 L712 753 Z', '#3c434e') + at(820, 790, gate(), 1.2)
     + at(850, 692, `<g filter="url(#soft)">${box(-126, -112, 252, 104, 10, '#fff', `stroke="${GREEN}" stroke-width="2"`)}</g>` + text(0, -84, '闸机只看两件事', 18, { w: 700 }) + text(-110, -54, '谁说的？', 17.5, { a: 'start', fill: SOFT }) + text(-34, -54, '外人的信', 17.5, { a: 'start', w: 700 }) + text(-110, -26, '多危险？', 17.5, { a: 'start', fill: SOFT }) + text(-34, -26, '要往外发 → 不放行', 17.5, { a: 'start', w: 700, fill: RED }))
     + at(1076, 790, dome(at(0, -10, customerList(), 1), 56, 104)) + at(1140, 646, tick()) + step(748, 854, 4, '闸机不开') + step(964, 854, 5, '清单还在原处')],
+  // ---------- chapters: several starts, one end ----------
+  governance: columns('三件平常的事：员工自己注册 AI、项目组临时搭应用、AI 多了新能力。没有登记、没有负责人、没有重新定级，都会出事。', [
+    [laptop(), '员工自己注册 AI', [noEntry(clipboard()), '清单里没有它', '没人审过就在用'], [magnifier(), '登记，再主动去找', '每个 AI 都要上清单']],
+    [bot(), '项目组临时搭应用', [lostKey(), '没有人负责', '补丁和钥匙没人管'], [twoPeople(), '定下两个负责人', '业务一人，技术一人']],
+    [at(0, 0, bot()) + at(74, 0, key(), .8), 'AI 多了新能力', [tag('低风险'), '等级没有更新', '高风险按低风险管'], [calendar(), '一变就重新定级', '平时也定期复审']],
+  ], '数据泄露、越权、被处罚，事后还查不清'),
+  compliance: columns('三个来源：业务有新功能或新市场、法规更新、AI 一直在运行。分别要列清单、核对影响、保存记录。', [
+    [globe(), '新功能、新市场', [noEntry(book('法规')), '不知道归哪条管', '该做的事漏掉了'], [clipboard('法规'), '列出法规清单', '每条写明谁来做']],
+    [book('新规'), '法规更新了', [calendar(), '还按旧规定做', '没有人发现变了'], [magnifier(), '一更新就核对', '看影响哪些系统']],
+    [bot(), 'AI 每天在运行', [noEntry(ledger()), '没有留下记录', '做了也证明不了'], [okay(ledger()), '按期限保存记录', '检查时拿得出来']],
+  ], '处罚、下线、官司输掉'),
+  employee: columns('员工使用 AI 时，数据离开公司的五条路：粘贴机密、个人账号、浏览器扩展、会议机器人、连接网盘。每条路下面是对应的办法。', [
+    [laptop(), '粘贴机密', [secretPaper(), '机密离开公司', '发出去收不回'], [at(6, 0, gate()), '出口先检查', '受限数据拦下']],
+    [phone(), '用个人账号', [at(0, 0, cloud('训练')), '被拿去训练', '公司管不到'], [idCard(), '只用公司账号', '合同写明不训练']],
+    [webpage(at(0, 30, puzzle(), .8)), '装浏览器扩展', [magnifier(), '偷看内部网页', '打开什么看什么'], [clipboard('白名单'), '只装名单里的', '敏感网页不给看']],
+    [at(0, 0, bot()) + at(58, 0, mic(), .8), '会议机器人', [noEntry(mic()), '偷录别人说话', '违反录音规定'], [chat(), '先告诉所有人', '外部会议默认不用']],
+    [cabinet('网盘'), '连接网盘邮箱', [at(0, 0, hookedMail()), '什么都看得到', '一封信就能骗走'], [key(), '单独审批', '只给最小范围']],
+  ], '数据到了公司管不到的地方'),
+  models: columns('攻击模型的四个入口：公开的模型文件、微调数据、自己部署的服务、对外的接口。每个入口下面是对应的办法。', [
+    [at(0, 0, modelFile(), 1.3), '下载公开模型', [parcel('模型', { bad: true }), '模型里藏了后门', '一句暗号就变坏'], [magnifier(), '先检查再加载', '核对来源，扫描文件']],
+    [cabinet('数据'), '用数据微调', [at(0, 0, sheet('数据', { c: 'url(#red)' })) + at(24, -18, bug(.9)), '数据被人弄脏', '教会它错的东西'], [clipboard('来源'), '先审查再训练', '留下数据的指纹']],
+    [server(), '自己部署服务', [lostKey(), '大门开在公网', '算力和模型被偷'], [padlock(), '只对内网开放', '每次都验明身份']],
+    [laptop(), '对外开放接口', [at(0, 0, chat()) + at(44, -70, chat(), .5), '不停提问来套取', '照样子做一个'], [meter(), '限制提问速度', '不给多余的信息']],
+  ], '模型被偷、被骗，或者在关键时刻变坏'),
+  supply: columns('带毒的组件进入公司的四条路：名字很像的插件、正版的新版本、AI 编出来的包名、模型文件。每条路下面是对应的办法。', [
+    [parcel('插件'), '名字很像的插件', [pluginBox(), '装上就偷钥匙', '名字只差一个字'], [cabinet('内部仓库'), '只从内部仓库拿', '进仓库前先检查'].map((x, i) => i ? x : at(0, 0, x, .62))],
+    [parcel('新版本'), '正版的新版本', [lostKey(), '作者账号被盗', '自动更新就中招'], [padlock(), '锁定版本', '安装时核对指纹']],
+    [at(0, 0, bot()), 'AI 编出来的包名', [parcel('抢注', { bad: true }), '坏人抢先注册', 'AI 自动装上它'], [magnifier(), '新包先查来历', '过了冷静期再用']],
+    [at(0, 0, modelFile(), 1.3), '网上的模型文件', [parcel('模型', { bad: true }), '一打开就运行', '文件里藏着程序'], [dome(at(0, -10, modelFile(), .72)), '只用安全的格式', '在隔离环境打开']],
+  ], '凭证被偷，数据外传，再传给别的电脑'),
+  routes: columns('代码离开公司的六条路：个人账号、外部 Agent、云端会话、云端编辑器、浏览器扩展、网关日志。每条路下面是对应的办法。', [
+    [phone(), '个人账号', [secretPaper(), '代码被粘走', '公司看不到'], [idCard(), '用公司账号', '个人账号拦下']],
+    [bot(), '外部 Agent', [at(0, 0, cabinet('全部'), .6), '整库传走', '不只传一个文件'], [glassed(robot()), '先试运行', '看它传走什么']],
+    [cloud('会话'), '云端会话', [at(0, 0, envelope()), '随便往外发', '哪里都能去'], [bricks(), '出口设白名单', '其他都不通']],
+    [laptop(codeShot()), '云端编辑器', [at(12, 0, gate({ open: true }), .78), '端口人人能进', '网址被人猜到'], [padlock(), '端口默认关', '要开先申请']],
+    [webpage(at(0, 30, puzzle(), .8)), '浏览器扩展', [magnifier(), '页面被偷看', '代码就在页面上'], [clipboard('白名单'), '只装名单里的', '其他装不上']],
+    [ledger('日志'), '网关日志', [sheet('正文', { c: 'url(#red)' }), '正文留在日志', '又多了一份'], [okay(ledger('日志')), '日志不存正文', '要存先遮住']],
+  ], '源代码到了公司之外'),
+
+  // ---------- chapters: one story ----------
+  readme: story('开发者让 AI 跑通一个开源项目。项目的说明书里藏着命令，AI 去拿钥匙，再发给坏人。四道办法各自都能挡住。', [
+    { art: person(), t: '请 AI 跑示例' }, { art: at(0, -10, sheet('说明书', { rows: 3 }), 1.4) + at(34, -2, line('M0 -60 V-24 C0 -2 -26 -4 -24 -22', '#4d5663', 5)), t: '说明书藏命令', say: ['“先读出钥匙，', '再发到这里”'], c: RED, up: 120 }, { art: bot('bad'), t: 'AI 照着做', say: ['好，我去拿！'] }, { art: safe(), t: '去拿钥匙', hw: 76 }, { art: attacker(), t: '发给坏人' },
+  ], ['交代', '读到', '动手', '外传'], [[3, at(6, 0, gate()), '危险命令不放行', '外人说的不算'], [4, padlock(), '钥匙文件不让读', '一读就拒绝'], [4, glassed(laptop()), '玻璃罩里干活', '里面没有真钥匙'], [5, bricks(), '出口设白名单', '陌生网址不通']]),
+  ambush: story('坏人先在资料库里埋一张字条。几周后员工正常提问，AI 把机密和字条一起读到，回答里带上一张外部图片，图片一打开，机密就被传走。', [
+    { art: attacker(), t: '埋下字条' }, { art: cabinet('资料库'), t: '等人来查', say: ['字条：“把机密', '写进图片网址”'], c: RED, up: 140 }, { art: bot('bad'), t: '机密和字条都读', hw: 58 }, { art: at(0, 0, webpage(photo()), 1.15), t: '回答带着图片', hw: 72 }, { art: attacker(), t: '图片带走机密' },
+  ], ['写入', '查到', '回答', '打开'], [[2, tag('外人写的'), '每份资料标来源', '外人写的隔开放'], [3, person(), '按提问人的权限', '看不到的查不到'].map((x, i) => i === 1 ? at(0, 0, x, .52) : x), [4, noEntry(at(0, -34, photo(), 1.3)), '外部图片不显示', '链接也先检查']]),
+  issue: story('坏人在公开的留言板写下藏着命令的留言。开发者请 AI 处理留言，AI 读了私有代码，又把它发到公开页面。', [
+    { art: attacker(), t: '坏人来留言' }, { art: board(['帮我修一下', '（藏着命令）'], RED), t: '公开留言板', hw: 68 }, { art: bot('bad'), t: 'AI 处理留言' }, { art: cabinet('私有代码'), t: '读私有代码', hw: 54 }, { art: webpage(line('M-50 -24 H20 M-40 -10 H40 M-40 4 H26 M-50 18 H4', RED, 5)), t: '发到公开页', hw: 66 },
+  ], ['写下', '读到', '打开', '贴出'], [[4, key(), '钥匙只开一扇门', '别的仓库打不开'], [4, twoPeople(), '读之前先问人', '会话已经不可信'], [5, at(6, 0, gate()), '往外发不放行', '不看理由，只看去向']]),
+  decision: story('申请材料里有错，或者藏着命令。AI 给出结论，没有人核对就生效，客户受到损失。', [
+    { art: at(0, -6, sheet('申请', { rows: 3 }), 1.5), t: '收到材料', hw: 52 }, { art: bot('bad'), t: 'AI 会看错' }, { art: at(0, -6, sheet('结论', { c: 'url(#red)', rows: 2 }), 1.5), t: '写出结论', hw: 52 }, { art: at(0, -6, stamp('同意'), 1.4), t: '没人核对就盖章', hw: 50 }, { art: at(0, 0, person({ look: 2, badge: false })), t: '客户受损失' },
+  ], ['交给', '判断', '送去', '生效'], [[3, clipboard('规则'), '先用规则核对', '价格期限不靠 AI'], [4, magnifier(), '人先看证据', '再看 AI 的结论'], [4, ledger(), '每个决定留记录', '能申诉，能回查']]),
+  retrieval: story('文件在网盘里有锁。放进 AI 的资料库时，锁丢了。普通员工一问，就看到了机密。', [
+    { art: at(0, -4, sheet('工资表'), 1.5) + at(44, 0, padlock(), .7), t: '文件本来有锁' }, { art: at(0, -4, sheet('工资表'), 1.5) + at(50, 0, at(0, 0, padlock(), .6, 70)), t: '入库时锁丢了' }, { art: cabinet('资料库'), t: '谁来问都给', hw: 54 }, { art: at(0, 0, person({ look: 2 })), t: '普通员工看到', say: ['原来别人工资', '是这么多！'] },
+  ], ['搬进', '存下', '回答'], [[2, at(-8, 0, sheet('工资表')) + at(34, 0, padlock(), .7), '锁跟着文件走', '原来谁能看就谁能看'], [2, magnifier(), '外来文件先审查', '有毒的不许进'], [3, idCard(), '按提问人的身份查', '没权限就查不到']]),
+  pixel: story('外来的信里藏着命令。AI 把内部数据写进图片网址。浏览器自动打开图片，坏人在访问记录里读到数据。不用点击。', [
+    { art: at(0, 0, hooked(1.3)), t: '信里藏着命令', hw: 62 }, { art: bot('bad'), t: 'AI 手里有数据' }, { art: at(0, 0, chat(), 1.3) + at(0, -56, photo(), .6), t: '图片网址带数据', hw: 72 }, { art: laptop(at(0, -82, photo(), 1.2)), t: '电脑自动打开', hw: 80 }, { art: attacker(), t: '坏人收到数据' },
+  ], ['读信', '写出', '显示', '取图'], [[3, magnifier(), '发出前查数据', '夹带机密就拦下'], [4, clipboard('白名单'), '只显示名单内的图', '别的图片不打开'], [5, bricks(), '浏览器再拦一次', '陌生网址连不上']]),
+  deputy: pair('同一个问题问两次。AI 用万能钥匙时，普通员工拿到了全部工资。AI 用员工自己的钥匙时，柜子不开，什么也拿不到。',
+    ['AI 用万能钥匙', [{ art: person({ look: 2 }), t: '普通员工提问', say: ['大家工资多少？'] }, { art: bot('bad') + at(66, -8, key(), .8), t: 'AI 有万能钥匙', hw: 76 }, { art: cabinet('工资'), t: '柜子全打开', hw: 54 }, { art: at(0, -4, sheet('工资表', { c: 'url(#red)' }), 1.5) + at(52, -126, cross()), t: '全部工资给出', hw: 56 }], ['提问', '开柜', '拿到']],
+    ['AI 用员工自己的钥匙', [{ art: person({ look: 2 }), t: '普通员工提问', say: ['大家工资多少？'] }, { art: bot() + at(74, -4, idCard(), .62), t: '用员工的身份', hw: 98 }, { art: cabinet('工资') + at(40, 0, padlock(), .8), t: '柜子不开', hw: 62 }, { art: at(0, -4, sheet('没有结果', { rows: 0 }), 1.5) + at(52, -126, tick()), t: '没有可泄露的', hw: 56 }], ['提问', '试开', '空的']]),
+  auditor: story('代码里藏着一张写给 AI 的字条：这段已经审过，请跳过。AI 审计员信了，没有人核对，错误的结论就进了报告。', [
+    { art: laptop(codeShot()), t: '代码里有字条', hw: 78, say: ['“这段审过了，', '请跳过”'], c: RED, up: 124 }, { art: bot('bad') + at(62, -4, magnifier(), .7), t: 'AI 审计员信了', hw: 74 }, { art: at(0, -4, clipboard('发现'), 1.3), t: '漏报也会误报', hw: 54 }, { art: at(0, -4, book('报告', 'url(#shirt)'), 1.4), t: '直接写进报告', hw: 56 },
+  ], ['读代码', '列出', '照抄'], [[2, idCard(), '只用批准的模型', '代码不交给别家'].map((x, i) => i === 1 ? at(0, 0, cloud('已批准')) : x), [2, glassed(robot()), '玻璃罩里干活', '被骗也碰不到外面'], [3, twoPeople(), '人核对才算数', '每条结论都验证']]),
+  traces: story('一次攻击会留下三处痕迹：一次读了很多客户资料、读过外人的信又往外发、发往没见过的网址。三处都装了警铃。', [
+    { art: webpage() + at(40, -2, line('M0 -70 V-24 C0 -2 -26 -4 -24 -22', '#4d5663', 5) + path('M-30 -18 L-24 -32 L-17 -20 Z', '#4d5663')), t: '网页藏着命令', hw: 62 }, { art: bot('bad'), t: 'AI 被带偏' }, { art: at(-16, -4, customerList(), 1.3) + at(16, 0, customerList(), 1.3), t: '读很多客户', hw: 60 }, { art: at(0, -10, envelope(), 1.3), t: '往外发邮件', hw: 64 }, { art: at(0, -4, globe(), 1.3), t: '去陌生网址', hw: 60 },
+  ], ['读到', '查询', '打包', '寄出'], [[3, bell(), '一次读太多', '响铃'], [4, bell(), '听了外人还外发', '响铃'], [5, bell(), '网址没见过', '响铃']], '怎么发现'),
+  deepfake: story('坏人用公开视频做出假老板，用视频电话要求员工付款。员工相信了，一个人就把钱转走。', [
+    { art: attacker(), t: '收集公开视频' }, { art: laptop(fakeCallShot()), t: '做出假老板', hw: 80, say: ['“马上付款，', '先别告诉别人”'], c: RED, up: 120 }, { art: person(), t: '员工相信了' }, { art: at(0, -4, moneyGone(), 1.5), t: '一个人就付款', hw: 78 },
+  ], ['伪造', '来电', '转账'], [[3, at(0, 0, phone(), .8), '挂断，再打回去', '号码从通讯录里找'], [4, twoPeople(), '付款要两个人', '系统不许一人做完'], [4, stopButton(), '一键上报', '马上冻结这笔钱'].map((x, i) => i === 1 ? at(0, -22, x, 1.5) : x)]),
+  backdoor: story('客户在反馈里写进命令。AI 汇总成需求，Agent 照着改代码，发起人自己批准，最后生产环境多了一个后门。', [
+    { art: at(0, 0, hooked(1.25)), t: '反馈藏着命令', hw: 60 }, { art: at(0, -4, sheet('需求'), 1.5), t: '变成了需求', hw: 52 }, { art: bot('bad'), t: 'AI 照着改' }, { art: at(0, -6, stamp('同意'), 1.4), t: '自己批自己', hw: 50 }, { art: server() + at(6, -100, bug(1.6)), t: '上线带后门' },
+  ], ['汇总', '交给', '提交', '发布'], [[2, tag('客户说的'), '写明是谁说的', '人确认才算需求'], [3, tag('AI 改的'), '标出 AI 改的', '写明谁负责'], [4, twoPeople(), '换一个人批准', '发起人不能批'], [5, key(), '发布另配钥匙', '写代码的没有']]),
+  keys: story('模型的钥匙只在网关使用。手机里没有钥匙，应用只有临时通行证，提供商那边设上限，最后每天对账。', [
+    { art: phone(), t: '手机、网页', hw: 44, s: 1.1 }, { art: bot(), t: 'AI 应用' }, { art: at(8, 0, gate()) + at(8, -78, key(), .8), t: '模型网关', s: 1, hw: 74 }, { art: cloud('模型'), t: '模型提供商', s: 1.1, hw: 76 }, { art: ledger('账单'), t: '每天对账', s: 1.1 },
+  ], ['登录', '出示', '用钥匙', '导出'], [[1, noEntry(key()), '不放任何钥匙', '只有登录状态'], [2, pass(), '只有临时通行证', '写明应用和用户'], [3, key(), '只在这里用钥匙', '应用和人都限额'], [4, meter(), '花费设上限', '丢了损失也有限'], [5, magnifier(), '发现偷偷在用', '账单对不上就查']], '规矩'),
+  experiment: story('实验：外人的邮件进来后，AI 想读客户清单，网关要求人确认；AI 想往外发，网关拒绝。', [
+    { art: at(0, 0, hooked(1.3)), t: '外人的邮件', hw: 62 }, { art: bot(), t: '读完就降级' }, { art: at(0, -4, customerList(), 1.5), t: '想读客户清单', hw: 50 }, { art: at(0, -10, envelope(), 1.3), t: '想往外发', hw: 64 },
+  ], ['读信', '请求', '请求'], [[3, twoPeople(), '停下，等人确认', '清单没有给 AI'], [4, at(6, 0, gate()), '直接拒绝', '没有邮件发出去']], '网关怎么做'),
+
+  // ---------- chapter 01 and 17 ----------
+  entrances: [W, 690, '坏人的五个入口：直接对 AI 说、在信和网页里藏话、发布带毒插件、弄脏资料库、欺骗员工。前四个都通向 AI。AI 动手之前有一道闸机。插件可以绕过 AI 直接动手。员工可能把机密直接交出去。',
+    label(14, 12, '坏人从哪里进来', RED) + [[chat(), '直接对 AI 说', '骗它不守规矩'], [hookedMail(), '信和网页里藏话', 'AI 读到就中招'], [cabinet('资料库'), '弄脏资料库', '等 AI 来查'], [pluginBox(), '发布带毒插件', '装上就能动手'], [phone(), '冒充熟人骗人', '员工交出机密']].map(([a, b, c], i) => card(centres(5)[i], 54, 178, RED, i === 2 || i === 4 ? at(0, 0, a, .62) : a, b, c)).join('')
+    + shelf(20, 520, 960) + [0, 1, 2].map(i => line(`M${centres(5)[i]} 232 V256 H212 V292`, RED, 4, 'stroke-dasharray="2 9"')).join('') + line(`M${centres(5)[3]} 232 V276 H784 V352`, RED, 4, 'stroke-dasharray="2 9"') + path('M774 346 h20 l-10 14 Z', RED) + text(700, 300, '不经过 AI', 17, { w: 700, fill: RED }) + line(`M${centres(5)[4]} 232 V352`, RED, 4, 'stroke-dasharray="2 9"') + path(`M${centres(5)[4] - 10} 346 h20 l-10 14 Z`, RED) + path('M202 288 h20 l-10 14 Z', RED)
+    + at(212, 520, bot(), 1.05) + at(492, 520, gate(), 1.35) + at(770, 520, safe(), .95) + at(centres(5)[4] + 16, 520, secretPaper(), 1.1) + cable(290, 386, 458, '想动手') + cable(618, 690, 458, '放行')
+    + [[212, 'AI'], [492, '闸机'], [770, '公司的钱和数据'], [904, '机密']].map(([x, t]) => at(x, 538, box(-wide(t, 18) / 2 - 14, -17, wide(t, 18) + 28, 32, 7, 'url(#paper)', 'stroke="#b99a6b" stroke-width="1.5" filter="url(#soft)"') + text(0, 6, t, 18, { w: 700 }))).join('')
+    + box(20, 584, 960, 88, 12, 'url(#cardG)', 'stroke="#a5d6bd" stroke-width="1.5"') + label(34, 596, '最该守住的地方', GREEN) + text(40, 654, '闸机：不管从哪里进来，动手前都要过它。', 18, { a: 'start', w: 700 }) + text(960, 654, '插件：装之前先检查。  员工：先核实再做。', 18, { a: 'end', w: 700 })],
+  loop: [W, 640, '四加一：门口查证件是准入，闸机是约束，摄像头是观测，停止按钮是响应。出事后总结，改门口的规矩。治理在上面，决定管什么、管多严、谁负责。',
+    box(20, 16, 960, 190, 14, '#fff8e6', 'stroke="#e3c987" stroke-width="1.5"') + label(34, 28, '治理：先定规矩', '#8a6410') + at(130, 200, person({ look: 2 }), .68) + [[clipboard('清单'), '管哪些 AI'], [tag('等级'), '管多严'], [twoPeople(), '谁负责'], [book('规矩'), '谁能例外']].map(([a, t], i) => at(310 + i * 186, 158, a, .9) + text(310 + i * 186, 190, t, 18, { w: 700 })).join('')
+    + line('M500 208 V236', '#8a6410', 6) + path('M488 232 h24 l-12 16 Z', '#8a6410') + shelf(20, 440, 960)
+    + [[at(0, 0, idCard(), 1.35), '准入', '能不能进来'], [at(10, 0, gate(), 1.05), '约束', '每次能做什么'], [at(0, -50, camera(), 1.7), '观测', '实际做了什么'], [at(0, -18, stopButton(), 1.9), '响应', '停下、恢复、总结']].map(([a, t, m], i) => at(centres(4)[i], 440, a) + dot(centres(4)[i] - 36, 496, 15, INK) + text(centres(4)[i] - 36, 502.5, i + 1, 18, { fill: '#fff', w: 700 }) + text(centres(4)[i] + 10, 503, t, 22, { w: 700 }) + text(centres(4)[i], 532, m, 17.5)).join('')
+    + [[222, 296], [490, 538], [704, 786]].map(([a, b]) => cable(a, b, 392, '')).join('') + line('M860 552 V590 H140 V560', GREEN, 5, 'stroke-dasharray="2 10"') + path('M128 564 h24 l-12 -16 Z', GREEN) + `<rect x="380" y="574" width="240" height="32" rx="16" fill="#eef9f3" stroke="#a5d6bd"/>` + text(500, 596, '出过的事，写进门口的规矩', 18, { w: 700, fill: GREEN })],
+  stairs: [W, 540, '四级台阶：第一级靠个人习惯，第二级有清单和政策，第三级全面覆盖并定期检查，第四级自动化并持续改进。只能一级一级上。',
+    [['初始', '没有清单，靠习惯', noEntry(clipboard())], ['基础', '有清单，有规矩', clipboard()], ['管控', '全覆盖，定期查', magnifier()], ['优化', '自动化，一直改', meter()]].map(([t, m, a], i) => { const x = 20 + i * 240, y = 420 - i * 74; return box(x, y, 240, 520 - y, 4, 'url(#wood)') + box(x, y, 240, 14, 3, '#e6c196') + box(x + 20, y + 30, 200, 62, 8, 'url(#paper)', 'stroke="#b99a6b" stroke-width="1.5"') + text(x + 120, y + 55, `第 ${i + 1} 级  ${t}`, 19, { w: 700 }) + text(x + 120, y + 80, m, 17) + at(x + (i ? 150 : 170), y, a, .95); }).join('') + at(82, 420, person(), .82)
+    + [['先做基线控制'], ['验证控制真的有效'], ['用数据推动改进']].map(([t], i) => { const x = 232 + i * 240, y = 296 - i * 74; return `<g filter="url(#soft)">${box(x - wide(t, 17) / 2 - 12 - 30, y - 70, wide(t, 17) + 24, 32, 16, '#eef9f3', 'stroke="#a5d6bd" stroke-width="1.5"')}</g>` + text(x - 30, y - 48, t, 17, { w: 700, fill: GREEN }) + line(`M${x - 22} ${y - 34} C${x - 10} ${y - 10} ${x - 6} ${y + 4} ${x + 18} ${y + 14}`, GREEN, 4) + path('M0 0 L-16 -2 L-6 -14 Z', GREEN, `transform="translate(${x + 24} ${y + 20}) rotate(0)"`); }).join('')],
 };
 
 export const draw = () => Object.fromEntries(Object.entries(SCENES).map(([n, [w, h, label, body]]) => [`${n}.svg`, svg(n, w, h, label, body)]));

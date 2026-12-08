@@ -42,29 +42,12 @@ AI 参与业务决策时，风险的来源从"被攻击"转向"出错"。模型�
 
 ### 2.1 错误决策路径
 
-```mermaid
-flowchart LR
-    IN["申请材料 / 客户问题"] --> M["模型"]
-    INJ["材料中嵌入的指令"] -->|"提示注入"| M
-    DRIFT["数据分布变化<br/>模型版本变更"] -->|"漂移"| M
-    M --> OUT["AI 结论<br/>可能含幻觉或偏差"]
-    OUT --> CHK{"独立检查"}
-    CHK -->|"规则校验 · 依据核对 · 置信度阈值"| REV["人工复核<br/>先看证据，再看结论"]
-    CHK -->|"无检查"| BAD["错误决定直接生效"]
-    REV -->|"复核人只点同意"| BAD
-    REV -->|"有效复核"| DEC["决定生效并记录"]
-    BAD --> IMP["客户损失 · 歧视指控<br/>错误承诺 · 监管处罚"]
-    DEC --> LOG["决策记录<br/>支持申诉与回溯"]
-    class INJ,DRIFT,BAD bad
-    class CHK,REV,LOG ctl
-    classDef bad fill:#fae1e5,stroke:#c93246
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-```
+![一个没人核对的错误结论怎样伤害客户](../figures/decision.svg)
 
 读图要点：
 
 - 错误有三个来源：模型本身的幻觉和偏差、外部注入、随时间发生的漂移。
-- 有效的控制点在"AI 结论 → 决定生效"之间。这道检查必须独立于模型：规则引擎、来源核对、人工复核。
+- 有效的控制点在"AI 结论 → 决定生效"之间。这道检查必须独立于模型：规则校验（BIZ-08）、先看证据的人工复核（BIZ-09）。决策记录（BIZ-11）支持申诉和回溯。
 - 人工复核本身会失效。复核人只点"同意"时，A2 场景实际上已经是 A3。
 - 局限：本图只表示单个决定。系统性错误的批量影响需要靠抽样质检和漂移监控发现（BIZ-12、BIZ-13）。
 
@@ -188,11 +171,11 @@ flowchart TB
 
 ```mermaid
 sequenceDiagram
-    participant B as 业务系统
-    participant AI as AI 决策服务
-    participant RG as 规则引擎
-    participant H as 复核人
-    participant LOG as 决策记录库
+    participant B as 🏭 业务系统
+    participant AI as 🤖 AI 决策服务
+    participant RG as 📋 规则引擎
+    participant H as 👤 复核人
+    participant LOG as 📜 决策记录库
     B->>AI: 提交申请材料
     AI->>AI: 检索知识源，生成结论、依据、置信度
     AI->>RG: 提交结论

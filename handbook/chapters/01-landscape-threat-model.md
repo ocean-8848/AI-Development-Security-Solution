@@ -111,36 +111,13 @@ flowchart TB
 
 ### 3.2 攻击面地图
 
-```mermaid
-flowchart LR
-    A1["🕵️ 攻击者"] -->|"直接提示注入"| IN["模型输入"]
-    A1 -->|"在网页、邮件、文档中埋指令"| EXT["🌐 外部内容 T4"]
-    A1 -->|"发布恶意插件或包"| PL["插件 / 依赖"]
-    A1 -->|"污染数据"| KB["知识库 / 训练数据"]
-    A1 -->|"钓鱼、深度伪造"| HU["👤 员工"]
-    EXT --> IN
-    KB --> IN
-    PL --> IN
-    IN --> M["模型"]
-    M --> OUT["💬 模型输出"]
-    OUT -->|"工具调用"| ACT["动作：读写文件、调用 API、付款"]
-    OUT -->|"生成内容"| USR["👤 用户 / 业务流程"]
-    PL -->|"直接执行代码"| ACT
-    HU -->|"粘贴机密数据"| SAAS["外部 AI 服务"]
-    ACT --> IMP["影响：数据泄露、越权、资金损失、生产事故"]
-    USR --> IMP
-    SAAS --> IMP
-    class EXT,PL,KB,HU bad
-    class OUT,ACT ctl
-    classDef bad fill:#fae1e5,stroke:#c93246
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-```
+![坏人的五个入口，以及 AI 动手之前的闸机](../figures/entrances.svg)
 
 读图要点：
 
-- 红色节点是攻击者能直接控制的入口。注意：其中三个（外部内容、知识库、插件）不需要攻击者接触企业系统。
-- 绿色节点是最有效的控制点。在"输出 → 动作"之间放一道独立于模型的检查，能拦住大部分攻击，无论注入从哪里进来。
-- 插件有一条绕过模型的路径：它本身就是代码，可以直接执行。所以插件必须在准入阶段审查（见 [11 AI 供应链](11-ai-supply-chain.md)）。
+- 上排五张红卡是攻击者能直接控制的入口。注意：其中三个（外部内容、知识库、插件）不需要攻击者接触企业系统。
+- 闸机是最有效的控制点。它在"输出 → 动作"之间，独立于模型。无论注入从哪里进来，它都能拦住大部分动作。
+- 插件有一条绕过 AI 的路：它本身就是代码，可以直接执行。所以插件必须在准入阶段审查（见 [11 AI 供应链](11-ai-supply-chain.md)）。
 - 局限：本图不包含基础设施层攻击（例如 GPU 集群入侵）。这类攻击按企业现有基础设施安全体系处理。
 
 ### 3.3 威胁目录
@@ -166,30 +143,7 @@ flowchart LR
 
 本方案用"4+1 控制模型"组织全部控制要求。
 
-```mermaid
-flowchart TB
-    subgraph GOV["治理 Govern · 贯穿全部环节"]
-        direction TB
-        G1["AI 资产清单"]
-        G2["风险分级<br/>T · R · L · S"]
-        G3["责任人"]
-        G4["政策与例外"]
-    end
-    subgraph LOOP["控制闭环 · 每个 AI 系统按生命周期执行"]
-        direction LR
-        A["① 准入 Admit<br/>能不能进来<br/>上线前"] --> C["② 约束 Constrain<br/>运行时能做什么<br/>每次调用"]
-        C --> O["③ 观测 Observe<br/>实际做了什么<br/>持续"]
-        O --> R["④ 响应 Respond<br/>止损 · 恢复 · 复盘<br/>事件发生后"]
-        R -.->|"复盘结论更新准入规则"| A
-    end
-    GOV ==>|"清单决定管什么，分级决定管多严"| LOOP
-    classDef gov fill:#fffefb,stroke:#b38300
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-    class G1,G2,G3,G4 gov
-    class A,C,O,R ctl
-    style GOV fill:#f8edcc,stroke:#b38300
-    style LOOP fill:#e3ebf9,stroke:#2f66c9
-```
+![四加一：治理定规矩，准入、约束、观测、响应组成闭环](../figures/loop.svg)
 
 读图要点：
 

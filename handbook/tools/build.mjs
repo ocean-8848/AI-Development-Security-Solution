@@ -1,5 +1,6 @@
 // Build the published solution: dist/index.html and dist/interactive/. Both are complete pages.
 // Usage: node tools/build.mjs   (run from anywhere; needs `npm i` in tools/ once)
+import { iconSheet } from './objects.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,7 +109,7 @@ const DATA = {
   mdMap: Object.fromEntries(Object.entries(mdMap).map(([k, v]) => ['../' + k, v])),
 };
 const json = JSON.stringify(DATA).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-const page = rd('tools/shell-head.html') + 'const DATA = ' + json + rd('tools/shell-tail.html');
+const page = rd('tools/shell-head.html').replace('<!--ICONS-->', () => iconSheet()) + 'const DATA = ' + json + rd('tools/shell-tail.html');
 fs.mkdirSync(path.join(ROOT, 'dist/interactive'), { recursive: true });
 // Tool pages are published as standalone files: inline the shared stylesheet so each page is self-contained.
 const commonCss = fs.existsSync(path.join(ROOT, 'interactive/assets/common.css')) ? rd('interactive/assets/common.css') : '';

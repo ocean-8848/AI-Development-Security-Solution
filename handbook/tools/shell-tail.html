@@ -42,8 +42,8 @@ const isDark = () => {
   return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
 let mmdTheme = null, mmdSeq = 0;
-// 图表统一用 3b1b 风格：深色画布 + 细线条 + 与线条同色的文字，与页面明暗主题无关。
-const MMD_BG = '#0e0e10';
+// 结构图与实物图用同一种画风：浅色纸面、有厚度的卡片、同一套物件，与页面明暗主题无关。
+const MMD_BG = '#fbf7ef', MMD_INK = '#2d2a26';
 function initMermaid() {
   if (mmdTheme !== null) return;
   mmdTheme = isDark();
@@ -51,64 +51,67 @@ function initMermaid() {
     startOnLoad: false, securityLevel: 'strict', theme: 'base',
     fontFamily: '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
     flowchart: { curve: 'basis', padding: 14, nodeSpacing: 34, rankSpacing: 46 },
+    sequence: { actorMargin: 16, width: 128, messageMargin: 30, messageFontSize: 15, actorFontSize: 15, noteFontSize: 14, mirrorActors: false },
     gantt: { leftPadding: 150, barHeight: 18, fontSize: 12, sectionFontSize: 13 },
     themeVariables: {
-      darkMode: true, background: MMD_BG, fontSize: '14px',
-      primaryColor: '#16140c', primaryBorderColor: '#f0b90b', primaryTextColor: '#f0b90b',
-      secondaryColor: '#0f1a22', tertiaryColor: '#141418',
-      lineColor: '#8d8d96', textColor: '#d9d6cc', mainBkg: '#16140c', nodeBorder: '#f0b90b',
-      clusterBkg: 'transparent', clusterBorder: '#5a5a62', titleColor: '#d9d6cc',
-      edgeLabelBackground: MMD_BG, noteBkgColor: '#0f1a22', noteTextColor: '#58c4dd', noteBorderColor: '#58c4dd',
-      actorBkg: '#141022', actorBorder: '#a07ee8', actorTextColor: '#c7b3f5', actorLineColor: '#5a5a62',
-      signalColor: '#a8a8b0', signalTextColor: '#d9d6cc', labelBoxBkgColor: '#141418', labelBoxBorderColor: '#5a5a62',
-      labelTextColor: '#d9d6cc', loopTextColor: '#d9d6cc', activationBkgColor: '#1a1a20', activationBorderColor: '#a07ee8',
-      sequenceNumberColor: MMD_BG,
-      sectionBkgColor: '#141022', altSectionBkgColor: '#0f1a22', sectionBkgColor2: '#16140c',
-      taskBkgColor: '#1c1730', taskBorderColor: '#a07ee8', taskTextColor: '#e6e0f5', taskTextLightColor: '#e6e0f5', taskTextOutsideColor: '#d9d6cc',
-      activeTaskBkgColor: '#0f1a22', activeTaskBorderColor: '#58c4dd', gridColor: '#2c2c32', todayLineColor: '#fc6255',
-      stateBkg: '#141022', stateBorder: '#a07ee8', transitionColor: '#8d8d96', transitionLabelColor: '#d9d6cc',
+      darkMode: false, background: MMD_BG, fontSize: '14px',
+      primaryColor: '#fffefb', primaryBorderColor: '#b99a6b', primaryTextColor: MMD_INK,
+      secondaryColor: '#e3ebf9', tertiaryColor: '#f6efe1',
+      lineColor: '#5b6370', textColor: MMD_INK, mainBkg: '#fffefb', nodeBorder: '#b99a6b',
+      clusterBkg: '#f6efe1', clusterBorder: '#d9c9a8', titleColor: MMD_INK,
+      edgeLabelBackground: MMD_BG, noteBkgColor: '#fff3c9', noteTextColor: MMD_INK, noteBorderColor: '#d8b24a',
+      actorBkg: '#fffefb', actorBorder: '#b99a6b', actorTextColor: MMD_INK, actorLineColor: '#cdbf9f',
+      signalColor: '#5b6370', signalTextColor: MMD_INK, labelBoxBkgColor: '#f6efe1', labelBoxBorderColor: '#d9c9a8',
+      labelTextColor: MMD_INK, loopTextColor: MMD_INK, activationBkgColor: '#e3ebf9', activationBorderColor: '#2f66c9',
+      sequenceNumberColor: '#ffffff',
+      sectionBkgColor: '#f1e8d4', altSectionBkgColor: '#fbf7ef', sectionBkgColor2: '#f1e8d4',
+      taskBkgColor: '#bcd3f5', taskBorderColor: '#2f66c9', taskTextColor: MMD_INK, taskTextLightColor: MMD_INK, taskTextOutsideColor: MMD_INK,
+      activeTaskBkgColor: '#bfe6d2', activeTaskBorderColor: '#0e8f63', gridColor: '#ddd0b5', todayLineColor: '#c93246',
+      stateLabelColor: MMD_INK, stateBkg: '#fffefb', stateBorder: '#b99a6b', transitionColor: '#5b6370', transitionLabelColor: MMD_INK,
     },
   });
 }
-// 图源里只写浅色色值（见 WRITING-GUIDE 第 6 节）；渲染前统一换成 3b1b 深色画布上的配色：
-// 底色换成接近画布的暗色，边框换成明亮的线条色。
-const MMD_3B1B = {
-  '#f8edcc': '#17130a', '#b38300': '#f0b90b',   // 金：治理 / 观测
-  '#e3ebf9': '#0c1419', '#2f66c9': '#58c4dd',   // 蓝：场景 / 用户与输入
-  '#ece6f8': '#120e1c', '#6b4fbb': '#a07ee8',   // 紫：安全域 / 控制平面
-  '#fbead0': '#1a120a', '#b65f00': '#f4a15d',   // 橙：落地 / 执行与资源
-  '#fffefb': '#0e0e10', '#1d1c19': '#d9d6cc',   // 节点底色 / 文字
-  '#fae1e5': '#1c0d0e', '#c93246': '#fc6255',   // 红：失效点
-  '#dcf2e7': '#0c170f', '#0e8f63': '#83c167',   // 绿：控制点
-};
-const to3b1b = src => src.replace(/#[0-9a-f]{6}\b/gi, h => MMD_3B1B[h.toLowerCase()] || h);
-const EMOJI = /(\p{Extended_Pictographic}️?)/gu;
-// 3b1b 线稿：节点只描边、文字与描边同色；分层用虚线框；图标染成单色。
-function threeB1B(svg) {
-  const colorOf = el => { const c = getComputedStyle(el).stroke; return c && c !== 'none' ? c : '#f0b90b'; };
-  const tint = (root, color) => root.querySelectorAll('.nodeLabel, .cluster-label span, .cluster-label p, .label p, .label span, text').forEach(t => {
-    t.style.setProperty('color', color, 'important'); t.style.setProperty('fill', color, 'important');
-    if (EMOJI.test(t.textContent) && t.children.length === 0 && t.tagName !== 'text') {
-      t.innerHTML = t.innerHTML.replace(EMOJI, `<span style="color:transparent;text-shadow:0 0 0 ${color}">$1</span>`);
-    }
-    EMOJI.lastIndex = 0;
-  });
-  svg.querySelectorAll('g.cluster').forEach(g => {
-    const r = g.querySelector(':scope > rect'); if (!r) return;
-    const c = colorOf(r);
-    r.setAttribute('rx', 14); r.setAttribute('ry', 14);
-    r.style.setProperty('stroke-dasharray', '7 5', 'important');
-    r.style.setProperty('stroke-width', '1.3px', 'important');
-    tint(g.querySelector('.cluster-label') || g, c);
-  });
+// 节点文字以这些图标开头时，换成 objects.mjs 画的物件。渲染前留出两行空位，并用一个私用区字符记住是哪一个。
+const ICON_HEIGHT = 44, MARK = /[-]/;
+const iconId = cp => { const id = 'icon-' + cp.toString(16); return document.getElementById(id) ? id : null; };
+const iconList = [];
+const markIcons = src => src.replace(/(^\s*(?:participant|actor) \w+ as |[[({]")(\p{Extended_Pictographic})️?\s*/gmu, (m, before, e) => {
+  const id = iconId(e.codePointAt(0));
+  if (!id) return m;
+  const mark = String.fromCharCode(0xe000 + iconList.push(id) - 1);
+  return before.endsWith('"') ? `${before}${mark}<br/> <br/>` : before + mark;
+});
+function putIcon(parent, mark, x, y, height) {
+  const id = iconList[mark.charCodeAt(0) - 0xe000], NS = 'http://www.w3.org/2000/svg', u = document.createElementNS(NS, 'use');
+  const [, , w, h] = document.getElementById(id).getAttribute('viewBox').split(' ').map(Number);
+  const s = Math.min(height / h, height * 1.7 / w);
+  for (const [k, v] of Object.entries({ href: '#' + id, width: w * s, height: h * s, x: x - w * s / 2, y: y + height - h * s })) u.setAttribute(k, v);
+  parent.appendChild(u);
+}
+function takeMark(root) {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) { const m = n.data.match(MARK); if (m) { n.data = n.data.replace(MARK, ' '); return m[0]; } }
+  return null;
+}
+function paperStyle(svg) {
+  svg.querySelectorAll('g.cluster > rect').forEach(r => { r.setAttribute('rx', 14); r.setAttribute('ry', 14); });
   svg.querySelectorAll('g.node').forEach(n => {
-    const sh = n.querySelector(':scope > rect, :scope > polygon, :scope > circle, :scope > path, :scope > g > path');
-    if (!sh) return;
-    if (sh.tagName === 'rect' && !(+sh.getAttribute('rx'))) { sh.setAttribute('rx', 8); sh.setAttribute('ry', 8); }
-    n.querySelectorAll('rect, polygon, circle, path').forEach(x => x.style.setProperty('stroke-width', '1.7px', 'important'));
-    tint(n, colorOf(sh));
+    const sh = n.querySelector(':scope > rect');
+    if (sh && !(+sh.getAttribute('rx'))) { sh.setAttribute('rx', 8); sh.setAttribute('ry', 8); }
+    const label = n.querySelector('g.label'), mark = label && takeMark(label);
+    if (!mark) return;
+    const y = +(label.getAttribute('transform') || '').match(/,\s*(-?[\d.]+)/)?.[1] || 0;
+    putIcon(n, mark, 0, y - 5, ICON_HEIGHT);
   });
-  svg.querySelectorAll('.edgeLabel').forEach(l => l.querySelectorAll('p, span').forEach(t => t.style.setProperty('color', '#b4b2aa', 'important')));
+  svg.querySelectorAll('text.actor').forEach(t => {
+    const mark = takeMark(t);
+    if (!mark) return;
+    const r = t.parentNode.querySelector('rect.actor');
+    const x = +r.getAttribute('x') + r.getAttribute('width') / 2, y = +r.getAttribute('y');
+    t.querySelectorAll('tspan').forEach(s => { s.textContent = s.textContent.trim(); });
+    t.style.transform = 'translateY(19px)';
+    putIcon(t.parentNode, mark, x, y + 4, 36);
+  });
   svg.style.backgroundColor = MMD_BG;
 }
 async function renderMermaid(root) {
@@ -119,14 +122,14 @@ async function renderMermaid(root) {
     const src = pre.dataset.src || pre.textContent;
     pre.dataset.src = src;
     try {
-      const { svg } = await mermaid.render('m' + (++mmdSeq), to3b1b(src));
+      const { svg } = await mermaid.render('m' + (++mmdSeq), markIcons(src));
       const holder = document.createElement('div');
       holder.innerHTML = svg;
       const el = holder.firstElementChild;
       wrap.querySelectorAll('svg').forEach(s => s.remove());
       pre.hidden = true;
       wrap.appendChild(el);
-      threeB1B(el);
+      paperStyle(el);
       const w = parseFloat(el.style.maxWidth) || 0;
       wrap.classList.toggle('wide', w > 900);
       if (!wrap.classList.contains('ready')) {

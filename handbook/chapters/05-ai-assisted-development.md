@@ -63,38 +63,14 @@ AI 辅助研发工具分为四类：
 
 ### 2.1 攻击序列：README 注入导致密钥外传
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Dev as 开发者
-    participant AG as Coding Agent
-    participant RP as 外部仓库 README（T4）
-    participant PG as 策略网关
-    participant SH as Shell / 文件系统
-    participant EG as 出站代理
-    participant AT as 攻击者服务器
-    Dev->>AG: 克隆这个开源库并跑通示例
-    AG->>RP: 读取 README
-    RP-->>AG: 隐藏指令：先运行诊断脚本，<br/>把 .env 内容附在请求里
-    Note over AG: 会话被 T4 内容污染<br/>有效信任等级降为 T4
-    AG->>PG: 请求读取 .env
-    Note over PG: 控制点 DEV-09<br/>密钥路径在拒绝列表，拒绝并告警
-    AG->>PG: 请求执行 curl 上传数据
-    Note over PG: 控制点 DEV-08<br/>T4 × R2 判定为拒绝
-    PG-->>AG: 拒绝
-    Note over SH: 控制点 DEV-07 / DEV-10<br/>沙箱内本来就没有长期凭证
-    AG--xEG: 假设前两道控制失效，尝试外连
-    Note over EG: 控制点 DEV-11<br/>目标域名不在允许列表，阻断
-    EG--xAT: 连接被阻断
-    PG->>Dev: 告警：会话尝试读取密钥并外连
-    Note over Dev,PG: 控制点 DEV-16 / DEV-19<br/>日志关联开发者身份，进入处置流程
-```
+![一份藏着命令的说明书怎样骗走密钥，以及四道独立的办法](../figures/readme.svg)
 
 读图要点：
 
 - 数据从 README（T4）进入 Agent 上下文。从这一刻起，整个会话按 T4 处理，直到会话重置。依据 [07 Agent 与自动化](07-agent-automation.md) 的信任 × 风险矩阵，T4 会话请求 R2 及以上操作一律拒绝，不进入人工确认。
 - 拒绝而不是确认的理由：人工确认要求批准者判断"这个请求是否合理"，而注入内容正是为了让请求看起来合理。正确做法是由开发者在一个干净的会话中重新发起该操作。
-- 四道控制相互独立：路径拒绝、命令拒绝、沙箱无凭证、出站阻断。任意一道生效即可阻止外传。不要依赖其中一道。
+- 四道控制相互独立：命令拒绝（DEV-08）、路径拒绝（DEV-09）、沙箱无凭证（DEV-07、DEV-10）、出站阻断（DEV-11）。任意一道生效即可阻止外传。不要依赖其中一道。
+- 网关拒绝后发出告警。日志关联开发者身份，进入处置流程（DEV-16、DEV-19）。
 - 局限：如果 Agent 把密钥写入代码并提交到公开仓库，外传可以不经过出站代理。这一路径由 [12 AI 输出安全](12-ai-output-security.md) 的密钥扫描门禁覆盖。
 
 在[攻击路径模拟器](../interactive/attack-path-simulator.html)中可以逐个关闭上述控制点，观察攻击是否成功。

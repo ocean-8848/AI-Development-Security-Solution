@@ -46,19 +46,7 @@ AI 系统给身份管理带来三个新问题：
 
 ### 2.1 攻击路径：混淆代理
 
-```mermaid
-flowchart LR
-    U["👤 普通员工<br/>无权查看薪酬数据"] -->|"提问：列出部门薪酬"| APP["AI 应用"]
-    APP -->|"用应用自己的服务账号检索<br/>（权限：全部 HR 数据）"| HR["HR 系统"]
-    HR -->|"返回全部薪酬数据"| APP
-    APP -->|"回答"| U
-    U --> L["越权获取 L4 数据"]
-    OBO["代表用户访问<br/>令牌交换，权限 = 用户本人"] -.-> HR
-    class APP,L bad
-    class OBO ctl
-    classDef bad fill:#fae1e5,stroke:#c93246
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-```
+![AI 用万能钥匙和用员工自己的钥匙，结果不同](../figures/deputy.svg)
 
 读图要点：
 
@@ -176,12 +164,12 @@ MVP 没有覆盖的控制：IAM-02。它们靠制度、流程、合同或其他�
 ```mermaid
 sequenceDiagram
     autonumber
-    participant US as 用户
-    participant IDP as 身份提供方
-    participant AP as AI 应用或 Agent
-    participant STS as 令牌交换服务
-    participant GW as 策略网关
-    participant API as 下游 API
+    participant US as 👤 用户
+    participant IDP as 🪪 身份提供方
+    participant AP as 🤖 AI 应用或 Agent
+    participant STS as 🔑 令牌交换服务
+    participant GW as 🛡️ 策略网关
+    participant API as 🏭 下游 API
     US->>IDP: 登录（含多因素认证）
     IDP-->>AP: 用户令牌（受众 = AI 应用）
     AP->>GW: 工具调用请求（附用户令牌引用）
@@ -243,43 +231,13 @@ flowchart TB
 
 ### 5.3 AI 应用的密钥流向
 
-```mermaid
-flowchart TB
-    subgraph C["① 客户端 · 不持有任何提供商密钥"]
-        c1["👤 网页 · 移动应用 · 小程序"]
-    end
-    subgraph A["② AI 应用后端 · 检查登录"]
-        a1["登录会话"] --> a2["🤖 AI 应用<br/>只有工作负载身份"]
-    end
-    subgraph G["③ 网关 · 唯一使用模型密钥的地方"]
-        g1["🛡️ 模型网关<br/>应用限额 + 用户限额"]
-        g2["🔑 密钥代理<br/>按客户隔离"]
-    end
-    subgraph P["④ 提供商 · 泄露后仍然有效的限制"]
-        p1["模型 API<br/>权限 · 地址 · 消费上限"]
-    end
-    subgraph D["⑤ 观测 · 发现网关看不到的使用"]
-        d1["🚨 用量对账 UC-17"]
-        d2["密钥清单审计"]
-    end
-    C ==>|"会话 Cookie，没有密钥"| A
-    A ==>|"短期令牌，写明应用和用户"| G
-    G ==>|"执行时注入密钥"| P
-    P ==>|"每天导出用量"| D
-    class g1,g2,d1,d2 ctl
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-    style C fill:#e3ebf9,stroke:#2f66c9
-    style A fill:#ece6f8,stroke:#6b4fbb
-    style G fill:#fbead0,stroke:#b65f00
-    style P fill:#f8edcc,stroke:#b38300
-    style D fill:#fae1e5,stroke:#c93246
-```
+![模型密钥只在网关使用，其他各站都没有](../figures/keys.svg)
 
 读图要点：
 
-- 提供商密钥只出现在第 ③ 层到第 ④ 层之间。应用被入侵时，攻击者拿到的是短期令牌。
+- 提供商密钥只出现在第 3 站和第 4 站之间。应用被入侵时，攻击者拿到的是短期令牌。
 - 用户限额和应用限额同时生效。一个用户不能用完整个应用的额度。
-- 第 ⑤ 层的数据来自提供商，不来自网关。所以它能发现绕过网关的使用。
+- 第 5 站的数据来自提供商，不来自网关。所以用量对账（UC-17）能发现绕过网关的使用。
 - 局限：实时语音等场景需要客户端直连提供商。这时使用临时令牌，用户级限额由提供商的会话限制和后端签发频率补偿。
 
 ## 6. 实施要点

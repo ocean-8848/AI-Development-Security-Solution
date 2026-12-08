@@ -56,28 +56,13 @@ Agent 与 AI 应用的区别是：**Agent 的输出会变成动作**。AI 应用
 
 有毒工作流（Toxic Flow）：多个单独看都合法的工具调用，在一个会话里组合成攻击。下图以 AGT-RS-01 为例。
 
-```mermaid
-flowchart LR
-    A["🕵️ 攻击者"] -->|"在公开仓库提交 Issue<br/>内含隐藏指令"| I["公开 Issue<br/>T4"]
-    U["👤 开发者"] -->|"请 Agent 处理 Issue"| AG["🤖 Agent"]
-    I -->|"被 Agent 读取"| AG
-    AG -->|"读私有仓库<br/>R1"| P["私有仓库"]
-    AG -->|"在公开仓库创建 PR<br/>R2"| O["公开 PR"]
-    O --> L["私有数据公开"]
-    GW["🛡️ 策略网关<br/>会话已被 T4 污染"] -.->|"T4 × R1：人工确认"| P
-    GW -.->|"T4 × R2：拒绝<br/>出站到公开位置"| O
-    TK["令牌只授权目标仓库"] -.-> P
-    class I,O,L bad
-    class GW,TK ctl
-    classDef bad fill:#fae1e5,stroke:#c93246
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-```
+![一条公开留言怎样让 AI 把私有代码贴到公开页面](../figures/issue.svg)
 
 读图要点：
 
 - 攻击者不接触企业系统。他只需要在 Agent 会读到的地方留下文字。
 - 每个单独的工具调用都在授权范围内。只看单次调用的检查无法发现问题。必须看整个会话的信任等级（污点跟踪，见 4.2）。
-- 两道绿色控制互相独立：网关拦住动作；令牌范围限制即使放行后能读到什么。
+- 绿卡是两类互相独立的控制。网关拦住动作：会话被 T4 污染后，读私有仓库（R1）要人工确认，往公开位置发（R2）直接拒绝。令牌只授权目标仓库，限制放行后能读到什么。
 - 局限：本图只画了一条路径。用[攻击路径模拟器](../interactive/attack-path-simulator.html)可以切换控制开关，观察其他路径。
 
 ## 3. 控制目标
@@ -313,12 +298,12 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    participant AG as Agent
-    participant GW as 策略网关
-    participant PE as 策略引擎
-    participant HA as 人工确认服务
-    participant CB as 凭证代理
-    participant TL as 工具
+    participant AG as 🤖 Agent
+    participant GW as 🛡️ 策略网关
+    participant PE as 📋 策略引擎
+    participant HA as ✋ 人工确认服务
+    participant CB as 🔑 凭证代理
+    participant TL as 🏭 工具
     AG->>GW: 工具调用请求（工具名、参数、会话 ID）
     GW->>PE: 查询决策（有效 T、工具 R、参数、预算）
     PE-->>GW: 决策与规则编号

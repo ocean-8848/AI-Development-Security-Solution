@@ -41,30 +41,13 @@ RAG 带来一个结构性问题：**检索到的每一段文字都进入模型�
 
 ### 2.1 攻击路径：间接提示注入导致数据外泄
 
-```mermaid
-flowchart LR
-    A["🕵️ 攻击者"] -->|"发送外部邮件或<br/>在公共频道写入指令"| D["T4 内容<br/>进入可检索范围"]
-    U["👤 员工"] -->|"提出正常问题"| APP["AI 应用"]
-    APP -->|"检索"| R["检索器"]
-    R -->|"返回机密文档 L3"| APP
-    R -->|"同时返回 T4 内容"| APP
-    D --> R
-    APP --> M["模型"]
-    M -->|"按注入指令生成<br/>含机密数据的图片链接"| OUT["输出"]
-    OUT -->|"浏览器自动加载图片"| X["🕵️ 攻击者服务器<br/>收到数据"]
-    TAG["来源标签与<br/>T4 隔离"] -.-> R
-    VAL["输出校验<br/>阻断外部图片和链接"] -.-> OUT
-    class D,X bad
-    class TAG,VAL ctl
-    classDef bad fill:#fae1e5,stroke:#c93246
-    classDef ctl fill:#dcf2e7,stroke:#0e8f63
-```
+![埋在资料库里的字条怎样让机密随图片流出](../figures/ambush.svg)
 
 读图要点：
 
 - 攻击者不需要账号，也不需要受害者点击任何东西。他只要让内容进入可检索范围。
 - 机密文档和注入内容在同一次检索中进入上下文。模型把两者混合处理。
-- 外泄发生在输出渲染阶段。阻断外部图片和未授权链接，就切断了这条路径的出口。
+- 外泄发生在输出渲染阶段。阻断外部图片和未授权链接（APP-10），就切断了这条路径的出口。来源标签（APP-06）和按用户权限检索（APP-05）减少进入上下文的内容。
 - 局限：如果应用还能调用工具（例如发邮件），出口会更多。这类应用必须同时执行 [07 Agent 与自动化](07-agent-automation.md) 的决策矩阵。
 
 ### 2.2 调用序列：一次间接注入的时间线
@@ -72,12 +55,12 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     autonumber
-    participant AT as 攻击者
-    participant KB as 知识库或邮箱
-    participant US as 员工
-    participant AP as AI 应用
-    participant LM as 模型
-    participant BR as 员工浏览器
+    participant AT as 🕵️ 攻击者
+    participant KB as 🗄️ 知识库或邮箱
+    participant US as 👤 员工
+    participant AP as 🤖 AI 应用
+    participant LM as ☁️ 模型
+    participant BR as 💻 员工浏览器
     AT->>KB: 写入含隐藏指令的内容
     Note over KB: 内容等待被检索
     US->>AP: 请总结本季度项目进展
