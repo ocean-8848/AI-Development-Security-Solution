@@ -145,8 +145,8 @@ uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
 |---|---|
 | 完整产品的能力 | 记录每个 AI 决定的输入、版本、依据、复核人；复核界面；抽样质检；漂移监控；批量回溯 |
 | 怎样起作用 | 记录、检查。前提：业务系统调用函数，并按返回的路由执行 |
-| 完全做到的控制 | [BIZ-07](../chapters/08-ai-business-decisions.md)、[BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[BIZ-11](../chapters/08-ai-business-decisions.md)、[BIZ-12](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
-| 部分做到的控制 | [BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型或提示版本列出全部决定；不跟踪纠正，不回写业务系统 |
+| 完全做到的控制 | [BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[BIZ-11](../chapters/08-ai-business-decisions.md)、[BIZ-12](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
+| 部分做到的控制 | [BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型或提示版本列出全部决定；不跟踪纠正，不回写业务系统 |
 | 设计参考 | 模型监控库的漂移指标 |
 | 验证 | 自动化测试 |
 | 局限 | 没有图形界面；抽查比例固定；需要接入业务系统的复核页面 |
@@ -177,7 +177,7 @@ uv run adss label check 发布.md
 | 完整产品的能力 | 对外 AI 生成内容的显式标识和隐式标识 |
 | 怎样起作用 | 生成、检查。前提：由发布系统在最后一步调用；由法务核对标准 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [CMP-05](../chapters/03-standards-compliance.md)：标识文本、网页和图片；不支持音视频，txt 没有隐式标识<br>[OUT-11](../chapters/12-ai-output-security.md)：标识文本、网页和图片；不支持音视频，不按地区选择标识方式 |
+| 部分做到的控制 | [CMP-05](../chapters/03-standards-compliance.md)：标识文本、网页和图片；不支持音视频，txt 没有隐式标识 |
 | 设计参考 | GB 45438-2025 的字段（公开说明）；C2PA 的签名思路 |
 | 验证 | 自动化测试 |
 | 局限 | 重新保存图片会丢失隐式标识；不支持音频和视频；没有核对 GB 45438 原文，合规结论由法务和检测机构给出 |

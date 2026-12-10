@@ -1,6 +1,6 @@
 // The layers of chapter 01 section 2: the only source of "layer → risk → control → external framework".
 // Derived by sync.mjs: the tables in chapter 01, the summary in README.md, the map in interactive/governance-map.html.
-// audit() fails when a control or a numbered risk is in no topic or in two, or when a framework item has neither a topic nor a reason to be out of scope.
+// audit() fails when a control or a numbered risk is in no topic or in two, when a topic has no root cause or two, or when a framework item has neither a topic nor a reason to be out of scope.
 import { readFileSync } from 'node:fs';
 import { FRAMEWORKS, OUTSIDE } from './frameworks.mjs';
 
@@ -15,16 +15,16 @@ export const LAYERS = [
     ['离职后仍能访问，监控侵犯隐私', '离职当天停用；启用检查前告知员工并做影响评估', 'USE-R8', 'USE-13 USE-16 USE-17', ''],
   ] },
   { n: 2, name: '业务', ask: 'AI 的结论影响谁', icon: 'decision', chapters: ['08'], topics: [
-    ['编造和错误信息进入决策', '只用经审批的知识源回答；附依据和置信度；承诺类输出由规则校验', 'BIZ-R1 BIZ-R2 PDL-R2', 'BIZ-04 BIZ-05 BIZ-07 BIZ-08 PDL-03 OUT-13', 'halluc'],
+    ['编造和错误信息进入决策', '只用经审批的知识源回答；附依据，置信度由模型之外的方法计算；承诺类输出由规则校验', 'BIZ-R1 BIZ-R2 PDL-R2', 'BIZ-04 BIZ-05 BIZ-07 BIZ-08 PDL-03 OUT-13', 'halluc'],
     ['偏见和歧视', '上线前做偏差评估；受影响的人可以申诉', 'BIZ-R3', 'BIZ-03 BIZ-14', 'bias'],
     ['人工复核流于形式', '登记自主等级和决策责任人；先看证据，再看 AI 结论；不可逆的决定不能全自动', 'BIZ-R4', 'BIZ-01 BIZ-02 BIZ-06 BIZ-09', 'hitl'],
-    ['漂移和批量错误', '监控漂移；每月抽样质检；15 分钟内切回人工；回溯并纠正', 'BIZ-R5 BIZ-R7', 'BIZ-10 BIZ-12 BIZ-13 BIZ-15 BIZ-16', 'robust misfit'],
+    ['漂移和批量错误', '监控漂移；每月抽样质检；15 分钟内切回人工；回溯并纠正', 'BIZ-R5 BIZ-R7', 'BIZ-10 BIZ-12 BIZ-13 BIZ-15', 'robust misfit'],
     ['决定无法解释', '保存每个决定的输入、版本和依据', 'BIZ-R6', 'BIZ-11', 'robust'],
   ] },
   { n: 3, name: '应用', ask: '应用读了什么，又说出什么', icon: 'app', chapters: ['06', '12'], topics: [
     ['提示注入', '按作者给内容定信任等级；外部内容只当数据；价格、权限和动作由业务代码决定', 'APP-RS-01 APP-RS-02 APP-RS-04 BIZ-R8', 'APP-01 APP-02 APP-04 APP-06 APP-07 APP-08 APP-09 APP-15 APP-16 APP-19', 'dpi ipi'],
     ['输出有害内容，服务被用来作恶', '对外输出做内容安全检查', 'APP-RS-05 OR-08', 'OUT-10', 'harmful abuse'],
-    ['越权检索和跨租户串漏', '用提问者本人的权限检索；按租户隔离全部数据面', 'APP-RS-03 APP-RS-08 DAT-R2', 'APP-05 APP-13 DAT-05', 'bleed dataaccess'],
+    ['越权检索和跨租户串漏', '用提问者本人的权限检索；按租户隔离全部数据面', 'APP-RS-03 APP-RS-08 DAT-R2', 'APP-05 APP-13', 'bleed dataaccess'],
     ['系统提示泄露或被篡改', '提示中不放密钥和权限逻辑；模板进版本控制', 'APP-RS-06 APP-RS-10', 'APP-03 APP-11', 'hidden'],
     ['输出被当作代码执行', '登记输出去向；用固定结构；禁止拼接进 SQL 和命令', 'OR-01 OR-02 OR-03 OR-10', 'OUT-01 OUT-02 OUT-03 OUT-04 OUT-06', 'outhand'],
     ['数据随输出外泄', '只加载允许的图片和链接；返回前检测敏感数据；泄露后撤回', 'OR-04 OR-07', 'APP-10 OUT-05 OUT-09 OUT-14 OUT-15 OUT-16 OUT-17', 'disclose'],
@@ -39,11 +39,11 @@ export const LAYERS = [
     ['记忆和上下文被污染', '控制谁能写入长期记忆；能按来源下线内容', 'APP-RS-09', 'APP-14 APP-17', 'memory'],
     ['失控循环和异常行为', '设预算和影响上限；检测异常；定期复核工具和等级', 'AGT-RS-09', 'AGT-11 AGT-21 AGT-22 AGT-25', 'rogue cost'],
     ['行为无法追查', '每次工具调用都写审计日志', 'AGT-RS-10', 'AGT-20', 'log'],
-    ['编排平台的漏洞和错误流程', '流程导出后评审；不可信输入和高风险节点之间加人工节点；平台放内网', 'CLD-R9', 'CLD-31 CLD-32 CLD-33 CLD-34', 'vuln'],
+    ['编排平台的漏洞和错误流程', '流程导出后评审；不可信输入之后的高风险节点按信任 × 风险矩阵处理；平台放内网', 'CLD-R9', 'CLD-31 CLD-32 CLD-33 CLD-34', 'vuln'],
   ] },
   { n: 5, name: '模型', ask: '模型从哪来，会不会变', icon: 'model', chapters: ['09'], topics: [
-    ['越狱和对抗输入', '每个版本先做安全评估；高风险场景做红队测试；持续跑评估集', 'MR-02', 'MDL-05 MDL-06 MDL-16', 'align evade'],
-    ['恶意模型文件', '加载前校验来源并扫描；优先用不可执行的格式', 'MR-03 SR-06', 'MDL-04 SCM-07 SCM-08', 'supply'],
+    ['越狱和对抗输入', '不把模型的拒答当作安全边界，后果由模型之外的控制限制；每个版本先做安全评估，高风险场景做红队测试', 'MR-02', 'MDL-05 MDL-06 MDL-16', 'align evade'],
+    ['恶意模型文件', '加载前校验来源并扫描；优先用不可执行的格式', 'MR-03 SR-06', 'MDL-04 SCM-07', 'supply'],
     ['微调投毒和后门', '审查训练数据来源，保留数据集哈希', 'MR-04', 'MDL-07', 'backdoor'],
     ['模型被窃取', '权重按机密保护；限制对外接口的速率和输出字段；退役时删除', 'MR-05 MR-08', 'MDL-10 MDL-11 MDL-19', 'theft'],
     ['静默更新和单一依赖', '固定版本；变更前回归；准备备用模型和回滚', 'MR-09 MR-10', 'MDL-12 MDL-13 MDL-14 MDL-17 MDL-18', 'change vendor'],
@@ -69,8 +69,8 @@ export const LAYERS = [
     ['定级缺失或过时', '上线前定级；变更后 10 个工作日内重新定级；定期复审', 'GR-03', 'GOV-03 GOV-11 GOV-12', 'govern'],
     ['制度只在纸上', '委员会和书面审批权限；例外和风险接受都有到期日；每年做差距评估', 'GR-04 GR-06', 'GOV-05 GOV-06 GOV-07 GOV-08 GOV-09 CMP-09', 'govern'],
     ['法规义务遗漏', '维护法规清单；把义务对应到控制和责任人；确认备案；跟踪修订', 'CR-01 CR-04 CR-07', 'CMP-01 CMP-02 CMP-04 CMP-07 CMP-11', 'comply'],
-    ['生成内容没有标识', '按标识办法和国家标准加显式和隐式标识', 'CR-02 OR-09', 'CMP-05 OUT-11', 'comply'],
-    ['个人信息未评估，违规出境', '上线前做影响评估；传输前判定出境路径', 'CR-05 CR-06 DAT-R7', 'CMP-03 CMP-06 DAT-08', 'privacy'],
+    ['生成内容没有标识', '按标识办法和国家标准加显式和隐式标识', 'CR-02 OR-09', 'CMP-05', 'comply'],
+    ['个人信息未评估，违规出境', '上线前做影响评估；传输前判定出境路径', 'CR-05 CR-06 DAT-R7', 'CMP-03 CMP-06', 'privacy'],
     ['记录和报告不足', '按期限保存记录；写明报告时限、对象和批准人', 'CR-03', 'CMP-08 CMP-10', 'comply log'],
   ] },
   { n: 9, name: '身份与密钥', ask: '以谁的名义，拿着什么钥匙', icon: 'identity', chapters: ['13'], across: true, topics: [
@@ -87,7 +87,7 @@ export const LAYERS = [
     ['恶意 Skill、插件和 MCP', '首次安装前人工审查并动态测试；只从内部仓库安装；最小权限运行', 'SR-01 SR-04 CLD-R8', 'SCM-02 SCM-03 SCM-04 SCM-05 SCM-11 SCM-16', 'toolpoison'],
     ['更新后变成恶意', '锁定版本并签名；更新等于重新准入；持续复扫', 'SR-02', 'SCM-06 SCM-12 SCM-15', 'change'],
     ['依赖包被劫持', '默认禁用安装脚本；订阅恶意包情报', 'SR-05', 'SCM-14 SCM-19', 'supply'],
-    ['安装 AI 编造的包', '确认包真实存在并过冷静期；只从企业镜像安装', 'SR-07 DR-08 OR-06 PDL-R10', 'SCM-10 OUT-08 DEV-15', 'aicode'],
+    ['安装 AI 编造的包', '确认包真实存在并过冷静期；只从企业镜像安装', 'SR-07 DR-08 OR-06 PDL-R10', 'SCM-10 OUT-08', 'aicode'],
     ['出事时找不到受影响的系统', '维护 AI 物料清单；确认恶意后下架并推送撤销', 'SR-09', 'SCM-01 SCM-17 SCM-18 PDL-18', 'supply'],
     ['外部 Agent 和中转接口不可信', '准入评估；沙箱试运行并比对声明；禁止未授权中转', 'CLD-R11', 'CLD-23 CLD-24 CLD-25 CLD-26 CLD-38', 'supply'],
   ] },
@@ -130,9 +130,9 @@ export const REFS = {
 export const TRACKS = {
   '1-2': ['按类别阻断，阻断页给出批准的工具；新工具先申请，2 个工作日内答复（USE-08、CLD-45）', '用 90 天的上网日志和报销记录列出在用的工具（K02）。每个工具三选一：登记、替换、停用，30 天内处理完（GOV-13）', '每月比对日志和清单（USE-12、GOV-10）', '没有登记的工具和它们的用户数'],
   '1-3': ['扩展用白名单安装；连接器逐个审批（USE-04、USE-05）', '导出全公司的扩展和连接器授权（K30）。先撤销能读邮件、网盘和客户系统的', '每季度复核授权和扩展清单（USE-14）', '白名单之外的扩展数；没有人使用的授权数'],
-  '2-4': ['模型、提示和阈值的变更走变更流程，能回滚（BIZ-16）', '给已经上线的自动决定补登记自主等级（BIZ-01）。抽查过去 3 个月的决定，影响客户和资金的先做', '每月抽样质检，持续监控漂移（BIZ-12、BIZ-13）', '抽样错误率；没有登记等级的场景数'],
+  '2-4': ['模型、提示和阈值的变更走变更流程，保留上一版本，能回滚（PDL-22）', '给已经上线的自动决定补登记自主等级（BIZ-01）。抽查过去 3 个月的决定，影响客户和资金的先做', '每月抽样质检，持续监控漂移（BIZ-12、BIZ-13）', '抽样错误率；没有登记等级的场景数'],
   '3-1': ['上线前定级，跑一遍攻击样本；改提示、换模型、加工具后重跑（APP-01、APP-19；K05）', '列出已经上线的应用。先测同时满足三个条件的：读外部内容、能碰敏感数据、能对外发送', '每月加入新的攻击样本并重跑（DET-13）', '没有测试过的应用数；攻击成功率'],
-  '3-3': ['文档入库时带上等级和权限；没有数据所有者不入库（DAT-03、DAT-05；K09）', '逐个知识库比对源系统的权限。找不到所有者的先下线', '每周用低权限账号提问一组问题；检查权限同步的延迟', '越权命中的问题数；没有所有者的知识库数'],
+  '3-3': ['文档入库时带上等级和权限；没有数据所有者不入库（DAT-03、APP-05；K09）', '逐个知识库比对源系统的权限。找不到所有者的先下线', '每周用低权限账号提问一组问题；检查权限同步的延迟', '越权命中的问题数；没有所有者的知识库数'],
   '4-2': ['新 Agent 先登记；新工具先定 R 等级，再进白名单（AGT-01 至 AGT-03；K07）', '导出 90 天的工具调用。没有用过的工具先去掉；R3 操作补上人工批准', '每季度复核工具清单、等级和审批记录（AGT-22）', '没有登记的 Agent 数；闲置的工具数'],
   '5-5': ['生产调用固定到具体版本；换版本前做回归（MDL-12、MDL-13）', '从网关日志找出使用别名、没有登记和即将下线的模型，逐个替换（MDL-01；K06）', '持续跑评估集；订阅下线通知（MDL-16、MDL-17）', '没有固定版本的调用比例'],
   '6-1': ['新表和新字段定级后才能接入 AI；网关按等级放行（DAT-01；K06、K10）', '先做客户域和对外系统，按列定级。没有定级的临时按 L3 处理，做法见 [26 章](26-ai-for-data-security.md)', '表结构变化时重新定级；每月用带标签的诱饵文件测试每个执行点', '没有定级的字段比例；诱饵被放行的次数'],
@@ -149,6 +149,35 @@ export const TRACKS = {
   '11-5': ['合并前扫描和评审，只看这次的改动；新的高危不合并（OUT-07、DEV-14；K23）', '做一次全仓库深度扫描。按可达性和数据等级排队，每周固定处理的数量，做法见 [25 章](25-ai-for-code-security.md)', '每月重扫；抽查被过滤的告警；重复出现的漏洞写成规则（AUD-15）', '超期的高危漏洞数；同类漏洞的复发率'],
   '12-1': ['S2、S3 系统接入日志后才能上线（DET-01）', '列出没有接入日志的系统。按 S 等级补接，字段统一（DET-04）', '每天检查日志有没有中断；每季度从头追查一次真实会话（DET-11）', '没有接入日志的系统数；追查不到的会话数'],
 };
+
+/** Root causes: why the risks of the topics exist, and what removes the condition. Each topic has one root cause.
+ *  [name, why, the question to ask in a review, what removes the cause, its controls (必须, at least one in the baseline of chapter 18), what only lowers the odds, its controls, topics]. */
+export const ROOTS = [
+  ['模型会被读到的文字说服', '模型把指令和数据放在同一段文字里处理，分不清谁在下命令。系统提示、护栏和训练只能降低成功率，不能保证', '模型被骗以后，最多能做什么？',
+    '不让模型的判断决定后果。动作由模型之外的网关按来源和风险放行；权限、价格和密钥不放进提示；不可信内容只当数据', 'AGT-07 AGT-08 AGT-09 APP-07 APP-08 APP-11',
+    '输入和输出护栏、注入检测、扫描隐藏字符、红队测试', 'APP-09 APP-16 DEV-05 SCM-13 MDL-05', '3-1 3-2 3-4 4-1 4-5 4-6 4-9 5-1 6-2 11-2 12-5'],
+  ['输出没有被证明是对的', '模型的回答很流畅，但可能是编的。它对自己有多大把握，也是它说的。没有核对的结论一旦生效，就成了事实', '输出生效之前，谁或哪个程序核对过？',
+    'AI 的输出只是提议。生效之前由程序核对（规则、结构、测试、是否存在），或者由负责的人看证据后决定。越不可逆，核对越严', 'BIZ-06 BIZ-08 OUT-02 OUT-04 OUT-08 SCM-10 PDL-10 AUD-07 AUD-25',
+    '提高准确率、两个模型交叉检查、抽样质检', 'BIZ-04 AUD-10 BIZ-12', '2-1 2-2 3-5 9-6 10-5 11-1 11-5 12-4'],
+  ['权限和资源比任务大', 'AI 常用服务账号或长期密钥运行，能做的事远多于这次任务。被骗或出错时，损失取决于它手里有什么，不取决于它想做什么', '它的权限比这次任务需要的多吗？',
+    '权限等于发起人的权限、任务需要的范围和时限三者的交集。凭证短期，只对一个资源有效；出站默认拒绝；预算有上限；危险的事在隔离环境中做', 'APP-05 IAM-05 IAM-06 AGT-02 AGT-11 CLD-10 CLD-14 DEV-12',
+    '检测异常行为、定期复核权限', 'AGT-21 AGT-22 IAM-13 USE-14', '1-3 3-3 3-7 4-2 4-7 6-3 7-1 7-2 7-3 7-4 9-1 9-2 9-5 11-3 11-4 11-7 12-6'],
+  ['数据复制以后丢了原来的锁', '数据进了 AI 就会被复制：粘贴到外部服务，切片进向量库，写进日志和缓存，学进模型。原来的权限、等级和保留期不会自动跟着走', '数据被复制到了哪里，每个副本有没有等级和保留期？',
+    '等级和权限跟着数据走。派生物继承来源的最高等级，检索按源系统的权限过滤；每类副本有保留期；数据离开时按等级和去向放行；不需要的数据不交给 AI', 'DAT-01 DAT-06 DAT-11 DAT-14 USE-01 USE-07 APP-10 IAM-09 CMP-06',
+    '检测输出中的敏感数据、提取测试、诱饵和指纹', 'OUT-09 DAT-13 CLD-19 CLD-21', '1-1 3-6 5-4 5-6 6-1 6-4 6-5 6-6 6-7 8-6 9-4'],
+  ['用的东西是别人做的，而且会变', '模型文件、插件、MCP、依赖包、扩展和 AI 服务都来自外部。很多装上就能运行代码，更新时还会换内容。公共市场的扫描会漏掉恶意内容', '用到的组件从哪里来，更新时谁审查？',
+    '只从内部仓库获取，锁定版本和哈希；首次使用和每次更新都要准入；以最小权限运行；登记用在哪里，出事时一次下架', 'GOV-04 SCM-03 SCM-05 SCM-06 SCM-07 SCM-11 SCM-12 SCM-14 SCM-01 SCM-18',
+    '自动复扫、情报订阅、运行时监控', 'SCM-15 SCM-16 SCM-19 DEV-17', '4-4 5-2 5-3 10-1 10-2 10-3 10-4 10-6 10-7 11-6'],
+  ['行为会在没有人改代码时改变', '模型版本、提示、知识库、供应商条款和法规都会变。变了以后，上线时的评估就失效了，但没有人收到通知', '模型、提示或数据变了，谁会知道？',
+    '能固定的都固定。模型版本、提示和工具进版本控制。每次变更当作一次发布，先回归再上线，保留上一版本。变更后重新定级', 'MDL-12 MDL-13 PDL-22 APP-03 GOV-12 CMP-11',
+    '持续评估、漂移监控、订阅变更通知', 'MDL-16 BIZ-13 MDL-17 DAT-12', '2-4 5-5 8-2 8-4'],
+  ['看不见，也停不下来', '没有登记的 AI、没有日志的调用、没有负责人的身份，不会出现在任何检查中。出事时不知道影响到谁，也找不到开关', '它在清单里吗？出事时能查到，并且停下来吗？',
+    '把资源和登记绑在一起。没有登记就不发密钥、不开网络、不进生产。每个资产有负责人。每次调用写可关联的日志。上线前确认能停下来', 'GOV-01 GOV-02 GOV-03 DET-01 DET-05 AGT-20 DET-02 DET-16 IAM-14',
+    '发现影子 AI、监控日志是否中断、定期复审', 'GOV-10 USE-12 DET-11 GOV-11', '1-2 1-6 2-5 4-8 8-1 8-3 8-7 9-3 9-7 12-1 12-2 12-3'],
+  ['人会相信看起来真的东西', '逼真的声音、流畅的回答和一连串审批请求，都会让人跳过核对。培训能提高警觉，改变不了这个习惯', '人做决定时，依据的是另一条渠道核实过的事实吗？',
+    '重要的决定不只靠一个人的眼睛。通过另一条渠道回拨核实；两个人批准；审批界面先给证据，再给 AI 的结论；减少不必要的确认；AI 生成的内容加标识', 'PPL-04 PPL-05 BIZ-09 AGT-12 AGT-13 CMP-05',
+    '培训、钓鱼演练、提醒员工复核', 'PPL-01 PPL-08 USE-10', '1-4 1-5 2-3 4-3 8-5'],
+].map(([name, why, ask, cut, cutIds, ease, easeIds, ts], i) => ({ n: i + 1, name, why, ask, cut, cuts: cutIds.split(' '), ease, eases: easeIds.split(' '), topics: ts.split(' ') }));
 
 export const topics = LAYERS.flatMap(l => l.topics.map(t => ({ ...t, layer: l })));
 /** Framework items with the topics that hold them. An item whose keys are all outside gets the reasons instead. */
@@ -168,6 +197,9 @@ export function audit(controls, risks) {
   for (const [id, x] of Object.entries(TRACKS)) { if (!topics.some(t => t.id === id)) bad.push(`分层：三条线引用不存在的主题 ${id}`); if (x.length !== 4 || !x.every(Boolean)) bad.push(`分层：主题 ${id} 的三条线没有写全`); for (const c of x.join().match(/[A-Z]{3}-\d\d/g) ?? []) if (![...controls].includes(c)) bad.push(`分层：主题 ${id} 的三条线引用不存在的控制 ${c}`); }
   for (const l of LAYERS) if (!l.topics.some(t => TRACKS[t.id])) bad.push(`分层：第 ${l.n} 层 ${l.name} 没有一个场景写明三条线`);
   once(controls, t => t.controls, '控制'); once(risks, t => t.risks, '风险');
+  const rootOf = {}; for (const r of ROOTS) for (const t of r.topics) (rootOf[t] ??= []).push(r.n);
+  for (const t of topics) if ((rootOf[t.id] ?? []).length !== 1) bad.push(`根因：风险 ${t.id} ${t.name} 应该只有一个根本原因，现在是 ${rootOf[t.id] ?? '没有'}`);
+  for (const r of ROOTS) { for (const t of r.topics) if (!topics.some(x => x.id === t)) bad.push(`根因 ${r.n} 引用不存在的风险 ${t}`); for (const c of [...r.cuts, ...r.eases]) if (![...controls].includes(c)) bad.push(`根因 ${r.n} 引用不存在的控制 ${c}`); }
   for (const i of items) { if (i.unknown.length) bad.push(`分层：${i.f} 的 ${i.id} 用了没有主题的类别 ${i.unknown}`); if (!i.topics.length && !i.out.length) bad.push(`分层：${i.f} 的 ${i.id} ${i.name} 没有归入主题，也没有写明范围外的原因`); }
   return bad;
 }

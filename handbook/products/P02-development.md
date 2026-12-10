@@ -140,7 +140,7 @@ uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver
 | 完整产品的能力 | 检查 AI 参与标注、独立批准、测试弱化、新增依赖、控制文件修改和变更大小 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并，由平台提供批准人 |
 | 完全做到的控制 | [PDL-10](../chapters/20-product-lifecycle.md) |
-| 部分做到的控制 | [DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[DEV-15](../chapters/05-ai-assisted-development.md)：合并前查新增依赖是否存在和首发时间；不限制镜像和安装脚本<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
+| 部分做到的控制 | [DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
 | 设计参考 | 代码平台对 Agent PR 的限制；Linux 内核的标注格式 |
 | 验证 | 自动化测试 |
 | 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写 |

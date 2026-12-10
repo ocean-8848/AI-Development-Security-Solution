@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { sourcesHash } from './sources.mjs';
 import { stale } from './sync.mjs';
 import { draw } from './figures.mjs';
-import { audit as layers } from './layers.mjs';
+import { audit as layers, ROOTS } from './layers.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -158,6 +158,11 @@ expect(baseline.length > 30 && new Set(baseline).size === baseline.length, '第 
 for (const id of baseline) {
   expect(defs.get(id) === '必须', `基线控制 ${id} 不是"必须"`);
   expect(plan.slice(plan.indexOf('\n## 3')).includes(id), `基线控制 ${id} 没有安排时间（第 18 章第 3 节）`);
+}
+// Each root cause is removed by controls that are 必须, and at least one of them is in the baseline
+for (const r of ROOTS) {
+  for (const c of r.cuts) expect(defs.get(c) === '必须', `根因 ${r.n} 的根本办法 ${c} 不是"必须"`);
+  expect(r.cuts.some(c => baseline.includes(c)), `根因 ${r.n} ${r.name} 的根本办法都不在第 18 章的基线中`);
 }
 // Sources age: a warning, so that an old commit still passes
 for (const p of [...chapters, ...products]) for (const m of read(p).matchAll(/下次核对：(\d{4}) 年 (\d+) 月/g)) if (new Date(+m[1], +m[2]) < new Date()) console.warn(`提醒：${rel(p)} 的来源应在 ${m[1]} 年 ${m[2]} 月核对`);

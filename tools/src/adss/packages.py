@@ -83,7 +83,7 @@ def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, st
             check = lambda d: hashlib.sha256(d).hexdigest() == pick["digests"]["sha256"]
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            return version or "", "", [Finding("P002", Severity.HIGH, "公共仓库中不存在这个包（可能是编造或抢注目标）", ref, 1, name, "DEV-15")]
+            return version or "", "", [Finding("P002", Severity.HIGH, "公共仓库中不存在这个包（可能是编造或抢注目标）", ref, 1, name, "SCM-10")]
         raise PackageError(f"仓库返回 {e.code}") from e
     except (KeyError, IndexError, ValueError, OSError) as e:
         raise PackageError(f"无法读取包信息：{type(e).__name__}") from e
