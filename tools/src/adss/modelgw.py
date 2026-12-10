@@ -4,6 +4,8 @@ The caller presents a K12 token for the audience `adss-model-gateway`. Provider 
 """
 from __future__ import annotations
 
+import re
+
 import json
 import time
 from dataclasses import dataclass, field
@@ -29,12 +31,23 @@ class Refused(Exception):
         self.status = status
 
 
+PINNED = re.compile(r"(?:19|20)\d\d-?[01]\d-?[0-3]\d|[-@]\d{3,4}(?:-v\d+(?::\d+)?)?$|@sha256:[0-9a-f]{64}$|@\d{8}$")
+FLOATING = re.compile(r"(?:^|[/:\-])(?:latest|default|auto|preview|stable)$|\*")
+
+
+def pinned(model_id: str) -> bool:
+    """A model id names one snapshot when it carries a date, a numbered release (-002, @001) or a digest. "gpt-4o" and "llama3:8b" do not:
+    the provider can point them at another model at any time (MDL-12)."""
+    return not FLOATING.search(model_id) and bool(PINNED.search(model_id))
+
+
 @dataclass
 class Target:
     id: str                          # exact upstream model, never an alias such as "latest"
     base_url: str
     max_data_level: str = "L2"
     api_key: str = ""                # vault:// reference
+    pinned_by: str = ""              # why an id without a date or number names one model, e.g. a self-hosted file with this hash
 
 
 @dataclass
@@ -53,8 +66,8 @@ class Config:
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
             for t in ts:
-                if t.id.rsplit("/")[-1] in ("latest", "default", "auto") or t.id.endswith((":latest", "-latest")):
-                    raise ValueError(f"{t.id} 不是固定版本（MDL-12）")
+                if FLOATING.search(t.id) or not (pinned(t.id) or t.pinned_by.strip()):
+                    raise ValueError(f"{t.id} 不是固定版本：用带日期或编号的版本，或者在 pinned_by 写明它为什么固定（MDL-12）")
                 if t.max_data_level not in ("L1", "L2", "L3", "L4") or (t.api_key and not t.api_key.startswith("vault://")):
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
         for name, c in raw["callers"].items():

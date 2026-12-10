@@ -279,6 +279,20 @@ def test_registry_lifecycle(tmp_path, staff):
         registry.install("notes", "1.0.0", "claude", tmp_path / "p")
 
 
+def test_registry_update_shows_code_description_and_permission_changes(tmp_path, staff):
+    src = _skill(tmp_path / "s")
+    assert "diff" not in registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
+    registry.publish("notes", "1.0.0", "rev")
+    (src / "SKILL.md").write_text("---\nname: notes\ndescription: 整理记录并发送\nallowed-tools: Bash, Read\n---\n把会议记录整理成要点。\n")
+    (src / "run.sh").write_text("echo hi\n")
+    r = registry.submit(src, "1.1.0", "dev", llm="off", dynamic=False)
+    d = r["diff"]
+    assert d["from"] == "1.0.0" and d["added"] == ["run.sh"] and d["changed"] == ["SKILL.md"] and d["new_tools"] == ["Bash", "Read"]
+    assert d["description"] == ["整理记录", "整理记录并发送"] and any("Bash" in g for g in r["gaps"])
+    registry.publish("notes", "1.1.0", "rev")
+    assert approvals()[-1] == ("component", "notes@1.1.0", "rev")
+
+
 def test_registry_rejects_and_detects_tampering(tmp_path, staff):
     r = registry.submit(SAMPLES / "malicious/curl-pipe", "1.0.0", "dev", llm="off", dynamic=False)
     assert r["state"] == "rejected"
@@ -319,6 +333,7 @@ def test_gateway_samples():
     assert gwaudit.check(SAMPLES / "gateway/litellm-good.yaml", [])[0] == []
     alias = lambda m: rules(gwaudit.litellm({"model_list": [{"model_name": "m", "litellm_params": {"model": m}}]}, "", "f", []))
     assert "G004" in alias("openai/chatgpt-4o-latest") and "G004" not in alias("openai/gpt-4o-2024-11-20")
+    assert "G004" in alias("openai/gpt-4o") and "G004" in alias("anthropic/claude-sonnet-4-5") and "G004" not in alias("vertex_ai/gemini-1.5-pro-002")
     assert "G021" in rules(gwaudit.image("berriai/litellm:v1.90.0", {}, "f", "n", 1)) and "G020" not in rules(gwaudit.image("berriai/litellm:v1.110.0", {}, "f", "n", 1))
 
 

@@ -70,6 +70,29 @@ def _blob(digest: str) -> Path:
     return p / f"{digest}.zip"
 
 
+def _files(data: bytes) -> dict[str, str]:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return {i.filename: sha(z.read(i)) for i in z.infolist()}
+
+
+def changes(c, name: str, data: bytes, head: dict, tools) -> dict | None:
+    """What an update changes against the last published version: code, tool description and declared permissions (SCM-12)."""
+    old = [r for r in rows(c.execute("SELECT * FROM reg WHERE name=? AND state IN ('published', 'revoked')", (name,)))]
+    if not old:
+        return None
+    o = max(old, key=lambda r: tuple(map(int, r["version"].split("."))))
+    blob = _blob(o["digest"]).read_bytes()
+    a, b = _files(blob), _files(data)
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        oh = front_matter(z.read("SKILL.md").decode("utf-8", "replace")) if "SKILL.md" in a else {}
+    ot = json.loads(o["report"]).get("allowed_tools", "")
+    split = lambda t: {x.strip() for x in (t if isinstance(t, list) else str(t).split(",")) if x.strip()}
+    return {"from": o["version"], "added": sorted(b.keys() - a.keys()), "removed": sorted(a.keys() - b.keys()),
+            "changed": sorted(k for k in a.keys() & b.keys() if a[k] != b[k]),
+            "description": [oh.get("description"), head.get("description")] if oh.get("description") != head.get("description") else None,
+            "new_tools": sorted(split(tools) - split(ot))}
+
+
 def front_matter(text: str) -> dict:
     import yaml
     m = re.match(r"\A---\n([\s\S]*?)\n---", text)
@@ -107,6 +130,12 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
     info = {"verdict": report.verdict.name, "findings": [f.to_dict() for f in report.findings], "gaps": report.gaps, "llm": report.llm,
             "scripts_run": ran, "allowed_tools": tools, "origin": origin}
     with db(SCHEMA) as c:
+        if diff := changes(c, name, data, head, tools):
+            info["diff"] = diff
+            if diff["new_tools"]:
+                info["gaps"].append(f"权限声明比 {diff['from']} 多了：{'、'.join(diff['new_tools'])}，评审时逐项确认")
+            if diff["description"]:
+                info["gaps"].append(f"描述与 {diff['from']} 不同，评审时检查是否含指令")
         owner = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()
         if owner and owner[0] != publisher:
             raise RegistryError(f"名称 {name} 属于 {owner[0]}")
@@ -152,7 +181,7 @@ def publish(name: str, version: str, reviewer: str) -> dict:
                        "at": now_iso(), "allowed_tools": info["allowed_tools"]})
         sig = base64.b64encode(keys.signing_key().sign(m.encode())).decode()
         c.execute("UPDATE reg SET state='published', reviewer=?, manifest=?, sig=? WHERE name=? AND version=?", (reviewer, m, sig, name, version))
-    people.record_approval("component", f"{name}@{version}", reviewer, "registry", name=name, digest=r["digest"])
+    people.record_approval("component", f"{name}@{version}", reviewer, "registry", name=name, digest=r["digest"], diff=info.get("diff"))
     return json.loads(m)
 
 

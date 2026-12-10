@@ -54,12 +54,47 @@ def problems(card: dict) -> list[str]:
     return out
 
 
+def inherited(card: dict) -> str | None:
+    """Data and models made from other assets keep the highest level of their sources (DAT-11). A summary or redaction may lower it when
+    the business owner of such a source signs off with a reason; a model also needs an extraction test, because redaction does not stop a
+    model from repeating rare strings. Returns the inherited level, or None when the card has no sources."""
+    src = card.get("derived_from") or []
+    if not src:
+        return None
+    found = {}
+    with db(SCHEMA) as c:
+        for r in rows(c.execute("SELECT id, name, card FROM assets")):
+            found[r["id"]] = found[r["name"]] = json.loads(r["card"])
+    if missing := [x for x in src if x not in found]:
+        raise AssetError(f"来源未登记：{'、'.join(map(str, missing))}（DAT-11）")
+    top = max(found[x].get("max_data_level", "L4") for x in src)
+    if card.get("max_data_level", "L4") >= top:
+        return top
+    g = card.get("regraded") if isinstance(card.get("regraded"), dict) else {}
+    owners = {(found[x].get("owners") or {}).get("business") for x in src if found[x].get("max_data_level", "L4") == top}
+    need = [t for ok, t in ((str(g.get("reason", "")).strip(), "reason：怎样汇总或脱敏"),
+                            (g.get("approved_by") in owners, f"approved_by：{top} 来源的业务责任人（{'、'.join(sorted(map(str, owners)))}）"),
+                            (card.get("type") != "model" or str(g.get("extraction_test", "")).strip(), "extraction_test：训练数据提取测试的结果")) if not ok]
+    if need:
+        raise AssetError(f"来源中最高是 {top}，派生资产写的是 {card.get('max_data_level')}。降级需要在 regraded 写明 {'；'.join(need)}（DAT-11）")
+    return top
+
+
+def lineage(aid: str) -> dict:
+    """Upstream sources and downstream users of an asset, from the cards."""
+    a = get(aid)
+    down = [r["name"] for r in listing() if a["name"] in (r["card"].get("derived_from") or []) or a["id"] in (r["card"].get("derived_from") or [])]
+    return {"asset": a["name"], "level": a["card"].get("max_data_level"), "from": a["card"].get("derived_from") or [],
+            "regraded": a["card"].get("regraded"), "used_by": down}
+
+
 def add(card: dict) -> str:
     if card.get("type") not in TYPES or not card.get("name"):
         raise AssetError(f"需要 name 和 type（{'、'.join(TYPES)}）")
     owners = card.get("owners") or {}
     if not owners.get("business") or not owners.get("technical"):
         raise AssetError("需要业务责任人和技术责任人（GOV-02）")
+    inherited(card)
     level, why = grade(card)
     with db(SCHEMA) as c:
         n = c.execute("SELECT count(*) FROM assets WHERE type=?", (card["type"],)).fetchone()[0] + 1
@@ -85,6 +120,7 @@ def change(aid: str, **fields) -> str:
     """Any change of model, tools, data or exposure sends the asset back to review (GOV-12)."""
     a = get(aid)
     card = {**a["card"], **fields}
+    inherited(card)
     level, _ = grade(card)
     with db(SCHEMA) as c:
         c.execute("UPDATE assets SET card=?, level=?, state='review' WHERE id=?", (canonical(card), level, a["id"]))
@@ -184,6 +220,7 @@ def register(sub) -> None:
     x.add_argument("--days", type=int, default=90)
     s.add_parser("list")
     s.add_parser("due")
+    s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
 
     def run(a) -> int:
         if a.action == "add":
@@ -204,6 +241,8 @@ def register(sub) -> None:
         elif a.action == "accept-risk":
             people.login(a.by)
             print(accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days))
+        elif a.action == "lineage":
+            print(yaml.safe_dump(lineage(a.id), allow_unicode=True, sort_keys=False))
         elif a.action == "due":
             for r in due():
                 print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}")

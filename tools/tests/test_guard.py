@@ -36,7 +36,7 @@ def test_external_resources(text, kept):
 @pytest.mark.parametrize("load", [gate.Policy.load, modelgw.Config.load])
 def test_old_allowlist_keys_keep_their_meaning(load, tmp_path):
     old = "egress_allowlist" if load == gate.Policy.load else "allow_hosts"
-    base = "agent: a\nservers: {}\n" if load == gate.Policy.load else "models: {m: [{id: x, base_url: 'http://127.0.0.1:1/v1'}]}\ncallers: {}\n"
+    base = "agent: a\nservers: {}\n" if load == gate.Policy.load else "models: {m: [{id: x-2025-01-01, base_url: 'http://127.0.0.1:1/v1'}]}\ncallers: {}\n"
 
     def kept(line, url):
         (tmp_path / "p.yaml").write_text(base + line)

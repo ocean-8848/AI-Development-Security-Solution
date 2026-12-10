@@ -272,7 +272,7 @@ uv run adss gateway-check --probe <自己的网关地址> --token-env <保存令
 | 完整产品的能力 | 检查网关版本、主密钥、上游、日志、透传和管理接口；探测运行中的网关 |
 | 怎样起作用 | 检查。前提：由网关管理员按结果修改配置 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [MDL-12](../chapters/09-model-security.md)：找出通配模型和 latest 别名；不识别 gpt-4o 这类别名<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：查 LiteLLM 版本、弱口令和鉴权；不查公网暴露、SSO 和镜像哈希<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：找出写在文件中的密钥；不查虚拟密钥的预算、有效期和模型范围<br>[CLD-37](../chapters/21-cloud-deployment-external-ai.md)：查正文日志、保留期和外部回调；不查 LiteLLM 的调试模式<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：按白名单检查 LiteLLM 的上游；不查另外两种网关的渠道<br>[CLD-39](../chapters/21-cloud-deployment-external-ai.md)：查透传、自带上游和接口文档；不查插件和管理接口 |
+| 部分做到的控制 | [MDL-12](../chapters/09-model-security.md)：找出通配模型和名称中没有日期或版本编号的模型；只报告，不阻断<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：查 LiteLLM 版本、弱口令和鉴权；不查公网暴露、SSO 和镜像哈希<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：找出写在文件中的密钥；不查虚拟密钥的预算、有效期和模型范围<br>[CLD-37](../chapters/21-cloud-deployment-external-ai.md)：查正文日志、保留期和外部回调；不查 LiteLLM 的调试模式<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：按白名单检查 LiteLLM 的上游；不查另外两种网关的渠道<br>[CLD-39](../chapters/21-cloud-deployment-external-ai.md)：查透传、自带上游和接口文档；不查插件和管理接口 |
 | 设计参考 | 项目加固文档和安全公告 |
 | 验证 | 自动化测试；本机网关 |
 | 局限 | 只认识三种网关；其他网关只能在线测试 |

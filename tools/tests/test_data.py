@@ -6,7 +6,7 @@ from conftest import approvals
 from starlette.testclient import TestClient
 
 from adss import assets, dlp, gate, identity, modelgw, people, rag, secretstore, shadow
-from adss.store import Audit
+from adss.store import Audit, db
 
 PW = "correct horse battery"
 DOC = "北极星项目计划在明年第三季度收购蓝湾科技，交易对价为十二亿元，其中现金占比百分之四十，其余以增发股份支付。尽职调查由外部律所完成，预计在五月底之前提交最终报告，董事会随后表决。"
@@ -174,10 +174,14 @@ def test_gateway_output_tool_injection_stream_images(gw):
 
 
 def test_gateway_config_rejects_floating_version_and_plain_key(tmp_path):
-    for t in ("{id: x/model-latest, base_url: http://a}", "{id: x/m-1, base_url: http://a, api_key: sk-123}"):
+    for t in ("{id: x/model-latest, base_url: http://a}", "{id: x/m-1-001, base_url: http://a, api_key: sk-123}",
+              "{id: openai/gpt-4o, base_url: http://a}", "{id: x/m-preview, base_url: http://a, pinned_by: 自托管}"):
         (tmp_path / "g.yaml").write_text(f"models: {{g: [{t}]}}\ncallers: {{}}\n")
         with pytest.raises(ValueError):
             modelgw.Config.load(tmp_path / "g.yaml")
+    for t in ("{id: openai/gpt-4o-2024-11-20, base_url: http://a}", "{id: llama3:8b, base_url: http://a, pinned_by: 自托管，文件哈希见资产卡片}"):
+        (tmp_path / "g.yaml").write_text(f"models: {{g: [{t}]}}\ncallers: {{}}\n")
+        modelgw.Config.load(tmp_path / "g.yaml")
 
 
 # ---------- rag ----------
@@ -202,6 +206,13 @@ def test_rag_permission_and_tenant(kb):
     assert ids("ann", "main", "年终奖金系数") == ["pay"] and ids("bob", "main", "年终奖金系数") == []
     assert ids("bob", "main", "报销上限") == ["exp"] and ids("eve", "tenant2", "报销上限") == ["t2"]
     assert ids("eve", "main", "报销上限") == [] and ids("bob", "tenant2", "报销上限") == []
+
+
+def test_rag_ingest_removes_secrets_before_indexing(kb):
+    rag.ingest("wiki", "部署说明", "部署脚本使用访问密钥 AKIAIOSFODNN7EXAMPLE 连接存储桶。", ["group:all"], "dep")
+    with db(rag.SCHEMA) as c:
+        text = "".join(r[0] for r in c.execute("SELECT text FROM rag_chunks WHERE doc='dep'"))
+    assert "存储桶" in text and "AKIAIOSFODNN7EXAMPLE" not in text
 
 
 def test_rag_release_names_the_person(kb):

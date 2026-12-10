@@ -101,7 +101,7 @@ export function derive() {
   out.set(one, swap(get(one), /(?<=<!-- sync:roots -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 根本原因 | 风险 | 根本的办法 | 其中基线 | MVP 支持 | 只能减轻 |', '|---|---|---|---|---|---|',
     ...ROOTS.map(r => `| ${r.n} ${r.name} | ${r.topics.length} 类 | ${r.cuts.length} 条 | ${r.cuts.filter(c => group[c]).length} 条 | ${sup(r.cuts)} | ${r.eases.length} 条 |`), '',
     '"MVP 支持"是根本的办法中，完全做到 / 部分做到 / 没有产品的条数。', '',
-    ...ROOTS.flatMap(r => [`**根因 ${r.n}：${r.name}**`, '', `- 为什么：${r.why}。`, `- 评审时先问：${r.ask}`, `- 根本的办法：${r.cut}（${ids(r.cuts)}）。`, `- 只能减轻：${r.ease}（${ids(r.eases)}）。不能代替根本的办法。`, `- 包括的风险：${r.topics.map(tname).join('；')}。`, ''])].join('\n') + '\n', '第 01 章的根本原因'));
+    ...ROOTS.flatMap(r => [`**根因 ${r.n}：${r.name}**`, '', `- 为什么：${r.why}。`, `- 评审时先问：${r.ask}`, `- 根本的办法：${r.cut}（${ids(r.cuts)}）。`, `- 只能减轻：${r.ease}（${ids(r.eases)}）。不能代替根本的办法。`, `- 边界：${r.limit}。`, `- 包括的风险：${r.topics.map(tname).join('；')}。`, ''])].join('\n') + '\n', '第 01 章的根本原因'));
   const tracked = topics.filter(t => TRACKS[t.id]);
   out.set(one, swap(get(one), /(?<=<!-- sync:tracks -->\n)[\s\S]*?(?=<!-- \/sync -->)/, [`${topics.length} 类风险中，${tracked.length} 类有明显的存量，适合拆成三条线：`, '', '| 层和场景 | ① 卡新增和更新 | ② 清存量 | ③ 定期巡查 | 看哪个数字 |', '|---|---|---|---|---|', ...tracked.map(t => `| **${head(t.layer)}**<br>${t.name} | ${TRACKS[t.id].join(' | ')} |`), ''].join('\n') + '\n', '第 01 章的三条线'));
   // Chapter 22: the products taken apart in section 4 of chapters 23–29

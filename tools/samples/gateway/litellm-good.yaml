@@ -1,6 +1,6 @@
 model_list:
   - model_name: claude-sonnet
-    litellm_params: {model: bedrock/anthropic.claude-sonnet-5-5, aws_region_name: us-east-1}
+    litellm_params: {model: bedrock/anthropic.claude-sonnet-5-5-20261015-v1:0, aws_region_name: us-east-1}
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   disable_env_credential_login: true

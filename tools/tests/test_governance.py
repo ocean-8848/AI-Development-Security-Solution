@@ -180,3 +180,24 @@ def test_secret_scan_tree_and_history(tmp_path):
     (tmp_path / "big.log").write_text("x" * 2_000_001), (tmp_path / "c.docx").write_bytes(b"PK\0\0")
     skipped = []
     assert not secretstore.scan_tree(tmp_path, skipped) and {Path(x).name for x in skipped} == {"big.log", "c.docx"}
+
+
+def test_derived_assets_inherit_the_highest_level_of_their_sources():
+    base = {"owners": {"business": "own", "technical": "ann"}, "max_operation_level": "R0", "public": False, "affects_people_or_money": False}
+    assets.add({**base, "type": "kb", "name": "crm-export", "max_data_level": "L3"})
+    assets.add({**base, "type": "kb", "name": "faq", "max_data_level": "L1"})
+    with pytest.raises(assets.AssetError, match="L3"):
+        assets.add({**base, "type": "model", "name": "ft-support", "max_data_level": "L2", "derived_from": ["crm-export", "faq"]})
+    with pytest.raises(assets.AssetError, match="未登记"):
+        assets.add({**base, "type": "model", "name": "ft-support", "max_data_level": "L3", "derived_from": ["nowhere"]})
+    aid = assets.add({**base, "type": "model", "name": "ft-support", "max_data_level": "L3", "derived_from": ["crm-export", "faq"]})
+    assert assets.get(aid)["level"] == "S2"
+    with pytest.raises(assets.AssetError, match="regraded"):
+        assets.change(aid, max_data_level="L1")
+    why = {"reason": "只用聚合后的工单统计，已删除客户字段", "approved_by": "own"}
+    for bad in ({**why, "approved_by": "ann"}, {**why, "reason": ""}, why):   # wrong approver, no reason, a model without an extraction test
+        with pytest.raises(assets.AssetError, match="regraded"):
+            assets.change(aid, max_data_level="L2", regraded=bad)
+    assets.change(aid, max_data_level="L2", regraded={**why, "extraction_test": "2026-12 提取测试 500 条，未复述客户字段"})
+    assets.add({**base, "type": "app", "name": "support-bot", "max_data_level": "L3", "derived_from": ["ft-support"]})
+    assert assets.lineage("ft-support")["from"] == ["crm-export", "faq"] and assets.lineage("ft-support")["used_by"] == ["support-bot"]
