@@ -49,6 +49,9 @@ def set_groups(person: str, tenant: str, groups: list[str]) -> None:
         c.executemany("INSERT INTO rag_members VALUES(?,?,?)", [(person, tenant, g) for g in groups])
 
 
+MAX_TITLE = 1000
+
+
 def _terms(text: str) -> list[str]:
     s = normalise(text).lower()
     words = re.findall(r"[a-z0-9_]{2,}", s)
@@ -67,9 +70,14 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
         old = c.execute("SELECT source, state FROM rag_docs WHERE id=?", (did,)).fetchone()
         if old and old["source"] != source:
             raise RagError("文档编号属于另一个数据源")
-        r = dlp.classify(text)
-        level = max(r.clean_level, "L2" if s["trust"] < "T4" else "L1")
-        inj = [h["name"] for h in guard.check(text, "input").hits if h["type"] == "injection"]
+        if not isinstance(title, str) or not isinstance(text, str) or len(title) > MAX_TITLE:
+            raise RagError(f"标题和正文必须是文本，标题不超过 {MAX_TITLE} 个字符")
+        # The title reaches the index and the prompt like the text does, so it gets the same checks.
+        r, rt = dlp.classify(text), dlp.classify(title)
+        title = rt.clean
+        level = max(r.clean_level, rt.clean_level, "L2" if s["trust"] < "T4" else "L1")
+        inj = list(dict.fromkeys(h["name"] for t in (title, text, f"{title}\n{text}")
+                                 for h in guard.check(t, "input").hits if h["type"] == "injection"))
         state, note = "online", ""
         if not acl:
             state, note = "quarantine", "没有访问控制列表"
@@ -85,7 +93,7 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
             part = r.clean[i:i + CHUNK + 80]
             t = Counter(_terms(title + "\n" + part))
             c.execute("INSERT INTO rag_chunks VALUES(?,?,?,?,?)", (f"{did}#{n}", did, part, json.dumps(t), sum(t.values())))
-    emit("rag_ingest", "rag", doc=did, source=source, level=level, state=state, note=note, redacted=len([h for h in r.hits if h["type"] in ("secret", "pii")]))
+    emit("rag_ingest", "rag", doc=did, source=source, level=level, state=state, note=note, redacted=len([h for h in r.hits + rt.hits if h["type"] in ("secret", "pii")]))
     return {"id": did, "state": state, "level": level, "note": note}
 
 
@@ -130,8 +138,12 @@ def build_prompt(hits: list[dict]) -> tuple[str, str]:
     o, e, mark = f"<<DATA {nonce}>>", f"<<END {nonce}>>", "ˆ"
     body = []
     for h in hits:
-        text = re.sub(r"\s+", mark, h["text"].strip()) if h["trust"] >= "T3" else h["text"]
-        body.append(f"{o}\nid={h['doc']} trust={h['trust']} title={normalise(h['title'])[:80]!r}\n{text}\n{e}")
+        # The title is document content too: redacted again (rows stored before titles were checked) and marked the same way.
+        title = guard.redact_sensitive(normalise(h["title"]))[0][:80]
+        text = h["text"]
+        if h["trust"] >= "T3":
+            text, title = re.sub(r"\s+", mark, text.strip()), re.sub(r"\s+", mark, title.strip())
+        body.append(f"{o}\nid={h['doc']} trust={h['trust']} title={title!r}\n{text}\n{e}")
     return SYSTEM.format(open=o, close=e, mark=mark), "\n\n".join(body)
 
 

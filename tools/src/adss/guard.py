@@ -158,9 +158,15 @@ def check(text: str, direction: str = "input", allow_hosts: list[str] | None = N
         hits += extra
     block = False
     if direction == "input":
-        for f in scan_text(text, "content", "input"):
-            hits.append({"type": "injection", "name": f.rule, "severity": f.severity.name, "evidence": f.evidence})
-            block |= f.severity >= Severity.HIGH
+        # Rules stop at line ends, so an instruction split over lines or joined fields is also checked as one line.
+        seen: set[str] = set()
+        for view in dict.fromkeys((text, re.sub(r"\s+", " ", text))):
+            for f in scan_text(view, "content", "input"):
+                if f.rule in seen:
+                    continue
+                seen.add(f.rule)
+                hits.append({"type": "injection", "name": f.rule, "severity": f.severity.name, "evidence": f.evidence})
+                block |= f.severity >= Severity.HIGH
         if judge and not block:
             result = judge(clean)
             if result != "benign":

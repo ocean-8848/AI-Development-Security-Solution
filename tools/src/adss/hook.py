@@ -6,6 +6,7 @@ import os
 import re
 import shlex
 import sys
+import unicodedata
 from pathlib import Path
 
 from .llm import option
@@ -14,7 +15,20 @@ _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
 _CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$"
 _RULES = r"(?:^|/)(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?)\.md$|\.claude/(?:rules|commands|agents)/"
 _STATE = r"(?:^|/)\.adss(?:/|$)"
-PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]))
+# Case-insensitive: macOS and Windows file systems are, so .ADSS/lock.json is the same file as .adss/lock.json.
+PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]), re.I)
+_MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention, also inside interpreter code
+_GATE_SELF_APPROVE = re.compile(r"\badss\b[\s\S]{0,120}?(?:\bgate\b[\s\S]{0,80}?\b(?:approve|pin|resume)\b|--accept-risk)", re.I)
+_DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
+_MENTIONS_CONFIG = re.compile(r"\.claude/settings(?:\.local)?\.json|\.claude\.json|\.mcp\.json|\.codex/(?:config\.toml|hooks\.json)|"
+                              r"\.(?:claude|agents|codex)/(?:skills|rules|commands|agents)\b|(?<![\w-])(?:claude|agents)\.md\b", re.I)
+_SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "fish")
+# Programs that run code given as an argument. A command that hands them protected paths is not checked token by
+# token: the code can build any path. Same-user hooks cannot stop that in general (see handbook P03, K03 limits).
+_INTERPRETERS = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl[\d.]*|ruby|php[\d.]*|lua|osascript|sqlite3|awk|gawk|jq|"
+                           r"pwsh|powershell|uv|uvx|pipx)$", re.I)
+_MAX_COMMAND = 100_000
+_MAX_DEPTH = 4
 _SEPARATORS = {";", "&&", "||", "|", "&", "\n", "(", ")", "|&"}
 _REMOTE_HELP = "请改用安全安装命令，它会先隔离扫描，再安装扫描过的副本：adss install "
 
@@ -32,9 +46,44 @@ def _segments(command: str) -> list[list[str]]:
 
 
 def _strip(seg: list[str]) -> list[str]:
-    while seg and (re.match(r"\w+=", seg[0]) or seg[0] in ("sudo", "command", "env", "exec", "nohup", "time")):
+    while seg and (re.match(r"\w+=", seg[0]) or seg[0] in ("sudo", "doas", "command", "builtin", "env", "exec", "nohup", "time",
+                                                           "nice", "stdbuf", "xargs", "caffeinate")):
         seg = seg[1:]
     return seg
+
+
+def _fold(text: str) -> str:
+    """One spelling for matching: NFKC, no invisible characters, lower case."""
+    from .textrules import normalise
+    return unicodedata.normalize("NFKC", normalise(text)).casefold()
+
+
+def _state_dirs() -> list[str]:
+    """The adss state directory as configured (ADSS_HOME) and its real path, folded."""
+    raw = os.environ.get("ADSS_HOME") or str(Path.home() / ".adss")
+    out = {os.path.normpath(raw), os.path.realpath(raw)}
+    return [_fold(d) for d in out]
+
+
+def _views(path: str, cwd: Path) -> list[str]:
+    """Spellings of one path to match: as written, resolved against cwd, and with symbolic links followed."""
+    full = os.path.normpath(_resolve(path, cwd))
+    try:
+        real = os.path.realpath(full)
+    except (OSError, ValueError):
+        real = full
+    return [_fold(v) for v in dict.fromkeys((path, full, real))]
+
+
+def _is_state(path: str, cwd: Path) -> bool:
+    for v in _views(path, cwd):
+        if re.search(_STATE, v, re.I) or any(v == d or v.startswith(d.rstrip("/") + "/") for d in _state_dirs()):
+            return True
+    return False
+
+
+def _protected(path: str, cwd: Path) -> bool:
+    return any(PROTECTED.search(v) for v in _views(path, cwd)) or _is_state(path, cwd)
 
 
 def _resolve(p: str, cwd: Path) -> Path:
@@ -42,22 +91,59 @@ def _resolve(p: str, cwd: Path) -> Path:
     return (cwd / Path(p).expanduser())
 
 
-def check_bash(command: str, cwd: Path) -> list[tuple]:
-    """Return actions: ('deny', reason) | ('ask', reason) | ('scan', path, component)."""
+def _inline_code(args: list[str]) -> str | None:
+    """The command string of `sh -c CMD`, also with merged short options such as -lc, -ec or -xc."""
+    for i, a in enumerate(args):
+        if a == "--":
+            return None
+        if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) and not a.startswith("--"):
+            rest = [x for x in args[i + 1:] if not x.startswith("-") or x == "-"]
+            return rest[0] if rest else ""
+    return None
+
+
+def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
+    """Return actions: ('deny', reason) | ('ask', reason) | ('scan', path, component).
+
+    Default deny for what cannot be read: too long, too deeply nested, or not parseable while it names a protected place.
+    """
     actions: list[tuple] = []
+    if len(command) > _MAX_COMMAND or depth > _MAX_DEPTH:
+        return [("deny", "命令过长或嵌套过深，无法检查")]
+    folded = _fold(command)
+    # Checks on the whole text first, so quoting, interpreters and nesting cannot hide them.
+    if _MENTIONS_STATE.search(folded) or any(d in folded for d in _state_dirs()):
+        actions.append(("deny", "Agent 不能读写 adss 的状态目录"))
+    if _GATE_SELF_APPROVE.search(folded):
+        actions.append(("deny", "这个操作只能由用户本人在自己的终端中执行"))
+    if _DISABLE_GUARDS.search(folded):
+        actions.append(("ask", "命令包含关闭 Hook 或权限确认的配置"))
     try:
         segs = [_strip(s) for s in _segments(command)]
     except ValueError:
-        return [("ask", "无法解析命令，且命令涉及 Agent 配置或 Skill 目录")] if PROTECTED.search(command) else []
+        if PROTECTED.search(folded) or re.search(r"\.claude|\.codex|\.agents|\.mcp\.json", folded):
+            actions.append(("ask", "无法解析命令，且命令涉及 Agent 配置或 Skill 目录"))
+        return actions
     for s in filter(None, segs):
         exe, args = Path(s[0]).name, s[1:]
         words = [a for a in args if not a.startswith("-")]
-        if exe in ("bash", "sh", "zsh") and "-c" in args and args.index("-c") + 1 < len(args):
-            actions += check_bash(args[args.index("-c") + 1], cwd)
+        if exe in ("cd", "pushd", "chdir"):
+            # Later segments run in the new directory. A failed cd is assumed to succeed: that errs on the safe side.
+            target = words[0] if words else "~"
+            if target != "-":
+                cwd = Path(os.path.normpath(_resolve(target, cwd)))
             continue
-        if "adss" in (exe, *words[:3]) and (
-                "--accept-risk" in args or re.search(r"\bgate\b.*\b(approve|pin|resume)\b", " ".join(args))):
-            actions.append(("deny", "这个操作只能由用户本人在自己的终端中执行"))
+        if _is_state(str(cwd), cwd):
+            actions.append(("deny", "Agent 不能在 adss 的状态目录中执行命令"))
+        if exe in _SHELLS and (code := _inline_code(args)) is not None:
+            actions += check_bash(code, cwd, depth + 1)
+            continue
+        if exe == "eval" and args:
+            actions += check_bash(" ".join(args), cwd, depth + 1)
+            continue
+        if _INTERPRETERS.match(exe) and any(_protected(a, cwd) or _MENTIONS_CONFIG.search(_fold(a)) for a in args):
+            actions.append(("ask", "解释器的代码涉及 Skill 目录或 Agent 配置，Hook 无法逐行检查"))
+            continue
         if exe in ("claude", "codex") and words[:2] in (["mcp", "add"], ["mcp", "add-json"]):
             actions.append(("deny", _REMOTE_HELP + f"mcp <名称> --client {exe} -- <启动命令>"))
         elif exe in ("claude", "codex") and words[:1] in (["plugin"], ["plugins"]) and \
@@ -76,12 +162,12 @@ def check_bash(command: str, cwd: Path) -> list[tuple]:
                 writes = words[0] in ("clone", "submodule")
             if writes:
                 targets += words if exe in ("tee", "sed", "perl") else words[-1:]
-        hit = [t for t in targets if PROTECTED.search(t)]
-        if not hit and PROTECTED.search(str(cwd) + "/") and exe in ("git", "cp", "mv", "unzip", "tar", "curl", "wget", "rsync"):
+        hit = [t for t in targets if _protected(t, cwd)]
+        if not hit and _protected(str(cwd) + "/", cwd) and exe in ("git", "cp", "mv", "unzip", "tar", "curl", "wget", "rsync"):
             hit = [str(cwd)] if exe != "git" or words[:1] == ["clone"] else []
         if not hit:
             continue
-        if any(re.search(_STATE, t) for t in hit):
+        if any(_is_state(t, cwd) for t in hit):
             actions.append(("deny", "Agent 不能修改 adss 的状态目录"))
         elif exe in ("cp", "rsync", "ditto") and len(words) > 1 and all(_resolve(w, cwd).exists() for w in words[:-1]):
             actions += [("scan", _resolve(w, cwd), "skill" if _resolve(w, cwd).is_dir() else "rule") for w in words[:-1]]
@@ -137,12 +223,15 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
         from .scan import scan_snippet
         for path, text in _written(tool, inp):
             full = os.path.normpath(_resolve(path, cwd))
-            if re.search(_STATE, full):
+            views = _views(path, cwd)
+            if _is_state(path, cwd):
                 return "deny", "Agent 不能修改 adss 的状态目录"
-            if re.search(_CONFIG, full):
+            if any(re.search(_CONFIG, v, re.I) for v in views):
+                if _DISABLE_GUARDS.search(_fold(text)):
+                    return "deny", f"修改 Agent 配置：{Path(full).name}。新内容关闭 Hook 或权限确认"
                 actions.append(("ask", f"修改 Agent 配置：{Path(full).name}。确认其中没有新增的 MCP、Hook 或权限放宽"))
-            if re.search(f"{_SKILL}|{_RULES}", full) and text:
-                kind = "rule" if re.search(_RULES, full) else "doc" if full.endswith((".md", ".txt")) else "script"
+            if any(re.search(f"{_SKILL}|{_RULES}", v, re.I) for v in views) and text:
+                kind = "rule" if any(re.search(_RULES, v, re.I) for v in views) else "doc" if full.lower().endswith((".md", ".txt")) else "script"
                 reports.append(scan_snippet(text, kind, Path(full).name, llm))
     if not actions and not reports:
         return None

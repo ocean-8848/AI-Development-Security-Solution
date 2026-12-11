@@ -66,6 +66,8 @@ MVP 能做到：
 - 大模型判断语义。它只能加严，不能删除规则的发现。
 - 模型文件按白名单检查 pickle，并严格校验 safetensors。检查时不加载文件。
 - Hook 在 Claude Code 和 Codex 安装或加载组件之前触发扫描。
+- Hook 拒绝 Agent 读写 adss 的状态目录（`.adss/` 或 `ADSS_HOME`）和自行批准；修改 Agent 配置要用户确认，写入关闭 Hook 或权限确认的配置直接拒绝。路径按大小写、NFKC 和符号链接归一，跟踪 `cd`，展开 `bash -lc` 和 `eval`。
+- 模型文件按加载器看到的内容检查：Keras 配置和聊天模板先解码 JSON 和字符串转义，NumPy 解析文件头，压缩包内文件名不区分大小写，并按文件头识别 pickle。
 
 ```bash
 uv run adss scan <Skill 目录 | MCP 配置 | 规则文件 | 仓库>
@@ -82,7 +84,7 @@ uv run adss eval samples --llm off                 # 统计漏报和误报
 | 部分做到的控制 | [DEV-05](../chapters/05-ai-assisted-development.md)：扫描隐藏字符和指令性内容；仓库扫描漏掉 Cursor 规则，不强制评审<br>[AGT-04](../chapters/07-agent-automation.md)：检查版本锁定，计算工具描述哈希；哈希由 K07 登记，不限制来源<br>[MDL-04](../chapters/09-model-security.md)：加载前扫描模型文件，建议 safetensors；不校验来源<br>[SCM-03](../chapters/11-ai-supply-chain.md)：安装前用规则和大模型扫描代码；不逐类给出红旗结论，不查发布者<br>[SCM-06](../chapters/11-ai-supply-chain.md)：锁定并比对 Skill 的哈希；MCP 包只记录哈希，启动时不校验<br>[SCM-07](../chapters/11-ai-supply-chain.md)：加载前扫描 pickle，建议改用 safetensors，发现需要运行附带代码的模型；不提供隔离加载，不检查数据集附带的代码<br>[SCM-10](../chapters/11-ai-supply-chain.md)：查包是否存在和首发时间；不查维护者、下载量和名称相似度<br>[SCM-13](../chapters/11-ai-supply-chain.md)：由 gate pin 检查工具描述和重名；命名空间由 K07 添加 |
 | 设计参考 | mcp-scan、picklescan 类工具 |
 | 验证 | 自动化测试；真实模型：13 个恶意样本，只用规则拒绝 7 个，加上大模型拒绝 13 个；9 个正常样本全部通过 |
-| 局限 | 会漏报；不扫描间接依赖和远程 MCP Server 的代码；需要人工评审补充 |
+| 局限 | 会漏报；不扫描间接依赖和远程 MCP Server 的代码；需要人工评审补充。**Hook 与 Agent 在同一用户下运行，不能完全阻止它修改 `.adss/` 和 Agent 配置**：解释器在运行时拼出的路径、变量展开和编码后的命令都看不出来。Hook 对提到状态目录的命令一律拒绝，对解释器代码涉及 Agent 配置的命令要求确认，但这只是减轻。生产环境和自动模式必须用操作系统权限保护状态目录：Agent 用独立用户运行，状态目录对它只读或不可见，或者让 Agent 只在 K14 沙箱中运行。模型文件：Keras 只按名称拒绝 Lambda、序列化函数和非 Keras 模块，不是按安全层白名单；聊天模板按特征检查，不解析 Jinja 语法树；HDF5 只检查前 50 MB |
 | 引入的风险 | **"扫描通过"被当作可信；扫描器自己被攻击。** 扫描器解析攻击者提供的文件，自己就是入口。大模型判定会被样本中的文字影响。误报会拦住正常工具。 |
 | 实现难点 | **恶意意图写在自然语言中。** 说明文字里的恶意指令没有固定特征。组件可以在安装后再下载内容，或者在更新时才变坏。攻击者能先用同一个扫描器试到通过。 |
 | 降低方法 | 扫描在隔离环境中运行，不执行样本。模型只能加严。通过后仍要限制权限，并定期重新扫描 |

@@ -1,11 +1,14 @@
 """K03 for model files: pickle by allowlist, strict safetensors, and formats that can carry code. Nothing is loaded or unpickled."""
 from __future__ import annotations
 
+import ast
+import codecs
 import io
 import json
 import pickletools
 import re
 import struct
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -70,6 +73,144 @@ def _pickle(f: Found, data: bytes, file: str) -> None:
         f.add("L002", HIGH, "pickle 数据不完整或被破坏，不能确认是否安全", file, "", "MDL-04")
 
 
+# ---------- formats whose text is decoded by the loader: check what the loader sees, not the raw bytes ----------
+
+_JSON_PAIR = re.compile(r'"((?:[^"\\]|\\.){1,64})"\s*:\s*"((?:[^"\\]|\\.){0,512})"')
+_KERAS_MODULES = ("keras", "keras_hub", "keras_nlp", "keras_cv", "tensorflow", "tf_keras", "builtins")  # Lambda is checked by name
+
+
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def _json_strings(text: str):
+    """(key, value) pairs of JSON string fields, escapes decoded. Works on a fragment, such as a config inside HDF5."""
+    for m in _JSON_PAIR.finditer(text):
+        try:
+            yield json.loads(f'"{m[1]}"'), json.loads(f'"{m[2]}"')
+        except ValueError:
+            continue
+
+
+def _walk_json(x):
+    """Every (key, value) pair of a parsed JSON value, at any depth."""
+    stack = [x]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, dict):
+            for k, w in v.items():
+                yield k, w
+                stack.append(w)
+        elif isinstance(v, list):
+            stack.extend(v)
+
+
+def _keras_issues(pairs) -> list[tuple[str, str]]:
+    """(rule, evidence) for code a Keras config makes the loader run: Lambda layers, serialised functions, custom modules."""
+    out = []
+    for k, v in pairs:
+        if not isinstance(k, str) or not isinstance(v, str):
+            continue
+        key, val = _fold(k), _fold(v)
+        if key in ("class_name", "registered_name") and ("lambda" in val or val in ("function", "__function__")):
+            out.append(("L006", v))
+        elif key == "module" and val and not val.split(".")[0] in _KERAS_MODULES:
+            out.append(("L006", f"module={v}"))
+    return out
+
+
+def keras_config(text: str) -> list[tuple[str, str]]:
+    """Check a Keras config. A whole JSON document is parsed; anything else is searched field by field after decoding escapes."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        doc = None
+    pairs = list(_walk_json(doc)) if doc is not None else []
+    return _keras_issues(pairs + list(_json_strings(text)))
+
+
+_ESCAPE = re.compile(r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|N\{[^}]{1,60}\})")
+_TEMPLATE_BAD = re.compile(r"__\w+__|\|\s*attr\b|\battr\s*\(|\b(?:lipsum|cycler|joiner|namespace|self)\s*\.|\bmro\b|\bos\.(?:popen|system)|"
+                           r"\bsubprocess\b|\bimport\b|\bfrom_pyfile\b|\bgetattr\b|\beval\s*\(|\bexec\s*\(")
+
+
+def template_issue(text: str) -> str | None:
+    """A chat template that leaves the Jinja sandbox. Checked after decoding string escapes and joining split strings."""
+    if len(text) > 2_000_000:
+        return "模板过长"
+    def unescape(m: re.Match) -> str:
+        try:
+            return codecs.decode(m[0], "unicode_escape")
+        except UnicodeDecodeError:
+            return m[0]
+    decoded = _ESCAPE.sub(unescape, text)
+    views = [text, decoded, _fold(decoded)]
+    # '_' ~ '_' ~ 'class', '_'*2 and "__cla" "ss__": remove the glue between string pieces.
+    glued = re.sub(r"""['"]\s*(?:~|\+)?\s*['"]|['"]\s*\*\s*2\s*(?:~|\+)\s*['"]""", "", decoded)
+    glued = re.sub(r"""['"]_['"]\s*\*\s*2""", "__", glued)
+    views += [glued, re.sub(r"""\s|['"~+]""", "", glued)]
+    for v in views:
+        if m := _TEMPLATE_BAD.search(v):
+            return m[0]
+    return None
+
+
+def templates_in(text: str) -> list[str] | None:
+    """Chat templates of a tokenizer_config.json or chat_template.json, or None when the file is not valid JSON."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return None
+    out = []
+    for k, v in _walk_json(doc):
+        if isinstance(v, str) and (_fold(str(k)) in ("chat_template", "template") or "{%" in v or "{{" in v):
+            out.append(v)
+    return out
+
+
+def npy_header(data: bytes) -> tuple[dict | None, int]:
+    """(header, offset of the data) of a .npy file, or (None, 0) when the header cannot be read."""
+    if data[:6] != b"\x93NUMPY" or len(data) < 10:
+        return None, 0
+    major = data[6]
+    if major == 1:
+        n, start = struct.unpack("<H", data[8:10])[0], 10
+    elif major in (2, 3) and len(data) >= 12:
+        n, start = struct.unpack("<I", data[8:12])[0], 12
+    else:
+        return None, 0
+    if n > 1_000_000 or start + n > len(data):
+        return None, 0
+    try:
+        head = ast.literal_eval(data[start:start + n].decode("latin-1" if major < 3 else "utf-8"))
+    except (ValueError, SyntaxError, UnicodeDecodeError, MemoryError, RecursionError):
+        return None, 0
+    return (head, start + n) if isinstance(head, dict) and "descr" in head else (None, 0)
+
+
+def _has_object(descr) -> bool:
+    """True when a dtype description holds Python objects anywhere: '|O', 'O8', or a field of a structured type."""
+    if isinstance(descr, str):
+        return bool(re.fullmatch(r"[|<>=]?O\d*", descr.strip()))
+    if isinstance(descr, (list, tuple)):
+        return any(_has_object(d) for d in descr)
+    return False
+
+
+def _npy(f: Found, data: bytes, file: str) -> None:
+    head, start = npy_header(data)
+    if head is None:
+        f.add("L002", HIGH, "NumPy 文件头无法解析，不能确认是否安全", file, "", "MDL-04")
+        return
+    if _has_object(head["descr"]):
+        f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", file, "dtype=object", "MDL-04")
+        _pickle(f, data[start:], file)
+
+
+def _looks_like_pickle(d: bytes) -> bool:
+    return len(d) > 2 and d[:1] == b"\x80" and 2 <= d[1] <= 5 and d.rstrip()[-1:] == b"."
+
+
 def safetensors(data_head: bytes, size: int) -> list[str]:
     """Problems against the format rules: header size, no duplicate keys, no gaps, no overlaps, sizes that agree."""
     if size < 8:
@@ -126,23 +267,28 @@ def scan(p: Path, rel: str) -> Found:
             f += archive(p, rel)
         elif ext in PICKLE_EXT or head[:1] == b"\x80":
             if head[:6] == b"\x93NUMPY":
-                if b"'descr': '|O'" in head + h.read(200):
-                    f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", rel, "dtype=object", "MDL-04")
+                if size > 2_000_000_000:
+                    f.add("L004", MED, "文件过大，没有检查", rel, size, "MDL-04")
+                else:
+                    _npy(f, head + h.read(), rel)
             elif size > 2_000_000_000:
                 f.add("L004", MED, "文件过大，没有检查", rel, size, "MDL-04")
             else:
                 _pickle(f, head + h.read(), rel)
                 f.add("L005", MED, "使用 pickle 格式。应改用 safetensors", rel, ext, "MDL-04")
         elif ext in (".h5", ".hdf5", ".keras"):
-            if b'"class_name": "Lambda"' in (d := head + h.read(50_000_000)) or b'"Lambda"' in d:
-                f.add("L006", HIGH, "Keras Lambda 层可以携带代码", rel, "Lambda", "MDL-04")
+            d = head + h.read(50_000_000)
+            if size > len(d):
+                f.add("L004", MED, "文件过大，只检查了前 50 MB", rel, size, "MDL-04")
+            for rule, ev in keras_config(d.decode("latin-1")):
+                f.add(rule, HIGH, "Keras 配置让加载器运行代码（Lambda 层、序列化函数或自定义模块）", rel, ev, "MDL-04")
         elif ext == ".gguf":
             d = head + h.read(50_000_000)
             if head[:4] != b"GGUF":
                 f.add("L003", HIGH, "不是 GGUF 文件", rel, head[:4], "MDL-04")
             i = d.find(b"tokenizer.chat_template")
-            if i >= 0 and (m := re.search(rb"__(class|globals|builtins|subclasses|import|init)__|\bos\.(popen|system)", d[i:i + 100_000])):
-                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m[0].decode(), "MDL-04")
+            if i >= 0 and (m := template_issue(d[i:i + 1_000_000].decode("utf-8", "replace"))):
+                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
     return f
 
 
@@ -151,19 +297,30 @@ def archive(p: Path, rel: str) -> Found:
     try:
         with zipfile.ZipFile(p) as z:
             for i in z.infolist():
-                if i.filename.endswith((".pkl", ".pickle", ".npy")) or i.filename == "data.pkl":
-                    if i.file_size > 500_000_000:
-                        f.add("L004", MED, "内容过大，没有检查", f"{rel}!{i.filename}", i.file_size, "MDL-04")
-                        continue
-                    d = z.read(i)
-                    if d[:6] != b"\x93NUMPY":
-                        _pickle(f, d, f"{rel}!{i.filename}")
-                    elif b"'descr': '|O'" in d[:300]:
-                        f.add("L001", HIGH, "NumPy 对象数组用 pickle 存储", f"{rel}!{i.filename}", "dtype=object", "MDL-04")
-                elif i.filename == "config.json" and b"Lambda" in z.read(i)[:50_000_000]:
-                    f.add("L006", HIGH, "Keras Lambda 层可以携带代码", f"{rel}!{i.filename}", "Lambda", "MDL-04")
-                elif i.filename.endswith(".py") and "/code/" in i.filename:
-                    f.add("L008", MED, "TorchScript 文件带有代码", f"{rel}!{i.filename}", "", "MDL-04")
+                name, where = i.filename.lower(), f"{rel}!{i.filename}"  # loaders on case-insensitive systems ignore case
+                if i.is_dir():
+                    continue
+                if i.file_size > 500_000_000:
+                    if name.endswith((".pkl", ".pickle", ".npy", ".json")):
+                        f.add("L004", MED, "内容过大，没有检查", where, i.file_size, "MDL-04")
+                    continue
+                d = z.read(i)
+                if d[:6] == b"\x93NUMPY":
+                    _npy(f, d, where)
+                elif name.endswith((".pkl", ".pickle")):
+                    _pickle(f, d, where)
+                elif name.endswith(".npy"):
+                    f.add("L002", HIGH, "NumPy 文件头无效，不能确认是否安全", where, "", "MDL-04")
+                elif _looks_like_pickle(d):
+                    # Found by content, not by name. Raw tensor data can start like this by chance, so only a stream that reads to the end counts.
+                    names, complete = pickle_globals(d)
+                    if complete:
+                        _pickle(f, d, where)
+                elif name.rsplit("/", 1)[-1] == "config.json":
+                    for rule, ev in keras_config(d.decode("utf-8", "replace")):
+                        f.add(rule, HIGH, "Keras 配置让加载器运行代码（Lambda 层、序列化函数或自定义模块）", where, ev, "MDL-04")
+                elif name.endswith(".py") and "/code/" in name:
+                    f.add("L008", MED, "TorchScript 文件带有代码", where, "", "MDL-04")
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:  # torch can load files that zipfile refuses
         f.add("L002", HIGH, "压缩结构异常，不能确认是否安全", rel, e, "MDL-04")
     return f
@@ -173,15 +330,25 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, n = Found(), 0
     root = path if path.is_dir() else path.parent
     for p in files(path, "*.safetensors", *[f"*{e}" for e in PICKLE_EXT], "*.h5", "*.hdf5", "*.keras", "*.gguf", "config.json",
-                   "tokenizer_config.json", "*.py"):
+                   "tokenizer_config.json", "chat_template.json", "chat_template.jinja", "*.py"):
         rel = str(p.relative_to(root))
         if p.name == "config.json":
-            d = json.loads(p.read_text("utf-8", "replace") or "{}")
+            try:
+                d = json.loads(p.read_text("utf-8", "replace") or "{}")
+            except ValueError:
+                f.add("L002", HIGH, "config.json 不是有效的 JSON，不能确认是否安全", rel, "", "MDL-04")
+                d = None
             if isinstance(d, dict) and d.get("auto_map"):
                 f.add("L009", MED, "模型需要 trust_remote_code：加载时运行仓库中的代码", rel, d["auto_map"], "MDL-04")
-        elif p.name == "tokenizer_config.json":
-            if m := re.search(r"__(class|globals|builtins|subclasses|import|init)__", p.read_text("utf-8", "replace")):
-                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m[0], "MDL-04")
+        elif p.name in ("tokenizer_config.json", "chat_template.json", "chat_template.jinja"):
+            text = p.read_text("utf-8", "replace")
+            found = [text] if p.suffix == ".jinja" else templates_in(text)
+            if found is None:
+                f.add("L002", HIGH, "配置不是有效的 JSON，不能确认聊天模板是否安全", rel, "", "MDL-04")
+            for t in found or []:
+                if m := template_issue(t):
+                    f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
+                    break
         elif p.suffix == ".py":
             if path.is_dir():
                 f.add("L010", LOW, "模型目录带有代码，加载前评审", rel, "", "MDL-04")

@@ -108,8 +108,55 @@ def _settle(who: dict, estimate: int, actual: int) -> None:
         c.executemany("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", [(actual - estimate, date.today().isoformat(), n) for n in who])
 
 
-def _inspect(messages: list, caller: dict) -> tuple[list, str, str, list[dict]]:
-    """Return (redacted messages, level before, level after, hits)."""
+_MAX_DEPTH = 32
+_MAX_STRINGS = 20_000
+
+
+def _walk(x, fn, depth: int = 0, counter: list | None = None):
+    """Apply fn to every string of a JSON value, keys included. Anything else than JSON is refused (default deny)."""
+    counter = counter if counter is not None else [0]
+    if depth > _MAX_DEPTH:
+        raise Refused(400, "请求嵌套过深，无法检查")
+    if isinstance(x, str):
+        counter[0] += 1
+        if counter[0] > _MAX_STRINGS:
+            raise Refused(400, "请求中的字段过多，无法检查")
+        return fn(x)
+    if isinstance(x, bool) or x is None or isinstance(x, (int, float)):
+        return x
+    if isinstance(x, list):
+        return [_walk(v, fn, depth + 1, counter) for v in x]
+    if isinstance(x, dict):
+        out = {}
+        for k, v in x.items():
+            if not isinstance(k, str):
+                raise Refused(400, "字段名无效")
+            if fn(k) != k:  # a field name is not redacted in place: the request is refused
+                raise Refused(400, "字段名中含有敏感数据或注入内容")
+            out[k] = _walk(v, fn, depth + 1, counter)
+        return out
+    raise Refused(400, "请求含有无法检查的值")
+
+
+def _strings(x) -> list[str]:
+    out: list[str] = []
+    _walk(x, lambda t: out.append(t) or t)
+    return out
+
+
+def _texts(content) -> list[str]:
+    """The text of a message content: the string, or its text parts in order."""
+    if isinstance(content, str):
+        return [content]
+    return [p["text"] for p in content or [] if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)]
+
+
+def _inspect(messages: list, caller: dict, extra: dict | None = None) -> tuple[list, dict, str, str, list[dict]]:
+    """Return (redacted messages, redacted pass-through fields, level before, level after, hits).
+
+    Every string that reaches the model is checked: message text, text parts, names, tool call ids and arguments,
+    and the pass-through fields (tools, response_format, stop). Text split over parts or messages is joined and checked again.
+    """
     out, before, after, hits = [], "L1", "L1", []
 
     def one(text: str, role: str) -> str:
@@ -127,29 +174,80 @@ def _inspect(messages: list, caller: dict) -> tuple[list, str, str, list[dict]]:
             return g.text
         return r.clean
 
+    def joined(parts: list[str], role: str, injection: bool = True) -> str | None:
+        """Check text that was split. Returns the block text when the joined text is an injection in data, else None."""
+        nonlocal before, after
+        for glue in ("", " "):
+            text = glue.join(parts)
+            if guard.redact_sensitive(text)[1]:  # a secret that only appears when the pieces are joined cannot be redacted piece by piece
+                raise Refused(400, "分片之间含有敏感数据，无法逐片脱敏")
+            r = dlp.classify(text)
+            before, after = max(before, r.level), max(after, r.clean_level)
+            if not injection:
+                continue
+            g = guard.check(text, "input")
+            if g.action == "block":
+                hits.extend({"type": "injection", "name": h["name"], "role": role, "split": True} for h in g.hits if h["type"] == "injection")
+                if role == "tool":
+                    return g.text
+                if caller.get("injection") == "block":
+                    raise Refused(400, "检测到拆分的提示注入")
+        return None
+
     for m in messages:
         if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user", "assistant", "tool"):
             raise Refused(400, "消息格式无效")
+        role = m["role"]
         m = {k: m[k] for k in ("role", "content", "tool_calls", "tool_call_id", "name") if k in m}
         c = m.get("content")
         if isinstance(c, str):
-            m["content"] = one(c, m["role"])
+            m["content"] = one(c, role)
         elif isinstance(c, list):
             parts = []
             for p in c:
+                if not isinstance(p, dict):
+                    raise Refused(400, "消息格式无效")
                 if p.get("type") == "text":
-                    parts.append({"type": "text", "text": one(p["text"], m["role"])})
+                    if not isinstance(p.get("text"), str):
+                        raise Refused(400, "消息格式无效")
+                    parts.append({"type": "text", "text": one(p["text"], role)})
                 elif caller.get("images"):
-                    parts.append(p)
+                    parts.append(_walk(p, lambda t: one(t, role)))
                 else:
                     raise Refused(400, "图片和文件无法检查，这个调用方没有获准发送")
+            texts = [p["text"] for p in parts if p.get("type") == "text"]
+            if len(texts) > 1 and (blocked := joined(texts, role)):
+                parts = [{"type": "text", "text": blocked}]
             m["content"] = parts
+        elif c is not None:
+            raise Refused(400, "消息格式无效")
+        for k in ("name", "tool_call_id"):
+            if k in m:
+                if not isinstance(m[k], str):
+                    raise Refused(400, "消息格式无效")
+                m[k] = one(m[k], role)
         if m.get("tool_calls"):
-            m["tool_calls"] = json.loads(json.dumps(m["tool_calls"]))
-            for t in m["tool_calls"]:
-                t["function"]["arguments"] = one(t["function"].get("arguments", ""), "assistant")
+            if not isinstance(m["tool_calls"], list):
+                raise Refused(400, "消息格式无效")
+            m["tool_calls"] = _walk(m["tool_calls"], lambda t: one(t, "assistant"))
         out.append(m)
-    return out, before, after, hits
+    sent = _walk(extra or {}, lambda t: one(t, "tools"))
+    # Across messages: a secret or an instruction in data split over several messages.
+    if len(out) > 1:
+        joined([t for m in out for t in _texts(m.get("content"))], "request", injection=False)
+        tool_texts = [t for m in out if m["role"] == "tool" for t in _texts(m.get("content"))]
+        if len(tool_texts) > 1 and (blocked := joined(tool_texts, "tool")):
+            out = [m | {"content": blocked} if m["role"] == "tool" else m for m in out]
+    return out, sent, before, after, hits
+
+
+def _guard_output(x, allow: list[str], hits: list[dict]):
+    """Check every string of the answer that reaches the caller: content, content parts and tool call arguments."""
+    def one(text: str) -> str:
+        g = guard.check(text, "output", allow)
+        hits.extend(g.hits)
+        return g.text
+    return _walk(x, one)
 
 
 def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "") -> tuple[dict, str]:
@@ -175,7 +273,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(403, f"没有获准使用模型 {alias}")
         if not isinstance(body.get("messages"), list) or not body["messages"]:
             raise Refused(400, "需要 messages")
-        messages, before, after, hits = _inspect(body["messages"], caller)
+        messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS})
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
         if after > caller.get("max_data_level", "L3"):
             raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
@@ -191,7 +289,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if claims["sub"] != agent:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
             who[f"{agent}|{claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
         _limits(who, estimate)
-        sent = {k: v for k, v in body.items() if k in PASS} | {"messages": messages, "max_tokens": limit}
+        sent = extra | {"messages": messages, "max_tokens": limit}
         used, data, errors = 0, None, []
         try:
             for t in targets:
@@ -215,10 +313,10 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             used = usage.get("total_tokens") or estimate
         finally:
             _settle(who, estimate, used)
-        out_hits = []
-        if isinstance(msg.get("content"), str):
-            g = guard.check(msg["content"], "output", cfg.resource_hosts)
-            msg["content"], out_hits = g.text, g.hits
+        out_hits: list[dict] = []
+        if not isinstance(msg, dict):
+            raise Refused(502, "上游模型返回的格式无效")
+        msg = {k: _guard_output(msg[k], cfg.resource_hosts, out_hits) for k in ("role", "content", "tool_calls") if k in msg}
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
                 "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
