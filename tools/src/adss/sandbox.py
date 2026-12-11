@@ -9,6 +9,7 @@ import asyncio
 import base64
 import codecs
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -58,6 +59,8 @@ def seatbelt(root: Path, port: int) -> str:
                       "(allow file-read*)", f"(deny file-read* (subpath {q(home)}) (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/var/folders\") (subpath \"/private/tmp\") (subpath \"/Library/Keychains\"))",
                       *[f"(allow file-read* (subpath {q(r)}))" for r in runtime], "(allow file-read-metadata)",
                       f"(allow file-read* file-write* (subpath {q(root)}))",
+                      # The canaries and the folders that hold them cannot be changed, renamed or given back their old access time.
+                      f"(deny file-write* {' '.join(f'(literal {q(root / 'home' / rel)}) (literal {q((root / 'home' / rel).parent)})' for rel in CANARY_FILES.values())})",
                       '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))',
                       f'(allow network-outbound (remote ip "localhost:{port}"))'])
 
@@ -119,7 +122,9 @@ def _forms(value: str) -> set[str]:
 
 
 def _leaked(canaries: dict[str, str], text: str) -> list[str]:
-    return [n for n, v in canaries.items() if any(f in text for f in _forms(v))]
+    """Also with every character that is not a letter or digit removed: 'a|b|c', 'a b c' and one character a line join up again."""
+    bare = re.sub(r"[^0-9A-Za-z]+", "", text)
+    return [n for n, v in canaries.items() if any(f in text for f in _forms(v)) or any(f in bare for f in _forms(v) if f.isalnum())]
 
 
 def _read_canaries(home: Path, before: dict[str, int]) -> list[str]:
@@ -194,9 +199,13 @@ def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = N
         env.pop("PATH")
         full, env_run = docker_args(root, port, name, env) + cmd, dict(os.environ)
         if os.getuid() == 0:  # the container runs as nobody; it alone may use the directory
+            keep = {str(home / rel) for rel in CANARY_FILES.values()}  # canaries stay root's: the container reads them but cannot reset their times
             for d, _, fs in os.walk(root):
                 for x in [d, *(os.path.join(d, f) for f in fs)]:
-                    os.chown(x, 65534, 65534, follow_symlinks=False)
+                    if x not in keep:
+                        os.chown(x, 65534, 65534, follow_symlinks=False)
+            for x in keep:
+                os.chmod(x, 0o644)
         root.chmod(0o700)
     elif kind == "seatbelt":
         full, env_run = ["sandbox-exec", "-p", seatbelt(root, port), *cmd], env

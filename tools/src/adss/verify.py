@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import time
+import unicodedata
 
 from . import people
 from .keys import derive
@@ -37,6 +38,22 @@ CREATE TABLE IF NOT EXISTS oob_frozen(payee TEXT PRIMARY KEY, reason TEXT, at RE
 
 class VerifyError(ValueError):
     pass
+
+
+def payee_key(name) -> str:
+    """One key per payee, so a space, a case or a full-width letter does not make a frozen or registered payee new:
+    NFKC, case folded, and only letters and digits kept (invisible format characters go too)."""
+    if not isinstance(name, str):
+        raise VerifyError("收款方必须是文字")
+    key = "".join(ch for ch in unicodedata.normalize("NFKC", name).casefold() if ch.isalnum())
+    if not key:
+        raise VerifyError("收款方名称无效")
+    return key
+
+
+def _frozen(c, payee: str):
+    key = payee_key(payee)
+    return next((r for r in c.execute("SELECT payee, reason FROM oob_frozen") if payee_key(r[0]) == key), None)
 
 
 def _load(c, rid: str) -> dict:
@@ -73,8 +90,9 @@ def set_contact(payee: str, phone: str, by: str) -> str:
     """Propose a vendor callback number. The number is the root of trust of a payee change, so one person cannot set it:
     a second person confirms it, and a changed number takes effect only after CONTACT_COOLING_H. Returns the change id."""
     _contact_role(by)
-    if not payee.strip() or not phone.strip():
-        raise VerifyError("收款方和号码不能为空")
+    payee_key(payee)
+    if not phone.strip():
+        raise VerifyError("号码不能为空")
     cid = new_id("CC")
     with db(SCHEMA) as c:
         c.execute("INSERT INTO oob_contact_changes VALUES(?,?,?,?,?,NULL,NULL,'proposed')", (cid, payee, phone, by, time.time()))
@@ -101,13 +119,11 @@ def confirm_contact(cid: str, by: str) -> float:
 
 def _contact(c, payee: str, at: float | None = None) -> str | None:
     """The callback number in force: the newest confirmed change that has taken effect, else a number from before changes were reviewed."""
-    at = time.time() if at is None else at
-    v = c.execute("SELECT phone FROM oob_contact_changes WHERE payee=? AND state='confirmed' AND effective_at<=? ORDER BY effective_at DESC LIMIT 1",
-                  (payee, at)).fetchone()
-    if v:
-        return v[0]
-    v = c.execute("SELECT phone FROM oob_contacts WHERE payee=?", (payee,)).fetchone()
-    return v[0] if v else None
+    at, key = time.time() if at is None else at, payee_key(payee)
+    for r in c.execute("SELECT payee, phone FROM oob_contact_changes WHERE state='confirmed' AND effective_at<=? ORDER BY effective_at DESC", (at,)):
+        if payee_key(r[0]) == key:
+            return r[1]
+    return next((r[1] for r in c.execute("SELECT payee, phone FROM oob_contacts") if payee_key(r[0]) == key), None)
 
 
 def request(kind: str, requester: str, channel: str, subject: dict) -> str:
@@ -117,10 +133,12 @@ def request(kind: str, requester: str, channel: str, subject: dict) -> str:
         raise VerifyError(f"缺少字段：{'、'.join(missing)}")
     people.get(requester)
     _amount(subject)
+    if "payee" in subject:
+        payee_key(subject["payee"])
     rid = new_id("OOB")
     with db(SCHEMA) as c:
-        if f := c.execute("SELECT reason FROM oob_frozen WHERE payee=?", (subject.get("payee", ""),)).fetchone():
-            raise VerifyError(f"收款方已冻结：{f[0]}")
+        if "payee" in subject and (f := _frozen(c, subject["payee"])):
+            raise VerifyError(f"收款方已冻结：{f[1]}")
         c.execute("INSERT INTO oob(id,kind,requester,channel,subject,created,state) VALUES(?,?,?,?,?,?,'waiting')",
                   (rid, kind, requester, channel, canonical(subject), time.time()))
     emit("oob_requested", "verify", id=rid, kind=kind, user=requester, channel=channel)
@@ -227,6 +245,13 @@ def redeem(ticket: str, subject: dict) -> str:
     return rid
 
 
+def _same_payee(a, b) -> bool:
+    try:
+        return payee_key(a) == payee_key(b)
+    except VerifyError:
+        return False
+
+
 def freeze(rid: str, by: str, reason: str) -> list[str]:
     """Stop this request and every open request to the same payee. `by` is an active person in finance or security, or a person
     who took part in this request (requester, callback operator, approver): a stranger cannot stop payments to a vendor."""
@@ -237,10 +262,10 @@ def freeze(rid: str, by: str, reason: str) -> list[str]:
             raise VerifyError("只有财务、安全或参与这个请求的人可以冻结")
         payee = r["subject"].get("payee")
         ids = [rid] if not payee else [x["id"] for x in rows(c.execute("SELECT id, subject FROM oob WHERE state IN ('waiting','released')"))
-                                       if _load(c, x["id"])["subject"].get("payee") == payee] or [rid]
+                                       if _same_payee(_load(c, x["id"])["subject"].get("payee"), payee)] or [rid]
         done = [i for i in ids if c.execute("UPDATE oob SET state='frozen', note=? WHERE id=? AND state IN ('waiting','released')", (reason, i)).rowcount]
         if payee:
-            c.execute("INSERT OR REPLACE INTO oob_frozen VALUES(?,?,?)", (payee, reason, time.time()))
+            c.execute("INSERT OR REPLACE INTO oob_frozen VALUES(?,?,?)", (payee_key(payee), reason, time.time()))
     emit("oob_frozen", "verify", id=rid, user=by, payee=payee or "", requests=done, reason=reason,
          executed_before=r["state"] == "executed")
     return done

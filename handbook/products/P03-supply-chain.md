@@ -123,7 +123,7 @@ uv run adss status                                  # 比对已安装的 Skill �
 | 部分做到的控制 | [DEV-20](../chapters/05-ai-assisted-development.md)：撤销后列出安装并隔离本机 Skill；不覆盖其他扩展和其他主机<br>[AGT-04](../chapters/07-agent-automation.md)：安装前扫描并要求固定版本；不记录工具描述哈希<br>[SCM-01](../chapters/11-ai-supply-chain.md)：列出已发布 Skill 和已批准模型；不按系统生成，缺许可和模型哈希<br>[SCM-03](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-04](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-05](../chapters/11-ai-supply-chain.md)：提供内部 Skill 安装；不含模型和依赖，不阻断公共来源<br>[SCM-06](../chapters/11-ai-supply-chain.md)：Skill 版本不可覆盖并校验哈希；MCP 包只记录哈希，不校验<br>[SCM-12](../chapters/11-ai-supply-chain.md)：新版本重新扫描和评审，并列出文件、描述和权限声明的变化；只管 Skill，不管 MCP 服务器和插件<br>[SCM-15](../chapters/11-ai-supply-chain.md)：手动重扫已发布 Skill 并撤销；不定时，不比对恶意组件通报<br>[SCM-17](../chapters/11-ai-supply-chain.md)：输出 CycloneDX 清单；没有依赖 SBOM，不归档<br>[SCM-18](../chapters/11-ai-supply-chain.md)：撤销后停止安装并列出安装位置；不定位系统，不轮换凭证 |
 | 设计参考 | 插件市场清单；制品库冷静期 |
 | 验证 | 自动化测试 |
-| 局限 | 没有图形界面；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务 |
+| 局限 | 没有图形界面；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务；仓库是本机目录，没有中心服务；压缩包只限制总大小，不限制成员数量；下载只跟随指向 npm 和 PyPI 自己域名的 https 重定向 |
 | 引入的风险 | **一次错误上架会影响全公司。** 市场是全公司的安装来源。签名密钥或管理员账号失守，等于向每台电脑发布代码。员工会认为市场里的内容不需要再判断。 |
 | 实现难点 | **审核速度跟不上更新速度。** 版本更新频繁，每次都要重新评审。有些插件在运行时拉取远程内容，锁定版本没有用。撤销需要推到每台终端，离线设备收不到。 |
 | 降低方法 | 发布者与评审者分离。签名密钥放进硬件。设冷静期。撤销后检查终端的实际状态 |

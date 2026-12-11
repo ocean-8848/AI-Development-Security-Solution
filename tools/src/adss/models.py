@@ -72,6 +72,9 @@ def home() -> Path:
     """State directory: lock file, cache, approvals, audit log."""
     p = Path(os.environ.get("ADSS_HOME") or Path.home() / ".adss")
     p.mkdir(parents=True, exist_ok=True, mode=0o700)
+    st = p.stat()
+    if st.st_mode & 0o077 and st.st_uid == os.getuid():  # state of approvals and keys: no other user may list or read it
+        p.chmod(0o700)
     return p
 
 

@@ -103,8 +103,10 @@ class Audit:
 
     def write(self, **entry) -> dict:
         import fcntl
-        with open(self.path, "ab+") as f:
+        with open(os.open(self.path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600), "ab+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
+            if os.fstat(f.fileno()).st_mode & 0o077:  # a log made by an older version: the audit log is not for other users (DET-07)
+                os.fchmod(f.fileno(), 0o600)
             last = self._last_line(f)
             entry = {"time": now_iso(), **entry, "prev": sha(last) if last else ""}
             f.write(canonical(entry).encode("utf-8", "backslashreplace") + b"\n")

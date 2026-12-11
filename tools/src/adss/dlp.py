@@ -176,58 +176,63 @@ OFFICE_LIMIT = 100_000_000     # bytes of XML actually decompressed, not what th
 _BREAKS = {"p", "row", "si", "c", "tr", "br", "tab"}  # elements that end a paragraph, a cell or a line
 
 
-def _flush(frame: list, out: list[str]) -> None:
-    el, done, last = frame
-    if not done:
-        if el.text:
-            out.append(el.text)
-        frame[1] = True
-    if last is not None:
-        if last.tail:
-            out.append(last.tail)
-        el.remove(last)
-        frame[2] = None
+OFFICE_TEXT_LIMIT = 50_000_000  # characters of text taken out of one file
+# Attributes that hold text a person reads or a program shows: WordArt, alternative text, comments, chart titles, field values.
+_TEXT_ATTRS = {"string", "text", "val", "title", "descr", "alt", "name", "content", "value", "caption", "tooltip", "label", "prompt", "author"}
 
 
-def office_text(data: bytes, limit: int = OFFICE_LIMIT) -> str | None:
-    """Text of a .docx, .xlsx or .pptx, read the way Office reads it: an XML parser decodes &#115; and other references.
-    Streaming, so time and memory grow with the size. None (not allowed) for a DTD, broken XML, or more than `limit` bytes."""
-    import xml.etree.ElementTree as ET
+def office_text(data: bytes, limit: int = OFFICE_LIMIT, text_limit: int = OFFICE_TEXT_LIMIT) -> str | None:
+    """Text of a .docx, .xlsx or .pptx, read the way Office reads it: an XML parser decodes &#115; and other references, in any
+    encoding the file declares (UTF-8, UTF-16). Streaming, so time and memory grow with the size.
+
+    None (not allowed) for a DTD or entity declaration in any encoding (the parser itself refuses them, before any expansion),
+    broken XML, more than `limit` bytes unpacked, or more than `text_limit` characters of text."""
+    import xml.parsers.expat as expat
+
+    class Refused(Exception):
+        pass
+
     out: list[str] = []
-    total = 0
+    size, total = 0, 0
+
+    def add(t: str) -> None:
+        nonlocal size
+        size += len(t)
+        if size > text_limit:
+            raise Refused("text")
+        out.append(t)
+
+    def refuse(*_a) -> None:
+        raise Refused("dtd")
+
+    def start(name: str, attrs: dict) -> None:
+        for k, v in attrs.items():
+            if k.rpartition(" ")[2].lower() in _TEXT_ATTRS and v.strip():
+                add(f" {v} ")
+
+    def end(name: str) -> None:
+        if name.rpartition(" ")[2] in _BREAKS:
+            add("\n")
+
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            parts = [i for i in z.infolist() if i.filename.lower().endswith(".xml")]
             if len(z.infolist()) > 10_000:
                 return None
-            for info in parts:
-                parser, carry = ET.XMLPullParser(events=("start", "end")), b""
-                # One frame per open element: [element, its text written, last closed child]. A text or tail is complete once
-                # the next element starts or its parent ends; then it is written and the child dropped, which keeps memory flat.
-                frames: list[list] = []
+            for info in [i for i in z.infolist() if i.filename.lower().endswith(".xml")]:
+                p = expat.ParserCreate(namespace_separator=" ")
+                p.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+                p.StartDoctypeDeclHandler = refuse   # Office files have no DTD; a DTD can define entities
+                p.EntityDeclHandler = refuse
+                p.ExternalEntityRefHandler = refuse
+                p.StartElementHandler, p.EndElementHandler, p.CharacterDataHandler = start, end, add
                 with z.open(info) as f:
                     while chunk := f.read(1 << 20):
                         total += len(chunk)
                         if total > limit:
                             return None
-                        if re.search(rb"<!(?:DOCTYPE|ENTITY)", (carry + chunk).upper()):  # Office files have no DTD; a DTD can define entities
-                            return None
-                        carry = chunk[-16:]
-                        parser.feed(chunk)
-                        for kind, el in parser.read_events():
-                            if kind == "start":
-                                if frames:
-                                    _flush(frames[-1], out)
-                                frames.append([el, False, None])
-                                continue
-                            frame = frames.pop()
-                            _flush(frame, out)
-                            if el.tag.rpartition("}")[2] in _BREAKS:
-                                out.append("\n")
-                            if frames:
-                                frames[-1][2] = el
-                    parser.close()
-    except (zipfile.BadZipFile, ET.ParseError, RuntimeError, OSError, ValueError, NotImplementedError, EOFError):
+                        p.Parse(chunk, False)
+                    p.Parse(b"", True)
+    except (Refused, expat.ExpatError, zipfile.BadZipFile, RuntimeError, OSError, ValueError, NotImplementedError, EOFError, LookupError):
         return None
     return "".join(out)
 

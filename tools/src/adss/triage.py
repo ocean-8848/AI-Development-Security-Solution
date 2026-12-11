@@ -193,7 +193,13 @@ def gather(alert: dict, sources: dict, limit: int) -> tuple[str, list[str], dict
 
 def serious(events: list[dict]) -> bool:
     """Two models can agree on a wrong answer. Where a wrong closing would cost most, no answer is enough."""
-    return any(str(e.get("data_level", "")) >= "L3" or str(e.get("risk", "")) >= "R2" and e.get("action") == "allow" for e in events)
+    return any(_level(e.get("data_level"), "L") >= 3 or _level(e.get("risk"), "R") >= 2 and e.get("action") != "deny" for e in events)
+
+
+def _level(v, prefix: str) -> int:
+    """L3 -> 3, R2 -> 2. Any action that was not refused counts: the gateway writes allow, allow_log or needs_approval for R2 and up."""
+    s = str(v or "").strip().upper()
+    return int(s[1:]) if len(s) == 2 and s[0] == prefix and s[1].isdigit() else -1
 
 
 def orders(x) -> str:
