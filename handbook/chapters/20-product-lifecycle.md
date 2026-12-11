@@ -141,7 +141,7 @@
 |---|---|---|---|
 | [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | PDL-09、PDL-10、PDL-11、PDL-13 |
 | [K24 设计评审助手](../products/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | PDL-02、PDL-04、PDL-05 |
-| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | PDL-15 | PDL-02 |
+| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | PDL-02、PDL-15 |
 | [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-07 | PDL-06 |
 | [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | PDL-17、PDL-19 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | PDL-01 |

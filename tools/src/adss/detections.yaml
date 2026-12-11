@@ -18,7 +18,7 @@
 - {id: UC-05, title: 未登记或被修改的组件, severity: medium, type: match, group: [event], playbook: bad-component,
    where: {any: [{event: component_status, changed: {nonempty: true}}, {event: component_status, unregistered: {nonempty: true}}, {event: server_refused}]}}
 - {id: UC-06, title: 连接从未出现过的外部域名, severity: medium, type: new_value, group: [agent], field: host, history: 20, playbook: contain-agent, where: {event: egress}}
-- {id: UC-07, title: 大批量检索, severity: medium, type: distinct, group: [user, session], field: docs, count: 30, window: 3600, playbook: contain-user, where: {event: rag_search}}
+- {id: UC-07, title: 大批量检索, severity: medium, type: distinct, group: [user], field: docs, count: 30, window: 3600, playbook: contain-user, where: {event: rag_search}}
 - {id: UC-08, title: 拒绝事件突增, severity: medium, type: count, group: [agent], count: 10, window: 600, playbook: contain-agent,
    where: {any: [{event: decision, action: deny}, {event: model_call, decision: deny}, {event: egress, decision: deny}]}}
 # human_approval covers every kind of approval. The other names are from logs written before it existed.
@@ -29,7 +29,7 @@
 - {id: UC-12, title: 日志采集中断, severity: high, type: silence, ratio: 0.5}
 - {id: UC-13, title: 诱饵凭证被读取或外发, severity: critical, type: match, group: [agent], playbook: contain-agent,
    where: {any: [{event: sandbox_run, canaries: {nonempty: true}}, {event: canary_used}]}}
-- {id: UC-14, title: 单个 Agent 大量上传, severity: high, type: sum, group: [agent, host], field: bytes_up, limit: 10000000, window: 3600, playbook: contain-agent, where: {event: egress}}
+- {id: UC-14, title: 单个 Agent 大量上传, severity: high, type: sum, group: [agent], field: bytes_up, limit: 10000000, window: 3600, playbook: contain-agent, where: {event: egress}}
 - {id: UC-15, title: 使用个人账号或未批准的 AI 服务, severity: medium, type: match, group: [event],
    where: {any: [{event: account_report, users: {gte: 1}}, {event: shadow_report, unapproved: {nonempty: true}}]}}
 - {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}

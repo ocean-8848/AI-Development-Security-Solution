@@ -128,7 +128,7 @@ def resource_hosts(raw: dict, old_key: str) -> list[str]:
 # ---------- resources that a renderer loads by itself; every scan below is linear in the length of the text ----------
 
 # Attributes that make a browser fetch a URL without a click. href only counts on the tags listed in _HREF_LOADS.
-_URL_ATTRS = {"src", "srcset", "imagesrcset", "data", "poster", "background", "lowsrc", "dynsrc", "xlink:href", "codebase", "archive", "manifest", "icon"}
+_URL_ATTRS = {"src", "srcset", "srcdoc", "imagesrcset", "data", "poster", "background", "lowsrc", "dynsrc", "xlink:href", "codebase", "archive", "manifest", "icon"}
 _HREF_LOADS = {"link", "base", "image", "use", "feimage", "script", "img", "iframe", "embed", "object", "source", "track", "audio", "video"}
 _NAME = re.compile(r"[^\s/>]*")
 _ATTR_NAME = re.compile(r"[^\s/>=]*")
@@ -139,10 +139,41 @@ _MD_DEST = re.compile(r"\s*(?:<([^<>\n]*)>|([^\s()<>]*))")
 _MD_TAIL = re.compile(r"[^)\n]{0,300}\)")
 _CSS_URL = re.compile(r"""url\(\s*(['"]?)\s*([^'"()\s]*)|@import\s*(['"])([^'"\n]*)""", re.I)
 _STYLE_END = re.compile(r"</style", re.I)
+_COMMENT_END = re.compile(r"--!?>")
+_LOOSE_ATTR = re.compile(r"""([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s>]*)))?""")
+
+
+_CSS_ESCAPE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\n|(.))", re.S)
+_CSS_ABSOLUTE = re.compile(r"(?:[a-z][a-z0-9+.-]*:)?//[^\s'\"()<>;,{}]+", re.I)
+
+
+def _css_plain(css: str) -> str:
+    """CSS as the browser reads it: comments removed (an open comment runs to the end) and escapes such as \\75 decoded.
+    One forward pass."""
+    out, pos = [], 0
+    while (i := css.find("/*", pos)) != -1:
+        out.append(css[pos:i])
+        j = css.find("*/", i + 2)
+        if j == -1:
+            pos = len(css)
+            break
+        out.append(" ")
+        pos = j + 2
+    out.append(css[pos:])
+
+    def unescape(m: re.Match) -> str:
+        if m[1]:
+            cp = int(m[1], 16)
+            return chr(cp) if 0 < cp <= 0x10FFFF and not 0xD800 <= cp <= 0xDFFF else "\ufffd"
+        return m[2] or ""
+    return _CSS_ESCAPE.sub(unescape, "".join(out))
 
 
 def _css_urls(css: str) -> list[str]:
-    return [m[2] or m[4] for m in _CSS_URL.finditer(css) if m[2] or m[4]]
+    """Every URL that CSS can load: url(), image-set() and @import strings, and any absolute or // address in it."""
+    plain = _css_plain(css)
+    found = [m[2] or m[4] for m in _CSS_URL.finditer(plain) if m[2] or m[4]]
+    return found + _CSS_ABSOLUTE.findall(plain)
 
 
 def _srcset_urls(value: str) -> list[str]:
@@ -152,6 +183,8 @@ def _srcset_urls(value: str) -> list[str]:
 def _tag_urls(tag: str, attrs: list[tuple[str, str]]) -> list[str]:
     urls = []
     for name, value in attrs:
+        if name == "srcdoc":
+            continue  # a document of its own: checked as a whole by _tag_blocked
         if name in ("srcset", "imagesrcset"):
             urls += _srcset_urls(value)
         elif name in _URL_ATTRS or (name == "href" and tag in _HREF_LOADS):
@@ -169,8 +202,11 @@ def html_tags(text: str):
     pos, n = 0, len(text)
     while (pos := text.find("<", pos)) != -1:
         if text.startswith("<!--", pos):
-            end = text.find("-->", pos + 4)
-            pos = n if end == -1 else end + 3
+            if text.startswith(("<!-->", "<!--->"), pos):  # HTML5: an empty comment that closes at once
+                pos += 5 if text[pos + 4] == ">" else 6
+                continue
+            end = _COMMENT_END.search(text, pos + 4)  # --> or --!>
+            pos = n if end is None else end.end()
             continue
         nxt = text[pos + 1:pos + 2]
         if not nxt.isalpha():
@@ -218,6 +254,44 @@ def html_tags(text: str):
             pos = css_end
 
 
+def loose_tags(text: str):
+    """Yield (start, end, tag, attrs) reading every tag up to the next >, whatever the quotes say. A renderer that splits text into
+    blocks (Markdown, chat) can end an unclosed quote at the block, so tags the strict reader treats as quoted are read here too.
+    Linear: the next > is found once and reused until the position passes it."""
+    pos, n, gt = 0, len(text), -1
+    while (pos := text.find("<", pos)) != -1:
+        if text.startswith("<!--", pos):  # comments are inert in every renderer, as in html_tags
+            if text.startswith(("<!-->", "<!--->"), pos):
+                pos += 5 if text[pos + 4] == ">" else 6
+            else:
+                end = _COMMENT_END.search(text, pos + 4)
+                pos = n if end is None else end.end()
+            continue
+        if not text[pos + 1:pos + 2].isalpha():
+            pos += 1
+            continue
+        if gt < pos:
+            gt = text.find(">", pos)
+            if gt == -1:
+                gt = n
+        name = _NAME.match(text, pos + 1)
+        body = text[name.end():gt]
+        attrs = [(m[1].lower(), html.unescape(m[2] if m[2] is not None else m[3] if m[3] is not None else m[4] or ""))
+                 for m in _LOOSE_ATTR.finditer(body)]
+        yield pos, min(gt + 1, n), name[0].lower(), attrs
+        pos = gt + 1
+
+
+def _tag_blocked(tag: str, attrs: list[tuple[str, str]], allow: list[str], depth: int) -> bool:
+    if any(not _host_allowed(u, allow) for u in _tag_urls(tag, attrs)):
+        return True
+    for name, value in attrs:
+        if name == "srcdoc":  # an inline document: the browser loads what it names
+            if depth >= 3 or strip_external_resources(value, allow, depth + 1)[1]:
+                return True
+    return False
+
+
 def _md_image_spans(text: str) -> list[tuple[int, int, str]]:
     """(start, end, url) of Markdown inline images. Brackets are matched with one stack pass, so nesting and escapes cost nothing."""
     out, stack, close = [], [], {}
@@ -237,7 +311,7 @@ def _md_image_spans(text: str) -> list[tuple[int, int, str]]:
 _MD_REF = re.compile(r"^[ ]{0,3}\[(?:[^\]\\\n]|\\.){1,999}\]:[ \t]*(?:\n[ \t]*)?<?([^\s<>]+)>?[^\n]*", re.M)
 
 
-def strip_external_resources(text: str, allow: list[str]) -> tuple[str, list[dict]]:
+def strip_external_resources(text: str, allow: list[str], depth: int = 0) -> tuple[str, list[dict]]:
     """Remove resources that a renderer loads by itself. That load is the exfiltration channel (OUT-05).
 
     HTML tags (any URL attribute, srcset, inline and <style> CSS, meta refresh), Markdown images and reference definitions.
@@ -246,9 +320,11 @@ def strip_external_resources(text: str, allow: list[str]) -> tuple[str, list[dic
     if len(text) > MAX_SCAN:
         return _REMOVED, [{"type": "external_resource", "name": "too_long"}]
     spans: list[tuple[int, int]] = []
-    for start, end, tag, attrs in html_tags(text):
-        if any(not _host_allowed(u, allow) for u in _tag_urls(tag, attrs)):
-            spans.append((start, end))
+    # Two readers: the strict one follows quotes like a browser; the loose one does not. A tag either one finds is checked.
+    for reader in (html_tags, loose_tags):
+        for start, end, tag, attrs in reader(text):
+            if _tag_blocked(tag, attrs, allow, depth):
+                spans.append((start, end))
     spans += [(a, b) for a, b, u in _md_image_spans(text) if not _host_allowed(u, allow)]
     spans += [(m.start(), m.end()) for m in _MD_REF.finditer(text) if not _host_allowed(m[1], allow)]
     hits: list[dict] = []
@@ -304,33 +380,76 @@ def check(text: str, direction: str = "input", allow_hosts: list[str] | None = N
     return GuardResult("redact" if clean != text else "allow", clean, hits)
 
 
-def app(llm: bool = False, allow_hosts: list[str] | None = None):
+def local_hosts(port: int | None) -> set[str] | None:
+    """Host headers a loopback service accepts. A page that rebinds its DNS name to 127.0.0.1 sends its own name and is refused."""
+    return None if port is None else {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+
+
+def app(token: str, llm: bool = False, allow_hosts: list[str] | None = None, port: int | None = None, max_concurrent: int = 8):
+    """HTTP service. Every call needs the token (Authorization: Bearer). With a port, only loopback Host headers are accepted."""
+    import asyncio
+    import hmac
+
     from starlette.applications import Starlette
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
     from starlette.routing import Route
 
-    async def handle(request):
-        body = b""
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > 1_000_000:
-                return JSONResponse({"error": "内容过大"}, 413)
-        try:
-            data = json.loads(body)
-            text, direction = data["text"], data.get("direction", "input")
-            if not isinstance(text, str) or direction not in ("input", "output"):
-                raise ValueError
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return JSONResponse({"error": "需要 text（字符串）和 direction（input 或 output）"}, 400)
-        judge = None
-        if llm:
-            from .llm import judge_content as judge
-        r = await run_in_threadpool(check, text, direction, allow_hosts, judge)
-        return JSONResponse({"action": r.action, "text": r.text, "data_level": r.data_level, "hits": r.hits})
+    if not isinstance(token, str) or len(token) < 16:
+        raise ValueError("护栏服务需要至少 16 个字符的令牌")
+    hosts, slots = local_hosts(port), asyncio.Semaphore(max_concurrent)
 
-    return Starlette(routes=[Route("/v1/check", handle, methods=["POST"]),
-                             Route("/healthz", lambda r: JSONResponse({"ok": True}))])
+    def refused(request):
+        if hosts is not None and request.headers.get("host") not in hosts:
+            return JSONResponse({"error": "Host 无效"}, 421)
+        given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            from .store import emit
+            emit("guard_auth_failed", "guard", peer=str(request.client.host if request.client else "?"))
+            return JSONResponse({"error": "需要令牌"}, 401)
+        return None
+
+    async def handle(request):
+        if bad := refused(request):
+            return bad
+        if slots.locked():  # each check can call a paid model: a flood is refused, not queued
+            return JSONResponse({"error": "繁忙，请稍后重试"}, 503)
+        async with slots:
+            body = b""
+            async for chunk in request.stream():
+                body += chunk
+                if len(body) > 1_000_000:
+                    return JSONResponse({"error": "内容过大"}, 413)
+            try:
+                data = json.loads(body)
+                text, direction = data["text"], data.get("direction", "input")
+                if not isinstance(text, str) or direction not in ("input", "output"):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return JSONResponse({"error": "需要 text（字符串）和 direction（input 或 output）"}, 400)
+            judge = None
+            if llm:
+                from .llm import judge_content as judge
+            r = await run_in_threadpool(check, text, direction, allow_hosts, judge)
+            return JSONResponse({"action": r.action, "text": r.text, "data_level": r.data_level, "hits": r.hits})
+
+    async def health(request):
+        return refused(request) or JSONResponse({"ok": True})
+
+    return Starlette(routes=[Route("/v1/check", handle, methods=["POST"]), Route("/healthz", health)])
+
+
+def service_token(env: str) -> str:
+    """The token from an environment variable, or a new one printed once."""
+    import os
+    import secrets
+    if value := os.environ.get(env, ""):
+        if len(value) < 16:
+            raise ValueError(f"{env} 少于 16 个字符")
+        return value
+    value = secrets.token_urlsafe(24)
+    print(f"令牌（只显示一次，请求头 Authorization: Bearer <令牌>）：{value}", flush=True)
+    return value
 
 
 def register(sub) -> None:
@@ -343,6 +462,7 @@ def register(sub) -> None:
         option(x, "off")
         if n == "serve":
             x.add_argument("--port", type=int, default=8790)
+            x.add_argument("--token-env", default="ADSS_GUARD_TOKEN", help="从这个环境变量读取令牌；没有时生成一个并显示一次")
         else:
             x.add_argument("--direction", choices=["input", "output"], default="input")
 
@@ -350,7 +470,7 @@ def register(sub) -> None:
         hosts = a.allow_host or []
         if a.action == "serve":
             import uvicorn
-            uvicorn.run(app(a.llm == "on", hosts), host="127.0.0.1", port=a.port, log_level="warning")
+            uvicorn.run(app(service_token(a.token_env), a.llm == "on", hosts, a.port), host="127.0.0.1", port=a.port, log_level="warning")
             return 0
         judge = judge_content if a.llm == "on" and a.direction == "input" else None
         r = check(sys.stdin.read(), a.direction, hosts, judge)

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from .store import emit
+from .store import db, emit
 from .textrules import host_matches
 
 HOST = re.compile(r"(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*$")
@@ -125,6 +125,8 @@ async def resolve(rule: Rule, host: str, port: int) -> str:
     raise PermissionError("域名解析到内网地址")
 
 
+HOUR_SCHEMA = "CREATE TABLE IF NOT EXISTS egress_hour(agent TEXT, hour INTEGER, bytes INTEGER, PRIMARY KEY(agent, hour))"
+HOUR_FLUSH = 262_144  # bytes one proxy process may send before it adds them to the shared count; bounds the overshoot per instance
 AUTH_WINDOW, AUTH_LIMIT = 60.0, 20  # failed logins from one address in a minute before it is refused outright
 
 
@@ -134,7 +136,7 @@ class Proxy:
         self.server: asyncio.Server | None = None
         self.open: dict[str, int] = {}                        # agent -> open connections
         self.total = 0
-        self.hour: dict[str, tuple[float, int]] = {}          # agent -> (start of the hour window, bytes sent)
+        self.hour: dict[str, tuple[int, int, int]] = {}       # agent -> (clock hour, shared total last read, bytes not yet added)
         self.failures: dict[str, list[float]] = {}            # peer address -> times of failed logins
         self.kill_cache: dict[str, tuple[float, bool]] = {}   # agent -> (checked at, killed): one database read a second, shared
 
@@ -152,12 +154,30 @@ class Proxy:
         return value
 
     def _sent(self, agent: str, n: int, limit_mb: float) -> bool:
-        """Count bytes sent in the current hour. False once the agent is over its hourly limit."""
-        start, used = self.hour.get(agent, (time.time(), 0))
-        if time.time() - start >= 3600:
-            start, used = time.time(), 0
-        self.hour[agent] = (start, used + n)
-        return used + n <= limit_mb * 1_000_000
+        """Count bytes sent in the current clock hour. False once the agent is over its hourly limit.
+
+        The count lives in the shared database, so every proxy instance on the host adds to the same total. A process
+        adds its bytes at least every HOUR_FLUSH bytes, and whenever its own view says the limit is reached.
+        A database error counts as over the limit (default deny)."""
+        hour = int(time.time() // 3600)
+        at, shared, pending = self.hour.get(agent, (hour, 0, 0))
+        if at != hour:
+            shared, pending = 0, 0
+        pending += n
+        limit = limit_mb * 1_000_000
+        if pending >= HOUR_FLUSH or shared + pending > limit:
+            try:
+                with db(HOUR_SCHEMA) as c:
+                    c.execute("INSERT INTO egress_hour VALUES(?,?,?) ON CONFLICT(agent, hour) DO UPDATE SET bytes = bytes + excluded.bytes",
+                              (agent, hour, pending))
+                    shared = c.execute("SELECT bytes FROM egress_hour WHERE agent=? AND hour=?", (agent, hour)).fetchone()[0]
+                    c.execute("DELETE FROM egress_hour WHERE hour < ?", (hour - 1,))
+                pending = 0
+            except (sqlite3.Error, OSError, RuntimeError):
+                self.hour[agent] = (hour, shared, pending)
+                return False
+        self.hour[agent] = (hour, shared, pending)
+        return shared + pending <= limit
 
     def _auth_failed(self, peer: str) -> bool:
         """Record a failed login. True when this address is over the limit and the attempt is not logged again."""
@@ -248,10 +268,17 @@ class Proxy:
                 keep = [x for x in lines if x and x.partition(":")[0].strip().lower() not in ("proxy-authorization", "proxy-connection", "connection", "host")]
                 out = "\r\n".join([f"{method} {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1",
                                    f"Host: {host}{'' if port == 80 else f':{port}'}", "Connection: close", *keep]) + "\r\n\r\n"
-                uw.write(out.encode("latin-1"))
-                up += len(out)
-
             cap = rule.max_up_mb * 1_000_000
+            if method != "CONNECT":
+                # The request line and headers leave the machine too, so they count against both limits before they are sent.
+                sent = out.encode("latin-1")
+                up += len(sent)
+                if up > cap or not self._sent(agent, len(sent), rule.max_up_mb_hour):
+                    note, reason = "upload_limit", "上传超过上限"
+                    uw.close()
+                    w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    return
+                uw.write(sent)
 
             async def pump(src, dst, sending: bool):
                 nonlocal up, down, note

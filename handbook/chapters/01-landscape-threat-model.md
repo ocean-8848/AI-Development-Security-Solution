@@ -49,9 +49,9 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **8 治理与合规** | 谁负责，要守哪些规则？ | 7 类 | 21 条 | 21 条中 9 条有产品，7 条完全做到 | [02](02-ai-governance.md)、[03](03-standards-compliance.md) |
 | **9 身份与密钥** | 以谁的名义，拿着什么钥匙？ | 7 类 | 26 条 | 26 条中 25 条有产品，2 条完全做到 | [13](13-identity-access-secrets.md) |
 | **10 供应链** | 装了谁做的东西？ | 7 类 | 24 条 | 24 条中 19 条有产品，1 条完全做到 | [11](11-ai-supply-chain.md)、[21](21-cloud-deployment-external-ai.md) |
-| **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 28 条有产品，2 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
-| **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 40 条 | 40 条中 27 条有产品，12 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
-| **合计** | — | **78 类** | **321 条** | **321 条中 217 条有产品，49 条完全做到** | — |
+| **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 28 条有产品，1 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
+| **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 40 条 | 40 条中 27 条有产品，11 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
+| **合计** | — | **78 类** | **321 条** | **321 条中 217 条有产品，47 条完全做到** | — |
 
 ### 2.2 每一层的风险和方案
 
@@ -196,7 +196,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
-| 需求、设计和原型没有安全要求 | 需求写明滥用场景和兜底；设计做威胁建模；原型不连生产数据 | 都有产品，2 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[设计评审助手](../products/P02-development.md#k24)、[原型与生成应用检查](../products/P02-development.md#k25)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10) | <span class="tip" data-tip="TC260 智能体">1 份</span> | PDL-01、PDL-02、PDL-04、PDL-05、PDL-06、PDL-07、PDL-15 |
+| 需求、设计和原型没有安全要求 | 需求写明滥用场景和兜底；设计做威胁建模；原型不连生产数据 | 都有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[设计评审助手](../products/P02-development.md#k24)、[原型与生成应用检查](../products/P02-development.md#k25)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10) | <span class="tip" data-tip="TC260 智能体">1 份</span> | PDL-01、PDL-02、PDL-04、PDL-05、PDL-06、PDL-07、PDL-15 |
 | 仓库和设计稿中的注入 | 外部仓库用受限模式打开；禁止自动运行；扫描隐藏字符 | 5 条中 3 条有产品：[AI 变更闸门](../products/P02-development.md#k23)、[AI 组件准入扫描器](../products/P03-supply-chain.md#k03)、[云端研发环境检查](../products/P05-posture.md#k32) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、NIST AI 600-1、CoSAI、微软、TC260 框架、TC260 智能体">9 份</span> | CLD-06、DEV-03、DEV-04、DEV-05、PDL-08 |
 | 研发 Agent 权限过大 | 统一下发并锁定配置；禁止读密钥和连生产；出站只开白名单 | 9 条中 8 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[密钥管理与密钥扫描](../products/P04-runtime.md#k11)、[出站控制与终端检测](../products/P04-runtime.md#k15)、[研发 Agent 基线管理](../products/P05-posture.md#k13)、[云端研发环境检查](../products/P05-posture.md#k32) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | DEV-01、DEV-02、DEV-06、DEV-08、DEV-09、DEV-10、DEV-11、DEV-12、DEV-16 |
 | 流水线中的 Agent 被利用 | 处理外部输入的 Agent 不接触密钥；发布权限分开 | 6 条中 4 条有产品：[AI 变更闸门](../products/P02-development.md#k23)、[云端研发环境检查](../products/P05-posture.md#k32) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | CLD-04、DEV-13、PDL-13、PDL-14、PDL-17、PDL-19 |
@@ -214,7 +214,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 攻击没有被发现 | 部署必选检测用例；监控日志是否中断；持续做对抗测试 | 6 条中 4 条有产品，1 条完全做到：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP Skill、OWASP 数据、CoSAI、CSA MAESTRO、TC260 智能体">5 份</span> | DET-03、DET-10、DET-11、DET-13、DET-14、DET-19 |
 | 出事时停不下来 | 上线前确认止损手段；先止损再调查；复盘写回规则 | 5 条中 3 条有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="TC260 框架">1 份</span> | DET-02、DET-15、DET-16、DET-17、DET-18 |
 | AI 审计误报、漏报和误关闭告警 | 高危发现要有证据；人签字；写明没有检查的部分；由代码决定能否关闭告警 | 12 条中 9 条有产品，7 条完全做到：[AI 审计工作台](../products/P02-development.md#k20)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP Skill、CoSAI、CSA MAESTRO、TC260 智能体">4 份</span> | AUD-03、AUD-04、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12、AUD-13、AUD-15、AUD-16、AUD-17、AUD-25 |
-| 安全 AI 自身泄密或被注入 | 只用批准的模型读源码；被审计材料只当数据 | 5 条中 3 条有产品，2 条完全做到：[AI 审计工作台](../products/P02-development.md#k20)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10) | <span class="tip" data-tip="OWASP 数据、CSA MAESTRO">2 份</span> | AUD-01、AUD-02、AUD-05、AUD-11、AUD-14 |
+| 安全 AI 自身泄密或被注入 | 只用批准的模型读源码；被审计材料只当数据 | 5 条中 3 条有产品，1 条完全做到：[AI 审计工作台](../products/P02-development.md#k20)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10) | <span class="tip" data-tip="OWASP 数据、CSA MAESTRO">2 份</span> | AUD-01、AUD-02、AUD-05、AUD-11、AUD-14 |
 | 渗透测试 Agent 越界 | 书面授权；在 Agent 之外限制范围和速率；1 分钟内停止 | 8 条中 5 条有产品，1 条完全做到：[策略网关](../products/P04-runtime.md#k07)、[身份与短期凭证](../products/P04-runtime.md#k12)、[一次性沙箱](../products/P04-runtime.md#k14)、[出站控制与终端检测](../products/P04-runtime.md#k15)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="OWASP LLM、微软">2 份</span> | AUD-08、AUD-18、AUD-19、AUD-20、AUD-21、AUD-22、AUD-23、AUD-24 |
 
 参考：Cloudflare [漏洞发现流水线](https://blog.cloudflare.com/build-your-own-vulnerability-harness)（去重、反驳和可达性检查分开）；Elastic [分诊流程的费用分析](https://www.elastic.co/security-labs/agentic-soc-token-budget-architecture)（每类告警一条专用流程）；OpenTelemetry [GenAI 约定](https://github.com/open-telemetry/semantic-conventions-genai)（统一的日志字段）；OASIS [CACAO 2.0](https://docs.oasis-open.org/cacao/security-playbooks/v2.0/security-playbooks-v2.0.html)（止损剧本的格式）。

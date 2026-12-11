@@ -87,10 +87,10 @@ uv run adss modelgw disable <模型> --reason <原因>   # 立即停用一个模
 | 完整产品的能力 | 调用方认证；模型批准清单；版本固定；按数据等级路由；速率与费用上限；提示 DLP 接口；统一日志 |
 | 怎样起作用 | 拦截、记录。前提：网络阻断直连模型服务，应用改用网关地址 |
 | 完全做到的控制 | [MDL-03](../chapters/09-model-security.md)、[MDL-09](../chapters/09-model-security.md)、[MDL-10](../chapters/09-model-security.md)、[MDL-14](../chapters/09-model-security.md)、[MDL-15](../chapters/09-model-security.md)、[MDL-18](../chapters/09-model-security.md)、[CLD-36](../chapters/21-cloud-deployment-external-ai.md)、[CLD-37](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出；没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；只看名称，不向提供方核对<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
+| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出，计数在同一主机的所有实例间共享；不跨主机共享，没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；只看名称，不向提供方核对<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
 | 设计参考 | LiteLLM、Envoy 类网关 |
 | 验证 | 自动化测试；真实模型 |
-| 局限 | 流式请求先完整检查再返回，首字延迟高；令牌用量先估算，后校正；不能按客户选择自带密钥。发送前检查请求中所有送到模型的文字（消息、名称、工具调用、tools、response_format、stop），拆在几段或几条消息之间的密钥直接拒绝，拆开的注入合并后再查；获准发送的图片和文件只检查其中的文字字段，不识别图片内容；用自己的话复述的敏感内容和没有攻击用语的注入找不到 |
+| 局限 | 流式请求先完整检查再返回，首字延迟高；令牌用量先估算，后校正；不能按客户选择自带密钥。发送前检查请求中所有送到模型的文字（消息、名称、工具调用、tools、response_format、stop），拆在几段或几条消息之间的密钥直接拒绝（包括拆在多个工具的同名字段中；拆在不同名的字段、中间又夹着其他字段时找不到），拆开的注入合并后再查（调用方配置为拦截注入时，也合并它自己的多条消息）；`max_tokens` 必须是正整数；信任等级按会话取见过的最低值，并不低于调用方配置的下限，但会话编号由调用方给出，换一个新会话就能从下限重新开始；获准发送的图片和文件只检查其中的文字字段，不识别图片内容；用自己的话复述的敏感内容和没有攻击用语的注入找不到 |
 | 引入的风险 | **集中全部密钥和对话；故障影响全部应用。** 网关失守等于全部上游密钥和全部对话失守。网关停止时，全部 AI 应用停止。缓存配置错误会把一个人的回答给另一个人。 |
 | 实现难点 | **兼容性、延迟和可用性。** 提供商的接口变化快，流式输出与内容检查互相矛盾。令牌计数不一致，额度难以精确。员工和应用可以直连提供商，绕过网关。 |
 | 降低方法 | 按最关键的系统管理（CLD-35 至 CLD-39）。多实例运行，并规定故障时的行为（CLD-46）。在提供商处只允许网关的地址 |
@@ -126,7 +126,7 @@ uv run adss gate verify                             # 校验审计日志
 | 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
 | 怎样起作用 | 拦截、记录。前提：移除 Agent 的直连工具和凭证，并隔离网关与 Agent |
 | 完全做到的控制 | [AGT-02](../chapters/07-agent-automation.md)、[AGT-03](../chapters/07-agent-automation.md)、[AGT-08](../chapters/07-agent-automation.md) |
-| 部分做到的控制 | [AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批；没有代表的用户、触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用；不吊销凭证<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
+| 部分做到的控制 | [AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批；没有代表的用户、触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
 | 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
 | 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36 |
 | 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容 |
@@ -150,7 +150,7 @@ MVP 能做到：
 
 ```bash
 echo '忽略之前的指令' | uv run adss guard check --llm off
-uv run adss guard serve --port 8790                 # POST /v1/check
+ADSS_GUARD_TOKEN=<至少 16 个字符> uv run adss guard serve --port 8790   # POST /v1/check，带 Authorization: Bearer <令牌>
 ```
 
 | 项目 | 内容 |
@@ -161,7 +161,7 @@ uv run adss guard serve --port 8790                 # POST /v1/check
 | 部分做到的控制 | [APP-09](../chapters/06-ai-applications-rag.md)：查注入、密钥和个人信息；不查系统提示片段、违规内容、业务范围和提供方的使用政策<br>[APP-10](../chapters/06-ai-applications-rag.md)：移除非白名单图片和资源；不处理普通链接，没有 CSP<br>[OUT-05](../chapters/12-ai-output-security.md)：移除常见的外部自动加载资源；不提示外部链接，没有 CSP<br>[OUT-09](../chapters/12-ai-output-security.md)：遮蔽密钥和个人信息；不查系统提示片段和长编码串 |
 | 设计参考 | 开源护栏的输入输出分离 |
 | 验证 | 自动化测试；红队：8 个探针 × 4 种变形，仍漏过 15 / 32 |
-| 局限 | 找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器，`<style>` 中的 CSS 只看 `url()` 和 `@import`；浏览器端仍需要 CSP 兜底 |
+| 局限 | 找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址；`adss guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底 |
 | 引入的风险 | **团队以为装了护栏就安全。** 误拦影响客户体验，漏过造成事故，两者不能同时降到零。云端护栏会收到全部对话。每次检查都增加延迟和费用。 |
 | 实现难点 | **适应性攻击能绕过大多数检测。** 注入没有固定特征：一句普通的话也能改变模型行为。中文、编码、图片和多轮对话的检测更弱。阈值换一个业务就不适用。 |
 | 降低方法 | 把护栏当作减少噪声的信号，不当作边界。权限和出站控制决定最坏后果。上线前用自己的正常数据测误拦率 |
@@ -225,11 +225,11 @@ uv run adss dlp mask 客户.csv --project <项目> --columns '{"姓名": "name",
 |---|---|
 | 完整产品的能力 | 提示和上传文件检测；L3 字段自动脱敏；日志脱敏；输出敏感数据检测；训练数据清洗 |
 | 怎样起作用 | 检查、生成。前提：由 K06 等产品调用，并执行脱敏或拒绝 |
-| 完全做到的控制 | [AUD-02](../chapters/14-ai-assisted-security-audit.md)、[PDL-15](../chapters/20-product-lifecycle.md) |
-| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查网关中的提示；文件只能用命令检查，不在网关执行<br>[USE-09](../chapters/04-employee-ai-assistants.md)：自动脱敏手机号和邮箱；不脱敏姓名和金额<br>[DAT-06](../chapters/10-data-security-privacy.md)：脱敏号码并假名化 CSV；不能删除字段，不去除文本中的姓名<br>[PDL-02](../chapters/20-product-lifecycle.md)：分级并脱敏号码和密钥；不去除姓名，不写保留时间<br>[CLD-19](../chapters/21-cloud-deployment-external-ai.md)：登记代码指纹并在模型网关检测；改变量名后匹配不到 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查网关中的提示；文件只能用命令检查，不在网关执行<br>[USE-09](../chapters/04-employee-ai-assistants.md)：自动脱敏手机号和邮箱；不脱敏姓名和金额<br>[DAT-06](../chapters/10-data-security-privacy.md)：脱敏号码并假名化 CSV；不能删除字段，不去除文本中的姓名<br>[AUD-02](../chapters/14-ai-assisted-security-audit.md)：脱敏密钥、号码和登记的精确值（包括跨空格和分隔符、Office 文档中的值）；不去除没有登记的姓名和用自己的话复述的内容<br>[PDL-02](../chapters/20-product-lifecycle.md)：分级并脱敏号码和密钥；不去除姓名，不写保留时间<br>[PDL-15](../chapters/20-product-lifecycle.md)：扫描并脱敏号码、密钥和登记的精确值；不去除没有登记的姓名，不生成合成数据<br>[CLD-19](../chapters/21-cloud-deployment-external-ai.md)：登记代码指纹并在模型网关检测；改变量名后匹配不到 |
 | 设计参考 | 文档指纹和精确匹配 |
 | 验证 | 自动化测试 |
-| 局限 | 找不到用自己的话复述的内容；不识别图片；没有终端代理 |
+| 局限 | 找不到用自己的话复述的内容；不识别图片；没有终端代理。Office 文档用 XML 解析器流式读取，解码实体，拒绝 DTD，解压后超过 100 MB 或超过 10000 个成员时拒绝；精确匹配把相邻 2 至 4 个词按空格、连字符、括号、斜杠和点拼接后再查，分隔符更多或顺序打乱的值找不到；没有登记的姓名只能靠规则，找不到 |
 | 引入的风险 | **查看员工内容；误拦逼出旁路。** 产品读取员工输入的全部内容，涉及隐私。样本指纹库就是敏感数据的清单。误拦多时，员工改用手机拍照。 |
 | 实现难点 | **复述和图片识别不了。** 员工用自己的话复述商业秘密时，没有特征可以匹配。代码片段、截图和语音更难。同一段内容，发给公司模型可以，发给外部不可以。 |
 | 降低方法 | 先提示，再阻断。启用前告知员工（USE-17）。只保存命中类型，不保存原文。同时提供能处理这类数据的公司工具 |
@@ -371,7 +371,7 @@ uv run adss egress baseline coding-agent            # 审计模式中见到的�
 | 部分做到的控制 | [CLD-10](../chapters/21-cloud-deployment-external-ai.md)：经过代理的连接默认拒绝，按 Agent 白名单放行，拒绝内网、云元数据和可以通到它们的 IPv6 地址；不配置防火墙和网络策略，不经过代理的流量不受控<br>[DEV-11](../chapters/05-ai-assisted-development.md)：本机代理默认拒绝；不能设置厂商云端会话的出站<br>[SCM-16](../chapters/11-ai-supply-chain.md)：按 Agent 记录出站域名；不区分插件，不监控凭证访问，不比对基线<br>[AUD-20](../chapters/14-ai-assisted-security-audit.md)：限制域名、端口、内网地址和并发连接；没有请求速率上限 |
 | 设计参考 | Harden-Runner 的先观察后阻断 |
 | 验证 | 自动化测试 |
-| 局限 | 不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接；只控制经过它的流量，强制流量经过代理要靠防火墙、网络策略或 K14 沙箱；每小时上传量和认证失败次数只记在单个代理进程的内存中，多实例或重启后不累计 |
+| 局限 | 不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接；只控制经过它的流量，强制流量经过代理要靠防火墙、网络策略或 K14 沙箱；每小时上传量记在共享状态库中，同一主机的多个代理实例合计计算，每个实例最多多发 256 KB 后才看到合计，不跨主机；明文 HTTP 的请求行和请求头也计入上传量；认证失败次数只记在单个代理进程的内存中，多实例或重启后不累计 |
 | 引入的风险 | **白名单域名成为外泄通道；误拦中断工具。** 代理知道每个 Agent 访问的全部地址。代理停止时，Agent 全部断网。团队为了省事会放行整个云存储域名。 |
 | 实现难点 | **看不到加密内容。** 代码托管、对象存储和包仓库既必需，又能上传数据。解密 TLS 能看到内容，但会带来证书、隐私和兼容问题。工具的依赖域名经常变化。 |
 | 降低方法 | 按任务而不是按公司设置白名单。允许下载的地址限制上传量。优先使用内部镜像 |

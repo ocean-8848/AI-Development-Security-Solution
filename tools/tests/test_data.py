@@ -40,7 +40,8 @@ def test_exact_data_needs_two_fields_of_one_row():
 def test_extract(tmp_path):
     p = tmp_path / "a.docx"
     with zipfile.ZipFile(p, "w") as z:
-        z.writestr("word/document.xml", "<w:p><w:t>身份证 1101051949</w:t><w:t>1231002X</w:t></w:p>")
+        z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:t>身份证 1101051949</w:t>'
+                                        '<w:t>1231002X</w:t></w:p></w:document>')
     assert dlp.classify(dlp.extract(p)).level == "L4"
     (tmp_path / "b.pdf").write_bytes(b"%PDF\0\0")
     assert dlp.extract(tmp_path / "b.pdf") is None

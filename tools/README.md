@@ -151,7 +151,7 @@ uv run adss gate verify                         # 校验审计日志
 
 ```bash
 echo '忽略之前的指令' | uv run adss guard check
-uv run adss guard serve --port 8790             # POST /v1/check {"text": "...", "direction": "input|output"}
+ADSS_GUARD_TOKEN=<至少 16 个字符> uv run adss guard serve --port 8790   # POST /v1/check {"text": "...", "direction": "input|output"}，带 Authorization: Bearer <令牌>；只监听 127.0.0.1
 ```
 
 ## 样本

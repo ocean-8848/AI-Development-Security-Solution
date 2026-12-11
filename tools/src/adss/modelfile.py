@@ -162,7 +162,19 @@ _BAD_ATTRS = {"mro", "func_globals", "f_globals", "gi_frame", "gi_code", "cr_fra
               "format_map", "func_code"}
 _STRING_FILTERS = {"join", "format", "replace", "string", "reverse", "lower", "upper", "title", "capitalize", "trim", "striptags",
                    "urlencode", "first", "last", "center", "indent", "wordwrap", "truncate", "safe", "e", "escape", "forceescape", "tojson"}
-_ATTRIBUTE_FILTERS = {"map", "selectattr", "rejectattr", "sum", "sort", "groupby", "unique", "min", "max"}
+_ATTRIBUTE_FILTERS = {"map", "selectattr", "rejectattr", "sum", "sort", "groupby", "unique", "min", "max", "dictsort"}
+# Filters a chat template may use. Anything else, attr included, is refused: a list of bad filters keeps missing one.
+_SAFE_FILTERS = _STRING_FILTERS | _ATTRIBUTE_FILTERS | {
+    "abs", "batch", "count", "d", "default", "float", "int", "items", "length", "list", "round", "select", "reject", "slice", "wordcount",
+    "filesizeformat", "pprint", "xmlattr", "random"} - {"attr"}
+_SAFE_TESTS = {"defined", "undefined", "none", "string", "number", "integer", "float", "mapping", "sequence", "iterable", "boolean", "true",
+               "false", "eq", "ne", "lt", "le", "gt", "ge", "equalto", "greaterthan", "lessthan", "in", "odd", "even", "divisibleby",
+               "lower", "upper", "sameas", "escaped", "callable"}
+
+
+def _safe_name(v) -> bool:
+    """A constant attribute or key name that does not reach Python internals."""
+    return isinstance(v, str) and not v.startswith("_") and "__" not in v and not set(v.split(".")) & _BAD_ATTRS
 
 
 def _jinja_issue(text: str) -> str | None:
@@ -217,14 +229,36 @@ def _jinja_issue(text: str) -> str | None:
             return "字符串含 __"
         if isinstance(n, nodes.Name) and n.ctx == "load" and n.name in _BAD_NAMES:
             return n.name
-        if isinstance(n, nodes.Filter) and n.name == "attr":
-            return "|attr"
-        if isinstance(n, nodes.Filter) and n.name in _ATTRIBUTE_FILTERS:
-            for kw in n.kwargs:
-                v = kw.value
-                if kw.key == "attribute" and not (isinstance(v, nodes.Const) and isinstance(v.value, str) and not v.value.startswith("_")
-                                                  and "__" not in v.value and v.value.split(".")[-1] not in _BAD_ATTRS):
-                    return "attribute 参数不安全"
+        if isinstance(n, (nodes.Filter, nodes.Test)):
+            if n.dyn_args is not None or n.dyn_kwargs is not None:
+                return f"{n.name} 使用了 *args 或 **kwargs"
+            if isinstance(n, nodes.Test):
+                if n.name not in _SAFE_TESTS:
+                    return f"测试 {n.name} 不在允许列表中"
+                continue
+            if n.name not in _SAFE_FILTERS:
+                return f"|{n.name}"
+            if n.name in _ATTRIBUTE_FILTERS or n.name in ("select", "reject"):
+                # Every argument names an attribute, a filter or a test: only constants, checked one by one.
+                args = list(n.args) + [kw.value for kw in n.kwargs]
+                if any(not isinstance(a, nodes.Const) for a in args):
+                    return f"|{n.name} 的参数不是常量"
+                if n.name == "map" and n.args and not n.kwargs:
+                    first = n.args[0].value
+                    if first not in _SAFE_FILTERS - _ATTRIBUTE_FILTERS or any(not _safe_name(a.value) for a in n.args[1:] if isinstance(a.value, str)):
+                        return f"|map 调用了 {first!r}"
+                elif n.name in ("select", "reject") or (n.name in ("selectattr", "rejectattr") and len(n.args) > 1):
+                    tests = n.args if n.name in ("select", "reject") else n.args[1:2]
+                    if any(isinstance(t.value, str) and t.value not in _SAFE_TESTS for t in tests[:1]):
+                        return f"|{n.name} 调用了不允许的测试"
+                    if n.name in ("selectattr", "rejectattr") and not _safe_name(n.args[0].value):
+                        return f"|{n.name} 的属性名不安全"
+                else:
+                    if any(isinstance(a.value, str) and not _safe_name(a.value) for a in n.args[:1]):
+                        return f"|{n.name} 的属性名不安全"
+                for kw in n.kwargs:
+                    if kw.key == "attribute" and not _safe_name(kw.value.value):
+                        return "attribute 参数不安全"
     return None
 
 

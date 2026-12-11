@@ -60,6 +60,10 @@ def _field(e: dict, name: str):
 def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list[dict]]]:
     """Returns (group, evidence). One burst gives one result."""
     t, out = rule["type"], []
+    if t != "silence" and not rule.get("external"):
+        # Events from `siem ingest` are not written by our components: they must not match or teach a rule that
+        # trusts our own fields, such as the UC-06 baseline of known hosts. A rule reads them only with `external: true`.
+        events = [e for e in events if e.get("component") != "external"]
     if t == "silence":
         day, per = 86400, defaultdict(lambda: [0, 0])
         for e in events:

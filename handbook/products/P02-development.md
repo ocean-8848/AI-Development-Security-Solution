@@ -174,8 +174,8 @@ uv run adss audit bench samples/audit              # 测量模型，需要模型
 |---|---|
 | 完整产品的能力 | 审计任务编排；多模型交叉分析；结构化发现；人工验证与签字；精确率与召回率度量 |
 | 怎样起作用 | 检查、记录。前提：由人验证和签字，发布流程读取结论 |
-| 完全做到的控制 | [AUD-02](../chapters/14-ai-assisted-security-audit.md)、[AUD-04](../chapters/14-ai-assisted-security-audit.md)、[AUD-05](../chapters/14-ai-assisted-security-audit.md)、[AUD-06](../chapters/14-ai-assisted-security-audit.md)、[AUD-07](../chapters/14-ai-assisted-security-audit.md)、[AUD-09](../chapters/14-ai-assisted-security-audit.md)、[AUD-10](../chapters/14-ai-assisted-security-audit.md)、[AUD-12](../chapters/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由 |
+| 完全做到的控制 | [AUD-04](../chapters/14-ai-assisted-security-audit.md)、[AUD-05](../chapters/14-ai-assisted-security-audit.md)、[AUD-06](../chapters/14-ai-assisted-security-audit.md)、[AUD-07](../chapters/14-ai-assisted-security-audit.md)、[AUD-09](../chapters/14-ai-assisted-security-audit.md)、[AUD-10](../chapters/14-ai-assisted-security-audit.md)、[AUD-12](../chapters/14-ai-assisted-security-audit.md) |
+| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../chapters/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由 |
 | 设计参考 | AIxCC 的"发现 + 证明" |
 | 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷） |
 | 局限 | 按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |
