@@ -192,7 +192,7 @@ uv run adss rag take-down <来源或文档> --reason <原因>
 | 完整产品的能力 | 按用户身份检索并同步 ACL；来源标签；T4 内容隔离；入库扫描；记忆写入管控；按源或按文档下线；租户隔离 |
 | 怎样起作用 | 拦截、记录。前提：应用只经它检索，并传入已验证的用户和会话等级 |
 | 完全做到的控制 | [APP-02](../chapters/06-ai-applications-rag.md)、[APP-07](../chapters/06-ai-applications-rag.md)、[APP-17](../chapters/06-ai-applications-rag.md) |
-| 部分做到的控制 | [APP-05](../chapters/06-ai-applications-rag.md)：排序前按用户和 ACL 过滤，可导入完整 ACL；不验证调用方传入的用户身份，不自动与源系统同步<br>[IAM-09](../chapters/13-identity-access-secrets.md)：摄入前剔除文档中的密钥；不负责调用时注入密钥<br>[APP-06](../chapters/06-ai-applications-rag.md)：附加来源、文档编号、信任和数据等级；没有作者类型<br>[APP-13](../chapters/06-ai-applications-rag.md)：按租户过滤索引；记忆和日志没有按租户隔离，租户来自参数<br>[APP-14](../chapters/06-ai-applications-rag.md)：按用户隔离，污染会话不能写入；记忆条目不保留来源等级<br>[BIZ-05](../chapters/08-ai-business-decisions.md)：没有检索结果时不回答，并标记无引用的回答；不拦截它，来源无审批<br>[DAT-03](../chapters/10-data-security-privacy.md)：入库扫描并隔离可疑文档；没有来源审查，所有者可以为空<br>[DAT-15](../chapters/10-data-security-privacy.md)：下线受影响的来源或文档；不评估影响范围，不跟踪通知时限 |
+| 部分做到的控制 | [APP-05](../chapters/06-ai-applications-rag.md)：排序前按用户和 ACL 过滤，可导入完整 ACL；不验证调用方传入的用户身份，不自动与源系统同步，不管工具调用<br>[IAM-09](../chapters/13-identity-access-secrets.md)：摄入前剔除文档中的密钥；不负责调用时注入密钥<br>[APP-06](../chapters/06-ai-applications-rag.md)：附加来源、文档编号、信任和数据等级；没有作者类型<br>[APP-13](../chapters/06-ai-applications-rag.md)：按租户过滤索引；记忆和日志没有按租户隔离，租户来自参数<br>[APP-14](../chapters/06-ai-applications-rag.md)：按用户隔离，污染会话不能写入；记忆条目不保留来源等级<br>[BIZ-05](../chapters/08-ai-business-decisions.md)：没有检索结果时不回答，并标记无引用的回答；不拦截它，来源无审批<br>[DAT-03](../chapters/10-data-security-privacy.md)：入库扫描并隔离可疑文档；没有来源审查，所有者可以为空<br>[DAT-15](../chapters/10-data-security-privacy.md)：下线受影响的来源或文档；不评估影响范围，不跟踪通知时限 |
 | 设计参考 | 云检索服务的文档级权限 |
 | 验证 | 自动化测试 |
 | 局限 | 使用关键词检索，不是向量检索；权限从文件同步，有延迟 |

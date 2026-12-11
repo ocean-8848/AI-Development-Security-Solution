@@ -24,11 +24,11 @@ export const LAYERS = [
   { n: 3, name: '应用', ask: '应用读了什么，又说出什么', icon: 'app', chapters: ['06', '12'], topics: [
     ['提示注入', '按作者给内容定信任等级；外部内容只当数据；价格、权限和动作由业务代码决定', 'APP-RS-01 APP-RS-02 APP-RS-04 BIZ-R8', 'APP-01 APP-02 APP-04 APP-06 APP-07 APP-08 APP-09 APP-15 APP-16 APP-19', 'dpi ipi'],
     ['输出有害内容，服务被用来作恶', '对外输出做内容安全检查', 'APP-RS-05 OR-08', 'OUT-10', 'harmful abuse'],
-    ['越权检索和跨租户串漏', '用提问者本人的权限检索；按租户隔离全部数据面', 'APP-RS-03 APP-RS-08 DAT-R2', 'APP-05 APP-13', 'bleed dataaccess'],
+    ['越权检索和跨租户串漏', '用提问者本人的权限检索和调用工具；按租户隔离全部数据面', 'APP-RS-03 APP-RS-08 APP-RS-11 DAT-R2', 'APP-05 APP-13', 'bleed dataaccess'],
     ['系统提示泄露或被篡改', '提示中不放密钥和权限逻辑；模板进版本控制', 'APP-RS-06 APP-RS-10', 'APP-03 APP-11', 'hidden'],
     ['输出被当作代码执行', '登记输出去向；用固定结构；禁止拼接进 SQL 和命令', 'OR-01 OR-02 OR-03 OR-10', 'OUT-01 OUT-02 OUT-03 OUT-04 OUT-06', 'outhand'],
     ['数据随输出外泄', '只加载允许的图片和链接；返回前检测敏感数据；泄露后撤回', 'OR-04 OR-07', 'APP-10 OUT-05 OUT-09 OUT-14 OUT-15 OUT-16 OUT-17', 'disclose'],
-    ['费用滥用和服务中断', '限制速率、长度和费用；能快速回滚和降级', 'APP-RS-07 OR-11', 'APP-12 APP-18 OUT-12', 'cost avail'],
+    ['费用滥用和服务中断', '限制速率、长度和费用；能快速回滚和降级', 'APP-RS-07 APP-RS-12 OR-11', 'APP-12 APP-18 OUT-12', 'cost avail'],
   ] },
   { n: 4, name: 'Agent', ask: 'AI 能动手做什么', icon: 'agent', chapters: ['07', '21'], topics: [
     ['注入变成动作', '所有工具调用经过策略网关；按信任 × 风险矩阵决定；会话带污点标记', 'AGT-RS-01', 'AGT-07 AGT-08 AGT-09', 'goal ipi'],
