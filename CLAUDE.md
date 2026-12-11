@@ -21,6 +21,7 @@
 | 风险的根本原因、根本的办法和只能减轻的办法 | `handbook/tools/layers.mjs` 的 `ROOTS` | 第 01 章 3.4 节 |
 | 外部清单的条目和对应的主题 | `handbook/tools/frameworks.mjs` | 第 01 章 2.3 节的覆盖表、分层治理地图 |
 | AI 赋能安全的产品目录 | 第 23 至 29 章第 4 节的"一眼对比"表 | 第 22 章 6.2 节 |
+| 编号在网页上的含义和链接 | 控制的定义行、各章的风险表、产品小节、第 01 章 4.2 节和第 5 节、第 15 章 5.4 节、第 17 章 4.1 节 | `handbook/tools/terms.mjs` 在构建时生成 |
 | 网页 | `handbook/` 的 Markdown、`figures/` 和 `interactive/` | `handbook/dist/`，禁止手工修改 |
 
 P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只引用编号。

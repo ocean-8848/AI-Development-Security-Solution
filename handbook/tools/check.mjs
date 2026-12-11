@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourcesHash } from './sources.mjs';
+import { readTerms } from './terms.mjs';
 import { stale } from './sync.mjs';
 import { draw } from './figures.mjs';
 import { audit as layers, ROOTS } from './layers.mjs';
@@ -182,6 +183,18 @@ for (const [f, svg] of Object.entries(drawn)) {
 const themed = new Set([...read(join(HB, 'tools/shell-tail.html')).match(/const MMD_VAR = \{[\s\S]*?\n\};/)[0].matchAll(/'(#[0-9a-f]{6})'/g)].map(m => m[1]));
 for (const p of [join(HB, 'README.md'), ...chapters, ...products, ...templates]) for (const [block] of read(p).matchAll(/^```mermaid\n[\s\S]*?^```/gm))
   for (const [, c] of block.matchAll(/(?:fill|stroke|color):([^,;\s]+)/g)) expect(c === 'none' || themed.has(c.toLowerCase()), `${rel(p)} 的 Mermaid 图用了不跟随主题的颜色 ${c}`);
+
+// 14. A reader can understand every number and code without a legend (WRITING-GUIDE section 5.1)
+{
+  const T = readTerms(HB, f => f), pages = [...chapters, ...products, ...templates, join(HB, 'README.md')];
+  for (const p of pages) {
+    const s = read(p).replace(/```[\s\S]*?```/g, '');
+    for (const m of s.matchAll(/^\|.*$/gm)) for (const c of m[0].split('|').map(x => x.replace(/\*/g, '').trim()))
+      expect(!/^\d+ ?\/ ?\d+ ?\/ ?\d+$/.test(c), `${rel(p)} 的表格写了"${c}"：几个数字放在一起，要看图例才懂。写成"9 条中 6 条有产品"这样的句子`);
+    for (const m of s.matchAll(new RegExp(`(?<![A-Za-z-])(?:${prefixes})-\\d{2}、\\d{2}(?!\\d)`, 'g'))) expect(false, `${rel(p)} 写了"${m[0]}"：编号要写全，页面才能给每个编号加链接和说明`);
+    for (const m of s.matchAll(/(?<![\w-])(?:[A-Z]{2,3}-)+R(?:S-)?\d{1,2}(?![\w-])/g)) expect(T[m[0]], `${rel(p)} 引用的风险 ${m[0]} 没有出现在任何风险表中`);
+  }
+}
 
 // 13. dist was built from these sources
 const stamp = join(HB, 'dist/sources.sha256');

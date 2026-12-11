@@ -280,6 +280,16 @@ ul.ck-done + *, ol.ck-done { }
 @media (max-width: 560px) { .bar { gap: 8px; padding-inline: 10px; } .bar .icon-btn { flex: none; white-space: nowrap; padding-inline: 8px; } .bar .spacer { display: none; } .bar .brand { flex: 1; min-width: 0; } .bar .brand b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; } }
 a.kref { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 a.kref:hover { color: var(--info); }
+/* Codes such as APP-12 and T4: what they mean shows on hover or on the first tap */
+a.t { color: inherit; text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+a.t:hover, .tip:hover { color: var(--info); }
+.tip { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+strong.def, td[id] { scroll-margin-top: 90px; }
+.flash-def { background: var(--gold-soft); border-radius: 3px; transition: background 1.2s; }
+#termtip { position: fixed; z-index: 60; max-width: min(360px, calc(100vw - 24px)); padding: 8px 11px; border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 13px; line-height: 1.55; box-shadow: 0 6px 24px #0003; pointer-events: none; opacity: 0; transition: opacity .12s; }
+#termtip.on { opacity: 1; }
+#termtip b { font-family: var(--f-mono); margin-right: 6px; }
+#termtip small { display: block; margin-top: 3px; opacity: .7; }
 </style>
 
 <header class="bar">

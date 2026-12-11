@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { convert, titleOf } from './md2data.mjs';
 import { sourcesHash } from './sources.mjs';
+import { readTerms, annotate, targets } from './terms.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -73,11 +74,11 @@ const products = {};
 for (const [f] of order) if (f.startsWith('products/')) for (const m of rd(f).matchAll(/^### <a id="(k\d\d)">/gm)) products[m[1].toUpperCase()] = [idOf(f), m[1]];
 
 const pictures = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'figures')).map(f => ['figures/' + f, rd('figures/' + f)]));
-const docs = {};
+const docs = {}, TERMS = readTerms(ROOT, idOf);
 for (const [file, group] of order) {
   const md = rd(file);
   const id = idOf(file);
-  docs[id] = { id, file, title: titleOf(md), group, html: linkProducts(convert(md, file, mdMap, { pictures })) };
+  docs[id] = { id, file, title: titleOf(md), group, html: annotate(linkProducts(convert(md, file, mdMap, { pictures })), id, TERMS) };
 }
 
 // Tool cards: read groups, numbers, descriptions and tags from interactive/index.html.
@@ -104,8 +105,9 @@ const LAB_META = new Map();
     }
   }
 }
+const terms = targets(docs, TERMS);
 const DATA = {
-  parts: NAV_PARTS, docs, nav,
+  parts: NAV_PARTS, docs, nav, terms,
   labs: LABS.map(([f, title]) => ({ id: 'lab-' + f, file: f + '.html', title, ...(LAB_META.get(f) || { group: '其他工具', groupSub: '', num: '', desc: '', tags: [] }) })),
   mdMap: Object.fromEntries(Object.entries(mdMap).map(([k, v]) => ['../' + k, v])),
 };

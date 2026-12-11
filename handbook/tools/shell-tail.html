@@ -347,6 +347,8 @@ function scrollToSection(sec, behavior = 'smooth') {
   if (!sec) return false;
   const norm = sec.replace(/^#/, '').trim();
   const numNorm = 's-' + norm.replace(/^s-/, '').replace(/\./g, '-');
+  const el = view.querySelector(`[id="${CSS.escape(norm)}"]:not(h2):not(h3)`);
+  if (el) { el.scrollIntoView({ behavior, block: 'center' }); const row = el.closest('tr') || el.parentElement; row.classList.add('flash-def'); setTimeout(() => row.classList.remove('flash-def'), 1800); return true; }
   const heads = [...view.querySelectorAll(':scope > h2, :scope > h3')];
   const hit = heads.find(h => h.id === norm || h.id === numNorm)
     || heads.find(h => h.textContent.replace(/#$/, '').trim().toLowerCase().includes(norm.toLowerCase()));
@@ -553,6 +555,34 @@ window.addEventListener('message', e => {
     if (id) go(frag ? `${id}/${frag}` : id);
   }
 });
+// ---------- what a code means ----------
+// A code (APP-12, USE-R9, K06, T4, SEV2), a bare chapter number or a counted list shows its meaning.
+// With a mouse: on hover, and a click follows the link. With touch: the first tap shows the meaning, the second follows it.
+(() => {
+  const tip = document.createElement('div'); tip.id = 'termtip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const textOf = el => {
+    if (el.matches('a.t')) { const x = DATA.terms[el.dataset.t]; return x && `<b>${esc(el.dataset.t)}</b>${esc(x[0])}<small>点击查看定义</small>`; }
+    if (el.matches('.tip')) return esc(el.dataset.tip);
+    const id = el.dataset.nav; return docs[id] && `${esc(docs[id].title)}<small>点击打开</small>`;
+  };
+  const SEL = 'a.t, .tip[data-tip], a[data-nav]';
+  const target = e => { const el = e.target.closest && e.target.closest(SEL); return el && (!el.matches('a[data-nav]') || el.matches('a.t') || /^[PT]?\d\d$/.test(el.textContent.trim())) ? el : null; };
+  let cur = null, touch = false;
+  const show = el => {
+    const html = textOf(el); if (!html) return;
+    tip.innerHTML = html; cur = el; tip.classList.add('on');
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
+    tip.style.top = (r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  };
+  const hide = () => { tip.classList.remove('on'); cur = null; };
+  document.addEventListener('pointerdown', e => { touch = e.pointerType === 'touch'; if (!target(e)) hide(); }, true);
+  document.addEventListener('mouseover', e => { if (!touch) { const el = target(e); if (el) show(el); else if (cur) hide(); } });
+  document.addEventListener('focusin', e => { const el = target(e); if (el) show(el); });
+  document.addEventListener('click', e => { const el = target(e); if (el && touch && cur !== el) { e.preventDefault(); e.stopImmediatePropagation(); show(el); } else hide(); }, true);
+  addEventListener('scroll', hide, { passive: true });
+})();
 document.getElementById('menuBtn').addEventListener('click', () => document.body.classList.toggle('menu-open'));
 
 // ---------- search ----------

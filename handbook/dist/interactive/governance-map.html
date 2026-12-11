@@ -191,7 +191,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
   function doc(file, text, dir) { return '<a href="../' + dir + '/' + file + '">' + text + '</a>'; }
   function topic(t) {
     var ext = all.filter(function (i) { return i.topics.indexOf(t.id) >= 0; });
-    return '<details class="t" ' + (open === t.id ? 'open' : '') + '><summary><span class="sum"><b>' + esc(t.name) + '</b><small>' + t.layer.n + ' ' + t.layer.name + ' · ' + t.controls.length + ' 条控制 · 外部条目 ' + ext.length + '</small></span>' + bar(t.controls) + '</summary><div class="in">'
+    return '<details class="t" ' + (open === t.id ? 'open' : '') + '><summary><span class="sum"><b>' + esc(t.name) + '</b><small>' + t.layer.n + ' ' + t.layer.name + ' · ' + t.controls.length + ' 条控制' + (ext.length ? ' · 公开清单中有 ' + ext.length + ' 条' : '') + '</small></span>' + bar(t.controls) + '</summary><div class="in">'
       + '<h4>怎样治理</h4><p>' + esc(t.plan) + '</p>'
       + (t.tracks.length ? '<h4>三条线</h4>' + ['① 卡新增和更新', '② 清存量', '③ 定期巡查', '看哪个数字'].map(function (h, i) { return '<div class="ctl trk"><b class="small">' + h + '</b><span>' + esc(t.tracks[i]) + '</span></div>'; }).join('') : '')
       + '<h4>本书中的风险</h4><p class="small">' + t.risks.map(function (r) { return '<span class="mono">' + r[0] + '</span> ' + esc(r[1]); }).join('；') + '</p>'

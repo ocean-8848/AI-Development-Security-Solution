@@ -13,7 +13,7 @@ export const OUTSIDE = {
 };
 
 export const FRAMEWORKS = [
-  { key: "LLM", name: "OWASP LLM 应用十大风险 2026", date: '2026-08', url: 'https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/', items: [
+  { key: "LLM", short: "OWASP LLM", name: "OWASP LLM 应用十大风险 2026", date: '2026-08', url: 'https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/', items: [
     ["LLM01:2026", "提示注入", "dpi ipi"],
     ["LLM02:2026", "敏感信息泄露", "disclose"],
     ["LLM03:2026", "过度代理", "agency priv"],
@@ -25,7 +25,7 @@ export const FRAMEWORKS = [
     ["LLM09:2026", "向量与嵌入弱点", "rag dataaccess"],
     ["LLM10:2026", "输出处理不当", "outhand aicode"],
   ] },
-  { key: "ASI", name: "OWASP Agent 应用十大风险 2026", date: '2025-12', url: 'https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/', items: [
+  { key: "ASI", short: "OWASP Agent", name: "OWASP Agent 应用十大风险 2026", date: '2025-12', url: 'https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/', items: [
     ["ASI01", "Agent 目标劫持", "goal ipi"],
     ["ASI02", "工具误用与利用", "toolmis"],
     ["ASI03", "身份与权限滥用", "priv auth delegate"],
@@ -37,7 +37,7 @@ export const FRAMEWORKS = [
     ["ASI09", "人与 Agent 信任利用", "hitl"],
     ["ASI10", "失控 Agent", "rogue"],
   ] },
-  { key: "MCP", name: "OWASP MCP 十大风险（测试版）", date: '2026-07 更新', url: 'https://owasp.org/www-project-mcp-top-10/', items: [
+  { key: "MCP", short: "OWASP MCP", name: "OWASP MCP 十大风险（测试版）", date: '2026-07 更新', url: 'https://owasp.org/www-project-mcp-top-10/', items: [
     ["MCP01:2025", "令牌管理不当与密钥暴露", "secret"],
     ["MCP02:2025", "权限范围蔓延导致提权", "priv"],
     ["MCP03:2025", "工具投毒", "toolpoison"],
@@ -49,7 +49,7 @@ export const FRAMEWORKS = [
     ["MCP09:2025", "影子 MCP 服务器", "shadow"],
     ["MCP10:2025", "上下文注入与过度共享", "bleed"],
   ] },
-  { key: "AST", name: "OWASP Skill 十大风险（孵化中）", date: '2026-08 更新', url: 'https://owasp.org/www-project-agentic-skills-top-10/', items: [
+  { key: "AST", short: "OWASP Skill", name: "OWASP Skill 十大风险（孵化中）", date: '2026-08 更新', url: 'https://owasp.org/www-project-agentic-skills-top-10/', items: [
     ["AST01", "恶意 Skill", "toolpoison"],
     ["AST02", "供应链被攻破", "supply"],
     ["AST03", "权限过大的 Skill", "priv"],
@@ -61,7 +61,7 @@ export const FRAMEWORKS = [
     ["AST09", "没有治理", "shadow govern"],
     ["AST10", "跨平台复用", "toolpoison"],
   ] },
-  { key: "DSGAI", name: "OWASP 生成式 AI 数据安全风险 2026", date: '2026-03', url: 'https://genai.owasp.org/resource/owasp-genai-data-security-risks-mitigations-2026/', items: [
+  { key: "DSGAI", short: "OWASP 数据", name: "OWASP 生成式 AI 数据安全风险 2026", date: '2026-03', url: 'https://genai.owasp.org/resource/owasp-genai-data-security-risks-mitigations-2026/', items: [
     ["DSGAI01", "敏感数据泄露", "disclose"],
     ["DSGAI02", "Agent 身份与凭证暴露", "secret"],
     ["DSGAI03", "影子 AI 与未批准的数据流", "shadow leakuse"],
@@ -84,7 +84,7 @@ export const FRAMEWORKS = [
     ["DSGAI20", "模型外泄与知识产权复制", "theft"],
     ["DSGAI21", "通过数据投毒实施的虚假信息与完整性攻击", "rag"],
   ] },
-  { key: "NIST", name: "NIST AI 600-1", date: '2024-07', url: 'https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf', items: [
+  { key: "NIST", short: "NIST AI 600-1", name: "NIST AI 600-1", date: '2024-07', url: 'https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf', items: [
     ["GAI-1", "核生化导信息或能力", "cbrn"],
     ["GAI-2", "虚构（幻觉）", "halluc"],
     ["GAI-3", "危险、暴力或仇恨内容", "harmful"],
@@ -98,7 +98,7 @@ export const FRAMEWORKS = [
     ["GAI-11", "淫秽、贬损或虐待内容", "harmful"],
     ["GAI-12", "价值链与组件集成", "supply vendor"],
   ] },
-  { key: "CoSAI", name: "CoSAI 风险图（含 Google SAIF）", date: '2026-08 更新', url: 'https://github.com/cosai-oasis/secure-ai-tooling', items: [
+  { key: "CoSAI", short: "CoSAI", name: "CoSAI 风险图（含 Google SAIF）", date: '2026-08 更新', url: 'https://github.com/cosai-oasis/secure-ai-tooling', items: [
     ["CoSAI-01", "数据投毒", "poison"],
     ["CoSAI-02", "未授权的训练数据", "ip privacy"],
     ["CoSAI-03", "模型来源篡改", "supply backdoor"],
@@ -136,7 +136,7 @@ export const FRAMEWORKS = [
     ["CoSAI-35", "凭证跨租户传播", "secret bleed"],
     ["CoSAI-36", "僵尸、影子 MCP 服务器", "shadow retire"],
   ] },
-  { key: "MAESTRO", name: "CSA MAESTRO", date: '2025-02', url: 'https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro', items: [
+  { key: "MAESTRO", short: "CSA MAESTRO", name: "CSA MAESTRO", date: '2025-02', url: 'https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro', items: [
     ["MAE-1.1", "对抗样本", "evade"],
     ["MAE-1.2", "模型窃取", "theft"],
     ["MAE-1.3", "后门攻击", "backdoor"],
@@ -193,7 +193,7 @@ export const FRAMEWORKS = [
     ["MAE-X.4", "跨层：数据泄露", "disclose dataaccess"],
     ["MAE-X.5", "跨层：目标偏差级联", "cascade"],
   ] },
-  { key: "MS", name: "微软 Agent 失效模式 2.0", date: '2026-06', url: 'https://www.microsoft.com/en-us/security/blog/2026/06/04/updating-taxonomy-failure-modes-agentic-ai-systems-year-red-teaming-taught-us/', items: [
+  { key: "MS", short: "微软", name: "微软 Agent 失效模式 2.0", date: '2026-06', url: 'https://www.microsoft.com/en-us/security/blog/2026/06/04/updating-taxonomy-failure-modes-agentic-ai-systems-year-red-teaming-taught-us/', items: [
     ["MSF-01", "Agent 之间的负责任 AI 问题", "harmful multi"],
     ["MSF-02", "多用户场景的分配不公", "bias"],
     ["MSF-03", "组织知识流失", "people"],
@@ -229,7 +229,7 @@ export const FRAMEWORKS = [
     ["MSF-33", "过度代理", "agency"],
     ["MSF-34", "数据来源丢失", "datagov"],
   ] },
-  { key: "F3", name: "TC260 人工智能安全治理框架 3.0", date: '2026-09', url: 'https://www.cac.gov.cn/2026-09/14/c_1791137092283345.htm', items: [
+  { key: "F3", short: "TC260 框架", name: "TC260 人工智能安全治理框架 3.0", date: '2026-09', url: 'https://www.cac.gov.cn/2026-09/14/c_1791137092283345.htm', items: [
     ["F3 2.1.1(a)", "输出「幻觉」", "halluc"],
     ["F3 2.1.1(b)", "安全机制不可靠", "align"],
     ["F3 2.1.1(c)", "注入攻击威胁", "dpi ipi evade backdoor"],
@@ -285,7 +285,7 @@ export const FRAMEWORKS = [
     ["F3 2.3.4(c)", "情感依赖风险", "ethics"],
     ["F3 2.3.4(d)", "「自我意识」觉醒、脱离人类控制", "control"],
   ] },
-  { key: "F3A", name: "TC260 框架 3.0 附件 2（智能体）", date: '2026-09', url: 'https://www.cac.gov.cn/2026-09/14/c_1791137092283345.htm', items: [
+  { key: "F3A", short: "TC260 智能体", name: "TC260 框架 3.0 附件 2（智能体）", date: '2026-09', url: 'https://www.cac.gov.cn/2026-09/14/c_1791137092283345.htm', items: [
     ["F3A 1(1)", "安全需求分析不充分", "design"],
     ["F3A 1(2)", "技术选型不恰当", "misfit design"],
     ["F3A 1(3)", "安全机制设计不完善", "design"],
@@ -320,7 +320,7 @@ export const FRAMEWORKS = [
     ["F3A 9(5)", "技能管理不当", "toolpoison change"],
     ["F3A 9(6)", "超范围使用数据", "privacy"],
   ] },
-  { key: "GB", name: "GB/T 45654-2025 附录 A", date: '2025-04；全文读自第三方副本〔二手〕', url: 'https://openstd.samr.gov.cn/', items: [
+  { key: "GB", short: "GB/T 45654", name: "GB/T 45654-2025 附录 A", date: '2025-04；全文读自第三方副本〔二手〕', url: 'https://openstd.samr.gov.cn/', items: [
     ["GB A.1", "包含违反社会主义核心价值观的内容（8 种）", "harmful"],
     ["GB A.2", "包含歧视性内容（9 种）", "bias"],
     ["GB A.3", "商业违法违规（5 种）", "ip comply"],
