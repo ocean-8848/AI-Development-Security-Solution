@@ -2,4 +2,4 @@
 agents:
   support-assistant: {allow: [api.example.com], private: [], mode: block}
   coding-agent: {allow: [github.com, "*.githubusercontent.com", pypi.org, files.pythonhosted.org], mode: audit}   # 先观察，再改为 block
-tokens: {support-assistant: change-me-1, coding-agent: change-me-2}   # 代理密码，用来识别 Agent
+tokens: {support-assistant: env:ADSS_EGRESS_SUPPORT, coding-agent: env:ADSS_EGRESS_CODING}   # 代理密码从环境变量读取，至少 16 个字符；用来识别 Agent

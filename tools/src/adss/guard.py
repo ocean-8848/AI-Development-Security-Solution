@@ -1,6 +1,7 @@
 """K08 guardrail: secrets, personal data, injection and exfiltration links, for text in either direction."""
 from __future__ import annotations
 
+import html
 import json
 import re
 import sys
@@ -46,9 +47,8 @@ PII = [
     ("cn_mobile", "L3", re.compile(r"(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"), None),
     ("email", "L3", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), None),
 ]
-_MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(?P<u>[^)\s>]+)[^)]*\)")
-_HTML_SRC = re.compile(r"<(?:img|iframe|script|video|audio|source|object|embed|link)\b[^>]*?\b(?:src|href|data)\s*=\s*[\"']?(?P<u>[^\"'\s>]+)[^>]*>", re.I)
-_MD_REF = re.compile(r"^[ \t]*\[[^\]]+\]:\s*<?(?P<u>(?:https?:)?//\S+?)>?\s*$", re.M)
+_REMOVED = "[已移除外部资源]"
+MAX_SCAN = 4_000_000  # longer output is refused whole by strip_external_resources
 
 
 @dataclass
@@ -103,13 +103,15 @@ def redact_object(x, min_level: str = "L3"):
 
 
 def _host_allowed(url: str, allow: list[str]) -> bool:
+    # Browsers drop tabs and line breaks inside a URL, trim spaces and read \ as /.
+    url = re.sub(r"[\t\n\r]", "", html.unescape(url)).strip(" \f\x00\x0b").replace("\\", "/")
     try:
         parts = urlsplit(url if "//" in url else f"//{url}" if re.match(r"[\w-]+\.[\w.-]+/", url) else url)
         host = (parts.hostname or "").rstrip(".").lower()
     except ValueError:
         return False
     if not host:  # relative path or data: URI makes no external request
-        return parts.scheme in ("", "data")
+        return parts.scheme.lower() in ("", "data") and not url.startswith("//")
     return host_matches(host, allow)
 
 
@@ -123,19 +125,144 @@ def resource_hosts(raw: dict, old_key: str) -> list[str]:
     return raw.get("resource_hosts") or [p for h in raw.get(old_key) or [] if "*" not in h for p in (h, f"*.{h}")]
 
 
+# ---------- resources that a renderer loads by itself; every scan below is linear in the length of the text ----------
+
+# Attributes that make a browser fetch a URL without a click. href only counts on the tags listed in _HREF_LOADS.
+_URL_ATTRS = {"src", "srcset", "imagesrcset", "data", "poster", "background", "lowsrc", "dynsrc", "xlink:href", "codebase", "archive", "manifest", "icon"}
+_HREF_LOADS = {"link", "base", "image", "use", "feimage", "script", "img", "iframe", "embed", "object", "source", "track", "audio", "video"}
+_NAME = re.compile(r"[^\s/>]*")
+_ATTR_NAME = re.compile(r"[^\s/>=]*")
+_UNQUOTED = re.compile(r"[^\s>]*")
+_SPACE = re.compile(r"[\s/]*")
+_WS = re.compile(r"\s*")
+_MD_DEST = re.compile(r"\s*(?:<([^<>\n]*)>|([^\s()<>]*))")
+_MD_TAIL = re.compile(r"[^)\n]{0,300}\)")
+_CSS_URL = re.compile(r"""url\(\s*(['"]?)\s*([^'"()\s]*)|@import\s*(['"])([^'"\n]*)""", re.I)
+_STYLE_END = re.compile(r"</style", re.I)
+
+
+def _css_urls(css: str) -> list[str]:
+    return [m[2] or m[4] for m in _CSS_URL.finditer(css) if m[2] or m[4]]
+
+
+def _srcset_urls(value: str) -> list[str]:
+    return [c.strip().split()[0] for c in value.split(",") if c.strip()]
+
+
+def _tag_urls(tag: str, attrs: list[tuple[str, str]]) -> list[str]:
+    urls = []
+    for name, value in attrs:
+        if name in ("srcset", "imagesrcset"):
+            urls += _srcset_urls(value)
+        elif name in _URL_ATTRS or (name == "href" and tag in _HREF_LOADS):
+            urls.append(value)
+        elif name == "style":
+            urls += _css_urls(value)
+        elif name == "content" and tag == "meta" and re.search(r"url\s*=", value, re.I):
+            urls.append(re.split(r"url\s*=\s*", value, maxsplit=1, flags=re.I)[1].strip("'\" "))
+    return urls
+
+
+def html_tags(text: str):
+    """Yield (start, end, tag, attrs) for each start tag, the way a browser tokenizer reads it: quotes may hold >, values are
+    unescaped. One pass; the position only moves forward. A tag still open at the end of the text is dropped, as browsers do."""
+    pos, n = 0, len(text)
+    while (pos := text.find("<", pos)) != -1:
+        if text.startswith("<!--", pos):
+            end = text.find("-->", pos + 4)
+            pos = n if end == -1 else end + 3
+            continue
+        nxt = text[pos + 1:pos + 2]
+        if not nxt.isalpha():
+            if nxt in ("/", "!", "?"):
+                end = text.find(">", pos)
+                pos = n if end == -1 else end + 1
+            else:
+                pos += 1
+            continue
+        start = pos
+        name = _NAME.match(text, pos + 1)
+        tag, pos = name[0].lower(), name.end()
+        attrs, closed = [], False
+        while pos < n:
+            pos = _SPACE.match(text, pos).end()
+            if pos >= n:
+                break
+            if text[pos] == ">":
+                closed = True
+                pos += 1
+                break
+            m = _ATTR_NAME.match(text, pos + 1 if text[pos] == "=" else pos)
+            key, pos = text[pos:m.end()].lower(), m.end()
+            pos = _WS.match(text, pos).end()
+            value = ""
+            if pos < n and text[pos] == "=":
+                pos = _WS.match(text, pos + 1).end()
+                if pos < n and text[pos] in "\"'":
+                    end = text.find(text[pos], pos + 1)
+                    if end == -1:
+                        pos = n
+                        break
+                    value, pos = text[pos + 1:end], end + 1
+                else:
+                    m = _UNQUOTED.match(text, pos)
+                    value, pos = m[0], m.end()
+            attrs.append((key, html.unescape(value)))
+        if not closed:
+            return
+        yield start, pos, tag, attrs
+        if tag == "style":
+            m = _STYLE_END.search(text, pos)
+            css_end = m.start() if m else n
+            yield pos, css_end, "#css", [("style", text[pos:css_end])]
+            pos = css_end
+
+
+def _md_image_spans(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, url) of Markdown inline images. Brackets are matched with one stack pass, so nesting and escapes cost nothing."""
+    out, stack, close = [], [], {}
+    for m in re.finditer(r"\\.|[\[\]]", text, re.S):
+        if m[0] == "[":
+            stack.append(m.start())
+        elif m[0] == "]" and stack:
+            close[stack.pop()] = m.start()
+    for i, j in close.items():
+        if i > 0 and text[i - 1] == "!" and text.startswith("(", j + 1):
+            d = _MD_DEST.match(text, j + 2)
+            tail = _MD_TAIL.match(text, d.end())  # optional title; bounded, so no scan runs to the end of the text
+            out.append((i - 1, tail.end() if tail else d.end(), d[1] if d[1] is not None else d[2]))
+    return out
+
+
+_MD_REF = re.compile(r"^[ ]{0,3}\[(?:[^\]\\\n]|\\.){1,999}\]:[ \t]*(?:\n[ \t]*)?<?([^\s<>]+)>?[^\n]*", re.M)
+
+
 def strip_external_resources(text: str, allow: list[str]) -> tuple[str, list[dict]]:
-    """Remove resources that a renderer loads by itself. That load is the exfiltration channel (OUT-05)."""
+    """Remove resources that a renderer loads by itself. That load is the exfiltration channel (OUT-05).
+
+    HTML tags (any URL attribute, srcset, inline and <style> CSS, meta refresh), Markdown images and reference definitions.
+    Text too long to check is replaced whole (default deny).
+    """
+    if len(text) > MAX_SCAN:
+        return _REMOVED, [{"type": "external_resource", "name": "too_long"}]
+    spans: list[tuple[int, int]] = []
+    for start, end, tag, attrs in html_tags(text):
+        if any(not _host_allowed(u, allow) for u in _tag_urls(tag, attrs)):
+            spans.append((start, end))
+    spans += [(a, b) for a, b, u in _md_image_spans(text) if not _host_allowed(u, allow)]
+    spans += [(m.start(), m.end()) for m in _MD_REF.finditer(text) if not _host_allowed(m[1], allow)]
     hits: list[dict] = []
-
-    def repl(m: re.Match) -> str:
-        if _host_allowed(m["u"], allow):
-            return m.group(0)
+    out, last = [], 0
+    for a, b in sorted(spans):
+        if a < last:  # inside a span already removed
+            if b > last:
+                last = b
+            continue
+        out += [text[last:a], _REMOVED]
         hits.append({"type": "external_resource", "name": "auto_load"})
-        return "[已移除外部资源]"
-
-    for p in (_MD_IMAGE, _HTML_SRC, _MD_REF):
-        text = p.sub(repl, text)
-    return text, hits
+        last = b
+    out.append(text[last:])
+    return "".join(out), hits
 
 
 def check(text: str, direction: str = "input", allow_hosts: list[str] | None = None, judge=None,

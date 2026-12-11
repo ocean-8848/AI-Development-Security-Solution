@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ast
-import codecs
 import io
 import json
 import pickletools
@@ -76,7 +75,9 @@ def _pickle(f: Found, data: bytes, file: str) -> None:
 # ---------- formats whose text is decoded by the loader: check what the loader sees, not the raw bytes ----------
 
 _JSON_PAIR = re.compile(r'"((?:[^"\\]|\\.){1,64})"\s*:\s*"((?:[^"\\]|\\.){0,512})"')
-_KERAS_MODULES = ("keras", "keras_hub", "keras_nlp", "keras_cv", "tensorflow", "tf_keras", "builtins")  # Lambda is checked by name
+# Modules whose classes a Keras file may name. builtins is not one: {"module": "builtins", "class_name": "eval"} runs code.
+_KERAS_MODULES = ("keras", "keras_hub", "keras_nlp", "keras_cv", "tensorflow", "tf_keras")
+_CODE_CLASSES = ("function", "__function__", "__lambda__", "lambda")
 
 
 def _fold(text: str) -> str:
@@ -106,53 +107,132 @@ def _walk_json(x):
 
 
 def _keras_issues(pairs) -> list[tuple[str, str]]:
-    """(rule, evidence) for code a Keras config makes the loader run: Lambda layers, serialised functions, custom modules."""
+    """(rule, evidence) for code a Keras config makes the loader run: Lambda layers, serialised functions, modules outside Keras."""
     out = []
     for k, v in pairs:
         if not isinstance(k, str) or not isinstance(v, str):
             continue
         key, val = _fold(k), _fold(v)
-        if key in ("class_name", "registered_name") and ("lambda" in val or val in ("function", "__function__")):
+        if key in ("class_name", "registered_name") and "lambda" in val:
             out.append(("L006", v))
-        elif key == "module" and val and not val.split(".")[0] in _KERAS_MODULES:
+        elif key == "module" and val.split(".")[0] not in _KERAS_MODULES:
             out.append(("L006", f"module={v}"))
     return out
 
 
-def keras_config(text: str) -> list[tuple[str, str]]:
-    """Check a Keras config. A whole JSON document is parsed; anything else is searched field by field after decoding escapes."""
+def _keras_objects(doc) -> list[tuple[str, str]]:
+    """Checks that need the whole object: a serialised function counts only outside Keras's own modules."""
+    out, stack = [], [doc]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, dict):
+            cls, mod = v.get("class_name"), v.get("module")
+            if isinstance(cls, str) and _fold(cls) in _CODE_CLASSES and not (isinstance(mod, str) and _fold(mod).split(".")[0] in _KERAS_MODULES):
+                out.append(("L006", f"class_name={cls}"))
+            stack.extend(v.values())
+        elif isinstance(v, list):
+            stack.extend(v)
+    return out
+
+
+def keras_config(text: str, whole: bool = True) -> list[tuple[str, str]]:
+    """Check a Keras config. whole=True: the text must be one JSON document, else L002 (default deny).
+    whole=False (a config inside HDF5): every JSON object found in the bytes is parsed, and every field is checked after decoding escapes."""
+    docs = []
+    if whole:
+        try:
+            docs.append(json.loads(text))
+        except (ValueError, RecursionError):
+            return [("L002", "config.json 不是有效的 JSON")]
+    else:
+        dec = json.JSONDecoder()
+        for m in list(re.finditer(r'\{\s*"', text))[:2000]:
+            try:
+                docs.append(dec.raw_decode(text, m.start())[0])
+            except (ValueError, RecursionError):
+                continue
+    pairs = [p for d in docs for p in _walk_json(d)]
+    found = _keras_issues(pairs + list(_json_strings(text))) + [x for d in docs for x in _keras_objects(d)]
+    return list(dict.fromkeys(found))
+
+
+_GENERATION_TAG = re.compile(r"\{%-?\s*(?:end)?generation\s*-?%\}")  # an extension Transformers adds; it holds no code
+_BAD_NAMES = {"lipsum", "cycler", "joiner", "self", "config", "request", "url_for", "get_flashed_messages"}
+_BAD_ATTRS = {"mro", "func_globals", "f_globals", "gi_frame", "gi_code", "cr_frame", "cr_code", "ag_frame", "tb_frame", "im_func", "im_self",
+              "format_map", "func_code"}
+_STRING_FILTERS = {"join", "format", "replace", "string", "reverse", "lower", "upper", "title", "capitalize", "trim", "striptags",
+                   "urlencode", "first", "last", "center", "indent", "wordwrap", "truncate", "safe", "e", "escape", "forceescape", "tojson"}
+_ATTRIBUTE_FILTERS = {"map", "selectattr", "rejectattr", "sum", "sort", "groupby", "unique", "min", "max"}
+
+
+def _jinja_issue(text: str) -> str | None:
+    """Walk the Jinja syntax tree. Subscripts and attribute names must be plain: no leading _, no key built from strings."""
+    from jinja2 import Environment, TemplateSyntaxError, nodes
     try:
-        doc = json.loads(text)
-    except ValueError:
-        doc = None
-    pairs = list(_walk_json(doc)) if doc is not None else []
-    return _keras_issues(pairs + list(_json_strings(text)))
+        tree = Environment(extensions=["jinja2.ext.loopcontrols"]).parse(_GENERATION_TAG.sub("", text))
+    except (TemplateSyntaxError, RecursionError, MemoryError) as e:
+        return f"模板无法解析：{type(e).__name__}"
+    tainted: set[str] = set()
 
+    def builds_string(n) -> bool:
+        """True when an expression makes a string from pieces: a constant, joining, formatting, or a name set to one."""
+        for x in [n, *n.find_all(nodes.Node)]:
+            if isinstance(x, nodes.Const) and isinstance(x.value, str) or isinstance(x, (nodes.Concat, nodes.Mod, nodes.Call)):
+                return True
+            if isinstance(x, nodes.Filter) and x.name in _STRING_FILTERS or isinstance(x, nodes.Name) and x.name in tainted:
+                return True
+            if isinstance(x, nodes.Getattr) and isinstance(x.node, nodes.Name) and f"{x.node.name}.{x.attr}" in tainted:
+                return True
+        return False
 
-_ESCAPE = re.compile(r"\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|N\{[^}]{1,60}\})")
-_TEMPLATE_BAD = re.compile(r"__\w+__|\|\s*attr\b|\battr\s*\(|\b(?:lipsum|cycler|joiner|namespace|self)\s*\.|\bmro\b|\bos\.(?:popen|system)|"
-                           r"\bsubprocess\b|\bimport\b|\bfrom_pyfile\b|\bgetattr\b|\beval\s*\(|\bexec\s*\(")
+    def names(target) -> list[str]:
+        if isinstance(target, nodes.Name):
+            return [target.name]
+        if isinstance(target, nodes.NSRef):
+            return [f"{target.name}.{target.attr}"]
+        return [x for t in getattr(target, "items", []) for x in names(t)]
+
+    # Names set to built strings, to a fixed point: {% set u = '_' %}{% set k = u ~ u %}
+    for _ in range(10):
+        before = len(tainted)
+        for n in tree.find_all((nodes.Assign, nodes.For, nodes.AssignBlock)):
+            value = n.iter if isinstance(n, nodes.For) else getattr(n, "node", None)
+            if isinstance(n, nodes.AssignBlock) or (value is not None and builds_string(value)):
+                tainted.update(names(n.target))
+        if len(tainted) == before:
+            break
+    for n in tree.find_all(nodes.Node):
+        if isinstance(n, (nodes.Include, nodes.Import, nodes.FromImport, nodes.Extends)):
+            return "模板加载其他模板"
+        if isinstance(n, nodes.Getattr) and (n.attr.startswith("_") or n.attr in _BAD_ATTRS):
+            return f".{n.attr}"
+        if isinstance(n, nodes.Getitem):
+            key = n.arg
+            if isinstance(key, nodes.Const):
+                if isinstance(key.value, str) and (key.value.startswith("_") or key.value in _BAD_ATTRS):
+                    return f"[{key.value!r}]"
+            elif builds_string(key):
+                return "用拼出的字符串作下标"
+        if isinstance(n, nodes.Const) and isinstance(n.value, str) and "__" in n.value:
+            return "字符串含 __"
+        if isinstance(n, nodes.Name) and n.ctx == "load" and n.name in _BAD_NAMES:
+            return n.name
+        if isinstance(n, nodes.Filter) and n.name == "attr":
+            return "|attr"
+        if isinstance(n, nodes.Filter) and n.name in _ATTRIBUTE_FILTERS:
+            for kw in n.kwargs:
+                v = kw.value
+                if kw.key == "attribute" and not (isinstance(v, nodes.Const) and isinstance(v.value, str) and not v.value.startswith("_")
+                                                  and "__" not in v.value and v.value.split(".")[-1] not in _BAD_ATTRS):
+                    return "attribute 参数不安全"
+    return None
 
 
 def template_issue(text: str) -> str | None:
-    """A chat template that leaves the Jinja sandbox. Checked after decoding string escapes and joining split strings."""
+    """A chat template that tries to leave the Jinja sandbox, judged on its syntax tree. A template that does not parse is refused."""
     if len(text) > 2_000_000:
         return "模板过长"
-    def unescape(m: re.Match) -> str:
-        try:
-            return codecs.decode(m[0], "unicode_escape")
-        except UnicodeDecodeError:
-            return m[0]
-    decoded = _ESCAPE.sub(unescape, text)
-    views = [text, decoded, _fold(decoded)]
-    # '_' ~ '_' ~ 'class', '_'*2 and "__cla" "ss__": remove the glue between string pieces.
-    glued = re.sub(r"""['"]\s*(?:~|\+)?\s*['"]|['"]\s*\*\s*2\s*(?:~|\+)\s*['"]""", "", decoded)
-    glued = re.sub(r"""['"]_['"]\s*\*\s*2""", "__", glued)
-    views += [glued, re.sub(r"""\s|['"~+]""", "", glued)]
-    for v in views:
-        if m := _TEMPLATE_BAD.search(v):
-            return m[0]
-    return None
+    return _jinja_issue(text)
 
 
 def templates_in(text: str) -> list[str] | None:
@@ -207,8 +287,13 @@ def _npy(f: Found, data: bytes, file: str) -> None:
         _pickle(f, data[start:], file)
 
 
-def _looks_like_pickle(d: bytes) -> bool:
-    return len(d) > 2 and d[:1] == b"\x80" and 2 <= d[1] <= 5 and d.rstrip()[-1:] == b"."
+def _sniff_pickle(f: Found, d: bytes, file: str) -> None:
+    """A member with no telling name: read it as pickle the way pickle.loads does (stops at STOP, ignores what follows,
+    protocol 0 included). Raw tensor bytes rarely parse, so only a name outside the allowlist counts."""
+    names, complete = pickle_globals(d[:50_000_000])
+    bad = names - ALLOW
+    if bad and (complete or any(RUNS_CODE.match(m) for m, _ in bad)):
+        _pickle(f, d, file)
 
 
 def safetensors(data_head: bytes, size: int) -> list[str]:
@@ -263,7 +348,11 @@ def scan(p: Path, rel: str) -> Found:
             n = struct.unpack("<Q", head[:8])[0] if len(head) >= 8 else 0
             for x in safetensors(h.read(min(n, 100_000_000) + 8), size):
                 f.add("L003", HIGH, "safetensors 文件不符合格式", rel, x, "MDL-04")
-        elif head[:4] == b"PK\x03\x04":
+        elif zipfile.is_zipfile(p):  # found from the end of the file, the way torch and zipfile open it
+            if head[:4] != b"PK\x03\x04":
+                f.add("L002", HIGH, "文件前面还有其他数据（多种格式拼接），不能确认是否安全", rel, head[:8], "MDL-04")
+                h.seek(0)
+                _sniff_pickle(f, h.read(50_000_000), rel)
             f += archive(p, rel)
         elif ext in PICKLE_EXT or head[:1] == b"\x80":
             if head[:6] == b"\x93NUMPY":
@@ -280,15 +369,20 @@ def scan(p: Path, rel: str) -> Found:
             d = head + h.read(50_000_000)
             if size > len(d):
                 f.add("L004", MED, "文件过大，只检查了前 50 MB", rel, size, "MDL-04")
-            for rule, ev in keras_config(d.decode("latin-1")):
+            for rule, ev in keras_config(d.decode("latin-1"), whole=False):
                 f.add(rule, HIGH, "Keras 配置让加载器运行代码（Lambda 层、序列化函数或自定义模块）", rel, ev, "MDL-04")
         elif ext == ".gguf":
             d = head + h.read(50_000_000)
             if head[:4] != b"GGUF":
                 f.add("L003", HIGH, "不是 GGUF 文件", rel, head[:4], "MDL-04")
-            i = d.find(b"tokenizer.chat_template")
-            if i >= 0 and (m := template_issue(d[i:i + 1_000_000].decode("utf-8", "replace"))):
-                f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
+            key = b"tokenizer.chat_template"
+            if (i := d.find(key)) >= 0:
+                j = i + len(key)
+                kind, n = struct.unpack("<IQ", d[j:j + 12]) if len(d) >= j + 12 else (0, 0)
+                if kind != 8 or j + 12 + n > len(d):  # 8 is the GGUF string type
+                    f.add("L002", HIGH, "无法读取 GGUF 中的聊天模板", rel, "", "MDL-04")
+                elif m := template_issue(d[j + 12:j + 12 + n].decode("utf-8", "replace")):
+                    f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
     return f
 
 
@@ -311,16 +405,14 @@ def archive(p: Path, rel: str) -> Found:
                     _pickle(f, d, where)
                 elif name.endswith(".npy"):
                     f.add("L002", HIGH, "NumPy 文件头无效，不能确认是否安全", where, "", "MDL-04")
-                elif _looks_like_pickle(d):
-                    # Found by content, not by name. Raw tensor data can start like this by chance, so only a stream that reads to the end counts.
-                    names, complete = pickle_globals(d)
-                    if complete:
-                        _pickle(f, d, where)
                 elif name.rsplit("/", 1)[-1] == "config.json":
                     for rule, ev in keras_config(d.decode("utf-8", "replace")):
-                        f.add(rule, HIGH, "Keras 配置让加载器运行代码（Lambda 层、序列化函数或自定义模块）", where, ev, "MDL-04")
+                        f.add(rule, HIGH, "Keras 配置让加载器运行代码（Lambda 层、序列化函数或自定义模块）" if rule == "L006" else
+                              "配置无法解析，不能确认是否安全", where, ev, "MDL-04")
                 elif name.endswith(".py") and "/code/" in name:
                     f.add("L008", MED, "TorchScript 文件带有代码", where, "", "MDL-04")
+                else:  # found by content, not by name: torch.load(..., pickle_file="data") reads any member
+                    _sniff_pickle(f, d, where)
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:  # torch can load files that zipfile refuses
         f.add("L002", HIGH, "压缩结构异常，不能确认是否安全", rel, e, "MDL-04")
     return f

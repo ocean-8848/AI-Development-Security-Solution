@@ -124,10 +124,11 @@ Agent 提交代码很快。它会删除失败的测试，引入不存在的依�
 MVP 能做到：
 
 - 检查 AI 参与标注和负责人。Agent 不能替人签署。
-- 拒绝发起人或作者批准自己的变更。
-- 找出删除测试、断言减少和永远成立的断言。
+- 拒绝发起人或作者批准自己的变更。作者、提交者、发起人和批准人按邮箱本地部分归一后比较，`alice`、`Alice <alice@corp.com>` 和 `alice+1@corp.com` 算同一个人。
+- 找出删除测试、断言减少和永远成立的断言。注释和字符串中的断言不计数，`assert 1 == 1`、`assert x == x` 算永远成立。
+- 测试文件也检查危险代码（如反弹 Shell），因为 CI 会运行它们。`adss:allow-secret` 等关闭检查的注释本身会被标出，也不能让密钥逃过本闸门。
 - 列出新增依赖。加上 `--online` 时，查询包是否存在和首次发布时间。
-- 标出对 CI 配置、Agent 指令文件等控制文件的修改，以及过大的变更。
+- 标出对 CI 配置、Agent 指令文件等控制文件的修改。超过 1,000 行的变更一律标出，不依赖 AI 标注。
 
 ```bash
 uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
@@ -139,11 +140,11 @@ uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver
 |---|---|
 | 完整产品的能力 | 检查 AI 参与标注、独立批准、测试弱化、新增依赖、控制文件修改和变更大小 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并，由平台提供批准人 |
-| 完全做到的控制 | [PDL-10](../chapters/20-product-lifecycle.md) |
-| 部分做到的控制 | [DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [PDL-10](../chapters/20-product-lifecycle.md)：所有变更都检查批准人是否是作者、提交者或发起人（按邮箱本地部分和别名归一），并标出超过 1,000 行的变更；身份来自 Git 记录和调用参数，不核对代码平台的账号，换一个邮箱本地部分就认不出是同一人；是否有 AI 参与只能从可以省略的标注得知<br>[DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
 | 设计参考 | 代码平台对 Agent PR 的限制；Linux 内核的标注格式 |
 | 验证 | 自动化测试 |
-| 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写 |
+| 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写；同一人用两个不相关的邮箱提交和批准时认不出来；恒真断言只识别单行的 Python 和 `expect(x).toBe(x)` 形式，多行断言和其他语言的写法认不出 |
 | 引入的风险 | **闸门拖慢交付，团队学会绕过。** 误报过多时，团队会批量豁免。闸门在 CI 中运行，有仓库权限，失守后影响全部仓库。 |
 | 实现难点 | **分不清哪些代码来自 AI。** AI 生成代码没有可靠的识别方法，提交标记可以去掉。代码量增长快于评审人数，评审质量下降。 |
 | 降低方法 | 不区分来源，按改动的风险决定评审强度。闸门只有读权限。统计豁免率，超过 10%（建议值）就调整规则 |
