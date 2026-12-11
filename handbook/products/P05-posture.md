@@ -111,7 +111,7 @@ uv run adss baseline extensions <浏览器扩展目录>
 | 完整产品的能力 | 租户限制；客户端强制公司登录；浏览器助手和扩展白名单；云模型平台策略；个人账号统计 |
 | 怎样起作用 | 生成、检查。前提：由 MDM、解密 TLS 的代理和 AWS 组织下发策略 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不管 AI 会议机器人<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；Codex 不限提供方，无其他客户端<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
+| 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不管 AI 会议机器人和 AI 浏览器<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；Codex 不限提供方，无其他客户端<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
 | 设计参考 | 各厂商租户限制文档 |
 | 验证 | 自动化测试；**策略文件没有在真实租户、浏览器和 AWS 账号验证** |
 | 局限 | 看不到手机和个人电脑；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测 |

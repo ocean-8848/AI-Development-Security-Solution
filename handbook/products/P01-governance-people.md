@@ -111,7 +111,7 @@ uv run adss shadow host                            # 本机的 AI 工具，只�
 | 完整产品的能力 | 识别 AI 服务流量；与资产清单比对；按网址类别阻断；阻断页引导到批准工具 |
 | 怎样起作用 | 检查、生成。前提：由代理或 DNS 提供日志，由网关执行阻断 |
 | 完全做到的控制 | [GOV-10](../chapters/02-ai-governance.md) |
-| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；不读取费用报销记录 |
+| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；不读取费用报销记录，不盘点终端上的本地模型 |
 | 设计参考 | CASB 的应用目录和日志导入 |
 | 验证 | 自动化测试 |
 | 局限 | 依赖代理日志；看不到手机和个人电脑；目录只有常见的 AI 服务 |

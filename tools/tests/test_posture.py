@@ -220,6 +220,13 @@ def test_pickle_allowlist(tmp_path):
     assert sum(x.severity == Severity.CRITICAL for x in f) == 3 and "L002" in rules(f)
 
 
+def test_model_that_runs_its_own_code_is_flagged(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"auto_map": {"AutoModel": "modeling_x.XModel"}}))
+    assert "L009" in rules(modelfile.check(tmp_path)[0])
+    (tmp_path / "config.json").write_text(json.dumps({"architectures": ["LlamaForCausalLM"]}))
+    assert "L009" not in rules(modelfile.check(tmp_path)[0])
+
+
 def _st(head: dict | bytes, data: bytes) -> bytes:
     raw = head if isinstance(head, bytes) else json.dumps(head).encode()
     return struct.pack("<Q", len(raw)) + raw + data
