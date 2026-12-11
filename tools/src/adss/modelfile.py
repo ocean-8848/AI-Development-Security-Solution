@@ -159,7 +159,11 @@ def keras_config(text: str, whole: bool = True) -> list[tuple[str, str]]:
 _GENERATION_TAG = re.compile(r"\{%-?\s*(?:end)?generation\s*-?%\}")  # an extension Transformers adds; it holds no code
 _BAD_NAMES = {"lipsum", "cycler", "joiner", "self", "config", "request", "url_for", "get_flashed_messages"}
 _BAD_ATTRS = {"mro", "func_globals", "f_globals", "gi_frame", "gi_code", "cr_frame", "cr_code", "ag_frame", "tb_frame", "im_func", "im_self",
-              "format_map", "func_code"}
+              "format", "format_map", "func_code"}
+# Methods a chat template may call. str.format and others read attributes from a format string at run time, which the tree does not show.
+_SAFE_METHODS = {"strip", "lstrip", "rstrip", "split", "rsplit", "splitlines", "startswith", "endswith", "lower", "upper", "title",
+                 "capitalize", "replace", "items", "keys", "values", "get", "count", "find", "rfind", "index", "join", "cycle",
+                 "isdigit", "isalpha", "isalnum", "isspace", "append", "removeprefix", "removesuffix"}
 _STRING_FILTERS = {"join", "format", "replace", "string", "reverse", "lower", "upper", "title", "capitalize", "trim", "striptags",
                    "urlencode", "first", "last", "center", "indent", "wordwrap", "truncate", "safe", "e", "escape", "forceescape", "tojson"}
 _ATTRIBUTE_FILTERS = {"map", "selectattr", "rejectattr", "sum", "sort", "groupby", "unique", "min", "max", "dictsort"}
@@ -229,6 +233,14 @@ def _jinja_issue(text: str) -> str | None:
             return "字符串含 __"
         if isinstance(n, nodes.Name) and n.ctx == "load" and n.name in _BAD_NAMES:
             return n.name
+        if isinstance(n, nodes.Call):
+            if n.dyn_args is not None or n.dyn_kwargs is not None:
+                return "调用使用了 *args 或 **kwargs"
+            if isinstance(n.node, nodes.Getattr):
+                if n.node.attr not in _SAFE_METHODS:
+                    return f"调用了不允许的方法 .{n.node.attr}()"
+            elif not isinstance(n.node, nodes.Name):
+                return "调用了表达式的结果"
         if isinstance(n, (nodes.Filter, nodes.Test)):
             if n.dyn_args is not None or n.dyn_kwargs is not None:
                 return f"{n.name} 使用了 *args 或 **kwargs"
@@ -243,7 +255,7 @@ def _jinja_issue(text: str) -> str | None:
                 args = list(n.args) + [kw.value for kw in n.kwargs]
                 if any(not isinstance(a, nodes.Const) for a in args):
                     return f"|{n.name} 的参数不是常量"
-                if n.name == "map" and n.args and not n.kwargs:
+                if n.name == "map" and n.args:  # map('filter', ...): the first argument names a filter, whatever the keywords
                     first = n.args[0].value
                     if first not in _SAFE_FILTERS - _ATTRIBUTE_FILTERS or any(not _safe_name(a.value) for a in n.args[1:] if isinstance(a.value, str)):
                         return f"|map 调用了 {first!r}"

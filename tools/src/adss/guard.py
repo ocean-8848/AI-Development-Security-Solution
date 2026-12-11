@@ -130,6 +130,7 @@ def resource_hosts(raw: dict, old_key: str) -> list[str]:
 # Attributes that make a browser fetch a URL without a click. href only counts on the tags listed in _HREF_LOADS.
 _URL_ATTRS = {"src", "srcset", "srcdoc", "imagesrcset", "data", "poster", "background", "lowsrc", "dynsrc", "xlink:href", "codebase", "archive", "manifest", "icon"}
 _HREF_LOADS = {"link", "base", "image", "use", "feimage", "script", "img", "iframe", "embed", "object", "source", "track", "audio", "video"}
+_ANIMATES = {"animate", "set", "animatemotion", "animatetransform", "animatecolor", "discard"}
 _NAME = re.compile(r"[^\s/>]*")
 _ATTR_NAME = re.compile(r"[^\s/>=]*")
 _UNQUOTED = re.compile(r"[^\s>]*")
@@ -191,6 +192,10 @@ def _tag_urls(tag: str, attrs: list[tuple[str, str]]) -> list[str]:
             urls.append(value)
         elif name == "style":
             urls += _css_urls(value)
+        elif name in ("to", "from", "by", "values") and tag in _ANIMATES:
+            # SVG animation sets another attribute (href, style) to this value as the document runs: no click needed.
+            for v in value.split(";") if name == "values" else [value]:
+                urls += [v.strip(), *_css_urls(v)]
         elif name == "content" and tag == "meta" and re.search(r"url\s*=", value, re.I):
             urls.append(re.split(r"url\s*=\s*", value, maxsplit=1, flags=re.I)[1].strip("'\" "))
     return urls
@@ -278,8 +283,14 @@ def loose_tags(text: str):
         body = text[name.end():gt]
         attrs = [(m[1].lower(), html.unescape(m[2] if m[2] is not None else m[3] if m[3] is not None else m[4] or ""))
                  for m in _LOOSE_ATTR.finditer(body)]
-        yield pos, min(gt + 1, n), name[0].lower(), attrs
+        tag = name[0].lower()
+        yield pos, min(gt + 1, n), tag, attrs
         pos = gt + 1
+        if tag == "style" and pos < n:  # the CSS up to </style>, read the same way html_tags reads it
+            m = _STYLE_END.search(text, pos)
+            css_end = m.start() if m else n
+            yield pos, css_end, "#css", [("style", text[pos:css_end])]
+            pos = max(css_end, pos)
 
 
 def _tag_blocked(tag: str, attrs: list[tuple[str, str]], allow: list[str], depth: int) -> bool:

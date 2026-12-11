@@ -27,7 +27,7 @@ def ready(subject=SUB, approvers=("fin1", "fin2")):
 
 
 def test_happy_path_is_single_use_and_bound_to_values(staff):
-    t = verify.release(rid := ready())
+    t = verify.release(rid := ready(), "fin1")
     assert approvals() == [("verified_request", rid, "fin1"), ("verified_request", rid, "fin2")]
     with pytest.raises(verify.VerifyError):
         verify.redeem(t, {**SUB, "account": "ACC-2"})
@@ -55,13 +55,13 @@ def test_approvals(staff):
     rid = ready(approvers=("fin1",))
     verify.approve(rid, "fin1")  # the same person does not count twice
     with pytest.raises(verify.VerifyError, match="还需 1 人"):
-        verify.release(rid)
+        verify.release(rid, "fin1")
     for who in ("req", "help"):
         with pytest.raises(verify.VerifyError):
             verify.approve(rid, who)
     big = ready({**SUB, "amount": 500_000})
     with pytest.raises(verify.VerifyError, match="还需 1 人"):
-        verify.release(big)
+        verify.release(big, "fin1")
 
 
 @pytest.mark.parametrize("amount", [-1, True, "8000", float("nan"), float("inf")])
@@ -74,19 +74,19 @@ def test_payee_change_needs_master_data_and_cooling(staff):
     rid = verify.request("payee_change", "req", "email", {"payee": "ACME", "account": "NEW"})
     with pytest.raises(verify.VerifyError, match="主数据"):
         verify.callback(rid, "fin3", "phone", "confirmed")
-    verify.set_contact("ACME", "021-1", "fin3")
+    verify.confirm_contact(verify.set_contact("ACME", "021-1", "fin3"), "fin2")
     verify.callback(rid, "fin3", "phone", "confirmed")
     verify.approve(rid, "fin1"), verify.approve(rid, "fin2")
     with pytest.raises(verify.VerifyError, match="冷静期"):
-        verify.release(rid)
+        verify.release(rid, "fin1")
     with db() as c:
         c.execute("UPDATE oob SET created=?", (time.time() - 25 * 3600,))
-    assert verify.release(rid)
+    assert verify.release(rid, "fin1")
 
 
 def test_denied_callback_freezes_payee(staff):
     other = ready()
-    ticket = verify.release(other)
+    ticket = verify.release(other, "fin1")
     rid = verify.request("payment", "req", "video", SUB)
     verify.callback(rid, "fin1", "phone", "denied")
     assert verify.status(other)["state"] == "frozen"

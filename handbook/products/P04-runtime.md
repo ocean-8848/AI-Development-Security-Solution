@@ -161,7 +161,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run adss guard serve --port 8790   # P
 | 部分做到的控制 | [APP-09](../chapters/06-ai-applications-rag.md)：查注入、密钥和个人信息；不查系统提示片段、违规内容、业务范围和提供方的使用政策<br>[APP-10](../chapters/06-ai-applications-rag.md)：移除非白名单图片和资源；不处理普通链接，没有 CSP<br>[OUT-05](../chapters/12-ai-output-security.md)：移除常见的外部自动加载资源；不提示外部链接，没有 CSP<br>[OUT-09](../chapters/12-ai-output-security.md)：遮蔽密钥和个人信息；不查系统提示片段和长编码串 |
 | 设计参考 | 开源护栏的输入输出分离 |
 | 验证 | 自动化测试；红队：8 个探针 × 4 种变形，仍漏过 15 / 32 |
-| 局限 | 找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址；`adss guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底 |
+| 局限 | 找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址，两种读法都检查 `<style>` 中的 CSS；SVG 动画（`animate`、`set` 等）的 `to`、`from`、`by`、`values` 按地址检查；`adss guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底 |
 | 引入的风险 | **团队以为装了护栏就安全。** 误拦影响客户体验，漏过造成事故，两者不能同时降到零。云端护栏会收到全部对话。每次检查都增加延迟和费用。 |
 | 实现难点 | **适应性攻击能绕过大多数检测。** 注入没有固定特征：一句普通的话也能改变模型行为。中文、编码、图片和多轮对话的检测更弱。阈值换一个业务就不适用。 |
 | 降低方法 | 把护栏当作减少噪声的信号，不当作边界。权限和出站控制决定最坏后果。上线前用自己的正常数据测误拦率 |
@@ -333,10 +333,10 @@ uv run adss sandbox probe <Skill 目录>               # 运行自带的脚本�
 | 完整产品的能力 | 任务级容器或虚拟机；无长期凭证；任务结束销毁；用于自动模式、stdio MCP、PoC 和插件动态测试 |
 | 怎样起作用 | 拦截、检查。前提：由使用者或平台把命令放进沙箱运行 |
 | 完全做到的控制 | [AUD-08](../chapters/14-ai-assisted-security-audit.md)、[CLD-16](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [DEV-07](../chapters/05-ai-assisted-development.md)：提供不含主目录和凭证的沙箱；不限制自动模式只在其中使用<br>[SCM-04](../chapters/11-ai-supply-chain.md)：记录联网尝试、写文件和诱饵外泄；不记录读文件、子进程和环境变量<br>[SCM-16](../chapters/11-ai-supply-chain.md)：记录沙箱内的联网和诱饵外泄；不监控日常运行，不比对基线<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供一次性隔离；不能访问内网副本，不管理短期凭证和记录导出<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：提供不含日常凭证的一次性沙箱；没有虚拟机级隔离<br>[CLD-21](../chapters/21-cloud-deployment-external-ai.md)：在沙箱中放诱饵并查外泄；不放入真实仓库，离开后不能发现使用<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：试运行并记录联网和写文件；自身不与声明比对 |
+| 部分做到的控制 | [DEV-07](../chapters/05-ai-assisted-development.md)：提供不含主目录和凭证的沙箱；不限制自动模式只在其中使用<br>[SCM-04](../chapters/11-ai-supply-chain.md)：记录联网尝试、写文件、诱饵外泄（包括常见编码）和诱饵文件被打开；不记录其他读文件、子进程和环境变量<br>[SCM-16](../chapters/11-ai-supply-chain.md)：记录沙箱内的联网和诱饵外泄；不监控日常运行，不比对基线<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供一次性隔离；不能访问内网副本，不管理短期凭证和记录导出<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：提供不含日常凭证的一次性沙箱；没有虚拟机级隔离<br>[CLD-21](../chapters/21-cloud-deployment-external-ai.md)：在沙箱中放诱饵并查外泄；不放入真实仓库，离开后不能发现使用<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：试运行并记录联网和写文件；自身不与声明比对 |
 | 设计参考 | sandbox-runtime、gVisor |
 | 验证 | macOS 有自动化测试；**Docker 后端未实测** |
-| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端不支持域名白名单；强隔离使用 microVM 或 gVisor；拒绝全部内网地址，所以不能直接用来测试内网副本；命令行运行的任务都使用名称 `sandbox`，停止开关要对这个名称执行 |
+| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端不支持域名白名单；强隔离使用 microVM 或 gVisor；拒绝全部内网地址，所以不能直接用来测试内网副本；命令行运行的任务都使用名称 `sandbox`，停止开关要对这个名称执行。诱饵外泄按原文、大小写、倒序、十六进制、ROT13 和 Base64 查找，加密、压缩或拆开发送的找不到；诱饵文件被打开靠访问时间判断，文件系统关闭访问时间时看不到，环境变量中的诱饵被读取也看不到。动态测试运行常见扩展名的脚本和带 `#!` 的文件，不能运行的代码（二进制、PowerShell、TypeScript、没有解释器的脚本）和超过 20 个的脚本列为发现。macOS 后端拒绝读取 `/Users` 和主目录，但系统目录（例如 `/etc`）仍可读；Docker 后端以宿主机当前用户运行，沙箱目录只有这个用户能访问 |
 | 引入的风险 | **被当作绝对边界；逃逸后影响宿主机。** 沙箱为了可用会挂载目录、凭证和网络，每一项都是出口。配置失败时，一些工具会自动改为无沙箱运行。 |
 | 实现难点 | **隔离越强，Agent 越难工作。** 共享内核的容器不能抵抗内核漏洞。Agent 需要装依赖、连内网和跑浏览器，白名单越开越大。沙箱内写的文件，会被沙箱外的程序执行。 |
 | 降低方法 | 高风险任务使用独立内核。沙箱内不放真实凭证。启动失败就停止（CLD-16）。产物先检查再带出 |

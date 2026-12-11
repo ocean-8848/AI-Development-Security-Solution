@@ -67,7 +67,8 @@ MVP 能做到：
 - 其他产品只承认已批准的资产：没有批准就不能创建身份（K12），也不能调用模型（K06）。
 
 ```bash
-uv run adss people add sec1 --name 安全评审人 --role security --phone 13800000000   # 先登记批准人
+uv run adss people add adm1 --name 管理员 --role admin --phone 13800000001          # 目录为空时，第一个人必须是 admin
+uv run adss people add sec1 --name 安全评审人 --role security --phone 13800000000 --by adm1   # 之后增加和停用人员都要管理员登录
 uv run adss asset add examples/agent-card.yaml     # 登记，显示等级、理由和缺口
 uv run adss asset approve <编号> --by sec1          # 本人在终端输入口令
 uv run adss asset due                              # 快到期的复审和风险接受
@@ -227,15 +228,17 @@ uv run adss phish metrics <演练编号>                # 上报率和点击率
 
 MVP 能做到：
 
-- 回拨号码来自通讯录或供应商主数据，不来自请求本身。
+- 回拨号码来自通讯录或供应商主数据，不来自请求本身。供应商号码由财务或安全人员提出，另一人确认；更换号码在 24 小时冷静期后才生效。通讯录只有登录的管理员能增加和停用人员。
 - 只有回拨结果为"已确认"，请求才继续；然后由第二个人批准。
-- 放行时签发一次性凭据。执行系统用实际的金额和账户兑换，任何一项不同都会失败。
-- 冻结一个请求时，同一收款方的其他请求也停止。
+- 放行时签发一次性凭据，15 分钟内有效。执行系统用实际的金额和账户兑换，任何一项不同都会失败。发起、放行、冻结都要本人在终端登录；放行人必须有批准这类请求的角色，并且不是请求人。
+- 冻结一个请求时，同一收款方的其他请求也停止。只有财务、安全人员或参与这个请求的人可以冻结。
 
 ```bash
-uv run adss verify contact <收款方> --phone <号码> --by <人员>
+uv run adss verify contact <收款方> --phone <号码> --by <人员>     # 提出号码
+uv run adss verify confirm-contact <变更编号> --by <另一人>          # 确认；更换号码 24 小时后生效
 uv run adss verify callback <编号> --by <人员> --result confirmed
 uv run adss verify approve <编号> --by <第二人>
+uv run adss verify release <编号> --by <有权批准的人>
 uv run adss verify freeze <编号> --by <人员> --reason 疑似伪造
 ```
 
@@ -247,7 +250,7 @@ uv run adss verify freeze <编号> --by <人员> --reason 疑似伪造
 | 部分做到的控制 | [PPL-10](../chapters/16-people-awareness.md)：冻结未执行的付款和收款方；没有联系银行、保全证据、报警和计时 |
 | 设计参考 | FBI/IC3 的回拨建议 |
 | 验证 | 自动化测试 |
-| 局限 | 不识别伪造的语音和视频；需要资金系统在付款前兑换凭据 |
+| 局限 | 不识别伪造的语音和视频；需要资金系统在付款前兑换凭据；人员目录和供应商号码在本机，与 Agent 同一用户运行时，能直接改数据库的进程可以绕过这些检查，生产环境要对接企业通讯录和供应商主数据系统；冻结后没有解冻命令；本版本之前单人登记的供应商号码仍然有效，需要复核 |
 | 引入的风险 | **核验流程被当作新的诱导点。** 核验渠道的联系方式被改后，骗子会通过核验。员工也会因为"系统核验过"而放松判断。 |
 | 实现难点 | **紧急业务会要求例外。** 每次核验都增加几分钟。老板催促时，人会跳过。供应商的可信号码没有统一来源，变更频繁。 |
 | 降低方法 | 联系方式变更走两人复核，并有冷静期。例外要有记录和事后检查。付款系统没有凭据就不能付款 |

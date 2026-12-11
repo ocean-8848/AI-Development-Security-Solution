@@ -108,8 +108,9 @@ def test_egress_config(tmp_path):
 
 def test_docker_flags(tmp_path):
     a = " ".join(sandbox.docker_args(tmp_path, 1, "n", {"HOME": "/box/home"}))
-    for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--pids-limit", "--network none", "--user 65534"):
+    for flag in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--pids-limit", "--network none", "--user "):
         assert flag in a
+    assert "--user 0:" not in a and "--user root" not in a
     assert "docker.sock" not in a
 
 

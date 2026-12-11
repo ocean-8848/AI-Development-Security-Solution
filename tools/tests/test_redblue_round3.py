@@ -354,7 +354,9 @@ def test_ingested_events_do_not_teach_the_baseline(tmp_path):
             cli.main()
     finally:
         sys.argv = sys_argv
-    assert not e.value.code
+    assert e.value.code == 3  # round 4: ingest refuses the event names of our own components
+    for _ in range(20):  # outside events written before that check, still in the log
+        emit("egress", "external", agent="ag1", host="evil.example")
     emit("egress", "egress", agent="ag1", host="evil.example", decision="allow")
     events = Audit().read()
     assert {e["component"] for e in events if e["host"] == "evil.example"} == {"external", "egress"}
@@ -366,7 +368,7 @@ def test_a_rule_can_read_ingested_events_when_it_says_so():
     events = [{"event": "edr_alert", "component": "external", "time": at(1), "host": "pc1"}]
     r = {"id": "X-1", "type": "match", "group": ["host"], "where": {"event": "edr_alert"}}
     assert not siem.evaluate(r, events, NOW.timestamp())
-    assert siem.evaluate({**r, "external": True}, events, NOW.timestamp())
+    assert siem.evaluate({**r, "external": ["edr_alert"]}, events, NOW.timestamp())
 
 
 async def _upstream():

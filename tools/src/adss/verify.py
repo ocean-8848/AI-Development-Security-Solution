@@ -21,11 +21,17 @@ KINDS = {
 }
 THIRD_APPROVER_AT = 500_000
 TTL_H = 72
+TICKET_TTL_MIN = 15          # a released ticket must be redeemed within this time
+CONTACT_ROLES = {"finance", "security"}   # who may propose or confirm a vendor callback number
+CONTACT_COOLING_H = 24       # a changed number takes effect only after this time; the first number takes effect once confirmed
+FREEZE_ROLES = {"finance", "security"}
 CHANNELS = {"email", "chat", "video", "phone", "in_person", "system"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS oob(id TEXT PRIMARY KEY, kind TEXT, requester TEXT, channel TEXT, subject TEXT, created REAL,
  state TEXT, callback TEXT, callback_by TEXT, callback_channel TEXT, released_at REAL, executed_at REAL, note TEXT);
 CREATE TABLE IF NOT EXISTS oob_approvals(request TEXT, person TEXT, at REAL, PRIMARY KEY(request, person));
 CREATE TABLE IF NOT EXISTS oob_contacts(payee TEXT PRIMARY KEY, phone TEXT, verified_by TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS oob_contact_changes(id TEXT PRIMARY KEY, payee TEXT, phone TEXT, proposed_by TEXT, proposed_at REAL,
+ confirmed_by TEXT, effective_at REAL, state TEXT);
 CREATE TABLE IF NOT EXISTS oob_frozen(payee TEXT PRIMARY KEY, reason TEXT, at REAL);"""
 
 
@@ -56,12 +62,52 @@ def needed(r: dict) -> int:
     return KINDS[r["kind"]]["approvals"] + (_amount(r["subject"]) >= THIRD_APPROVER_AT)
 
 
-def set_contact(payee: str, phone: str, by: str) -> None:
-    """Vendor master data. Maintained outside the request flow, so a request cannot bring its own number."""
-    people.get(by)
+def _contact_role(by: str) -> dict:
+    who = people.get(by)
+    if who["role"] not in CONTACT_ROLES:
+        raise VerifyError(f"只有 {'、'.join(sorted(CONTACT_ROLES))} 角色可以维护收款方的回拨号码")
+    return who
+
+
+def set_contact(payee: str, phone: str, by: str) -> str:
+    """Propose a vendor callback number. The number is the root of trust of a payee change, so one person cannot set it:
+    a second person confirms it, and a changed number takes effect only after CONTACT_COOLING_H. Returns the change id."""
+    _contact_role(by)
+    if not payee.strip() or not phone.strip():
+        raise VerifyError("收款方和号码不能为空")
+    cid = new_id("CC")
     with db(SCHEMA) as c:
-        c.execute("INSERT OR REPLACE INTO oob_contacts VALUES(?,?,?,?)", (payee, phone, by, time.time()))
-    emit("payee_contact_set", "verify", user=by, payee=payee)
+        c.execute("INSERT INTO oob_contact_changes VALUES(?,?,?,?,?,NULL,NULL,'proposed')", (cid, payee, phone, by, time.time()))
+    emit("payee_contact_proposed", "verify", id=cid, user=by, payee=payee)
+    return cid
+
+
+def confirm_contact(cid: str, by: str) -> float:
+    """A second person confirms a proposed number. Returns the time it takes effect."""
+    _contact_role(by)
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT * FROM oob_contact_changes WHERE id=?", (cid,)).fetchone()
+        if not r or r["state"] != "proposed":
+            raise VerifyError("没有待确认的号码变更")
+        if r["proposed_by"] == by:
+            raise VerifyError("提出变更的人不能自己确认")
+        first = _contact(c, r["payee"], at=float("inf")) is None
+        effective = time.time() + (0 if first else CONTACT_COOLING_H * 3600)
+        c.execute("UPDATE oob_contact_changes SET state='confirmed', confirmed_by=?, effective_at=? WHERE id=? AND state='proposed'",
+                  (by, effective, cid))
+    emit("payee_contact_confirmed", "verify", id=cid, user=by, payee=r["payee"], effective_at=effective, first=first)
+    return effective
+
+
+def _contact(c, payee: str, at: float | None = None) -> str | None:
+    """The callback number in force: the newest confirmed change that has taken effect, else a number from before changes were reviewed."""
+    at = time.time() if at is None else at
+    v = c.execute("SELECT phone FROM oob_contact_changes WHERE payee=? AND state='confirmed' AND effective_at<=? ORDER BY effective_at DESC LIMIT 1",
+                  (payee, at)).fetchone()
+    if v:
+        return v[0]
+    v = c.execute("SELECT phone FROM oob_contacts WHERE payee=?", (payee,)).fetchone()
+    return v[0] if v else None
 
 
 def request(kind: str, requester: str, channel: str, subject: dict) -> str:
@@ -86,10 +132,10 @@ def contact_for(rid: str) -> dict:
     with db(SCHEMA) as c:
         r = _load(c, rid)
         if r["kind"] == "payee_change":
-            v = c.execute("SELECT phone FROM oob_contacts WHERE payee=?", (r["subject"]["payee"],)).fetchone()
+            v = _contact(c, r["subject"]["payee"])
             if not v:
-                raise VerifyError("供应商主数据中没有这个收款方的登记号码，不能用请求中的号码代替")
-            return {"who": r["subject"]["payee"], "phone": v[0], "source": "供应商主数据"}
+                raise VerifyError("供应商主数据中没有这个收款方已生效的登记号码，不能用请求中的号码代替")
+            return {"who": r["subject"]["payee"], "phone": v, "source": "供应商主数据"}
     p = people.get(r["requester"])
     return {"who": p["name"], "phone": p["phone"], "source": "企业通讯录"}
 
@@ -149,15 +195,19 @@ def _ticket(r: dict) -> str:
     return base64.urlsafe_b64encode(hmac.digest(derive("oob-ticket"), body.encode(), "sha256")).decode().rstrip("=")
 
 
-def release(rid: str) -> str:
-    """Return the ticket that the payment, ERP or identity system must redeem before it acts."""
+def release(rid: str, by: str) -> str:
+    """Return the ticket that the payment, ERP or identity system must redeem within TICKET_TTL_MIN. `by` has been authenticated
+    by the caller, holds a role that may approve this kind of request, and is not the requester."""
+    who = people.get(by)
     r = status(rid)
+    if who["role"] not in KINDS[r["kind"]]["roles"] or by == r["requester"]:
+        raise VerifyError("只有有权批准这类请求的人（不是请求人）可以放行")
     if r["state"] != "waiting" or r["missing"]:
         raise VerifyError("不能放行：" + ("；".join(r["missing"]) if r["state"] == "waiting" else f"状态为 {r['state']}"))
     with db(SCHEMA) as c:
         if c.execute("UPDATE oob SET state='released', released_at=? WHERE id=? AND state='waiting'", (time.time(), rid)).rowcount != 1:
             raise VerifyError("请求状态已变化")
-    emit("oob_released", "verify", id=rid)
+    emit("oob_released", "verify", id=rid, user=by)
     return f"{rid}.{_ticket(r)}"
 
 
@@ -168,17 +218,23 @@ def redeem(ticket: str, subject: dict) -> str:
     with db(SCHEMA) as c:
         r = _load(c, rid)
         ok = hmac.compare_digest(mac.encode(), _ticket(r).encode()) and canonical(subject) == canonical(r["subject"])
-        done = ok and c.execute("UPDATE oob SET state='executed', executed_at=? WHERE id=? AND state='released'", (time.time(), rid)).rowcount == 1
+        fresh = r["released_at"] is not None and time.time() - r["released_at"] <= TICKET_TTL_MIN * 60
+        done = ok and fresh and c.execute("UPDATE oob SET state='executed', executed_at=? WHERE id=? AND state='released'",
+                                          (time.time(), rid)).rowcount == 1
     emit("oob_redeemed", "verify", id=rid, ok=bool(done))
     if not done:
-        raise VerifyError("放行凭证无效、已使用，或执行内容与批准内容不一致")
+        raise VerifyError("放行凭证无效、已使用、已过期，或执行内容与批准内容不一致")
     return rid
 
 
 def freeze(rid: str, by: str, reason: str) -> list[str]:
-    """Stop this request and every open request to the same payee."""
+    """Stop this request and every open request to the same payee. `by` is an active person in finance or security, or a person
+    who took part in this request (requester, callback operator, approver): a stranger cannot stop payments to a vendor."""
+    who = people.get(by)
     with db(SCHEMA) as c:
         r = _load(c, rid)
+        if who["role"] not in FREEZE_ROLES and by not in (r["requester"], r["callback_by"], *r["approvers"]):
+            raise VerifyError("只有财务、安全或参与这个请求的人可以冻结")
         payee = r["subject"].get("payee")
         ids = [rid] if not payee else [x["id"] for x in rows(c.execute("SELECT id, subject FROM oob WHERE state IN ('waiting','released')"))
                                        if _load(c, x["id"])["subject"].get("payee") == payee] or [rid]
@@ -204,14 +260,17 @@ def register(sub) -> None:
     x.add_argument("--by", required=True)
     x.add_argument("--channel", choices=sorted(CHANNELS), required=True, help="收到请求的渠道")
     x.add_argument("--subject", type=json.loads, required=True, help='JSON，例如 {"payee":"A","account":"…","amount":100}')
-    x = s.add_parser("contact", help="登记收款方的回拨号码")
+    x = s.add_parser("contact", help="提出收款方回拨号码的登记或变更，需要另一人确认")
     x.add_argument("payee")
     x.add_argument("--phone", required=True)
+    x.add_argument("--by", required=True)
+    x = s.add_parser("confirm-contact", help="确认另一人提出的号码；变更在冷静期后生效")
+    x.add_argument("id")
     x.add_argument("--by", required=True)
     for n in ("callback", "approve", "release", "freeze", "show"):
         x = s.add_parser(n)
         x.add_argument("id")
-        if n in ("callback", "approve", "freeze"):
+        if n in ("callback", "approve", "release", "freeze"):
             x.add_argument("--by", required=True)
         if n == "callback":
             x.add_argument("--channel", default="phone")
@@ -222,11 +281,15 @@ def register(sub) -> None:
 
     def run(a) -> int:
         if a.action == "request":
+            people.login(a.by)
             rid = request(a.kind, a.by, a.channel, a.subject)
             print(rid, "→ 回拨：", canonical(contact_for(rid)))
         elif a.action == "contact":
             people.login(a.by)
-            set_contact(a.payee, a.phone, a.by)
+            print(set_contact(a.payee, a.phone, a.by), "→ 需要另一人运行 verify confirm-contact")
+        elif a.action == "confirm-contact":
+            people.login(a.by)
+            print("生效时间：", time.strftime("%Y-%m-%d %H:%M", time.localtime(confirm_contact(a.id, a.by))))
         elif a.action == "callback":
             people.login(a.by)
             print(callback(a.id, a.by, a.channel, a.result))
@@ -236,8 +299,10 @@ def register(sub) -> None:
             people.login(a.by)
             print("还缺：", "；".join(approve(a.id, a.by)["missing"]) or "无，可以放行")
         elif a.action == "release":
-            print(release(a.id))
+            people.login(a.by)
+            print(release(a.id, a.by))
         elif a.action == "freeze":
+            people.login(a.by)
             print("已冻结：", "、".join(freeze(a.id, a.by, a.reason)) or "没有未执行的请求；收款方已加入冻结名单")
         else:
             for r in [status(a.id)] if a.action == "show" else listing():
