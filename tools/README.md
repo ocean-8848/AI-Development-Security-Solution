@@ -29,7 +29,7 @@
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `modelgw.py` |
-| K07 | 策略网关 | `gate` | `gate.py` |
+| K07 | 策略网关 | `gate` | `gate.py`、`mcphub.py` |
 | K08 | 护栏 | `guard` | `guard.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |

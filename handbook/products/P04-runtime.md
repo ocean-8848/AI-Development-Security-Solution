@@ -110,6 +110,9 @@ MVP 能做到：
 - 批准只对同一会话的同一组参数有效一次。批准只能由本人在终端完成。
 - 按设定的比例，在真正的请求之前先显示一条测试请求，测量审批人有没有看参数。测试请求永远不会执行。
 - 预算在调用前预留。Kill Switch 立即生效。每个决定写入哈希链日志。
+- 多人网关（`mcphub`）：企业内部的 MCP Server 放在一个网关后面，员工电脑上只配置网关的地址。网关只接受公司统一登录签给它的令牌，员工停用后立即拒绝；按角色列出和放行工具。
+- 每次调用换取下游凭证，不转发员工的登录令牌：能接受公司令牌的系统用令牌交换（K12），只对一个系统和一个范围有效；只认个人令牌的系统，由员工把令牌登记到网关的密钥库；只认服务账号的系统，请求中写明员工身份，并且只能接只读工具。R3 工具只能走令牌交换，要员工本人确认这一次调用，并由另一个人批准临时权限。
+- 检查员工电脑上的 Agent 配置：直连内部 MCP、配置中有明文令牌，都会报告。
 
 ```bash
 uv run adss gate pin examples/gateway.yaml          # 扫描并登记工具清单
@@ -119,6 +122,10 @@ uv run adss gate approve <编号>
 uv run adss gate drills                             # 测试请求的拦截率
 uv run adss gate kill <Agent>
 uv run adss gate verify                             # 校验审计日志
+uv run adss mcphub check examples/mcphub.yaml       # 每个角色能用哪些内部工具
+uv run adss mcphub serve examples/mcphub.yaml       # 以 HTTP 运行多人网关
+uv run adss mcphub token-put jira --catalog examples/mcphub.yaml --by <本人>
+uv run adss mcphub bypass ~/.claude.json --catalog examples/mcphub.yaml
 ```
 
 | 项目 | 内容 |
@@ -126,11 +133,11 @@ uv run adss gate verify                             # 校验审计日志
 | 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
 | 怎样起作用 | 拦截、记录。前提：移除 Agent 的直连工具和凭证，并隔离网关与 Agent |
 | 完全做到的控制 | [AGT-02](../chapters/07-agent-automation.md)、[AGT-03](../chapters/07-agent-automation.md)、[AGT-08](../chapters/07-agent-automation.md) |
-| 部分做到的控制 | [AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批；没有代表的用户、触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用；不吊销凭证<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
+| 部分做到的控制 | [AGT-05](../chapters/07-agent-automation.md)：多人网关只接受签给它的员工登录令牌，按角色开放工具，每次调用换取下游凭证，并检查电脑上的直连和明文令牌；用 K12 代替公司 OAuth 平台，没有实现 OAuth 登录流程、客户端注册和受保护资源元数据，不检查内部 MCP Server 本身是否拒绝没有令牌的请求<br>[IAM-06](../chapters/13-identity-access-secrets.md)：多人网关不转发员工的登录令牌，令牌交换得到的令牌只对一个系统有效；个人令牌和服务账号方式无法限定受众<br>[AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批，多人网关还记录员工、客户端名和所用的凭证；没有触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用；不吊销凭证<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
 | 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
 | 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36 |
-| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容 |
-| 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
+| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容。多人网关：一名员工的全部 Agent 共用一个信任等级，一个读到外部内容，其他的也降级，空闲 8 小时后重置，网关重启后也重置；个人令牌带着员工的全部权限；服务账号方式的过滤靠内部系统按请求头里的员工身份去做 |
+| 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标；多人网关还保管员工的个人令牌，一处失守影响全部员工。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
 | 实现难点 | **看得懂调用，看不懂意图。** 同一个工具可以安全，也可以危险，取决于参数和上下文。污点在长会话中只增不减。Shell 和浏览器工具几乎能做任何事，难以分级。 |
 | 降低方法 | 先记录，再阻断。把大工具拆成窄工具。T0 和 T1 触发的可撤销操作不进入人工确认。用测试请求测量拦截率，低于下限时减少确认或改为拒绝。配合 K14 和 K15 堵住旁路 |
 | 生产选择 | **自研**（策略引擎可选开源）。示例：策略引擎：OPA、Cedar |
