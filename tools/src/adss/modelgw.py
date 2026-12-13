@@ -71,7 +71,7 @@ class Config:
                 if t.max_data_level not in ("L1", "L2", "L3", "L4") or (t.api_key and not t.api_key.startswith("vault://")):
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
         for name, c in raw["callers"].items():
-            if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection"}:
+            if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection", "pseudonymize"}:
                 raise ValueError(f"{name}：未知字段 {bad}")
         return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120))
 
@@ -108,12 +108,44 @@ def _settle(who: dict, estimate: int, actual: int) -> None:
         c.executemany("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", [(actual - estimate, date.today().isoformat(), n) for n in who])
 
 
-def _inspect(messages: list, caller: dict) -> tuple[list, str, str, list[dict]]:
-    """Return (redacted messages, level before, level after, hits)."""
+LABELS = {"cn_mobile": "手机", "email": "邮箱", "cn_id_card": "身份证", "bank_card": "银行卡"}
+_PLACEHOLDER = re.compile(r"\[(?:%s)_\d+\]" % "|".join(LABELS.values()))
+
+
+class Pseudonyms:
+    """Reversible replacement for one request (USE-09). The model sees [手机_1]; the answer gets the real value back.
+    The table lives in memory for this request only: it is not logged and not sent. Secrets are never put back."""
+
+    def __init__(self):
+        self.fwd: dict[str, str] = {}
+        self.back: dict[str, str] = {}
+
+    def replace(self, text: str) -> str:
+        for name, _level, pattern, check in guard.PII:
+            def sub(m, name=name, check=check):
+                v = m.group(0)
+                if check and not check(v):
+                    return v
+                if v not in self.fwd:
+                    key = f"[{LABELS[name]}_{sum(k.startswith('[' + LABELS[name]) for k in self.back) + 1}]"
+                    self.fwd[v], self.back[key] = key, v
+                return self.fwd[v]
+            text = pattern.sub(sub, text)
+        return text
+
+    def restore(self, text: str) -> str:
+        return _PLACEHOLDER.sub(lambda m: self.back.get(m[0], m[0]), text) if self.back else text
+
+
+def _inspect(messages: list, caller: dict, pseudo: Pseudonyms | None = None) -> tuple[list, str, str, list[dict]]:
+    """Return (redacted messages, level before, level after, hits). With `pseudo`, personal data is replaced, not removed."""
     out, before, after, hits = [], "L1", "L1", []
 
     def one(text: str, role: str) -> str:
         nonlocal before, after
+        if pseudo is not None:
+            before = max(before, dlp.classify(text).level)
+            text = pseudo.replace(text)
         r = dlp.classify(text)
         before, after = max(before, r.level), max(after, r.clean_level)
         hits.extend(r.hits)
@@ -175,7 +207,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(403, f"没有获准使用模型 {alias}")
         if not isinstance(body.get("messages"), list) or not body["messages"]:
             raise Refused(400, "需要 messages")
-        messages, before, after, hits = _inspect(body["messages"], caller)
+        pseudo = Pseudonyms() if caller.get("pseudonymize") else None
+        messages, before, after, hits = _inspect(body["messages"], caller, pseudo)
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
         if after > caller.get("max_data_level", "L3"):
             raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
@@ -219,6 +252,11 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if isinstance(msg.get("content"), str):
             g = guard.check(msg["content"], "output", cfg.resource_hosts)
             msg["content"], out_hits = g.text, g.hits
+        if pseudo is not None:  # after the output check: the person's own data coming back is not a leak
+            msg["content"] = pseudo.restore(msg["content"]) if isinstance(msg.get("content"), str) else msg.get("content")
+            for t in msg.get("tool_calls") or []:
+                t["function"]["arguments"] = pseudo.restore(t["function"].get("arguments", ""))
+            log["pseudonyms"] = len(pseudo.back)
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
                 "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,

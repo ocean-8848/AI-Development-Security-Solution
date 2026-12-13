@@ -52,7 +52,7 @@
 | K27 | 工作流编排审计 | `workflow-check` | `workflow.py` |
 | K28 | 外部 Agent 准入 | `agent-admit` | `admission.py` |
 | K29 | AI 网关配置审计 | `gateway-check` | `gwaudit.py` |
-| K30 | AI 账号与浏览器管控 | `baseline` | `baseline.py` |
+| K30 | AI 账号与浏览器管控 | `baseline` | `aiclient.py`、`baseline.py` |
 | K31 | Agent 运行环境体检 | `runtime` | `runtime.py`、`runtime_probe.py` |
 | K32 | 云端研发环境检查 | `cloud-check` | `cloudenv.py` |
 <!-- /sync -->

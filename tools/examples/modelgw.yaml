@@ -6,4 +6,6 @@ models:
     - {id: qwen-token-plan/deepseek-v4.1-flash-1017, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2}
 callers:
   support-assistant: {models: [general], rpm: 30, daily_tokens: 500000, user_rpm: 10, user_daily_tokens: 50000, max_output: 2048, max_data_level: L3, images: false}
+  # pseudonymize: 模型看到 [手机_1] 这样的占位符，回答中换回原值。对照表只在本次请求的内存中
+  crm-writer: {models: [general], rpm: 10, daily_tokens: 200000, max_output: 1024, pseudonymize: true}
 resource_hosts: [example.com]     # 输出中，这些域名的图片可以保留；*.example.com 表示全部子域名

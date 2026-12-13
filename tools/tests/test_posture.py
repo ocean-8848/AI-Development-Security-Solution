@@ -521,3 +521,79 @@ def test_extensions(tmp_path):
     ext("c", name="Plain", permissions=["storage"])
     ext("d", name="AI ok", host_permissions=["<all_urls>"])
     assert [(x.file, x.rule) for x in baseline.extensions(tmp_path, ["d"])] == [("a", "H011"), ("b", "H011")]
+
+
+# ---------- K30 only the company AI gateway ----------
+
+GW = "https://ai-gw.corp.example"
+FAKE_ANT, FAKE_OAI = "sk-ant-" + "a1" * 15, "sk-proj-" + "b2" * 20
+
+
+def _home(tmp_path, claude_env=None, managed=None, rc="", codex=None, cont=None):
+    from adss import aiclient  # noqa: F401
+    h = tmp_path / "home"
+    (h / ".claude").mkdir(parents=True)
+    (h / ".claude/settings.json").write_text(json.dumps({"env": claude_env or {}}))
+    (h / ".zshrc").write_text(rc)
+    if codex is not None:
+        (h / ".codex").mkdir()
+        (h / ".codex/config.toml").write_text(codex)
+    if cont is not None:
+        (h / ".continue").mkdir()
+        (h / ".continue/config.json").write_text(json.dumps(cont))
+    m = tmp_path / "managed.json"
+    m.write_text(json.dumps(managed or {}))
+    return h, {"claude": m, "codex": tmp_path / "none.toml"}
+
+
+def test_aiclient_clean_computer_passes(tmp_path):
+    from adss import aiclient
+    h, man = _home(tmp_path, managed={"env": {"ANTHROPIC_BASE_URL": GW + "/anthropic"}, "allowedProviders": ["customEndpoint"]},
+                   rc=f"export OPENAI_BASE_URL={GW}/v1\nexport OPENAI_API_KEY=gw_personal_token_123\n",
+                   codex=f'model_provider = "corp"\n[model_providers.corp]\nbase_url = "{GW}/v1"\n',
+                   cont={"models": [{"provider": "openai", "apiBase": GW + "/v1", "apiKey": "gw_token"}]})
+    found = aiclient.check(h, GW, {"OPENAI_BASE_URL": GW + "/v1", "PATH": "/bin"}, man)
+    # Codex's address is in the user file only: a note, not a block.
+    assert rules(found) == {"E004"} and all(f.severity == Severity.LOW for f in found)
+
+
+def test_aiclient_finds_ways_around_the_gateway(tmp_path):
+    from adss import aiclient
+    h, man = _home(tmp_path, claude_env={"ANTHROPIC_API_KEY": FAKE_ANT},
+                   rc=f"export OPENAI_API_KEY={FAKE_OAI}\nexport OPENAI_BASE_URL=https://relay.cheap-api.example/v1\n"
+                      f"export MY_LLM_TOKEN={FAKE_ANT}\nexport ANTHROPIC_BASE_URL=https://ai-gw.corp.example.evil.example\n",
+                   codex='model_provider = "openai"\n', cont={"models": [{"provider": "anthropic", "apiKey": FAKE_ANT}]})
+    (h / ".codex/auth.json").write_text(json.dumps({"OPENAI_API_KEY": FAKE_OAI}))
+    found = aiclient.check(h, GW, {"DEEPSEEK_API_KEY": "sk-" + "c3" * 20}, man)
+    by = {}
+    for f in found:
+        by.setdefault(f.rule, []).append(f)
+    # env, .zshrc twice (a known name and a key under any name), Claude settings, Codex auth.json, Continue
+    assert len(by["E001"]) == 6 and {Path(f.file).name for f in by["E001"]} == {"环境变量", ".zshrc", "settings.json", "auth.json", "config.json"}
+    assert all(FAKE_ANT not in f.evidence and FAKE_OAI not in f.evidence for f in found)
+    assert sorted(f.evidence for f in by["E002"]) == ["ANTHROPIC_BASE_URL=https://ai-gw.corp.example.evil.example",
+                                                      "OPENAI_BASE_URL=https://relay.cheap-api.example/v1"]
+    assert {Path(f.file).name for f in by["E003"]} == {"managed.json", "config.toml", "config.json"}
+
+
+def test_aiclient_user_setting_alone_is_not_enough(tmp_path):
+    from adss import aiclient
+    h, man = _home(tmp_path, claude_env={"ANTHROPIC_BASE_URL": GW})
+    assert rules(aiclient.check(h, GW, {}, man)) == {"E004"}
+    # The managed file names the gateway but forbids the custom endpoint.
+    h, man = _home(tmp_path / "2", managed={"env": {"ANTHROPIC_BASE_URL": GW}, "allowedProviders": ["anthropic"]})
+    assert rules(aiclient.check(h, GW, {}, man)) == {"E004"}
+    # A gateway look-alike host does not count.
+    h, man = _home(tmp_path / "3", managed={"env": {"ANTHROPIC_BASE_URL": "https://ai-gw.corp.example.evil.example"}})
+    assert rules(aiclient.check(h, GW, {}, man)) == {"E003"}
+
+
+def test_aiclient_probe():
+    from adss import aiclient
+
+    def connect(h):
+        if h != "api.deepseek.com":
+            raise OSError("blocked")
+    found = aiclient.probe(connect=connect)
+    assert [f.file for f in found] == ["api.deepseek.com"] and rules(found) == {"E005"}
+    assert aiclient.probe(connect=lambda h: (_ for _ in ()).throw(OSError())) == []

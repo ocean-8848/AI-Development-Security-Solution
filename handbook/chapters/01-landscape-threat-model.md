@@ -62,7 +62,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
 | 员工把机密交给外部 AI | 批准清单写明数据等级；公司账号登录；出口检查并脱敏；误输入 24 小时内处理 | 9 条中 6 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[模型网关](../products/P04-runtime.md#k06)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10)、[研发 Agent 基线管理](../products/P05-posture.md#k13)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP 数据">1 份</span> | CLD-22、CLD-41、CLD-42、USE-01、USE-02、USE-06、USE-07、USE-09、USE-15 |
-| 影子 AI | 阻断页直接给出批准的工具；每月比对上网日志和报销；2 个工作日内答复例外申请 | 5 条中 3 条有产品，1 条完全做到：[影子 AI 发现](../products/P01-governance-people.md#k02) | <span class="tip" data-tip="OWASP MCP、OWASP Skill、OWASP 数据、CoSAI、微软">5 份</span> | CLD-45、GOV-10、GOV-13、USE-08、USE-12 |
+| 影子 AI | 阻断页直接给出批准的工具；每月比对上网日志和报销；2 个工作日内答复例外申请 | 5 条中 3 条有产品，1 条完全做到：[影子 AI 发现](../products/P01-governance-people.md#k02)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP MCP、OWASP Skill、OWASP 数据、CoSAI、微软">5 份</span> | CLD-45、GOV-10、GOV-13、USE-08、USE-12 |
 | 浏览器助手、会议机器人和连接器越界 | 用白名单管理；连接器单独审批；会议机器人先告知 | 4 条中 1 条有产品：[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP 数据、微软">2 份</span> | USE-04、USE-05、USE-11、USE-14 |
 | 过度依赖 AI，缺少辨别能力 | 对外内容由本人复核；入职和每年培训；只从公司渠道安装工具 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP LLM、NIST AI 600-1、微软">3 份</span> | PPL-01、PPL-02、PPL-03、PPL-06、USE-10 |
 | 深度伪造和 AI 钓鱼 | 高风险请求回拨核实；付款双人复核；每季度演练；30 分钟内冻结 | 7 条中 6 条有产品，2 条完全做到：[反钓鱼与上报](../products/P01-governance-people.md#k21)、[关键操作带外核验](../products/P01-governance-people.md#k22) | <span class="tip" data-tip="NIST AI 600-1、微软、TC260 框架">3 份</span> | PPL-04、PPL-05、PPL-07、PPL-08、PPL-09、PPL-10、PPL-11 |
