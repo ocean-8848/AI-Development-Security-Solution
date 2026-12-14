@@ -11,6 +11,10 @@
 
 ## 从哪里开始
 
+- **保护 AI**：从[业务方案和三个上线案例](handbook/chapters/19-scenario-tooling.md)选一个场景，再用[基线验收表](handbook/chapters/17-audit-checklist-maturity.md)第 3.4 节抽查。
+- **用 AI 做安全**：从[试点评估](handbook/chapters/22-ai-for-security.md)比较人工与辅助流程的质量和成本。
+- **审批投入**：看[实施路线图](handbook/chapters/18-implementation-roadmap.md)第 1 节，确定范围、预算和停止条件。
+
 | 你想 | 先看 | 用时（估计） |
 |---|---|---|
 | 知道这件事和我有什么关系 | [方案总览](handbook/README.md)第 1 节和第 5 节 | 10 分钟 |

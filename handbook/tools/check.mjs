@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { sourcesHash } from './sources.mjs';
 import { readTerms } from './terms.mjs';
 import { stale } from './sync.mjs';
@@ -156,6 +157,38 @@ for (const k of Object.keys(byPrefix)) expect(scoping.includes(`add('${k}'`) || 
 for (const m of (ch('18').match(/^## 3[\s\S]*?(?=^## 4)/m)?.[0] ?? '').matchAll(/^\| [^|\n]+ \| [^|\n]+ \| [^|\n]+ \| ([^|\n]+) \|$/gm)) if (!/^(对应控制|-+)/.test(m[1])) expect(/[A-Z]{3}-\d\d|全部/.test(m[1]), `第 18 章的任务没有写控制编号：${m[0].slice(0, 60)}`);
 const plan = ch('18'), baseline = [...plan.matchAll(/^\| ([A-Z]{3}-\d\d) \|[^|\n]*\|$/gm)].map(m => m[1]);
 expect(baseline.length > 30 && new Set(baseline).size === baseline.length, '第 18 章的基线表无法读取，或者有重复');
+const probes = [...ch('17').matchAll(/^\| `([A-Z]{3}-\d\d)` \| .+ \| .+ \|$/gm)].map(m => m[1]);
+expect(probes.length === baseline.length && baseline.every(id => probes.includes(id)), '基线验收样例与基线不一致');
+// Run the page's own selection rules without DOM or clipboard access.
+const select = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scoping.indexOf('var form =')) +
+  scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function steps(')) + `
+  f => { const {lv} = classify(f); return listControls(f, lv, pickControls(f, lv)).map(c => c.id); }`);
+function candidates(scen, d, t4 = false) {
+  return select({scen, data:[d], maxD:d, risk:0, exp:'emp', use:'personal', t4});
+}
+for (const d of [2, 3, 4]) {
+  const rag = candidates(['06'], d, true);
+  expect(!rag.some(id => id.startsWith('AGT-')), '只读 RAG 混入 Agent 控制');
+  expect(rag.includes('MDL-05') === (d >= 3), '模型版本评估范围错误');
+  const combined = candidates(['05','06','07'], d);
+  expect(['DEV-02','APP-05','AGT-07'].every(id => combined.includes(id)) && new Set(combined).size === combined.length, '组合场景漏选或重复');
+}
+const inspectScope = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scoping.indexOf('var form =')) +
+  scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function steps(')) + `
+  (key, changes) => {
+    const f = {...samples[key], ...changes};
+    const lv = classify(f).lv;
+    return ledger(f, lv, pickControls(f, lv));
+  }`);
+for (const [key, yes, no] of [['A','DEV-14','DEV-13'],['B','DAT-03','APP-13'],['C','AGT-16','AGT-13']]) {
+  const rows = inspectScope(key, {});
+  expect(rows.length === defs.size && new Set(rows.map(x=>x.id)).size === defs.size && rows.every(x=>x.reason && x.evidence), '全量台账缺项：'+key);
+  expect(rows.find(x=>x.id===yes).active && !rows.find(x=>x.id===no).active, '样板范围错误：'+key);
+}
+for (const value of ['yes','no','unknown']) {
+  const row = inspectScope('B',{tenant:value}).find(x=>x.id==='APP-13');
+  expect(row.active === (value !== 'no') && row.reason.includes({yes:'是',no:'否',unknown:'待确认'}[value]), '多租户判断错误：'+value);
+}
 for (const id of baseline) {
   expect(defs.get(id) === '必须', `基线控制 ${id} 不是"必须"`);
   expect(plan.slice(plan.indexOf('\n## 3')).includes(id), `基线控制 ${id} 没有安排时间（第 18 章第 3 节）`);
