@@ -75,6 +75,7 @@ MVP 能做到：
 - 只允许已登记并批准的模型。应用使用别名，网关固定到具体版本。
 - 按数据等级选择模型。超过模型上限的内容不发送。
 - 发送前脱敏，返回前检查输出。
+- 可还原替换：调用方配置 `pseudonymize: true` 后，手机号、邮箱、身份证号和银行卡号换成 `[手机_1]` 这样的占位符。同一个值在一次请求中用同一个占位符。回答和工具调用参数中的占位符在输出检查之后换回原值。对照表只在这次请求的内存中，不写日志，审计只记录替换的个数。密钥不替换，仍按原规则删除或拦截。
 - 应用和用户两级额度：每分钟请求数和每天令牌数。前一个模型失败时使用备用模型。
 
 ```bash
@@ -87,10 +88,10 @@ uv run adss modelgw disable <模型> --reason <原因>   # 立即停用一个模
 | 完整产品的能力 | 调用方认证；模型批准清单；版本固定；按数据等级路由；速率与费用上限；提示 DLP 接口；统一日志 |
 | 怎样起作用 | 拦截、记录。前提：网络阻断直连模型服务，应用改用网关地址 |
 | 完全做到的控制 | [MDL-03](../chapters/09-model-security.md)、[MDL-09](../chapters/09-model-security.md)、[MDL-10](../chapters/09-model-security.md)、[MDL-14](../chapters/09-model-security.md)、[MDL-15](../chapters/09-model-security.md)、[MDL-18](../chapters/09-model-security.md)、[CLD-36](../chapters/21-cloud-deployment-external-ai.md)、[CLD-37](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出，计数在同一主机的所有实例间共享；不跨主机共享，没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；只看名称，不向提供方核对<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
+| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[USE-09](../chapters/04-employee-ai-assistants.md)：自动脱敏，或可还原替换后在回答中换回原值；只识别有固定格式的字段，不识别姓名、地址和金额<br>[DAT-06](../chapters/10-data-security-privacy.md)：个人信息发送前删除或假名化；不删除不需要的字段，由调用方决定发送什么<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出，计数在同一主机的所有实例间共享；不跨主机共享，没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；只看名称，不向提供方核对<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
 | 设计参考 | LiteLLM、Envoy 类网关 |
 | 验证 | 自动化测试；真实模型 |
-| 局限 | 流式请求先完整检查再返回，首字延迟高；上游请求在线程池中同步转发，并发受线程池大小限制；配额和会话信任等级记在本机 SQLite，不跨主机共享；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；令牌用量先估算，后校正；不能按客户选择自带密钥。发送前检查请求中所有送到模型的文字（消息、名称、工具调用、tools、response_format、stop），拆在几段或几条消息之间的密钥直接拒绝（包括拆在多个工具的同名字段中；拆在不同名的字段、中间又夹着其他字段时找不到），拆开的注入合并后再查（调用方配置为拦截注入时，也合并它自己的多条消息）；`max_tokens` 必须是正整数；信任等级按会话取见过的最低值，并不低于调用方配置的下限，但会话编号由调用方给出，换一个新会话就能从下限重新开始；获准发送的图片和文件只检查其中的文字字段，不识别图片内容；用自己的话复述的敏感内容和没有攻击用语的注入找不到 |
+| 局限 | 只有 OpenAI 兼容的 `/v1/chat/completions`，没有 Anthropic 的 `/v1/messages`，Claude Code 不能直接接入；流式请求先完整检查再返回，首字延迟高；上游请求在线程池中同步转发，并发受线程池大小限制；配额和会话信任等级记在本机 SQLite，不跨主机共享；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；令牌用量先估算，后校正；不能按客户选择自带密钥。发送前检查请求中所有送到模型的文字（消息、名称、工具调用、tools、response_format、stop），拆在几段或几条消息之间的密钥直接拒绝（包括拆在多个工具的同名字段中；拆在不同名的字段、中间又夹着其他字段时找不到），拆开的注入合并后再查（调用方配置为拦截注入时，也合并它自己的多条消息）；`max_tokens` 必须是正整数；信任等级按会话取见过的最低值，并不低于调用方配置的下限，但会话编号由调用方给出，换一个新会话就能从下限重新开始；获准发送的图片和文件只检查其中的文字字段，不识别图片内容；用自己的话复述的敏感内容和没有攻击用语的注入找不到；可还原替换不识别姓名、地址等没有固定格式的内容，模型改写了占位符（例如写成"手机 1"）时不能换回 |
 | 引入的风险 | **集中全部密钥和对话；故障影响全部应用。** 网关失守等于全部上游密钥和全部对话失守。网关停止时，全部 AI 应用停止。缓存配置错误会把一个人的回答给另一个人。 |
 | 实现难点 | **兼容性、延迟和可用性。** 提供商的接口变化快，流式输出与内容检查互相矛盾。令牌计数不一致，额度难以精确。员工和应用可以直连提供商，绕过网关。 |
 | 降低方法 | 按最关键的系统管理（CLD-35 至 CLD-39）。多实例运行，并规定故障时的行为（CLD-46）。在提供商处只允许网关的地址 |
@@ -110,6 +111,9 @@ MVP 能做到：
 - 批准只对同一会话的同一组参数有效一次。批准只能由本人在终端完成。
 - 按设定的比例，在真正的请求之前先显示一条测试请求，测量审批人有没有看参数。测试请求永远不会执行。
 - 预算在调用前预留。Kill Switch 立即生效。每个决定写入哈希链日志。
+- 多人网关（`mcphub`）：企业内部的 MCP Server 放在一个网关后面，员工电脑上只配置网关的地址。网关只接受公司统一登录签给它的令牌，员工停用后立即拒绝；按角色列出和放行工具。
+- 每次调用换取下游凭证，不转发员工的登录令牌：能接受公司令牌的系统用令牌交换（K12），只对一个系统和一个范围有效；只认个人令牌的系统，由员工把令牌登记到网关的密钥库；只认服务账号的系统，请求中写明员工身份，并且只能接只读工具。R3 工具只能走令牌交换，要员工本人确认这一次调用，并由另一个人批准临时权限。
+- 检查员工电脑上的 Agent 配置：直连内部 MCP、配置中有明文令牌，都会报告。
 
 ```bash
 uv run adss gate pin examples/gateway.yaml          # 扫描并登记工具清单
@@ -119,6 +123,10 @@ uv run adss gate approve <编号>
 uv run adss gate drills                             # 测试请求的拦截率
 uv run adss gate kill <Agent>
 uv run adss gate verify                             # 校验审计日志
+uv run adss mcphub check examples/mcphub.yaml       # 每个角色能用哪些内部工具
+uv run adss mcphub serve examples/mcphub.yaml       # 以 HTTP 运行多人网关
+uv run adss mcphub token-put jira --catalog examples/mcphub.yaml --by <本人>
+uv run adss mcphub bypass ~/.claude.json --catalog examples/mcphub.yaml
 ```
 
 | 项目 | 内容 |
@@ -126,11 +134,11 @@ uv run adss gate verify                             # 校验审计日志
 | 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
 | 怎样起作用 | 拦截、记录。前提：移除 Agent 的直连工具和凭证，并隔离网关与 Agent |
 | 完全做到的控制 | [AGT-02](../chapters/07-agent-automation.md)、[AGT-03](../chapters/07-agent-automation.md)、[AGT-08](../chapters/07-agent-automation.md) |
-| 部分做到的控制 | [AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批；没有代表的用户、触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
+| 部分做到的控制 | [AGT-05](../chapters/07-agent-automation.md)：多人网关只接受签给它的员工登录令牌，按角色开放工具，每次调用换取下游凭证，并检查电脑上的直连和明文令牌；用 K12 代替公司 OAuth 平台，没有实现 OAuth 登录流程、客户端注册和受保护资源元数据，不检查内部 MCP Server 本身是否拒绝没有令牌的请求<br>[IAM-06](../chapters/13-identity-access-secrets.md)：多人网关不转发员工的登录令牌，令牌交换得到的令牌只对一个系统有效；个人令牌和服务账号方式无法限定受众<br>[AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批，多人网关还记录员工、客户端名和所用的凭证；没有触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
 | 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
 | 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36 |
-| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容；远程 MCP Server 的工具清单在每次调用前重新核对，但核对和调用是两次连接，中间仍有时间差，Server 也可以在描述不变时改变行为；`gate kill` 不要求登录（恢复要本人在终端确认）；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署 |
-| 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
+| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容；远程 MCP Server 的工具清单在每次调用前重新核对，但核对和调用是两次连接，中间仍有时间差，Server 也可以在描述不变时改变行为；`gate kill` 不要求登录（恢复要本人在终端确认）；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署。多人网关：一名员工的全部 Agent 共用一个信任等级，一个读到外部内容，其他的也降级，空闲 8 小时后重置，网关重启后也重置；个人令牌带着员工的全部权限；服务账号方式的过滤靠内部系统按请求头里的员工身份去做 |
+| 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标；多人网关还保管员工的个人令牌，一处失守影响全部员工。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
 | 实现难点 | **看得懂调用，看不懂意图。** 同一个工具可以安全，也可以危险，取决于参数和上下文。污点在长会话中只增不减。Shell 和浏览器工具几乎能做任何事，难以分级。 |
 | 降低方法 | 先记录，再阻断。把大工具拆成窄工具。T0 和 T1 触发的可撤销操作不进入人工确认。用测试请求测量拦截率，低于下限时减少确认或改为拒绝。配合 K14 和 K15 堵住旁路 |
 | 生产选择 | **自研**（策略引擎可选开源）。示例：策略引擎：OPA、Cedar |

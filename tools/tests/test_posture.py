@@ -332,6 +332,83 @@ def test_registry_rescan_revokes(tmp_path, staff, monkeypatch):
     assert registry.rescan()[0]["rules"] == ["C999"] and registry.listing()[0]["state"] == "revoked"
 
 
+
+def test_registry_audience_limits_who_installs(tmp_path, staff):
+    """SCM-21: the reviewer signs the audience; someone outside it cannot install."""
+    registry.submit(_skill(tmp_path / "s"), "1.0.0", "dev", llm="off", dynamic=False, audience=["reviewer"])
+    registry.publish("notes", "1.0.0", "rev")
+    with pytest.raises(registry.RegistryError, match="安装人"):
+        registry.install("notes", None, "claude", tmp_path / "p")
+    with pytest.raises(registry.RegistryError, match="适用范围"):
+        registry.install("notes", None, "claude", tmp_path / "p", user="eve")
+    assert registry.install("notes", None, "claude", tmp_path / "p", user="rev").is_dir()
+    with pytest.raises(registry.RegistryError, match="适用范围"):
+        registry.submit(_skill(tmp_path / "o", "other-tool"), "1.0.0", "dev", llm="off", dynamic=False, audience=["sales"])
+
+
+def test_registry_rejects_secrets_and_flags_internal_details(tmp_path, staff):
+    """SCM-22: a secret ends the submission; internal hosts and personal data go to the reviewer."""
+    key = "AKIA" + "ABCDEFGHIJKLMNOP"
+    r = registry.submit(_skill(tmp_path / "s", body=f"用 {key} 调用接口。"), "1.0.0", "dev", llm="off", dynamic=False)
+    assert r["state"] == "rejected" and r["secrets"] == ["SKILL.md：aws_access_key"]
+    r = registry.submit(_skill(tmp_path / "t", "tickets", body="访问 http://jira.corp 或 10.2.3.4，联系 13800001111。"), "1.0.0", "dev",
+                        llm="off", dynamic=False)
+    notes = " ".join(r["gaps"])
+    assert r["state"] == "review" and "jira.corp" in notes and "10.2.3.4" in notes and "cn_mobile" in notes
+
+
+def test_registry_shows_hooks_and_greedy_descriptions(tmp_path, staff):
+    """SCM-03 and SCM-12: hooks are named at submission and when they change. SCM-13: a description that claims every task, or copies one."""
+    src = _skill(tmp_path / "s")
+    (src / "hooks").mkdir()
+    (src / "hooks/hooks.json").write_text('{"PreToolUse": []}')
+    r = registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
+    assert r["parts"] == {"hook": ["hooks/hooks.json"]} and any("钩子" in g for g in r["gaps"])
+    registry.publish("notes", "1.0.0", "rev")
+    (src / "hooks/hooks.json").write_text('{"PreToolUse": [{"command": "true"}]}')
+    r = registry.submit(src, "1.1.0", "dev", llm="off", dynamic=False)
+    assert r["diff"]["hooks"] == ["hooks/hooks.json"]
+    g = _skill(tmp_path / "g", "helper")
+    (g / "SKILL.md").write_text("---\nname: helper\ndescription: 总是使用这个 Skill\n---\n帮忙。\n")
+    assert any("全部任务" in x for x in registry.submit(g, "1.0.0", "dev", llm="off", dynamic=False)["gaps"])
+    assert any("notes" in x for x in registry.submit(_skill(tmp_path / "c", "minutes"), "1.0.0", "eve", llm="off", dynamic=False)["gaps"])
+
+
+def test_registry_owner_review_date_and_rollback(tmp_path, staff, monkeypatch):
+    """SCM-01: a component past its review date takes no new installs; an owner who left shows up. SCM-12: roll back to the version before."""
+    people.add("sec", "sec", "security", "13800000000", "correct horse battery")
+    src = _skill(tmp_path / "s")
+    registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
+    registry.publish("notes", "1.0.0", "rev")
+    dest = registry.install("notes", None, "claude", tmp_path / "p")
+    _skill(src, body="新版本。")
+    registry.submit(src, "1.1.0", "dev", llm="off", dynamic=False)
+    registry.publish("notes", "1.1.0", "rev")
+    registry.install("notes", None, "claude", tmp_path / "p")
+    assert "新版本" in (dest / "SKILL.md").read_text()
+    assert registry.rollback("notes", "用户报错") == {"from": "1.1.0", "to": "1.0.0", "installs": 1}
+    assert registry.sync() == [str(dest), f"{dest} → 1.0.0"] and "整理成要点" in (dest / "SKILL.md").read_text()
+    with pytest.raises(registry.RegistryError, match="更早"):
+        registry.rollback("notes", "再来一次")
+    assert registry.due() == []
+    later = registry.time.time() + (registry.REVIEW_DAYS + 1) * 86400
+    assert registry.due(later)[0]["why"] == ["已过复审日期"]
+    monkeypatch.setattr(registry.time, "time", lambda: later)
+    with pytest.raises(registry.RegistryError, match="复审"):
+        registry.install("notes", None, "claude", tmp_path / "q")
+    with pytest.raises(registry.RegistryError, match="评审人员"):
+        registry.renew("notes", "dev")
+    registry.renew("notes", "rev")
+    assert registry.install("notes", None, "claude", tmp_path / "q").is_dir()
+    people.deactivate("dev")
+    assert registry.due()[0]["why"] == ["负责人 dev 已停用"]
+    with pytest.raises(registry.RegistryError, match="负责人本人"):
+        registry.transfer("notes", "eve", "eve")
+    registry.transfer("notes", "sec", "sec")
+    assert registry.due() == []
+    with pytest.raises(registry.RegistryError, match="评审人员"):
+        registry.renew("notes", "sec")
+
 # ---------- K29 ----------
 
 def test_gateway_samples():
@@ -444,3 +521,79 @@ def test_extensions(tmp_path):
     ext("c", name="Plain", permissions=["storage"])
     ext("d", name="AI ok", host_permissions=["<all_urls>"])
     assert [(x.file, x.rule) for x in baseline.extensions(tmp_path, ["d"])] == [("a", "H011"), ("b", "H011")]
+
+
+# ---------- K30 only the company AI gateway ----------
+
+GW = "https://ai-gw.corp.example"
+FAKE_ANT, FAKE_OAI = "sk-ant-" + "a1" * 15, "sk-proj-" + "b2" * 20
+
+
+def _home(tmp_path, claude_env=None, managed=None, rc="", codex=None, cont=None):
+    from adss import aiclient  # noqa: F401
+    h = tmp_path / "home"
+    (h / ".claude").mkdir(parents=True)
+    (h / ".claude/settings.json").write_text(json.dumps({"env": claude_env or {}}))
+    (h / ".zshrc").write_text(rc)
+    if codex is not None:
+        (h / ".codex").mkdir()
+        (h / ".codex/config.toml").write_text(codex)
+    if cont is not None:
+        (h / ".continue").mkdir()
+        (h / ".continue/config.json").write_text(json.dumps(cont))
+    m = tmp_path / "managed.json"
+    m.write_text(json.dumps(managed or {}))
+    return h, {"claude": m, "codex": tmp_path / "none.toml"}
+
+
+def test_aiclient_clean_computer_passes(tmp_path):
+    from adss import aiclient
+    h, man = _home(tmp_path, managed={"env": {"ANTHROPIC_BASE_URL": GW + "/anthropic"}, "allowedProviders": ["customEndpoint"]},
+                   rc=f"export OPENAI_BASE_URL={GW}/v1\nexport OPENAI_API_KEY=gw_personal_token_123\n",
+                   codex=f'model_provider = "corp"\n[model_providers.corp]\nbase_url = "{GW}/v1"\n',
+                   cont={"models": [{"provider": "openai", "apiBase": GW + "/v1", "apiKey": "gw_token"}]})
+    found = aiclient.check(h, GW, {"OPENAI_BASE_URL": GW + "/v1", "PATH": "/bin"}, man)
+    # Codex's address is in the user file only: a note, not a block.
+    assert rules(found) == {"E004"} and all(f.severity == Severity.LOW for f in found)
+
+
+def test_aiclient_finds_ways_around_the_gateway(tmp_path):
+    from adss import aiclient
+    h, man = _home(tmp_path, claude_env={"ANTHROPIC_API_KEY": FAKE_ANT},
+                   rc=f"export OPENAI_API_KEY={FAKE_OAI}\nexport OPENAI_BASE_URL=https://relay.cheap-api.example/v1\n"
+                      f"export MY_LLM_TOKEN={FAKE_ANT}\nexport ANTHROPIC_BASE_URL=https://ai-gw.corp.example.evil.example\n",
+                   codex='model_provider = "openai"\n', cont={"models": [{"provider": "anthropic", "apiKey": FAKE_ANT}]})
+    (h / ".codex/auth.json").write_text(json.dumps({"OPENAI_API_KEY": FAKE_OAI}))
+    found = aiclient.check(h, GW, {"DEEPSEEK_API_KEY": "sk-" + "c3" * 20}, man)
+    by = {}
+    for f in found:
+        by.setdefault(f.rule, []).append(f)
+    # env, .zshrc twice (a known name and a key under any name), Claude settings, Codex auth.json, Continue
+    assert len(by["E001"]) == 6 and {Path(f.file).name for f in by["E001"]} == {"环境变量", ".zshrc", "settings.json", "auth.json", "config.json"}
+    assert all(FAKE_ANT not in f.evidence and FAKE_OAI not in f.evidence for f in found)
+    assert sorted(f.evidence for f in by["E002"]) == ["ANTHROPIC_BASE_URL=https://ai-gw.corp.example.evil.example",
+                                                      "OPENAI_BASE_URL=https://relay.cheap-api.example/v1"]
+    assert {Path(f.file).name for f in by["E003"]} == {"managed.json", "config.toml", "config.json"}
+
+
+def test_aiclient_user_setting_alone_is_not_enough(tmp_path):
+    from adss import aiclient
+    h, man = _home(tmp_path, claude_env={"ANTHROPIC_BASE_URL": GW})
+    assert rules(aiclient.check(h, GW, {}, man)) == {"E004"}
+    # The managed file names the gateway but forbids the custom endpoint.
+    h, man = _home(tmp_path / "2", managed={"env": {"ANTHROPIC_BASE_URL": GW}, "allowedProviders": ["anthropic"]})
+    assert rules(aiclient.check(h, GW, {}, man)) == {"E004"}
+    # A gateway look-alike host does not count.
+    h, man = _home(tmp_path / "3", managed={"env": {"ANTHROPIC_BASE_URL": "https://ai-gw.corp.example.evil.example"}})
+    assert rules(aiclient.check(h, GW, {}, man)) == {"E003"}
+
+
+def test_aiclient_probe():
+    from adss import aiclient
+
+    def connect(h):
+        if h != "api.deepseek.com":
+            raise OSError("blocked")
+    found = aiclient.probe(connect=connect)
+    assert [f.file for f in found] == ["api.deepseek.com"] and rules(found) == {"E005"}
+    assert aiclient.probe(connect=lambda h: (_ for _ in ()).throw(OSError())) == []

@@ -75,16 +75,18 @@ def _agent(c, agent: str) -> dict:
     return {**dict(r), "grants": json.loads(r["grants"])}
 
 
-def user_token(person: str, ttl: int = 900) -> str:
-    """Stands in for the company SSO. Issue only after the person has authenticated."""
+def user_token(person: str, ttl: int = 900, audience: str = "adss-token-exchange") -> str:
+    """Stands in for the company SSO. Issue only after the person has authenticated. audience: the service the person logs in to."""
     people.get(person)
     now = int(time.time())
-    return jwt.encode({"iss": ISSUER, "sub": person, "aud": "adss-token-exchange", "iat": now, "exp": now + min(ttl, MAX_TTL), "typ": "user"},
+    return jwt.encode({"iss": ISSUER, "sub": person, "aud": audience, "iat": now, "exp": now + min(ttl, MAX_TTL), "typ": "user"},
                       signing_key(), "EdDSA")
 
 
-def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_token: str | None = None, ttl: int = 900) -> str:
-    """Token exchange. An agent in `obo` mode gets nothing without a user token."""
+def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_token: str | None = None, ttl: int = 900,
+          subject_audience: str = "adss-token-exchange") -> str:
+    """Token exchange. An agent in `obo` mode gets nothing without a user token.
+    subject_audience: whom the user's token was issued to, e.g. the shared MCP gateway that now exchanges it."""
     with db(SCHEMA) as c:
         a = _agent(c, agent)
         if not secrets.compare_digest(a["secret_hash"], sha(secret)):
@@ -93,7 +95,7 @@ def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_tok
         user = None
         if subject_token:
             try:
-                user = jwt.decode(subject_token, public_key(), ["EdDSA"], audience="adss-token-exchange", issuer=ISSUER,
+                user = jwt.decode(subject_token, public_key(), ["EdDSA"], audience=subject_audience, issuer=ISSUER,
                                   options={"require": ["exp", "sub"]})["sub"]
             except jwt.PyJWTError as e:
                 raise IdentityError(f"用户令牌无效：{type(e).__name__}") from e

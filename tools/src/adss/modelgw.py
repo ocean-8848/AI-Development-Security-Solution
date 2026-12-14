@@ -74,7 +74,7 @@ class Config:
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
         for name, c in raw["callers"].items():
             if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection",
-                                 "min_trust"}:
+                                 "min_trust", "pseudonymize"}:
                 raise ValueError(f"{name}：未知字段 {bad}")
             if c.get("min_trust", "T1") not in TRUST:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
@@ -173,16 +173,50 @@ def _texts(content) -> list[str]:
     return [p["text"] for p in content or [] if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)]
 
 
-def _inspect(messages: list, caller: dict, extra: dict | None = None) -> tuple[list, dict, str, str, list[dict]]:
+LABELS = {"cn_mobile": "手机", "email": "邮箱", "cn_id_card": "身份证", "bank_card": "银行卡"}
+_PLACEHOLDER = re.compile(r"\[(?:%s)_\d+\]" % "|".join(LABELS.values()))
+
+
+class Pseudonyms:
+    """Reversible replacement for one request (USE-09). The model sees [手机_1]; the answer gets the real value back.
+    The table lives in memory for this request only: it is not logged and not sent. Secrets are never put back."""
+
+    def __init__(self):
+        self.fwd: dict[str, str] = {}
+        self.back: dict[str, str] = {}
+
+    def replace(self, text: str) -> str:
+        for name, _level, pattern, check in guard.PII:
+            def sub(m, name=name, check=check):
+                v = m.group(0)
+                if check and not check(v):
+                    return v
+                if v not in self.fwd:
+                    key = f"[{LABELS[name]}_{sum(k.startswith('[' + LABELS[name]) for k in self.back) + 1}]"
+                    self.fwd[v], self.back[key] = key, v
+                return self.fwd[v]
+            text = pattern.sub(sub, text)
+        return text
+
+    def restore(self, text: str) -> str:
+        return _PLACEHOLDER.sub(lambda m: self.back.get(m[0], m[0]), text) if self.back else text
+
+
+def _inspect(messages: list, caller: dict, extra: dict | None = None,
+             pseudo: Pseudonyms | None = None) -> tuple[list, dict, str, str, list[dict]]:
     """Return (redacted messages, redacted pass-through fields, level before, level after, hits).
 
     Every string that reaches the model is checked: message text, text parts, names, tool call ids and arguments,
     and the pass-through fields (tools, response_format, stop). Text split over parts or messages is joined and checked again.
+    With `pseudo`, personal data is replaced by placeholders, not removed.
     """
     out, before, after, hits = [], "L1", "L1", []
 
     def one(text: str, role: str) -> str:
         nonlocal before, after
+        if pseudo is not None:
+            before = max(before, dlp.classify(text).level)
+            text = pseudo.replace(text)
         r = dlp.classify(text)
         before, after = max(before, r.level), max(after, r.clean_level)
         hits.extend(r.hits)
@@ -324,7 +358,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(403, f"没有获准使用模型 {alias}")
         if not isinstance(body.get("messages"), list) or not body["messages"]:
             raise Refused(400, "需要 messages")
-        messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS})
+        pseudo = Pseudonyms() if caller.get("pseudonymize") else None
+        messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS}, pseudo)
         log["trust"] = _session_trust(agent, session, max(claimed, caller.get("min_trust", "T1"),
                                                          "T4" if any(h["type"] == "injection" for h in hits) else "T0"))
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
@@ -375,6 +410,14 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if not isinstance(msg, dict):
             raise Refused(502, "上游模型返回的格式无效")
         msg = {k: _guard_output(msg[k], cfg.resource_hosts, out_hits) for k in ("role", "content", "tool_calls") if k in msg}
+        if pseudo is not None:  # after the output check: the person's own data coming back is not a leak
+            if isinstance(msg.get("content"), str):
+                msg["content"] = pseudo.restore(msg["content"])
+            for t in msg.get("tool_calls") or []:
+                f = t.get("function") if isinstance(t, dict) else None
+                if isinstance(f, dict) and isinstance(f.get("arguments"), str):
+                    f["arguments"] = pseudo.restore(f["arguments"])
+            log["pseudonyms"] = len(pseudo.back)
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
                 "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,

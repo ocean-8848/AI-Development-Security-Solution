@@ -92,7 +92,7 @@ uv run adss eval samples --llm off                 # 统计漏报和误报
 
 ### <a id="k04"></a>K04 内部制品仓库与 MCP 注册中心
 
-**企业内部的 Skill 市场：上架评审、签名、安装校验和撤销。**
+**企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销。**
 
 公共市场的组件随时可以改变。企业需要一个来源，知道谁评审过，也能一次撤掉所有安装。
 
@@ -100,16 +100,23 @@ MVP 能做到：
 
 - 提交时扫描，并保存扫描过的同一份字节。
 - 用沙箱（K14）运行组件自带的脚本，记录行为。
-- 由第二个人评审后签名。发布者不能评审自己的组件。
-- 安装时先校验签名和哈希，再解包。
-- 撤销后，每台设备同步时把组件移到隔离区。规则更新后，重新扫描已上架的组件。
+- 提交时拒绝含密钥的组件。内网地址、手机号等个人信息，以及插件包中的钩子，列给评审人确认。
+- 提醒评审人：描述声称适用于全部任务，或者与已上架 Skill 的描述大体相同。
+- 由第二个人评审后签名。发布者不能评审自己的组件。签名内容包括适用范围和复审日期。
+- 安装时先校验签名和哈希，再解包。限定了适用范围的组件，安装人的角色不在范围内就拒绝；过了复审日期的组件不能再安装。
+- 撤销后，每台设备同步时把组件移到隔离区。回滚时撤销最新版本，同步时装回上一个版本。规则更新后，重新扫描已上架的组件。
+- 移交负责人；列出过了复审日期、负责人已停用的组件。
 - 导出 CycloneDX 格式的 AI-BOM。
 
 ```bash
-uv run adss registry submit <Skill 目录> --version 1.0.0 --by <发布者>
+uv run adss registry submit <Skill 目录> --version 1.0.0 --by <发布者> --audience reviewer,security
 uv run adss registry publish <名称> 1.0.0 --by <评审人>
-uv run adss registry install <名称> --client claude
+uv run adss registry install <名称> --client claude --by <安装人>
 uv run adss registry revoke <名称> --reason <原因>    # 每台设备再运行 adss registry sync
+uv run adss registry rollback <名称> --reason <原因>  # 同步时装回上一个版本
+uv run adss registry due                            # 过了复审日期、负责人已停用的组件
+uv run adss registry transfer <名称> --to <新负责人> --by <负责人或安全人员>
+uv run adss registry renew <名称> --by <评审人>
 uv run adss registry bom
 uv run adss install skill <来源> --client claude     # 没有市场时：先扫描，再安装扫描过的副本
 uv run adss status                                  # 比对已安装的 Skill 和登记记录
@@ -120,10 +127,10 @@ uv run adss status                                  # 比对已安装的 Skill �
 | 完整产品的能力 | 唯一获取来源；版本锁定与哈希校验；隔离区；一键下架；生成 AI-BOM |
 | 怎样起作用 | 拦截、记录。前提：终端锁定安装来源，并定时运行同步和重扫 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-20](../chapters/05-ai-assisted-development.md)：撤销后列出安装并隔离本机 Skill；不覆盖其他扩展和其他主机<br>[AGT-04](../chapters/07-agent-automation.md)：安装前扫描并要求固定版本；不记录工具描述哈希<br>[SCM-01](../chapters/11-ai-supply-chain.md)：列出已发布 Skill 和已批准模型；不按系统生成，缺许可和模型哈希<br>[SCM-03](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-04](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-05](../chapters/11-ai-supply-chain.md)：提供内部 Skill 安装；不含模型和依赖，不阻断公共来源<br>[SCM-06](../chapters/11-ai-supply-chain.md)：Skill 版本不可覆盖并校验哈希；MCP 包只记录哈希，不校验<br>[SCM-12](../chapters/11-ai-supply-chain.md)：新版本重新扫描和评审，并列出文件、描述和权限声明的变化；只管 Skill，不管 MCP 服务器和插件<br>[SCM-15](../chapters/11-ai-supply-chain.md)：手动重扫已发布 Skill 并撤销；不定时，不比对恶意组件通报<br>[SCM-17](../chapters/11-ai-supply-chain.md)：输出 CycloneDX 清单；没有依赖 SBOM，不归档<br>[SCM-18](../chapters/11-ai-supply-chain.md)：撤销后停止安装并列出安装位置；不定位系统，不轮换凭证 |
+| 部分做到的控制 | [DEV-20](../chapters/05-ai-assisted-development.md)：撤销后列出安装并隔离本机 Skill；不覆盖其他扩展和其他主机<br>[AGT-04](../chapters/07-agent-automation.md)：安装前扫描并要求固定版本；不记录工具描述哈希<br>[SCM-01](../chapters/11-ai-supply-chain.md)：列出已发布 Skill 和已批准模型；登记负责人和复审日期，过期后停止新安装，列出过期和负责人已停用的组件。不按系统生成，缺许可和模型哈希；不自动下架无人接手的组件<br>[SCM-03](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；列出插件包中的钩子、命令、子 Agent 和 MCP 配置。动态测试没做成也能发布；不单独解析钩子的内容<br>[SCM-04](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-05](../chapters/11-ai-supply-chain.md)：提供内部 Skill 安装；不含模型和依赖，不阻断公共来源<br>[SCM-06](../chapters/11-ai-supply-chain.md)：Skill 版本不可覆盖并校验哈希；MCP 包只记录哈希，不校验<br>[SCM-12](../chapters/11-ai-supply-chain.md)：新版本重新扫描和评审，并列出文件、描述、权限声明和钩子的变化；能回滚到上一个已发布的版本。只管 Skill 目录，不管 MCP 服务器；不分批发布<br>[SCM-15](../chapters/11-ai-supply-chain.md)：手动重扫已发布 Skill 并撤销；不定时，不比对恶意组件通报<br>[SCM-13](../chapters/11-ai-supply-chain.md)：提醒声称适用于全部任务、与已上架 Skill 描述大体相同的描述，并拒绝相似的名称；不检查终端上组织、项目和个人目录中的同名 Skill<br>[SCM-17](../chapters/11-ai-supply-chain.md)：输出 CycloneDX 清单；没有依赖 SBOM，不归档<br>[SCM-18](../chapters/11-ai-supply-chain.md)：撤销后停止安装并列出安装位置；不定位系统，不轮换凭证<br>[SCM-21](../chapters/11-ai-supply-chain.md)：评审人签名适用范围，安装时按安装人的角色校验；按角色不按团队，挡不住复制已安装的文件，不由终端管理强制安装<br>[SCM-22](../chapters/11-ai-supply-chain.md)：上架时拒绝含密钥的组件，内网地址和个人信息交给评审人确认；不审批对外发布，不轮换密钥 |
 | 设计参考 | 插件市场清单；制品库冷静期 |
 | 验证 | 自动化测试 |
-| 局限 | 没有图形界面；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务；仓库是本机目录，没有中心服务；压缩包只限制总大小，不限制成员数量；下载只跟随指向 npm 和 PyPI 自己域名的 https 重定向 |
+| 局限 | 没有图形界面；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务；仓库是本机目录，没有中心服务；压缩包只限制总大小，不限制成员数量；下载只跟随指向 npm 和 PyPI 自己域名的 https 重定向。适用范围只按角色，人员没有团队信息；回滚装回的旧版本不再检查适用范围；内网地址只认私有 IP 段和 .internal、.corp 等后缀 |
 | 引入的风险 | **一次错误上架会影响全公司。** 市场是全公司的安装来源。签名密钥或管理员账号失守，等于向每台电脑发布代码。员工会认为市场里的内容不需要再判断。 |
 | 实现难点 | **审核速度跟不上更新速度。** 版本更新频繁，每次都要重新评审。有些插件在运行时拉取远程内容，锁定版本没有用。撤销需要推到每台终端，离线设备收不到。 |
 | 降低方法 | 发布者与评审者分离。签名密钥放进硬件。设冷静期。撤销后检查终端的实际状态 |

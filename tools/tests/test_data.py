@@ -100,7 +100,8 @@ def gw(monkeypatch):
         calls.append((json, headers))
         if json["model"] in state["fail"]:
             return httpx2.Response(500)
-        return httpx2.Response(200, json={"choices": [{"message": {"role": "assistant", "content": state["text"]}, "finish_reason": "stop", "logprobs": {}}],
+        msg = {"role": "assistant", "content": state["text"], **({"tool_calls": state["tools"]} if state.get("tools") else {})}
+        return httpx2.Response(200, json={"choices": [{"message": msg, "finish_reason": "stop", "logprobs": {}}],
                                           "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10}})
     monkeypatch.setattr(httpx2, "post", post)
     token = identity.issue("qa", secret, modelgw.AUDIENCE, ["model:invoke"])
@@ -130,6 +131,28 @@ def test_gateway_redacts_and_routes_by_level(gw):
     assert gw(DOC).status_code == 403 and len(gw.calls) == n  # an L3 text never falls back to an L2 model
     e = Audit().read()[-1]
     assert e["event"] == "model_call" and e["decision"] == "deny" and e["data_level"] == "L3"
+
+
+def test_gateway_replaces_personal_data_and_puts_it_back(gw):
+    """USE-09: the model sees placeholders; the answer shows the real values; the table is per request and never logged."""
+    text = "客户 13800138000，邮箱 zhang@corp.example，同事 13900139000，再确认 13800138000。密钥 AKIAIOSFODNN7EXAMPLE"
+    gw(text)
+    assert "13800138000" not in str(gw.calls[-1][0]) and "[已脱敏:cn_mobile]" in str(gw.calls[-1][0])  # off by default
+    gw.cfg.callers["qa"]["pseudonymize"] = True
+    gw.state["text"] = "请拨打 [手机_1] 或 [手机_2]，邮件 [邮箱_1]。[手机_7] 不在表中"
+    r = gw(text).json()["choices"][0]["message"]["content"]
+    sent = gw.calls[-1][0]["messages"][0]["content"]
+    assert sent.count("[手机_1]") == 2 and "[手机_2]" in sent and "[邮箱_1]" in sent
+    assert not any(v in sent for v in ("13800138000", "13900139000", "zhang@corp.example", "AKIAIOSFODNN7EXAMPLE"))
+    assert r == "请拨打 13800138000 或 13900139000，邮件 zhang@corp.example。[手机_7] 不在表中"
+    gw.state["tools"] = [{"id": "t1", "type": "function", "function": {"name": "sms", "arguments": '{"to": "[手机_1]"}'}}]
+    args = gw(text).json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+    assert args == '{"to": "13800138000"}'  # the tool runs at the person's side, with the real number
+    gw.state["tools"] = None
+    assert gw("你好").json()["choices"][0]["message"]["content"].startswith("请拨打 [手机_1]")  # another request has no table
+    log = Audit().path.read_text("utf-8")
+    calls = [e for e in Audit().read() if e["event"] == "model_call"]
+    assert "13800138000" not in log and [e.get("pseudonyms") for e in calls[-4:]] == [None, 3, 3, 0]
 
 
 def test_gateway_fallback_kill_registration(gw):

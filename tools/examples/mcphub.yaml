@@ -1,0 +1,25 @@
+# Example: the company's internal MCP servers behind one gateway (K07 mcphub). Names and hosts are made up.
+# Employees log in through the company OAuth platform; their agents only know the gateway's address.
+agent: mcp-hub                      # the gateway's identity in K12
+servers:
+  jira:                             # supports only personal tokens: the gateway keeps each person's token in the vault
+    url: https://jira-mcp.corp.example/mcp
+    auth: personal
+    token: jira-pat/{user}
+  release:                          # accepts tokens from the company OAuth platform: token exchange, one audience
+    url: https://release-mcp.corp.example/mcp
+    auth: exchange
+    audience: https://release.corp.example
+  analytics:                        # service account only: reading, filtered by the person the gateway names
+    url: https://bi-mcp.corp.example/mcp
+    auth: service
+    token: bi-service-account
+tools:
+  jira.search_issues: {server: jira, risk: R0, description: 按 JQL 搜索本人有权查看的问题}
+  jira.add_comment:   {server: jira, risk: R2, description: 在问题下发表评论}
+  release.list:       {server: release, risk: R0, scope: "release:read", description: 查看发版记录}
+  release.deploy_test: {server: release, risk: R2, scope: "release:deploy-test", roles: [employee], description: 发布到测试环境}
+  release.deploy_prod: {server: release, risk: R3, scope: "release:deploy-prod", roles: [employee], description: 发布到生产环境，需要临时权限}
+  analytics.query:    {server: analytics, risk: R1, roles: [business, finance], description: 查询本人有权查看的报表}
+limits:
+  calls_per_session: 200

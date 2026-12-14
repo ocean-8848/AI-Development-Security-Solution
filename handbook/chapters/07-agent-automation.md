@@ -178,7 +178,7 @@ stateDiagram-v2
 
 **AGT-04**（必须）只安装来自已审查来源的 MCP Server。理由：MCP Server 是可执行代码，其工具描述也是模型输入。安装时固定版本，并记录工具描述的哈希值。审查流程见 [11 AI 供应链](11-ai-supply-chain.md)。证据：MCP Server 清单；审查记录；配置中的版本锁定。
 
-**AGT-05**（必须）远程 MCP Server 必须认证调用方。理由：未认证的 Server 可被任何人调用。按 MCP 授权规范使用 OAuth 2.1。令牌受众必须限定为该 Server。禁止 Server 把收到的令牌透传给下游 API（细节见 [13 身份、权限与密钥](13-identity-access-secrets.md)）。证据：未带令牌的请求返回 401 的测试记录；令牌 `aud` 字段样例。
+**AGT-05**（必须）远程 MCP Server 必须认证调用方。理由：未认证的 Server 可被任何人调用。按 MCP 授权规范使用 OAuth 2.1。令牌受众必须限定为该 Server。禁止 Server 把收到的令牌透传给下游 API（细节见 [13 身份、权限与密钥](13-identity-access-secrets.md)）。企业内部的 MCP Server 统一经过公司的 MCP 网关接入：员工用公司统一登录，网关按角色开放工具，每次调用换取只对一个 Server 有效的凭证；员工电脑上不存放内部系统的令牌。不支持令牌交换的内部系统，个人令牌由网关保管；只认服务账号的系统只接入只读工具。做法见 13 章 5.4 节。证据：未带令牌的请求返回 401 的测试记录；令牌 `aud` 字段样例；员工电脑上 Agent 配置的检查结果，没有直连内部 MCP 的地址和明文令牌。
 
 **AGT-06**（必须）S2–S3 级 Agent 上线前完成红队测试。理由：矩阵的配置错误只能通过攻击验证发现。测试必须覆盖：间接提示注入、有毒工作流、工具描述投毒、工具遮蔽、预算耗尽。证据：红队报告；问题关闭记录。
 
@@ -234,15 +234,15 @@ Agent 事故的定级、证据和处置见 DET-15。
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-03、AGT-08 | AGT-07、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-23 |
+| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-03、AGT-08 | AGT-05、AGT-07、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-23 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | AGT-01 |
 | [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | AGT-04 |
-| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、安装校验和撤销 | — | AGT-04 |
+| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | — | AGT-04 |
 | [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | AGT-06 |
 | [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AGT-10 |
 | [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | AGT-21 |
 
-MVP 没有覆盖的控制：AGT-05、AGT-15、AGT-16、AGT-17、AGT-18、AGT-22、AGT-25。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：AGT-15、AGT-16、AGT-17、AGT-18、AGT-22、AGT-25。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 
@@ -455,6 +455,7 @@ MCP（Model Context Protocol）：一个开放协议，规定 AI 应用怎样发
 | 版本更新后行为改变（Rug Pull） | 禁止自动更新；更新走准入流程 | AGT-04 |
 | 远程 Server 未认证 | OAuth 认证；令牌受众限定为该 Server | AGT-05、IAM-06 |
 | 令牌透传 | Server 用令牌交换获取下游令牌，不转发用户令牌 | IAM-06 |
+| 员工电脑上存放内部系统的令牌，直连内部 MCP | 内部 MCP 统一经过公司网关；网关按角色开放工具，每次调用换取下游凭证 | AGT-05、IAM-06 |
 | 本地 stdio Server 越权 | 沙箱运行；不挂载凭证目录；出站白名单 | AGT-18、CLD-10 |
 | 一个 Server 暴露过多工具 | 在客户端或网关按 Agent 过滤可见工具 | AGT-02 |
 
