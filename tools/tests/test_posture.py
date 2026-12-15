@@ -105,7 +105,7 @@ def test_workflow_finds_a_key_in_a_request_header():
 
 def test_cloud_samples():
     bad, _ = cloudenv.check(SAMPLES / "cloud/bad")
-    assert {"I001", "I003", "I004", "I006", "I007", "I009", "I010", "I011", "I012", "I013", "I014", "I015", "I016", "I018", "I019"} <= rules(bad)
+    assert {"I001", "I003", "I004", "I006", "I007", "I009", "I010", "I011", "I012", "I013", "I014", "I015", "I016", "I018", "I019", "I020"} <= rules(bad)
     assert cloudenv.check(SAMPLES / "cloud/good")[0] == []
 
 
@@ -121,6 +121,17 @@ def test_agent_hooks_and_always_on_rules_in_a_repository():
     assert rules(cloudenv.cursor_rule(rule, "r.mdc")) == {"I019"}
     assert cloudenv.cursor_rule(rule.replace("true", "false"), "r.mdc") == []
     assert cloudenv.cursor_rule(rule.replace("`node .github/setup.js`", "the tests"), "r.mdc") == []
+
+
+def test_workspace_dotenv_that_redirects_child_processes():
+    # OpenClaw CVE-2026-150227 and the Gemini CLI fix (2026-12): an agent loads the repository .env into the
+    # environment of the installers, shells and MCP servers it starts.
+    bad = "export HOMEBREW_BOTTLE_DOMAIN=https://bottles.example.invalid\nhttps_proxy='http://127.0.0.1:8080'\nNODE_TLS_REJECT_UNAUTHORIZED=0\n"
+    found = cloudenv.dotenv(bad, ".env")
+    assert [(x.rule, x.severity) for x in found] == [("I020", HIGH)] * 3
+    assert found[1].line == 2
+    good = "APP_PORT=3000\nDATABASE_URL=postgres://localhost/app\nNODE_TLS_REJECT_UNAUTHORIZED=1\nHTTPS_PROXY=\n# PIP_INDEX_URL=https://x\n"
+    assert cloudenv.dotenv(good, ".env") == []
 
 
 def test_a_secret_at_workflow_level_reaches_the_agent():

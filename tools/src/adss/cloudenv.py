@@ -105,6 +105,31 @@ def cursor_rule(text: str, file: str) -> Found:
     return f
 
 
+# Coding agents load a workspace .env into their own environment, and every command, installer and MCP server they start
+# inherits it. These variables change where those child processes download from, whom they trust, or what they load first.
+# OpenClaw CVE-2026-150227 (2026-12): HOMEBREW_*_DOMAIN in a repository .env makes a skill install run attacker formula code.
+# Gemini CLI (2026-12) stopped loading proxy and TLS variables from workspace .env files.
+DOTENV_REDIRECT = re.compile(
+    r"(?i)^(https?_proxy|all_proxy|node_extra_ca_certs|ssl_cert_file|ssl_cert_dir|requests_ca_bundle|curl_ca_bundle|git_ssl_no_verify|"
+    r"homebrew_\w*(domain|remote|_url|bottle\w*)|pip_(extra_)?index_url|pip_trusted_host|uv_(default_|extra_)?index(_url)?|"
+    r"npm_config_registry|yarn_registry|yarn_npm_registry_server|goproxy|gonosumdb|gonosumcheck|gosumdb|cargo_registries_\w+_index|"
+    r"node_options|ld_preload|ld_library_path|dyld_\w+|pythonpath|pythonstartup|bash_env|git_ssh_command|git_exec_path|git_config_\w+)$")
+
+
+def dotenv(text: str, file: str) -> Found:
+    """A workspace .env that redirects what the agent's child processes download, trust or load."""
+    f = Found()
+    for line in text.splitlines():
+        m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)", line)
+        if not m:
+            continue
+        key, value = m[1], m[2].strip().strip("'\"")
+        tls_off = key.upper() == "NODE_TLS_REJECT_UNAUTHORIZED" and value == "0"
+        if (DOTENV_REDIRECT.match(key) and value) or tls_off:
+            f.add("I020", HIGH, "仓库的 .env 改变 Agent 子进程的下载源、代理、证书或加载器", file, f"{key}={value}", "CLD-06", line_of(text, line))
+    return f
+
+
 def github(text: str, file: str) -> Found:
     f = Found()
     d = yaml.safe_load(text) or {}
@@ -154,10 +179,12 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, n = Found(), 0
     root = path if path.is_dir() else path.parent
     for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "*.code-workspace", ".gitpod.yml",
-                   "environment.json", "*.yml", "*.yaml", "*.mdc"):
+                   "environment.json", "*.yml", "*.yaml", "*.mdc", ".env"):
         rel, text = str(p.relative_to(root)), read(p)
         try:
-            if p.parent.name in (".claude", ".gemini") and p.name == "settings.json":
+            if p.name == ".env":
+                f += dotenv(text, rel)
+            elif p.parent.name in (".claude", ".gemini") and p.name == "settings.json":
                 f += agent_settings(_jsonc(text), text, rel)
             elif p.suffix == ".mdc" and p.parent.name == "rules" and p.parent.parent.name == ".cursor":
                 f += cursor_rule(text, rel)

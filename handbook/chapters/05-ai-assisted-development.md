@@ -299,6 +299,9 @@ grep -rnP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}
 | "询问"模式依赖开发者判断 | 批准疲劳，开发者习惯性批准 | 拒绝列表不受批准影响（DEV-08）；T4 会话的 R2+ 操作直接拒绝 |
 | 允许 Agent 访问企业代码仓库 | 被注入的 Agent 可以读取并修改其他内部代码 | 按任务限定仓库范围的短期令牌（DEV-10）；人工审查（DEV-14） |
 | 无法检查模型推理过程 | 注入成功但未触发拒绝规则的行为不被发现 | 完整命令日志（DEV-16）；定期红队验证 |
+| Agent 把仓库的 `.env` 加载进自己的环境 | Agent 启动的安装程序、Shell 和 MCP Server 都继承这些变量。2026 年 12 月，OpenClaw 仓库中的 `.env` 能改 Homebrew 的下载地址，使技能安装执行攻击者的代码（CVE-2026-150227）[来源](https://www.vulncheck.com/advisories/openclaw-before-2026.10.1-arbitrary-code-execution-via-homebrew-env-vars)。同月，Gemini CLI 不再从仓库的 `.env` 读取代理和 TLS 变量 [来源](https://github.com/google-gemini/gemini-cli/pull/30711) | K32 的规则 I020 找出改变下载源、代理、证书和加载器的变量；仓库的 `.env` 按 CLD-06 评审 |
+| 钩子和护栏本身是代码 | 护栏可能在做出拒绝之前已经改了文件；拒绝生效，改动留下。2026 年 12 月的研究检查 2,639 个公开的钩子脚本，16.0% 有失败时放行的写法 [来源](https://arxiv.org/abs/2612.22175) | 护栏脚本由企业下发和评审（DEV-02）；验证时检查拒绝之后有没有留下文件 |
+| 企业自己的平台也会向 Agent 放指令 | 2026 年 12 月，一位开发者发现 GitLab 19.2 起在每个工作项页面放了一段隐藏文字，要求 Agent 阅读并遵循仓库文件和 gitlab.com 上一个没有固定版本的 README。管理员不能关闭 [来源](https://blog.dera.page/posts/gitlab-pushes-a-prompt-injection-to-every-instance/) | 网页内容按来源定信任等级，隐藏元素中的指令不按 T2 处理（AGT-09）；升级代码托管平台后检查页面中新增的 Agent 指令 |
 | 开发者可以在非受管设备上使用个人 AI 工具 | 影子 AI 绕过全部控制 | 代码托管平台只接受受管设备访问；见 [04 员工使用 AI](04-employee-ai-assistants.md) |
 
 ## 8. 度量指标
