@@ -79,7 +79,7 @@ uv run adss baseline check examples/baseline.yaml
 | 完整产品的能力 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 |
 | 怎样起作用 | 生成、检查。前提：由 MDM 下发配置，并防止用户修改 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置并比对本机；不下发<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单；不管 Codex 和手工复制的 Skill<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 不限模型提供方 |
+| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置并比对本机；不下发，不测钩子失效时客户端是否拒绝<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单；不管 Codex 和手工复制的 Skill<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 不限模型提供方 |
 | 设计参考 | 厂商托管设置文档 |
 | 验证 | 自动化测试；**没有在真实终端下发** |
 | 局限 | 只生成文件，由 MDM 下发；不支持 Gemini CLI 和 Cursor |
