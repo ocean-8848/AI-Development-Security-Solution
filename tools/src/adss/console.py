@@ -39,6 +39,30 @@ def _state(state: str, good: str, other: str = "bad") -> tuple[str, str]:
     return state, "ok" if state == good else other
 
 
+def _fleet():
+    from .fleet_history import dashboard
+    d = dashboard()
+    if not d['batch']:
+        return []
+    active = {(t['device'], t['asset']): t['owner'] for t in d['tickets'] if not t['closed']}
+    status = {'denied': ('禁止', 'bad'), 'review': ('待核', 'warn'), 'approved': ('批准', 'ok')}
+    results = {None:'待复测', 'verified':'复测通过', 'stale':'无新批次', 'present':'仍存在', 'unknown':'待补查'}
+    coverage = {'missing':'未报', 'partial':'部分', 'unsupported':'不支持', 'complete':'完整'}
+    return [
+        (f"AI 终端盘点 · 批次 {d['batch']} · 待补查 {len(d['unknown'])} / {len(d['devices'])} 台",
+         _table(['设备','用户代号','客户端','资产版本','策略','整改负责人'],
+                [[r['device'], r['user'] or '—', r['client'], r['key'], status[r['status']],
+                  active.get((r['device'],r['key']), '—' if r['status']=='approved' else '待分派')]
+                 for r in d['observations']], '本次无资产记录，请先检查覆盖状态。')),
+        ('覆盖与变化', _table(['设备','本次覆盖'], [[k,coverage[v]] for k,v in d['devices'].items()], '') +
+         _table(['设备','客户端','资产版本','与上批比较'], d.get('changes', []), '无可展示的变化。')),
+        ('移除工单', _table(['编号','设备','资产','负责人','期限','复测批次','复核人','结果'],
+         [[t['id'],t['device'],t['asset'],t['owner'],t['due'],t['checked'] or '—',t['reviewer'] or '—',results[t['result']]]
+          for t in d['tickets']], '暂无工单。')),
+        ('最近盘点', _table(['批次','采集时间 UTC','摘要前 16 位'],
+                       [[b['id'],b['observed'],b['digest'][:16]] for b in d['history']], ''))]
+
+
 def page() -> str:
     """Everything in here can contain text that an attacker wrote, so every value is escaped and the page runs no script."""
     audit = Audit()
@@ -58,6 +82,7 @@ def page() -> str:
     ]
     skip = {"time", "prev", "event", "component", "agent", "user"}
     parts = [
+        *_fleet(),
         ("告警", _table(
             ["时间", "等级", "规则", "对象", "次数", "编号"],
             [[when(a["last"]), (a["severity"], a["severity"]), f"{a['rule']} {a['title']}", a["grp"], a["count"], a["id"]] for a in reversed(al)],
@@ -94,7 +119,7 @@ def page() -> str:
             "还没有记录。")),
     ]
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ADSS 控制台</title><style>{CSS}</style><main>
-<h1>ADSS 控制台</h1><p>只读。批准、处置和恢复在终端中由本人完成。</p><div class="nums">{"".join(f'<div class="num"><b class="{c}">{v}</b><span>{t}</span></div>' for t, v, c in nums)}</div>
+<h1>ADSS 控制台</h1><p><a href="/fleet">Agent Security · 打开资产分析中心 →</a></p><p>只读。批准、处置和恢复在终端中由本人完成。</p><div class="nums">{"".join(f'<div class="num"><b class="{c}">{v}</b><span>{t}</span></div>' for t, v, c in nums)}</div>
 {"".join(f"<section><h2>{t}</h2>{b}</section>" for t, b in parts)}</main></html>"""
 
 
@@ -108,25 +133,32 @@ def app(token: str, port: int):
         if request.headers.get("host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
             return PlainTextResponse("Host 无效", 421)
         if hmac.compare_digest(request.query_params.get("token", "").encode(), token.encode()):
-            r = RedirectResponse("/", 303)
+            r = RedirectResponse(request.url.path, 303)
             r.set_cookie("adss", token, httponly=True, samesite="strict")
             return r
         if not hmac.compare_digest(request.cookies.get("adss", "").encode(), token.encode()):
             return PlainTextResponse("需要启动时显示的地址", 401)
-        return HTMLResponse(await run_in_threadpool(page),
+        if request.url.path == '/fleet':
+            from .fleet_console import render
+            body = await run_in_threadpool(render, request.query_params)
+        else:
+            body = await run_in_threadpool(page)
+        return HTMLResponse(body,
                             headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
                                      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
-    return Starlette(routes=[Route("/", home)])
+    return Starlette(routes=[Route("/", home), Route("/fleet", home)])
 
 
 def register(sub) -> None:
     p = sub.add_parser("console", help="本地只读控制台")
     p.add_argument("--port", type=int, default=8795)
 
-    def go(a) -> int:
-        import uvicorn
-        token = secrets.token_urlsafe(24)
-        print(f"打开 http://127.0.0.1:{a.port}/?token={token}", flush=True)
-        uvicorn.run(app(token, a.port), host="127.0.0.1", port=a.port, log_level="warning")
-        return 0
-    p.set_defaults(fn=go)
+    p.set_defaults(fn=lambda args: serve(args.port))
+
+
+def serve(port, path='/'):
+    import uvicorn
+    token = secrets.token_urlsafe(24)
+    print(f"打开 http://127.0.0.1:{port}{path}?token={token}", flush=True)
+    uvicorn.run(app(token, port), host="127.0.0.1", port=port, log_level="warning")
+    return 0

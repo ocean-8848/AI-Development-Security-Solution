@@ -263,6 +263,7 @@ def register(sub) -> None:
     x.add_argument("policy", type=Path), x.add_argument("--out", type=Path, required=True)
     x = s.add_parser("check", help="只读比对本机的托管配置")
     x.add_argument("policy", type=Path), x.add_argument("--claude", type=Path), x.add_argument("--codex", type=Path)
+    x.add_argument('--format', choices=['text','json'], default='text')
     x = s.add_parser("accounts", help="从代理日志找出个人账号")
     x.add_argument("log", type=Path), x.add_argument("--company", action="append", required=True, metavar="域名或组织 ID")
     x = s.add_parser("extensions", help="检查浏览器扩展目录")
@@ -279,7 +280,7 @@ def register(sub) -> None:
         if a.action == "check":
             plat = "darwin" if sys.platform == "darwin" else "linux"
             live = {c: getattr(a, c) or Path(LIVE[c][plat]) for c in LIVE}
-            return conclude(drift(load(a.policy), live), "baseline", "本机托管配置")
+            return conclude(drift(load(a.policy), live), "baseline", "本机托管配置", a.format)
         if a.action == "accounts":
             f, notes = accounts(a.log.read_text("utf-8", "replace"), a.company)
             return conclude(f, "accounts", str(a.log), notes=notes)

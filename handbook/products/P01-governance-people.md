@@ -104,7 +104,8 @@ MVP 能做到：
 ```bash
 uv run adss shadow report <代理日志>                # 不给文件时，分析出站代理（K15）的记录
 uv run adss shadow blocklist                       # 输出要阻断的域名
-uv run adss shadow host                            # 本机的 AI 工具，只读
+uv run adss shadow host                            # 只查配置痕迹
+ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console  # macOS：保存盘点并启动本地控制台
 ```
 
 | 项目 | 内容 |

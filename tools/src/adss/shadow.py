@@ -135,10 +135,42 @@ def register(sub) -> None:
     x = s.add_parser("report", help="分析 Squid、dnsmasq 或 CSV 日志；不给文件时分析出站代理的记录")
     x.add_argument("log", type=Path, nargs="?")
     x.add_argument("--format", choices=["text", "json"], default="text")
+    local = s.add_parser('local', help='macOS 本机只读盘点并保存快照')
+    local.add_argument('--skill-dir', action='append', default=[], metavar='CLIENT=DIR', help='只读检查指定目录的一级子目录 SKILL.md')
+    local.add_argument('--mcp-config', action='append', default=[], metavar='CLIENT=FILE', help='只读检查指定 JSON/TOML MCP 配置')
+    local.add_argument('--model-config', action='append', default=[], metavar='CLIENT=FILE', help='仅盘点指定配置中的模型端点')
+    local.add_argument('--policy', type=Path, help='可信管理员提供的版本规则 JSON')
+    local.add_argument('--console', action='store_true', help='盘点后启动只读控制台')
+    local.add_argument('--port', type=int, default=8795)
+    fleet_parser = s.add_parser("fleet", help="只读汇总授权终端快照，反查组件影响范围")
+    fleet_parser.add_argument("batch", type=Path)
+    fleet_parser.add_argument("--observed", help="指定带时区的采集时间并保存批次")
+    for parser in (local, fleet_parser):
+        parser.add_argument('--check-result', action='append', default=[], metavar='DEVICE,CLIENT,KEY,MODULE=FILE', help='关联静态检查 JSON 结果')
+    s.add_parser('risks', help='输出风险体检报告 JSON').add_argument('--batch', type=int)
+    s.add_parser("history", help="查询盘点、变化与工单")
+    task = s.add_parser("assign", help="分派移除工单")
+    for field in ('device', 'key', 'owner', 'due'):
+        task.add_argument(field)
+    verify = s.add_parser("retest", help="复测移除工单")
+    verify.add_argument("ticket", type=int)
+    verify.add_argument("reviewer")
     s.add_parser("blocklist", help="输出未批准服务的域名")
     s.add_parser("host", help="列出本机安装过的 AI 工具")
 
     def run(a) -> int:
+        if a.action == 'risks':
+            from .fleet_risk import command
+            return command(a)
+        if a.action == 'local':
+            from . import fleet_local
+            return fleet_local.run(a)
+        if a.action in ('assign', 'history', 'retest'):
+            from .fleet_history import command
+            return command(a)
+        if a.action == "fleet":
+            from . import fleet
+            return fleet.run(a)
         if a.action == "blocklist":
             print("\n".join(blocklist()))
         elif a.action == "host":

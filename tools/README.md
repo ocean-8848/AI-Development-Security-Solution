@@ -24,7 +24,7 @@
 | 组件 | 名称 | 命令 | 模块（`src/adss/`） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `asset` | `assets.py` |
-| K02 | 影子 AI 发现 | `shadow` | `shadow.py` |
+| K02 | 影子 AI 发现 | `shadow` | `fleet.py`、`fleet_components.py`、`fleet_console.py`、`fleet_endpoints.py`、`fleet_history.py`、`fleet_local.py`、`fleet_risk.py`、`shadow.py` |
 | K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `modelfile.py`、`scan.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
