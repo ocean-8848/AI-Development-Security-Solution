@@ -9,6 +9,7 @@ import { readTerms } from './terms.mjs';
 import { stale } from './sync.mjs';
 import { draw } from './figures.mjs';
 import { audit as layers, ROOTS } from './layers.mjs';
+import { load as loadRadar, validate as validateRadar } from './radar.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -88,6 +89,9 @@ for (const p of sources) {
   for (const m of s.matchAll(/(?<![A-Za-z0-9])K\d{2}(?![\dA-Za-z])/g)) expect(K.includes(m[0]), `${rel(p)} 引用不存在的组件 ${m[0]}`);
   for (const m of s.matchAll(/(?<![A-Za-z])UC-\d{2}/g)) expect(m[0] === 'UC-00' || UC.includes(m[0]), `${rel(p)} 引用不存在的检测用例 ${m[0]}`);
 }
+
+// 4.1 Research radar: fields, 7-day window, no duplicates, and every chapter, control and component it names exists
+errors.push(...validateRadar(loadRadar(HB), { chapters: new Set(chapters.map(p => p.match(/\/(\d\d)-[^/]+$/)[1])), controls: new Set(defs.keys()), components: new Set(K) }));
 
 // 5. Components: catalogue (P00), product pages, matrix in chapter 19, market table (P09) and the research report
 const rowsOf = s => [...s.matchAll(/^\| (K\d{2}) /gm)].map(m => m[1]);

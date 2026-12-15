@@ -218,6 +218,8 @@ flowchart TB
 
 NIST AI RMF 1.0（NIST AI 100-1，2023-01 发布）定义四个核心功能：GOVERN、MAP、MEASURE、MANAGE。NIST AI 600-1（生成式 AI 配置文件，2024-07 发布）列出 12 类生成式 AI 风险，并给出对应的建议行动。两者均为自愿性框架。
 
+> 💡 注意：2026 年 12 月 9 日，NIST 发布 SI RMF 2.0 初步公开草案（NIST SP 2400-101 ipd）。它是 AI RMF 1.0 的后继版本，把"人工智能"改称"超级智能"（SI），核心仍是四个功能，征求意见到 2027 年 2 月 8 日。定稿之前，下表仍对照 1.0；定稿后在下一次季度更新（CMP-01）中重做对照。[草案原文](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.2400-101.ipd.pdf)
+
 | AI RMF 功能 | 要点 | 本方案对应 |
 |---|---|---|
 | GOVERN 1–2 | 政策、流程、角色与责任、培训 | GOV-02、GOV-05、GOV-06；PPL |
