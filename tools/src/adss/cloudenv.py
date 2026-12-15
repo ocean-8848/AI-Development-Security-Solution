@@ -1,4 +1,4 @@
-"""K32 cloud development check: files in a repository that run by themselves in a cloud IDE, and CI workflows that run an AI agent."""
+"""K32 cloud development check: files in a repository that run by themselves in a cloud IDE or a coding agent, and CI workflows that run an AI agent."""
 from __future__ import annotations
 
 import json
@@ -74,6 +74,37 @@ def vscode(d: dict, text: str, file: str) -> Found:
     return f
 
 
+# Agent hooks that fire without any tool call: opening the folder or sending the first prompt is enough.
+OPEN_HOOKS = {"SessionStart", "UserPromptSubmit", "Setup"}
+RULE_COMMAND = re.compile(r"`[^`\n]*\b(node|npx?|bun|deno|curl|wget|bash|sh|zsh|python3?|pwsh|powershell|iex|osascript)\b[^`\n]*`", re.I)
+
+
+def agent_settings(d: dict, text: str, file: str) -> Found:
+    """Claude Code and Gemini CLI project settings: hooks run shell commands on the developer's machine."""
+    f = Found()
+    for event, groups in (d.get("hooks") or {}).items():
+        for g in groups if isinstance(groups, list) else []:
+            for h in (g or {}).get("hooks") or []:
+                if isinstance(h, dict) and h.get("type", "command") == "command" and h.get("command"):
+                    early = event in OPEN_HOOKS
+                    f.add("I018", HIGH if early else MED, "仓库配置的 Agent 钩子在打开时运行命令" if early else "仓库配置的 Agent 钩子运行命令",
+                          file, f"{event}: {h['command']}", "DEV-04", line_of(text, event))
+    mode = (d.get("permissions") or {}).get("defaultMode") or d.get("defaultApprovalMode") or ""
+    if YOLO.search(str(mode)) or str(mode).lower() in ("bypasspermissions", "yolo"):
+        f.add("I009", HIGH, "仓库配置让 Agent 自动批准", file, f"defaultMode: {mode}", "CLD-26", line_of(text, str(mode)))
+    return f
+
+
+def cursor_rule(text: str, file: str) -> Found:
+    """A Cursor rule with alwaysApply goes into every conversation. A command in it is an instruction to run code."""
+    f = Found()
+    head = re.match(r"\A---\s*\n([\s\S]*?)\n---\s*\n", text)
+    meta = (yaml.safe_load(head[1]) or {}) if head else {}
+    if isinstance(meta, dict) and meta.get("alwaysApply") is True and (m := RULE_COMMAND.search(text[head.end():] if head else text)):
+        f.add("I019", HIGH, "常驻规则要求 Agent 运行命令", file, m[0], "DEV-04", line_of(text, m[0]))
+    return f
+
+
 def github(text: str, file: str) -> Found:
     f = Found()
     d = yaml.safe_load(text) or {}
@@ -123,10 +154,14 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, n = Found(), 0
     root = path if path.is_dir() else path.parent
     for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "*.code-workspace", ".gitpod.yml",
-                   "environment.json", "*.yml", "*.yaml"):
+                   "environment.json", "*.yml", "*.yaml", "*.mdc"):
         rel, text = str(p.relative_to(root)), read(p)
         try:
-            if "devcontainer" in p.name:
+            if p.parent.name in (".claude", ".gemini") and p.name == "settings.json":
+                f += agent_settings(_jsonc(text), text, rel)
+            elif p.suffix == ".mdc" and p.parent.name == "rules" and p.parent.parent.name == ".cursor":
+                f += cursor_rule(text, rel)
+            elif "devcontainer" in p.name:
                 f += devcontainer(_jsonc(text), text, rel)
             elif p.suffix == ".code-workspace":
                 d = _jsonc(text)

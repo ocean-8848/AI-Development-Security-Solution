@@ -164,6 +164,7 @@ uv run adss runtime --script > probe.py             # 在别处运行，再用 -
 MVP 能做到：
 
 - 检查开发容器、编辑器任务、终端环境变量和云端 Agent 的启动命令。
+- 检查仓库中编码 Agent 的配置：Claude Code 和 Gemini CLI 的钩子、Cursor 常驻规则中的命令。
 - 找出公开端口、主机凭证挂载和关闭工作区信任的设置。
 - 检查 CI 工作流：外部触发、写权限、密钥、没有锁定的 Action 和直接拼接的外部文本。
 - 指出编码和部署共用凭证的任务。
@@ -178,10 +179,10 @@ uv run adss cloud-check <自己的仓库>
 | 完整产品的能力 | 检查开发容器、编辑器自动任务、CI 工作流权限和云端 Agent 配置 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并；平台设置另外检查 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器和 IDE 任务；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置和关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI 和 VS Code 的全自动选项；不查其他客户端和命令行默认值 |
+| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器、IDE 任务、Agent 钩子和 Cursor 常驻规则；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置和关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI、VS Code 和仓库内 Claude Code、Gemini CLI 配置的全自动选项；不查用户级配置、其他客户端和命令行默认值 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
-| 局限 | 静态检查；看不到云平台和代码平台的在线设置 |
+| 局限 | 静态检查；看不到云平台和代码平台的在线设置。常驻规则只按命令写法识别，用自然语言描述的命令会漏报 |
 | 引入的风险 | **结果给出可投毒的仓库和流水线。** 发现清单告诉攻击者哪个流水线最容易利用。误报会拖慢合并。 |
 | 实现难点 | **线上设置不在代码中。** 自动执行的文件种类不断增加，规则总是落后。分支保护、密钥范围和环境审批在平台上设置，文件中看不到。 |
 | 降低方法 | 限制报告的访问。用平台接口补查在线设置。把自动执行的文件交给指定的人评审 |

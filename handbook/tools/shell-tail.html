@@ -2,7 +2,7 @@
 const { docs, nav, labs, mdMap } = DATA;
 const order = nav.flatMap(g => g.items);
 const groupName = Object.fromEntries(nav.map(g => [g.key, g.full || g.name]));
-const codeOf = id => id === 'home' ? '·' : id === 'guide' ? '规范' : id === 'examples' ? 'SOL' : (docs[id] && /^([A-Z]?\d\d[a-z]?)\s/.test(docs[id].title)) ? docs[id].title.split(/\s/)[0] : /^[atrb]\d\d$/.test(id) ? id.toUpperCase() : /^k\d\d$/.test(id) ? 'C' + id.slice(1) : id.replace(/^[cs]/, '');
+const codeOf = id => id === 'home' ? '·' : id === 'radar' ? '动态' : id === 'guide' ? '规范' : id === 'examples' ? 'SOL' : (docs[id] && /^([A-Z]?\d\d[a-z]?)\s/.test(docs[id].title)) ? docs[id].title.split(/\s/)[0] : /^[atrb]\d\d$/.test(id) ? id.toUpperCase() : /^k\d\d$/.test(id) ? 'C' + id.slice(1) : id.replace(/^[cs]/, '');
 const shortTitle = t => t.replace(/^[A-Z]?\d\d[a-z]?\s+/, '').replace(/^AI研发安全方案与产品.*$/, '方案总览');
 
 // ---------- sidebar ----------

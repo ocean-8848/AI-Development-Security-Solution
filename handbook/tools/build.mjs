@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { convert, titleOf } from './md2data.mjs';
 import { sourcesHash } from './sources.mjs';
 import { readTerms, annotate, targets } from './terms.mjs';
+import { load as loadRadar, page as radarPage, chapterSection, FILE as RADAR_FILE } from './radar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -69,8 +70,11 @@ const linkProducts = html => html.split(/(?=<h[23]>)/).map(sec => {
   return sec.split(/(<(a|pre|code|h[1-6])\b[\s\S]*?<\/\2>|<[^>]+>)/).map((s, i) => i % 3 === 2 ? '' : i % 3 ? s :
     s.replace(/(?<![\w-])K\d\d(?!\w)/g, k => products[k] && k !== own ? `<a class="kref" href="#${products[k].join('/')}" data-nav="${products[k].join('/')}">${k}</a>` : k)).join('');
 }).join('');
-const mdMap = {};
+const mdMap = { 'radar/README.md': 'radar' };
 for (const [f] of order) mdMap[f] = idOf(f);
+// The 研究动态 page comes right after the home page; it is built from radar/items.json, not from a Markdown file.
+nav.find(g => g.key === 'start').items.splice(1, 0, 'radar');
+const radar = loadRadar(ROOT), chapterFile = nn => path.basename(top.find(f => f.startsWith(`chapters/${nn}-`)));
 
 // Product pages define each component once: K07 in any text links to its section.
 const products = {};
@@ -79,10 +83,13 @@ for (const [f] of order) if (f.startsWith('products/')) for (const m of rd(f).ma
 const pictures = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'figures')).map(f => ['figures/' + f, rd('figures/' + f)]));
 const docs = {}, TERMS = readTerms(ROOT, idOf);
 for (const [file, group] of order) {
-  const md = rd(file);
   const id = idOf(file);
+  const latest = /^c\d\d$/.test(id) ? chapterSection(radar, id.slice(1)) : '';
+  const md = rd(file) + (latest ? '\n\n' + latest : '');
   docs[id] = { id, file, title: titleOf(md), group, html: annotate(linkProducts(convert(md, file, mdMap, { pictures })), id, TERMS) };
 }
+docs.radar = { id: 'radar', file: RADAR_FILE, title: '研究动态', group: 'start',
+  html: annotate(linkProducts(convert(radarPage(radar, chapterFile), 'radar/README.md', mdMap, { pictures })), 'radar', TERMS) };
 
 // Tool cards: read groups, numbers, descriptions and tags from interactive/index.html.
 const LAB_META = new Map();
