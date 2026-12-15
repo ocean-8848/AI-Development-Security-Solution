@@ -231,6 +231,12 @@ def release(rid: str, by: str) -> str:
 
 def redeem(ticket: str, subject: dict) -> str:
     """Called by the executing system with the values it is about to use. One use, exact values only."""
+    if 'grant' in subject:
+        raise VerifyError('预算订单只能通过预算账本核销')
+    return _redeem(ticket, subject)
+
+
+def _redeem(ticket: str, subject: dict) -> str:
     import hmac
     rid, _, mac = ticket.partition(".")
     with db(SCHEMA) as c:
@@ -303,8 +309,12 @@ def register(sub) -> None:
         if n == "freeze":
             x.add_argument("--reason", required=True)
     s.add_parser("list")
+    from . import spend
+    spend.register(s)
 
     def run(a) -> int:
+        if a.action == 'budget':
+            return spend.run(a)
         if a.action == "request":
             people.login(a.by)
             rid = request(a.kind, a.by, a.channel, a.subject)

@@ -14,6 +14,7 @@
 |---|---|---|
 | 决定是否投入 | [18](chapters/18-implementation-roadmap.md) 第 1 节 | 试点范围、预算和停止条件 |
 | 开放员工使用、治理存量 | [04](chapters/04-employee-ai-assistants.md) → [01](chapters/01-landscape-threat-model.md) 第 2.4 节 | 批准清单和整改工单 |
+| 向个人或企业交付 Agent | [20](chapters/20-product-lifecycle.md) 第 6.5 节 → [21](chapters/21-cloud-deployment-external-ai.md) 第 6.7 节 → [T01](templates/T01-ai-system-intake-review.md) 第 14.1 节 | ToC / ToB 生命周期验收与交付签收 |
 | 上线研发助手、知识库或业务 Agent | [19](chapters/19-scenario-tooling.md) 第 1 节 → [定级](interactive/scenario-scoping.html) → [T01](templates/T01-ai-system-intake-review.md) | 评审决定和证据附件 |
 | 验收与复评 | [17](chapters/17-audit-checklist-maturity.md) 第 3 节 | 抽查记录与复测结论 |
 | 用 AI 改进安全工作 | [22](chapters/22-ai-for-security.md) → 23–29，安全审计另查 [14](chapters/14-ai-assisted-security-audit.md) | 对照试验与继续或退出决定 |
@@ -35,7 +36,7 @@ AI 正在进入企业的每一个环节：员工用它写作和分析，研发�
 | 十二层治理 | 一次 AI 请求经过的七层，和贯穿每一层的五件事。每层都写明风险、方案和覆盖程度 |
 | 五个使用场景 | 员工 AI 助手、AI 辅助研发、AI 应用与 RAG、Agent 与自动化、AI 参与业务决策 |
 | 八个安全域 | 模型、数据与隐私、供应链、输出、身份与权限、AI 辅助审计、监控与响应、人员 |
-| 落地工具 | 编号的控制要求和证据、44 条基线控制、审计清单、成熟度模型、90 天路线图、3 份模板、6 个交互工具 |
+| 落地工具 | 编号的控制要求和证据、44 条基线控制、审计清单、成熟度模型、90 天路线图、4 份模板、7 个交互工具 |
 | 六类安全产品 | 32 个组件，每个都有自己实现的最小版本（MVP），并附业界产品对照。见 [产品总览](products/P00-overview.md) |
 
 > ⚠️ 警告：只靠系统提示或模型自身的"安全对齐"防御 AI 风险是无效的。本方案的全部关键控制都位于模型之外。
@@ -123,6 +124,8 @@ flowchart TB
     P3 ==>|"全部控制汇总为审计清单和路线图"| P4
     P4 ==>|"同一套控制编号"| P5
     P5 ==>|"同样的约束用于安全工作自身"| P6
+    P2 --> I01["行业专项 I01 · 金融与交易 Agent 安全"]
+    I01 --> T04["T04 专项验收及对账单"]
     P6 ==>|"每章列出落实控制的产品"| PR
     PR -.->|"评审、响应、采购时使用"| TP
     classDef gov fill:#fffefb,stroke:#b38300
@@ -155,7 +158,7 @@ flowchart TB
 
 ## 3. 章节目录
 
-第一部分 · 安全方案包括第一篇到第六篇。第二部分 · 安全产品包括 P00 到 P10。
+第一部分 · 安全方案包括第一篇到第六篇和行业专项。第二部分 · 安全产品包括 P00 到 P10。
 
 ### 第一篇 · 全景与治理
 
@@ -216,6 +219,12 @@ flowchart TB
 | 28 | [AI 赋能终端、云、身份与网络](chapters/28-ai-for-infrastructure.md) | 终端 Agent 的检测、云权限收紧、身份与网络 |
 | 29 | [AI 赋能情报、响应、反欺诈与供应商](chapters/29-ai-for-threats-people.md) | 威胁情报、外部暴露面、事件响应、深度伪造、意识演练、供应商风险 |
 
+### 行业专项解决方案
+
+| 编号 | 方案 | 交付内容 |
+|---|---|---|
+| I01 | [金融与交易 Agent 安全](industries/I01-financial-agents.md) | 交易所、钱包、付费 API 与企业采购的八域评审、放行判定和异常处置 |
+
 ### 第二部分 · 安全产品
 
 | # | 章节 | 核心内容 |
@@ -239,6 +248,7 @@ flowchart TB
 | T01 | [准入评审单](templates/T01-ai-system-intake-review.md) | 新 AI 场景上线前的定级与评审 |
 | T02 | [事件响应手册](templates/T02-ai-incident-runbook.md) | AI 相关事件的分级、处置与复盘 |
 | T03 | [供应商安全问卷](templates/T03-ai-vendor-security-questionnaire.md) | 评估 AI SaaS、模型 API 与插件供应商 |
+| T04 | [金融与交易 Agent 专项验收及对账单](templates/T04-financial-review.md) | 按动作记录、测试、对账、复核和签收 |
 
 ## 4. 交互工具
 
@@ -248,6 +258,7 @@ flowchart TB
 |---|---|---|
 | [分层治理地图](interactive/governance-map.html) | 点开每一层，查看风险、方案、控制和产品；按 12 份外部清单检查有没有遗漏 |
 | [防御架构探索器](interactive/defense-architecture.html) | 点击架构中的每个组件，查看职责、实现、局限和风险；关闭组件，查看哪些威胁失去覆盖 | 01 |
+| [金融 Agent 安全评估](interactive/financial-review.html) | 按业务动作核对八域证据并导出评审报告 | I01、T04 |
 | [使用场景定级与控制选取](interactive/scenario-scoping.html) | 回答 9 个问题，得到 S 等级、评审要求和候选控制清单 | 01、02 |
 | [信任 × 风险决策矩阵](interactive/trust-risk-matrix.html) | 选择输入来源和操作，得到放行、记录、人工确认或拒绝 | 07、13 |
 | [攻击路径模拟器](interactive/attack-path-simulator.html) | 逐步播放 5 条攻击链，开关控制，查看在哪一步被拦截 | 05、06、07、11、21 |
@@ -282,7 +293,8 @@ flowchart TB
 | K01–K32 | 产品组件 | [P00](products/P00-overview.md) 第 3 节 |
 | UC-01–UC-17 | 检测用例 | 第 15 章 5.3 节 |
 | P00–P10 | 产品页 | 第 3 节的目录 |
-| T01–T03 | 模板。两位数字，与信任等级 T0–T4 无关 | 第 3 节的目录 |
+| I01 | 行业专项方案 | 第 3 节的目录 |
+| T01–T04 | 模板。两位数字，与信任等级 T0–T4 无关 | 第 3 节的目录 |
 
 ## 7. 信息分层
 

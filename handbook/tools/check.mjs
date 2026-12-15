@@ -77,7 +77,8 @@ for (const m of ch('01').matchAll(/(\d{3}) 条控制/g)) expect(+m[1] === defs.s
 const K = [...overview.matchAll(/^\| (K\d{2}) \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$/gm)].map(m => m[1]);
 expect(new Set(K).size === K.length, '产品目录有重复的编号');
 const UC = [...ch('15').matchAll(/^\| (UC-\d{2}) \|/gm)].map(m => m[1]);
-const sources = [...chapters, ...products, ...templates, join(HB, 'docs/WRITING-GUIDE.md'), ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
+const industries = walk(join(HB, 'industries'), /.md$/);
+const sources = [...industries, ...chapters, ...products, ...templates, join(HB, 'docs/WRITING-GUIDE.md'), ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
   ...walk(join(ROOT, 'tools'), /\.(py|ya?ml|md)$/)];
 const prefixes = Object.keys(byPrefix).join('|');
 for (const p of sources) {
@@ -130,7 +131,7 @@ for (const p of sources.concat(join(ROOT, 'README.md')).filter(p => p.endsWith('
 
 // 9. References by number: 第 NN 章 exists, and a bare 第 N.N 节 is a heading of the same file
 const heads = s => new Set([...s.matchAll(/^#{2,4} (\d+(?:\.\d+)*)\.? /gm)].map(m => m[1]));
-for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), join(HB, 'docs/WRITING-GUIDE.md')]) {
+for (const p of [...industries, ...chapters, ...products, ...templates, join(HB, 'README.md'), join(HB, 'docs/WRITING-GUIDE.md')]) {
   const s = read(p), own = heads(s);
   for (const m of s.matchAll(/第 (\d\d) 章(?:第 (\d+(?:\.\d+)*) 节)?/g)) {
     const t = chapters.find(q => q.includes(`/${m[1]}-`));
@@ -152,6 +153,14 @@ expect(inTool.join() === matrix.flat().join(), `决策矩阵工具与第 07 章�
 const tiers = [...ch('01').matchAll(/^\| (T\d) \| ([^|]+) \| ([^|]+) \| [^|]+ \|$/gm)];
 expect(tiers.length === 5, '第 01 章的信任等级表无法读取');
 for (const [, k, n, ex] of tiers) expect(tool.includes(`k: '${k}', n: '${n}', ex: '${ex}'`), `决策矩阵工具的 ${k} 与第 01 章不同`);
+const financial = read(join(HB, 'interactive/financial-review.html'));
+const finance = runInNewContext(financial.split('/* rules */')[1] + '\n({assess, domains})');
+expect(finance.domains.length === 8, '金融八域缺项');
+const verified = Array(8).fill('pass');
+expect(finance.assess({trade:true,auto:true}, verified).decision === '拒绝执行', '无人实盘不得放行');
+expect(finance.assess({pay:true}, []).decision === '仅隔离模拟', '缺证据不得放行');
+expect(finance.assess({}, verified).decision === '可提交只读评审', '只读评审错误');
+expect(finance.assess({trade:true}, verified).decision === '可提交执行评审', '实盘评审错误');
 const scoping = read(join(HB, 'interactive/scenario-scoping.html'));
 for (const k of Object.keys(byPrefix)) expect(scoping.includes(`add('${k}'`) || new RegExp(`'\\d\\d': \\['${k}'`).test(scoping), `定级工具从不选出 ${k}`);
 for (const m of (ch('18').match(/^## 3[\s\S]*?(?=^## 4)/m)?.[0] ?? '').matchAll(/^\| [^|\n]+ \| [^|\n]+ \| [^|\n]+ \| ([^|\n]+) \|$/gm)) if (!/^(对应控制|-+)/.test(m[1])) expect(/[A-Z]{3}-\d\d|全部/.test(m[1]), `第 18 章的任务没有写控制编号：${m[0].slice(0, 60)}`);

@@ -20,6 +20,7 @@ const NAV = [
   ['p4', '第四篇 · 落地与评估', ['17', '18', '19']],
   ['p5', '第五篇 · 产研全流程与外部边界', ['20', '21']],
   ['p6', '第六篇 · AI 赋能安全', ['22', '23', '24', '25', '26', '27', '28', '29']],
+  ['industry', '行业专项解决方案', 'industries'],
   ['d1', '产品总览', ['products/P00-overview.md']],
   ['d2', '分类介绍', ['P01', 'P02', 'P03', 'P04', 'P05', 'P06']],
   ['d3', '设计、验证、选型与风险', ['P07', 'P08', 'P09', 'P10']],
@@ -35,6 +36,7 @@ const LABS = [
   ['attack-path-simulator', '攻击路径模拟器'],
   ['trust-risk-matrix', '信任 × 风险决策矩阵'],
   ['maturity-assessment', '成熟度自评'],
+  ['financial-review', '金融 Agent 安全评估'],
   ['scenario-scoping', '使用场景定级与控制选取'],
 ].filter(([f]) => fs.existsSync(path.join(ROOT, 'interactive', f + '.html')));
 
@@ -42,6 +44,7 @@ const idOf = file => {
   if (file === 'README.md') return 'home';
   if (file === 'docs/WRITING-GUIDE.md') return 'guide';
   let m;
+  if ((m = file.match(/^industries\/I(\d\d)-/))) return 'i' + m[1];
   if ((m = file.match(/^chapters\/(\d\d)-/))) return 'c' + m[1];
   if ((m = file.match(/^products\/P(\d\d)-/))) return 'p' + m[1];
   if ((m = file.match(/^templates\/T(\d\d)-/))) return 't' + m[1];

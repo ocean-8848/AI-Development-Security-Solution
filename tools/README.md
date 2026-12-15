@@ -44,7 +44,7 @@
 | K19 | 内容标识 | `label` | `label.py` |
 | K20 | AI 审计工作台 | `audit` | `auditai.py` |
 | K21 | 反钓鱼与上报 | `phish` | `phish.py` |
-| K22 | 关键操作带外核验 | `verify` | `verify.py` |
+| K22 | 关键操作带外核验 | `verify` | `spend.py`、`verify.py` |
 | K23 | AI 变更闸门 | `pr-gate` | `prgate.py` |
 | K24 | 设计评审助手 | `design-review` | `design.py` |
 | K25 | 原型与生成应用检查 | `proto-check` | `proto.py` |
