@@ -36,7 +36,7 @@ const LABS = [
   ['attack-path-simulator', '攻击路径模拟器'],
   ['trust-risk-matrix', '信任 × 风险决策矩阵'],
   ['maturity-assessment', '成熟度自评'],
-  ['financial-review', '金融 Agent 安全评估'],
+  ['financial-review', '金融 Agent 安全评估中心'],
   ['scenario-scoping', '使用场景定级与控制选取'],
 ].filter(([f]) => fs.existsSync(path.join(ROOT, 'interactive', f + '.html')));
 

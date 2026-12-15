@@ -11,7 +11,7 @@
 
 ## 从哪里开始
 
-- **行业专项 01**：[金融与交易 Agent 安全](handbook/industries/I01-financial-agents.md) · [T04 专项验收及对账单](handbook/templates/T04-financial-review.md)。
+- **行业专项 01**：[金融与交易 Agent 安全](handbook/industries/I01-financial-agents.md) · [T04 专项验收及对账单](handbook/templates/T04-financial-review.md) · [金融 Agent 安全评估中心](handbook/interactive/financial-review.html)。
 - **交易和支付 Agent**：[八类场景与协议对照](docs/research/agent-payments.md) · [离线预算演练](tools/examples/payment_drill.py) · [第 08 章 6.5–6.6 节](handbook/chapters/08-ai-business-decisions.md)。
 
 - **向个人或企业交付 Agent**：[第 20 章第 6.5 节](handbook/chapters/20-product-lifecycle.md)从员工电脑讲到客户退出；用 [T01 第 14.1 节](handbook/templates/T01-ai-system-intake-review.md)记录分环境验收结果。

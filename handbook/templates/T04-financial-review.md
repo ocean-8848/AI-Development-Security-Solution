@@ -1,6 +1,6 @@
 # T04 金融与交易 Agent 专项验收及对账单
 
-> 复制本表到受控工单系统。按 [I01 金融与交易 Agent 安全](../industries/I01-financial-agents.md) 填写，每个版本、环境和权限组合各一份。附至 [T01](T01-ai-system-intake-review.md) 第 14.2 节。只记脱敏编号和证据位置，不填真实账号、令牌、签名或私钥。
+> 复制本表到受控工单系统。按 [I01 金融与交易 Agent 安全](../industries/I01-financial-agents.md) 填写，每个版本、环境和权限组合各一份。附至 [T01](T01-ai-system-intake-review.md) 第 14.2 节。只记脱敏编号和证据位置，不填真实账号、令牌、签名或私钥。可先用[金融 Agent 安全评估中心](../interactive/financial-review.html)生成草稿，再在本表补签。
 
 ## 1. 评审范围
 

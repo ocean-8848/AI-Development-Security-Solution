@@ -258,7 +258,7 @@ flowchart TB
 |---|---|---|
 | [分层治理地图](interactive/governance-map.html) | 点开每一层，查看风险、方案、控制和产品；按 12 份外部清单检查有没有遗漏 |
 | [防御架构探索器](interactive/defense-architecture.html) | 点击架构中的每个组件，查看职责、实现、局限和风险；关闭组件，查看哪些威胁失去覆盖 | 01 |
-| [金融 Agent 安全评估](interactive/financial-review.html) | 按业务动作核对八域证据并导出评审报告 | I01、T04 |
+| [金融 Agent 安全评估中心](interactive/financial-review.html) | 回答业务画像问题，得到风险画像、逐动作建议、禁止项、适用控制、验收清单和整改优先级，导出按 T04 排列的报告 | I01、T04 |
 | [使用场景定级与控制选取](interactive/scenario-scoping.html) | 回答 9 个问题，得到 S 等级、评审要求和候选控制清单 | 01、02 |
 | [信任 × 风险决策矩阵](interactive/trust-risk-matrix.html) | 选择输入来源和操作，得到放行、记录、人工确认或拒绝 | 07、13 |
 | [攻击路径模拟器](interactive/attack-path-simulator.html) | 逐步播放 5 条攻击链，开关控制，查看在哪一步被拦截 | 05、06、07、11、21 |
