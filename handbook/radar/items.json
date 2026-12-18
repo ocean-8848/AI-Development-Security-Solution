@@ -1042,5 +1042,120 @@
         "text": "给 K16 的静默检查加一项：规则引用的字段在最近一段时间的日志中没有出现时提示。"
       }
     ]
+  },
+  {
+    "id": "r-20261217-instruction-rotsquatting",
+    "date": "2026-12-17",
+    "added": "2026-12-18",
+    "title": "Instructed to Fail：141 个热门仓库的 AGENTS.md 等指令文件让 Agent 运行任何人都能注册的名字",
+    "org": "Bloom Security（安全厂商）",
+    "url": "https://bloom.security/blog/instructed-to-fail",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "Bloom 读了 858,951 个 50 星以上公开仓库默认分支上的指令文件（AGENTS.md、CLAUDE.md，以及 Cursor、Copilot、Gemini、Kiro、Windsurf 的路径），共 158,301 份，分布在 54,279 个仓库。141 个仓库引用了至少一个现在任何人都能注册的名字，共 171 个；其中 20 个仓库超过 1,000 星，5 个超过 10,000 星。名字失效的原因是被删除、被改名，或者从来不存在。同一作者 12 月 15 日的另一篇查了公开的 Skill：GitHub 上 65,279 个仓库的 1,093,159 个 Skill 中，2,692 个名字可以被注册，被 5,183 个 Skill 引用；337 个 Skill 指向同一个已删除的 GitHub 账号。Bloom 抢先注册了 870 多个并放了占位内容，称 48 小时内被下载超过 20 万次。",
+    "impact": "指令文件和 Skill 中的命令是长期有效的安装指令，但没有人像管理依赖清单那样管理它们：没有锁文件，没有冷静期。SCM-10 要求确认首次引入的包真实存在并已过冷静期，对象是依赖声明，不包括指令文件中的 npx、bunx、uvx 命令。SCM-05 执行到位时，内部仓库中没有的名字会安装失败。K32 的规则 I019 找常驻规则中的命令，K03 扫描 Skill，都不检查命令中的名字是否存在。",
+    "chapters": [
+      "05",
+      "11"
+    ],
+    "controls": [
+      "SCM-05",
+      "SCM-10",
+      "DEV-05",
+      "SCM-15"
+    ],
+    "components": [
+      "K03",
+      "K32"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"指令文件和 Skill 让 Agent 运行的名字可能没有主人\"一行",
+        "text": "在第 05 章局限中写明这种手法和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "让 K03 列出 Skill 和指令文件中 npx、bunx、uvx、pip install、docker run 等命令引用的名字，交给 K04 的包检查确认存在和年龄。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261215-mcp-stale-approval",
+    "date": "2026-12-15",
+    "added": "2026-12-18",
+    "title": "The Name Is Not the Tool：MCP 客户端按工具名记住批准，工具改了参数后批准仍然有效",
+    "org": "Xuechun Luo 等 18 人（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.25397",
+    "claim": false,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "很多 MCP 客户端把用户的批准记在工具名下。Server 之后可以改变工具接受的内容而保留名字，批准就覆盖了用户没有见过的接口。研究回放一份公开的工具列表变更记录，对每次变更寻找旧定义拒绝、新定义接受的参数：超过四分之一的变更中找到了。测试的真实客户端在开启\"记住批准\"后，发送这样的参数时不再询问。回放现有的防御：工具一变就挂起、等用户确认的做法标出了大多数变更；标得少的做法放过了变宽的调用，漏掉描述的变化，或者不询问就拒绝工具。",
+    "impact": "SCM-12 把插件更新视为一次新的准入，针对的是版本更新；远程 MCP Server 改工具定义不经过版本更新。AGT-13 禁止批量批准 R3 操作，AGT-14 控制确认疲劳，都没有写\"记住的批准绑定什么\"。K03 的 tool_fingerprint 能算出工具定义的指纹，K07 网关记住的批准是否绑定指纹，本次没有检查。",
+    "chapters": [
+      "07",
+      "11"
+    ],
+    "controls": [
+      "SCM-12",
+      "AGT-13",
+      "AGT-14",
+      "AGT-04"
+    ],
+    "components": [
+      "K03",
+      "K07"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 07 章第 7 节\"批准按工具名记住\"一行",
+        "text": "在第 07 章局限中写明这个问题和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "检查 K07 记住的批准是否绑定工具定义的指纹；没有时写进 P04 的 K07 局限。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-owasp-data-security-part4",
+    "date": "2026-12-11",
+    "added": "2026-12-18",
+    "title": "OWASP GenAI 数据安全最佳实践 v2.0 第 4 部分：Agent、工具、插件、Skill 和 MCP",
+    "org": "OWASP GenAI Security Project",
+    "url": "https://genai.owasp.org/resource/genai-data-security-best-practices-v2-0-part-4/",
+    "claim": false,
+    "line": "产品",
+    "side": "防守",
+    "kind": "标准",
+    "summary": "12 部分系列的第 4 部分，62 页，资源页日期 2026 年 12 月 11 日。第 8 章讲 Agent 和多 Agent 的数据安全，第 9 章讲工具、插件、Skill 和 MCP 集成，每个模式分三级。内容包括：连接器清单和风险评级；经中央策略决策点转发工具调用；一分钟内停用全部工具调用的开关；把登记的连接与实际观察到的调用流量对账，发现漂移时告警。文件把 Agent Skill 列为一个攻击面：被投毒的 Skill 清单可以向加载它的 Agent 注入指令或外传逻辑。",
+    "impact": "与本方案一致，没有发现本方案缺少的要求：工具清单和风险等级（AGT-02、AGT-03）、策略网关（AGT-07）、停止开关（AGT-23）、版本锁定和签名（SCM-06）、持续复扫（SCM-15）。\"登记的连接与实际流量对账\"对应 CLD-12 的行为基线比对。第 01 章 2.3 节的外部清单覆盖表由 frameworks.mjs 生成，本次没有把这份文件加进去。",
+    "chapters": [
+      "03",
+      "07",
+      "11"
+    ],
+    "controls": [
+      "AGT-02",
+      "AGT-03",
+      "AGT-07",
+      "AGT-23",
+      "SCM-06",
+      "SCM-15",
+      "CLD-12"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
   }
 ]
