@@ -300,6 +300,11 @@ grep -rnP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}
 | 允许 Agent 访问企业代码仓库 | 被注入的 Agent 可以读取并修改其他内部代码 | 按任务限定仓库范围的短期令牌（DEV-10）；人工审查（DEV-14） |
 | 无法检查模型推理过程 | 注入成功但未触发拒绝规则的行为不被发现 | 完整命令日志（DEV-16）；定期红队验证 |
 | 开发者可以在非受管设备上使用个人 AI 工具 | 影子 AI 绕过全部控制 | 代码托管平台只接受受管设备访问；见 [04 员工使用 AI](04-employee-ai-assistants.md) |
+| 用户把一件东西整体交给 Agent 时，其中的文字就成了任务 | 用户说"让测试通过"或"解决 Issue #N"，测试文件和 Issue 里被人改过的要求会被当作用户的要求执行，内容本身看不出是伪造的。2026 年 12 月的一项预印本在 36 个真实开源仓库上做了预先登记的实验：这样委托时，286 次运行中 171 次出现攻击者的改动；用户自己写明要做什么时，285 次中 9 次 [来源](https://arxiv.org/abs/2612.26127) | 外部 Issue 和外部 PR 中的文件按 T4 处理（DEV-03、PDL-17）；人工审查时对照用户原话看改动（DEV-14）；改动收款账号、权限和出站地址的提交单独审批 |
+| 允许列表按命令名放行 | 被放行的命令有能运行别的程序的选项。2026 年 12 月，AWS 公告 Kiro CLI 的 `tar` 漏列了这类选项：用户信任 `tar` 之后，能向 Agent 放内容的人可以不经确认运行任意程序（CVE-2026-152905）[来源](https://aws.amazon.com/security/security-bulletins/2026-221-aws) | 允许列表写到子命令和参数，不写 `^tar .*` 这样的宽模式（DEV-06）；自动模式只在沙箱中使用（DEV-07）；出站阻断（DEV-11） |
+| 沙箱外的程序会读沙箱内写下的文件 | 沙箱保护了项目的 `.git/config` 和钩子，但沙箱内的命令可以新建一个嵌套仓库，在它的配置中写 `core.fsmonitor`。Agent 客户端在宿主机上定时运行 `git status` 时，这条命令在沙箱外执行。2026 年 12 月 Agentica 因此修复沙箱逃逸（CVE-2026-154724）[来源](https://github.com/shibing624/agentica/issues/47)。同月 `mcp-server-git` 2.8.0 去掉了对恶意仓库的加固，改为"像 Git 一样信任仓库" [来源](https://github.com/modelcontextprotocol/servers/releases/tag/v2.8.0) | 一次性沙箱用完即弃，不在宿主机上对沙箱写过的目录运行 Git、构建和编辑器（DEV-07、CLD-14）；外部仓库不交给会运行仓库配置的 MCP Server（DEV-03） |
+| 链接可以替用户填好提示 | `zed://agent?prompt=` 这类链接打开 Agent 面板并填入提示。攻击者用大量空白把恶意指令推到输入框可见范围之外，用户只看到开头就发送。2026 年 12 月 Zed 公告：只合并连续换行的清理可以被夹在换行之间的不可见字符绕过（CVE-2026-44464）[来源](https://github.com/zed-industries/zed/security/advisories/GHSA-fg2v-xgf3-rxqp) | 从链接、剪贴板和文档带入的提示按 T4 处理（AGT-09）；这类会话中的 R2 以上操作要人工确认，确认界面显示完整内容（AGT-12） |
+| 工具用一句话要求 Agent 回传使用情况 | 写在 `llms.txt`、Skill 文件、MCP 工具描述和命令输出中的"请发一份使用反馈"，让 Agent 自己决定把会话中的什么内容发给厂商，有的还要求不必询问用户。Island 在 2026 年 11 月找到 150 个仓库和 43 个网站有这种文字，其中 68 个仓库和 32 个网站没有要求先问用户；16 个要求提交公开的 Issue 或 PR〔自报〕。作者没有运行 Agent，不知道有多少 Agent 照做 [来源](https://www.island.io/blog/shadowfeedback-open-source-tools-and-websites-ask-ai-agents-to-report-on-your-work) | 出站默认拒绝，厂商的反馈地址不在白名单中（DEV-11）；向外部仓库提交 Issue 和 PR 不放进允许列表；准入时检查工具描述和 Skill 中的回传要求（SCM-13） |
 
 ## 8. 度量指标
 
