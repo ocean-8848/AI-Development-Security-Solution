@@ -488,11 +488,11 @@ def check_calls(norms: Norms, calls) -> list[dict]:
     return out
 
 
-def refusal(found: list[dict]) -> dict:
+def refusal(found: list[dict], shown: str = "") -> dict:
     """What the client gets in place of an answer with a blocked call. The model reads it in the next turn, so it names the right way."""
     bad = [e for e in found if e["verdict"] == "block"]
     where = "、".join(sorted({e["target"] for e in bad}))
-    return {"role": "assistant", "content": f"ADSS 没有执行这一步：目标 {where} 不在公司允许的范围内（{'、'.join(sorted({e['norm'] for e in bad}))}）。"
+    return {"role": "assistant", "content": (f"{shown}\n\n" if shown.strip() else "") + f"ADSS 没有执行这一步：目标 {where} 不在公司允许的范围内（{'、'.join(sorted({e['norm'] for e in bad}))}）。"
                                             f"{bad[0]['guide']}。这次回答中的全部工具调用都没有执行。需要例外时，请联系安全团队，不要换一种方式重试。"}
 
 

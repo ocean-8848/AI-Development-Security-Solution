@@ -160,7 +160,8 @@ uv run adss insight run examples/norms.yaml                        # 关联最�
 uv run adss siem run                                               # 案件变成告警（UC-18）
 ```
 
-- 使用 LiteLLM 时，插件和安装步骤在 `examples/litellm_adss.py`。这一侧只记录，不拦截。
+- 使用 LiteLLM 时，插件和安装步骤在 `examples/litellm_adss.py`。默认只记录；给 LiteLLM 设置 `ADSS_MODE=enforce` 才拦截。
+- ADSS 出错或超时的时候，插件默认放行并补记。设置 `ADSS_ON_FAILURE=block` 后不放行工具调用。
 - 使用 `adss modelgw` 时，在配置中设置 `norms`。`norms_mode` 默认是 `observe`，改为 `enforce` 才拦截。
 - 原始日志由你自己删除。程序只提示，不会删除你的文件。
 

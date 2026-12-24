@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS sess_seen(sess TEXT, digest TEXT, PRIMARY KEY(sess, d
 CREATE TABLE IF NOT EXISTS intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,
  asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS sess_turns(id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS sess_withheld(turn TEXT, id TEXT PRIMARY KEY, sess TEXT);
 CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY, until REAL, box BLOB);
 CREATE INDEX IF NOT EXISTS intents_user ON intents(user, at);
 CREATE INDEX IF NOT EXISTS intents_call ON intents(sess, call_id)"""
@@ -138,10 +139,11 @@ def _open(c, user: str, agent: str, given: str, digests: list[str], prev: str, n
 
 
 def record(norms: intent.Norms, user: str, agent: str, given: str, messages: list, answer: dict, trust: str = "T1", level: str = "L1", *,
-           prev: str = "", rid: str = "", at: float | None = None, component: str = "modelgw", enforce: bool = False) -> list[dict] | None:
+           prev: str = "", rid: str = "", at: float | None = None, component: str = "modelgw", enforce: bool = False, ahead: str = "") -> list[dict] | None:
     """Store what is new in this request and its answer. Returns the intents of the answer, or None when this very record was stored before.
     `rid` and `prev` are the numbers of this answer and of the one it follows; `at` is when it happened. `verdict` is what the norm says.
-    With `enforce`, one call that the norm blocks withholds the whole answer: its calls are stored as blocked, and the caller must send intent.refusal() instead."""
+    With `enforce`, one call that the norm blocks withholds the whole answer: its calls are stored as blocked, and the caller must send intent.refusal() instead.
+    `ahead` is the text of this answer that the client has already; the refusal comes after it."""
     msgs = [m for m in messages if isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")]  # system text changes with every request
     digests = [_digest(m) for m in msgs]
     said = " \n".join(_said(m) for m in msgs if m["role"] == "user")
@@ -226,7 +228,9 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
         out = calls(answer)
         sent = answer
         if enforce and any(e["verdict"] == "block" for e in out):
-            sent = intent.refusal(out)  # the client will send this text back, not the calls it never saw
+            sent = intent.refusal(out, ahead)  # the client will send this text back, not the calls it never saw
+            if rid:
+                c.executemany("INSERT OR IGNORE INTO sess_withheld VALUES(?,?,?)", [(_mac("turn", user, rid), e["id"], sid) for e in out])
             c.executemany("UPDATE intents SET result='blocked' WHERE id=?", [(e["id"],) for e in out])
             for _, e in events[mark:]:
                 e |= {"result": "blocked", "enforced": True}
@@ -240,6 +244,26 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
     for name, e in events:  # after the commit: the log never names a row that does not exist
         emit(name, component, **e)
     return out
+
+
+def release(user: str, agent: str, given: str, messages: list, answer: dict, prev: str, rid: str, component: str) -> bool:
+    """The gateway did not hear the verdict in time and let the answer through. What is stored as blocked was in fact sent. False: nothing was stored as blocked."""
+    turn = _mac("turn", user, rid)
+    with db(SCHEMA) as c:
+        held = rows(c.execute("SELECT w.sess, i.* FROM sess_withheld w JOIN intents i ON i.id=w.id WHERE w.turn=?", (turn,)))
+        if not held:
+            return False
+        c.executemany("UPDATE intents SET result='pending' WHERE id=? AND result='blocked'", [(r["id"],) for r in held])
+        c.execute("DELETE FROM sess_withheld WHERE turn=?", (turn,))
+        head = _mac("resp", user, prev) if prev else _mac("seed", user, agent, given)
+        for m in [m for m in messages if isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")] + [answer | {"role": "assistant"}]:
+            head = _mac("chain", head, _digest(m))
+        c.execute("INSERT OR IGNORE INTO sess_heads VALUES(?,?)", (head, held[0]["sess"]))  # the next request brings the calls, not the refusal
+    for r in held:
+        if r["action"]:
+            emit("intent_result", component, session=given or r["sess"], sess=r["sess"], user=user, agent=agent, turn=r["turn"],
+                 **{k: r[k] for k in ("id", "action", "target", "stage", "verdict", "norm")}, result="pending", enforced=False, let_through=True)
+    return True
 
 
 def timeline(user: str, days: int = 30, everything: bool = False) -> list[dict]:

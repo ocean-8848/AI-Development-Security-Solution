@@ -99,7 +99,13 @@ def from_responses(items) -> list[dict]:
             _merge(out, "", [_call(i.get("call_id"), i.get("name"), {"input": i.get("input")})])
         elif kind == "local_shell_call":
             _merge(out, "", [_call(i.get("call_id"), "shell", i.get("action") or {})])
-        elif kind in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
+        elif kind == "shell_call":
+            a = i.get("action") if isinstance(i.get("action"), dict) else {}
+            _merge(out, "", [_call(i.get("call_id"), "shell", {"command": "\n".join(c for c in a.get("commands") or [] if isinstance(c, str))})])
+        elif kind == "apply_patch_call":
+            o = i.get("operation") if isinstance(i.get("operation"), dict) else {}
+            _merge(out, "", [_call(i.get("call_id"), "apply_patch", {"file_path": o.get("path"), "content": "\n".join(x[1:] for x in str(o.get("diff") or "").splitlines() if x.startswith("+"))})])
+        elif kind in ("function_call_output", "custom_tool_call_output", "local_shell_call_output", "shell_call_output", "apply_patch_call_output"):
             o = i.get("output")
             out.append({"role": "tool", "tool_call_id": str(i.get("call_id") or ""), "content": _join(o) if isinstance(o, (str, list)) else json.dumps(o, ensure_ascii=False)})
     return out
@@ -162,13 +168,17 @@ def parse(rec: dict) -> Turn | None:
     msgs = body if kind == "chat" else from_messages(body) if kind == "messages" else from_responses(body)
     more = rec["adss"] if isinstance(rec.get("adss"), dict) else {}
     rid = str(more.get("response_id") or (answer.get("id") if isinstance(answer, dict) else "") or rec.get("id") or "")
-    return Turn(str(user), str(agent or "gateway"), given[:200], msgs, _answer(answer), _when(at), rid, str(prev or "") if kind == "responses" else "")
+    return Turn(str(user), str(agent or "gateway"), given[:200], msgs, _answer(answer), _when(at), rid, str(prev or "") if kind == "responses" else "",
+                {"blocked": more.get("blocked") is True, "shown": more["shown"] if isinstance(more.get("shown"), str) else ""})
 
 
 def take(norms: intent.Norms, recs: list[dict]) -> Counter:
     """Store records in the order in which they happened. One bad record does not stop the others; the counts say what was left out."""
     n, turns = Counter(), []
     for r in recs:
+        if let_through(norms, r):
+            n["未经判断放行"] += 1
+            continue
         try:
             t = parse(r)
         except Unreadable as e:
@@ -181,11 +191,56 @@ def take(norms: intent.Norms, recs: list[dict]) -> Counter:
             else:
                 turns.append(t)
     for t in sorted(turns, key=lambda t: t.at):
-        got = session.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog")
+        got = session.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog",
+                             enforce=t.extra["blocked"], ahead=t.extra["shown"])
         n["重复" if got is None else "已处理"] += 1
     if len(recs) > 1 or any(k.startswith("无法使用") for k in n):  # one good record at a time is the normal case and needs no line
         emit("gateway_import", "gwlog", counts=dict(n))
     return n
+
+
+def decide(norms: intent.Norms, rec: dict) -> dict:
+    """Judge one answer before the client gets it, and store the turn. `adss.shown` is the text that is with the client already."""
+    more = rec["adss"] if isinstance(rec, dict) and isinstance(rec.get("adss"), dict) else {}
+    shown = more["shown"] if isinstance(more.get("shown"), str) else ""
+    try:
+        t = parse(rec)
+        if t is None:
+            raise Unreadable("不是对话")
+    except (Unreadable, KeyError, TypeError, AttributeError, IndexError):
+        # The client wrote the request. One that cannot be read must not be a way around the rules: the answer is judged alone.
+        found = intent.check_calls(norms, _answer(rec.get("response") if isinstance(rec, dict) else None).get("tool_calls"))
+        return _verdict(found, shown)
+    try:
+        found = session.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog", enforce=True, ahead=shown)
+    except Exception as e:  # the rules need no database: a broken one does not open the gate
+        emit("intent_error", "gwlog", user=t.user, agent=t.agent, error=type(e).__name__)
+        found = None
+    if found is None:
+        found = intent.check_calls(norms, t.answer.get("tool_calls"))
+    return _verdict(found, shown)
+
+
+def _verdict(found: list[dict], shown: str) -> dict:
+    if not any(e["verdict"] == "block" for e in found):
+        return {"verdict": "allow"}
+    return {"verdict": "block", "message": intent.refusal(found, shown)["content"][len(shown) if shown.strip() else 0:]}
+
+
+def let_through(norms: intent.Norms, rec: dict) -> bool:
+    """A record that the gateway sent on without a verdict. The verdict may still have been made, only too late."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("adss"), dict) or not rec["adss"].get("let_through"):
+        return False
+    try:
+        t = parse(rec)
+    except (Unreadable, KeyError, TypeError, AttributeError, IndexError):
+        return False  # take() counts it
+    if t is None:
+        return False
+    emit("gate_open", "gwlog", user=t.user, agent=t.agent, verdicts=sorted({e["verdict"] for e in intent.check_calls(norms, t.answer.get("tool_calls"))}))
+    if session.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog") is not None:
+        return True
+    return session.release(t.user, t.agent, t.given, t.messages, t.answer, t.prev, t.rid, "gwlog")  # stored before, by the verdict that came too late
 
 
 def load(path: Path, norms: intent.Norms) -> Counter:
@@ -208,7 +263,7 @@ def load(path: Path, norms: intent.Norms) -> Counter:
 
 
 def app(norms: intent.Norms, token: str, port: int | None = None):
-    """POST /v1/ingest. The raw record lives in memory only while it is parsed."""
+    """POST /v1/ingest stores records; POST /v1/decide also says whether an answer may go to the client. A raw record lives in memory only while it is parsed."""
     import hmac
 
     from starlette.applications import Starlette
@@ -221,20 +276,33 @@ def app(norms: intent.Norms, token: str, port: int | None = None):
         raise ValueError("接入服务需要至少 16 个字符的令牌")
     hosts = local_hosts(port)
 
-    async def ingest(request):
+    async def body_of(request):
+        """(value, None) or (None, the refusal)."""
         if hosts is not None and request.headers.get("host") not in hosts:
-            return JSONResponse({"error": "Host 无效"}, 421)
+            return None, JSONResponse({"error": "Host 无效"}, 421)
         if not hmac.compare_digest(request.headers.get("authorization", "").removeprefix("Bearer ").strip().encode(), token.encode()):
-            return JSONResponse({"error": "需要令牌"}, 401)
-        body = b""
+            return None, JSONResponse({"error": "需要令牌"}, 401)
+        body = bytearray()
         async for chunk in request.stream():
             body += chunk
             if len(body) > MAX_BODY:
-                return JSONResponse({"error": "内容过大"}, 413)
+                return None, JSONResponse({"error": "内容过大"}, 413)
         try:
-            v = json.loads(body)
+            return json.loads(bytes(body)), None
         except ValueError:
-            return JSONResponse({"error": "不是有效的 JSON"}, 400)
-        return JSONResponse({"counts": dict(await run_in_threadpool(take, norms, v if isinstance(v, list) else [v]))})
+            return None, JSONResponse({"error": "不是有效的 JSON"}, 400)
 
-    return Starlette(routes=[Route("/v1/ingest", ingest, methods=["POST"])])
+    async def ingest(request):
+        v, no = await body_of(request)
+        return no or JSONResponse({"counts": dict(await run_in_threadpool(take, norms, v if isinstance(v, list) else [v]))})
+
+    async def judge(request):
+        v, no = await body_of(request)
+        if no:
+            return no
+        try:
+            return JSONResponse(await run_in_threadpool(decide, norms, v))
+        except (Unreadable, KeyError, TypeError, AttributeError, IndexError) as e:  # no verdict: the gateway does what its setting for failures says
+            return JSONResponse({"error": str(e) if isinstance(e, Unreadable) else "格式错误"}, 422)
+
+    return Starlette(routes=[Route("/v1/ingest", ingest, methods=["POST"]), Route("/v1/decide", judge, methods=["POST"])])
