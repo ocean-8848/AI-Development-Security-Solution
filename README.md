@@ -11,6 +11,8 @@
 
 ## 从哪里开始
 
+- **最近 7 天的新攻击和新防守**：网页版的"研究动态"页，数据在 [`handbook/radar/items.json`](handbook/radar/items.json)。每条写明现有控制能否应对。
+
 - **行业专项 01**：[金融与交易 Agent 安全](handbook/industries/I01-financial-agents.md) · [T04 专项验收及对账单](handbook/templates/T04-financial-review.md) · [金融 Agent 安全评估中心](handbook/interactive/financial-review.html)。
 - **交易和支付 Agent**：[八类场景与协议对照](docs/research/agent-payments.md) · [离线预算演练](tools/examples/payment_drill.py) · [第 08 章 6.5–6.6 节](handbook/chapters/08-ai-business-decisions.md)。
 
@@ -45,6 +47,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/chapters/` | 方案正文。控制要求只在这里定义 |
 | `handbook/products/` | 产品说明：解决什么、做到什么、局限 |
 | `handbook/templates/`、`handbook/interactive/` | 模板和交互工具 |
+| `handbook/radar/` | 研究动态的条目，网页的研究动态页由它生成 |
 | `handbook/dist/` | 程序生成的单页版，不要手工修改 |
 | `tools/src/adss/` | 产品代码，一个模块对应一个组件 |
 | `docs/research/` | 调研报告和检索笔记。不是方案的一部分，用来追溯来源 |

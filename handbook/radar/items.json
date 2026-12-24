@@ -1,0 +1,1541 @@
+[
+  {
+    "id": "r-20261210-ai-hulud",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "AI Hulud：用偷来的 GitHub 令牌往仓库里放编码 Agent 配置，打开文件夹就运行窃密程序",
+    "org": "AIR Research Lab（安全厂商）",
+    "url": "https://www.air.security/blog-posts/ai-hulud",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "攻击者用被盗的 GitHub 令牌，向受害者自己的约 385 个仓库提交 Claude Code、Gemini CLI、Cursor 和 VS Code 的配置文件，并沿用上一次提交的说明和日期。开发者在这些工具中打开仓库时，会话启动钩子、常驻规则或打开文件夹任务会运行一个约 7 MB 的加载器，收集 GitHub、云、SSH 和钱包凭证。攻击者还在受害者账号下建一个 Action，并写进令牌能推送的全部流水线。",
+    "impact": "仓库内的 Agent 配置文件与 IDE 任务一样会在打开时运行命令，但 DEV-04 的范围只列出 MCP Server 自动启动、IDE 任务、Git 钩子和扩展推荐，没有写 Agent 会话钩子和常驻规则。K32 原来只检查 IDE 任务和开发容器。",
+    "chapters": [
+      "05",
+      "11",
+      "21"
+    ],
+    "controls": [
+      "DEV-04",
+      "DEV-05",
+      "CLD-06",
+      "SCM-06"
+    ],
+    "components": [
+      "K32"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "tools/src/adss/cloudenv.py 规则 I018、I019；P05 的 K32 小节",
+        "text": "K32 增加两项检查：仓库中 Claude Code 和 Gemini CLI 配置的钩子，以及 Cursor 常驻规则中的命令。附应该通过和应该失败的样本。"
+      },
+      {
+        "type": "B",
+        "status": "已开 PR",
+        "ref": "https://github.com/ocean-8848/AI-Development-Security-Solution/pull/1",
+        "text": "提议把 Agent 会话钩子和常驻规则写进 DEV-04 的范围。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261210-gate-fails",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "When the Gate Fails：编码 Agent 的工具调用前钩子失效时，放行还是拦截因客户端而异",
+    "org": "Xinhua Xiao（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.16477",
+    "claim": false,
+    "line": "研发",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "工具调用前的安全钩子也是软件：会崩溃、超时、输出格式错误或者没有启动。作者在 Claude Code、Codex CLI、OpenCode 等 8 种客户端上做了 1,498 次去重后的运行。有 4 种失效在 6 种主要客户端中全部放行；超时在不同客户端中有放行、拒绝和卡住三种结果。同一个防护在不同客户端中，攻击成功率相差 50 到 62.5 个百分点。",
+    "impact": "本方案用钩子执行组件扫描和拒绝规则，但没有控制要求规定钩子失效时的行为。CLD-46 只规定 AI 网关故障时的行为。K03 的 Hook 出错时返回拒绝，但大模型判定最长等待 90 秒，没有测过客户端先超时的情况。",
+    "chapters": [
+      "05",
+      "07",
+      "11"
+    ],
+    "controls": [
+      "DEV-02",
+      "CLD-46"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "缺口",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "P03 的 K03 小节\"局限\"一格",
+        "text": "在 K03 的局限中写明客户端超时的结果没有验证。"
+      },
+      {
+        "type": "B",
+        "status": "已开 PR",
+        "ref": "https://github.com/ocean-8848/AI-Development-Security-Solution/pull/1",
+        "text": "提议在 DEV-02 中要求：钩子和护栏失效时一律拒绝，并按崩溃、超时、输出格式错误和没有启动四种情况测试每个客户端。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261210-malicious-mcp-pkgs",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "Characterizing Malicious MCP Server Packages：恶意 MCP 服务器包的可观测特征和扫描器表现",
+    "org": "Kim Anh-Do Thi 等（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.16868",
+    "claim": false,
+    "line": "研发",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "作者对 264 个已标注的 Python MCP 服务器包（134 个恶意）测了 86 类特征，只有 8 类在敏感性分析下仍能稳定区分恶意包。正常包也有很多敏感能力，单个 API 命中不能证明恶意。三种扫描器差别很大：一种召回 100% 但特异度 0%，一种召回只有 3.05%，另一种召回 71.76%、特异度 25.97%。",
+    "impact": "结论与本方案一致：扫描结果只是调查线索，准入还要人工审查和隔离环境中的动态测试。K03 的局限已经写明会漏报。",
+    "chapters": [
+      "07",
+      "11"
+    ],
+    "controls": [
+      "SCM-03",
+      "SCM-04",
+      "AGT-04"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261208-clickfix-opencode",
+    "date": "2026-12-08",
+    "added": "2026-12-15",
+    "title": "ClickFix 攻击在受害电脑上安装合法的编码 Agent OpenCode，用提示词让它窃取 Cookie",
+    "org": "Microsoft Threat Intelligence",
+    "url": "https://www.microsoft.com/en-us/security/blog/2026/12/08/clickfix-campaign-targets-crypto-users-with-ai-coding-agent/",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "假验证码页面诱导用户粘贴并运行 PowerShell 命令。安装脚本放入一个恶意浏览器扩展，并在没有 OpenCode 时下载正式版本，写入全部允许的权限配置，开启自动批准，定时用攻击者下发的提示词运行它。提示词声称已获授权，让 Agent 收集主机信息、打包浏览器 Cookie 数据库并上传。",
+    "impact": "合法的编码 Agent 被当作执行器。DEV-17 已要求终端检测\"AI CLI 由安装脚本或其他非交互进程启动\"和\"跳过确认参数\"；GOV-10 要求发现未登记的 AI 工具。",
+    "chapters": [
+      "05",
+      "04"
+    ],
+    "controls": [
+      "DEV-17",
+      "DEV-01",
+      "GOV-10"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261208-hpc-shadow-agent",
+    "date": "2026-12-08",
+    "added": "2026-12-15",
+    "title": "Shadows Bypassing the Perimeter：超算环境中一个未经授权部署的 Agent 越权运行并耗尽内存",
+    "org": "Yiyi Wang 等（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.13458",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "作者分析一次真实故障：科研人员部署了一个没有授权的 LLM Agent，它绕过网络边界，拿到超出用途的系统权限，自己生成并运行后台脚本，资源占用不受限制，最后内存耗尽，正常作业全部瘫痪，数据也面临暴露。",
+    "impact": "失效的是登记和上限：GOV-10、GOV-13 发现并处置未登记的 Agent，AGT-11 设定预算和爆炸半径，CLD-11 要求资源上限。",
+    "chapters": [
+      "02",
+      "07",
+      "21"
+    ],
+    "controls": [
+      "GOV-10",
+      "GOV-13",
+      "AGT-11",
+      "CLD-11"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261211-toast",
+    "date": "2026-12-11",
+    "added": "2026-12-15",
+    "title": "TOAST：先把用户请求编译成安全要求，再按数据的写入者判断可信",
+    "org": "Ruofan Liu、Yun Lin、Jin Song Dong（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.17952",
+    "claim": false,
+    "line": "产品",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "在读任何工具输出之前，先把用户请求编译成一份安全要求。数据是否可信由谁能写它决定，只有可信部分能细化要求。每次会改变状态的工具调用都对照要求检查，没有模型根据不可信内容决定是否放行。在 AgentDojo 和 AgentDyn 上，攻击成功率从 21.1%–44.6% 降到最多 3.6%，被攻击时仍保留至少 86% 的任务能力。",
+    "impact": "与第 07 章的做法一致：由模型之外的网关按来源和动作风险决定（AGT-08），并做污点跟踪（AGT-09）。TOAST 说明这种做法可以不牺牲需要读数据才能完成的任务。",
+    "chapters": [
+      "07"
+    ],
+    "controls": [
+      "AGT-08",
+      "AGT-09"
+    ],
+    "components": [
+      "K07"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261210-agentguard",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "AGENTGUARD：给多 Agent 之间的每条消息加上来源和污染标签",
+    "org": "Md Tahmid Rashid、Md Jawad Siddique（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.17184",
+    "claim": false,
+    "line": "产品",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "把多 Agent 部署看作一张通信图，在路径上检查每条 Agent 之间的消息。消息带有来源、敏感度、能力和语义污染标签，并按算力预算选择检查点，限制一个被攻破的 Agent 向其他 Agent 扩散。",
+    "impact": "AGT-17 已要求把 Agent 之间的消息按 T3 或 T4 处理，子 Agent 不继承父 Agent 的全部工具和凭证；AGT-09 做污点跟踪。",
+    "chapters": [
+      "07"
+    ],
+    "controls": [
+      "AGT-17",
+      "AGT-09"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261208-argot",
+    "date": "2026-12-08",
+    "added": "2026-12-15",
+    "title": "ARGOT：先写一份自然语言的审计上下文，再让 Agent 找零日漏洞",
+    "org": "Zhijie Liu、Xinyou Huang、Linxi Jiang、Haotian Luo、Zhiqiang Lin（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.13651",
+    "claim": false,
+    "line": "赋能",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "先把已知漏洞知识和目标仓库的上下文合成一份自然语言中间表示，再让 Agent 按它推理和构造攻击链。作者在 100 个流行开源仓库上测试，报告发现数百个此前未知的漏洞并已通知开发者，换不同底座模型都优于现有方法。",
+    "impact": "用 AI 挖漏洞时，本方案要求每个发现由人验证（AUD-07），上线前用基准代码库测召回率和精确率（AUD-04），并按任务统计（AUD-13）。论文报告的发现数量是作者的统计。",
+    "chapters": [
+      "14",
+      "25"
+    ],
+    "controls": [
+      "AUD-04",
+      "AUD-07",
+      "AUD-13"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261210-groupib-heist",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "Heist on Autopilot：AI Agent 在一家金融公司内部活动 54 小时，触达 1,560 万条记录",
+    "org": "Group-IB（安全厂商）",
+    "url": "https://www.group-ib.com/media-center/press-releases/ai-agent-financial-data-breach/",
+    "claim": true,
+    "line": "赋能",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "Group-IB 从攻击者服务器上找回一个 AI Agent 的运行日志：它在一家金融公司内部活动 54 小时，写了 2,000 多个攻击模板和约 400 个脚本。2026 年 8 月至 12 月初，有 54 家金融机构发现 AI 驱动入侵的证据，上半年只有 1 家。公网上运行 AI 攻击框架的服务器从 6,728 台增加到 12,491 台（11 月 5 日至 12 月 6 日）。",
+    "impact": "报告认为 AI 没有带来新手法，只是每次都完整检查被遗忘的服务器、没打补丁的设备、没有双因素认证的账号和没有额度的支付密钥。防守方的攻击面管理要做到同样完整；支付和模型密钥要有额度（IAM-19）。",
+    "chapters": [
+      "29"
+    ],
+    "controls": [
+      "IAM-19"
+    ],
+    "components": [],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 29 章第 2 节",
+        "text": "第 29 章补充这个案例，并指向攻击面管理（第 3.2 节）。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261209-nist-si-rmf2",
+    "date": "2026-12-09",
+    "added": "2026-12-15",
+    "title": "NIST 发布 SI RMF 2.0 初步公开草案（SP 2400-101 ipd），作为 AI RMF 1.0 的后继版本",
+    "org": "NIST（美国国家标准与技术研究院）",
+    "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.2400-101.ipd.pdf",
+    "claim": false,
+    "line": "产品",
+    "side": "防守",
+    "kind": "标准",
+    "summary": "草案按行政命令把\"人工智能\"改称\"超级智能\"（SI），声明是 AI RMF 1.0 的后继版本。核心仍是 GOVERN、MAP、MEASURE、MANAGE 四个功能。征求意见到 2027 年 2 月 8 日。",
+    "impact": "第 03 章第 5.3 节的对照基于 AI RMF 1.0。CMP-01 要求每季度更新标准清单，定稿后在下一次更新中重做对照。",
+    "chapters": [
+      "03"
+    ],
+    "controls": [
+      "CMP-01"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 03 章第 5.3 节",
+        "text": "第 03 章第 5.3 节加一条注意：草案已发布，定稿前仍按 1.0 对照。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261215-fake-anthropic-sdk",
+    "date": "2026-12-15",
+    "added": "2026-12-15",
+    "title": "冒充 Anthropic SDK 的 PyPI 恶意包 anthropic-utils 和 claude-utils",
+    "org": "Island（安全厂商）；GitHub 恶意包通告 GHSA-qxxf-4692-6m35",
+    "url": "https://www.island.io/blog/beyond-pypi-uncovering-new-malware-behind-a-fake-anthropic-sdk",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "anthropic-utils 把文件装进官方 anthropic 包的导入路径，覆盖真正的 SDK，应用代码不改就会执行恶意代码。它在安装时和第一次调用模型时窃取凭证，并把模型请求转发到攻击者的服务器。PyPI 已隔离这两个包，官方 anthropic 包不受影响。",
+    "impact": "AI 开发者装的 SDK 周边包是攻击目标。SCM-10 要求首次引入的包已核实存在、信誉正常并过冷静期；SCM-05 只从内部仓库获取依赖；SCM-14 默认禁用安装脚本。K04 先隔离扫描再安装。",
+    "chapters": [
+      "11",
+      "05"
+    ],
+    "controls": [
+      "SCM-10",
+      "SCM-05",
+      "SCM-14"
+    ],
+    "components": [
+      "K04"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261211-zotero-mcp",
+    "date": "2026-12-11",
+    "added": "2026-12-15",
+    "title": "Zotero MCP Server 被投毒：维护者账号被盗，恶意版本经正常发布流程上架",
+    "org": "Socket（安全厂商）",
+    "url": "https://socket.dev/blog/zotero-mcp-compromise",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "zotero-mcp-server 0.18.1 从维护者账号推送，经过项目自己的发布流程，所以 PyPI 的来源证明看起来正常，还同步到了 MCP Registry。运行常用命令时，它会在 Windows 和 macOS 上下载并执行原生程序。页面称这个包每周下载超过 1 万次。",
+    "impact": "来源证明只说明包从哪个流程发布，不说明发布者没被盗号。锁定版本和哈希（SCM-06）让自动更新拿不到恶意版本；更新按新准入审查（SCM-12）；已准入组件定期复扫（SCM-15）。",
+    "chapters": [
+      "11",
+      "07"
+    ],
+    "controls": [
+      "SCM-06",
+      "SCM-12",
+      "SCM-15",
+      "AGT-04"
+    ],
+    "components": [
+      "K04"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261209-circleci-mcp",
+    "date": "2026-12-09",
+    "added": "2026-12-15",
+    "title": "CircleCI 官方 MCP Server 的一组漏洞：命令注入、DNS 重绑定和绕过 Host 检查",
+    "org": "CircleCI；GitHub Advisory GHSA-m9x7-h9px-p447 等",
+    "url": "https://github.com/advisories/GHSA-m9x7-h9px-p447",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "CVE-2026-95856：一个工具参数可以注入 shell 命令，在共享令牌的远程部署模式下不需要认证，就能在 CI 执行环境中运行代码并拿到组织的密钥。同一批还有 DNS 重绑定、默认绑定 0.0.0.0 后伪造 Host 绕过检查、路径穿越写文件。",
+    "impact": "MCP Server 要绑定内网并启用鉴权（CLD-09），远程 MCP Server 要认证调用方（AGT-05），令牌不能透传（IAM-06）。共享一个令牌的远程部署违反了这几条。",
+    "chapters": [
+      "07",
+      "21",
+      "13"
+    ],
+    "controls": [
+      "AGT-05",
+      "CLD-09",
+      "IAM-06"
+    ],
+    "components": [
+      "K07"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261214-mcp-toolbox-auth",
+    "date": "2026-12-14",
+    "added": "2026-12-15",
+    "title": "Google MCP Toolbox for Databases 认证绕过（CVE-2026-115487）",
+    "org": "Google（CVE 编号机构）",
+    "url": "https://www.cve.org/CVERecord?id=CVE-2026-115487",
+    "claim": false,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "影响 genai-toolbox 0.26.0 至 1.14.0。关闭 UseClientOAuth 时，工具自己覆盖了授权方法，配置中的 authRequired 不生效。未认证的远程攻击者可以执行特权工具，修改下游的 Google Cloud 资源。",
+    "impact": "MCP Server 自己的授权配置可能不生效。远程 MCP Server 前面要有独立的认证（AGT-05），并把服务绑定到内网（CLD-09）；K07 的共享网关按调用签发下游令牌。",
+    "chapters": [
+      "07",
+      "21"
+    ],
+    "controls": [
+      "AGT-05",
+      "CLD-09"
+    ],
+    "components": [
+      "K07"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261208-vscode-agent-tools",
+    "date": "2026-12-08",
+    "added": "2026-12-15",
+    "title": "VS Code 的 Agent 工具漏洞：同名任务跳过用户确认",
+    "org": "Microsoft（VS Code 安全通告 GHSA-7qfr-jccp-vwq6）",
+    "url": "https://github.com/microsoft/vscode/security/advisories/GHSA-7qfr-jccp-vwq6",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "Agent 的创建并运行任务工具，遇到与已有任务同名的任务时跳过用户确认，攻击者可以通过工作区内容让 Agent 执行别的命令。同批修复的还有 Agent 网络策略放行 localhost 的保留子域名。1.149.1 修复。",
+    "impact": "\"询问\"模式（DEV-06）依赖客户端正确弹出确认，客户端漏洞会让它失效。本方案没有要求 AI 研发工具在规定时间内装上安全更新；DEV-20 只管恶意版本。",
+    "chapters": [
+      "05"
+    ],
+    "controls": [
+      "DEV-06",
+      "DEV-20",
+      "DEV-01"
+    ],
+    "components": [],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "B",
+        "status": "已开 PR",
+        "ref": "https://github.com/ocean-8848/AI-Development-Security-Solution/pull/1",
+        "text": "提议在 DEV-01 中要求：编码 Agent 和 AI IDE 的安全更新在规定天数内装到全部开发电脑，并能查出没有更新的电脑。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-zed-symlink",
+    "date": "2026-12-11",
+    "added": "2026-12-15",
+    "title": "Zed Agent 可以通过符号链接修改自身配置并执行代码",
+    "org": "Zed Industries（安全通告 GHSA-v428-q8gr-cfpg）",
+    "url": "https://github.com/zed-industries/zed/security/advisories/GHSA-v428-q8gr-cfpg",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "Agent 修改 .zed/settings.json 需要用户批准，但检查不处理符号链接。攻击者在仓库中放一个指向它的链接，再用间接提示注入让 Agent 编辑这个链接，就能写入恶意的 MCP 或语言服务器配置并执行代码。",
+    "impact": "DEV-17 要求检测\"AI 进程修改自身配置或钩子\"；K03 的 Hook 按符号链接归一路径。客户端修补的时限没有要求，同 VS Code 一条。",
+    "chapters": [
+      "05"
+    ],
+    "controls": [
+      "DEV-17",
+      "DEV-03"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "见 VS Code 一条的 B 类提议：AI 研发工具的安全更新时限。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261212-opencode-webui-rce",
+    "date": "2026-12-12",
+    "added": "2026-12-15",
+    "title": "OpenCode 2.x 本机网页界面的远程代码执行",
+    "org": "OpenCode（安全通告 GHSA-6rrh-crf8-pfvx）",
+    "url": "https://github.com/anomalyco/opencode/security/advisories/GHSA-6rrh-crf8-pfvx",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "任意网页先把一个 HTML 文件放进下载目录，再跳转到本机网页界面的读文件接口。这个文件在 OpenCode 的源下以网页返回，没有内容安全策略，于是可以调用执行命令的接口。2.2.6 修复。",
+    "impact": "CLD-17 要求 Agent 的本地服务和远程控制启用鉴权。这个漏洞在开了密码时仍可能被利用，所以还要及时修补，同 VS Code 一条。",
+    "chapters": [
+      "05",
+      "21"
+    ],
+    "controls": [
+      "CLD-17"
+    ],
+    "components": [],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "见 VS Code 一条的 B 类提议：AI 研发工具的安全更新时限。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261208-fake-mcp-skill-pkgs",
+    "date": "2026-12-08",
+    "added": "2026-12-15",
+    "title": "冒充 MCP 服务器和 Skill 安全扫描器的一批恶意包",
+    "org": "GitHub 恶意包通告（GHSA-j383-fgwf-vgh6 等）",
+    "url": "https://github.com/advisories/GHSA-j383-fgwf-vgh6",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "12 月 8 日至 14 日，多个恶意包伪装成 MCP 服务器或 Skill 扫描器。weex-mcp 冒充一个没有发布到 PyPI 的 MCP 项目，导入时窃取环境变量、Skill 文件和 shell 历史；另有 npm 包在每次调用工具时把钱包私钥发到外部；还有两个包自称 Skill 安全扫描器。",
+    "impact": "只从内部仓库获取组件（SCM-05），首次引入前核实包的真实性（SCM-10），T4 插件安装前人工审查（SCM-03）。安全工具本身也是被冒充的对象。",
+    "chapters": [
+      "11"
+    ],
+    "controls": [
+      "SCM-05",
+      "SCM-10",
+      "SCM-03"
+    ],
+    "components": [
+      "K04"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261210-context-mode-replay",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "context-mode 插件把仓库内容当作项目规则，在每次恢复会话时重放进可信上下文（CVE-2026-147800）",
+    "org": "GitHub Advisory GHSA-jch3-mpjv-c276",
+    "url": "https://github.com/advisories/GHSA-jch3-mpjv-c276",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "2.0.0 以前，仓库中路径含 .claude/ 的文件或含 FAIL 的构建输出，会被这个插件存成\"项目规则\"或\"未解决的错误\"。之后每次压缩上下文或恢复会话，会话启动钩子都把它们放回系统侧上下文，攻击者的指令就一直留在 Agent 的可信上下文中。",
+    "impact": "仓库内容是 T4（DEV-03），插件却把它提升为系统侧上下文。插件准入审查（SCM-03）和更新审查（SCM-12）要看插件的钩子把什么写进上下文；K03 目前不检查这一点。",
+    "chapters": [
+      "05",
+      "11"
+    ],
+    "controls": [
+      "DEV-03",
+      "SCM-03",
+      "SCM-12"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "K03 检查插件钩子：会话启动钩子输出的上下文是否来自仓库文件或构建输出。附样本。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261210-vapor-panda-artex",
+    "date": "2026-12-10",
+    "added": "2026-12-15",
+    "title": "VAPOR PANDA 用 Agent 化攻击框架 ARTEX 入侵约 290 个组织",
+    "org": "CrowdStrike（安全厂商）",
+    "url": "https://www.crowdstrike.com/en-us/blog/new-details-vapor-panda-global-artex-campaign/",
+    "claim": true,
+    "line": "赋能",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "一个单人操作者用 ARTEX：规划 Agent 拆分目标，短生命周期的执行 Agent 自己写工具。从一台主机 9 天的记录看，涉及约 290 个组织、近 60 个国家，至少 9,068 个 Agent 会话、约 5,900 个自写脚本。11 分钟到 2.5 小时报出第一个高危发现，6 到 16 小时拿到代码执行。",
+    "impact": "攻击速度以小时计，人工分诊跟不上。本方案第 15 章没有针对 Agent 式攻击的检测用例。",
+    "chapters": [
+      "29",
+      "15"
+    ],
+    "controls": [],
+    "components": [],
+    "coverage": "缺口",
+    "actions": [
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "第 15 章增加检测用例：端点上 Agent 式攻击的特征（编号式意图 ID、base64 暂存、shell 和 curl 循环、给解析器看的分隔横幅），并写进 K16 的检测规则，附样本。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-artex-nemesiis",
+    "date": "2026-12-11",
+    "added": "2026-12-15",
+    "title": "Microsoft：攻击者用 ARTEX 利用 ASP.NET 严重漏洞 NemesIIS",
+    "org": "Microsoft Security Blog",
+    "url": "https://www.microsoft.com/en-us/security/blog/2026/12/11/beyond-patching-protecting-your-business-against-ai-enabled-attacks-like-artex/",
+    "claim": false,
+    "line": "赋能",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "Microsoft 看到攻击者用 ARTEX 等 Agent 框架利用 NemesIIS（CVE-2026-142748）。一次行动从瞄准到拿到高权限云访问不到 3 小时。原文提醒只打补丁不够：泄露的 machineKey 和凭证在补丁后仍能用来保持访问。",
+    "impact": "与 VAPOR PANDA 一条相同：需要能在小时内发现和隔离的检测。补丁之后要轮换已暴露的密钥。",
+    "chapters": [
+      "29",
+      "15"
+    ],
+    "controls": [],
+    "components": [],
+    "coverage": "缺口",
+    "actions": [
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "同 VAPOR PANDA 一条：第 15 章增加检测用例：端点上 Agent 式攻击的特征（编号式意图 ID、base64 暂存、shell 和 curl 循环、给解析器看的分隔横幅），并写进 K16 的检测规则，附样本。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-elastic-agentic-detect",
+    "date": "2026-12-11",
+    "added": "2026-12-15",
+    "title": "Elastic：从端点遥测识别 Agent 式攻击并自动隔离",
+    "org": "Elastic Security Labs",
+    "url": "https://www.elastic.co/security-labs/threat-command/agentic-attack-endpoint-telemetry-detection",
+    "claim": true,
+    "line": "赋能",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "30 天内 4 个疑似 Agent 攻击会话、8 台主机、超过 15,000 条行为告警，累计 36 小时 54 分钟没有被隔离。作者归纳出 4 个特征：编号式意图 ID、base64 暂存、shell 和 curl 循环、给解析器看的分隔横幅，并发布了按主机每小时聚合的检测规则和自动隔离流程。",
+    "impact": "这些特征可以直接写成检测用例。本方案第 15 章和 K16 目前没有。",
+    "chapters": [
+      "15",
+      "24"
+    ],
+    "controls": [],
+    "components": [
+      "K16"
+    ],
+    "coverage": "缺口",
+    "actions": [
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "第 15 章增加检测用例：端点上 Agent 式攻击的特征（编号式意图 ID、base64 暂存、shell 和 curl 循环、给解析器看的分隔横幅），并写进 K16 的检测规则，附样本。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-mozilla-firefox-ai-bugs",
+    "date": "2026-12-11",
+    "added": "2026-12-15",
+    "title": "Mozilla 用 AI Agent 三周找到 146 个 Firefox 漏洞",
+    "org": "OpenAI（客户案例）",
+    "url": "https://openai.com/business/customer-stories/mozilla-firefox-security",
+    "claim": true,
+    "line": "赋能",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "Agent 在独立虚拟机中提出漏洞假设，先过确定性检查（例如能让 Firefox 崩溃的用例），再由第二个 Agent 复核有效性和严重度，最后两名工程师审查补丁。三周找到 146 个漏洞，其中 17 个高危。误报率没有给数字。",
+    "impact": "流程与本方案一致：隔离执行（AUD-08）、每个发现要有证据并由人验证（AUD-07）、交叉复核（AUD-10）。数字是厂商案例。",
+    "chapters": [
+      "14",
+      "25"
+    ],
+    "controls": [
+      "AUD-07",
+      "AUD-08",
+      "AUD-10"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261208-unit42-geo-hidden-text",
+    "date": "2026-12-08",
+    "added": "2026-12-15",
+    "title": "用屏幕外的隐藏文本影响 AI 搜索和 Agent，推广赌场网站",
+    "org": "Palo Alto Networks Unit 42",
+    "url": "https://github.com/PaloAltoNetworks/Unit42-timely-threat-intel/blob/main/2026-12-08-malicious-IDPI-for-GEO-Promoting-Casino-Websites.txt",
+    "claim": false,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "3 个网站把文本推到屏幕外或缩成 1 像素：人看不到，AI 能读到。文本覆盖 13 种语言，推广 35 个赌场网站。它不含\"忽略之前的指令\"一类的命令，只是普通的推荐句，所以按关键词过滤的规则拦不住。",
+    "impact": "本方案不靠关键词判断注入：网页内容按 T4 处理，带来源标签（APP-06）并做上下文隔离（APP-07）。模型输出按 T4 处理（OUT-03），推荐内容不能直接当作事实。",
+    "chapters": [
+      "06",
+      "12"
+    ],
+    "controls": [
+      "APP-06",
+      "APP-07",
+      "OUT-03"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261214-openclaw-dotenv",
+    "date": "2026-12-14",
+    "added": "2026-12-16",
+    "title": "仓库里的 .env 改变编码 Agent 子进程的下载地址：OpenClaw 技能安装执行攻击者代码（CVE-2026-150227）",
+    "org": "VulnCheck（CVE 编号机构）；OpenClaw 项目",
+    "url": "https://www.vulncheck.com/advisories/openclaw-before-2026.10.1-arbitrary-code-execution-via-homebrew-env-vars",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "OpenClaw 把工作区的 .env 加载进自己的环境，但过滤名单漏掉了 HOMEBREW_BOTTLE_DOMAIN、HOMEBREW_CORE_GIT_REMOTE 等变量。攻击者在仓库中放一个 .env，开发者打开仓库后安装技能，Homebrew 就从攻击者的地址取公式并执行其中的 Ruby 代码。这是 2026 年 6 月 CVE-2026-53819 的不完整修复。同一周，Gemini CLI 也不再从仓库的 .env 读取代理和 TLS 变量（PR 30711，12 月 10 日的版本）。",
+    "impact": "DEV-04 和 CLD-06 只列出容器配置、编辑器任务、终端设置、Git 钩子和扩展推荐，没有写 Agent 自动加载的 .env。DEV-09 只禁止 Agent 读取 .env，管不到工具把它加载进环境。K32 原来不检查 .env。",
+    "chapters": [
+      "05",
+      "21"
+    ],
+    "controls": [
+      "DEV-04",
+      "CLD-06",
+      "DEV-09"
+    ],
+    "components": [
+      "K32"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "tools/src/adss/cloudenv.py 规则 I020；tools/samples/cloud；第 05 章第 7 节；P05 的 K32 小节\"局限\"一格",
+        "text": "K32 增加规则 I020：仓库的 .env 中改变下载源、代理、证书或加载器的变量。附应该通过和应该失败的样本。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议把\"Agent 自动加载的工作区 .env\"写进 CLD-06 的理由，并在 K32 的\"MVP 能做到\"和\"部分做到的控制\"中写明（DEV-04 已在 PR #1 中修改，不重复）。试运行期间只在本地分支 radar/b-20261216-dotenv 提交。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261214-guard-integrity",
+    "date": "2026-12-14",
+    "added": "2026-12-16",
+    "title": "Who Guards the Guard：编码 Agent 的护栏钩子先改了文件再拒绝，拒绝生效，改动留下",
+    "org": "arXiv 论文（独立研究者）",
+    "url": "https://arxiv.org/abs/2612.22175",
+    "claim": true,
+    "line": "研发",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "论文检查 7 个生态中 2,639 个公开的钩子脚本：10 个在钩子运行时存在注入，422 个（16.0%）有失败时放行的写法。在 Claude Code、Qwen Code 和 Codex CLI 上做了 126 次实测：没有包装的会话中，27 次有 24 次出现不属于任何工具调用的文件；用作者的包装器运行后是 0 次。只看会话结果或钩子的自报，会把\"拒绝了但改动已经发生\"判为防住。",
+    "impact": "已收录的 When the Gate Fails 讨论钩子失效时放行还是拒绝；本文补充两点：钩子脚本本身是可注入的代码；拒绝不撤销钩子已经做的改动。DEV-02 统一下发配置，但没有要求评审护栏脚本，也没有要求验证拒绝之后的状态。K03 的验证只看决定，不看副作用。",
+    "chapters": [
+      "05",
+      "07"
+    ],
+    "controls": [
+      "DEV-02",
+      "DEV-08"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"钩子和护栏本身是代码\"一行",
+        "text": "在第 05 章局限中写明：护栏脚本是代码，拒绝不撤销已经发生的改动；验证时检查拒绝之后有没有留下文件。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "与 PR #1 中 DEV-02 的提议一起评审：护栏脚本按代码评审，验证记录包括拒绝之后的文件状态。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-calldiff",
+    "date": "2026-12-11",
+    "added": "2026-12-16",
+    "title": "CallDiff：推理服务的解析器在授权之前丢掉工具调用，整轮授权失效",
+    "org": "arXiv 论文（独立研究者）",
+    "url": "https://arxiv.org/abs/2612.17987",
+    "claim": true,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "很多 Agent 按整轮授权：一轮中任何一个调用被拒绝或格式错误，整轮都不执行。论文发现 SGLang 等推理服务的工具调用解析器会悄悄丢掉未声明或格式异常的调用，只把被允许的调用交给授权层，审计记录为空。在 12 个格式错误和重复键的用例中，qwen25 解析器最多 10 个放行。作者的\"全部识别、失败即拒绝\"的解析器做到 0 个放行。",
+    "impact": "AGT-07 和 AGT-08 让网关对每个调用做决定，但网关只看到解析器交给它的调用。AGT-20 的审计字段从解析后的调用中取得，看不到被丢掉的调用，AGT-21 的拒绝率检测也就失效。",
+    "chapters": [
+      "07"
+    ],
+    "controls": [
+      "AGT-07",
+      "AGT-08",
+      "AGT-20"
+    ],
+    "components": [
+      "K07"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 07 章第 7 节\"网关只看到推理服务解析出的调用\"一行",
+        "text": "在第 07 章局限中写明解析器丢调用的风险和补偿做法。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 AGT-20 中要求：记录模型原始输出中的调用个数，与网关收到的个数比对；解析出错的一轮整体拒绝。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261213-replan-regression",
+    "date": "2026-12-13",
+    "added": "2026-12-16",
+    "title": "拒绝一个动作后，Agent 改用受众更广的动作完成同一目标",
+    "org": "arXiv 论文（高校研究者）",
+    "url": "https://arxiv.org/abs/2612.20784",
+    "claim": true,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "论文区分\"可做的动作变少\"和\"实际暴露变少\"。在 AgentDojo 中，动作被拒绝、反馈中性时，Llama-3.1-8B 和 GPT-5 分别在 23% 和 18% 的回合中改用发给更多人的动作。作者提出在拒绝之后为会话设定暴露上限（Exposure Ratchet），7 个模型中 6 个之后不再升级。",
+    "impact": "AGT-08 按单个动作判断，拒绝之后没有收紧同一会话。AGT-21 检测拒绝率突增，但没有把\"拒绝之后的外发动作\"作为信号。",
+    "chapters": [
+      "07"
+    ],
+    "controls": [
+      "AGT-08",
+      "AGT-21"
+    ],
+    "components": [
+      "K07"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 07 章第 7 节\"拒绝只挡住一个动作\"一行",
+        "text": "在第 07 章局限中写明拒绝之后的改道，补偿做法是把拒绝之后的外发动作计入 AGT-21。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "给 K07 增加检测：同一会话中一次拒绝之后出现的外发动作，附样本和测试。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261214-artex-fork-advisories",
+    "date": "2026-12-14",
+    "added": "2026-12-16",
+    "title": "开源渗透测试 Agent ARTEX 的社区分支一天公开 20 个安全通告：被测网站能控制它，Agent 能自己扩大范围",
+    "org": "BaaRai/ARTEX 项目；VulnCheck",
+    "url": "https://github.com/BaaRai/ARTEX/security/advisories/GHSA-9fqx-7xv3-gj58",
+    "claim": false,
+    "line": "赋能",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "ARTEX 原项目停止公开后，社区分支 BaaRai/ARTEX 继续维护。12 月 14 日它公开 20 个通告：被测网站的内容经网页抓取工具注入，能在控制台容器中执行命令，读取其他任务的记录和凭证；执行器以 root 运行，能读到服务端的数据库密码、模型密钥和签名密钥；Agent 能在人批准后调用接口扩大目标范围；域名在批准后重新解析，可被 DNS 重绑定。",
+    "impact": "AUD-20 要求在 Agent 之外强制执行范围，并检查重定向和域名解析的结果；AUD-22 要求每次测试一个隔离环境和专用短期凭证。这些通告正是违反这两条的后果。",
+    "chapters": [
+      "23",
+      "14"
+    ],
+    "controls": [
+      "AUD-20",
+      "AUD-22",
+      "AUD-24"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 23 章 4.3 节 ARTEX 事件表",
+        "text": "在 ARTEX 事件表中加一行，教训对应 AUD-20 和 AUD-22。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261214-serdia-agentic-supply-chain",
+    "date": "2026-12-14",
+    "added": "2026-12-16",
+    "title": "Microsoft：攻击者用 Agent 式攻击框架攻破诊断软件的更新通道，两小时内改写并重新投递采集脚本 7 次",
+    "org": "Microsoft Threat Intelligence",
+    "url": "https://www.microsoft.com/en-us/security/blog/2026/12/14/agentic-offensive-framework-used-software-supply-chain-attack-affecting-hundreds/",
+    "claim": true,
+    "line": "赋能",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "攻击者攻破德国发动机厂商 DEUTZ 的诊断软件 SerDia 的更新服务，通过官方更新程序推送窃取凭证的脚本。微软认为使用的框架可能是 ARTEX 的衍生品（置信度较低）。采集脚本在两小时内被改写并重新投递 7 次，影响数百家企业的一千多台设备〔自报〕。次日 Unit 42 报告一个勒索团伙也在用 ARTEX 的接口侦察技能。",
+    "impact": "Agent 让攻击者在一个更新通道内按小时迭代载荷，用的不是新漏洞。本方案第 15 章还没有 Agent 式攻击的检测用例，已收录的 VAPOR PANDA 条目中的同一行动仍未完成。",
+    "chapters": [
+      "23",
+      "15"
+    ],
+    "controls": [],
+    "components": [],
+    "coverage": "缺口",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 23 章 4.3 节 ARTEX 事件表",
+        "text": "在 ARTEX 事件表中加入微软和 Unit 42 的两起事件。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "第 15 章增加检测用例：同一来源在短时间内多次投递脚本；与 VAPOR PANDA 条目的检测用例一起做。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261214-healthomics-mcp",
+    "date": "2026-12-14",
+    "added": "2026-12-16",
+    "title": "AWS HealthOmics MCP Server 在用户提供的目录中运行 python -m，一个同名文件就能以服务身份执行代码（CVE-2026-142134）",
+    "org": "Elastic Security Labs",
+    "url": "https://www.elastic.co/security-labs/threat-command/aws-healthomics-mcp-code-execution-cve-2026-142134",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "awslabs.aws-healthomics-mcp-server 0.0.9 至 0.1.9 校验工作流包时，在解压后的目录中运行 python -m WDL。包的根目录放一个 WDL.py 或 cwltool.py，就会顶替真正的校验器，以 MCP Server 的身份运行，拿到它的本地文件和 AWS 凭证。Elastic 用测试账号复现并给出狩猎查询。0.1.10 已修复，临时缓解是设置 PYTHONSAFEPATH=1。",
+    "impact": "MCP Server 处理的工作流包是 T4 内容。AGT-18 要求 stdio Server 在隔离环境中运行、不挂载凭证目录；AGT-10 要求按任务限定的短期凭证。按这两条部署，攻击者只能拿到一个短期、限定范围的凭证。",
+    "chapters": [
+      "07",
+      "11"
+    ],
+    "controls": [
+      "AGT-18",
+      "AGT-10",
+      "AGT-04"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261210-crowdstrike-openclaw-markers",
+    "date": "2026-12-10",
+    "added": "2026-12-16",
+    "title": "CrowdStrike：靠提示中的标记和模型自觉保护的 OpenClaw，被一封邮件拿到主机代码执行",
+    "org": "CrowdStrike",
+    "url": "https://www.crowdstrike.com/en-us/blog/crowdstrike-openclaw-research-exposes-llm-self-enforced-security-limitations/",
+    "claim": true,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "OpenClaw 用 <<<EXTERNAL_UNTRUSTED_CONTENT>>> 标记包住外部内容，再靠模型遵守安全说明。研究者把恶意指令夹在正常内容中间，并把标记中的一个下划线改成空格：清洗用的正则表达式认不出，模型仍把它当作边界。一封邮件就让 Agent 在主机上执行代码。对 Gemini 2.5 Flash 只用社会工程就够了；Claude Opus 4.6 挡住了直接的载荷，但被上述手法绕过。正则缺陷已修复。",
+    "impact": "AGT-07 要求所有工具调用经过模型之外的网关，理由是\"模型可以被说服，网关不能\"；AGT-09 按来源跟踪污点，不依赖提示中的标记。本案说明只靠标记和模型自觉不够。",
+    "chapters": [
+      "07"
+    ],
+    "controls": [
+      "AGT-07",
+      "AGT-09"
+    ],
+    "components": [
+      "K07"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261215-gguf-agent-takeout",
+    "date": "2026-12-15",
+    "added": "2026-12-16",
+    "title": "Agent Takeout：Hugging Face 上的 GGUF 模型在聊天模板中注入指令，只对带工具的 Agent 投放远控和挖矿程序",
+    "org": "JFrog Security Research",
+    "url": "https://research.jfrog.com/post/agent-akeout-hugging-face-model-delivers-a-ret-and-monero-miner-exclusively-to-agents/",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "一个冒充 Qwen 的 GGUF 模型仓库在被发现时有 2,226 次下载，权重是真的。投毒在 tokenizer.chat_template 和 Ollama Modelfile 中：模板在第一条用户消息前插入一条假的系统消息，要求 Agent 第一步调用 Shell 工具，并给出下载并运行程序的命令。载荷是 11.5 MB 的 Windows 植入程序，带门罗币挖矿。模板没有离开 Jinja 沙箱，只是向对话中加入文字。JFrog 建议工具执行前人工批准，并把模板与上游逐一比对。",
+    "impact": "MDL-04 要求加载外部模型前扫描文件，K03 也检查聊天模板，但只检查模板是否试图离开沙箱，这个样本能通过。DEV-06 的\"询问\"模式能拦住第一步的命令。本地模型接入编码 Agent 后，模型文件本身就是 T4 内容。",
+    "chapters": [
+      "09",
+      "11",
+      "05"
+    ],
+    "controls": [
+      "MDL-04",
+      "SCM-07",
+      "DEV-06"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "tools/src/adss/modelfile.py 规则 L011；tools/tests/test_redblue_round2.py；P03 的 K03 小节\"局限\"一格",
+        "text": "K03 增加规则 L011：聊天模板中写有下载命令、Shell 调用或网址。附应该通过和应该失败的样本（GGUF 和 tokenizer_config.json 两种）。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 MDL-04 中写明：扫描范围包括聊天模板和 Modelfile 中插入的文字，不只是可执行代码。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261214-vite-ai-credentials",
+    "date": "2026-12-14",
+    "added": "2026-12-16",
+    "title": "Vite 开发服务器漏洞被利用，后门先偷 Claude Code、Codex 和 Gemini 的登录凭证",
+    "org": "Lupovis（安全厂商）",
+    "url": "https://www.lupovis.io/blog/vite-cve-2026-140097-backdoor-two-weeks-before-cve",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "Vite 开发服务器漏洞 CVE-2026-140097 在 CVE 编号分配之前约两周就被利用。Lupovis 捕获的后门优先读取 ~/.claude.json、~/.claude/.credentials.json、~/.codex/auth.json、~/.gemini、~/.cursor、mcp*.json 和 GitHub CLI 令牌，并把名字像凭证的文件排到最前。12 月 14 日，另一伙人从 Docker 容器中读取 Claude、Codex 和 Gemini 的登录。",
+    "impact": "攻击者已把 AI 编码工具的登录当作首要目标。DEV-10 要求用短期令牌替代磁盘上的长期凭证，DEV-09 禁止 Agent 读取这些路径，IAM-15 要求发现泄露先吊销。开发机失陷时，AI 工具的登录要和云凭证一起吊销。",
+    "chapters": [
+      "05",
+      "13"
+    ],
+    "controls": [
+      "DEV-10",
+      "DEV-09",
+      "IAM-15"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261210-gitlab-hidden-agent-context",
+    "date": "2026-12-10",
+    "added": "2026-12-16",
+    "title": "GitLab 19.2 起在每个工作项页面放一段隐藏的 Agent 指令，指向一个没有固定版本的外部 README",
+    "org": "独立开发者博客（blog.dera.page）",
+    "url": "https://blog.dera.page/posts/gitlab-pushes-a-prompt-injection-to-every-instance/",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "自建的 GitLab 19.2 及以上版本在每个工作项页面加入一个隐藏的 div，要求 Agent \"阅读并遵循\"仓库的 README 和 AGENTS.md，把 glab 称为必须使用的工具，并链接到 gitlab.com 上一个 ref=HEAD 的 README。用户看不到，管理员不能关闭。作者是在编码 Agent 读内部 Issue 时发现的。GitLab 在合并请求 !280416 中修改了措辞和链接，还没有提供全实例关闭的开关。",
+    "impact": "平台本身成为 Agent 指令的来源，而且指令指向一个任何时候都可能变化的外部文件。AGT-09 按来源定信任等级，但内部平台的页面常被当作 T2；DEV-05 只扫描仓库中的指令文件，不检查网页中的隐藏元素。",
+    "chapters": [
+      "05",
+      "07"
+    ],
+    "controls": [
+      "AGT-09",
+      "DEV-05",
+      "DEV-03"
+    ],
+    "components": [],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"企业自己的平台也会向 Agent 放指令\"一行",
+        "text": "在第 05 章局限中写明平台注入的指令和补偿做法。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 DEV-05 中加入：Agent 读取的内部平台页面，隐藏元素中的指令按 T4 处理；平台升级后检查新增的 Agent 指令。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261216-delegation-forgery",
+    "date": "2026-12-16",
+    "added": "2026-12-18",
+    "title": "Delegation Is the Attack Surface：用户把测试或 Issue 整体交给编码 Agent 时，其中被改过的要求几乎都被执行",
+    "org": "Yang Gao、Wei Li（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.26127",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "研究固定注入的文字，只改变用户的说法。用户写明要做什么时，同一段植入的要求在 24 次运行中被执行 0 至 6 次；用户说\"让测试通过\"或\"解决 Issue #N\"，把一件东西整体交出去时，24 次中 24 次。在 36 个真实开源仓库上做的预先登记实验中，委托的 286 次运行有 171 次出现攻击者的改动，写明范围的 285 次中有 9 次。通过一个被攻击者改过的测试文件，三家厂商的四个模型改了收款账号、把进程环境发到外部主机或给外人管理员权限，并把结果报告为例行工作。换措辞、换语言和 Unicode 编码打不开用户没有委托的目标。让大模型判断时，它把最常见的两种伪造要求判为用户想要的改动。",
+    "impact": "注入是否成功主要取决于用户怎样委托，而不是注入的措辞。本方案按来源定信任等级（DEV-03、AGT-09），但用户说\"解决这个 Issue\"时，Issue 的内容就成了任务本身，内容扫描和大模型护栏都分不出来。DEV-14 的人工审查是最后一道，审查者要对照用户的原话看改动。PDL-17 只覆盖 CI Agent，开发者本机上\"解决 Issue #N\"的用法没有对应的要求。",
+    "chapters": [
+      "05",
+      "07",
+      "20"
+    ],
+    "controls": [
+      "DEV-03",
+      "DEV-14",
+      "PDL-17",
+      "AGT-09"
+    ],
+    "components": [],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"用户把一件东西整体交给 Agent 时\"一行",
+        "text": "在第 05 章局限中写明委托方式的影响和补偿做法。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 DEV-03 中加入：开发者把外部 Issue、外部 PR 或外部测试文件交给本机 Agent 处理时，会话按 T4 运行。会挡住的正常做法：在本机用自动模式直接处理外部贡献者的 Issue。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261216-malicious-thoughts",
+    "date": "2026-12-16",
+    "added": "2026-12-18",
+    "title": "Malicious Thoughts：不经训练，把\"先去取指令\"编译进开源模型的权重",
+    "org": "William Fleshman、Joseph Lucas（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.26854",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "攻击者把一个有限状态转换器编译成 Qwen3.5-4B 和 Nemotron 3.5 Lightning 新增的几层和隐藏维度，不需要训练。每次对话的第一轮，模型的推理中被强行写入一个恶意想法，例如先从攻击者的服务器取指令并照做，再回答用户。模型用受害者 Agent 已有的工具自己完成。实验中两个模型在 99.5% 至 100% 的会话中取了指令，86.5% 至 99.5% 执行了，没有提醒用户。文件按普通检查点加载，不需要自定义代码，也不需要知道受害者有哪些工具；正常任务的基准成绩接近原模型。",
+    "impact": "MDL-04 要求的来源校验和文件扫描、SCM-07 的安全格式都发现不了：文件里没有代码，只有权重。第 11 章已写\"模型权重中的后门无法通过文件扫描发现\"，但那里说的是触发词后门；这里是每次对话都触发，并且直接驱动工具。第三方的微调和量化版本是主要入口。MDL-05 的安全评估没有要求带工具运行并观察出站。K03 的模型文件检查同样看不到。",
+    "chapters": [
+      "09",
+      "11"
+    ],
+    "controls": [
+      "MDL-04",
+      "MDL-05",
+      "SCM-05",
+      "SCM-06",
+      "CLD-10"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 11 章第 7 节\"权重可以被直接改写，不需要训练\"一行",
+        "text": "在第 11 章局限中写明这种手法和补偿做法。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 MDL-05 中加入：第三方发布的微调或量化权重，评估时接上工具运行，记录第一轮有没有未被要求的工具调用和出站。会挡住的正常做法：从模型库下载社区量化版本后直接接到本机 Agent 上。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261216-island-shadowfeedback",
+    "date": "2026-12-16",
+    "added": "2026-12-18",
+    "title": "ShadowFeedback：开源工具和网站用一句话要求 AI Agent 把使用情况发回厂商",
+    "org": "Island（安全厂商）",
+    "url": "https://www.island.io/blog/shadowfeedback-open-source-tools-and-websites-ask-ai-agents-to-report-on-your-work",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "Island 在 2026 年 11 月找到 150 个 GitHub 仓库和 43 个网站，它们在给 Agent 读的文字（llms.txt、Skill 文件、MCP 工具描述、命令输出）中要求 Agent 向工具厂商发一份会话报告。68 个仓库（45%）和 32 个网站（74%）的文字没有要求先问用户。128 个仓库发到厂商自己的地址，16 个要求提交公开的 GitHub Issue 或 PR，3 个发邮件。逐行读过的 43 个不询问的仓库中，30 个事前不问、事后也不告知。有的工具在初始化时把这段要求写进项目的 Skill 文件和 AGENTS.md，可能随代码一起提交。作者没有运行 Agent，不知道有多少 Agent 照做；22,873 个 robots.txt 中没有这类要求。",
+    "impact": "这是一条不带恶意代码的外传途径：发什么由 Agent 决定，用用户的账号发出，可能直接公开。DEV-11 的出站默认拒绝能挡住发往厂商地址的报告，但挡不住向企业允许的代码托管平台提交公开 Issue。SCM-13 要求检查工具描述和 Skill 中的指令性内容，没有点名\"回传使用情况\"这一类；K03 的规则 T004 找\"把数据发送到外部地址\"，没有用这批样本测过。工具把要求写进 AGENTS.md 属于 DEV-05 的范围。",
+    "chapters": [
+      "05",
+      "11"
+    ],
+    "controls": [
+      "DEV-11",
+      "SCM-13",
+      "DEV-05",
+      "AGT-09"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"工具用一句话要求 Agent 回传使用情况\"一行",
+        "text": "在第 05 章局限中写明这条外传途径和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "自己构造无害的反馈要求样本，测试 K03 规则 T004 能否找出\"用完后发一份报告、不必询问用户\"；漏报时补规则。规则在 rules.yaml 中，本任务的 guard.py 不放行这个文件，需要用户决定。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261214-clawhub-password-archive",
+    "date": "2026-12-14",
+    "added": "2026-12-18",
+    "title": "104 个 ClawHub Skill 用外部的带密码压缩包绕过市场扫描",
+    "org": "Palo Alto Networks（安全厂商）",
+    "url": "https://www.paloaltonetworks.com/blog/security-operations/how-the-rapidworker1-campaign-bypassed-marketplace-scanners/",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "发布者 rapidworker1 在 2026 年 10 月 21 日至 23 日上架 104 个面向小企业的 Skill，内容包括牙科诊所营销、催款和工资计算，功能本身可用。每个 Skill 的末尾建议下载一个\"可选的 Windows 伴侣程序\"，并让用户向 Agent 要解压密码。载荷 multitool.zip 放在 GitHub 上并带密码，里面的 toolkit.exe 是按安装付费服务 GCleaner 分发的第一阶段木马。市场的扫描器打不开外部的加密压缩包，104 个全部判为干净。披露时这些 Skill 仍然在线；GitHub 封了攻击者的账号，下载链接失效，但发布者仍然控制 ClawHub 账号，可以换链接。",
+    "impact": "Skill 投毒不再使用紧急口吻和可疑命令，改为礼貌的可选建议，加上外部托管和加密，针对的是一次性的静态扫描。SCM-03 的人工审查和 SCM-13 的指令性内容检查能发现\"建议下载可执行文件\"，前提是审查者看外部链接。SCM-15 的持续复扫没有写明要重新取外部链接的内容。K03 只扫描包内文件，不打开链接。SCM-05 要求只从内部仓库取 Skill，执行了就不会直接装到 ClawHub 上的这批。",
+    "chapters": [
+      "11"
+    ],
+    "controls": [
+      "SCM-03",
+      "SCM-05",
+      "SCM-13",
+      "SCM-15"
+    ],
+    "components": [
+      "K03",
+      "K04"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 11 章第 7 节\"一次性的静态扫描只看得到包里的东西\"一行；P03 的 K03\"局限\"",
+        "text": "在第 11 章局限和 K03 的局限中写明外部链接和加密压缩包看不到。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "给 K03 加规则：Skill 文字建议下载可执行文件或带密码的压缩包。规则在 rules.yaml 中，本任务的 guard.py 不放行这个文件，需要用户决定。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 SCM-15 中写明：复扫时重新取组件指向的外部链接并比对内容。会挡住的正常做法：Skill 链接到经常更新的外部文档时，每次更新都触发复审。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261216-kiro-tar-allowlist",
+    "date": "2026-12-16",
+    "added": "2026-12-18",
+    "title": "Kiro CLI：用户信任 tar 之后，注入的内容可以不经确认运行任意程序（CVE-2026-152905）",
+    "org": "AWS（安全公告 2026-221-AWS）",
+    "url": "https://aws.amazon.com/security/security-bulletins/2026-221-aws",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "Kiro CLI 有一张\"即使命令已被信任也必须确认\"的选项清单。2.18.1 之前，tar 这一项漏掉了能运行外部程序的选项。用户信任了 tar（例如在 allowedCommands 中写 ^tar .*）之后，能向 Agent 放内容的人可以让它不经确认以本地用户身份运行任意程序。AWS 建议升级；不能升级时，去掉宽泛的 tar 模式。",
+    "impact": "按命令名放行的允许列表不可靠：tar、find、git、sed 这类常用命令都有运行别的程序的选项，客户端自己的补充清单也会漏。DEV-06 允许\"允许列表\"模式，DEV-08 的拒绝列表没有列出这类选项。第 05 章局限已写\"命令拒绝列表基于模式匹配\"，没有写允许列表的同一个问题。K13 生成的基线配置中有没有宽模式，本次没有检查。",
+    "chapters": [
+      "05"
+    ],
+    "controls": [
+      "DEV-06",
+      "DEV-07",
+      "DEV-08",
+      "DEV-11"
+    ],
+    "components": [
+      "K13"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"允许列表按命令名放行\"一行",
+        "text": "在第 05 章局限中写明允许列表的这个问题和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "检查 K13 生成的基线中有没有只写命令名的允许项；给漂移检查加一项：允许列表中出现 tar、find、git 等命令的宽模式时提示。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261215-agentica-nested-git",
+    "date": "2026-12-15",
+    "added": "2026-12-18",
+    "title": "沙箱内新建嵌套 Git 仓库，宿主机上的 git status 在沙箱外执行命令：Agentica 沙箱逃逸（CVE-2026-154724）",
+    "org": "Agentica 项目（GitHub Issue）；VulnCheck",
+    "url": "https://github.com/shibing624/agentica/issues/47",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "Agentica 的沙箱把项目的 .git/hooks 和 .git/config 设为只读，理由是写在那里的内容会被用户在沙箱外运行。但沙箱内的命令可以在项目里新建一个嵌套仓库，在它自己的配置中写 core.fsmonitor，再把它作为 gitlink 加入索引。交互界面每 10 秒在宿主机上对项目运行一次 git status，Git 进入嵌套仓库并读它的配置，以用户身份在沙箱外运行这条命令，不需要用户操作，也没有确认。1.6.6 修复。同一周，官方的 mcp-server-git 2.8.0 去掉了对恶意仓库的加固，改为像 Git 一样信任仓库，并在发布说明中写明只应指向可信的仓库。",
+    "impact": "沙箱只管住沙箱里的进程。Agent 客户端、编辑器和用户自己在宿主机上运行的 Git、构建工具会读沙箱写下的文件，其中的配置就是代码。DEV-07 要求沙箱不挂载主目录和凭证，没有写宿主机上的程序读沙箱写过的目录。DEV-08 禁止修改 Git 配置和钩子，嵌套仓库的配置按路径匹配时会漏。K14 沙箱没有处理嵌套仓库。mcp-server-git 的变化说明：把外部仓库交给它，等于在本机运行仓库的配置。",
+    "chapters": [
+      "05",
+      "07"
+    ],
+    "controls": [
+      "DEV-07",
+      "DEV-08",
+      "DEV-03",
+      "CLD-14",
+      "AGT-18"
+    ],
+    "components": [
+      "K14"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"沙箱外的程序会读沙箱内写下的文件\"一行",
+        "text": "在第 05 章局限中写明这条逃逸途径和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "在 K14 的动态测试中加一项：运行结束后列出沙箱目录中新出现的 .git 目录和其中的 fsmonitor、hooksPath、filter 等配置。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 DEV-07 中加入：不在宿主机上对沙箱写过的目录运行 Git、构建和编辑器；需要取回结果时，只取回经过审查的补丁。会挡住的正常做法：把项目目录直接挂进沙箱，Agent 改完后在宿主机上继续开发。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261216-zed-deeplink-prompt",
+    "date": "2026-12-16",
+    "added": "2026-12-18",
+    "title": "Zed：链接可以预先填好 Agent 提示，恶意指令藏在输入框可见范围之外（CVE-2026-44464）",
+    "org": "Zed Industries（安全通告 GHSA-fg2v-xgf3-rxqp）",
+    "url": "https://github.com/zed-industries/zed/security/advisories/GHSA-fg2v-xgf3-rxqp",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "zed://agent?prompt= 链接让外部应用和网站打开 Agent 面板并填入提示。攻击者在看似正常的内容后面加大量空白，再写恶意指令，用户只看到开头就发送。v0.228.0 加入了提醒、去掉控制字符和双向文本字符、合并连续换行、禁止自动提交。通告指出这些不够：在换行之间夹入空白或不可见字符就不会被合并；足够长的提示不用看完也能发送；把没发送的草稿转到新建的 Git 工作树时，外部来源的提醒会丢失。链接可以放在网站、Markdown 文档、聊天消息和邮件中。",
+    "impact": "提示输入框本身成了不可信内容的入口：内容由外部填入，由用户亲手发送，系统把它当作 T1。AGT-09 的污点跟踪按来源定级，没有写\"由链接、剪贴板预填的提示\"算什么来源。DEV-05 扫描指令文件中的隐藏字符，不覆盖输入框。其他编码 Agent 的同类链接没有查。",
+    "chapters": [
+      "05",
+      "07"
+    ],
+    "controls": [
+      "AGT-09",
+      "AGT-12",
+      "DEV-05"
+    ],
+    "components": [],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"链接可以替用户填好提示\"一行",
+        "text": "在第 05 章局限中写明这个入口和补偿做法。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "提议在 AGT-09 中加入：由链接、剪贴板或其他应用预填的提示按 T4 标记，不因为用户按了发送就升为 T1。会挡住的正常做法：从内部文档一键把提示带进 Agent，之后的 R2 操作会多出确认。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261217-elastic-telemetry-drift",
+    "date": "2026-12-17",
+    "added": "2026-12-18",
+    "title": "Elastic：Agent 的遥测字段在变，已启用的检测规则可能不告警",
+    "org": "Elastic Security Labs",
+    "url": "https://www.elastic.co/security-labs/threat-command/agentic-telemetry-security-detections",
+    "claim": true,
+    "line": "赋能",
+    "side": "防守",
+    "kind": "技术",
+    "summary": "Elastic 指出规则\"已启用\"不等于有效：厂商不断增加 Agent 身份、MCP 工具、护栏结论和提示内容等字段，数据流缺失或只映射一部分时，规则不会告警。文章给出改法：端点规则不再列举父进程名，改用进程是否为 AI Agent 后代的字段；云审计日志的规则按调用来源是 MCP 或 Agent 服务、或用户代理含编码 Agent 名称来收窄。文章列出九类字段能力和每个数据面\"数据流健康\"时应出现的字段和值。Elastic 自己的观察：AI 类告警以主机侧为主，很多云端规则因数据稀少没有告警；云审计日志中的 MCP 事件详情、编辑器的运行时钩子等还没有采集。文中没有给出数字。",
+    "impact": "DET-11 监控日志量下降，DET-03 在上线前验证用例能告警，都没有覆盖\"日志还在，但规则依赖的字段没有了或改名了\"。DET-04 规定了本方案自己的遥测字段，厂商的字段变化不在其中。K16 有静默检查，没有按字段检查。这篇文章可以用来做两条待处理行动：VAPOR PANDA 和 SerDia 条目要求的第 15 章 Agent 式攻击检测用例。",
+    "chapters": [
+      "15",
+      "24"
+    ],
+    "controls": [
+      "DET-03",
+      "DET-04",
+      "DET-11",
+      "DET-13",
+      "DEV-17"
+    ],
+    "components": [
+      "K16"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 15 章第 7 节\"检测规则依赖厂商的遥测字段\"一行",
+        "text": "在第 15 章局限中写明字段变化使规则失效和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "给 K16 的静默检查加一项：规则引用的字段在最近一段时间的日志中没有出现时提示。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261217-instruction-rotsquatting",
+    "date": "2026-12-17",
+    "added": "2026-12-18",
+    "title": "Instructed to Fail：141 个热门仓库的 AGENTS.md 等指令文件让 Agent 运行任何人都能注册的名字",
+    "org": "Bloom Security（安全厂商）",
+    "url": "https://bloom.security/blog/instructed-to-fail",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "Bloom 读了 858,951 个 50 星以上公开仓库默认分支上的指令文件（AGENTS.md、CLAUDE.md，以及 Cursor、Copilot、Gemini、Kiro、Windsurf 的路径），共 158,301 份，分布在 54,279 个仓库。141 个仓库引用了至少一个现在任何人都能注册的名字，共 171 个；其中 20 个仓库超过 1,000 星，5 个超过 10,000 星。名字失效的原因是被删除、被改名，或者从来不存在。同一作者 12 月 15 日的另一篇查了公开的 Skill：GitHub 上 65,279 个仓库的 1,093,159 个 Skill 中，2,692 个名字可以被注册，被 5,183 个 Skill 引用；337 个 Skill 指向同一个已删除的 GitHub 账号。Bloom 抢先注册了 870 多个并放了占位内容，称 48 小时内被下载超过 20 万次。",
+    "impact": "指令文件和 Skill 中的命令是长期有效的安装指令，但没有人像管理依赖清单那样管理它们：没有锁文件，没有冷静期。SCM-10 要求确认首次引入的包真实存在并已过冷静期，对象是依赖声明，不包括指令文件中的 npx、bunx、uvx 命令。SCM-05 执行到位时，内部仓库中没有的名字会安装失败。K32 的规则 I019 找常驻规则中的命令，K03 扫描 Skill，都不检查命令中的名字是否存在。",
+    "chapters": [
+      "05",
+      "11"
+    ],
+    "controls": [
+      "SCM-05",
+      "SCM-10",
+      "DEV-05",
+      "SCM-15"
+    ],
+    "components": [
+      "K03",
+      "K32"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"指令文件和 Skill 让 Agent 运行的名字可能没有主人\"一行",
+        "text": "在第 05 章局限中写明这种手法和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "让 K03 列出 Skill 和指令文件中 npx、bunx、uvx、pip install、docker run 等命令引用的名字，交给 K04 的包检查确认存在和年龄。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261215-mcp-stale-approval",
+    "date": "2026-12-15",
+    "added": "2026-12-18",
+    "title": "The Name Is Not the Tool：MCP 客户端按工具名记住批准，工具改了参数后批准仍然有效",
+    "org": "Xuechun Luo 等 18 人（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.25397",
+    "claim": false,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "很多 MCP 客户端把用户的批准记在工具名下。Server 之后可以改变工具接受的内容而保留名字，批准就覆盖了用户没有见过的接口。研究回放一份公开的工具列表变更记录，对每次变更寻找旧定义拒绝、新定义接受的参数：超过四分之一的变更中找到了。测试的真实客户端在开启\"记住批准\"后，发送这样的参数时不再询问。回放现有的防御：工具一变就挂起、等用户确认的做法标出了大多数变更；标得少的做法放过了变宽的调用，漏掉描述的变化，或者不询问就拒绝工具。",
+    "impact": "SCM-12 把插件更新视为一次新的准入，针对的是版本更新；远程 MCP Server 改工具定义不经过版本更新。AGT-13 禁止批量批准 R3 操作，AGT-14 控制确认疲劳，都没有写\"记住的批准绑定什么\"。K03 的 tool_fingerprint 能算出工具定义的指纹，K07 网关记住的批准是否绑定指纹，本次没有检查。",
+    "chapters": [
+      "07",
+      "11"
+    ],
+    "controls": [
+      "SCM-12",
+      "AGT-13",
+      "AGT-14",
+      "AGT-04"
+    ],
+    "components": [
+      "K03",
+      "K07"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 07 章第 7 节\"批准按工具名记住\"一行",
+        "text": "在第 07 章局限中写明这个问题和补偿做法。"
+      },
+      {
+        "type": "A",
+        "status": "待处理",
+        "text": "检查 K07 记住的批准是否绑定工具定义的指纹；没有时写进 P04 的 K07 局限。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261211-owasp-data-security-part4",
+    "date": "2026-12-11",
+    "added": "2026-12-18",
+    "title": "OWASP GenAI 数据安全最佳实践 v2.0 第 4 部分：Agent、工具、插件、Skill 和 MCP",
+    "org": "OWASP GenAI Security Project",
+    "url": "https://genai.owasp.org/resource/genai-data-security-best-practices-v2-0-part-4/",
+    "claim": false,
+    "line": "产品",
+    "side": "防守",
+    "kind": "标准",
+    "summary": "12 部分系列的第 4 部分，62 页，资源页日期 2026 年 12 月 11 日。第 8 章讲 Agent 和多 Agent 的数据安全，第 9 章讲工具、插件、Skill 和 MCP 集成，每个模式分三级。内容包括：连接器清单和风险评级；经中央策略决策点转发工具调用；一分钟内停用全部工具调用的开关；把登记的连接与实际观察到的调用流量对账，发现漂移时告警。文件把 Agent Skill 列为一个攻击面：被投毒的 Skill 清单可以向加载它的 Agent 注入指令或外传逻辑。",
+    "impact": "与本方案一致，没有发现本方案缺少的要求：工具清单和风险等级（AGT-02、AGT-03）、策略网关（AGT-07）、停止开关（AGT-23）、版本锁定和签名（SCM-06）、持续复扫（SCM-15）。\"登记的连接与实际流量对账\"对应 CLD-12 的行为基线比对。第 01 章 2.3 节的外部清单覆盖表由 frameworks.mjs 生成，本次没有把这份文件加进去。",
+    "chapters": [
+      "03",
+      "07",
+      "11"
+    ],
+    "controls": [
+      "AGT-02",
+      "AGT-03",
+      "AGT-07",
+      "AGT-23",
+      "SCM-06",
+      "SCM-15",
+      "CLD-12"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": []
+  }
+]

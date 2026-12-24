@@ -1,0 +1,5 @@
+---
+description: Code style
+alwaysApply: true
+---
+Use four spaces. Keep functions short. Run the tests with the project's own test command before you commit.

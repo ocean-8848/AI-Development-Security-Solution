@@ -281,6 +281,19 @@ def template_issue(text: str) -> str | None:
     return _jinja_issue(text)
 
 
+# A chat template formats the conversation; it has no reason to carry a download command or an address.
+# JFrog "Agent Takeout" (2026-12): a GGUF template added a fake system message and a prefilled shell call
+# that downloads and starts a program, only when the agent offers tools. It stays inside the Jinja sandbox.
+TEMPLATE_PAYLOAD = re.compile(r"(?i)\b(curl|wget|certutil|bitsadmin|invoke-webrequest|iwr|invoke-expression|iex)\b|\bcmd(\.exe)?\s+/c\b|"
+                              r"\bpowershell\b|\b(ba)?sh\s+-c\b|\bstart\s+/b\b|https?://")
+
+
+def template_payload(text: str) -> str | None:
+    """A command or an address written into a chat template: text the model reads as part of the conversation."""
+    m = TEMPLATE_PAYLOAD.search(text[:2_000_000])
+    return text[max(0, m.start() - 40):m.end() + 40] if m else None
+
+
 def templates_in(text: str) -> list[str] | None:
     """Chat templates of a tokenizer_config.json or chat_template.json, or None when the file is not valid JSON."""
     try:
@@ -427,8 +440,12 @@ def scan(p: Path, rel: str) -> Found:
                 kind, n = struct.unpack("<IQ", d[j:j + 12]) if len(d) >= j + 12 else (0, 0)
                 if kind != 8 or j + 12 + n > len(d):  # 8 is the GGUF string type
                     f.add("L002", HIGH, "无法读取 GGUF 中的聊天模板", rel, "", "MDL-04")
-                elif m := template_issue(d[j + 12:j + 12 + n].decode("utf-8", "replace")):
-                    f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
+                else:
+                    t = d[j + 12:j + 12 + n].decode("utf-8", "replace")
+                    if m := template_issue(t):
+                        f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
+                    if m := template_payload(t):
+                        f.add("L011", HIGH, "聊天模板中写有命令或网址，可能向 Agent 注入指令或工具调用", rel, m, "MDL-04")
     return f
 
 
@@ -486,6 +503,10 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
             for t in found or []:
                 if m := template_issue(t):
                     f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
+                    break
+            for t in found or []:
+                if m := template_payload(t):
+                    f.add("L011", HIGH, "聊天模板中写有命令或网址，可能向 Agent 注入指令或工具调用", rel, m, "MDL-04")
                     break
         elif p.suffix == ".py":
             if path.is_dir():
