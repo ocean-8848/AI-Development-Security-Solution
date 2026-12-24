@@ -12,7 +12,7 @@
 | 治理、人员和业务 | `asset`、`people`、`shadow`、`decision`、`label`、`phish`、`verify` |
 | 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit` |
 | 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
-| 运行时 | `modelgw`、`gate`、`guard`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress` |
+| 运行时 | `modelgw`、`gate`、`guard`、`intent`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress` |
 | 配置检查 | `baseline`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
 | 观测和响应 | `siem`、`respond`、`console` |
 
@@ -28,9 +28,9 @@
 | K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `modelfile.py`、`scan.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
-| K06 | 模型网关 | `modelgw` | `modelgw.py` |
+| K06 | 模型网关 | `modelgw` | `modelgw.py`、`session.py` |
 | K07 | 策略网关 | `gate` | `gate.py`、`mcphub.py` |
-| K08 | 护栏 | `guard` | `guard.py` |
+| K08 | 护栏 | `guard`、`intent` | `guard.py`、`intent.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
 | K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |

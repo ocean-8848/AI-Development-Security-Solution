@@ -1,0 +1,9 @@
+# 公司规范。adss intent check examples/norms.yaml '<命令>'
+# 规范写“允许什么”。不在清单中的目标都算偏离，所以出现新的外部平台时不需要改规则。
+norms:
+  - id: NORM-DEPLOY
+    action: deploy
+    allowed_targets: [jenkins.corp.example, release.corp.example]   # 示例，换成内部发版平台的完整域名；*.corp.example 表示全部子域名
+    otherwise: {discuss: allow, prepare: warn, execute: block}      # 讨论、准备（写配置或脚本）、执行
+    unknown_target: warn                                            # 例如 npm run deploy，看不出部署到哪里
+    guide: 公司项目只能通过内部 Jenkins 或发版平台部署

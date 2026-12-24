@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from . import assets, dlp, guard, identity, secretstore
+from . import assets, dlp, guard, identity, intent, secretstore
 from .store import db, emit, new_id
 
 AUDIENCE = "adss-model-gateway"
@@ -59,11 +59,12 @@ class Config:
     resource_hosts: list[str] = field(default_factory=list)
     require_registered: bool = True
     timeout: float = 120
+    norms: intent.Norms | None = None  # set: write one intent event per tool call. It records and blocks nothing
 
     @classmethod
     def load(cls, path: Path) -> "Config":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -78,7 +79,8 @@ class Config:
                 raise ValueError(f"{name}：未知字段 {bad}")
             if c.get("min_trust", "T1") not in TRUST:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
-        return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120))
+        return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
+                   intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None)
 
 
 def disable_model(model: str, reason: str) -> None:
@@ -423,6 +425,12 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
                  "choices": [{"index": 0, "finish_reason": data["choices"][0].get("finish_reason"),
                               "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
+        if cfg.norms:
+            from . import session as sessions
+            try:  # the original messages: the client sends the same ones again, not the redacted copy
+                sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before)
+            except Exception as e:  # recording must not take an answer away from the user; the gap itself is visible
+                emit("intent_error", "modelgw", id=rid, session=session, user=claims["sub"], agent=agent, error=type(e).__name__)
         return clean, log["model"]
     except Refused as e:
         log |= {"decision": "deny", "reason": str(e), "status": e.status}
