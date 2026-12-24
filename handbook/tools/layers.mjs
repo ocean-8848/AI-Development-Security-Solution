@@ -98,7 +98,7 @@ export const LAYERS = [
     ['仓库和设计稿中的注入', '外部仓库用受限模式打开；禁止自动运行；扫描隐藏字符', 'DR-01 DR-02 DR-03 CLD-R3 PDL-R4', 'DEV-03 DEV-04 DEV-05 PDL-08 CLD-06', 'ipi'],
     ['研发 Agent 权限过大', '统一下发并锁定配置；禁止读密钥和连生产；出站只开白名单', 'DR-04 DR-05 CLD-R2', 'DEV-01 DEV-02 DEV-06 DEV-08 DEV-09 DEV-10 DEV-11 DEV-12 DEV-16', 'agency priv'],
     ['流水线中的 Agent 被利用', '处理外部输入的 Agent 不接触密钥；发布权限分开', 'DR-07 PDL-R7 PDL-R9', 'DEV-13 PDL-13 PDL-14 PDL-17 PDL-19 CLD-04', 'change priv'],
-    ['生成代码有漏洞，测试被弱化', '人工评审并扫描；发起人不能批准自己；弱化测试单独审批', 'DR-09 OR-05 PDL-R6 PDL-R8', 'DEV-14 OUT-07 PDL-09 PDL-10 PDL-11 PDL-16', 'aicode'],
+    ['生成代码有漏洞，测试被弱化', '规范写进 AI 的上下文；每个合并请求人工评审并扫描；发起人不能批准自己；弱化测试单独审批', 'DR-09 DR-10 OR-05 PDL-R6 PDL-R8', 'DEV-14 OUT-07 PDL-09 PDL-10 PDL-11 PDL-16', 'aicode'],
     ['研发工具自身被投毒', '扩展用白名单；24 小时内全员排查和卸载', 'DR-06 CLD-R4', 'CLD-08 DEV-17 DEV-19 DEV-20 DEV-21', 'supply'],
     ['运维误操作，下线不彻底', '运维 Agent 默认只读；备份用另一套权限；按清单下线', 'PDL-R11 PDL-R12', 'PDL-20 PDL-21 PDL-22 PDL-23', 'change retire'],
   ] },

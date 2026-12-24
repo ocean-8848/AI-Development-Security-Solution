@@ -147,8 +147,9 @@
 | [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-07 | PDL-06 |
 | [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | PDL-17、PDL-19 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | PDL-01 |
+| [K20 AI 审计工作台](../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | PDL-14 |
 
-MVP 没有覆盖的控制：PDL-03、PDL-08、PDL-14、PDL-16、PDL-18、PDL-20、PDL-21、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：PDL-03、PDL-08、PDL-16、PDL-18、PDL-20、PDL-21、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

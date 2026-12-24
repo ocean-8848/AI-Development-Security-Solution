@@ -8,7 +8,7 @@ description: 对一次代码变更做安全评审，并交出可以核对的结�
 ## 步骤
 
 1. 确定范围：`git diff --name-only <基线>...HEAD`。不要缩小范围。
-2. 先运行确定性工具，再自己阅读：`adss pr-gate <基线>` 和 `adss secrets scan <目录>`。命令不在 PATH 中时，在 ADSS 仓库的 `tools/` 目录运行 `uv run adss`。
+2. 先运行确定性工具，再自己阅读：`adss mr-audit run <基线> --no-ai` 和 `adss secrets scan <目录>`。前者检查安全编码规范和合并门禁的规则，也是合并请求中服务端使用的规则。命令不在 PATH 中时，在 ADSS 仓库的 `tools/` 目录运行 `uv run adss`。
 3. 逐个文件阅读变更和它的调用方。重点看工具不擅长的问题：谁能调用、能访问谁的数据、状态能不能跳过、金额和数量能不能为负。
 4. 把结果写入 `review.json`，格式见下方。
 5. 让一个新的子 Agent 反驳每条发现。只给它 `file`、`line`、`quote` 和 `trigger`，不给你的推理。它的任务是证明这条发现不成立。把结论写入 `verdict`。没有子 Agent 时，`verdict` 写 `needs_validation`。

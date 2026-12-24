@@ -10,10 +10,10 @@
 | 用途 | 命令 |
 |---|---|
 | 治理、人员和业务 | `asset`、`people`、`shadow`、`decision`、`label`、`phish`、`verify` |
-| 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit` |
+| 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit`、`mr-audit` |
 | 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
 | 运行时 | `modelgw`、`gate`、`guard`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress` |
-| 配置检查 | `baseline`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
+| 配置检查 | `baseline`、`code-standard`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
 | 观测和响应 | `siem`、`respond`、`console` |
 
 ### 组件、命令和模块
@@ -35,14 +35,14 @@
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
 | K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
 | K12 | 身份与短期凭证 | `id` | `identity.py` |
-| K13 | 研发 Agent 基线管理 | `baseline` | `baseline.py` |
+| K13 | 研发 Agent 基线管理 | `baseline`、`code-standard` | `baseline.py`、`codestd.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
 | K15 | 出站控制与终端检测 | `egress` | `egress.py` |
 | K16 | AI 遥测与 SIEM 检测 | `siem`、`triage` | `siem.py`、`triage.py` |
 | K17 | 止损编排 | `respond` | `playbook.py` |
 | K18 | 决策记录与质检平台 | `decision` | `decision.py` |
 | K19 | 内容标识 | `label` | `label.py` |
-| K20 | AI 审计工作台 | `audit` | `auditai.py` |
+| K20 | AI 审计工作台 | `audit`、`mr-audit` | `auditai.py`、`gitlab.py`、`mraudit.py` |
 | K21 | 反钓鱼与上报 | `phish` | `phish.py` |
 | K22 | 关键操作带外核验 | `verify` | `spend.py`、`verify.py` |
 | K23 | AI 变更闸门 | `pr-gate` | `prgate.py` |
@@ -86,7 +86,7 @@ uv run adss runtime                             # 当前环境能接触到的凭
 
 ## 大模型判定
 
-`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`design-review`、`redteam`、`rag`、`phish` 和 `triage` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
+`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`mr-audit`、`design-review`、`redteam`、`rag`、`phish` 和 `triage` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
 
 | 变量 | 作用 |
 |---|---|
@@ -118,7 +118,11 @@ uv run adss status
 claude --plugin-dir ./tools               # 在仓库根目录运行，只对本次会话生效
 ```
 
-Hook 在 Agent 安装、写入或加载 Skill、MCP 配置和规则文件之前扫描。Hook 出错时阻断。
+Hook 在 Agent 安装、写入或加载 Skill、MCP 配置和规则文件之前扫描。这一步出错时阻断。
+
+Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告诉 Agent，让它修改。Agent 结束前再检查一次全部改动，同一条发现只提醒一次。这两步出错时不阻断，因为合并请求还会检查。
+
+企业统一安装：把 `.claude-plugin/marketplace.json` 放进公司的 Git 仓库，在 `examples/baseline.yaml` 的 `plugins` 中填写地址，再运行 `adss baseline compile`。生成的托管设置会登记市场并强制启用插件。
 
 | Skill | 用途 |
 |---|---|
@@ -130,6 +134,60 @@ Hook 在 Agent 安装、写入或加载 Skill、MCP 配置和规则文件之前�
 ## Codex
 
 `.codex-plugin/plugin.json` 和 `hooks/codex.json` 提供同样的 Hook。按 Codex 文档安装本地插件后，在 `/hooks` 中审阅并信任它，否则 Hook 不会运行。Codex 的 Hook 不支持"询问"，所以 REVIEW 也会阻断。
+
+## 安全编码规范
+
+来源是 `src/adss/coding_standard.yaml`。企业复制一份再修改，用 `--standard <文件>` 或变量 `ADSS_STANDARD` 指定。例外也写在这个文件中。
+
+```bash
+uv run adss code-standard compile --out <输出目录>   # 各工具的规范文件
+sudo deploy/install-standard.sh <输出目录> [基线目录]  # 装到一台 macOS 或 Linux 电脑，由 MDM 在全部电脑上运行
+uv run adss code-standard sync <仓库>                # 写进仓库
+uv run adss code-standard check <仓库>               # 仓库中的规范是否缺失或过期；--host 检查本机
+uv run adss code-standard scan <代码目录>            # 用规范中的检查扫描代码
+```
+
+做法见[第 05 章](../handbook/chapters/05-ai-assisted-development.md) 6.6 节。
+
+## 合并请求审计
+
+```bash
+uv run adss mr-audit run main --repo <仓库> --out <报告目录>   # 本机；--no-ai 只用规则，不发送代码
+```
+
+退出码：0 没有发现，1 需要人判断或审计不完整，2 必须修复。
+
+**流水线方式**：用 `ci/gitlab-mr-audit.yml`，文件开头写了 GitLab 的设置。
+
+**集中服务**：
+
+1. 在 GitLab 建一个群组访问令牌给服务：角色 Developer，范围 `api`。写提交状态需要 Developer。
+2. 复制 `deploy/mr-audit.env.example` 为 `deploy/mr-audit.env`，填写后启动服务：
+
+   ```bash
+   docker compose -f deploy/compose.yaml up -d --build
+   ```
+
+3. 在前面放公司的 HTTPS 反向代理，转发 `/gitlab/webhook` 和 `/healthz`。
+4. 另建一个角色为 Maintainer 的短期令牌，设为 `ADSS_GITLAB_ADMIN_TOKEN`。同时设置与服务相同的 `ADSS_GITLAB_WEBHOOK_SECRET`。先看要改什么：
+
+   ```bash
+   uv run adss mr-audit setup --gitlab https://gitlab.example.com --group <群组编号> --hook https://<代理>/gitlab/webhook
+   ```
+
+5. 确认后加 `--apply`。它给每个项目添加 Webhook，并打开 Pipelines must succeed 和 All threads must be resolved。服务没有响应时，它不做修改。完成后撤销这个令牌。
+6. 要退回时，用同一个状态目录运行，把 `--apply` 换成 `--undo`。
+
+GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通的密钥令牌。群组中新增的项目由服务自动补查；再运行一次 `setup --apply`，才会打开它的合并检查。
+
+| 变量 | 作用 |
+|---|---|
+| `ADSS_GITLAB_TOKEN` | GitLab 访问令牌。只给 `publish` 和 `serve` |
+| `ADSS_GITLAB_ADMIN_TOKEN` | 角色 Maintainer 的令牌。只给 `setup`，用完撤销 |
+| `ADSS_GITLAB_WEBHOOK_SECRET` | Webhook 的签名令牌或密钥令牌，至少 16 个字符 |
+| `ADSS_LLM_BASE_URL`、`ADSS_LLM_MODELS` | 模型端点。建议两个模型，不设置时审计标为不完整 |
+
+`--registered-only` 只允许资产清单中批准处理 L3 数据的模型。先用 `adss asset` 登记，或者去掉这个参数。取舍和局限见[第 25 章](../handbook/chapters/25-ai-for-code-security.md) 3.9 节。
 
 ## MCP 策略网关
 

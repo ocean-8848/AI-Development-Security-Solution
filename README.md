@@ -31,6 +31,8 @@
 | 看要治理哪些层面，有没有遗漏 | [第 01 章](handbook/chapters/01-landscape-threat-model.md)第 2 节；下载后打开[分层治理地图](handbook/interactive/governance-map.html) | 15 分钟 |
 | 在一个小团队里马上行动 | [第 18 章](handbook/chapters/18-implementation-roadmap.md) 2.3 节：首周五件事 | 15 分钟 |
 | 给一个 AI 场景定级，并拿到控制清单 | 下载仓库后在浏览器打开 [定级工具](handbook/interactive/scenario-scoping.html) | 10 分钟 |
+| 让 AI 按公司的规范写代码 | [第 05 章](handbook/chapters/05-ai-assisted-development.md) 6.6 节；工具是 `adss code-standard` | 10 分钟 |
+| 在每个合并请求上自动审计代码 | [第 25 章](handbook/chapters/25-ai-for-code-security.md) 3.9 节；工具是 `adss mr-audit` | 10 分钟 |
 | 看产品运行 | 下面的命令 | 5 分钟 |
 | 修改方案或代码 | [CLAUDE.md](CLAUDE.md)：每个事实在哪里改、怎样检查 | 10 分钟 |
 

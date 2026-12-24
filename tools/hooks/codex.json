@@ -23,6 +23,29 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" adss hook --client codex",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" adss hook --client codex",
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }

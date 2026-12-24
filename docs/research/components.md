@@ -19,7 +19,7 @@
 
 | 组件 | 参考产品 | 借鉴 | 不采用 |
 |---|---|---|---|
-| K20 AI 审计工作台 | claude-code-security-review（MIT）；Semgrep Assistant（一致率 96%〔自报〕）；[AIxCC](https://www.darpa.mil/news/2025/aixcc-results)（决赛发现 63 个植入漏洞中的 54 个，修复 43 个） | 发现必须附证明；多模型交叉；人工签字；用已知答案测精确率和召回率 | 自动修复；模糊测试 |
+| K20 AI 审计工作台 | claude-code-security-review（MIT）；Semgrep Assistant（一致率 96%〔自报〕）；[AIxCC](https://www.darpa.mil/news/2025/aixcc-results)（决赛发现 63 个植入漏洞中的 54 个，修复 43 个） | 发现必须附证明；多模型交叉；人工签字；用已知答案测精确率和召回率。合并请求审计借鉴 GitLab 的[提交状态](https://docs.gitlab.com/api/commits/)、讨论和[代码质量报告](https://docs.gitlab.com/ci/testing/code_quality/) | 自动修复；模糊测试。[外部状态检查](https://docs.gitlab.com/user/project/merge_requests/status_checks/)只有旗舰版可用，没有做 |
 | K23 AI 变更闸门 | [Copilot Agent 的限制](https://docs.github.com/en/copilot/concepts/agents/coding-agent/risks-and-mitigations)；Linux 内核的 `Assisted-by` 标注 | 发起人不能批准自己的变更；AI 不能签署 `Signed-off-by`；检查测试弱化和新依赖 | 代码平台集成。MVP 读取本地差异 |
 | K24 设计评审助手 | STRIDE-GPT（MIT）；AWS Threat Composer（Apache-2.0） | 从文档提取事实，再由规则定级 | 让模型直接给等级。等级由固定规则计算，模型只提取事实 |
 | K25 原型与生成应用检查 | Semgrep 自定义规则；平台自带检查 | 从公开事件提取规则：[Moltbook](https://www.wiz.io/blog/exposed-moltbook-database-reveals-millions-of-api-keys)、CVE-2025-48757（Lovable 行级权限） | 动态扫描线上应用 |
@@ -53,7 +53,7 @@
 
 | 组件 | 参考产品 | 借鉴 | 不采用 |
 |---|---|---|---|
-| K13 Agent 基线 | [Claude Code 托管设置](https://code.claude.com/docs/en/managed-settings.md)；[Codex 托管配置](https://developers.openai.com/codex/enterprise/managed-configuration)；Gemini CLI `disableYoloMode`；Cursor `failClosed` | 一份公司基线生成多种工具配置；检查漂移 | 下发。由 MDM 完成。Gemini CLI 和 Cursor 的生成没有做 |
+| K13 Agent 基线 | [Claude Code 托管设置](https://code.claude.com/docs/en/managed-settings.md)；[Codex 托管配置](https://developers.openai.com/codex/enterprise/managed-configuration)；Gemini CLI `disableYoloMode`；Cursor `failClosed` | 一份公司基线生成多种工具配置；检查漂移。安全编码规范借鉴 [OpenSSF 的指南](https://best.openssf.org/Security-Focused-Guide-for-AI-Code-Assistant-Instructions)（2025-08）：简短、具体；按语言加载 | 下发。由 MDM 完成。Gemini CLI 和 Cursor 的基线没有生成。不采用"你是安全专家"这类角色提示，OpenSSF 的指南一般不建议 |
 | K26 部署与行为基线 | Pod 安全标准；[agent-sandbox 准入策略](https://agent-sandbox.sigs.k8s.io/docs/use-cases/examples/secure-sandbox-vap/)；Trivy、Checkov；Falco | 非 root、去除能力、不挂载令牌；声明和日志比对 | 内核级检测 |
 | K27 工作流编排审计 | Dify 源代码（DSL 0.7.0）；n8n 导出说明 | 把画布当作数据流图，查找从不可信输入到危险节点的路径 | Coze、Flowise、Langflow 格式。n8n 的结构部分来自记忆〔未核实〕 |
 | K29 网关配置审计 | [LiteLLM 安全实践](https://docs.litellm.ai/docs/proxy/security_best_practices)；one-api 和 new-api 源代码 | 每条规则对应一个公开漏洞或默认值 | 漏洞利用验证。探测只发送无害请求 |
