@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS sess_seen(sess TEXT, digest TEXT, PRIMARY KEY(sess, d
 CREATE TABLE IF NOT EXISTS intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,
  asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS sess_turns(id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS sess_calls(sess TEXT, action TEXT, asset TEXT, target TEXT);
+CREATE INDEX IF NOT EXISTS sess_calls_sess ON sess_calls(sess);
 CREATE TABLE IF NOT EXISTS sess_withheld(turn TEXT, id TEXT PRIMARY KEY, sess TEXT);
 CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY, until REAL, box BLOB);
 CREATE INDEX IF NOT EXISTS intents_user ON intents(user, at);
@@ -168,10 +170,6 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
             return "content" if target and target in by_content else "ai"
 
         def add(call_id: str, tool: str, args: str, i: intent.Intent | None, who: str, result: str) -> dict:
-            if i and not i.target and i.asset:  # the script was written earlier in this session, and that showed where it goes
-                r = c.execute("SELECT target FROM intents WHERE sess=? AND asset=? AND target<>'' ORDER BY at DESC LIMIT 1", (sid, i.asset)).fetchone()
-                i = intent.replace(i, target=r["target"]) if r else i
-                who = initiator(i.target) if r else who
             v, nid, guide = norms.judge(i) if i else ("allow", "", "")
             e = {"id": new_id("IN"), "sess": sid, "user": user, "agent": agent, "turn": s["turns"], "call_id": _mac("call", call_id) if call_id else "",
                  "args": _mac("args", args), "tool": intent.clean(tool, 80), "action": i.action if i else "", "target": intent.clean(i.target) if i else "",
@@ -184,14 +182,30 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
                                | {"trust": trust, "how": i.how, "enforced": False}))
             return e | {"guide": guide}
 
+        key = lambda name: _mac("asset", name)
+        scripts = intent.Scripts(key)
+        for r in c.execute("SELECT action, asset, target FROM sess_calls WHERE sess=? ORDER BY rowid", (sid,)):
+            scripts.note(r["action"], r["asset"], r["target"])
+        links: list[tuple] = []
+
         def calls(m: dict) -> list[dict]:
             out = []
             for call_id, tool, args in _calls(m):
                 if c.execute("SELECT 1 FROM intents WHERE sess=? AND call_id=? AND args=? AND result='pending'", (sid, _mac("call", call_id), _mac("args", args))).fetchone():
                     continue  # the client changed its copy of an answer that is already stored
-                found = intent.of_call(tool, args)
-                out += [add(call_id, tool, args, i, initiator(i.target if i else ""), "pending") for i in found or [None]]
+                n = len(out)
+                for i in scripts.follow(intent.of_call(tool, args, True)):
+                    if i.stage == "prepare" and i.asset:  # kept only when the answer goes out: what is withheld is never written
+                        links.append((sid, i.action, key(i.asset), key(i.target) if i.action == "calls" else i.target))
+                    if i.action == "deploy":
+                        out.append(add(call_id, tool, args, i, initiator(i.target), "pending"))
+                if len(out) == n:
+                    out.append(add(call_id, tool, args, None, initiator(""), "pending"))
             return out
+
+        def keep_links() -> None:
+            c.executemany("INSERT INTO sess_calls VALUES(?,?,?,?)", links)
+            links.clear()
 
         for n, (m, d) in enumerate(zip(msgs, digests)):
             if n < known or c.execute("SELECT 1 FROM sess_seen WHERE sess=? AND digest=?", (sid, d)).fetchone() and rewritten:
@@ -202,6 +216,7 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
                     add("", "", d, i, "user", "none")
             elif m["role"] == "assistant":
                 calls(m)
+                keep_links()
             else:
                 text = _text(m.get("content"))
                 got, where = _result(text), intent.of_result(text)
@@ -226,8 +241,11 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
                                                                  "norm": r["norm"]} | new))
         mark = len(events)
         out = calls(answer)
+        withheld = enforce and any(e["verdict"] == "block" for e in out)
+        if not withheld:
+            keep_links()
         sent = answer
-        if enforce and any(e["verdict"] == "block" for e in out):
+        if withheld:
             sent = intent.refusal(out, ahead)  # the client will send this text back, not the calls it never saw
             if rid:
                 c.executemany("INSERT OR IGNORE INTO sess_withheld VALUES(?,?,?)", [(_mac("turn", user, rid), e["id"], sid) for e in out])

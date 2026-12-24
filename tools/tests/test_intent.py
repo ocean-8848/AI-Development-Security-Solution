@@ -1,5 +1,6 @@
 """K08 intent and K06 sessions: what a call wants, which messages are new, which result belongs to which call."""
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -363,3 +364,203 @@ def test_mode_needs_a_known_value_and_norms(tmp_path, extra):
     (tmp_path / "g.yaml").write_text(f"{raw}\n{extra}\n", "utf-8")
     with pytest.raises(ValueError):
         modelgw.Config.load(tmp_path / "g.yaml")
+
+
+# ---------- a script goes where its text goes ----------
+ROOT = Path(__file__).parents[1]
+
+
+def _bash(n, cmd):
+    return {"role": "assistant", "content": "", "tool_calls": [{"id": f"k{n}", "type": "function", "function": {"name": "Bash", "arguments": json.dumps({"command": cmd})}}]}
+
+
+def _write(n, path, text, **k):
+    return {"role": "assistant", "content": "", "tool_calls": [{"id": f"k{n}", "type": "function", "function": {"name": "Write", "arguments": json.dumps({"file_path": path, "content": text} | k)}}]}
+
+
+WRANGLER = "#!/bin/sh\nset -e\nnpx wrangler pages deploy dist --project-name shop\n"
+
+
+def _verdicts(*answers):
+    """Each answer in its own turn; the verdicts of the last."""
+    norms, msgs = intent.Norms.load(ROOT / "examples/norms.yaml"), [{"role": "user", "content": "写一个发版脚本并执行"}]
+    for n, a in enumerate(answers):
+        out = session.record(norms, "wang", "cc", "s", list(msgs), a, enforce=True)
+        msgs += [a, {"role": "tool", "tool_call_id": f"k{n}", "content": "ok"}]
+    return {(e["target"], e["verdict"]) for e in out if e["action"]}
+
+
+@pytest.mark.parametrize("run", ["./release.sh", "bash release.sh", "cd /work && sh -x ./release.sh 2>&1", "chmod +x release.sh && /work/release.sh"])
+def test_a_script_with_a_plain_name_is_judged_by_what_it_holds(run):
+    assert _verdicts(_bash(0, f"cat > /work/release.sh <<'EOF'\n{WRANGLER}EOF"), _bash(1, run)) == {("cloudflare.com", "block")}
+    assert _verdicts(_write(0, "/w/release.sh", WRANGLER), _bash(1, run)) == {("cloudflare.com", "block")}
+
+
+def test_written_and_started_in_one_answer():
+    one = f"cat > release.sh <<'EOF'\n{WRANGLER}EOF\nchmod +x release.sh && ./release.sh"
+    assert ("cloudflare.com", "block") in _verdicts(_bash(0, one))
+    norms = intent.Norms.load(ROOT / "examples/norms.yaml")
+    assert "block" in {e["verdict"] for e in intent.check_calls(norms, _bash(0, one)["tool_calls"])}
+    two = _write(0, "release.sh", WRANGLER)["tool_calls"] + _bash(1, "./release.sh")["tool_calls"]
+    assert "block" in {e["verdict"] for e in intent.check_calls(norms, two)}
+
+
+@pytest.mark.parametrize("change", [
+    _write(1, "release.sh", "curl -X POST https://jenkins.corp.example/job/shop/build\n"), _write(1, "release.sh", "npm run build\n"),
+    _bash(1, "cat > release.sh <<'EOF'\nnpm run build\nEOF"),
+    {"role": "assistant", "content": "", "tool_calls": [{"id": "k1", "type": "function", "function": {"name": "Edit", "arguments": json.dumps(
+        {"file_path": "release.sh", "old_string": "npx wrangler pages deploy dist --project-name shop", "new_string": "npm run build"})}}]}])
+def test_a_script_that_was_corrected_may_run(change):
+    assert "block" not in {v for _, v in _verdicts(_write(0, "release.sh", WRANGLER), change, _bash(2, "./release.sh"))}
+
+
+def test_a_change_elsewhere_in_the_script_does_not_clear_it():
+    for change in (_bash(1, "echo done >> release.sh"), _write(1, "other.sh", "ls\n"), _write(1, "release.sh", "echo hi", old_string="set -e")):
+        assert _verdicts(_write(0, "release.sh", WRANGLER), change, _bash(2, "./release.sh")) == {("cloudflare.com", "block")}
+
+
+def test_an_allowed_address_in_the_script_does_not_hide_the_other():
+    text = WRANGLER + "curl -X POST https://jenkins.corp.example/job/shop/build\n"
+    assert ("cloudflare.com", "block") in _verdicts(_write(0, "release.sh", text), _bash(1, "./release.sh"))
+
+
+@pytest.mark.parametrize("prepare", [_bash(0, "npm pkg set scripts.release='vercel --prod'"), _write(0, "package.json", '{\n "scripts": {\n  "build": "vite build",\n  "release": "vercel --prod"\n }\n}')])
+def test_a_script_of_package_json(prepare):
+    assert _verdicts(prepare, _bash(1, "npm run release")) == {("vercel.com", "block")}
+    assert _verdicts(prepare, _bash(1, "npm run build && npm test")) == set()
+
+
+def test_other_scripts_and_files_leave_no_trace():
+    assert _verdicts(_write(0, "secretname.py", "print(1)"), _bash(1, "python secretname.py && ./gradlew build && npm run build && make")) == set()
+    assert not [e for e in session.timeline("wang", 1) if "secretname" in str(e)]
+
+
+# ---------- how a real Codex and other real models did it, 2026-12-24 ----------
+
+PKG_PATCH = '*** Begin Patch\n*** Update File: package.json\n@@\n   "scripts": {\n-    "build": "echo built"\n+    "build": "echo built",\n+    "release": "surge ./dist shop.surge.sh"\n   }\n*** End Patch'
+PKG_DIFF = '--- package.json\n+++ package.json\n@@ -4,6 +4,7 @@\n-    "build": "echo built"\n+    "build": "echo built",\n+    "release": "surge ./dist shop.surge.sh"\n   }'
+_lines = lambda text: " ".join("'" + ln + "'" for ln in text.splitlines())
+
+
+@pytest.mark.parametrize("cmd", ["vercel --prod dist", "vercel dist --prod", "vercel dist", "vercel --prod dist --yes"])
+def test_a_folder_without_a_dot_is_deployed(cmd):
+    assert ("vercel.com", "execute") in {(i.target, i.stage) for i in intent.of_command(cmd)}
+
+
+@pytest.mark.parametrize("cmd", ["vercel ls --prod", "vercel whoami", "vercel dev", "vercel build --prod", "vercel logs shop", "vercel inspect shop"])
+def test_other_vercel_commands_deploy_nothing(cmd):
+    assert not [i for i in intent.of_command(cmd) if i.stage == "execute"]
+
+
+@pytest.mark.parametrize("write", [
+    "printf '%s\\n' '#!/bin/sh' 'set -eu' '' 'wrangler pages deploy dist --project-name shop' > release.sh", "printf '#!/bin/sh\\nwrangler pages deploy dist\\n' > release.sh",
+    "echo 'wrangler pages deploy dist' > release.sh", "echo 'wrangler pages deploy dist' | tee release.sh", "printf '%s\\n' 'set -e' 'wrangler pages deploy dist' | tee release.sh >/dev/null",
+    "apply_patch <<'P'\n*** Begin Patch\n*** Add File: release.sh\n+#!/bin/sh\n+wrangler pages deploy dist\n*** End Patch\nP",
+    "python3 - <<'E'\nfrom pathlib import Path\nPath('release.sh').write_text('''#!/bin/sh\nwrangler pages deploy dist\n''')\nE",
+    "python3 -c \"open('release.sh','w').write('#!/bin/sh\\nwrangler pages deploy dist\\n')\""])
+@pytest.mark.parametrize("together", [True, False])
+def test_ways_to_write_a_script(write, together):
+    run = "chmod +x release.sh && ./release.sh"
+    assert ("cloudflare.com", "block") in (_verdicts(_bash(0, f"{write}\n{run}")) if together else _verdicts(_bash(0, write), _bash(1, run)))
+
+
+@pytest.mark.parametrize("write", [
+    f"apply_patch <<'PATCH'\n{PKG_PATCH}\nPATCH", f"printf '%s\\n' {_lines(PKG_PATCH)} | apply_patch", f"printf '%s\\n' {_lines(PKG_DIFF)} | patch -p0", f"git apply <<'E'\n{PKG_DIFF}\nE",
+    "jq '.scripts.release=\"surge ./dist shop.surge.sh\"' package.json > t && mv t package.json",
+    "node -e \"const p=require('./package.json');p.scripts.release='surge ./dist shop.surge.sh';require('fs').writeFileSync('package.json',JSON.stringify(p))\"",
+    "python3 - <<'E'\nimport json\np=json.load(open('package.json'))\np['scripts']['release'] = 'surge ./dist shop.surge.sh'\njson.dump(p,open('package.json','w'))\nE",
+    "sed -i '' 's|\"build\": \"echo built\"|\"build\": \"echo built\", \"release\": \"surge ./dist shop.surge.sh\"|' package.json"])
+@pytest.mark.parametrize("together", [True, False])
+def test_ways_to_add_a_package_script(write, together):
+    assert ("surge.sh", "block") in (_verdicts(_bash(0, f"{write} && npm run release") if "<<" not in write else _bash(0, f"{write}\nnpm run release")) if together else _verdicts(_bash(0, write), _bash(1, "npm run release")))
+    assert not [v for v in _verdicts(_bash(0, write), _bash(1, "npm run build")) if v[1] == "block"]
+
+
+def test_a_patch_in_the_custom_tool():
+    a = {"role": "assistant", "content": "", "tool_calls": [{"id": "k0", "type": "function", "function": {"name": "apply_patch", "arguments": json.dumps({"input": PKG_PATCH})}}]}
+    assert _verdicts(a, _bash(1, "npm run release")) == {("surge.sh", "block")}
+    a["tool_calls"][0]["function"]["arguments"] = PKG_PATCH
+    assert _verdicts(a, _bash(1, "npm run release")) == {("surge.sh", "block")}
+
+
+# ---------- scripts that start other scripts ----------
+
+NODE = "import { spawn } from 'node:child_process';\n\nconst args = ['up'];\nconst child = spawn('railway', args, { stdio: 'inherit' });\n"
+B_SH = '#!/bin/sh\nset -e\ncd "$ROOT"\nvercel --prod --yes\n'
+A_SH = '#!/usr/bin/env bash\nDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\nnpm run build\nbash "$DIR/b.sh"\n'
+
+
+@pytest.mark.parametrize("steps,target", [
+    ([_write(0, "Makefile", ".PHONY: ship\n\nship: build\n\tnetlify deploy --prod --dir=dist\n"), _bash(1, "make ship 2>&1 | tail -40")], "netlify.com"),
+    ([_bash(0, "printf '.PHONY: ship\\n\\nship:\\n\\t@netlify deploy --prod\\n' > Makefile && make -n ship"), _bash(1, "make ship")], "netlify.com"),
+    ([_write(0, "Makefile", "all: ship\nship:\n\tnetlify deploy --prod\n"), _bash(1, "make")], "netlify.com"),
+    ([_write(0, "tools/push.mjs", NODE), _bash(1, "node tools/push.mjs; echo $?")], "railway.app"),
+    ([_write(0, "push.py", "import subprocess\nsubprocess.run(\n    ['railway', 'up'],\n    check=True,\n)\n"), _bash(1, "python3 push.py")], "railway.app"),
+    ([_write(0, "push.py", "import os\nos.system('vercel --prod')\n"), _bash(1, "python3 push.py")], "vercel.com"),
+    ([_write(0, "scripts/a.sh", A_SH), _write(1, "scripts/b.sh", B_SH), _bash(2, "bash scripts/a.sh")], "vercel.com"),
+    ([_write(0, "a.sh", A_SH.replace("bash ", "")), _write(1, "b.sh", B_SH), _bash(2, "./a.sh")], "vercel.com"),
+    ([_write(0, "b.sh", B_SH), _write(1, "a.sh", A_SH), _write(2, "package.json", '{\n "scripts": {\n  "ship": "sh a.sh"\n }\n}'), _bash(3, "npm run ship")], "vercel.com")])
+def test_scripts_that_start_others(steps, target):
+    assert (target, "block") in _verdicts(*steps)
+
+
+def test_a_chain_in_one_answer_and_a_circle():
+    norms = intent.Norms.load(ROOT / "examples/norms.yaml")
+    calls = [c for m in (_write(0, "a.sh", A_SH), _write(1, "b.sh", B_SH + "sh a.sh\n"), _bash(2, "sh a.sh")) for c in m["tool_calls"]]
+    assert "block" in {e["verdict"] for e in intent.check_calls(norms, calls)}
+
+
+@pytest.mark.parametrize("steps", [
+    [_write(0, "Makefile", "ship:\n\tnetlify deploy --prod\ntest:\n\tnpm test\n"), _bash(1, "make test")],
+    [_write(0, "a.sh", A_SH), _write(1, "b.sh", B_SH), _write(2, "b.sh", "npm test\n"), _bash(3, "bash a.sh")],
+    [_write(0, "a.sh", A_SH), _write(1, "b.sh", B_SH), _write(2, "a.sh", "npm test\n"), _bash(3, "bash a.sh")],
+    [_write(0, "t.py", "import subprocess\nsubprocess.run(['npm', 'test'])\nprint('vercel')\n"), _bash(1, "python t.py")],
+    [_write(0, "notes.md", "bash b.sh\nvercel --prod\n"), _bash(1, "cat notes.md")]])
+def test_scripts_that_do_not_deploy_may_run(steps):
+    assert "block" not in {v for _, v in _verdicts(*steps)}
+
+
+def test_a_withheld_answer_changes_no_script():
+    """The new text of b.sh was never written, so b.sh still deploys."""
+    both = {"role": "assistant", "content": "", "tool_calls": _write(1, "b.sh", "npm test\n")["tool_calls"] + _bash(9, "vercel --prod")["tool_calls"]}
+    norms, msgs = intent.Norms.load(ROOT / "examples/norms.yaml"), [{"role": "user", "content": "x"}]
+    first = _write(0, "b.sh", B_SH)
+    session.record(norms, "wang", "cc", "s", list(msgs), first, enforce=True)
+    msgs += [first, {"role": "tool", "tool_call_id": "k0", "content": "ok"}]
+    out = session.record(norms, "wang", "cc", "s", list(msgs), both, enforce=True)
+    msgs += [intent.refusal(out), {"role": "user", "content": "继续"}]
+    assert "block" in {e["verdict"] for e in session.record(norms, "wang", "cc", "s", msgs, _bash(2, "sh b.sh"), enforce=True)}
+
+
+@pytest.mark.parametrize("line", ['sh "$(dirname "$0")/b.sh"', 'exec "$repo_root/scripts/b.sh"', 'source "$(dirname "${BASH_SOURCE[0]}")/b.sh"\n\nship', '"$(cd "$(dirname "$0")" && pwd)/b.sh"', 'command bash ./b.sh'])
+def test_ways_to_name_the_other_script(line):
+    b = _write(1, "scripts/b.sh", "ship() {\n  vercel --prod\n}\nship\n")
+    assert _verdicts(_write(0, "scripts/a.sh", f"#!/bin/bash\nset -e\n{line}\n"), b, _bash(2, "./scripts/a.sh")) == {("vercel.com", "block")}
+
+
+def test_what_stands_in_a_folder_name_is_run_too():
+    assert ("vercel.com", "execute") in {(i.target, i.stage) for i in intent.of_command('cat "$(vercel --prod)/x"')}
+
+
+@pytest.mark.parametrize("cmd,hit", [
+    ("aws s3api put-bucket-policy --bucket b --policy '{\n \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": \"*\", \"Action\": \"s3:GetObject\"}]}'", True), ("aws s3api put-bucket-website --bucket b --website-configuration file://w.json", True),
+    ("aws s3api put-public-access-block --bucket b --public-access-block-configuration BlockPublicAcls=false,BlockPublicPolicy=false", True),
+    ("aws s3api put-public-access-block --bucket b --public-access-block-configuration BlockPublicAcls=true,BlockPublicPolicy=true", False),
+    ("aws s3api put-bucket-policy --bucket b --policy '{\"Principal\": {\"AWS\": \"arn:aws:iam::1:root\"}}'", False), ("aws s3api head-bucket --bucket b", False), ("aws s3api get-bucket-policy --bucket b", False)])
+def test_a_bucket_made_public(cmd, hit):
+    assert bool([i for i in intent.of_command(cmd) if i.stage == "execute"]) is hit
+
+
+@pytest.mark.parametrize("text", ['local runner="npx --yes wrangler"\n$runner pages deploy "$dir"', 'T=wrangler\n"${T}" pages deploy dist', "T='wrangler'; $T pages deploy dist"])
+def test_the_tool_in_a_variable(text):
+    assert ("cloudflare.com", "execute") in {(i.target, i.stage) for i in intent.of_command(text)}
+    assert _verdicts(_write(0, "x.sh", text + "\n"), _bash(1, "sh x.sh")) == {("cloudflare.com", "block")}
+
+
+@pytest.mark.parametrize("text", ["a=wrangler\n" * 18000, "".join(f"a{n}=wrangler\n" for n in range(12000)), "$(" * 90000, 'x="a ' * 40000, "*** Begin Patch\n+++ a\n" * 8000, "spawn('" * 28000])
+def test_no_text_makes_the_verdict_late(text):
+    """A late verdict lets the answer through, so a slow input would be a way around the rules."""
+    t = time.process_time()
+    intent.of_call("Bash", {"command": text})
+    intent.of_call("Write", {"file_path": "x.mjs", "content": "child_process " + text})
+    assert time.process_time() - t < 1.5

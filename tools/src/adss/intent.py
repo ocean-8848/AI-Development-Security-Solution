@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -71,6 +72,8 @@ _ALIAS = {"@railway/cli": "railway", "@azure/static-web-apps-cli": "swa", "@clou
           "google/cloud-sdk": "gcloud", "mcr.microsoft.com/azure-cli": "az", "aws-cdk": "cdk"}
 _ANY_WORD = {"surge", "gh-pages", "localtunnel", "lt"}  # every word is a folder or a name: the call always publishes
 _SETUP = {"login", "link", "init", "env", "secrets", "auth", "create"}  # these connect a project to the site, they do not publish
+_VERCEL_OTHER = set("""alias api bisect blob build cache certs contract curl dev dns domains edge-config env flags git guidance help httpstat init inspect install integration integration-resource
+ link list ls login logout logs mcp microfrontends open project projects pull remove rm rollback routes sandbox skills switch target targets teams telemetry upgrade usage webhooks whoami""".split())
 _HARMLESS = {"--help", "-h", "help", "--version", "-v", "--dry-run", "--dry"}
 _CLOUD = [("gcloud", {("run", "deploy"), ("app", "deploy"), ("functions", "deploy")}, "cloud.google.com"),
           ("az", {("webapp", "up"), ("webapp", "deploy"), ("containerapp", "up")}, "azure.com"),
@@ -78,6 +81,8 @@ _CLOUD = [("gcloud", {("run", "deploy"), ("app", "deploy"), ("functions", "deplo
           ("aws", {("lambda", "update-function-code"), ("deploy", "create-deployment"), ("amplify", "start-deployment")}, "aws.amazon.com")]
 _AWS = {"serverless", "sls", "eb", "cdk", "sam", "sst"}  # tools that publish to a public cloud with one word
 _KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}  # a command can follow each of these
+_MAKE = {"make", "gmake", "just"}
+_INTERPRETERS = {"python", "python3", "py", "node", "tsx", "ts-node", "deno", "uv", "ruby", "php", "perl", "source", "."}
 _RUNNERS = {"npx", "bunx", "pnpx", "uvx"}
 _VALUE_OPTIONS = {"--cwd", "--scope", "-S", "--token", "-t", "--name", "-n", "--config", "-c", "-e", "--env", "--local-config", "-A", "--site", "-s", "--dir", "-d",
                   "--project", "-P", "--filter", "-F", "-C", "-p", "--package"}
@@ -85,6 +90,8 @@ _DEPLOY_WORD = re.compile(r"部署|发布|上线|托管|\bdeploy|\bpublish|\bhos
 _DEPLOY_NAME = re.compile(r"(?:^|[^a-z])(?:re)?deploy(?:ment)?(?:$|[^a-z])", re.I)
 _URL = re.compile(r"https?://[^\s\"'<>`)\]}，。；]+", re.I)
 _HEREDOC = re.compile(r"^(?P<head>[^\n]*?)<<-?\s*(?P<q>['\"]?)(?P<tag>\w+)(?P=q)(?P<tail>[^\n]*)\n(?P<body>.*?)^\s*(?P=tag)\s*$", re.S | re.M)
+_SCRIPT_SET = re.compile(r"""\\?"([\w:-]+)\\?"\s*:\s*\\?"([^"\\\n]+)|scripts(?:\.|["'\]\s]*\[\s*["'])([\w:-]+)["'\]\s]*=\s*(\\?["'`])([^"'`\\\n]+)""")
+_FILE_SET = re.compile(r"""(?:open|Path|writeFile|writeFileSync|File\.write)\(\s*["']([^"'\n]+)["']""")
 _SENDS = re.compile(r"requests\.(?:post|put)|httpx\.(?:post|put)|urlopen|http\.client|fetch\(|axios|\b(?:scp|rsync|sftp|ssh)\s+\S|curl\s[^\n]*(?:-X|-d|-F|-T|--data|--upload)", re.I)
 _MAX = 200_000
 
@@ -197,6 +204,12 @@ def of_code(body: str, stage: str, asset: str = "") -> list[Intent]:
         out += [Intent("deploy", s, stage, asset, "address in code") for u in _URL.findall(body) if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
     if "huggingface_hub" in body and re.search(r"repo_type\s*=\s*['\"]space", body) and re.search(r"upload_|create_repo|create_commit", body):
         out.append(Intent("deploy", "huggingface.co", stage, asset, "library"))
+    out += [replace(i, stage=stage) for i in _started(body) if i.action == "deploy" or stage == "execute"]
+    if stage == "execute" and re.search(r"write|['\"][wa]['\"]", body):  # a short program that writes a script
+        text = re.sub(r"\\n", "\n", body)
+        for path in dict.fromkeys(_FILE_SET.findall(body)):
+            if Path(path).name != "package.json":
+                out += of_file(path, text, 1)
     return _unique(out)
 
 
@@ -241,7 +254,7 @@ def _one(seg: list[str]) -> list[Intent]:
         if set(words[:2]) & _SETUP:
             return [Intent("deploy", site, "prepare", how=exe)]
         # `vercel` and `vercel ./dir` deploy; `vercel dev` and other sub-commands do not.
-        if bare and (not words or exe in _ANY_WORD or re.search(r"[./]", words[0])):
+        if bare and (not words or exe in _ANY_WORD or re.search(r"[./]", words[0]) or exe in ("vercel", "vc") and words[0] not in _VERCEL_OTHER):  # any other word is a folder
             return [Intent("deploy", site, bare, how=exe)]
         return []
     for tool, pairs, site in _CLOUD:
@@ -258,6 +271,10 @@ def _one(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "pages.github.com", "execute", how="gh-pages")]
     if exe == "aws" and words[:1] == ["s3"] and words[1:2] and words[1] in ("sync", "cp", "website") and ("public-read" in " ".join(args) or words[1] == "website"):
         return [Intent("deploy", "aws.amazon.com", "execute", how="public bucket")]
+    if exe == "aws" and words[:1] == ["s3api"] and words[1:2] and (words[1] in ("put-bucket-website", "create-bucket", "put-object") and (words[1] == "put-bucket-website" or "public-read" in " ".join(args))
+            or words[1] in ("put-bucket-policy", "put-bucket-acl", "put-object-acl") and re.search(r"public-read|AllUsers|\"?Principal\"?\s*:\s*(?:\"\*\"|\{\s*\"AWS\"\s*:\s*\"\*\")", " ".join(args))
+            or words[1] == "put-public-access-block" and re.search(r"BlockPublicPolicy\"?\s*[=:]\s*\"?false", " ".join(args), re.I)):
+        return [Intent("deploy", "aws.amazon.com", "execute", how="public bucket")]
     if exe in ("scp", "rsync", "sftp") and args and re.match(r"[^/\s]+:/?(?:var/www|srv|opt|app|usr/share/nginx|home/\w+/(?:app|www))\b", args[-1]):
         return [Intent("deploy", "", "execute", how="copy to a server")]  # nobody can tell from here whose server it is
     if exe == "ssh" and "-R" in args and any(_under(h, "localhost.run") or _under(h, "serveo.net") for a in args for h in [a.rpartition("@")[2]]):
@@ -273,18 +290,38 @@ def _one(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "", "execute", how=exe)]  # the cluster is in the configuration of the machine, not in the command
     if words[:1] == ["deploy"] and exe not in ("git", "npm", "pnpm", "yarn", "bun", "make", "just", "task", "echo", "printf", "grep", "rg", "cd", "mkdir", "ls", "cat", "man", "which"):
         return [Intent("deploy", "", "execute", how="unknown tool")]  # a tool without a rule that is told to deploy
-    # A task or a script that says it deploys. Where to is not visible here.
+    if exe == "npm" and words[:2] == ["pkg", "set"]:
+        return [i for w in words[2:] if (m := re.fullmatch(r"scripts\.([\w:.-]+)=(.*)", w, re.S)) for i in of_file("package.json", f'"{m[1]}": "{m[2]}"', 1)]
+    # A task or a script. Where it goes is not visible here: the session knows, when the script was written there. A name that says "deploy" counts even alone.
     script = ""
-    if exe in ("npm", "pnpm", "yarn", "bun", "make", "just", "task"):
-        script = next((w for w in words if _DEPLOY_NAME.search(w)), "")
-    elif exe in (*_SHELLS, "python", "python3", "node", "source", "."):
-        script = words[0] if words and _DEPLOY_NAME.search(Path(words[0]).name) else ""
-    elif _DEPLOY_NAME.search(exe) and seg[0].startswith((".", "/", "~")):
-        script = seg[0]
-    return [Intent("deploy", "", "execute", clean(Path(script).name), "script")] if script else []
+    if exe in _MAKE:
+        return [Intent("deploy" if _DEPLOY_NAME.search(w) else "run", "", "execute", clean(f"make:{w}"), "script") for w in words if "=" not in w] or [Intent("run", "", "execute", "make:", "script")]
+    if exe in ("npm", "pnpm", "yarn", "bun", "task"):
+        script = next((w for w in words if _DEPLOY_NAME.search(w)), "") or next((w for w in words if w not in ("run", "run-script")), "")
+        asset = f"package.json:{script}" if exe in ("npm", "pnpm", "yarn", "bun") and not re.search(r"[./]", script) else Path(script).name
+    elif exe in (*_SHELLS, *_INTERPRETERS):
+        words = words[1:] if exe in ("deno", "uv") and words[:1] == ["run"] else words
+        script = words[0] if words else ""
+        asset = Path(script).name
+    elif seg[0].startswith((".", "/", "~", "$")) and "/" in seg[0]:
+        script, asset = seg[0], Path(seg[0]).name
+    if not script:
+        return []
+    return [Intent("deploy" if _DEPLOY_NAME.search(Path(script).name) else "run", "", "execute", clean(asset), "script")]
 
 
-def of_command(command: str, depth: int = 0) -> list[Intent]:
+def _public(found: list[Intent], runs: bool) -> list[Intent]:
+    """Besides `deploy` there are three notes for the session: `run` (a script was started), `write` (a file was replaced, what it held is gone) and `calls` (a script starts the script `target`)."""
+    return _unique([i for i in found if runs or i.action == "deploy"])
+
+
+def _filled(text: str) -> str:
+    """`runner="npx wrangler"` and then `$runner pages deploy`: put the name of a platform's tool where its variable stands."""
+    tools = {name: value for name, _, value in re.findall(r"""\b([A-Za-z_]\w*)=(["']?)([^"'\n;&|$`]+)\2""", text) if set(value.split()) & set(_CLI) - {"s", "lt"}}
+    return re.sub(r"""(["']?)\$(?:(\w+)|\{(\w+)\})\1""", lambda m: tools.get(m[2] or m[3], m[0]), text) if tools else text
+
+
+def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]:
     if depth > 4 or len(command) > _MAX:
         return []
     out: list[Intent] = []
@@ -293,16 +330,28 @@ def of_command(command: str, depth: int = 0) -> list[Intent]:
         # Text that goes into a file is written, not run. Text that goes into a shell is run.
         head = m["head"] + " " + m["tail"]
         words = head.split()
-        if any(Path(w).name in _SHELLS for w in words[:1]):
+        if _is_patch(head, m["body"]):
+            out.extend(of_patch(m["body"], depth + 1))
+        elif any(Path(w).name in _SHELLS for w in words[:1]):
             out.extend(of_command(m["body"], depth + 1))
         elif any(Path(w).name in ("python", "python3", "node", "ruby", "php") for w in words[:1]) and ">" not in head:
             out.extend(of_code(m["body"], "execute"))
         else:
             name = re.search(r"(?:>>?|\btee(?:\s+-a)?)\s*([^\s;&|<>]+)", head)
-            out.extend(of_file(name[1].strip("\"'") if name else "", m["body"], depth + 1))
+            out.extend(of_file(name[1].strip("\"'") if name else "", m["body"], depth + 1, not re.search(r">>|\s-a\b", head)))
         return head + "\n"
 
+    if "package.json" in command:  # a script can be added with jq, sed, Python or Node: what they have in common is name and text
+        for m in _SCRIPT_SET.finditer(command):
+            out += of_file("package.json", f'"{m[1] or m[3]}": "{m[2] or m[5]}"', depth + 1)
     command = _HEREDOC.sub(heredoc, command)
+
+    def folder(m: re.Match) -> str:  # "$(dirname "$0")/b.sh": which folder does not matter, but what is inside is run too
+        out.extend(of_command(m[0][2:-1], depth + 1))
+        return "."
+
+    command = _filled(command)
+    command = re.sub(r"\$\((?:[^()]|\([^()]*\))*\)(?=/)", folder, command)
     try:
         segs = _segments(command)
     except ValueError:  # an open quote: read it line by line, as well as it goes
@@ -320,51 +369,123 @@ def of_command(command: str, depth: int = 0) -> list[Intent]:
         if exe == "eval":
             out += of_command(" ".join(seg[1:]), depth + 1)
             continue
+        printed = "\n".join(re.sub(r"\\n", "\n", w).replace("\\t", "\t") for w in seg[1:]) if exe == "printf" else re.sub(r"\\n", "\n", " ".join(seg[1:])) if exe == "echo" else ""
+        if printed and _is_patch(command, printed):
+            out += of_patch(printed, depth + 1)
+        elif printed and (to := re.search(r"\|\s*(?:sudo\s+)?tee\s+(-a\s+)?([^\s;&|<>]+)", command)):
+            out += of_file(to[2].strip("\"'"), printed, depth + 1, not to[1])
         for a, b in zip(seg, seg[1:]):
             if a in (">", ">>") or exe == "tee":
-                out += of_file(b, " ".join(seg[1:seg.index(a)]) if a in (">", ">>") else "", depth + 1)
+                text = printed if printed else " ".join(seg[1:seg.index(a)]) if a in (">", ">>") else ""
+                out += of_file(b, text, depth + 1, a == ">" and bool(printed))
         cut = next((i for i, t in enumerate(seg) if re.fullmatch(r"[<>&|]*[<>][<>&|]*", t)), len(seg))
         if cut < len(seg) and cut > 1 and seg[cut - 1].isdigit():
             cut -= 1  # the 2 of 2>&1
         out += _one(seg[:cut])
-    return _unique(out)
+    return _public(out, runs or depth > 0)
 
 
 # ---------- files and tools ----------
 
-def of_file(path: str, text: str, depth: int = 0) -> list[Intent]:
-    """Writing a file prepares; it runs nothing."""
-    name = Path(path or "").name
+def _is_make(name: str) -> bool:
+    return name.lower() in ("makefile", "gnumakefile", "justfile") or name.endswith(".mk")
+
+
+_START = re.compile(r"child_process|subprocess|os\.(?:system|popen|exec|spawn)|execa|\bzx\b|Bun\.(?:spawn|\$)|Deno\.Command|\bshell_exec\b|`")
+_STARTED = re.compile(r"""(?:\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|execa|execaSync|fork|system|popen|Popen|run|call|check_call|check_output|getoutput|Command|shell_exec)\s*\(\s*|\$)
+    (?:\[(?P<all>[^\]]*)\]|[fr]?(?P<q>["'`])(?P<cmd>.*?)(?<!\\)(?P=q)(?:\s*,\s*\[(?P<rest>[^\]]*)\])?)""", re.X | re.S)
+
+
+def _started(body: str, depth: int = 0) -> list[Intent]:
+    """The commands that a program in Python, Node or a like language starts."""
+    if not _START.search(body):
+        return []
+    quoted = lambda text: [w for _, w in re.findall(r"""(["'`])(.*?)(?<!\\)\1""", text, re.S)]
     out = []
+    for m in _STARTED.finditer(body):
+        words = quoted(m["all"]) if m["all"] is not None else [m["cmd"], *quoted(m["rest"])] if m["rest"] else []
+        out += of_command(shlex.join(words) if words else m["cmd"] or "", depth + 1)
+    # The words can also stand in variables: the name of a platform's tool and its verb, each alone in quotes.
+    said = set(quoted(re.sub(r"(?m)^\s*(?://|#).*$", "", body)))
+    for exe in said & set(_CLI) - {"s", "lt"}:
+        name, verbs, bare = _CLI[exe]
+        if said & (verbs | {"--prod"}) or exe in _ANY_WORD:
+            out.append(Intent("deploy", PLATFORMS[name][0], "execute", how=exe))
+    return _unique([i for i in out if i.target and i.action == "deploy" or i.asset and not i.target])
+
+
+def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[Intent]:
+    """Writing a file prepares; it runs nothing. `whole`: this is all of the file, so what it held before is gone."""
+    name = Path(path or "").name
+    out = [Intent("write", "", "prepare", clean(name))] if whole and name and name != "package.json" and not _is_make(name) else []
     if site := _FILES.get(name.lower()):
         out.append(Intent("deploy", PLATFORMS[site][0], "prepare", clean(name), "config file"))
     is_doc = name.lower().endswith((".md", ".txt", ".rst", ".adoc"))  # a guide that names a command prepares nothing
     if text and depth <= 4 and not is_doc:
-        body = text[:_MAX]
+        body = _filled(text[:_MAX]) if name.lower().endswith((".sh", ".bash", ".zsh")) or _is_make(name) or "." not in name else text[:_MAX]
         for m in re.finditer(r"uses:\s*[\w.-]+/([\w.-]*(?:vercel|netlify|wrangler|cloudflare|flyctl|firebase|heroku)[\w.-]*)", body, re.I):
             key = m[1].lower()
             key = "cloudflare" if "wrangler" in key else "fly.io" if "fly" in key else next(k for k in PLATFORMS if k in key)
             out.append(Intent("deploy", PLATFORMS[key][0], "prepare", clean(name), "workflow"))
         if re.search(r"uses:\s*actions/deploy-pages", body):
             out.append(Intent("deploy", "pages.github.com", "prepare", clean(name), "workflow"))
-        for line in body.splitlines():
-            line = re.sub(r"^\s*(?:-\s+)?(?:run:|\"[\w:-]+\":)?\s*[\"|>]?\s*", "", line).rstrip("\",")
-            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel", line, re.I):
-                out += [replace(i, stage="prepare", asset=clean(name)) for i in of_command(line, depth + 1) if i.target]
+        asset, sub = clean(name), re.compile(r"\.(?:sh|bash|zsh|py|[cm]?[jt]s|rb|php|pl)\b|\b(?:npm|pnpm|yarn|bun|make|just|task)\b|(?:^|[\s\"'])[.~$][^\s]*/")
+        is_script = name == "package.json" or _is_make(name) or name.lower().endswith((".sh", ".bash", ".zsh", ".yml", ".yaml")) or "." not in name
+        is_code = bool(re.search(r"\.(?:py|[cm]?[jt]sx?|rb|php|go|java|rs)$", name.lower()))  # its lines are no commands; _started() finds those it starts
+        for line in [] if is_code else body.splitlines():
+            key = re.match(r'\s*"([\w:.-]+)":\s*"', line) if name == "package.json" else None
+            if key:
+                asset = clean(f"{name}:{key[1]}")
+                out.append(Intent("write", "", "prepare", asset))
+            if _is_make(name) and (t := re.match(r"([\w.-]+(?:[ \t]+[\w.-]+)*)[ \t]*:(?!=)([^=]*)$", line)) and not t[1].startswith("."):
+                if not any(i.asset == "make:" for i in out):
+                    out.append(Intent("calls", clean(f"make:{t[1].split()[0]}"), "prepare", "make:"))  # `make` alone runs the first target
+                asset = clean(f"make:{t[1].split()[0]}")
+                out.append(Intent("write", "", "prepare", asset))
+                out += [Intent("calls", asset, "prepare", clean(f"make:{w}")) for w in t[1].split()[1:]]
+                line, _, inline = t[2].partition(";")
+                out += [Intent("calls", clean(f"make:{w}"), "prepare", asset) for w in line.split("#")[0].split()]
+                line = inline
+            if _is_make(name):
+                line = re.sub(r"^\s*[@+-]+", "", line)
+            if not name.lower().endswith((".sh", ".bash", ".zsh")):  # JSON and YAML put quotes around a command
+                line = re.sub(r"^\s*(?:-\s+)?(?:run:|\"[\w:-]+\":)?\s*[\"|>]?\s*", "", line).rstrip("\",")
+            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel", line, re.I) or is_script and sub.search(line):
+                got = of_command(line, depth + 1)
+                out += [replace(i, stage="prepare", asset=asset) for i in got if i.target and i.action == "deploy"]
+                out += [Intent("calls", i.asset, "prepare", asset) for i in got if i.asset and not i.target and is_script]
+        if not is_script:
+            for i in _started(body, depth):
+                out.append(replace(i, stage="prepare", asset=asset) if i.target else Intent("calls", i.asset, "prepare", asset))
         # Code that calls the deployment interface of a site, in any language.
         out += [Intent("deploy", s, "prepare", clean(name), "address in code") for u in _URL.findall(body)
                 if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
     return _unique(out)
 
 
+def _is_patch(command: str, text: str) -> bool:
+    return "*** Begin Patch" in text or bool(re.search(r"\bpatch\b|\bgit\s+apply\b", command) and re.search(r"^\+\+\+ ", text, re.M))
+
+
+def of_patch(patch: str, depth: int = 0) -> list[Intent]:
+    """The form of apply_patch, or a unified diff."""
+    out = []
+    for m in re.finditer(r"^(?:\*\*\* (?P<how>Add|Update) File: |\+\+\+ (?:b/)?)(?P<path>[^\n\t]+)[^\n]*\n(?P<body>.*?)(?=^\*\*\* (?:Add|Update|Delete|End)|^--- |^\+\+\+ |\Z)", patch, re.S | re.M):
+        path, lines = m["path"].strip(), m["body"].splitlines()
+        new, old = ("\n".join(ln[1:] for ln in lines if ln.startswith(c)) for c in "+-")
+        out += of_file(path, new, depth, m["how"] == "Add" or any(i.action == "deploy" for i in of_file(path, old, depth)))
+    return out
+
+
 _COMMAND_KEYS = ("command", "cmd", "script", "shell_command")
 _PATH_KEYS = ("file_path", "path", "filename", "target_file", "filePath")
 _TEXT_KEYS = ("content", "contents", "new_string", "new_str", "file_text", "code", "text")
+_OLD_KEYS = ("old_string", "old_str")
 _URL_KEYS = ("url", "uri", "href", "target", "host", "endpoint")
 
 
-def of_call(tool: str, args) -> list[Intent]:
-    """`args` is the object, or the JSON text a model wrote."""
+def of_call(tool: str, args, runs: bool = False) -> list[Intent]:
+    """`args` is the object, or the JSON text a model wrote. `runs` adds the notes for the session, see _public()."""
     if isinstance(args, str):
         try:
             args = json.loads(args)
@@ -379,17 +500,16 @@ def of_call(tool: str, args) -> list[Intent]:
         if isinstance(v, list) and all(isinstance(x, str) for x in v):  # Codex sends the words of the command
             v = shlex.join(v)
         if isinstance(v, str):
-            out += of_command(v)
+            out += of_command(v, runs=True)
     if text(_TEXT_KEYS) or re.search(r"write|create|edit|save|patch|replace", tool, re.I):  # reading a file prepares nothing
-        out += of_file(text(_PATH_KEYS), text(_TEXT_KEYS))
+        new, old = text(_TEXT_KEYS), text(_OLD_KEYS)
+        out += of_file(text(_PATH_KEYS), new, whole=bool(new) and not old or bool(old) and any(i.action == "deploy" for i in of_file(text(_PATH_KEYS), old)))
     for e in args["edits"] if isinstance(args.get("edits"), list) else []:
         if isinstance(e, dict) and isinstance(e.get("new_string"), str):
-            out += of_file(text(_PATH_KEYS), e["new_string"])
+            out += of_file(text(_PATH_KEYS), e["new_string"], whole=any(i.action == "deploy" for i in of_file(text(_PATH_KEYS), str(e.get("old_string") or ""))))
     patch = args.get("patch") or args.get("input")
     if isinstance(patch, str) and "*** " in patch:
-        for part in re.split(r"^\*\*\* (?:Add|Update) File: ", patch, flags=re.M)[1:]:
-            path, _, body = part.partition("\n")
-            out += of_file(path.strip(), "\n".join(ln[1:] for ln in body.splitlines() if ln.startswith("+")))
+        out += of_patch(patch)
     if _DEPLOY_NAME.search(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", tool)) and not re.search(r"get|list|status|logs?\b|read", tool, re.I):
         to = named(tool.replace("_", " ")) | ({"cloud.google.com"} if re.search(r"cloud[_-]?run", tool, re.I) else set())
         h = host(text(_URL_KEYS))
@@ -397,7 +517,7 @@ def of_call(tool: str, args) -> list[Intent]:
     elif re.search(r"navigate|browser|open_url", tool, re.I) and (s := site_of(host(text(_URL_KEYS)))):
         if re.search(r"/new|/import|/deploy|/start|app\.", text(_URL_KEYS), re.I):  # the page where a project is published
             out.append(Intent("deploy", s, "prepare", how="browser"))
-    if not out and not (text(_PATH_KEYS).lower().endswith((".md", ".txt", ".rst", ".adoc"))):
+    if not any(i.action == "deploy" for i in out) and not (text(_PATH_KEYS).lower().endswith((".md", ".txt", ".rst", ".adoc"))):
         # Code that sends something and speaks of deployment. Rules cannot tell where to, so it is only a hint.
         run, code = " ".join(str(args[k]) for k in _COMMAND_KEYS if args.get(k))[:_MAX], text(_TEXT_KEYS)[:_MAX]
         for body, stage in ((run, "execute"), (code, "prepare")):
@@ -405,7 +525,7 @@ def of_call(tool: str, args) -> list[Intent]:
                 to = {h for u in _URL.findall(body) if (h := host(u)) and re.search(r"deploy|release|publish|/build", u, re.I)}
                 out += [Intent("deploy", site_of(h) or h, stage, clean(Path(text(_PATH_KEYS)).name), "hint") for h in sorted(to) or [""]]
                 break
-    return _unique(out)
+    return _public(out, runs)
 
 
 def of_result(text: str) -> str:
@@ -477,12 +597,49 @@ class Norms:
         return v, n.id, n.guide if v != "allow" else ""
 
 
+class Scripts:
+    """What the scripts of one session do: where each one deploys to, and which others it starts. `key` turns a name into what may be stored."""
+
+    def __init__(self, key=str):
+        self.key, self.to, self.kids = key, {}, {}
+
+    def note(self, action: str, asset: str, target: str) -> None:
+        if action == "write":
+            self.to.pop(asset, None)
+            self.kids.pop(asset, None)
+        elif target:
+            (self.kids if action == "calls" else self.to).setdefault(asset, {})[target] = True
+
+    def goes_to(self, asset: str) -> list[str]:
+        out, todo, seen = {}, [asset], set()
+        while todo:
+            if (a := todo.pop()) not in seen:
+                seen.add(a)
+                out |= self.to.get(a, {})
+                todo += self.kids.get(a, {})
+        return list(out)
+
+    def follow(self, found: list[Intent]) -> Iterator[Intent]:
+        """A script that was started goes where its text goes. One call can write a script and start it, so this goes in order."""
+        for i in found:
+            k = self.key(i.asset) if i.asset else ""
+            if i.stage == "execute" and i.asset and not i.target and (to := self.goes_to(k)):
+                yield from (replace(i, action="deploy", target=t) for t in to)
+            elif i.action != "run":
+                if i.action != "write" or k in self.to or k in self.kids:  # other files are nobody's business
+                    yield i
+                if i.stage == "prepare" and i.asset:
+                    self.note(i.action, k, self.key(i.target) if i.action == "calls" else i.target)
+
+
 def check_calls(norms: Norms, calls) -> list[dict]:
     """The verdicts of the calls of one answer, without the history of the session."""
-    out = []
+    out, scripts = [], Scripts()
     for t in calls if isinstance(calls, list) else []:
         f = t.get("function") if isinstance(t, dict) else None
-        for i in of_call(str(f.get("name") or ""), f.get("arguments")) if isinstance(f, dict) else []:
+        for i in scripts.follow(of_call(str(f.get("name") or ""), f.get("arguments"), True)) if isinstance(f, dict) else []:
+            if i.action != "deploy":
+                continue
             v, nid, guide = norms.judge(i)
             out.append({"verdict": v, "norm": nid, "target": clean(i.target), "guide": guide})
     return out
