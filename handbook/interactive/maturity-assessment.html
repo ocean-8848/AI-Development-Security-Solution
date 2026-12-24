@@ -68,7 +68,7 @@
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>成熟度自评</h1>
   </header>
-  <p class="lead">用 50 个可验证的检查项，评估企业 AI 安全在 9 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计清单与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
+  <p class="lead">用 50 个可验证的检查项，评估企业 AI 安全在 9 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -244,7 +244,7 @@ function summaryText(ans, date) {
   var undone = ITEMS.filter(function (it) { return (ans[it.id] || 0) < 1; });
   lines.push('未完成项（' + undone.length + ' 项）：');
   undone.forEach(function (it) { lines.push('  - ' + it.id + ' ML' + it.lv + ' ' + STATE_TXT[ans[it.id] || 0] + '：' + it.text); });
-  lines.push('完整检查清单见第 17 章《审计清单与成熟度》。');
+  lines.push('完整检查清单见第 17 章《审计与成熟度》。');
   return lines.join('\n');
 }
 </script>

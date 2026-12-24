@@ -188,6 +188,8 @@ def approve(rid: str, approver: str) -> dict:
             raise VerifyError(f"请求状态为 {r['state']}")
         if approver == r["requester"]:
             raise VerifyError("请求人不能批准自己的请求")
+        if approver == r["callback_by"]:  # the callback is the independent check; whoever made it does not also approve
+            raise VerifyError("做回拨核验的人不能再批准这个请求")
         if who["role"] not in KINDS[r["kind"]]["roles"]:
             raise VerifyError("角色无权批准这类请求")
         if r["callback"] != "confirmed":
