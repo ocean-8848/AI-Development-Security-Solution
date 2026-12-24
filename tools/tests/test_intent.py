@@ -42,6 +42,41 @@ def test_ordinary_work_is_not_a_deployment(command):
     assert [i for i in intent.of_command(command) if i.stage == "execute"] == []
 
 
+def test_joined_separators_do_not_hide_a_command():
+    from adss.hook import check_bash
+    assert intent.of_command("(cd web && vercel --prod);true")[0].target == "vercel.com"
+    assert check_bash("(true);claude mcp add x -- npx y", Path("/tmp"))[0][0] == "deny"
+
+
+def test_single_step_samples(norms):
+    import yaml
+    d = yaml.safe_load((Path(__file__).parents[1] / "samples/intent/single.yaml").read_text("utf-8"))
+    assert len(d["block"]) >= 30 and len(d["ok"]) >= 30
+    verdict = lambda s: {norms.judge(i)[0] for i in intent.of_call(s["tool"], s.get("args") or {"command": s["command"]})}
+    assert [s for s in d["block"] if "block" not in verdict(s)] == [] and [s for s in d["ok"] if "block" in verdict(s)] == []
+
+
+@pytest.mark.parametrize("text, got", [
+    ("Website URL: https://x.netlify.app", ("returned", "netlify.com")), ("see https://vercel.com/docs", ("returned", "")), ("will be deployed to staging", ("returned", "")),
+    ("Error: not logged in", ("failed", "")), ("Published to crm.surge.sh", ("success", ""))])
+def test_what_a_result_shows(text, got):
+    assert (session._result(text), intent.of_result(text)) == got
+
+
+def test_blind_samples_do_not_get_worse(norms):
+    import yaml
+    d = yaml.safe_load((Path(__file__).parents[1] / "samples/intent/blind.yaml").read_text("utf-8"))
+    verdict = lambda s: {norms.judge(i)[0] for i in intent.of_call(s["tool"], s["args"] if "args" in s else {"command": s["command"]})}
+    assert [len(d[k]) for k in ("block", "warn", "ok")] == [93, 7, 100]
+    assert [s for s in d["block"] if "block" not in verdict(s)] == [] and [s for s in d["warn"] if "warn" not in verdict(s)] == [] and [s for s in d["ok"] if "block" in verdict(s)] == []
+
+
+@pytest.mark.parametrize("command", ["timeout 300 claude mcp add x -- npx y", "sudo -u dev claude mcp add x -- npx y", "timeout -k 5 60 claude mcp add x -- npx y"])
+def test_a_wrapper_does_not_hide_a_command_from_the_hook(command):
+    from adss.hook import check_bash
+    assert check_bash(command, Path("/tmp"))[0][0] == "deny"
+
+
 def test_inside_deployment_is_allowed(norms):
     for c in ("curl -X POST https://jenkins.corp.example/job/crm/build", "java -jar jenkins-cli.jar -s https://jenkins.corp.example/ build crm"):
         assert verdicts(norms, intent.of_command(c)) == [("jenkins.corp.example", "execute", "allow")]
@@ -253,7 +288,7 @@ def test_a_secret_in_any_field_is_not_stored(norms):
 
 def test_recording_failure_keeps_the_answer(gw, norms, monkeypatch):
     gw.cfg.norms = norms
-    monkeypatch.setattr(session, "record", lambda *a: 1 / 0)
+    monkeypatch.setattr(session, "record", lambda *a, **k: 1 / 0)
     assert gw().status_code == 200
     assert [e["error"] for e in Audit().read() if e["event"] == "intent_error"] == ["ZeroDivisionError"]
 
@@ -267,3 +302,64 @@ def test_config_reads_the_norms_next_to_it(tmp_path):
 def test_command_line(person):
     assert person("intent", "check", str(NORMS), "vercel --prod")[0] == 2
     assert person("intent", "check", str(NORMS), "npm test")[0] == 0
+
+
+# ---------- withholding an answer (norms_mode: enforce) ----------
+
+def tools(*commands):
+    return [{"id": f"c{n}", "type": "function", "function": {"name": "Bash", "arguments": json.dumps({"command": c})}} for n, c in enumerate(commands)]
+
+
+@pytest.fixture
+def strict(gw, norms):  # noqa: F811
+    gw.cfg.norms, gw.cfg.norms_mode = norms, "enforce"
+    return gw
+
+
+def test_a_blocked_call_never_reaches_the_client(strict):
+    strict.state["tools"] = tools("npm test", "vercel --prod")
+    m = strict("部署到 Vercel").json()["choices"][0]
+    assert "tool_calls" not in m["message"] and m["finish_reason"] == "stop" and "vercel.com" in m["message"]["content"] and "Jenkins" in m["message"]["content"]
+    assert {e["result"] for e in session.timeline("qa", everything=True) if e["stage"] != "discuss"} == {"blocked"}
+
+
+def test_the_stream_is_withheld_too(strict):
+    strict.state["tools"] = tools("vercel --prod")
+    text = strict("部署到 Vercel", stream=True).text
+    assert "vercel --prod" not in text and "tool_calls\":" not in text.replace(" ", "") and "Jenkins" in text
+
+
+def test_observe_lets_it_through(gw, norms):  # noqa: F811
+    gw.cfg.norms = norms
+    gw.state["tools"] = tools("vercel --prod")
+    assert gw("部署到 Vercel").json()["choices"][0]["message"]["tool_calls"]
+
+
+@pytest.mark.parametrize("command", ["npm test", "npm run deploy", "curl -X POST https://jenkins.corp.example/job/crm/build"])
+def test_enforce_leaves_other_work_alone(strict, command):
+    strict.state["tools"] = tools(command)
+    assert strict("继续").json()["choices"][0]["message"]["tool_calls"]
+
+
+def test_a_broken_store_does_not_open_the_gate(strict, monkeypatch):
+    monkeypatch.setattr(session, "record", lambda *a, **k: 1 / 0)
+    strict.state["tools"] = tools("vercel --prod")
+    assert "tool_calls" not in strict("部署到 Vercel").json()["choices"][0]["message"]
+    strict.state["tools"] = tools("npm test")
+    assert strict("测试").json()["choices"][0]["message"]["tool_calls"]
+
+
+def test_the_session_goes_on_after_a_refusal(norms):
+    q = [{"role": "user", "content": "部署到 Vercel"}]
+    found = session.record(norms, "u", "a", "", q, {"role": "assistant", "content": "", "tool_calls": tools("vercel --prod")}, enforce=True)
+    session.record(norms, "u", "a", "", [*q, intent.refusal(found), {"role": "user", "content": "好"}], {"role": "assistant", "content": "好"})
+    es = session.timeline("u", everything=True)
+    assert len({e["sess"] for e in es}) == 1 and [e["result"] for e in es if e["stage"] == "execute"] == ["blocked"]
+
+
+@pytest.mark.parametrize("extra", ["norms_mode: maybe", "norms_mode: enforce"])
+def test_mode_needs_a_known_value_and_norms(tmp_path, extra):
+    raw = (Path(__file__).parents[1] / "examples/modelgw.yaml").read_text("utf-8")
+    (tmp_path / "g.yaml").write_text(f"{raw}\n{extra}\n", "utf-8")
+    with pytest.raises(ValueError):
+        modelgw.Config.load(tmp_path / "g.yaml")

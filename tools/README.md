@@ -1,6 +1,6 @@
 # ADSS 工具 MVP
 
-《AI研发安全方案与产品》全部 32 个组件的可运行版本，共用一个命令 `adss`。演示级别，不用于生产。
+《AI研发安全方案与产品》全部 33 个组件的可运行版本，共用一个命令 `adss`。演示级别，不用于生产。
 
 - 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
 - 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
@@ -28,7 +28,7 @@
 | K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `modelfile.py`、`scan.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
-| K06 | 模型网关 | `modelgw` | `modelgw.py`、`session.py` |
+| K06 | 模型网关 | `modelgw` | `gwlog.py`、`modelgw.py`、`session.py` |
 | K07 | 策略网关 | `gate` | `gate.py`、`mcphub.py` |
 | K08 | 护栏 | `guard`、`intent` | `guard.py`、`intent.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
@@ -55,6 +55,7 @@
 | K30 | AI 账号与浏览器管控 | `baseline` | `aiclient.py`、`baseline.py` |
 | K31 | Agent 运行环境体检 | `runtime` | `runtime.py`、`runtime_probe.py` |
 | K32 | 云端研发环境检查 | `cloud-check` | `cloudenv.py` |
+| K33 | 违规意图识别 | `insight` | `insight.py` |
 <!-- /sync -->
 
 ## 快速开始
@@ -86,7 +87,7 @@ uv run adss runtime                             # 当前环境能接触到的凭
 
 ## 大模型判定
 
-`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`design-review`、`redteam`、`rag`、`phish` 和 `triage` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
+`scan`、`install`、`hook`、`eval` 和 `gate pin` 默认调用 Claude（`claude-opus-5-5`），会产生费用。`audit`、`design-review`、`redteam`、`rag`、`phish`、`triage` 和 `insight` 只使用你设置的端点（`ADSS_LLM_BASE_URL` 和 `ADSS_LLM_MODELS`），没有设置时不调用模型。**被扫描的内容会发送给模型服务**，密钥和个人信息在发送前脱敏。
 
 | 变量 | 作用 |
 |---|---|
@@ -146,6 +147,22 @@ uv run adss gate verify                         # 校验审计日志
 接入网关后，删除客户端中直连这些 Server 的配置，否则 Agent 可以绕过网关。
 
 策略中的 `drills` 让网关在真正的确认请求之前，有时先显示一条应该拒绝的测试请求。审批人回答后立即看到结果。测试请求永远不会执行，记录中没有审批人的姓名。启用前先告知审批人会有测试。少于 10 条结果时，报告不下结论；明确低于下限时退出码为 1。
+
+## 员工 AI 会话中的违规部署
+
+会话取自 AI 网关，员工的客户端不需要改动。启用前先告知员工并完成评估（USE-17）。先把 `examples/norms.yaml` 中的示例域名换成公司的发布平台。
+
+```bash
+uv run adss intent check examples/norms.yaml 'vercel --prod'       # 一条命令会得到什么结论
+uv run adss intent import examples/norms.yaml samples/intent/litellm-1.113.0.jsonl   # 导入网关日志
+ADSS_INGEST_TOKEN=<至少 16 个字符> uv run adss intent serve examples/norms.yaml        # 或者实时接收
+uv run adss insight run examples/norms.yaml                        # 关联最近 30 天的会话，生成案件
+uv run adss siem run                                               # 案件变成告警（UC-18）
+```
+
+- 使用 LiteLLM 时，插件和安装步骤在 `examples/litellm_adss.py`。这一侧只记录，不拦截。
+- 使用 `adss modelgw` 时，在配置中设置 `norms`。`norms_mode` 默认是 `observe`，改为 `enforce` 才拦截。
+- 原始日志由你自己删除。程序只提示，不会删除你的文件。
 
 ## 护栏
 

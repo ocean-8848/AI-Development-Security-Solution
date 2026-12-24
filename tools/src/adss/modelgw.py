@@ -59,12 +59,13 @@ class Config:
     resource_hosts: list[str] = field(default_factory=list)
     require_registered: bool = True
     timeout: float = 120
-    norms: intent.Norms | None = None  # set: write one intent event per tool call. It records and blocks nothing
+    norms: intent.Norms | None = None  # set: write one intent event per tool call
+    norms_mode: str = "observe"        # observe: record only. enforce: withhold an answer with a call that a norm blocks
 
     @classmethod
     def load(cls, path: Path) -> "Config":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -73,6 +74,8 @@ class Config:
                     raise ValueError(f"{t.id} 不是固定版本：用带日期或编号的版本，或者在 pinned_by 写明它为什么固定（MDL-12）")
                 if t.max_data_level not in ("L1", "L2", "L3", "L4") or (t.api_key and not t.api_key.startswith("vault://")):
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
+        if raw.get("norms_mode", "observe") not in ("observe", "enforce") or "norms_mode" in raw and not raw.get("norms"):
+            raise ValueError("norms_mode 必须是 observe 或 enforce，并且需要 norms")
         for name, c in raw["callers"].items():
             if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection",
                                  "min_trust", "pseudonymize"}:
@@ -80,7 +83,8 @@ class Config:
             if c.get("min_trust", "T1") not in TRUST:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
         return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
-                   intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None)
+                   intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None,
+                   raw.get("norms_mode", "observe"))
 
 
 def disable_model(model: str, reason: str) -> None:
@@ -428,9 +432,13 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if cfg.norms:
             from . import session as sessions
             try:  # the original messages: the client sends the same ones again, not the redacted copy
-                sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before)
+                seen = sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before, enforce=cfg.norms_mode == "enforce")
             except Exception as e:  # recording must not take an answer away from the user; the gap itself is visible
                 emit("intent_error", "modelgw", id=rid, session=session, user=claims["sub"], agent=agent, error=type(e).__name__)
+                seen = intent.check_calls(cfg.norms, msg.get("tool_calls"))  # the rules need no database, so a broken one does not open the gate
+            if cfg.norms_mode == "enforce" and any(x["verdict"] == "block" for x in seen):
+                log["decision"] = "withheld"
+                clean["choices"] = [{"index": 0, "finish_reason": "stop", "message": intent.refusal(seen)}]
         return clean, log["model"]
     except Refused as e:
         log |= {"decision": "deny", "reason": str(e), "status": e.status}

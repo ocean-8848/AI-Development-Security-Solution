@@ -6,7 +6,7 @@
 
 ## 1. 概述
 
-[P00](P00-overview.md) 列出了全部 32 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。其他产品见 [P01](P01-governance-people.md) 至 [P06](P06-detect-respond.md)，测试结果见 [P08](P08-verification.md)。
+[P00](P00-overview.md) 列出了全部 33 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。其他产品见 [P01](P01-governance-people.md) 至 [P06](P06-detect-respond.md)，测试结果见 [P08](P08-verification.md)。
 
 | 工具 | 组件 | 回答的问题 | 命令 |
 |---|---|---|---|

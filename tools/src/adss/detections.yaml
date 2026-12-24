@@ -34,3 +34,4 @@
    where: {any: [{event: account_report, users: {gte: 1}}, {event: shadow_report, unapproved: {nonempty: true}}]}}
 - {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}
 - {id: UC-17, title: 模型密钥在网关之外被使用, severity: high, type: match, group: [key], playbook: leaked-provider-key, where: {event: key_usage_gap}}
+- {id: UC-18, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], where: {event: insight_case, component: insight, level: [high, medium]}}

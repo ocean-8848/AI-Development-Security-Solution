@@ -13,6 +13,7 @@ from .store import Audit, canonical, db, emit, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);"""
+_RANK = ["low", "medium", "high", "critical"]
 TYPES = {"match", "count", "distinct", "sum", "sequence", "spike", "new_value", "unregistered_model", "silence"}
 
 
@@ -197,11 +198,14 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
             else:
                 c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (a["last"], a["count"], a["id"]))
                 later = [e for e in ev if "time" in e and _ts(e) > _ts({"time": old["last"]})]
-                if old["state"] == "open" or not later:
+                if old["state"] == "open" and later and _RANK.index(a["severity"]) > _RANK.index(old["severity"]):
+                    c.execute("UPDATE alerts SET severity=?, evidence=? WHERE id=?", (a["severity"], canonical(_short(later)), a["id"]))  # it got worse: say so again
+                elif old["state"] == "open" or not later:
                     continue
-                # The conclusion was about the events before it. It says nothing about these.
-                c.execute("UPDATE alerts SET state='open', note=?, evidence=? WHERE id=?",
-                          (f"{old['note']}（{old['state']}之后又有 {len(later)} 条新事件，重新打开）", canonical(_short(later)), a["id"]))
+                else:
+                    # The conclusion was about the events before it. It says nothing about these.
+                    c.execute("UPDATE alerts SET state='open', note=?, evidence=? WHERE id=?",
+                              (f"{old['note']}（{old['state']}之后又有 {len(later)} 条新事件，重新打开）", canonical(_short(later)), a["id"]))
             new.append({"id": a["id"], "rule": a["rule"], "title": a["title"], "severity": a["severity"], "group": g, "count": a["count"], "reopened": bool(old)})
     for a in new:
         emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"], reopened=a["reopened"])
@@ -212,9 +216,15 @@ def _short(ev: list[dict]) -> list[dict]:
     return [{k: v for k, v in e.items() if k != "prev"} for e in ev[:20]]
 
 
+def _severity(r: dict, ev: list[dict]) -> str:
+    """A rule can take the severity from its events; an unknown value falls back to that of the rule."""
+    got = ev[-1].get(r["severity_from"]) if r.get("severity_from") else None
+    return got if got in ("low", "medium", "high", "critical") else r["severity"]
+
+
 def as_alert(r: dict, g: str, ev: list[dict], now: float) -> dict:
     first = ev[0].get("time", datetime.fromtimestamp(now).date().isoformat())
-    return {"id": "AL-" + sha(canonical([r["id"], g, first]))[:8], "rule": r["id"], "title": r["title"], "severity": r["severity"], "grp": g,
+    return {"id": "AL-" + sha(canonical([r["id"], g, first]))[:8], "rule": r["id"], "title": r["title"], "severity": _severity(r, ev), "grp": g,
             "first": first, "last": ev[-1].get("time", first), "count": len(ev), "evidence": _short(ev), "playbook": r.get("playbook", "")}
 
 

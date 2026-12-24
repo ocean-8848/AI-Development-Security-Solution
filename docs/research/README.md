@@ -4,7 +4,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| [components.md](components.md) | 32 个组件：参考产品、借鉴点、不采用的部分、来源 |
+| [components.md](components.md) | 33 个组件：参考产品、借鉴点、不采用的部分、来源 |
 | [risk-points.md](risk-points.md) | 11 个新增关注点：事实、公开事件、对应的控制和组件 |
 | [app-secrets.md](app-secrets.md) | AI 应用的密钥管理：提供商能力、客户端令牌、事件和交付方式 |
 | [product-risks.md](product-risks.md) | 产品自身的风险和行业难点：检索范围、采用的事实、没有采用的数字 |

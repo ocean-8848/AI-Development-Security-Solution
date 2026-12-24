@@ -9,4 +9,5 @@ callers:
   # pseudonymize: 模型看到 [手机_1] 这样的占位符，回答中换回原值。对照表只在本次请求的内存中
   crm-writer: {models: [general], rpm: 10, daily_tokens: 200000, max_output: 1024, pseudonymize: true}
 resource_hosts: [example.com]     # 输出中，这些域名的图片可以保留；*.example.com 表示全部子域名
-# norms: norms.yaml               # 每个工具调用写一条意图事件，只记录，不拦截。启用前先告知员工（USE-17）
+# norms: norms.yaml               # 每个工具调用写一条意图事件。启用前先告知员工（USE-17）
+# norms_mode: observe             # observe 只记录；enforce 拦截违反规范的回答。先观察 2 至 4 周，再改为 enforce
