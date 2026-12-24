@@ -175,10 +175,17 @@ uv run adss mr-audit run main --repo <仓库> --out <报告目录>   # 本机；
    uv run adss mr-audit setup --gitlab https://gitlab.example.com --group <群组编号> --hook https://<代理>/gitlab/webhook
    ```
 
-5. 确认后加 `--apply`。它给每个项目添加 Webhook，并打开 Pipelines must succeed 和 All threads must be resolved。服务没有响应时，它不做修改。完成后撤销这个令牌。
+5. 确认后加 `--apply`。默认是旁路提醒：只给每个项目添加 Webhook，不改合并检查。服务没有响应时，它不做修改。完成后撤销这个令牌。
 6. 要退回时，用同一个状态目录运行，把 `--apply` 换成 `--undo`。
 
-GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通的密钥令牌。群组中新增的项目由服务自动补查；再运行一次 `setup --apply`，才会打开它的合并检查。
+| 模式 | 写到 GitLab 的内容 | 影响合并吗 |
+|---|---|---|
+| `advise`（默认） | 一条报告；高危问题另开讨论。项目已经要求解决全部讨论时，只写报告。不写提交状态 | 不影响，服务停止时也不影响 |
+| `gate` | 报告、讨论和提交状态 | 高危问题和没有完成的审计阻断合并 |
+
+**改成门禁**：先把 `mr-audit.env` 中的 `AUDIT_MODE` 改为 `gate` 并重启服务，再运行 `setup --mode gate --apply`。后者打开 Pipelines must succeed 和 All threads must be resolved。
+
+GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通的密钥令牌。群组中新增的项目由服务自动补查；再运行一次 `setup --apply`，才会给它添加 Webhook。
 
 | 变量 | 作用 |
 |---|---|

@@ -90,16 +90,26 @@ def _thread(x: dict) -> str:
             "由评审人确认。成立时修复；不成立时回复理由，再解决这个讨论。")
 
 
-def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True) -> str:
-    """One note that is updated, one thread for each serious finding, and the commit status. Running it again adds nothing."""
+def _note(gl: GitLab, mr: str, body: str) -> tuple[dict, list[dict]]:
+    """Our one note of the merge request, new or updated, and all notes that we wrote."""
+    me = gl.call("GET", "/user")["id"]
+    mine = [n for n in gl.pages(f"{mr}/notes?sort=asc") if n["author"]["id"] == me]  # someone else can write our marker too
+    old = next((n for n in mine if n["body"].startswith(MARK)), None)
+    text = {"body": f"{MARK}\n{body}"}
+    return (gl.call("PUT", f"{mr}/notes/{old['id']}", text) if old else gl.call("POST", f"{mr}/notes", text)), mine
+
+
+def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True, gate: bool = True) -> str:
+    """One note that is updated, one thread for each serious finding, and the commit status. Running it again adds nothing.
+
+    Without `gate` nothing here can stop a merge: no status, and no threads in a project that wants all threads resolved."""
     p = f"/projects/{quote(str(project), safe='')}"
     mr = f"{p}/merge_requests/{int(iid)}"
-    me, now = gl.call("GET", "/user")["id"], gl.call("GET", mr)["sha"]
+    now = gl.call("GET", mr)["sha"]
     if now == r["head"]:  # an old result must not replace the report of a newer commit
-        body = f"{MARK}\n{markdown(r)}"
-        mine = [n for n in gl.pages(f"{mr}/notes?sort=asc") if n["author"]["id"] == me]  # someone else can write our marker too
-        old = next((n for n in mine if n["body"].startswith(MARK)), None)
-        note = gl.call("PUT", f"{mr}/notes/{old['id']}", {"body": body}) if old else gl.call("POST", f"{mr}/notes", {"body": body})
+        note, mine = _note(gl, mr, markdown(r, gate))
+        if not gate and gl.call("GET", p).get("only_allow_merge_if_all_discussions_are_resolved") is not False:
+            return f"报告：{gl.url}，讨论 {note['id']}。项目要求解决全部讨论，所以没有打开讨论"
         have = {m[1] for n in mine for m in FINDING.finditer(n["body"])}
         new = [x for x in r["findings"] if x["handling"] in ("block", "person") and x["id"] not in have]
         ver = next((v for v in gl.call("GET", f"{mr}/versions") if v["head_commit_sha"] == r["head"]), None) if new else None
@@ -120,7 +130,7 @@ def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True) ->
         said = f"报告：{gl.url}，讨论 {note['id']}，新增 {min(len(new), MAX_THREADS)} 个讨论" + (f"，另有 {len(new) - MAX_THREADS} 条只在报告中" if len(new) > MAX_THREADS else "")
     else:
         said = "合并请求已有更新的提交，没有写报告"
-    if status:  # models open threads; only rules fail the status, because the author can always correct those
+    if status and gate:  # models open threads; only rules fail the status, because the author can always correct those
         gl.status(str(project), r["head"], "failed" if r["conclusion"] == "blocked" else "success", HEAD[r["conclusion"]])
     return said
 
@@ -145,8 +155,8 @@ def alive(hook: str) -> bool:
         return False
 
 
-def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool) -> list[str]:
-    """Webhook and merge checks. The old settings are kept, so that `undo` can put them back."""
+def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, gate: bool = True) -> list[str]:
+    """Webhook, and with `gate` the merge checks. The old settings are kept, so that `undo` can put them back."""
     if not hook.startswith("https://") or not hook.endswith("/gitlab/webhook"):
         raise ValueError("Webhook 地址要用 https，并以 /gitlab/webhook 结尾")
     if len(secret) < 16:
@@ -159,8 +169,8 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool) 
         now = gl.call("GET", path)
         old = {k: now.get(k) for k in CHECKS}
         mine = next((h for h in gl.pages(f"{path}/hooks") if h["url"] == hook), None)
-        todo = [k for k, v in CHECKS.items() if old[k] != v]
-        out.append(f"{p} {printable(now['path_with_namespace'])}：Webhook {'更新' if mine else '新建'}；合并检查{'修改 ' + '、'.join(todo) if todo else '已经打开'}")
+        todo = [k for k, v in CHECKS.items() if gate and old[k] != v]
+        out.append(f"{p} {printable(now['path_with_namespace'])}：Webhook {'更新' if mine else '新建'}；合并检查{'不修改（旁路提醒）' if not gate else '修改 ' + '、'.join(todo) if todo else '已经打开'}")
         if not apply:
             continue
         with db(BEFORE) as c:  # the first state wins: a second run must not record our own settings as the old ones
@@ -236,7 +246,7 @@ def _finish(j: dict, state: str, note: str = "", due: float = 0) -> None:
         c.execute("UPDATE mr_jobs SET state=?, note=?, due=? WHERE project=? AND iid=? AND sha=?", (state, note, due, j["project"], j["iid"], j["sha"]))
 
 
-def process(gl: GitLab, j: dict, run) -> str:
+def process(gl: GitLab, j: dict, run, gate: bool = True) -> str:
     p = f"/projects/{quote(j['project'], safe='')}"
     mr = gl.call("GET", f"{p}/merge_requests/{j['iid']}")
     if mr["state"] != "opened":
@@ -247,29 +257,33 @@ def process(gl: GitLab, j: dict, run) -> str:
     refs = mr.get("diff_refs") or {}
     if refs.get("head_sha") != j["sha"] or not refs.get("base_sha"):
         raise GitLabError("GitLab 还没有准备好差异")
-    gl.status(j["project"], j["sha"], "running", "正在审计")
+    if gate:
+        gl.status(j["project"], j["sha"], "running", "正在审计")
     path = gl.call("GET", p)["path_with_namespace"]
     with tempfile.TemporaryDirectory(prefix="adss-mr-") as d:
         repo = Path(d) / "repo.git"
         gl.fetch(path, j["iid"], repo)
         r = run(repo, refs["base_sha"], j["sha"], path)
-    return publish(gl, j["project"], j["iid"], r)
+    return publish(gl, j["project"], j["iid"], r, gate=gate)
 
 
-def step(gl: GitLab, run, now: float | None = None) -> bool:
-    """One job. After the last try the status is failed: a change that was not checked must not look checked."""
+def step(gl: GitLab, run, now: float | None = None, gate: bool = True) -> bool:
+    """One job. After the last try the status is failed, or the note says so: a change that was not checked must not look checked."""
     now = now or time.time()
     if not (j := claim(now)):
         return False
     try:
-        _finish(j, "done", process(gl, j, run))
+        _finish(j, "done", process(gl, j, run, gate))
     except Exception as e:  # the service goes on with the next job
         why, last = printable(f"{type(e).__name__}: {e}", 300), j["tries"] + 1 >= MAX_TRIES
         _finish(j, "failed" if last else "queued", why, now + 30 * 2 ** j["tries"])
         emit("mr_audit_error", "mraudit", project=j["project"], mr=j["iid"], head=j["sha"], error=why, last=last)
         if last:
             try:
-                gl.status(j["project"], j["sha"], "failed", "审计没有完成，请联系安全团队。重新打开合并请求可以重试")
+                if gate:
+                    gl.status(j["project"], j["sha"], "failed", "审计没有完成，请联系安全团队。重新打开合并请求可以重试")
+                else:
+                    _note(gl, f"/projects/{quote(j['project'], safe='')}/merge_requests/{j['iid']}", f"## 代码安全审计没有完成\n\n提交 {code(j['sha'][:12])} 没有检查。本报告只作提醒，不影响合并。重新打开合并请求可以重试。")
             except GitLabError:
                 pass
     return True
@@ -322,7 +336,7 @@ def app(secret: str, projects: list[str], wake: threading.Event | None = None):
     return Starlette(routes=[Route("/gitlab/webhook", hook, methods=["POST"]), Route("/healthz", lambda r: JSONResponse({"ok": True}))])
 
 
-def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: int, every: int, groups: list[str] | None = None) -> int:
+def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: int, every: int, groups: list[str] | None = None, gate: bool = False) -> int:
     import uvicorn
     wake, stop = threading.Event(), threading.Event()
     web = app(secret, projects, wake)
@@ -337,7 +351,7 @@ def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: in
                     swept = time.time()
                     projects += [p for p in in_groups(gl, groups or []) if p not in projects]  # a new project needs no restart
                     sweep(gl, projects)
-                while not stop.is_set() and step(gl, run):
+                while not stop.is_set() and step(gl, run, gate=gate):
                     pass
             except Exception as e:  # GitLab or the disk is away for a moment
                 emit("mr_audit_error", "mraudit", error=printable(f"{type(e).__name__}: {e}", 300))
@@ -345,7 +359,7 @@ def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: in
             wake.clear()
     t = threading.Thread(target=work, daemon=True)
     t.start()
-    print(f"MR 审计服务：http://{host}:{port}/gitlab/webhook，项目 {'、'.join(projects)}")
+    print(f"MR 审计服务：http://{host}:{port}/gitlab/webhook，{'门禁' if gate else '旁路提醒，不影响合并'}，项目 {'、'.join(projects)}")
     uvicorn.run(web, host=host, port=port, log_level="warning")
     stop.set(), wake.set()
     return 0

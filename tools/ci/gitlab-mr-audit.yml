@@ -4,9 +4,12 @@
 # 业务项目：Settings > CI/CD > General pipelines > CI/CD configuration file 填 `业务.yml@security/ci`，由那个文件 include 本文件。
 # 原因：配置在业务仓库中时，开发者能在自己的合并请求里删掉这两个任务，或者改任务来读取变量。
 #
-# 业务项目还要打开两项合并检查（Settings > Merge requests）：
-#   Pipelines must succeed         规则发现的高危问题会挡住合并
-#   All threads must be resolved   AI 发现的高危问题要由人解决
+# 本文件默认是旁路提醒：两个任务失败都不影响合并。要改成门禁：
+#   1. adss-mr-audit 的 allow_failure 改为 {exit_codes: [1]}，adss-mr-report 的 allow_failure 改为 false
+#   2. publish 命令加 --mode gate
+#   3. 业务项目打开两项合并检查（Settings > Merge requests）：
+#      Pipelines must succeed         规则发现的高危问题会挡住合并
+#      All threads must be resolved   AI 发现的高危问题要由人解决
 #
 # CI/CD 变量，都设为 masked：
 #   ADSS_LLM_BASE_URL、ADSS_LLM_API_KEY、ADSS_LLM_MODELS   模型网关的地址、短期密钥和两个模型。只给 adss-mr-audit
@@ -32,8 +35,7 @@ adss-mr-audit:
     GIT_CONFIG_VALUE_0: $CI_PROJECT_DIR
   script:  # 只读 git 对象，不安装依赖，不运行仓库中的代码
     - adss mr-audit run "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" --project "$CI_PROJECT_PATH" --out adss-report
-  allow_failure:
-    exit_codes: [1]                 # 1：需要人判断或审计不完整，由讨论挡住。2：规则发现高危，任务失败
+  allow_failure: true               # 旁路提醒。门禁时：退出码 1 由讨论挡住，2 使任务失败
   artifacts:
     when: always
     expire_in: 30 days
@@ -47,6 +49,7 @@ adss-mr-report:
   stage: adss-report
   environment: {name: adss/report, action: access}
   when: always
+  allow_failure: true
   needs:
     - job: adss-mr-audit
       artifacts: true

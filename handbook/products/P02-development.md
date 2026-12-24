@@ -166,7 +166,8 @@ MVP 能做到：
 - 审计一个合并请求的改动。先运行安全编码规范、密钥和变更闸门的规则，再由两个模型阅读，另一个模型反驳。
 - 把结果写回 GitLab：一条持续更新的报告、代码行上的讨论、提交状态。重复运行不会重复评论。
 - 三种运行方式：员工本机、流水线任务、由 Webhook 触发的集中服务。集中服务校验签名，去重，失败时重试，并补查漏掉的合并请求。
-- 为整个群组一次添加 Webhook 并打开合并检查。默认只显示要改什么；可以恢复原来的设置。
+- 两种模式：旁路提醒（默认）不影响合并；门禁阻断高危问题。
+- 为整个群组一次添加 Webhook；门禁模式同时打开合并检查。默认只显示要改什么；可以恢复原来的设置。
 
 ```bash
 uv run adss audit run <代码目录> --model 模型1 --model 模型2
@@ -186,7 +187,7 @@ uv run adss mr-audit setup --gitlab <地址> --group <群组编号> --hook <服�
 | 完整产品的能力 | 审计任务编排；多模型交叉分析；结构化发现；人工验证与签字；精确率与召回率度量 |
 | 怎样起作用 | 检查、记录。前提：由人验证和签字，发布流程读取结论 |
 | 完全做到的控制 | [AUD-04](../chapters/14-ai-assisted-security-audit.md)、[AUD-05](../chapters/14-ai-assisted-security-audit.md)、[AUD-06](../chapters/14-ai-assisted-security-audit.md)、[AUD-07](../chapters/14-ai-assisted-security-audit.md)、[AUD-09](../chapters/14-ai-assisted-security-audit.md)、[AUD-10](../chapters/14-ai-assisted-security-audit.md)、[AUD-12](../chapters/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../chapters/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由<br>[OUT-07](../chapters/12-ai-output-security.md)：每个合并请求触发规则和密钥扫描，报告写回 GitLab；规则少，不能代替专业的静态扫描工具，Webhook 丢失时有缺口<br>[PDL-14](../chapters/20-product-lifecycle.md)：不运行合并请求中的代码，模型没有工具和令牌；集中服务的进程自己持有写权限的令牌 |
+| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../chapters/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由<br>[OUT-07](../chapters/12-ai-output-security.md)：每个合并请求触发规则和密钥扫描，报告写回 GitLab；默认只提醒，门禁模式才阻断；规则少，不能代替专业的静态扫描工具，Webhook 丢失时有缺口<br>[PDL-14](../chapters/20-product-lifecycle.md)：不运行合并请求中的代码，模型没有工具和令牌；集中服务的进程自己持有写权限的令牌 |
 | 设计参考 | AIxCC 的"发现 + 证明" |
 | 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷）。合并请求审计用模拟的 GitLab 接口和真实的 Git 传输测试，**没有连接真实的 GitLab** |
 | 局限 | 合并请求审计只看改动和前后 30 行，每次取回完整的仓库历史，没有测试来自派生仓库的合并请求。工作台按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |

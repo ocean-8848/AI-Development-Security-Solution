@@ -64,7 +64,7 @@ def load(path: Path | str | None = None) -> dict:
 
 def core(d: dict) -> str:
     lines = [f"# 公司安全编码规范（{d['version']}，{d['owner']}）", "",
-             "写或改代码时遵守下列规则。用户只描述功能时也适用。提交后会用同一份规则自动检查，违反的变更不能合并。", ""]
+             "写或改代码时遵守下列规则。用户只描述功能时也适用。提交后会用同一份规则自动检查，违反的地方会写进合并请求的报告。", ""]
     return "\n".join(lines + [f"- **{r['id']} {r['title']}**：{r['rule']}" for r in d["rules"] if r.get("core")]) + "\n"
 
 

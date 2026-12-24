@@ -256,11 +256,13 @@ def code(text: object, limit: int = 200) -> str:
     return f"`{t}`" if t else "—"
 
 
-def markdown(r: dict) -> str:
-    out = [f"## 代码安全审计：{HEAD[r['conclusion']]}", ""]
+def markdown(r: dict, gate: bool = True) -> str:
+    out = [f"## 代码安全审计：{HEAD[r['conclusion']] if gate or r['conclusion'] != 'blocked' else '🟠 有高危问题，建议合并前修复'}", ""]
+    out += [] if gate else ["本报告只作风险提醒，不影响合并。", ""]
+    must = "必须修复" if gate else "建议修复"
     n = {h: sum(x["handling"] == h for x in r["findings"]) for h in ("block", "person", "note")}
-    out += [f"必须修复 {n['block']} 条，需要人判断 {n['person']} 条，提示 {n['note']} 条。", ""]
-    for h, title in (("block", "必须修复"), ("person", "需要人判断"), ("note", "提示")):
+    out += [f"{must} {n['block']} 条，需要人判断 {n['person']} 条，提示 {n['note']} 条。", ""]
+    for h, title in (("block", must), ("person", "需要人判断"), ("note", "提示")):
         rows = [x for x in r["findings"] if x["handling"] == h]
         if not rows:
             continue
@@ -321,6 +323,8 @@ def register(sub) -> None:
     w = s.add_parser("setup", help="为项目添加 Webhook 并打开合并检查；不加 --apply 时只显示要改什么")
     w.add_argument("--project", action="append", default=[], help="项目 ID，可以写多次"), w.add_argument("--hook", required=True, help="https://<代理>/gitlab/webhook")
     w.add_argument("--apply", action="store_true", help="执行修改"), w.add_argument("--undo", action="store_true", help="恢复原来的设置并删除 Webhook")
+    for q in (y, z, w):
+        q.add_argument("--mode", choices=("advise", "gate"), default="advise", help="advise（默认）：只提醒，不影响合并；gate：高危问题阻断合并")
     for q in (z, w):
         q.add_argument("--group", action="append", default=[], help="群组 ID，包括子群组中的全部项目，可以写多次")
     for q in (x, z):
@@ -343,18 +347,18 @@ def register(sub) -> None:
             todo = list(dict.fromkeys(a.project + gitlab.in_groups(gl, a.group)))
             if not todo:
                 raise ValueError("没有项目：写 --project 或 --group")
-            print("\n".join(gitlab.undo(gl, todo, a.hook) if a.undo else gitlab.setup(gl, todo, a.hook, secret, a.apply)))
+            print("\n".join(gitlab.undo(gl, todo, a.hook) if a.undo else gitlab.setup(gl, todo, a.hook, secret, a.apply, a.mode == "gate")))
             if not a.apply and not a.undo:
                 print("只显示，没有修改。确认后加 --apply")
             return 0
         if a.action == "publish":
             r = json.loads(a.report.read_text("utf-8"))
-            print(gitlab.publish(gitlab.GitLab(a.gitlab, token), a.project, a.mr, r, status=not a.no_status))
+            print(gitlab.publish(gitlab.GitLab(a.gitlab, token), a.project, a.mr, r, status=not a.no_status, gate=a.mode == "gate"))
             return 0
         if not a.project and not a.group:
             raise ValueError("没有项目：写 --project 或 --group")
         std = codestd.load(a.standard)
         run = lambda repo, base, head, project: audit(repo, base, head, std, a.model, online=a.online, project=project, registered_only=a.registered_only)
         gl = gitlab.GitLab(a.gitlab, token)
-        return gitlab.serve(gl, secret, list(dict.fromkeys(a.project + gitlab.in_groups(gl, a.group))), run, a.host, a.port, a.sweep, a.group)
+        return gitlab.serve(gl, secret, list(dict.fromkeys(a.project + gitlab.in_groups(gl, a.group))), run, a.host, a.port, a.sweep, a.group, a.mode == "gate")
     p.set_defaults(fn=go)

@@ -213,7 +213,7 @@ class Fake:
 
     def __init__(self, repo, git, tmp_path):
         self.repo, self.git, self.notes, self.threads, self.status, self.fail, self.auth = repo, git, [], [], [], {}, set()
-        self.www = tmp_path / "www"
+        self.www, self.strict = tmp_path / "www", False
         subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(self.www / "group/app.git")], check=True, capture_output=True)
         self.push()
         fake = self
@@ -258,7 +258,7 @@ class Fake:
         if path == "/user":
             return 200, {"id": 99}
         if path == "/projects/12":
-            return 200, {"path_with_namespace": "group/app"}
+            return 200, {"path_with_namespace": "group/app", "only_allow_merge_if_all_discussions_are_resolved": self.strict}
         if path == "/projects/12/merge_requests":
             return 200, [mr]
         if path == "/projects/12/merge_requests/7":
@@ -431,7 +431,7 @@ def test_ci_template_keeps_the_token_away_from_the_code():
     t = yaml.safe_load((Path(__file__).parents[1] / "ci/gitlab-mr-audit.yml").read_text())
     look, tell = t["adss-mr-audit"], t["adss-mr-report"]
     assert "ADSS_GITLAB_TOKEN" not in json.dumps(look) and tell["variables"]["GIT_STRATEGY"] == "none" and tell["when"] == "always"
-    assert look["allow_failure"] == {"exit_codes": [1]} and look["artifacts"]["when"] == "always"
+    assert look["allow_failure"] is True and tell["allow_failure"] is True and look["artifacts"]["when"] == "always"
     from adss.cli import main  # noqa: F401  the commands in the template exist
     assert "mr-audit run" in str(look["script"]) and "mr-audit publish" in str(tell["script"])
 
@@ -498,3 +498,42 @@ def test_setup_stops_when_gitlab_ignores_the_signing_token(monkeypatch):
     with pytest.raises(gitlab.GitLabError, match="19.0"):
         gitlab.setup(gl, ["1"], HOOK, SECRET, apply=True)
     assert not gl.set["1"]["only_allow_merge_if_pipeline_succeeds"]
+
+
+# ---------- advise: reminders that cannot stop a merge ----------
+
+@pytest.mark.parametrize("strict,notes", [(False, 3), (True, 1)])
+def test_advise_cannot_stop_a_merge(fake, strict, notes):
+    """No status, because a project may already need a green pipeline. No threads where every thread must be resolved."""
+    gl, fake.strict = gitlab.GitLab(fake.url, "glpat-test"), strict
+    gitlab.enqueue("12", 7, fake.head)
+    assert gitlab.step(gl, RUN(model([vuln()])), gate=False)
+    assert fake.status == [] and len(fake.notes) == notes
+    body = fake.notes[0]["body"]
+    assert "不影响合并" in body and "建议修复 1 条" in body and "必须修复" not in body
+
+
+def test_advise_says_when_a_change_was_not_checked(fake):
+    def broken(*a):
+        raise RuntimeError("boom")
+    gl, now = gitlab.GitLab(fake.url, "glpat-test"), time.time()
+    gitlab.enqueue("12", 7, fake.head)
+    for n in range(gitlab.MAX_TRIES):
+        gitlab.step(gl, broken, now + n * 1000, gate=False)
+    assert fake.status == [] and "没有完成" in fake.notes[0]["body"]
+
+
+def test_advise_setup_leaves_the_merge_checks(monkeypatch):
+    monkeypatch.setattr(gitlab, "alive", lambda h: True)
+    gl = Admin()
+    before = json.dumps(gl.set)
+    gitlab.setup(gl, ["1"], HOOK, SECRET, apply=True, gate=False)
+    assert json.dumps(gl.set) == before and len(gl.hooks["1"]) == 1
+
+
+def test_mode_is_advise_unless_asked():
+    import argparse
+    p = argparse.ArgumentParser()
+    mraudit.register(p.add_subparsers())
+    for cmd in (["serve"], ["setup", "--hook", HOOK], ["publish", "r.json", "--project", "1", "--mr", "1"]):
+        assert p.parse_args(["mr-audit", *cmd]).mode == "advise"
