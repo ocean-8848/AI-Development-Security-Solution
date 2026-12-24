@@ -36,7 +36,7 @@
       },
       {
         "type": "B",
-        "status": "已开 PR",
+        "status": "已完成",
         "ref": "https://github.com/ocean-8848/AI-Development-Security-Solution/pull/1",
         "text": "提议把 Agent 会话钩子和常驻规则写进 DEV-04 的范围。"
       }
@@ -77,7 +77,7 @@
       },
       {
         "type": "B",
-        "status": "已开 PR",
+        "status": "已完成",
         "ref": "https://github.com/ocean-8848/AI-Development-Security-Solution/pull/1",
         "text": "提议在 DEV-02 中要求：钩子和护栏失效时一律拒绝，并按崩溃、超时、输出格式错误和没有启动四种情况测试每个客户端。"
       }
@@ -440,7 +440,7 @@
     "actions": [
       {
         "type": "B",
-        "status": "已开 PR",
+        "status": "已完成",
         "ref": "https://github.com/ocean-8848/AI-Development-Security-Solution/pull/1",
         "text": "提议在 DEV-01 中要求：编码 Agent 和 AI IDE 的安全更新在规定天数内装到全部开发电脑，并能查出没有更新的电脑。"
       }
