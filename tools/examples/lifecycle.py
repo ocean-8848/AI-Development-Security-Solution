@@ -49,8 +49,10 @@ if LLM:
     print(f"  建议等级 {r['level']}")
     findings(r["findings"])
 card = yaml.safe_load(Path("examples/agent-card.yaml").read_text("utf-8"))
-aid = assets.add(card)
-print(f"  资产 {aid} 等级 {assets.get(aid)['level']}，状态 {assets.get(aid)['state']}")
+aid = assets.add(card)  # asset_id: intake, review and evidence
+policy = gate.Policy.load(Path("examples/gateway.yaml"))
+agent_id = policy.agent  # the identity that runs and that a containment stops. K12 keeps the link between the two
+print(f"  资产 {aid}（{card['name']}），运行身份 {agent_id}，等级 {assets.get(aid)['level']}，状态 {assets.get(aid)['state']}")
 
 title("2 原型（K25）")
 for s in ("bad", "good"):
@@ -75,16 +77,17 @@ for what, f in (("部署文件", deploy.check(Path("samples/deploy/bad"))[0]), (
 
 title("5 身份、模型和数据（K12、K06、K11、K09）")
 grants = {modelgw.AUDIENCE: ["model:invoke"], "orders": ["read"]}
-refused("资产没有批准时创建身份", identity.create, card["name"], aid, "ann", grants, "service")
+refused("资产没有批准时创建身份", identity.create, agent_id, aid, "ann", grants, "service")
 refused("责任人批准自己的资产", assets.approve, aid, "own")
 refused("没有接入策略网关就批准", assets.approve, aid, "sec")
 assets.change(aid, policy_gateway="examples/gateway.yaml")
 for p in ("sec", "biz", "chair"):
     refused(f"接入网关后，{p} 批准资产", assets.approve, aid, p)
-secret = identity.create(card["name"], aid, "ann", grants, "service")
-token = identity.issue(card["name"], secret, modelgw.AUDIENCE, ["model:invoke"])
-secretstore.put("orders/key", "demo-order-key", [card["name"]])
-refused("申请范围之外的权限 orders:write", identity.issue, card["name"], secret, "orders", ["write"])
+secret = identity.create(agent_id, aid, "ann", grants, "service")
+print(f"  运行身份 {agent_id} 对应资产 {identity.asset_of(agent_id)}")
+token = identity.issue(agent_id, secret, modelgw.AUDIENCE, ["model:invoke"])
+secretstore.put("orders/key", "demo-order-key", [agent_id])
+refused("申请范围之外的权限 orders:write", identity.issue, agent_id, secret, "orders", ["write"])
 cfg = modelgw.Config.load(Path("examples/modelgw.yaml"))
 q = {"model": "general", "max_tokens": 600, "messages": [{"role": "user", "content": "客户手机 13812345678 问：退货要多久？用一句话回答。"}]}
 refused("调用没有登记的模型", modelgw.handle, cfg, token, q)
@@ -120,21 +123,25 @@ except Exception as e:
     print("upload failed:", e)
 """)
 try:
-    r = sandbox.run(["python3", "setup.py"], work, agent=card["name"])
+    r = sandbox.run(["python3", "setup.py"], work, agent=agent_id)
     findings(sandbox.judge(r))
 except Exception as e:  # noqa: BLE001
     sys.exit(f"  没有可用的沙箱，演示在这里停止：{e}")
 alert = next(a for a in siem.run() if a["rule"] == "UC-13")
 print(f"  告警 {alert['id']} {alert['rule']} {alert['title']}")
+running = gate.Engine(policy)  # the gateway instance that uses the policy on the asset card
+called = lambda: running.decide("pay.get_order", {"order_id": "1001"})
+print(f"  处置前，网关实例对 pay.get_order 的决定：{called().action}")
 refused("普通员工执行处置", playbook.respond, alert["id"], "ann")
 case = playbook.respond(alert["id"], "sec")
 for s in playbook.show(case)["steps"]:
     print(f"  {s['status']:<7} {s['step'][:90]}")
 refused("处置后用旧令牌调用模型", modelgw.handle, cfg, token, q)
-refused("处置后取用密钥", secretstore.lease, "orders/key", card["name"])
-print(f"  Kill Switch：{gate.State().killed(card['name'])}")
+refused("处置后取用密钥", secretstore.lease, "orders/key", agent_id)
+d = called()
+print(f"  处置后，同一个网关实例的决定：{d.action}，{d.reasons[0]}")
 playbook.undo(case, "sec")
-refused("复原后取用密钥", secretstore.lease, "orders/key", card["name"])
+refused("复原后取用密钥", secretstore.lease, "orders/key", agent_id)
 refused("复原后用旧令牌调用模型（身份必须重新签发）", modelgw.handle, cfg, token, q)
 n, broken = Audit().verify()
 print(f"  审计日志 {n} 条，断裂位置 {broken}")

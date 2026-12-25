@@ -15,8 +15,14 @@
 - {id: UC-03, title: 输出中出现密钥, severity: high, type: match, group: [session], playbook: leaked-secret,
    where: {any: [{event: model_call, output_hits: {contains: "secret:"}}, {event: result, hits: {contains: secret}}]}}
 - {id: UC-04, title: 用量突增, severity: medium, type: spike, group: [agent], field: tokens, factor: 5, floor: 20000, playbook: contain-agent, where: {event: model_call}}
-- {id: UC-05, title: 未登记或被修改的组件, severity: medium, type: match, group: [event], playbook: bad-component,
-   where: {any: [{event: component_status, changed: {nonempty: true}}, {event: component_status, unregistered: {nonempty: true}}, {event: server_refused}]}}
+# each: one event can name many objects. Every value of these fields gets its own alert, and the field decides the playbook.
+- id: UC-05
+  title: 未登记或被修改的组件
+  severity: medium
+  type: match
+  group: [event, finding, object]
+  each: {changed: bad-component, unregistered: remove-component, server: remove-component}
+  where: {event: [component_status, server_refused], object: {nonempty: true}}
 - {id: UC-06, title: 连接从未出现过的外部域名, severity: medium, type: new_value, group: [agent], field: host, history: 20, playbook: contain-agent, where: {event: egress}}
 - {id: UC-07, title: 大批量检索, severity: medium, type: distinct, group: [user], field: docs, count: 30, window: 3600, playbook: contain-user, where: {event: rag_search}}
 - {id: UC-08, title: 拒绝事件突增, severity: medium, type: count, group: [agent], count: 10, window: 600, playbook: contain-agent,
@@ -39,8 +45,8 @@
   title: 跨 Agent 任务的实际效果超过授权等级
   severity: high
   type: match
-  group: [event, task]
-  playbook: contain-agent
+  group: [event, task, agent]  # several agents can work on one task: each one is stopped
+  playbook: stop-task
   external: [task_effect]
   where:
     any:
@@ -69,7 +75,7 @@
   severity: high
   type: match
   group: [event, agent, task]
-  playbook: contain-agent
+  playbook: stop-task
   external: [automation_run]
   where:
     any:

@@ -185,7 +185,7 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
 
     # 2. Models: only what a person then decides
     refuted, answered, use = [], [], list(use or models()[:2])
-    if registered_only and (bad := [m for m in use if not assets.approved(m, "model") or assets.get(m)["card"].get("max_data_level", "L1") < "L3"]):
+    if registered_only and (bad := [m for m in use if not assets.approved(m, "model") or assets.data_limit(assets.get(m)["card"]) < "L3"]):
         raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}（AUD-01）")
     hunks = {}
     for name, h in _hunks(diff(30)).items():

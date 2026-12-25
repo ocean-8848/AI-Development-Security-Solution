@@ -16,7 +16,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field
 
-from . import assets, guard, people, siem
+from . import assets, guard, identity, people, siem
 from .gate import catch_rate
 from .llm import JudgeUnavailable, ask, models
 from .models import printable
@@ -107,8 +107,8 @@ def registered(alert: dict) -> list[dict]:
     out, who = [], who_of(alert)
     for a in sorted(who.get("agent", ())):
         try:
-            x = assets.get(a)
-            out.append({"agent": a, "state": x["state"], **{k: x["card"].get(k) for k in ("type", "purpose", "max_data_level", "max_operation_level")}})
+            x = assets.get(identity.asset_of(a) or a)  # without an identity (K12), only an equal name can help
+            out.append({"agent": a, "asset": x["id"], "state": x["state"], **{k: x["card"].get(k) for k in ("type", "purpose", "max_data_level", "max_operation_level")}})
         except assets.AssetError:
             out.append({"agent": a, "state": "没有登记"})
     for p in sorted(who.get("user", ())):

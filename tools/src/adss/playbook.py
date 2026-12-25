@@ -20,8 +20,16 @@ CREATE TABLE IF NOT EXISTS case_steps(case_id TEXT, n INTEGER, step TEXT, status
 ROLES = ("security", "admin")
 
 
-def load() -> dict:
-    return yaml.safe_load((Path(__file__).parent / "playbooks.yaml").read_text("utf-8"))
+def load(path: Path | None = None) -> dict:
+    """A playbook without a step that stops something would report a containment that never happened, so it is refused."""
+    books = yaml.safe_load((path or Path(__file__).parent / "playbooks.yaml").read_text("utf-8"))
+    for name, book in books.items():
+        for s in book["steps"]:
+            if ("manual" in s) == ("do" in s) or s.get("do", "snapshot") not in ACTIONS or not isinstance(s.get("containment", False), bool):
+                raise ValueError(f"剧本 {name} 的步骤无效：{s}")
+        if not any(s.get("containment") and s.get("do") != "snapshot" for s in book["steps"]):
+            raise ValueError(f"剧本 {name} 没有必要止损动作（containment: true）")
+    return books
 
 
 # ---------- actions: each returns (result, undo). undo is [action, args] or None ----------
@@ -92,7 +100,8 @@ def _snapshot(case: str, **_):
     with db(SCHEMA) as c:
         r = c.execute("SELECT alert, params FROM cases WHERE id=?", (case,)).fetchone()
     keys = {v for v in json.loads(r["params"]).values() if v}
-    ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source", "key") if e.get(k)}]
+    ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source", "key", "task", "server") if e.get(k)}
+          or keys & {printable(str(x)) for k in ("changed", "unregistered") for x in e.get(k) or []}]
     p = home() / "cases"
     p.mkdir(exist_ok=True, mode=0o700)
     (p / f"{case}.jsonl").write_text("\n".join(map(canonical, ev)), "utf-8")
@@ -107,26 +116,29 @@ ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _re
 def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
-    comp = next((x for e in ev for x in (e.get("changed") or []) + (e.get("unregistered") or [])), "")
-    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("name") or comp,
-            "target": pick("source"), "key": pick("key")}
+    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("object"),
+            "target": pick("source"), "key": pick("key"), "task": pick("task")}
 
 
 def plan(name: str, params: dict) -> list[dict]:
-    """The steps with their values. A step whose value is unknown becomes a manual step."""
+    """The steps with their values. A step whose value is unknown, or that cannot work on this object, becomes a manual step."""
+    from . import registry
     book = load().get(name)
     if not book:
         raise ValueError(f"没有这个剧本：{name}")
     out = []
     for s in book["steps"]:
+        must = {"containment": True} if s.get("containment") else {}
         if "manual" in s:
-            out.append({"manual": s["manual"]})
+            out.append({"manual": re.sub(r"\{(\w+)\}", lambda m: params.get(m[1]) or f"（告警中没有 {m[1]}，请先查明）", s["manual"]), **must})
             continue
         args = {k: re.sub(r"\{(\w+)\}", lambda m: params.get(m[1], ""), v) for k, v in (s.get("with") or {}).items()}
         if missing := [k for k, v in args.items() if not v]:
-            out.append({"manual": f"告警中没有 {'、'.join(missing)}，请人工确认后执行 {s['do']}", "instead_of": s["do"]})
+            out.append({"manual": f"告警中没有 {'、'.join(missing)}，请人工确认后执行 {s['do']}", "instead_of": s["do"], **must})
+        elif s["do"] == "revoke_component" and not any(r["name"] == args["name"] for r in registry.listing()):
+            out.append({"manual": f"内部仓库中没有 {args['name']}，不能撤销。在装有它的每台设备上停用或移除，确认不再加载", "instead_of": s["do"], **must})
         else:
-            out.append({"do": s["do"], "with": args})
+            out.append({"do": s["do"], "with": args, **must})
     return out
 
 
@@ -156,17 +168,18 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
 
 
 def _settle(case: str, by: str, first: bool) -> None:
-    """The state of the case and of its alert follow from the steps. A case is contained when no step that stops something is missing: none
-    failed, and none was left to a person because the alert did not name the object. Other manual steps keep only the alert open."""
+    """The state of the case and of its alert follow from the steps. A case is contained, and gets its time, only when every step
+    marked `containment` is done, by the program or by a person who wrote how it was verified. The other steps keep only the alert open."""
     c = show(case)
     failed = sum(s["status"] == "failed" for s in c["steps"])
-    todo = [json.loads(s["step"]) for s in c["steps"] if s["status"] == "todo"]
-    state = "partial" if failed or any("instead_of" in s for s in todo) else "contained"
+    todo = sum(s["status"] == "todo" for s in c["steps"])
+    must = [s["status"] == "done" for s in c["steps"] if json.loads(s["step"]).get("containment")]
+    state = c["state"] if not must else "contained" if all(must) else "partial"  # a case written before the mark existed keeps its state
     if state != c["state"]:
         with db(SCHEMA) as x:
-            x.execute("UPDATE cases SET contained=?, state=? WHERE id=?", (time.time(), state, case))
+            x.execute("UPDATE cases SET contained=?, state=? WHERE id=?", (time.time() if state == "contained" else None, state, case))
     if c["alert"]:
-        siem.responded(c["alert"], case, by, failed, len(todo), first)
+        siem.responded(c["alert"], case, by, failed, todo, first)
 
 
 def finish(case: str, n: int, by: str, note: str) -> dict:
@@ -221,6 +234,11 @@ def show(case: str) -> dict:
         return {**dict(r), "steps": rows(c.execute("SELECT * FROM case_steps WHERE case_id=? ORDER BY n", (case,)))}
 
 
+def containment_time(c: dict) -> str:
+    """For people. Cases of an older version have a time in the state "partial" too, so the state decides."""
+    return f"{c['contained'] - c['opened']:.1f} 秒" if c["contained"] and c["state"] in ("contained", "undone") else "止损没有完成"
+
+
 def listing() -> list[dict]:
     with db(SCHEMA) as c:
         return rows(c.execute("SELECT * FROM cases ORDER BY opened"))
@@ -245,20 +263,20 @@ def register(sub) -> None:
     s.add_parser("list")
 
     def steps(case: str) -> int:
-        """Exit code: 0 contained, 1 needs a person because a step failed or had no object."""
+        """Exit code: 0 contained, 1 needs a person because a step failed or a necessary containment step is not done."""
         c = show(case)
-        print(f"{case}  {c['state']}  用时 {(c['contained'] or time.time()) - c['opened']:.1f} 秒")
+        print(f"{case}  {c['state']}  止损用时：{containment_time(c)}")
         for x in c["steps"]:
-            print(f"  {x['n']}. {'✅' if x['status'] == 'done' else '✋' if x['status'] == 'todo' else '↩️' if x['status'] == 'undone' else '⛔'} {x['result']}")
+            print(f"  {x['n']}. {'✅' if x['status'] == 'done' else '✋' if x['status'] == 'todo' else '↩️' if x['status'] == 'undone' else '⛔'} {'【必要止损】' if json.loads(x['step']).get('containment') else ''}{x['result']}")
         if c["alert"]:
             print(f"告警 {c['alert']}：{siem.get(c['alert'])['state']}")
-        return 1 if c["state"] == "partial" else 0
+        return 1 if c["state"] in ("open", "partial") or any(x["status"] == "failed" for x in c["steps"]) else 0
 
     def go(a) -> int:
         if a.action == "plan":
             al = siem.get(a.alert)
             for i, x in enumerate(plan(al["playbook"], params_of(al)), 1):
-                print(f"  {i}. " + (f"自动：{x['do']} {x['with']}" if "do" in x else f"人工：{x['manual']}"))
+                print(f"  {i}. {'【必要止损】' if x.get('containment') else ''}" + (f"自动：{x['do']} {x['with']}" if "do" in x else f"人工：{x['manual']}"))
         elif a.action == "run":
             people.login(a.by)
             return steps(respond(a.alert, a.by))

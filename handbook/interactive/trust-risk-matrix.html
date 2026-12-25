@@ -52,7 +52,7 @@
     <strong>使用方法：</strong>
     1. 选择触发本次调用的输入来源信任等级。<br>
     2. 选择 Agent 要执行的操作。工具显示该操作的风险等级。<br>
-    3. 按实际情况勾选"会话已被 T4 内容污染"和"超出预算/数量上限"。<br>
+    3. 按实际情况勾选"会话已被 T4 内容污染"、"单次参数超过上限"和"累计额度已用完"。<br>
     4. 读取决策和推理链。也可以直接点击下方矩阵中的单元格。<br>
     <strong>说明：</strong>矩阵是本方案的基线规则，与第 07 章决策矩阵一致。操作列表是示例。企业可以按自身风险偏好收紧规则，但不应放宽 T4 × R2/R3 的"拒绝"。
   </div>
@@ -69,7 +69,8 @@
       <fieldset style="margin-top:14px">
         <legend>3. 运行时条件</legend>
         <label class="toggle"><input type="checkbox" id="taint"><span>会话已被 T4 内容污染<span class="ex">本会话上下文中已经读入公开网页、外部邮件、上传文件或未审查插件的输出。</span></span></label>
-        <label class="toggle"><input type="checkbox" id="limit"><span>超出预算 / 数量上限<span class="ex">例如单次金额、单日调用次数、导出记录数超过配置的上限。</span></span></label>
+        <label class="toggle"><input type="checkbox" id="limit"><span>单次参数超过上限<span class="ex">单次金额或单次影响的记录数超过配置的上限。操作风险升级到 R3，再查矩阵。</span></span></label>
+        <label class="toggle"><input type="checkbox" id="spent"><span>累计额度已用完<span class="ex">单日累计金额、调用次数或模型费用达到上限。直接拒绝，不查矩阵。</span></span></label>
       </fieldset>
     </div>
 
@@ -90,7 +91,7 @@
     <div class="legend">
       <span class="pill buy">放行</span><span class="pill info">记录后放行</span><span class="pill warn">人工确认</span><span class="pill sell">拒绝</span>
     </div>
-    <p class="small muted" style="margin-bottom:0">点击单元格：选中该信任等级，并选中该风险等级下的一个示例操作。带框单元格是当前有效信任等级 × 操作风险等级。"超出上限"时，单元格内显示升级后的决策。</p>
+    <p class="small muted" style="margin-bottom:0">点击单元格：选中该信任等级，并选中该风险等级下的一个示例操作。带框单元格是当前有效信任等级 × 有效风险等级。单次参数超过上限时，有效风险等级是 R3。</p>
   </div>
 </div>
 
@@ -129,7 +130,7 @@
     ['付款', 3], ['删除生产数据', 3], ['修改权限', 3], ['批量导出客户数据', 3], ['部署到生产', 3]
   ];
 
-  var state = { tier: 1, op: 5, taint: false, limit: false };
+  var state = { tier: 1, op: 5, taint: false, limit: false, spent: false };
 
   // 构建控件
   var tiersEl = document.getElementById('tiers');
@@ -155,15 +156,16 @@
   opEl.addEventListener('change', function () { state.op = +opEl.value; render(); });
   document.getElementById('taint').addEventListener('change', function (e) { state.taint = e.target.checked; render(); });
   document.getElementById('limit').addEventListener('change', function (e) { state.limit = e.target.checked; render(); });
+  document.getElementById('spent').addEventListener('change', function (e) { state.spent = e.target.checked; render(); });
 
   function idx(d) { return DEC.indexOf(d); }
-  function escalate(d) { return DEC[Math.min(idx(d) + 1, 3)]; }
 
-  function decide(tier, r, taint, limit) {
+  // 第 07 章 4.0.4：单次参数超过上限时先升级 R，再查矩阵；累计额度用完时直接拒绝
+  function decide(tier, r, taint, limit, spent) {
     var eff = taint ? 4 : tier;
-    var base = MATRIX[eff][r];
-    var fin = limit ? escalate(base) : base;
-    return { eff: eff, base: base, fin: fin };
+    var risk = limit ? 3 : r;
+    var base = MATRIX[eff][risk];
+    return { eff: eff, risk: risk, base: base, fin: spent ? '拒绝' : base };
   }
 
   function renderMatrix(cur) {
@@ -174,9 +176,9 @@
       h += '<tr><th class="rh" scope="row">' + TIERS[t].k + ' <span class="small muted">' + ['系统策略', '认证用户', '企业数据', '已审外部', '不可信'][t] + '</span></th>';
       for (var c = 0; c < 4; c++) {
         var d = MATRIX[t][c];
-        var isCur = t === cur.eff && c === OPS[state.op][1];
+        var isCur = t === cur.eff && c === cur.risk;
         var extra = '';
-        if (isCur && state.limit && cur.fin !== d) extra = '<span class="esc">超限 → ' + cur.fin + '</span>';
+        if (isCur && cur.fin !== d) extra = '<span class="esc">额度用完 → ' + cur.fin + '</span>';
         h += '<td><button type="button" class="' + DCLS[idx(d)] + (isCur ? ' cur' : '') + '" data-t="' + t + '" data-r="' + c + '"' +
           ' aria-label="' + TIERS[t].k + ' × R' + c + '：' + d + (isCur ? '（当前）' : '') + '"' + (isCur ? ' aria-current="true"' : '') + '>' + d + extra + '</button></td>';
       }
@@ -189,7 +191,8 @@
         var t = +b.getAttribute('data-t'), r = +b.getAttribute('data-r');
         state.tier = t;
         if (t !== 4) { state.taint = false; document.getElementById('taint').checked = false; }
-        if (OPS[state.op][1] !== r) { for (var i = 0; i < OPS.length; i++) if (OPS[i][1] === r) { state.op = i; break; } }
+        if (r !== 3) { state.limit = false; document.getElementById('limit').checked = false; }
+        if (OPS[state.op][1] !== r && !state.limit) { for (var i = 0; i < OPS.length; i++) if (OPS[i][1] === r) { state.op = i; break; } }
         render();
         var again = document.querySelector('#mx button[data-t="' + t + '"][data-r="' + r + '"]');
         if (again) again.focus();
@@ -199,7 +202,7 @@
 
   function render() {
     var op = OPS[state.op], r = op[1];
-    var res = decide(state.tier, r, state.taint, state.limit);
+    var res = decide(state.tier, r, state.taint, state.limit, state.spent);
     Array.prototype.forEach.call(tiersEl.querySelectorAll('input'), function (inp, i) { inp.checked = i === state.tier; });
     opEl.value = String(state.op);
     document.getElementById('opmeta').innerHTML = '风险等级 <span class="pill ' + PILL[r] + '">R' + r + '</span> ' + RISK[r];
@@ -207,7 +210,7 @@
     var badge = document.getElementById('badge');
     badge.className = 'badge ' + DCLS[idx(res.fin)];
     badge.textContent = res.fin;
-    document.getElementById('badgeSub').textContent = TIERS[res.eff].k + ' × R' + r + (state.limit ? ' · 超限升级' : '') + ' · ' + op[0];
+    document.getElementById('badgeSub').textContent = TIERS[res.eff].k + ' × R' + res.risk + (res.risk !== r ? ' · 由 R' + r + ' 升级' : '') + (state.spent ? ' · 累计额度已用完' : '') + ' · ' + op[0];
 
     var steps = [];
     var t = TIERS[state.tier];
@@ -216,11 +219,11 @@
     else if (state.taint) steps.push('<span class="k">会话污染：</span>来源已是 T4，有效信任等级保持 T4。');
     else steps.push('<span class="k">会话污染：</span>无。有效信任等级 = ' + t.k + '。');
     steps.push('<span class="k">操作：</span>' + op[0] + '，风险等级 R' + r + '（' + RISK[r] + '）。');
-    steps.push('<span class="k">查矩阵：</span>' + TIERS[res.eff].k + ' × R' + r + ' → <span class="pill ' + PILL[idx(res.base)] + '">' + res.base + '</span>');
-    if (state.limit) {
-      if (res.base === '拒绝') steps.push('<span class="k">超出上限：</span>基线已是"拒绝"，保持拒绝。');
-      else steps.push('<span class="k">超出上限：</span>决策升级一级：' + res.base + ' → <span class="pill ' + PILL[idx(res.fin)] + '">' + res.fin + '</span>');
-    } else steps.push('<span class="k">超出上限：</span>否。保持基线决策。');
+    if (!state.limit) steps.push('<span class="k">参数升级：</span>没有超过单次上限。有效风险等级 = R' + r + '。');
+    else if (r === 3) steps.push('<span class="k">参数升级：</span>单次参数超过上限。操作已是 R3，保持 R3。');
+    else steps.push('<span class="k">参数升级：</span>单次参数超过上限。有效风险等级从 R' + r + ' 升为 R3。');
+    steps.push('<span class="k">查矩阵：</span>' + TIERS[res.eff].k + ' × R' + res.risk + ' → <span class="pill ' + PILL[idx(res.base)] + '">' + res.base + '</span>');
+    steps.push('<span class="k">累计额度：</span>' + (state.spent ? '已用完。不看矩阵的结果，直接<span class="pill sell">拒绝</span>。' : '没有用完。保持矩阵的决策。'));
     steps.push('<span class="k">最终决策：</span><strong>' + res.fin + '</strong>。');
     document.getElementById('chain').innerHTML = steps.map(function (s) { return '<li>' + s + '</li>'; }).join('');
 
@@ -233,10 +236,11 @@
       notes.push('审批人必须有该操作的权限，且不是请求发起人。审批超时按拒绝处理。');
     }
     if (f === '拒绝') notes.push('网关不执行调用，并向安全运营发出告警。Agent 收到不含内部细节的拒绝结果。');
-    if (res.eff === 4 && r >= 2) notes.push('T4 内容不得触发 R2 及以上操作。这条规则不随业务需要放宽。');
-    if (r === 3) notes.push('R3 操作不可逆或高影响。执行前确认存在回滚方案或补偿措施。');
+    if (res.eff === 4 && res.risk >= 2) notes.push('T4 内容不得触发 R2 及以上操作。这条规则不随业务需要放宽。');
+    if (res.risk === 3) notes.push('R3 操作不可逆或高影响。执行前确认存在回滚方案或补偿措施。');
     if (state.taint) notes.push('会话污染是会话级状态。在会话结束或上下文清除前，后续调用都按 T4 处理。');
-    if (state.limit) notes.push('上限由资产责任人配置，例如单笔金额、单日调用次数、单次导出记录数（示例）。');
+    if (state.limit) notes.push('单次上限由资产责任人配置，例如单笔金额、单次导出记录数（示例）。');
+    if (state.spent) notes.push('累计额度用完后，人工确认也不能放行。需要更多额度时，由资产责任人修改网关配置并留记录。');
     if (res.eff === 0) notes.push('T0 只能由授权管理员修改。T0 触发的调用通常来自定时任务或系统策略本身。');
     notes.push('Agent 使用独立身份和短期令牌执行调用，权限只覆盖该操作（见第 13 章）。');
     document.getElementById('notes').innerHTML = notes.map(function (s) { return '<li>' + s + '</li>'; }).join('');

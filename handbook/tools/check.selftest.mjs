@@ -36,6 +36,8 @@ const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests
 const intoMap = s => swap(MAP, tests(), tests() + s);
 
 const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/adss/instruction_files.json';
+const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
+const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
 const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
 
 // [name, mistake, text that check.mjs must print; null = it must pass, options]. The pages are built again after the mistake, unless raw is set. New files are added to Git, unless untracked is set.
@@ -119,6 +121,16 @@ const CASES = [
   ['17 工具自己写导航代码', () => swap(LAB + 'trust-risk-matrix.html', LINKS, `${LINKS}<script>window.parent.postMessage({cexNavMd:'x'},'*')</script>`), /trust-risk-matrix\.html 自己写了打开章节的代码/],
   ['17 工具有章节链接但没有共用代码', () => swap(LAB + 'trust-risk-matrix.html', LINKS, ''), /trust-risk-matrix\.html 有章节链接，但没有/],
 
+  ['10 超限时把决策升一级，T1 × R0', OLD_LIMIT, /T1 × R0，单次参数超限：页面是 记录后放行，第 07 章是 人工确认/],
+  ['10 超限时把决策升一级，T3 × R0', OLD_LIMIT, /T3 × R0，单次参数超限：页面是 人工确认，第 07 章是 拒绝/],
+  ['10 累计额度用完后仍然问人', () => swap(MATRIX, "fin: spent ? '拒绝' : base", 'fin: base'), /累计额度用完时没有拒绝：T0 × R0/],
+  ['10 会话污染后页面不降级', () => swap(MATRIX, 'var eff = taint ? 4 : tier;', 'var eff = tier;'), /T0 × R2，会话已污染：页面是/],
+  ['15 换版本后旧证据仍然计为通过', () => swap(FINANCE, "version:'版本', ", ''), /金融评估：version 变化后，旧的通过项仍然计为通过/],
+  ['15 换能力后旧证据仍然计为通过', () => swap(FINANCE, '`能力：${has(CAPS)}`, ', ''), /金融评估：trade 变化后，旧的通过项仍然计为通过/],
+  ['15 备注改变验收范围', () => swap(FINANCE, "audience:'服务对象'}", "audience:'服务对象', note:'备注'}"), /备注不应该改变验收范围/],
+  ['15 只改证据就算重新确认', () => swap(FINANCE, "state: current(item, scope) === 'recheck' ? 'recheck' : item.state}", 'state: item.state, scope}'), /只有人重新选择结论才算重新确认/],
+  ['15 定级工具和 K24、K01 不同', () => put('tools/tests/scoping_samples.json', text('tools/tests/scoping_samples.json').replace('"name": "内部业务流程", "level": "S2"', '"name": "内部业务流程", "level": "S1"')), /样本"内部业务流程"定为 S2，K24 和 K01 是 S1/],
+
   ['18 没有写是哪一章', () => add(CLI + 'guard.py', '\n# follows handbook 4.5\n'), /guard\.py 写了"handbook 4\.5"，没有说明是哪一章/],
   ['18 没有的节', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.9\n'), /第 01 章没有第 4\.9 节/],
   ['18 没有的节（中文）', () => add('tools/examples/gateway.yaml', '\n# 见第 07 章 6.9 节\n'), /gateway\.yaml 写了"第 07 章 6\.9 节"，但第 07 章没有/],
@@ -136,6 +148,15 @@ const CASES = [
   ['20 文件归入了不同的类别', () => { swap(C05, '、`.mcp.json` |', ' |'); swap(C05, '| 说明文件 | `README`', '| 说明文件 | `.mcp.json`、`README`'); }, /Agent 配置: \.mcp\.json 只在右侧[\s\S]*说明文件: \.mcp\.json 只在左侧/],
   ['20 表中少一个类别', () => swap(C05, line(C05, '| 说明文件 |'), ''), /第 05 章 1\.2 节的表没有"说明文件"一行/],
   ...['scan', 'prgate', 'hook'].map(m => [`20 ${m} 不用共用的清单`, () => writeFileSync(at(`${CLI}${m}.py`), text(`${CLI}${m}.py`).replaceAll('instruction_files', 'own_files')), `${m}.py 没有使用共用的识别清单`]),
+  ['21 引用的字段不存在', () => add(T01, '\n填写第 8 部分的"批准的等级"。\n'), /T01-.*第 8 部分没有字段"批准的等级"/],
+  ['21 字段被删除后，引用它的模板也要改', () => swap(T01, line(T01, '| 批准的最高数据等级 |'), ''), /T01 第 8 部分没有字段"批准的最高数据等级"/],
+  ['21 另一份模板的字段改名', () => swap(T03, '| 允许处理的最高数据分级 |', '| 数据分级 |'), /T01-.*T03 第 S 部分没有字段"允许处理的最高数据分级"/],
+  ['21 两个字段中有一个不存在', () => add(T01, '\n见 [T03](T03-ai-vendor-security-questionnaire.md) 第 0 部分的"问卷编号"和"问卷日期"。\n'), /第 0 部分没有字段"问卷日期"/],
+  ['21 引用的部分不存在', () => add(T02, '\n见第 9.9 部分。\n'), /T02 没有第 9\.9 部分/],
+  ['21 引用字段时没有写引号', () => add(T01, '\n数据不超过第 8 部分批准的等级。\n'), /引用字段时写成 第 8 部分的"字段名"/],
+  ['21 章节引用模板时没有链接', () => add(C15, '\n见 T02 第 8 部分。\n'), /没有链接到模板/],
+  ['21 正确的引用', () => { add(T01, '\n第 8 部分的"批准的场景等级"来自 [T03](T03-ai-vendor-security-questionnaire.md) 第 S 部分的"允许的场景风险等级"。先完成第 5 部分，再填写。\n'); add(C15, '\n见 [T02](../templates/T02-ai-incident-runbook.md) 第 9.1 部分的"事件编号"。\n'); }, null],
+
   ['20 两边同时增加一种文件', () => { swap(C05, '`.cursorrules`、', '`.cursorrules`、`.newrules`、'); swap(FILES, '".cursorrules", ', '".cursorrules", ".newrules", '); }, null],
 ];
 
@@ -204,6 +225,29 @@ function links() {
   return wrong.join('\n      ');
 }
 
+/** The page of the financial review as a person uses it: pass all domains for one version, then look at another version. */
+function versions() {
+  const els = new Map(), el = id => els.get(id) ?? els.set(id, { value: /^s\d$/.test(id) ? 'pending' : '', checked: false, style: {}, textContent: '', innerHTML: '' }).get(id);
+  const set = (id, more, event) => { Object.assign(el(id), more); (el(id)[event] ?? (/^[se]\d$/.test(id) ? el('checks')[event] : ['trade', 'risk'].includes(id) ? el(id === 'risk' ? 'guards' : 'caps').onchange : undefined))?.(); };
+  Object.assign(el('vendor'), { value: '企业自建' }); Object.assign(el('audience'), { value: '企业内部员工' }); Object.assign(el('env'), { value: '测试' });
+  let file = '';
+  class Blob { constructor(parts) { file = parts.join(''); } }
+  const html = text(FINANCE), js = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
+  runInNewContext(js, { document: { getElementById: el, createElement: () => ({ click() {} }) }, Blob, URL: { createObjectURL: () => '', revokeObjectURL() {} }, setTimeout() {} });
+  const report = () => { el('save').onclick(); return file; }, passed = () => (report().match(/ \| 通过 · /g) ?? []).length, again = () => (report().match(/ \| 待重新确认 · V1-E/g) ?? []).length;
+  set('project', { value: 'FIN' }, 'oninput'); set('version', { value: 'V1' }, 'oninput');
+  for (const i of [0, 1, 2, 7]) { set(`s${i}`, { value: 'pass' }, 'onchange'); set(`e${i}`, { value: `V1-E${i}` }, 'oninput'); }
+  const wrong = [], want = (what, p, a) => { if (passed() !== p || again() !== a) wrong.push(`${what}：应该有 ${p} 项通过、${a} 项待重新确认，实际是 ${passed()} 和 ${again()}`); };
+  want('V1 填写后', 4, 0);
+  set('note', { value: '无关的备注' }, 'oninput'); want('改备注后', 4, 0);
+  set('version', { value: 'V2' }, 'oninput'); want('换成 V2 后', 0, 4);
+  if (!report().includes('总体：仅隔离模拟')) wrong.push('V2 的总体结论应该是"仅隔离模拟"');
+  set('s0', { value: 'pass' }, 'onchange'); want('在 V2 重新确认一项后', 1, 3);
+  set('version', { value: 'V1' }, 'oninput'); want('回到 V1 后', 3, 1);
+  set('trade', { checked: true }, 'onchange'); want('增加实盘委托后', 0, 4);
+  return wrong.join('；');
+}
+
 function reset() {
   git('reset', '-q', '--hard', 'base'); git('clean', '-qfdx');
   put('.git/info/exclude', ''); writeFileSync(PERSONAL, '');
@@ -232,7 +276,7 @@ must(run('git', ['init', '-q', '--template=']));
 git('add', '-A', '-f'); git('commit', '-qm', 'base'); git('tag', 'base');
 
 // These return what is wrong, and do not run check.mjs
-const OWN = [['指纹包括构建加载的全部模块', fingerprint], ['勾选状态跟随控制编号', ticks], ['工具中的章节链接', links]];
+const OWN = [['指纹包括构建加载的全部模块', fingerprint], ['勾选状态跟随控制编号', ticks], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
 let failed = 0, ran = 0;
 const only = process.argv[2] ?? '';
 for (const c of [...CASES, ...OWN].filter(c => c[0].includes(only))) {

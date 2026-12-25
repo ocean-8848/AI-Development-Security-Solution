@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import namedtuple
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -31,16 +32,29 @@ class AssetError(ValueError):
     pass
 
 
+Validity = namedtuple("Validity", "ok reason text")  # reason: valid | unregistered | wrong_type | not_approved | review_due | exception_ended
+
+
+def _is_public(card: dict) -> bool:
+    """`exposure` (internal | partner | public) is the finer answer. Any other value, for example 待确认, counts as public, and so does a missing answer."""
+    if card.get("exposure") is None:
+        return card.get("public") is not False
+    return card["exposure"] not in ("internal", "partner") or card.get("public") is True
+
+
 def grade(card: dict) -> tuple[str, list[str]]:
     """Handbook chapter 01, section 5. Returns (level, reasons). A missing answer counts as the worst answer."""
     d, r = card.get("max_data_level", "L4"), card.get("max_operation_level", "R3")
     if d not in DATA or r not in OPS:
         raise AssetError("max_data_level 必须是 L1–L4，max_operation_level 必须是 R0–R3")
-    s3 = [t for ok, t in ((d == "L4", "处理 L4 数据"), (r == "R3", "能执行 R3 操作"), (card.get("public", True), "面向公众开放"),
-                          (card.get("affects_people_or_money", True), "输出直接影响资金、法律权益或人身安全")) if ok]
+    if card.get("vendor_max_data_level", "L4") not in DATA:
+        raise AssetError("vendor_max_data_level 必须是 L1–L4")
+    yes = lambda k: card.get(k) is not False  # an empty answer or 待确认 is not a no
+    s3 = [t for ok, t in ((d == "L4", "处理 L4 数据"), (r == "R3", "能执行 R3 操作"), (_is_public(card), "面向公众开放"),
+                          (yes("affects_people_or_money"), "输出直接影响资金、法律权益或人身安全")) if ok]
     if s3:
         return "S3", s3
-    s2 = [t for ok, t in ((d == "L3", "处理 L3 数据"), (r == "R2", "能执行 R2 操作"), (card.get("in_business_process", True), "输出进入业务流程")) if ok]
+    s2 = [t for ok, t in ((d == "L3", "处理 L3 数据"), (r == "R2", "能执行 R2 操作"), (yes("in_business_process"), "输出进入业务流程")) if ok]
     return ("S2", s2) if s2 else ("S1", ["没有命中 S2 和 S3 条件"])
 
 
@@ -55,7 +69,20 @@ def problems(card: dict) -> list[str]:
         out.append("没有登记止损手段（DET-02）")
     if card.get("autonomy") == "A3" and card.get("reversible") is not True and grade(card)[0] == "S3":
         out.append("S3 且不可逆的决定不能使用 A3（BIZ-06）")
+    if (d := card.get("max_data_level", "L4")) > (v := card.get("vendor_max_data_level", "L4")):
+        out.append(f"处理 {d} 数据，但供应商评估只允许 {v}（MDL-03）")
     return out
+
+
+def data_limit(card: dict) -> str:
+    """The highest data level that a model may get: what the asset was approved for, and never more than the vendor assessment allows (T03)."""
+    return min(card.get("max_data_level", "L1"), card.get("vendor_max_data_level", "L4"))
+
+
+def gaps(a: dict) -> list[str]:
+    """Problems that no risk acceptance covers today. A problem that was fixed on the card needs no acceptance any more."""
+    covered = {r["control"] for r in a["risks"] if r["in_force"]}
+    return [p for p in problems(a["card"]) if p.rpartition("（")[2].rstrip("）") not in covered]
 
 
 def inherited(card: dict) -> str | None:
@@ -150,9 +177,8 @@ def approve(aid: str, person: str) -> str:
         raise AssetError("资产已退役")
     if person in a["card"]["owners"].values() and a["level"] != "S1":
         raise AssetError("责任人不能批准自己的 S2–S3 资产")
-    covered = {r["control"] for r in a["risks"] if r["in_force"]}
-    if gaps := [p for p in problems(a["card"]) if p.rpartition("（")[2].rstrip("）") not in covered]:
-        raise AssetError("不能批准：" + "；".join(gaps))
+    if open_gaps := gaps(a):
+        raise AssetError("不能批准：" + "；".join(open_gaps))
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO asset_approvals VALUES(?,?,?,?)", (a["id"], person, who["role"], time.time()))
         have = [r[0] for r in c.execute("SELECT role FROM asset_approvals WHERE asset=?", (a["id"],))]
@@ -246,13 +272,25 @@ def listing() -> list[dict]:
     return [{**r, "card": json.loads(r["card"])} for r in out]
 
 
-def approved(name_or_id: str, kind: str | None = None) -> bool:
-    """Used by other components. Only an approved asset with a valid review date counts."""
+def validity(name_or_id: str, kind: str | None = None) -> Validity:
+    """The only judgement on whether an approval counts today. Worked out at every call; the stored state stays as the record of what was decided."""
     try:
         a = get(name_or_id)
-    except AssetError:
-        return False
-    return a["state"] == "approved" and (a["next_review"] or "") >= date.today().isoformat() and kind in (None, a["type"])
+    except AssetError as e:
+        return Validity(False, "unregistered", str(e))
+    if kind not in (None, a["type"]):
+        return Validity(False, "wrong_type", f"{a['id']} 的类型是 {a['type']}，不是 {kind}")
+    if a["state"] != "approved":
+        return Validity(False, "not_approved", f"{a['id']} 尚未批准（{a['state']}）")
+    if (a["next_review"] or "") < date.today().isoformat():
+        return Validity(False, "review_due", f"{a['id']} 的复审已到期（{a['next_review']}）")
+    if open_gaps := gaps(a):
+        return Validity(False, "exception_ended", f"{a['id']} 依赖的例外已失效：{'；'.join(open_gaps)}")
+    return Validity(True, "valid", "有效")
+
+
+def approved(name_or_id: str, kind: str | None = None) -> bool:
+    return validity(name_or_id, kind).ok
 
 
 def register(sub) -> None:
@@ -276,6 +314,10 @@ def register(sub) -> None:
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
 
+    def lapsed(r: dict) -> str:
+        v = validity(r["id"])
+        return "" if v.ok or r["state"] != "approved" else f"  ⛔ {v.text}"
+
     def signed(missing: list[str]) -> str:
         return f"还没有生效，等待签署：{'、'.join(missing)}" if missing else "已签齐，生效"
 
@@ -288,7 +330,7 @@ def register(sub) -> None:
             for x in problems(card):
                 print("  ⛔", x)
         elif a.action == "show":
-            print(yaml.safe_dump(get(a.id), allow_unicode=True, sort_keys=False))
+            print(yaml.safe_dump({**get(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
         elif a.action == "approve":
             people.login(a.by)
             print(approve(a.id, a.by))
@@ -312,6 +354,6 @@ def register(sub) -> None:
                 print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}")
         else:
             for r in listing():
-                print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}")
+                print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}{lapsed(r)}")
         return 0
     p.set_defaults(fn=run)

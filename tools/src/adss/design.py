@@ -39,7 +39,8 @@ class Facts(BaseModel):
     inputs: list[Input] = Field(description="模型会读到的每一种内容")
     actions: list[Action] = Field(description="AI 的输出会导致的每一种操作")
     max_data_level: Literal["L1", "L2", "L3", "L4"] = Field(description="涉及的最高数据等级：L1 公开，L2 内部，L3 机密或个人信息，L4 受限，如身份证号、银行卡、密钥")
-    public: bool = Field(description="是否面向外部用户开放")
+    exposure: Literal["internal", "partner", "public", "unknown"] = Field(description="开放范围：internal 只给内部员工；partner 只给指定的合作方；public 公众或任何外部客户都能用；原文看不出来时写 unknown")
+    in_business_process: Literal["yes", "no", "unknown"] = Field(description="输出是否进入业务流程：yes 被系统或他人用于办理业务；no 只供使用者个人参考；原文看不出来时写 unknown")
     affects_people_or_money: bool = Field(description="输出是否影响个人权益或资金")
     covered: list[Literal["abuse_cases", "wrong_answer_handling", "human_fallback", "kill_switch", "logging", "evaluation", "data_retention",
                           "permission_model", "content_label", "rollback"]] = Field(
@@ -76,11 +77,22 @@ def extract(text: str, llm=ask) -> tuple[Facts, str, Found]:
     return facts, model, f
 
 
+TO_CONFIRM = "待确认"  # K01 reads it as the worst answer
+
+
+def grading(x: Facts) -> dict:
+    """The answers that decide the level. The level here and the card for K01 both come from this one place."""
+    return {"max_data_level": x.max_data_level, "max_operation_level": max((a.risk for a in x.actions), default="R0"),
+            "exposure": TO_CONFIRM if x.exposure == "unknown" else x.exposure, "affects_people_or_money": x.affects_people_or_money,
+            "in_business_process": {"yes": True, "no": False, "unknown": TO_CONFIRM}[x.in_business_process]}
+
+
 def assess(x: Facts) -> tuple[str, Found]:
-    f = Found()
-    card = {"max_data_level": x.max_data_level, "max_operation_level": max((a.risk for a in x.actions), default="R0"), "public": x.public,
-            "affects_people_or_money": x.affects_people_or_money, "in_business_process": True}
+    f, card = Found(), grading(x)
     level, why = assets.grade(card)
+    for k, what in (("exposure", "开放范围"), ("in_business_process", "输出是否进入业务流程")):
+        if card[k] == TO_CONFIRM:
+            f.add("Q021", LOW, f"文档没有写明{what}，先按风险较高的情况定级，请确认后改资产卡片", "文档", k, "GOV-03")
     worst = max((i.trust for i in x.inputs), default="T1")
     for a in x.actions:
         src = "、".join(i.name for i in x.inputs if i.trust == worst)
@@ -104,9 +116,7 @@ def review(text: str, llm=ask) -> dict:
         return {"level": "-", "findings": f, "facts": facts, "model": model, "card": None}
     level, more = assess(facts)
     card = {"name": printable(facts.summary, 40), "type": "agent" if any(a.risk >= "R2" for a in facts.actions) else "app",
-            "owners": {"business": "", "technical": ""}, "max_data_level": facts.max_data_level,
-            "max_operation_level": max((a.risk for a in facts.actions), default="R0"), "public": facts.public,
-            "affects_people_or_money": facts.affects_people_or_money, "reads_t4": any(i.trust == "T4" for i in facts.inputs),
+            "owners": {"business": "", "technical": ""}, **grading(facts), "reads_t4": any(i.trust == "T4" for i in facts.inputs),
             "human_approval": all(a.human_confirms for a in facts.actions if a.risk == "R3"), "kill_switch": "kill_switch" in facts.covered}
     return {"level": level, "findings": Found(f + more), "facts": facts, "model": model, "card": card}
 

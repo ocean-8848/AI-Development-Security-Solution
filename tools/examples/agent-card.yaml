@@ -1,5 +1,5 @@
 # K01 资产卡片。adss asset add examples/agent-card.yaml
-name: support-assistant
+name: refund-assistant          # 与 gateway.yaml 的 agent、modelgw.yaml 和 egress.yaml 的调用方是同一个对象。资产编号（asset_id）与运行身份（agent_id）的对应关系记在 K12
 type: agent
 owners: {business: own, technical: ann}
 max_data_level: L3

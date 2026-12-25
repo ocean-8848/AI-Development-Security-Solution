@@ -1,6 +1,6 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
-// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 13, 15 and 17 to 20.
+// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 10, 13, 15 and 17 to 21.
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -183,11 +183,26 @@ expect(words(inCode).join() === matrix.flat().join(), `gate.py 的矩阵与第 0
 const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));
 const inTool = [...(tool.match(/var MATRIX = \[[\s\S]*?\];/)?.[0] ?? '').matchAll(/'([^']+)'/g)].map(m => word[m[1]]);
 expect(inTool.join() === matrix.flat().join(), `决策矩阵工具与第 07 章不同：${inTool}`);
+// The page decides as chapter 07 says for every trust level, base risk, tainted session and amount over the limit: first raise R, then read the matrix.
+// tools/tests/test_handoffs.py runs gate.py over the same combinations
+{
+  const js = [/^  var DEC = .*$/m, /^  var MATRIX = \[[\s\S]*?\];/m, /^  function decide\([\s\S]*?^  \}/m].map(r => tool.match(r)?.[0]), name = a => Object.keys(word).find(k => word[k] === a);
+  expect(js.every(Boolean), '决策矩阵工具的 decide() 无法读取');
+  if (js.every(Boolean)) {
+    const decide = runInNewContext(js.join('\n') + '\ndecide'), wrong = [];
+    for (let t = 0; t < 5; t++) for (let r = 0; r < 4; r++) for (const taint of [false, true]) for (const over of [false, true]) {
+      const want = matrix[taint ? 4 : t]?.[over ? 3 : r], got = word[decide(t, r, taint, over, false).fin], how = `T${t} × R${r}${taint ? '，会话已污染' : ''}${over ? '，单次参数超限' : ''}`;
+      if (got !== want) wrong.push(`${how}：页面是 ${name(got)}，第 07 章是 ${name(want)}`);
+      expect(decide(t, r, taint, over, true).fin === '拒绝', `决策矩阵工具在累计额度用完时没有拒绝：${how}`);
+    }
+    expect(!wrong.length, `决策矩阵工具与第 07 章 4.0 节不同，共 ${wrong.length} 种组合：${wrong.join('；')}`);
+  }
+}
 const tiers = [...ch('01').matchAll(/^\| (T\d) \| ([^|]+) \| ([^|]+) \| [^|]+ \|$/gm)];
 expect(tiers.length === 5, '第 01 章的信任等级表无法读取');
 for (const [, k, n, ex] of tiers) expect(tool.includes(`k: '${k}', n: '${n}', ex: '${ex}'`), `决策矩阵工具的 ${k} 与第 01 章不同`);
 const financial = read(join(HB, 'interactive/financial-review.html'));
-const finance = runInNewContext(financial.split('/* rules */')[1] + '\n({assess, domains})');
+const finance = runInNewContext(financial.split('/* rules */')[1] + '\n({assess, domains, scopeOf, current, decided, noted})');
 expect(finance.domains.length === 8, '金融八域缺项');
 const verified = Array(8).fill('pass'), ready = {risk:true, kill:true, split:true, licensed:true};
 const act = (f, s, k) => finance.assess(f, s).actions.find(a => a.key === k)?.decision;
@@ -203,6 +218,20 @@ expect(act({trade:true,risk:true,kill:true,licensed:true}, verified, 'query') ==
 expect(act({wallet:true,...ready}, verified.map((s, i) => i === 5 ? 'pending' : s), 'wallet') === '仅隔离模拟', '签名域待验证时不得提交');
 expect(finance.assess({wallet:true,...ready}, verified).bans.some(b => b.includes('授权范围')), '钱包画像缺少禁止项');
 for (const c of finance.assess({trade:true,leverage:true,transfer:true,wallet:true,pay:true,payout:true,...ready}, verified).controls) expect(defs.has(c), `金融评估引用了不存在的控制 ${c}`);
+// A pass counts for the scope in which it was confirmed. Another version, environment or set of permissions asks again and keeps the old evidence
+{
+  const { scopeOf, current, decided, noted } = finance, base = {project:'FIN', version:'V1', env:'测试', perms:'账户 A', vendor:'企业自建', audience:'企业内部员工', trade:true}, v1 = scopeOf(base);
+  const item = decided(noted({state:'pending', evidence:'', scope:''}, 'V1-E0', v1), 'pass', v1);
+  expect(current(item, v1) === 'pass' && item.evidence === 'V1-E0', '金融评估：有证据的通过项没有计为通过');
+  for (const [k, v] of Object.entries({project:'FIN2', version:'V2', env:'目标环境', perms:'账户 B', vendor:'交易所托管', audience:'公众个人用户', trade:false, pay:true, risk:true}))
+    expect(current(item, scopeOf({...base, [k]: v})) === 'recheck', `金融评估：${k} 变化后，旧的通过项仍然计为通过`);
+  const v2 = scopeOf({...base, version:'V2'});
+  expect(scopeOf({...base, note:'改一个字'}) === v1, '金融评估：备注不应该改变验收范围');
+  expect(current(decided(item, 'pass', v2), v2) === 'pass' && current(noted(item, 'V2-E0', v2), v2) === 'recheck' && current(noted(item, 'V2-E0', v2), v1) === 'recheck', '金融评估：只有人重新选择结论才算重新确认');
+  expect(current({...item, evidence:' '}, v1) === 'pending' && current(decided(item, 'fail', v1), v2) === 'fail', '金融评估：没有证据的通过项或失败项的状态错误');
+  const old = finance.assess({}, verified.map(() => 'recheck'));
+  expect(old.decision === '仅隔离模拟' && old.gaps.filter(g => g.includes('验收范围已变化')).length === 4, '金融评估：待重新确认的项目仍然显示可提交');
+}
 const scoping = read(join(HB, 'interactive/scenario-scoping.html'));
 for (const k of Object.keys(byPrefix)) expect(scoping.includes(`add('${k}'`) || new RegExp(`'\\d\\d': \\['${k}'`).test(scoping), `定级工具从不选出 ${k}`);
 for (const m of (ch('18').match(/^## 3[\s\S]*?(?=^## 4)/m)?.[0] ?? '').matchAll(/^\| [^|\n]+ \| [^|\n]+ \| [^|\n]+ \| ([^|\n]+) \|$/gm)) if (!/^(对应控制|-+)/.test(m[1])) expect(/[A-Z]{3}-\d\d|全部/.test(m[1]), `第 18 章的任务没有写控制编号：${m[0].slice(0, 60)}`);
@@ -214,6 +243,17 @@ expect(probes.length === baseline.length && baseline.every(id => probes.includes
 const select = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scoping.indexOf('var form =')) +
   scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function steps(')) + `
   f => { const {lv} = classify(f); return listControls(f, lv, pickControls(f, lv)).map(c => c.id); }`);
+// The same facts give the same level here, in K24 and in K01 (tools/tests/test_handoffs.py reads the same samples)
+{
+  const classify = runInNewContext(scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function pickControls(')) + '\nclassify');
+  const samples = JSON.parse(read(join(ROOT, 'tools/tests/scoping_samples.json')));
+  same(['S1', 'S2', 'S3'], samples.map(s => s.level), '定级样本的等级');
+  // The page has no "unknown": the reader is told to take the riskier answer
+  for (const { name, level, facts: x } of samples) {
+    const lv = 'S' + classify({ data: [+x.max_data_level[1]], risk: +x.risk[1], exp: { internal: 'emp', partner: 'partner' }[x.exposure] ?? 'public', use: x.affects_people_or_money ? 'impact' : x.in_business_process === 'no' ? 'personal' : 'flow' }).lv;
+    expect(lv === level, `定级工具把样本"${name}"定为 ${lv}，K24 和 K01 是 ${level}`);
+  }
+}
 function candidates(scen, d, t4 = false) {
   return select({scen, data:[d], maxD:d, risk:0, exp:'emp', use:'personal', t4});
 }
@@ -500,6 +540,33 @@ for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/tools\/|ha
     if (cell) same(new Set([...cell.matchAll(/`([^`]+)`/g)].map(m => m[1])), new Set(list[k]), `第 05 章 1.2 节与 instruction_files.json 的${name}`);
   }
   for (const m of ['scan', 'prgate', 'hook']) expect(/^\s*(from|import) .*\binstruction_files\b/m.test(read(join(ROOT, `tools/src/adss/${m}.py`))), `${m}.py 没有使用共用的识别清单 instruction_files`);
+}
+
+// 21. "第 N 部分" of a template exists, and a field that a text names there exists too: 第 N 部分的"字段", with a link to the template before it when it is another one.
+// A field without quotes, such as 第 8 部分批准的等级, cannot be checked, so it is refused
+{
+  const strip = s => s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/（[^）]*）/g, '').replace(/[*`☐☑]/g, '').trim(), parts = new Map();
+  for (const p of templates) {
+    const found = new Map();  // number → names in that part, subsections included: headings and the cells of its tables
+    let open = [];
+    for (const l of read(p).split('\n')) {
+      const h = l.match(/^(#{2,4}) ([0-9A-Z]+(?:\.\d+)*)\.? (.+)$/);
+      if (h) { open = [...open.filter(o => o.depth < h[1].length), { depth: h[1].length, names: new Set() }]; found.set(h[2], open.at(-1).names); for (const o of open) o.names.add(strip(h[3])); }
+      else if (l.startsWith('|')) { const cells = l.split('|').slice(1, -1).map(strip); for (const o of open) for (const c of cells) if (c) o.names.add(c); }
+    }
+    parts.set(p.match(/\/(T\d\d)-/)[1], found);
+  }
+  for (const p of [...templates, ...chapters, ...products, ...industries]) {
+    const own = p.match(/\/(T\d\d)-/)?.[1];
+    for (const l of read(p).split('\n')) for (const m of l.matchAll(/(?:\[(T\d\d)[^\]]*\]\([^)]*\) ?)?第 ([0-9A-Z]+(?:\.\d+)*) 部分(?=([^\n]{0,60}))/g)) {
+      const id = m[1] ?? own, part = parts.get(id)?.get(m[2]), said = `${rel(p)} 写了"第 ${m[2]} 部分${m[3].slice(0, 40)}"`;
+      if (!id) { expect(false, `${said}，没有链接到模板，不知道是哪一份`); continue; }
+      expect(part, `${said}，但 ${id} 没有第 ${m[2]} 部分`);
+      const fields = m[3].match(/^的((?:"[^"]+"(?:和|、)?)+)/)?.[1];
+      for (const [, f] of (fields ?? '').matchAll(/"([^"]+)"/g)) expect(!part || part.has(strip(f)), `${said}，但 ${id} 第 ${m[2]} 部分没有字段"${f}"`);
+      expect(fields || !/^[^，。；：、）)|\s"]*的/.test(m[3]), `${said}：引用字段时写成 第 ${m[2]} 部分的"字段名"，才能检查字段是否存在`);
+    }
+  }
 }
 
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);

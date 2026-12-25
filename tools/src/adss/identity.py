@@ -52,8 +52,8 @@ def _valid(audience: str, scopes) -> None:
 def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mode: str = "obo") -> str:
     """Return the client secret. It is shown once and stored as a hash. grants: {audience: [scope, …]}."""
     a = assets.get(asset)
-    if a["state"] != "approved":
-        raise IdentityError("资产尚未批准，不能签发身份（IAM-01）")
+    if not (v := assets.validity(a["id"])).ok:
+        raise IdentityError(f"不能签发身份：{v.text}（IAM-01）")
     people.get(owner)
     if mode not in ("obo", "service"):
         raise IdentityError("mode 必须是 obo（代表用户）或 service")
@@ -81,6 +81,13 @@ def _agent(c, agent: str) -> dict:
         raise IdentityError("Agent 身份不存在或已停用")
     _has_owner(r)
     return {**dict(r), "grants": json.loads(r["grants"])}
+
+
+def asset_of(agent: str) -> str | None:
+    """The asset number that this identity was created for. The two names need not be equal. Also for a revoked identity: an incident asks later."""
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT asset FROM agents WHERE id=?", (agent,)).fetchone()
+    return r and r["asset"]
 
 
 def usable(agent: str) -> None:

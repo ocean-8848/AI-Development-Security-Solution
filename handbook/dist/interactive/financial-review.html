@@ -2,8 +2,8 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:24px;background:#f4f7fa;color:#16354b;font:15px/1.65 system-ui,sans-serif}h1,h2,h3,p{margin:0 0 10px}h1{font-size:25px}h2{font-size:18px}h3{font-size:15px;margin-top:12px}section,header{background:white;margin:16px 0;padding:20px;border:1px solid #dce5ec;border-radius:12px}header{background:#10334a;color:white}small{display:block;color:#51687a}header small{color:#9fe4d6}button,select,input{font:inherit;color:inherit;border:1px solid #bccbd7;border-radius:6px;padding:6px;background:white;max-width:100%}button{background:#006c65;color:white;cursor:pointer;padding:8px 18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 14px}fieldset{border:1px solid #dce5ec;border-radius:8px;margin:10px 0;padding:10px 14px}legend{font-weight:600;padding:0 6px}article{display:grid;grid-template-columns:2fr 1fr;gap:12px;border-top:1px solid #dce5ec;padding:14px 0}article input,article select{width:100%;margin-top:6px}#result{border-left:6px solid #c27c1d}#result.stop{border-color:#ba3c42}#result.ready{border-color:#00816d}table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border-bottom:1px solid #dce5ec;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eef3f7}.tag{display:inline-block;border-radius:10px;padding:0 9px;margin:2px 4px 2px 0;background:#e6eef4;font-size:13px}.d0{color:#00816d;font-weight:600}.d1{color:#a3640f;font-weight:600}.d2{color:#ba3c42;font-weight:600}li{margin-bottom:5px}@media(max-width:650px){article{display:block}body{padding:10px}}
 </style><header><small>ADSS　/　I01　·　金融与交易</small><h1>金融 Agent 安全评估中心</h1>回答业务画像问题，核对八域证据，得到风险画像、逐动作建议、禁止项、适用控制、验收清单和整改优先级。结果是评审建议，不是上线许可。数据只在本页处理，不上传。</header>
-<section><h2>01　业务画像</h2><p>按一个版本、一个环境评估。更改画像会清空验收结论。</p>
-<div class="grid"><label>交付方 <select id="vendor"><option>交易所托管</option><option>企业自建</option><option>第三方接入</option></select></label><label>服务对象 <select id="audience"><option>企业内部员工</option><option>企业客户</option><option>公众个人用户</option></select></label><label>项目及版本代号 <input id="project" maxlength="60" placeholder="例如 FIN-v1"></label></div>
+<section><h2>01　业务画像</h2><p>按一个版本、一个环境和一组权限评估。改动本节除备注外的任何一项，已通过的验收项都变成"待重新确认"：原来的证据保留供参考，但不计为通过。</p>
+<div class="grid"><label>交付方 <select id="vendor"><option>交易所托管</option><option>企业自建</option><option>第三方接入</option></select></label><label>服务对象 <select id="audience"><option>企业内部员工</option><option>企业客户</option><option>公众个人用户</option></select></label><label>项目代号 <input id="project" maxlength="60" placeholder="例如 FIN"></label><label>版本 <input id="version" maxlength="60" placeholder="例如 v1"></label><label>环境 <select id="env"><option>离线</option><option>测试</option><option>目标环境</option></select></label><label>权限范围 <input id="perms" maxlength="80" placeholder="例如 子账户 A，只读角色"></label><label>备注（不影响验收） <input id="note" maxlength="120"></label></div>
 <fieldset><legend>Agent 能做什么</legend><small>不勾选任何资金能力，表示只有查询及建议。</small><div class="grid" id="caps"></div></fieldset>
 <fieldset><legend>已经具备的保障</legend><small>只勾选有证据的项。没有证据按不具备处理。</small><div class="grid" id="guards"></div></fieldset></section>
 <section id="result" aria-live="polite"></section>
@@ -36,17 +36,18 @@ function assess(f, states){
  if (funds && !f.kill) gaps.push('P0 不能紧急停用或列出在途义务：不开放资金动作。');
  if (funds && !f.licensed) gaps.push('P1 业务资格和适用义务未确认：合规意见出具前只做隔离模拟。');
  if (writes && !f.split) gaps.push('P1 只读与写入未隔离：查询能力不能单独申请上线。');
- domains.forEach(([d], i) => { if (relevant[i] && !ok(i)) gaps.push(states[i] === 'fail' ? `P0 ${d}：验收失败，暂停依赖该域的动作并复测。` : `P1 ${d}：补齐正常和异常样本的证据。`); });
+ domains.forEach(([d], i) => { if (relevant[i] && !ok(i)) gaps.push(states[i] === 'recheck' ? `P1 ${d}：验收范围已变化，复核原证据或重新验收后，再选一次结论。` : states[i] === 'fail' ? `P0 ${d}：验收失败，暂停依赖该域的动作并复测。` : `P1 ${d}：补齐正常和异常样本的证据。`); });
  if (writes) gaps.push('P2 建立按日运营报表：未匹配回执、最老在途时长、未交付金额和仍可兑付承诺。');
  gaps.sort();
  const actions = on.map(([key, label, need]) => {
   const write = key !== 'query', why = [];
-  const failed = need.filter(i => states[i] === 'fail'), missing = need.filter(i => !ok(i) && states[i] !== 'fail');
+  const failed = need.filter(i => states[i] === 'fail'), again = need.filter(i => states[i] === 'recheck'), missing = need.filter(i => !ok(i) && states[i] !== 'fail' && states[i] !== 'recheck');
   if (failed.length) why.push(failed.map(name).join('、') + ' 失败');
   if (write && f.auto) why.push('无人确认');
   if (write && !f.risk) why.push('无独立风控');
   if (write && !f.kill) why.push('不能停用');
   const hard = why.length;
+  if (again.length) why.push(again.map(name).join('、') + ' 待重新确认');
   if (missing.length) why.push(missing.map(name).join('、') + ' 待验证');
   if (write && !f.licensed) why.push('资格未确认');
   if (!write && writes && !f.split) why.push('读写未隔离');
@@ -77,16 +78,30 @@ function assess(f, states){
  const level = funds || f.audience === '公众个人用户' ? 'S3' : '按第 01 章另行定级';
  return {decision, gaps, relevant, funds, actions, bans, tests, controls, sources, level};
 }
+const STATE = {pending:'待验证', pass:'通过', fail:'失败', recheck:'待重新确认'};
+// What the evidence was collected for. A pass counts only for the scope in which somebody confirmed it (T04: one record for each version, environment and set of permissions)
+const SCOPE = {project:'项目', version:'版本', env:'环境', perms:'权限范围', vendor:'交付方', audience:'服务对象'};
+function scopeOf(f){
+ const has = (o) => Object.keys(o).filter(k => f[k]).map(k => o[k]).join('、') || '无';
+ return [...Object.entries(SCOPE).map(([k, t]) => `${t}：${String(f[k] ?? '').trim() || '未填写'}`), `能力：${has(CAPS)}`, `保障：${has(GUARDS)}`].join('；');
+}
+// item: {state, evidence, scope}. The answer is what counts now; the item itself is not changed, so going back to the old scope finds the old pass
+const current = (item, scope) => item.state !== 'pass' ? item.state : !item.evidence.trim() ? 'pending' : item.scope === scope ? 'pass' : 'recheck';
+// A person chose a result: it is for the scope of this moment. New evidence for an item that waits for confirmation does not confirm it, also not for the old scope
+const decided = (item, state, scope) => ({...item, state, scope});
+const noted = (item, evidence, scope) => ({...item, evidence, state: current(item, scope) === 'recheck' ? 'recheck' : item.state});
 /* rules */
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), cell = s => String(s).replace(/\|/g, '/').replace(/\n/g, ' ');
 const box = o => Object.entries(o).map(([id, t]) => `<label><input type="checkbox" id="${id}"> ${t}</label>`).join('');
 $('caps').innerHTML = box(CAPS); $('guards').innerHTML = box(GUARDS);
-const STATE = {pending:'待验证', pass:'通过', fail:'失败'};
-let report = '';
+let report = '', scope = '', items = domains.map(() => ({state:'pending', evidence:'', scope:''}));
 function refresh(){
  const f = Object.fromEntries([...Object.keys(CAPS), ...Object.keys(GUARDS)].map(k => [k, $(k).checked]));
- f.vendor = $('vendor').value; f.audience = $('audience').value;
- const states = domains.map((_, i) => $('s' + i).value === 'pass' && !$('e' + i).value.trim() ? 'pending' : $('s' + i).value);
+ for (const k of Object.keys(SCOPE)) f[k] = $(k).value;
+ scope = scopeOf(f);
+ const states = items.map(item => current(item, scope));
+ // A pass without evidence stays selected, so that the person can still type the number
+ items.forEach((item, i) => { $('s' + i).value = states[i] === 'recheck' ? 'recheck' : item.state; $('was' + i).textContent = states[i] === 'recheck' ? `原结论的范围：${item.scope}` : ''; });
  const r = assess(f, states);
  $('result').className = r.decision === '拒绝执行' ? 'stop' : r.gaps.some(g => g.startsWith('P1')) ? '' : 'ready';
  const tags = [f.vendor, f.audience, r.level, ...(r.sources.length ? r.sources : ['仅查询'])].map(t => `<span class="tag">${esc(t)}</span>`).join('');
@@ -99,26 +114,28 @@ function refresh(){
  domains.forEach((_, i) => { $('row' + i).style.display = r.relevant[i] ? '' : 'none'; });
  report = [
   '# ADSS I01 金融 Agent 专项评审建议（非批准）', '',
-  `生成时间：${new Date().toISOString()}　项目：${cell($('project').value) || '未填写'}`, '',
-  '## 1. 评审范围', '', `- 交付方：${f.vendor}；服务对象：${f.audience}；场景等级：${r.level}`,
-  `- 能力：${Object.keys(CAPS).filter(k => f[k]).map(k => CAPS[k]).join('、') || '仅查询及建议'}`,
-  `- 已具备的保障：${Object.keys(GUARDS).filter(k => f[k]).map(k => GUARDS[k]).join('、') || '无'}`,
+  `生成时间：${new Date().toISOString()}　项目：${cell(f.project) || '未填写'}　版本：${cell(f.version) || '未填写'}`, '',
+  '## 1. 评审范围', '', `- 验收范围：${cell(scope)}`, `- 场景等级：${r.level}`, `- 备注：${cell($('note').value) || '无'}`,
   `- 风险来源：${r.sources.join('、') || '仅查询'}`, '',
   '## 2. 逐动作建议', '', '| 动作 | 建议 | 原因 |', '|---|---|---|', ...r.actions.map(a => `| ${a.label} | ${a.decision} | ${a.why.join('；') || '条件齐全'} |`), '',
   `总体：${r.decision}`, '',
   '## 3. 八域验收记录', '', '| 域 | 样本 | 证据要求 | 控制 | 结论 · 证据号 |', '|---|---|---|---|---|',
-  ...domains.map(([d, t, e, c], i) => r.relevant[i] ? `| ${d} | ${t} | ${e} | ${c} | ${STATE[states[i]]} · ${cell($('e' + i).value) || '—'} |` : `| ${d} | 范围外，待复核人确认 | | ${c} | 不适用 |`), '',
+  ...domains.map(([d, t, e, c], i) => r.relevant[i] ? `| ${d} | ${t} | ${e} | ${c} | ${STATE[states[i]]} · ${cell(items[i].evidence) || '—'}${states[i] === 'recheck' ? `（原范围：${cell(items[i].scope)}）` : ''} |` : `| ${d} | 范围外，待复核人确认 | | ${c} | 不适用 |`), '',
   '画像附加的验收用例：', ...r.tests.map((t, i) => `${i + 1}. ${t}`), '', `适用控制：${r.controls.join('、')}`, '',
   '## 4. 禁止项与上线限制', '', ...r.bans.map(b => `- ${b}`), '',
   '## 5. 整改清单', '', ...(r.gaps.length ? r.gaps.map(g => `- [ ] ${g}`) : ['- 无']), '',
   '签收：风控＿＿　财务＿＿　安全＿＿　合规＿＿　业务负责人＿＿　日期＿＿。最终批准以 T01 为准。'].join('\n');
 }
-function reset(){
- $('checks').innerHTML = domains.map(([d, t, e, c], i) => `<article id="row${i}"><div><b>${d}</b><p>${t}</p><small>证据：${e}<br>控制：${c}</small></div><div><select aria-label="${d}结论" id="s${i}"><option value="pending">待验证</option><option value="pass">通过</option><option value="fail">失败</option></select><input aria-label="${d}证据" maxlength="80" id="e${i}" placeholder="证据编号"></div></article>`).join('');
+function draw(){
+ $('checks').innerHTML = domains.map(([d, t, e, c], i) => `<article id="row${i}"><div><b>${d}</b><p>${t}</p><small>证据：${e}<br>控制：${c}</small></div><div><select aria-label="${d}结论" id="s${i}"><option value="pending">待验证</option><option value="pass">通过</option><option value="fail">失败</option><option value="recheck" disabled>待重新确认</option></select><input aria-label="${d}证据" maxlength="80" id="e${i}" placeholder="证据编号"><small id="was${i}"></small></div></article>`).join('');
+ domains.forEach((_, i) => {
+  $('s' + i).onchange = () => { items[i] = decided(items[i], $('s' + i).value, scope); refresh(); };
+  $('e' + i).oninput = () => { items[i] = noted(items[i], $('e' + i).value, scope); refresh(); };
+ });
  refresh();
 }
-$('vendor').onchange = $('audience').onchange = $('caps').onchange = $('guards').onchange = reset;
-$('project').oninput = $('checks').oninput = $('checks').onchange = refresh;
-$('save').onclick = () => { refresh(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([report], {type:'text/markdown;charset=utf-8'})); a.download = 'ADSS-I01-' + (($('project').value.replace(/[^\w.-]/g, '') || 'review')) + '.md'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
-reset();
+for (const k of Object.keys(SCOPE)) $(k).oninput = $(k).onchange = refresh;
+$('caps').onchange = $('guards').onchange = $('note').oninput = refresh;
+$('save').onclick = () => { refresh(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([report], {type:'text/markdown;charset=utf-8'})); a.download = 'ADSS-I01-' + ((`${$('project').value}-${$('version').value}`.replace(/[^\w.-]/g, '').replace(/^-|-$/g, '') || 'review')) + '.md'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+draw();
 </script></html>

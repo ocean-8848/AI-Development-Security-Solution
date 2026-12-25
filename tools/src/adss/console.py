@@ -41,6 +41,12 @@ def _state(state: str, good: str, other: str = "bad") -> tuple[str, str]:
     return state, "ok" if state == good else other
 
 
+def _asset_state(a: dict) -> tuple[str, str]:
+    """The stored state, and why the approval does not count today."""
+    v = assets.validity(a["id"])
+    return ("approved", "ok") if v.ok else (f"approved，但已失效：{v.text}", "bad") if a["state"] == "approved" else (a["state"], "warn")
+
+
 def _fleet():
     from .fleet_history import dashboard
     d = dashboard()
@@ -91,7 +97,7 @@ def page() -> str:
             "没有未处理的告警。")),
         ("处置", _table(
             ["编号", "剧本", "状态", "止损用时"],
-            [[c["id"], c["playbook"], c["state"], f"{(c['contained'] or c['opened']) - c['opened']:.1f} 秒"] for c in playbook.listing()],
+            [[c["id"], c["playbook"], c["state"], playbook.containment_time(c)] for c in playbook.listing()],
             "没有处置记录。")),
         ("等待批准的工具调用", _table(
             ["编号", "Agent", "工具", "信任 × 风险"],
@@ -99,7 +105,7 @@ def page() -> str:
             "没有等待批准的调用。批准在终端中完成。")),
         ("AI 资产", _table(
             ["编号", "名称", "等级", "状态", "下次复审"],
-            [[a["id"], a["name"], a["level"], _state(a["state"], "approved", "warn"), a["next_review"] or "-"] for a in ass],
+            [[a["id"], a["name"], a["level"], _asset_state(a), a["next_review"] or "-"] for a in ass],
             "还没有登记资产。")),
         ("Agent 身份", _table(
             ["Agent", "状态"],

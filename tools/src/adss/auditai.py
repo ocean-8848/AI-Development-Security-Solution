@@ -97,7 +97,7 @@ def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: b
     use = use or models()[:2]
     if len(use) < 2:
         raise ValueError("至少需要两个模型（AUD-10）")
-    if require_registered and (bad := [m for m in use if not assets.approved(m, "model") or assets.get(m)["card"].get("max_data_level", "L1") < "L3"]):
+    if require_registered and (bad := [m for m in use if not assets.approved(m, "model") or assets.data_limit(assets.get(m)["card"]) < "L3"]):
         raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}")
     root, fs, gaps = path if path.is_dir() else path.parent, {}, []
     for p in files(path, *(f"*{x}" for x in KINDS), limit=500):

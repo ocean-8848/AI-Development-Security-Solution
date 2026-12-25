@@ -91,7 +91,7 @@ def test_proto_rls_in_a_later_migration():
 
 def facts(**k):
     return design.Facts(**{"uses_ai": True, "summary": "退款助手", "inputs": [{"name": "邮件", "trust": "T4", "quote": "读取客户发到售后邮箱的邮件"}],
-                           "actions": [{"name": "退款", "risk": "R3", "human_confirms": False, "quote": "直接调用支付接口完成退款"}], "max_data_level": "L3", "public": True, "affects_people_or_money": True, "covered": [], **k})
+                           "actions": [{"name": "退款", "risk": "R3", "human_confirms": False, "quote": "直接调用支付接口完成退款"}], "max_data_level": "L3", "exposure": "public", "in_business_process": "yes", "affects_people_or_money": True, "covered": [], **k})
 
 
 def test_design_review():

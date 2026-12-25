@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from .models import printable
 from .store import Audit, canonical, db, emit, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
@@ -78,6 +79,8 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
         # own fields, such as the UC-06 baseline of known hosts. A rule reads only the outside events it names in `external`.
         ext = set(rule.get("external", []))
         events = [e for e in events if e.get("component") != "external" or e.get("event") in ext]
+    if each := rule.get("each"):
+        events = [x for e in events for x in _apart(e, each)]
     if t == "silence":
         day, per = 86400, defaultdict(lambda: [0, 0])
         for e in events:
@@ -130,6 +133,12 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
             if bad := es if not assets.approved(g, "model") else [e for e in es if e.get("version_check") == "mismatch"]:
                 out.append((g, bad))
     return out
+
+
+def _apart(e: dict, fields) -> list[dict]:
+    """One event for every object that the event names in these fields, so that each object gets its own alert and nothing is left out."""
+    rest = {k: v for k, v in e.items() if k not in fields}
+    return [{**rest, "finding": f, "object": printable(str(v))} for f in fields for v in (e[f] if isinstance(e.get(f), list) else [e.get(f)]) if v]
 
 
 def _bursts(rule: dict, es: list[dict]) -> list[list[dict]]:
@@ -221,7 +230,8 @@ def _short(ev: list[dict]) -> list[dict]:
 def as_alert(r: dict, g: str, ev: list[dict], now: float) -> dict:
     first = ev[0].get("time", datetime.fromtimestamp(now).date().isoformat())
     return {"id": "AL-" + sha(canonical([r["id"], g, first]))[:8], "rule": r["id"], "title": r["title"], "severity": r["severity"], "grp": g,
-            "first": first, "last": ev[-1].get("time", first), "count": len(ev), "evidence": _short(ev), "playbook": r.get("playbook", "")}
+            "first": first, "last": ev[-1].get("time", first), "count": len(ev), "evidence": _short(ev),
+            "playbook": r["each"][ev[0]["finding"]] if r.get("each") else r.get("playbook", "")}
 
 
 def alerts(state: str | None = None) -> list[dict]:

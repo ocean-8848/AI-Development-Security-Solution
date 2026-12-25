@@ -342,6 +342,14 @@ def _session_trust(agent: str, session: str, seen: str) -> str:
     return worst
 
 
+def _data_limit(t: Target) -> str:
+    """The stricter of this configuration and the asset card, which carries the limit of the vendor assessment (MDL-03)."""
+    try:
+        return min(t.max_data_level, assets.data_limit(assets.get(t.id)["card"]))
+    except assets.AssetError:  # only when the configuration does not require registered models
+        return t.max_data_level
+
+
 def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "") -> tuple[dict, str]:
     """One chat completion. Returns (OpenAI response, upstream model)."""
     import httpx2
@@ -376,7 +384,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         with db(SCHEMA) as c:
             off = {r[0] for r in c.execute("SELECT model FROM gw_disabled")}
         usable = [t for t in cfg.models[alias] if t.id not in off and (not cfg.require_registered or assets.approved(t.id, "model"))]
-        targets = [t for t in usable if t.max_data_level >= after]
+        targets = [t for t in usable if _data_limit(t) >= after]
         if not targets:
             raise Refused(403 if usable else 503, f"没有获准处理 {after} 数据的模型" if usable else "没有可用的已批准模型")
         asked = body.get("max_tokens", body.get("max_completion_tokens"))
