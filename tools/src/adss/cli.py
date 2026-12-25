@@ -29,7 +29,7 @@ COMMANDS = {
     "dlp": ("dlp", "K10 敏感数据识别、代码指纹和测试数据脱敏"),
     "secrets": ("secrets_command", "K11 密钥库、轮换、清单审计、用量对账和密钥扫描"),
     "id": ("identity", "K12 Agent 身份与短期令牌"),
-    "offboard": ("offboarding", "K12 离职核销：某人名下的身份、密钥和定时任务"),
+    "offboard": ("offboarding", "K12 离职核销：某人名下的身份、密钥和定时任务，以及依赖此人批准的记录"),
     "sandbox": ("sandbox", "K14 一次性沙箱与动态测试"),
     "egress": ("egress", "K15 出站代理"),
     "verify": ("verify_command", "K22 关键操作带外核验"),

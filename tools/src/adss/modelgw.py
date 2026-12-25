@@ -9,7 +9,6 @@ import re
 import json
 import time
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,7 +17,7 @@ import yaml
 from . import assets, dlp, guard, holds, identity, intent, secretstore
 from .models import printable
 from .redaction import PII, redact_sensitive
-from .store import db, emit, new_id
+from .store import db, emit, new_id, today
 
 AUDIENCE = "adss-model-gateway"
 SCHEMA = """CREATE TABLE IF NOT EXISTS gw_calls(caller TEXT, at REAL);
@@ -143,7 +142,7 @@ def _limits(who: dict[str, tuple[int, int]], estimate: int) -> None:
     """who: name -> (requests a minute, tokens a day). Book before the call, so parallel requests cannot pass the limit together."""
     if estimate < 1:
         raise Refused(400, "用量估算无效")
-    now, day = time.time(), date.today().isoformat()
+    now, day = time.time(), today().isoformat()
     with db(SCHEMA) as c:
         c.execute("DELETE FROM gw_calls WHERE at<?", (now - 60,))
         for name, (rpm, daily) in who.items():  # a refusal rolls back all of them
@@ -158,7 +157,7 @@ def _limits(who: dict[str, tuple[int, int]], estimate: int) -> None:
 
 def _settle(who: dict, estimate: int, actual: int) -> None:
     with db(SCHEMA) as c:
-        c.executemany("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", [(actual - estimate, date.today().isoformat(), n) for n in who])
+        c.executemany("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", [(actual - estimate, today().isoformat(), n) for n in who])
 
 
 _MAX_DEPTH = 32
@@ -360,6 +359,11 @@ def _guard_output(x, allow: list[str], hits: list[dict]):
     return _walk(x, one)
 
 
+def _session_known(session: str) -> bool:
+    with db(SCHEMA) as c:
+        return bool(c.execute("SELECT 1 FROM gw_sessions WHERE session=?", (session,)).fetchone())
+
+
 def _session_trust(agent: str, session: str, seen: str) -> str:
     """The trust level of a session only gets worse. The caller reports it (X-ADSS-Trust) and can lie downwards, so the gateway keeps
     the worst level it has seen for the session, the caller's configured floor, and T4 once it has found an injection."""
@@ -413,9 +417,11 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(400, "需要 messages")
         pseudo = Pseudonyms() if caller.get("pseudonymize") else None
         messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS}, pseudo)
-        log["session"] = sid = session or sessions.locate(claims["sub"], agent, body["messages"])  # from the history when the client gives no number
+        # Without a number from the client, the history says which session this is. A past that this gateway never saw has no record of its source: T4 (AGT-09)
+        sid, seen_before = (session, _session_known(session) or not sessions.past(body["messages"])) if session else sessions.locate(claims["sub"], agent, body["messages"])
+        log |= {"session": sid, "history_known": seen_before}
         log["trust"] = _session_trust(agent, sid, max(claimed, caller.get("min_trust", "T1"),
-                                                         "T4" if any(h["type"] == "injection" for h in hits) else "T0"))
+                                                         "T4" if not seen_before or any(h["type"] == "injection" for h in hits) else "T0"))
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
         if after > caller.get("max_data_level", "L3"):
             raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
@@ -439,6 +445,16 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         used, data, errors = 0, None, []
         try:
             for t in targets:
+                # Before each request that goes out, also before the next provider: the one before may have taken minutes
+                if reason := State().killed(agent):
+                    raise Refused(403, f"Kill Switch 已启用：{reason}")
+                try:
+                    identity.usable(agent)
+                except identity.IdentityError as e:
+                    raise Refused(401, str(e)) from e
+                if t.id in disabled_models():
+                    errors.append("已停用")
+                    continue
                 # The answer of today goes into the log: UC-10 must not judge this call again by the approval of a later day
                 log |= {"model": t.id, "model_validity": validity[t.id].reason, "key": t.api_key.removeprefix("vault://"), "model_returned": "", "version_check": "unverifiable"}
                 try:

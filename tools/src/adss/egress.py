@@ -129,6 +129,8 @@ HOUR_SCHEMA = "CREATE TABLE IF NOT EXISTS egress_hour(agent TEXT, hour INTEGER, 
 HOUR_FLUSH = 262_144  # bytes one proxy process may send before it adds them to the shared count; bounds the overshoot per instance
 AUTH_WINDOW, AUTH_LIMIT = 60.0, 20  # failed logins from one address in a minute before it is refused outright
 
+STOPPED = "Kill Switch 已启用，或无法确认它的状态"
+
 
 class Proxy:
     def __init__(self, cfg: Config):
@@ -269,13 +271,18 @@ class Proxy:
                 host, port = u.hostname, u.port or 80
             host = host.lower().rstrip(".")
             running = self._begin(agent)  # before the kill switch is read (AGT-23)
-            reason = "Kill Switch 已启用，或无法确认它的状态" if not running or self.killed(agent, fresh=True) else decide(rule, host, port)
+            reason = STOPPED if not running or self.killed(agent, fresh=True) else decide(rule, host, port)
             if reason and rule.mode == "audit" and reason == "域名不在白名单中":
                 note, reason = "audit", None
             if not reason:
                 try:
                     ip = await resolve(rule, host, port)
+                    if self.killed(agent, fresh=True):  # the name server may have taken its time
+                        raise PermissionError(STOPPED)
                     ur, uw = await asyncio.wait_for(asyncio.open_connection(ip, port), 15)
+                    if self.killed(agent, fresh=True):  # and so may the other side; nothing was sent yet
+                        uw.transport.abort()
+                        raise PermissionError(STOPPED)
                 except PermissionError as e:
                     reason = str(e)
                 except (OSError, asyncio.TimeoutError):

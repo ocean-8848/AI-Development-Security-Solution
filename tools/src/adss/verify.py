@@ -208,8 +208,10 @@ def status(rid: str) -> dict:
     with db(SCHEMA) as c:
         r = _load(c, rid)
     open_at = r["created"] + KINDS[r["kind"]]["cooling_h"] * 3600
-    r["missing"] = ([] if r["callback"] == "confirmed" else ["回拨核验"]) \
-        + ([f"还需 {n} 人批准"] if (n := needed(r) - len(r["approvers"])) > 0 else []) \
+    # Until the release, the call and the approvals count only while the people who gave them are here
+    called = r["callback"] == "confirmed" and people.active(r["callback_by"])
+    r["missing"] = ([] if called else ["回拨核验" + ("（做核验的人已离开，由另一人重做）" if r["callback"] == "confirmed" else "")]) \
+        + ([f"还需 {n} 人批准"] if (n := needed(r) - sum(map(people.active, r["approvers"]))) > 0 else []) \
         + ([f"冷静期还剩 {(open_at - time.time()) / 3600:.1f} 小时"] if open_at > time.time() else [])
     return r
 
@@ -300,6 +302,13 @@ def freeze(rid: str, by: str, reason: str) -> list[str]:
     emit("oob_frozen", "verify", id=rid, user=by, payee=payee or "", requests=done, reason=reason,
          executed_before=r["state"] == "executed")
     return done
+
+
+def in_progress(person: str) -> list[dict]:
+    """Open requests that this person called back or approved, with what each still needs."""
+    with db(SCHEMA) as c:
+        ids = [x[0] for x in c.execute("SELECT id FROM oob WHERE state='waiting' AND (callback_by=:p OR id IN (SELECT request FROM oob_approvals WHERE person=:p)) ORDER BY id", {"p": person})]
+    return [r for r in map(status, ids) if r["state"] == "waiting"]
 
 
 def listing() -> list[dict]:

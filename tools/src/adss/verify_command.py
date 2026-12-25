@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
-import time
 
 from . import people, spend, verify
-from .store import canonical
+from .store import canonical, now_iso
 
 
 def register(sub) -> None:
@@ -48,7 +47,7 @@ def register(sub) -> None:
             print(verify.set_contact(a.payee, a.phone, a.by), "→ 需要另一人运行 verify confirm-contact")
         elif a.action == "confirm-contact":
             people.login(a.by)
-            print("生效时间：", time.strftime("%Y-%m-%d %H:%M", time.localtime(verify.confirm_contact(a.id, a.by))))
+            print("生效时间：", now_iso(verify.confirm_contact(a.id, a.by)))
         elif a.action == "callback":
             people.login(a.by)
             print(verify.callback(a.id, a.by, a.channel, a.result))

@@ -17,7 +17,7 @@ import jwt
 from . import assets, people
 from .keys import public_key, signing_key
 from .models import printable
-from .store import canonical, db, emit, new_id, rows, sha
+from .store import canonical, db, emit, new_id, rows, sha, today
 
 ISSUER = "adss-identity"
 MAX_TTL = 3600
@@ -93,10 +93,10 @@ def _asset_valid(agent: str, asset: str) -> dict | None:
         return None
     days = review_grace_days() if v.reason == "review_due" else 0
     due = assets.get(asset)["next_review"] if days else None
-    if not due or (until := date.fromisoformat(due) + timedelta(days)) < date.today():
+    if not due or (until := date.fromisoformat(due) + timedelta(days)) < today():
         emit("token_denied", "identity", agent=agent, asset=asset, reason=v.reason)
         raise IdentityError(f"不能签发令牌：{v.text}" + (f"，{days} 天宽限期已过" if due else "") + "（IAM-01）")
-    return {"asset": asset, "review_due": due, "grace_until": until.isoformat(), "days_left": (until - date.today()).days}
+    return {"asset": asset, "review_due": due, "grace_until": until.isoformat(), "days_left": (until - today()).days}
 
 
 def _agent(c, agent: str) -> dict:

@@ -9,7 +9,7 @@ import itertools
 import json
 import pkgutil
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -21,7 +21,7 @@ from test_insight import pick, play
 import adss
 from adss import assets, decision, gate, identity, insight, intent, offboarding, people, playbook, proto, rag, secretstore, siem
 from adss.scan import tool_fingerprint
-from adss.store import Audit, db
+from adss.store import Audit, db, today
 
 ROOT = Path(__file__).parents[1]
 PW = "correct horse battery"
@@ -153,7 +153,7 @@ async def person_who_leaves(tmp_path, monkeypatch):
 
     def due(days):
         with db() as c:
-            c.execute("UPDATE assets SET next_review=? WHERE id=?", ((date.today() - timedelta(days)).isoformat(), aid))
+            c.execute("UPDATE assets SET next_review=? WHERE id=?", ((today() - timedelta(days)).isoformat(), aid))
     due(1)
     assert issue() and any(a["rule"] == "UC-24" for a in siem.run())
     due(8)

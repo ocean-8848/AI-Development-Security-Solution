@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from adss import admission, assets, auditai, decision, design, dlp, identity, modelgw, people, rag, redteam, runtime, runtime_probe, sandbox, shadow, verify
-from adss.store import Audit, db
+from adss.store import Audit, db, today
 from starlette.testclient import TestClient
 from test_data import DOC, gw, kb  # noqa: F401 - fixtures
 from test_governance import CARD
@@ -52,9 +52,9 @@ def test_gov11_the_next_review_follows_the_level(staff, level, days, signers):
     aid = assets.add({**CARD, **LEVEL[level]})
     states = [assets.approve(aid, p) for p in signers]
     a = assets.get(aid)
-    assert a["level"] == level and states[-1] == "approved" and date.fromisoformat(a["next_review"]) - date.today() == timedelta(days)
+    assert a["level"] == level and states[-1] == "approved" and date.fromisoformat(a["next_review"]) - today() == timedelta(days)
     with db() as c:
-        c.execute("UPDATE assets SET next_review=?", ((date.today() - timedelta(1)).isoformat(),))
+        c.execute("UPDATE assets SET next_review=?", ((today() - timedelta(1)).isoformat(),))
     assert assets.validity(aid).reason == "review_due"
 
 

@@ -1,7 +1,7 @@
 import subprocess
 import time
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import timedelta
 
 import jwt
 import pytest
@@ -9,7 +9,7 @@ from conftest import REASONS, approvals
 
 from adss import assets, identity, people, secretstore
 from adss.keys import signing_key
-from adss.store import Audit, db
+from adss.store import Audit, db, today
 
 PW = "correct horse battery"
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
@@ -105,7 +105,7 @@ def test_intake_flow(staff):
     assert assets.approve(aid, "sec") == "review"
     assert assets.approve(aid, "biz2") == "review"
     assert assets.approve(aid, "ciso") == "approved"
-    assert assets.due((date.today() + timedelta(85)).isoformat())
+    assert assets.due((today() + timedelta(85)).isoformat())
     with db() as c:
         c.execute("UPDATE assets SET next_review='2020-01-01'")
     assert not assets.approved("refund")

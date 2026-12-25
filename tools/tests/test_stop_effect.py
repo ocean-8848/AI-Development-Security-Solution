@@ -5,14 +5,14 @@ import json
 import os
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from test_data import gw  # noqa: F401 - fixture
 from test_governance import CARD
 
 from adss import assets, egress, gate, identity, modelgw, people, playbook, secretstore, siem
-from adss.store import Audit, db, emit
+from adss.store import Audit, db, emit, today
 
 
 @pytest.fixture
@@ -230,7 +230,7 @@ def test_a_check_that_cannot_look_confirms_nothing(staff, monkeypatch):
 
 def review(aid, days_ago):
     with db() as c:
-        c.execute("UPDATE assets SET next_review=? WHERE id=?", ((date.today() - timedelta(days_ago)).isoformat(), aid))
+        c.execute("UPDATE assets SET next_review=? WHERE id=?", ((today() - timedelta(days_ago)).isoformat(), aid))
 
 
 def test_an_asset_that_is_not_approved_any_more_gets_no_token(staff):
@@ -257,7 +257,7 @@ def test_an_exception_that_ended_has_no_grace_even_when_the_review_is_late_too(s
     secret = identity.create("bot", aid, "ann", {"crm": ["read"]}, mode="service")
     assert identity.issue("bot", secret, "crm", ["read"])
     with db() as c:
-        c.execute("UPDATE risks SET expires=?", ((date.today() - timedelta(1)).isoformat(),))
+        c.execute("UPDATE risks SET expires=?", ((today() - timedelta(1)).isoformat(),))
     if late:
         review(aid, 1)
     with pytest.raises(identity.IdentityError, match="例外已失效"):

@@ -49,6 +49,12 @@ def get(pid: str) -> dict:
     return dict(r)
 
 
+def active(pid: str | None) -> bool:
+    """Whether this person is still here. What somebody approved for a time counts only as long as this is true (USE-16)."""
+    with db(SCHEMA) as c:
+        return bool(c.execute("SELECT 1 FROM people WHERE id=? AND active=1", (pid,)).fetchone())
+
+
 def listing() -> list[dict]:
     with db(SCHEMA) as c:
         return rows(c.execute("SELECT id,name,role,phone,manager,active FROM people ORDER BY id"))
@@ -64,16 +70,30 @@ def deactivate(pid: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
 
 
 def exception_until(kind: str, item: str, owner: str) -> float | None:
-    """End of an approved exception that is still valid. It counts for this owner only."""
+    """End of an approved exception that is still valid. It counts for this owner only, and only while the person who approved it is here."""
     with db(SCHEMA) as c:
-        r = c.execute("SELECT until FROM owner_exceptions WHERE kind=? AND item=? AND owner=? AND until>?", (kind, item, owner, time.time())).fetchone()
+        r = c.execute("SELECT until FROM owner_exceptions WHERE kind=? AND item=? AND owner=? AND until>? "
+                      "AND by IN (SELECT id FROM people WHERE active=1)", (kind, item, owner, time.time())).fetchone()
     return r and r["until"]
+
+
+def exceptions_by(pid: str) -> list[dict]:
+    """The exceptions that this person approved and that have not ended."""
+    with db(SCHEMA) as c:
+        return rows(c.execute("SELECT kind, item, owner, until FROM owner_exceptions WHERE by=? AND until>? ORDER BY kind, item", (pid, time.time())))
+
+
+def withdraw_exception(kind: str, item: str, reason: str) -> None:
+    with db(SCHEMA) as c:
+        if not c.execute("DELETE FROM owner_exceptions WHERE kind=? AND item=?", (kind, item)).rowcount:
+            raise PeopleError(f"没有这条例外：{kind}:{item}")
+    emit("exception_withdrawn", "people", item=f"{kind}:{item}", reason=reason)
 
 
 def accountable(kind: str, item: str, owner: str) -> bool:
     """True while somebody answers for the item: its owner is active, or a person accepted the gap for a limited time."""
     with db(SCHEMA) as c:
-        return bool(c.execute("SELECT 1 FROM people WHERE id=? AND active=1", (owner,)).fetchone()) or exception_until(kind, item, owner) is not None
+        return active(owner) or exception_until(kind, item, owner) is not None
 
 
 def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, reason: str) -> None:

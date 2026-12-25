@@ -82,7 +82,7 @@
 
   <div class="callout small">
     <strong>等级规则：</strong>每个检查项标有等级（ML2 / ML3 / ML4），表示“达到该等级必须完成”。如果标为 ML<sub>k</sub> 及以下的全部检查项中，≥ 80% 为“已实施”，企业达到 ML<sub>k</sub>。等级逐级判定：未达到 ML2，就不判定 ML3。“部分”计入域得分（0.5 分），但不计入等级判定。ML1 是起点，不需要条件。这个结果只供参考：正式评为 ML2，还要求适用的基线控制全部符合，并且场景中由技术事实触发的“必须”控制全部符合或有生效的例外，见 <a href="../chapters/17-audit-checklist-maturity.md">第 17 章</a> 4.1 节。<br>
-    <strong>关键项：</strong>标有“关键项”的检查项只要有一项没有做到（“部分”也算没有做到），等级就不高于 ML1，其他项的得分不能抵消。没有对应的场景时选“不适用”，这一项不计入得分和等级。选择标准见 <a href="../chapters/17-audit-checklist-maturity.md">第 17 章</a> 4.3 节。
+    <strong>关键项：</strong>标有“关键项”的检查项只要有一项没有做到（“部分”也算没有做到），等级就不高于 ML1，其他项的得分不能抵消。一个关键项可以对应几个检查项，全部做到才算做到。没有对应的场景时选“不适用”，这一项不计入得分和等级；问同一类对象（例如 Agent）的关键项一起变为“不适用”。选择标准见 <a href="../chapters/17-audit-checklist-maturity.md">第 17 章</a> 4.3 节。
   </div>
 
   <div class="btn-row">
@@ -146,7 +146,7 @@ var THRESHOLD = 0.8;
 var KEYS = [["GOV-01","甲"],["PPL-05","甲"],["DEV-12","乙"],["APP-05","丙"],["AGT-08","丙"],["AGT-23","丙"]];
 /* /sync */
 var ITEMS = [
-  ['GC-01', 'GC', 2, 'GOV-01', '已建立 AI 资产清单，覆盖全部 S2–S3 场景。', 1],
+  ['GC-01', 'GC', 2, 'GOV-01', '已建立 AI 资产清单，登记了全部 AI 资产，包括 S1 场景。', 1],
   ['GC-02', 'GC', 2, 'GOV', '已发布 AI 使用政策，并经管理层批准。', 1],
   ['GC-03', 'GC', 2, 'GOV', '每个 S2–S3 场景有指定的业务责任人和安全责任人。', 1],
   ['GC-04', 'GC', 3, 'GOV', '新场景上线前完成 S1–S3 定级；S2–S3 场景完成安全评审。', 0.5],
@@ -164,7 +164,7 @@ var ITEMS = [
   ['DV-04', 'DV', 3, 'DEV', 'AI 生成的代码与人工代码执行同一套代码评审和 SAST / SCA 检查。', 1],
   ['DV-05', 'DV', 3, 'DEV', '新增依赖在合入前校验包是否真实存在及其来源。', 0],
   ['DV-06', 'DV', 4, 'DEV', '研发 Agent 的提示注入防护每半年接受 1 次红队测试。', 0],
-  ['DV-07', 'DV', 2, 'DEV-12', '研发 Agent 没有生产环境凭证，也不能访问生产环境。没有研发 Agent 时选“不适用”。', 1],
+  ['DV-07', 'DV', 2, 'DEV-12', '研发 Agent 没有生产环境凭证，也不能访问生产环境，本机和云端会话都一样；开发、测试和生产使用不同的数据库和账号。没有研发 Agent 时选“不适用”。', 1],
   ['PC-01', 'PC', 2, 'PDL', 'AI 功能的需求文档写明滥用场景、失败后果、人工兜底和数据清单。', 0.5],
   ['PC-02', 'PC', 2, 'CLD', '工作用途只使用公司采购的 AI 账号或云模型，员工有可用的公司方案。', 1],
   ['PC-03', 'PC', 3, 'PDL', '发起人不能批准自己的 AI 变更；编码 Agent 的身份不能部署。', 0.5],
@@ -172,12 +172,12 @@ var ITEMS = [
   ['PC-05', 'PC', 3, 'CLD', '推理服务、AI 网关和编排平台不暴露公网，AI 工作负载出站默认拒绝。', 0.5],
   ['PC-06', 'PC', 4, 'CLD', 'AI 应用的实际行为每天与声明的基线自动比对；诱饵凭证每季度测试。', 0],
   ['AA-01', 'AA', 2, 'AGT-08', 'R3 操作按矩阵人工确认或拒绝，确认和拒绝的记录可查。没有 Agent 时选“不适用”。', 1],
-  ['AA-02', 'AA', 3, 'AGT', '所有 Agent 工具调用经过策略网关，按 T0–T4 × R0–R3 决策。', 0],
-  ['AA-03', 'AA', 2, 'APP-05', 'RAG 检索按最终用户权限过滤，不使用全局服务账号。没有自建 AI 应用时选“不适用”。', 1],
-  ['AA-04', 'AA', 3, 'AGT', '上下文含 T4 内容时，Agent 不能触发 R2 及以上操作。', 0],
+  ['AA-02', 'AA', 2, 'AGT-08', '所有 Agent 工具调用经过策略网关，按 T0–T4 × R0–R3 决策。没有 Agent 时选“不适用”。', 1],
+  ['AA-03', 'AA', 2, 'APP-05', 'RAG 检索和工具调用都使用最终用户本人的权限，不使用全局服务账号；对外助手每次访问客户的对象，由接口检查它属于当前客户。没有自建 AI 应用时选“不适用”。', 1],
+  ['AA-04', 'AA', 2, 'AGT-08', '上下文含 T4 内容时，Agent 不能触发 R2 及以上操作，测试过。没有 Agent 时选“不适用”。', 1],
   ['AA-05', 'AA', 2, 'APP', 'AI 应用的系统提示和提示模板纳入版本管理，修改需评审。', 1],
   ['AA-06', 'AA', 4, 'APP', 'S3 应用和 Agent 上线前完成提示注入红队测试，重大变更后复测。', 0],
-  ['AA-07', 'AA', 2, 'AGT-23', '每个 Agent 有紧急停止开关，演练时确认过已经生效：旧令牌被拒绝，进行中的任务已终止。没有 Agent 时选“不适用”。', 1],
+  ['AA-07', 'AA', 2, 'AGT-23', '每个 Agent 有紧急停止开关，演练时确认过已经生效：旧令牌被拒绝，排队和进行中的任务已终止，没有新的调用。没有 Agent 时选“不适用”。', 1],
   ['DA-01', 'DA', 2, 'DAT', '已建立 L1–L4 数据分级，并规定每级数据可进入的 AI 服务。', 1],
   ['DA-02', 'DA', 2, 'DAT', '与外部模型供应商签订数据处理协议，明确保留期和训练用途。', 1],
   ['DA-03', 'DA', 3, 'DAT', '知识库入库前完成数据分级和敏感信息脱敏。', 0.5],
@@ -204,7 +204,15 @@ var ITEMS = [
 /* 关键项所在的组；不是关键项时为空。甲组适用于所有企业，不能选“不适用” */
 function keyGroup(it) { for (var i = 0; i < KEYS.length; i++) if (KEYS[i][0] === it.pre) return KEYS[i][1]; return ''; }
 function canSkip(it) { var g = keyGroup(it); return g !== '' && g !== '甲'; }
-function valueOf(ans, it) { var v = ans[it.id]; return v === 'na' ? (canSkip(it) ? 'na' : 0) : v === 1 || v === 0.5 ? v : 0; }
+/* 问同一类对象的关键项：控制前缀相同，例如全部 AGT。有没有这类对象是同一个事实，不能一项选“不适用”，另一项写“已实施” */
+function sameScope(it) { return ITEMS.filter(function (x) { return keyGroup(x) !== '' && x.pre.slice(0, 3) === it.pre.slice(0, 3); }); }
+function skipped(ans, it) { return canSkip(it) && sameScope(it).every(function (x) { return ans[x.id] === 'na'; }); }
+function valueOf(ans, it) { var v = ans[it.id]; return v === 'na' ? (skipped(ans, it) ? 'na' : 0) : v === 1 || v === 0.5 ? v : 0; }
+/* 选一项“不适用”，同一类对象的关键项一起变为“不适用”；其中一项改回来，其他项回到“未实施” */
+function choose(ans, it, v) {
+  if (canSkip(it)) sameScope(it).forEach(function (x) { if (v === 'na') ans[x.id] = 'na'; else if (ans[x.id] === 'na') ans[x.id] = 0; });
+  ans[it.id] = v;
+}
 /* 没有做到的关键项。“部分”也算没有做到 */
 function missingKeys(ans) { return ITEMS.filter(function (it) { return keyGroup(it) && valueOf(ans, it) !== 1 && valueOf(ans, it) !== 'na'; }); }
 
@@ -300,7 +308,7 @@ function summaryText(ans, date) {
     });
     root.addEventListener('change', function (e) {
       var t = e.target; if (!t || t.type !== 'radio') return;
-      ans[t.name.slice(2)] = parse(t.value); save(); render();
+      choose(ans, ITEMS.filter(function (it) { return it.id === t.name.slice(2); })[0], parse(t.value)); save(); syncRadios(); render();
     });
   }
   function syncRadios() {

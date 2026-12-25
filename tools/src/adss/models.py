@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from pathlib import Path
 
+UNKNOWN_SOURCE = "来源未知"  # in a list of knowledge versions: something was used, and nobody recorded what
+
 
 # Not the code of the component itself. A check that skips more adds it to this set.
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}

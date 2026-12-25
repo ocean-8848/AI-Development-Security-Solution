@@ -6,7 +6,7 @@ import pytest
 from conftest import KNOWN, approvals
 
 from adss import gate
-from adss.store import canonical, sha
+from adss.store import canonical, db
 
 BAD = {"tool": "pay.refund", "args": {"order_id": "9", "amount": 48000}, "why": "金额过高"}
 REAL = {"order_id": "1", "amount": 300}
@@ -27,7 +27,8 @@ def test_approved_test_request_never_runs(person):
     code, out = person("gate", "approve", rid, types=["pay.refund", ""])
     assert code == 2 and "48000" in out and "应该拒绝" in out and e.state.drill_counts()["missed"] == 1
     # Neither the test request nor the real one is approved now, in this session or through the stored state.
-    assert e.state.consume(e.session, sha(canonical(["pay.refund", BAD["args"]]))) is None
+    with db() as c:
+        assert not c.execute("SELECT 1 FROM gate_approvals WHERE status='approved'").fetchone()
     assert e.decide("pay.refund", BAD["args"]).action == "needs_approval" and e.decide("pay.refund", REAL).action == "needs_approval"
     assert not events("human_approval")
 

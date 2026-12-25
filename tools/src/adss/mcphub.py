@@ -159,17 +159,17 @@ class Hub:
 
     def _engine(self, person: dict) -> gate.Engine:
         """One trust level per person, shared by all their agents. Streamable HTTP here keeps no session, and a client name
-        is only a header: an agent that read a hostile ticket could reset its taint by renaming itself or reconnecting."""
+        is only a header: an agent that read a hostile ticket could reset its taint by renaming itself or reconnecting.
+        The policy is made anew for each call, from the catalog and the role of now. Only the trust level, the session and the count of calls last."""
         key, now = person["id"], time.time()
         if now - self.last.get(key, now) > IDLE_RESET:
             self.engines.pop(key, None)
         self.last[key] = now
+        pol = gate.Policy(f"{self.cat.agent}:{person['id']}", self.cat.servers, {n: self.cat.tools[n].policy() for n in self.cat.visible(person["role"])},
+                          "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
         if key not in self.engines:
-            names = self.cat.visible(person["role"])
-            pol = gate.Policy(f"{self.cat.agent}:{person['id']}", {s: {} for s in self.cat.servers},
-                              {n: self.cat.tools[n].policy() for n in names},
-                              "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
             self.engines[key] = gate.Engine(pol, self.state)
+        self.engines[key].policy = pol
         return self.engines[key]
 
     def credentials(self, person: dict, token: str, tool: str, risk: str) -> tuple[dict, str]:
@@ -222,6 +222,8 @@ class Hub:
                            "然后用相同的参数重试")
         headers, ref = self.credentials(person, token, tool, d.risk)
         t = self.cat.tools[tool]
+        if why := self.state.killed(eng.policy.agent):  # last look before something goes out
+            raise HubError(f"ADSS 拒绝：Kill Switch 已启用：{why}")
         try:
             r = await self.send(self.cat.servers[t.server], headers, t.name, args)
         except Exception as e:  # an error message is content from the server too

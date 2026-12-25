@@ -3,13 +3,13 @@ import json
 import re
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from adss import assets, deploy, people
-from adss.store import db
+from adss.store import db, today
 
 from conftest import REASONS
 
@@ -64,10 +64,10 @@ def test_a_signed_risk_acceptance_is_the_exception_and_its_end_ends_the_approval
     assets.sign_risk(rid, "sec")
     assert assets.approve(aid, "sec") == "approved"
     with db(assets.SCHEMA) as c:
-        c.execute("UPDATE risks SET expires=?", ((date.today() - timedelta(1)).isoformat(),))
+        c.execute("UPDATE risks SET expires=?", ((today() - timedelta(1)).isoformat(),))
     assert assets.validity(aid).reason == "exception_ended"
     with db(assets.SCHEMA) as c:  # the review is late too: identity.issue() gives a late review days of grace, and none to an exception that ended
-        c.execute("UPDATE assets SET next_review=?", ((date.today() - timedelta(1)).isoformat(),))
+        c.execute("UPDATE assets SET next_review=?", ((today() - timedelta(1)).isoformat(),))
     assert assets.validity(aid).reason == "exception_ended"
 
 

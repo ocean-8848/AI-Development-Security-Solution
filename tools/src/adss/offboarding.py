@@ -1,19 +1,24 @@
-"""K12 offboarding: the identities, secrets and scheduled tasks of one person, and what became of each of them.
+"""K12 offboarding: what one person owns, what still rests on their yes, and what became of each of them.
 
-After a person leaves, each item needs one of three results: handed over, switched off, or accepted for a limited time (USE-16, IAM-23).
-Until then its identity gets no token and its task may not run.
+After a person leaves, each identity, secret and task needs one of three results: handed over, switched off, or accepted for a limited time (USE-16, IAM-23).
+Until then its identity gets no token and its task may not run. What the person approved for a time, and is not used up, stops to count the same day:
+the component that owns the record sees to that. Here it is listed until somebody else confirms it or it is ended.
 """
 from __future__ import annotations
 
 import time
 
-from . import identity, people, secretstore
+from . import assets, decision, identity, people, secretstore, triage, verify
 from .models import printable
-from .store import db, emit, rows
+from .store import db, emit, rows, today
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS scheduled_tasks(id TEXT PRIMARY KEY, agent TEXT, owner TEXT, schedule TEXT, state TEXT);
 CREATE TABLE IF NOT EXISTS handovers(kind TEXT, item TEXT, from_person TEXT, to_person TEXT, by TEXT, at REAL);"""
 KINDS = {"identity": "身份", "secret": "密钥", "task": "定时任务"}
+# What rests on the yes of a person: how somebody else confirms it. None of them can be handed over: another person has to look and decide.
+GRANTS = {"exception": ("批准的例外", "offboard exempt，由另一名安全人员重新批准"), "risk": ("签署的风险接受", "asset sign-risk，由同一角色的在职人员签署"),
+          "review": ("进行中的复核", "decision review，由另一人从证据开始"), "request": ("进行中的带外核验", "verify，由另一人重做回拨或批准"),
+          "triage": ("自动关闭告警的授权", "triage level，由另一名安全人员批准")}
 OPEN = "未核销"
 
 
@@ -62,8 +67,16 @@ def _item(kind: str, item: str) -> dict:
     raise OffboardingError(f"没有这一项：{kind} {item}")
 
 
+def _grants(person: str) -> list[dict]:
+    """What still rests on this person. The entry goes when somebody else confirmed it, or when it ended."""
+    return [{"kind": k, "id": i} for k, ids in (
+        ("exception", [f"{x['kind']}:{x['item']}" for x in people.exceptions_by(person)]), ("risk", [r["id"] for r in assets.signed_by(person) if r["missing"] or people.active(person)]),
+        ("review", decision.in_review(person)), ("request", [r["id"] for r in verify.in_progress(person) if r["missing"] or people.active(person)]),
+        ("triage", triage.allowed_by(person))) for i in ids]
+
+
 def items(person: str) -> list[dict]:
-    """What this person owns, and what was handed over from them."""
+    """What this person owns, what was handed over from them, and what rests on their yes."""
     here = {p["id"] for p in people.listing() if p["active"]}
     out, now = [], _all()
     for x in now:
@@ -73,6 +86,7 @@ def items(person: str) -> list[dict]:
     with db(SCHEMA) as c:
         moved = {(r["kind"], r["item"]) for r in c.execute("SELECT kind, item FROM handovers WHERE from_person=?", (person,))}
     out += [{**x, "state": "已移交", "until": None} for x in now if (x["kind"], x["id"]) in moved and x["owner"] != person]
+    out += [{**x, "owner": person, "on": True, "state": "在用" if person in here else OPEN, "until": None} for x in _grants(person)]
     return sorted(out, key=lambda x: (x["kind"], x["id"]))
 
 
@@ -105,6 +119,12 @@ def transfer(kind: str, item: str, to: str, by: str) -> str:
 
 
 def stop(kind: str, item: str, reason: str) -> None:
+    if kind == "exception":
+        return people.withdraw_exception(*item.partition(":")[::2], reason)
+    if kind in ("risk", "review", "triage"):
+        end = {"risk": assets.close_risk, "review": decision.drop_reviews, "triage": triage.lower}[kind]
+        end(item, reason)
+        return None
     _item(kind, item)
     if kind == "identity":
         identity.revoke_agent(item, reason)
@@ -121,7 +141,7 @@ def exempt(kind: str, item: str, by: str, days: int, reason: str) -> None:
 
 
 def register(sub) -> None:
-    p = sub.add_parser("offboard", help="K12 离职核销：某人名下的身份、密钥和定时任务")
+    p = sub.add_parser("offboard", help="K12 离职核销：某人名下的身份、密钥和定时任务，以及依赖此人批准的记录")
     s = p.add_subparsers(dest="action", required=True)
     s.add_parser("list", help="列出某人名下的每一项和状态；有未核销的项时返回 1").add_argument("person")
     x = s.add_parser("add-task", help="登记定时任务")
@@ -129,7 +149,7 @@ def register(sub) -> None:
     s.add_parser("may-run", help="调度器在每次运行前调用；不能运行时返回 2").add_argument("task")
     for n, h in (("transfer", "移交"), ("stop", "停用"), ("exempt", "批准限时的例外")):
         x = s.add_parser(n, help=h)
-        x.add_argument("kind", choices=sorted(KINDS)), x.add_argument("item"), x.add_argument("--by", required=True)
+        x.add_argument("kind", choices=sorted({*KINDS, *GRANTS} - {"request"} if n == "stop" else KINDS)), x.add_argument("item"), x.add_argument("--by", required=True)
         if n == "transfer":
             x.add_argument("--to", required=True)
         else:
@@ -141,8 +161,9 @@ def register(sub) -> None:
         if a.action == "list":
             found = items(a.person)
             for x in found:
-                until = time.strftime("（到 %Y-%m-%d）", time.localtime(x["until"])) if x["state"] == "例外" else ""
-                print(f"{x['state']}{until}  {KINDS[x['kind']]}  {printable(x['id'])}")
+                until = f"（到 {today(x['until'])}）" if x["state"] == "例外" else ""
+                print(f"{x['state']}{until}  {KINDS.get(x['kind']) or GRANTS[x['kind']][0]}  {printable(x['id'])}"
+                      + (f"（{GRANTS[x['kind']][1]}）" if x["state"] == OPEN and x["kind"] in GRANTS else ""))
             left = sum(x["state"] == OPEN for x in found)
             print(f"共 {len(found)} 项，未核销 {left} 项")
             return 1 if left else 0

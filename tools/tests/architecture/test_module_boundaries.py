@@ -1,10 +1,21 @@
 """Which module may use what of another one. The rules have no list of exceptions: a finding is fixed in the product code.
+What the rules cannot read is forbidden too. The few places that need such a form are named one by one in UNREADABLE and OTHER_TABLES, with the reason.
 
 Each rule is also asked about a wrong example, so that a rule that finds nothing is known to look."""
 import code_map as c
 import pytest
 
 SRC = c.sources()
+ARGS, FIELDS = "the names are keys of a table in the same module, the object holds the arguments of the command line", "the names are declared fields, the object is a record and not a module"
+UNREADABLE = {
+    "adss.cli importlib": "the entry loads the one module that its table names for the command; code_map counts every name in the table as an import",
+    "adss.aiclient.run getattr(a, k)": ARGS, "adss.baseline.run getattr(a, c)": ARGS, "adss.secrets_command.run getattr(a, k)": ARGS,
+    "adss.design.extract getattr(facts, f'{k}_quote')": FIELDS, "adss.design.extract setattr(facts, f'{k}_quote')": FIELDS, "adss.design.grading getattr(x, f'{k}_quote')": FIELDS,
+    "adss.gate._rules getattr(tp, k)": FIELDS, "adss.gate.check_facts getattr(tp, k)": FIELDS, "adss.insight.judge getattr(op, k)": FIELDS, "adss.mcphub.policy getattr(self, k)": FIELDS,
+    "adss.gate.import_old_state SQL": "the tables are in gate.db, the file of an older version; the names come from OLD_TABLES in the same module"}
+OTHER_TABLES = {
+    "adss.gate.import_old_state": "the same: `drills` in gate.db is not the table of adss.phish",
+    "adss.store._move_tables": "the database layer renames a table of an older version before any module opens it; the owner would come too late, because the other module may create the name first"}
 
 
 def test_no_import_cycle():
@@ -19,7 +30,7 @@ def test_no_private_member_of_another_module():
 
 
 def test_no_sql_on_a_table_of_another_module():
-    found = c.foreign_sql(SRC)
+    found = c.foreign_sql(SRC, OTHER_TABLES)
     assert not found, f"{len(found)} places:\n" + "\n".join(found)
 
 
@@ -43,6 +54,12 @@ def test_only_the_command_line_loads_modules_by_name():
     assert [n for n, m in c.read(SRC).items() if m.dynamic] == ["adss.cli"]
 
 
+def test_what_cannot_be_read_is_forbidden():
+    """A module, a member or a table whose name is put together at run time. Both ways: a reason without its place goes too."""
+    assert set(c.unreadable(SRC)) == set(UNREADABLE) and all(UNREADABLE.values())
+    assert {x.partition(":")[0] for x in c.foreign_sql(SRC)} == {x.rpartition(".")[0] for x in OTHER_TABLES} and all(OTHER_TABLES.values())
+
+
 def test_the_command_line_is_imported_by_nobody():
     assert not [n for n, to in c.imports(SRC).items() if "adss.cli" in to]
 
@@ -62,6 +79,11 @@ def two(a: str, b: str = "", **more) -> dict:
     two("from . import b", "import importlib\nimportlib.import_module('p.a')"),
     two("from . import b", "from importlib import import_module\nNAMES = {'x': ('a', 'help')}\nimport_module(f'p.{NAMES}')"),
     two("from . import b", "from . import c", c="from . import a"),
+    two("from . import b", "from importlib import __import__ as load\ndef f():\n    return load('p.a', fromlist=['x'])"),
+    two("from . import b", "import importlib as i\ni.import_module('p' + '.a')"),
+    two("from . import b", "import builtins\nbuiltins.__import__('p.a')"),
+    two("from . import b", "import sys\nsys.modules['p.a']"),
+    two("from . import b", "from sys import modules\nmodules['p.a']"),
     {"p": "", "p.a": "from q import b", "q": "", "q.b": "from p.a import x"}])
 def test_a_cycle_is_found(src):
     assert len(c.cycles(c.imports(src))) == 1
@@ -86,6 +108,8 @@ CLASS = "class Base:\n    def _hook(self): pass\n    def run(self): self._x = 1\
     ("from .b import Base\nclass C(Base):\n    def _hook(self): pass", CLASS),
     ("from . import b\nclass C(b.Base):\n    def go(self): super()._hook()", CLASS),
     ("from . import b\nclass C(b.Base):\n    def go(self): self._hook()", CLASS),
+    ("from . import b\nz = b\n_f = 1\nz._f()", "def _f(): pass"),
+    ("def g():\n    from . import b\n    z = y = b\n    return z._f", "_f = 1"),
     ("from .b import Base\nBase()._x", CLASS)])
 def test_a_private_use_is_found(a, b):
     assert len(c.private_uses(two(a, b))) == 1
@@ -103,9 +127,35 @@ TABLE = 'SCHEMA = """CREATE TABLE IF NOT EXISTS things(id TEXT);\nCREATE TABLE I
     'c.execute("SELECT * FROM things WHERE id=?")', 'c.execute("SELECT 1 FROM mine m JOIN more_things t ON 1")', 'c.execute("INSERT OR REPLACE INTO things VALUES(?)")',
     'c.execute("UPDATE things SET id=1")', 'c.execute(f"DELETE FROM things WHERE {x}")', 'c.execute("SELECT * " + "FROM things")', 'c.execute("select id from things")',
     'c.execute("SELECT * FROM mine, things")', 'c.execute("ALTER TABLE things ADD COLUMN x")', 'c.execute("CREATE INDEX IF NOT EXISTS i ON things(id)")',
-    'for t in ("things", "mine"):\n    c.execute(f"DELETE FROM {t}")'])
+    'for t in ("things", "mine"):\n    c.execute(f"DELETE FROM {t}")',
+    'T = "things"\ndef f():\n    c.execute("SELECT * FROM " + T)', 'T = "thi" + "ngs"\ndef f():\n    c.execute(f"SELECT * FROM {T}")', 'def f():\n    t = "things"\n    c.execute("SELECT * FROM %s" % t)',
+    'ALL = {"a": "things"}\ndef f(k):\n    x = ALL\n    c.execute("DELETE FROM {}".format(x))', 'c.execute(" ".join(["SELECT *", "FROM", "things"]))',
+    'from .b import NAME\ndef f():\n    c.execute(f"SELECT * FROM {NAME}")', 'from . import b\ndef f():\n    c.execute(f"SELECT * FROM {b.NAME}")'])
 def test_foreign_sql_is_found(a):
-    assert len(c.foreign_sql(two('S = "CREATE TABLE IF NOT EXISTS mine(id TEXT)"\n' + a, TABLE))) == 1
+    assert len(c.foreign_sql(two('S = "CREATE TABLE IF NOT EXISTS mine(id TEXT)"\n' + a, TABLE + "\nNAME = 'things'"))) == 1
+
+
+FORMS = ["getattr(b, name)", "getattr(b, '_' + 'f')()", "setattr(b, name, 1)", "g = getattr\ng(b, '_f')", "eval('b._f')", "exec(text)", "compile(text, '', 'exec')", "globals()['b']", "vars(b)['_f']",
+         "b.__dict__['_f']", "from operator import attrgetter\nattrgetter('_f')(b)", "import importlib", "from importlib import import_module as z", "from importlib import util", "import runpy",
+         "from builtins import __import__ as z", "import sys\nsys.modules", "def f(t):\n    c.execute(f'SELECT * FROM {t}')", "def f(t):\n    c.execute('SELECT * FROM ' + t.name)",
+         "def f(t):\n    c.execute('SELECT * FROM thi' + t)", "def f(t):\n    q = 'SELECT * FROM '\n    c.execute(q + t)", "def f():\n    c.execute('DROP TABLE %s' % other())"]
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_form_that_cannot_be_read_is_found(form):
+    assert c.unreadable(two("from . import b\n" + form))
+
+
+def test_forms_that_can_be_read_pass():
+    assert not c.unreadable(two("import re\nfrom importlib import resources, metadata\nimport importlib.resources\nre.compile('x')\ngetattr(x, 'name', None)\n"
+                                "def f(state):\n    for t in ('a', 'b'):\n        c.execute(f'DELETE FROM {t} WHERE x=?')\n    c.execute('SELECT * FROM a' + (' WHERE state=?' if state else ''))"))
+
+
+def test_the_three_combined():
+    """A cycle, a private call and a foreign table, each through a form that is not an import, a name or a literal."""
+    src = two("from . import b\nTABLE = 'things'\ndef probe(c):\n    name = '_answer'\n    return getattr(b, name)(), c.execute('SELECT * FROM ' + TABLE).fetchone()",
+              "from importlib import __import__ as load\nSCHEMA = 'CREATE TABLE IF NOT EXISTS things(id INTEGER)'\ndef _answer():\n    return load('p.a', fromlist=['probe']).__name__")
+    assert c.cycles(c.imports(src)) and c.foreign_sql(src) and [x for x in c.unreadable(src) if "getattr" in x] and [n for n, m in c.read(src).items() if m.dynamic] == ["p.b"]
 
 
 def test_own_sql_and_plain_words_pass():

@@ -121,9 +121,14 @@ ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _re
 # ---------- checks: did the action take effect? Each reads the state that the gateways and services use, and returns what is still open ----------
 # An action that ran is "issued". Only after its check found nothing open is it "done" (AGT-23, DET-16). snapshot stops nothing and has no check.
 
+class Unseen(str):
+    """Something open that no program here can look at. Only about this the word of a person counts."""
+
+
 def _agent_stopped(agent: str, wait: float | None = None) -> list[str]:
     from .gate import State
-    return State().confirm_stop(agent, wait)["left"]
+    s = State()
+    return s.confirm_stop(agent, wait)["left"] if s.killed(agent) else [f"{agent} 没有处在停止状态：停止命令已经解除，或者没有下达"]
 
 
 def _identity_ended(agent: str) -> list[str]:
@@ -138,7 +143,7 @@ def _identity_ended(agent: str) -> list[str]:
 def _secrets_ended(agent: str) -> list[str]:
     from . import secretstore
     return [f"密钥 {s['name']} 仍然可以取用" for s in secretstore.listing() if agent in s["allow"] and s["state"] == "active"] + \
-           [f"{agent} 在 24 小时内取走过 {n} 的值，停用条目不会让它失效。在提供方吊销后确认" for n in secretstore.delivered(agent)]
+           [Unseen(f"{agent} 在 24 小时内取走过 {n} 的值，停用条目不会让它失效。在提供方吊销后确认") for n in secretstore.delivered(agent)]
 
 
 def _secret_ended(name: str) -> list[str]:
@@ -222,20 +227,33 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
     return case
 
 
+def _left(step: dict, wait: float | None = None) -> list[str]:
+    """What is still open for an automatic step, read now. A check that fails confirms nothing."""
+    try:
+        return CHECKS[step["do"]](**step["with"], **({"wait": wait} if step["do"] == "kill_agent" else {}))
+    except Exception as e:  # noqa: BLE001 - not able to look is not the same as nothing left
+        return [Unseen(f"无法核实：{type(e).__name__}: {printable(str(e))}")]
+
+
+def _seen(left: list[str]) -> list[str]:
+    """What the program itself sees as not stopped. No note of a person outweighs it."""
+    return [x for x in left if not isinstance(x, Unseen)]
+
+
 def _check_effects(case: str, by: str) -> None:
-    """Look at every step that was issued, also when it was confirmed before: somebody may have switched the thing on again since. Then the step is
-    open again. What a person confirmed by hand stays as it is: the program could not see it then and cannot now. A check that fails confirms nothing."""
+    """Look at every step that was issued, also when it was confirmed before, by the program or by a person: somebody may have switched the thing on
+    again since. Then the step is open again. The word of a person stands only for what the program cannot see."""
     for s in show(case)["steps"]:
-        if s["status"] != "issued" and not (s["status"] == "done" and s["issued"] and not s["by_hand"]):
-            continue
         step = json.loads(s["step"])
-        try:
-            left = CHECKS[step["do"]](**step["with"])
-        except Exception as e:  # noqa: BLE001 - not able to look is not the same as nothing left
-            left = [f"无法核实：{type(e).__name__}: {printable(str(e))}"]
+        if step.get("do") not in CHECKS or s["status"] != "issued" and not (s["status"] == "done" and s["issued"]):
+            continue
+        left = _left(step)
+        if s["by_hand"]:
+            left = _seen(left)
         if s["status"] == "done" and not left:
             continue
         with db(SCHEMA) as c:
+            c.execute("DELETE FROM case_receipts WHERE case_id=? AND n=?", (case, s["n"]))  # what it said turned out to be wrong
             c.execute("UPDATE case_steps SET status=?, at=? WHERE case_id=? AND n=?", ("issued" if left else "done", now_iso(), case, s["n"]))
             c.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (None if left else time.time(), case, s["n"]))
         emit("playbook_effect", "playbook", case=case, step=step["do"], confirmed=not left, left=left, user=by)
@@ -254,11 +272,7 @@ def verify(case: str, by: str) -> dict:
 
 def open_effects(s: dict) -> list[str]:
     """For people: what is still open for an issued step, read now."""
-    step = json.loads(s["step"])
-    try:
-        return CHECKS[step["do"]](**step["with"], **({"wait": 0} if step["do"] == "kill_agent" else {})) or ["核实已经通过，运行 respond verify 记录"]
-    except Exception as e:  # noqa: BLE001
-        return [f"无法核实：{type(e).__name__}"]
+    return _left(json.loads(s["step"]), 0) or ["核实已经通过，运行 respond verify 记录"]
 
 
 def _settle(case: str, by: str, first: bool) -> None:
@@ -278,7 +292,8 @@ def _settle(case: str, by: str, first: bool) -> None:
 
 
 def finish(case: str, n: int, by: str, note: str) -> dict:
-    """A person did step `n` by hand: a manual step, or one that failed. The caller has authenticated `by`."""
+    """A person did step `n` by hand: a manual step, one that failed, or one whose effect no program can see. The caller has authenticated `by`.
+    While the program sees that the thing still runs, the note is kept and the step stays open."""
     if people.get(by)["role"] not in ROLES:
         raise ValueError("只有安全人员可以完成处置步骤")
     if not note.strip():
@@ -289,11 +304,17 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
     s = next((x for x in c["steps"] if x["n"] == n), None)
     if not s or s["status"] not in ("todo", "failed", "issued"):
         raise ValueError(f"{case} 的第 {n} 步不存在，或者已经完成")
+    step, now = json.loads(s["step"]), time.time()
+    against = _seen(_left(step, 0)) if step.get("do") in CHECKS else []
+    status = s["status"] if against else "done"
     with db(SCHEMA) as x:
-        x.execute("UPDATE case_steps SET status='done', result=?, at=? WHERE case_id=? AND n=?", (f"{s['result']} → {by}：{printable(note, 400)}", now_iso(), case, n))
-        x.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (time.time(), case, n))
-        x.execute("INSERT OR REPLACE INTO case_receipts VALUES(?,?,?,?)", (case, n, by, time.time()))
-    emit("playbook_step", "playbook", case=case, step=json.loads(s["step"]).get("do", "manual"), status="done", by_hand=True, user=by, note=note)
+        x.execute("UPDATE case_steps SET status=?, result=?, at=? WHERE case_id=? AND n=?", (status, f"{s['result']} → {by}：{printable(note, 400)}", now_iso(), case, n))
+        if not against:
+            if step.get("do") in CHECKS:  # a step that failed has no entry yet; with one, it is looked at again like the others
+                x.execute("INSERT OR IGNORE INTO case_effects VALUES(?,?,?,NULL)", (case, n, now))
+            x.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (now, case, n))
+            x.execute("INSERT OR REPLACE INTO case_receipts VALUES(?,?,?,?)", (case, n, by, now))
+    emit("playbook_step", "playbook", case=case, step=step.get("do", "manual"), status=status, by_hand=True, user=by, note=note, against=against)
     _settle(case, by, first=False)
     return show(case)
 
@@ -396,7 +417,9 @@ def register(sub) -> None:
             return steps(run(a.playbook, found | dict(x.split("=", 1) for x in a.params), a.by, a.alert))
         elif a.action == "done":
             people.login(a.by)
-            finish(a.case, a.step, a.by, a.note)
+            c = finish(a.case, a.step, a.by, a.note)
+            if next(x for x in c["steps"] if x["n"] == a.step)["status"] != "done":
+                print("说明已经记录，但这一步没有算完成：程序核实到它仍未停止。处理后运行 respond verify")
             return steps(a.case)
         elif a.action == "verify":
             people.login(a.by)

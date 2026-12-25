@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from . import people
+from .models import UNKNOWN_SOURCE
 from .store import canonical, db, emit, new_id, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY, spec TEXT, state TEXT);
@@ -20,6 +21,7 @@ CREATE TABLE IF NOT EXISTS decision_basis(decision TEXT PRIMARY KEY, provider TE
 CREATE TABLE IF NOT EXISTS decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version));
 CREATE TABLE IF NOT EXISTS knowledge_shifts(scenario TEXT, doc TEXT, version TEXT, PRIMARY KEY(scenario, doc, version));
 CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, decision TEXT, kind TEXT, person TEXT, own TEXT, final TEXT, reason TEXT, seconds REAL, at REAL);
+CREATE TABLE IF NOT EXISTS review_openers(decision TEXT, person TEXT, at REAL, PRIMARY KEY(decision, person));
 CREATE TABLE IF NOT EXISTS appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL);"""
 NO_KNOWLEDGE = "无"  # written into the record when a decision used no knowledge source, so that a gap in the record is not taken for "none"
 SAMPLE = {"A1": 0.0, "A2": 0.02, "A3": 0.05}   # BIZ-12
@@ -74,11 +76,11 @@ def _allowed(s: dict, result) -> bool:
 
 
 def _refs(knowledge) -> list[tuple[str, str]]:
-    """[document@version, …] as pairs. An empty list says that no knowledge source was used."""
+    """[document@version, …] as pairs. An empty list says that no knowledge source was used; UNKNOWN_SOURCE says that nobody knows which."""
     if not isinstance(knowledge, (list, tuple)):
         raise DecisionError("决策记录要写知识源版本：文档编号@版本 的列表；没有用到知识源时写空列表（BIZ-11）")
-    out = [x.rpartition("@")[::2] if isinstance(x, str) else ("", "") for x in knowledge]
-    if bad := [x for x, (doc, version) in zip(knowledge, out) if not doc.strip() or not version.strip()]:
+    out = [(x, "") if x == UNKNOWN_SOURCE else x.rpartition("@")[::2] if isinstance(x, str) else ("", "") for x in knowledge]
+    if bad := [x for x, (doc, version) in zip(knowledge, out) if x != UNKNOWN_SOURCE and (not doc.strip() or not version.strip())]:
         raise DecisionError(f"知识源要写成 文档编号@版本：{bad[0]!r}（BIZ-11）")
     return sorted(set(out)) or [(NO_KNOWLEDGE, "")]
 
@@ -168,6 +170,7 @@ def record(did: str) -> dict:
 def _takes_effect(c, did: str, final: str) -> None:
     c.execute("UPDATE decisions SET final=?, state='final' WHERE id=?", (final, did))
     c.execute("UPDATE decision_basis SET effective=? WHERE decision=?", (time.time(), did))
+    c.execute("DELETE FROM review_openers WHERE decision=?", (did,))  # whoever still had it open has nothing left to decide
 
 
 def open_case(did: str, person: str) -> dict:
@@ -176,11 +179,13 @@ def open_case(did: str, person: str) -> dict:
     d = _load(did)
     with db(SCHEMA) as c:
         c.execute("UPDATE decisions SET seen=? WHERE id=?", (time.time(), did))
+        c.execute("INSERT OR REPLACE INTO review_openers VALUES(?,?,?)", (did, person, time.time()))
     return {k: d[k] for k in ("id", "scenario", "subject", "input", "evidence")} | {"outcomes": _scenario(d["scenario"])["outcomes"]}
 
 
 def own_judgement(did: str, person: str, own: str) -> dict:
     """Second step: the reviewer's own result is fixed, then the AI conclusion appears."""
+    people.get(person)
     d = _load(did)
     if not d["seen"]:
         raise DecisionError("先查看证据")
@@ -196,6 +201,7 @@ def own_judgement(did: str, person: str, own: str) -> dict:
 
 def finish(did: str, person: str, final: str, reason: str = "") -> None:
     """Third step. A different result from the AI, or a change of mind, needs a reason."""
+    people.get(person)
     d = _load(did)
     with db(SCHEMA) as c:
         r = c.execute("SELECT * FROM reviews WHERE decision=? AND person=? AND final IS NULL", (did, person)).fetchone()
@@ -207,10 +213,35 @@ def finish(did: str, person: str, final: str, reason: str = "") -> None:
             raise DecisionError("修改 AI 结论或自己的判断时，必须写理由")
         c.execute("UPDATE reviews SET final=?, reason=? WHERE id=?", (final, reason, r["id"]))
         c.execute("UPDATE decisions SET seen=NULL WHERE id=?", (did,))  # the next person must look at the evidence too
+        c.execute("DELETE FROM review_openers WHERE decision=?", (did,))
         if d["state"] != "final" or final != d["final"]:
             _takes_effect(c, did, final)
     emit("decision_reviewed", "decision", id=did, kind=r["kind"], user=person, changed=final != d["ai_result"], seconds=round(r["seconds"], 1),
          switched=final != r["own"])
+
+
+def in_review(person: str) -> list[str]:
+    """Decisions whose review this person began and did not finish, while the review is still needed. What they wrote so far takes no effect."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT decision FROM reviews r JOIN decisions d ON d.id=r.decision WHERE person=:p AND r.final IS NULL AND (d.state='pending' OR kind='qa') "
+                                        "UNION SELECT decision FROM review_openers WHERE person=:p ORDER BY 1", {"p": person})]
+
+
+def drop_reviews(did: str, reason: str) -> int:
+    """Discard what people who left began on this decision, so that somebody else starts with the evidence. The review of a person who is here stays."""
+    _load(did)
+    with db(SCHEMA) as c:
+        gone = [p for p in {r[0] for r in c.execute("SELECT person FROM reviews WHERE decision=:d AND final IS NULL UNION SELECT person FROM review_openers WHERE decision=:d", {"d": did})}
+                if not people.active(p)]
+        for p in gone:
+            c.execute("DELETE FROM reviews WHERE decision=? AND person=? AND final IS NULL", (did, p))
+            c.execute("DELETE FROM review_openers WHERE decision=? AND person=?", (did, p))
+        if gone and not c.execute("SELECT 1 FROM review_openers WHERE decision=?", (did,)).fetchone():
+            c.execute("UPDATE decisions SET seen=NULL WHERE id=?", (did,))
+    if not gone:
+        raise DecisionError("这个决定没有离职人员留下的复核")
+    emit("review_dropped", "decision", id=did, users=sorted(gone), reason=reason)
+    return len(gone)
 
 
 def sample(sid: str, days: int = 30, rng: random.Random | None = None) -> list[str]:
@@ -323,9 +354,10 @@ def affected(sid: str, model: str | None = None, prompt: str | None = None, sinc
 
 
 def unversioned(sid: str) -> list[str]:
-    """Decisions that an earlier release recorded without knowledge versions."""
+    """Decisions that affected() cannot judge: an earlier release recorded them without knowledge versions, or they used something of unknown origin."""
     with db(SCHEMA) as c:
-        return [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND seeded IS NULL AND id NOT IN (SELECT decision FROM decision_knowledge) ORDER BY at", (sid,))]
+        return [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND seeded IS NULL AND (id NOT IN (SELECT decision FROM decision_knowledge) "
+                                        "OR id IN (SELECT decision FROM decision_knowledge WHERE doc=?)) ORDER BY at", (sid, UNKNOWN_SOURCE))]
 
 
 def appeal(did: str, text: str) -> str:
@@ -404,7 +436,7 @@ def register(sub) -> None:
             for d in affected(a.scenario, a.model, a.prompt, knowledge=a.knowledge):
                 print(f"{d['id']}  {d['subject']}  AI {d['ai_result']} → {d['final']}")
             if a.knowledge and (old := unversioned(a.scenario)):
-                print(f"另有 {len(old)} 条旧记录没有知识源版本，不能判断是否受影响：{'、'.join(old[:20])}")
+                print(f"另有 {len(old)} 条记录没有知识源版本，或来源未知，不能判断是否受影响：{'、'.join(old[:20])}")
                 return 1
         else:
             people.login(a.by)

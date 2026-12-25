@@ -23,7 +23,7 @@ from .install import SKILL_DIRS, lock_load, lock_put
 from .models import Severity, Verdict, home
 from .redaction import redact_sensitive
 from .scan import scan_path, tree_digest
-from .store import canonical, db, emit, now_iso, rows, sha
+from .store import canonical, db, emit, now_iso, rows, sha, today
 from .textrules import near
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS reg(name TEXT, version TEXT, publisher TEXT, digest TEXT, tree TEXT, state TEXT, submitted REAL, reviewer TEXT, report TEXT, manifest TEXT, sig TEXT, reason TEXT,
@@ -490,7 +490,7 @@ def register(sub) -> None:
             print(f"{a.name} 的负责人改为 {a.to}")
         elif a.action == "renew":
             people.login(a.by)
-            print(f"下次复审：{time.strftime('%Y-%m-%d', time.localtime(renew(a.name, a.by)['review_by']))}")
+            print(f"下次复审：{today(renew(a.name, a.by)['review_by'])}")
         elif a.action == "due":
             bad = due()
             for r in bad:

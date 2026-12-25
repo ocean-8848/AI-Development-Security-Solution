@@ -344,7 +344,7 @@ def test_biz11_older_records_without_versions_are_reported_not_hidden(staff, mon
     monkeypatch.setattr("sys.argv", ["adss", "decision", "trace", "refund", "--knowledge", "refund-rule@abc"])
     with pytest.raises(SystemExit) as e:
         cli.main()
-    assert e.value.code == 1 and "1 条旧记录没有知识源版本" in capsys.readouterr().out
+    assert e.value.code == 1 and "1 条记录没有知识源版本" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("bad,reason", [

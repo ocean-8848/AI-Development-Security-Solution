@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from adss import people, siem, triage
+from adss import assets, people, siem, triage
 from adss.llm import JudgeUnavailable
 from adss.store import Audit, db, emit
 
@@ -390,3 +390,40 @@ def test_a_failed_closing_leaves_no_record_of_triage(monkeypatch):
     assert siem.get(aid)["state"] == "open"
     with pytest.raises(ValueError, match="没有分诊"):
         triage.show(aid)
+
+
+# ---------- one part of AUD-25 at a time ----------
+
+def test_aud25_drawn_is_not_checked():
+    ready()
+    cfg = triage.load()
+    with db(triage.SCHEMA) as c:
+        c.executemany("INSERT INTO triage(id,alert,rule,at,decision) VALUES(?,?,'UC-08',?,'auto_close')", [(f"TR-{i}", f"AL-{i}", time.time() - WEEK) for i in range(30)])
+    n = triage.unchecked(cfg)
+    todo = triage.sample()
+    assert n == len(todo) > 1 and triage.unchecked(cfg) == n
+    triage.review(todo[0]["alert"], "bob", "benign", "核对了事件")
+    assert triage.unchecked(cfg) == n - 1
+
+
+@pytest.mark.parametrize("order", [("benign", "malicious"), ("malicious", "benign")])
+def test_aud25_one_real_attack_before_stops_the_closing(order):
+    ready()
+    old = [{"time": f"2026-01-0{n + 2}T00:00:{i:02}+00:00", "event": "decision", "agent": "inv", "session": f"old{n}"} for n in range(2) for i in range(12)]
+    for n, verdict in enumerate(order):  # two different alerts, so that one verdict does not replace the other
+        a = siem.as_alert(next(r for r in siem.load() if r["id"] == "UC-08"), "inv", old[n * 12:n * 12 + 12], 0)
+        with db(siem.SCHEMA) as c:
+            c.execute("INSERT OR REPLACE INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')", (*(a[k] for k in ("id", "rule", "title", "severity", "grp", "first", "last", "count")), json.dumps(a["evidence"]), ""))
+        siem.close(a["id"], "sec", "已确认", verdict=verdict)
+    aid = alert()
+    assert {x["verdict"] for x in triage.earlier(siem.get(aid))} == {"benign", "malicious"}
+    r = triage.run(aid, llm=answers())
+    assert r["decision"] == "suggest_close" and any("真实攻击" in w for w in r["why"])
+
+
+def test_aud25_an_affected_asset_that_is_not_settled_stops_the_closing():
+    ready()
+    aid = alert()
+    siem.affect(aid, [assets.add({"type": "agent", "name": "inv", "owners": {"business": "a", "technical": "b"}})], "sec")
+    r = triage.run(aid, llm=answers())
+    assert r["decision"] == "human" and r["why"] == ["有受影响的资产没有销账"] and siem.get(aid)["state"] == "open"

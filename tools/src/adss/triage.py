@@ -21,7 +21,7 @@ from .gate import catch_rate
 from .llm import JudgeUnavailable, ask, models
 from .models import printable
 from .redaction import redact_sensitive
-from .store import Audit, canonical, db, emit, new_id, rows, sha
+from .store import Audit, canonical, db, emit, new_id, rows, sha, timestamp
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,
  reason TEXT, objection TEXT, why TEXT, evidence TEXT, sampled INTEGER DEFAULT 0, reviewed TEXT);
@@ -77,7 +77,7 @@ def key_of(rule: str, cfg: dict, who: tuple[str, str]) -> str:
 # ---------- evidence: code asks the same questions every time ----------
 
 def _time(e: dict) -> float:
-    return datetime.fromisoformat(e["time"]).timestamp()
+    return timestamp(e["time"])
 
 
 def who_of(alert: dict) -> dict[str, set]:
@@ -289,7 +289,24 @@ def replay_problem(rule: str, cfg: dict, key: str) -> str:
 def level_of(rule: str, key: str) -> str:
     with db(SCHEMA) as c:
         r = c.execute("SELECT * FROM triage_levels WHERE rule=?", (rule,)).fetchone()
-    return r["level"] if r and r["key"] == key else "shadow"
+    if not r or r["key"] != key:
+        return "shadow"
+    # Somebody allowed the program to close alerts alone. When that person has left, nobody answers for it: it only suggests, until another one allows it
+    return "suggest" if r["level"] == "auto" and not people.active(r["person"]) else r["level"]
+
+
+def allowed_by(person: str) -> list[str]:
+    """Rules whose alerts are closed without a person because this one allowed it."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT rule FROM triage_levels WHERE level='auto' AND person=? ORDER BY rule", (person,))]
+
+
+def lower(rule: str, reason: str) -> None:
+    """Take the permission back. It only suggests from now on."""
+    with db(SCHEMA) as c:
+        if not c.execute("UPDATE triage_levels SET level='suggest' WHERE rule=? AND level='auto'", (rule,)).rowcount:
+            raise ValueError(f"{rule} 没有在自动关闭告警")
+    emit("triage_level", "triage", rule=rule, level="suggest", reason=reason)
 
 
 def set_level(rule: str, level: str, person: str, cfg: dict | None = None) -> None:

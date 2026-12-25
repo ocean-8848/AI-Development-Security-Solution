@@ -18,7 +18,7 @@ from .checks import HIGH, LOW, MED, Found, conclude, files, read
 from .models import Finding, Severity
 from .prgate import TEST, code_part
 from .secretstore import scan_lines
-from .store import emit
+from .store import emit, today
 from .textrules import scan_text
 
 BEGIN, END = "<!-- adss:code-standard begin -->", "<!-- adss:code-standard end -->"
@@ -178,7 +178,7 @@ def language(d: dict, path: str) -> str | None:
 
 
 def excepted(d: dict, rule: str, path: str, project: str = "") -> bool:
-    return any(x["rule"] == rule and fnmatch(path, x["path"]) and x.get("project", project) == project and x["until"] >= date.today() for x in d.get("exceptions") or [])
+    return any(x["rule"] == rule and fnmatch(path, x["path"]) and x.get("project", project) == project and x["until"] >= today() for x in d.get("exceptions") or [])
 
 
 def check_lines(d: dict, path: str, lines: list[tuple[int, str]]) -> list[Finding]:

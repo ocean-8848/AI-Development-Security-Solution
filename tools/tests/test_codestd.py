@@ -1,13 +1,14 @@
 """K13 secure coding standard: what agents read, whether it is still there, and the same rules on code."""
 import json
 import subprocess
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 import yaml
 
 from adss import baseline, codestd, hook
+from adss.store import today
 
 ROOT = Path(__file__).parent.parent
 STD = codestd.load()
@@ -89,7 +90,7 @@ def test_exception_ends(tmp_path):
     x = {"rule": "CS02", "path": "legacy/*.py", "approved_by": "ann", "reason": "r"}
     bad = {"legacy/a.py": [(1, "subprocess.run(c, shell=True)")]}
     for days, n in ((1, 0), (-1, 1)):
-        d = codestd.load(changed(tmp_path, lambda d: d.update(exceptions=[{**x, "until": date.today() + timedelta(days)}])))
+        d = codestd.load(changed(tmp_path, lambda d: d.update(exceptions=[{**x, "until": today() + timedelta(days)}])))
         assert len(codestd.feedback(d, bad)) == n
     assert codestd.feedback(d, {"other/a.py": bad["legacy/a.py"]})
 

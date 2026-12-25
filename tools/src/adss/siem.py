@@ -4,13 +4,12 @@ from __future__ import annotations
 import json
 import time
 from collections import defaultdict
-from datetime import datetime
 from pathlib import Path
 
 import yaml
 
 from .models import printable
-from .store import Audit, canonical, db, emit, joined, rows, sha
+from .store import Audit, canonical, db, emit, joined, rows, sha, timestamp, today
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);
@@ -67,7 +66,7 @@ def matches(where: dict, e: dict) -> bool:
 
 
 def _ts(e: dict) -> float:
-    return datetime.fromisoformat(e["time"]).timestamp()
+    return timestamp(e["time"])
 
 
 def _field(e: dict, name: str):
@@ -249,7 +248,7 @@ def _severity(r: dict, ev: list[dict]) -> str:
 
 
 def as_alert(r: dict, g: str, ev: list[dict], now: float) -> dict:
-    first = ev[0].get("time", datetime.fromtimestamp(now).date().isoformat())
+    first = ev[0].get("time", today(now).isoformat())
     return {"id": "AL-" + sha(canonical([r["id"], g, first]))[:8], "rule": r["id"], "title": r["title"], "severity": _severity(r, ev), "grp": g,
             "first": first, "last": ev[-1].get("time", first), "count": len(ev), "evidence": _short(ev),
             "playbook": r["each"][ev[0]["finding"]] if r.get("each") else r.get("playbook", "")}

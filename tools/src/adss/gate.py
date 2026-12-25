@@ -14,8 +14,7 @@ import sqlite3
 import sys
 import time
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import yaml
@@ -26,7 +25,7 @@ from .models import Verdict, home, printable
 from .people import at_terminal, human_confirms, human_types, login, record_approval
 from .redaction import redact_object
 from .scan import scan_tools, show, tool_fingerprint
-from .store import Audit, canonical, db, in_transaction, rows, sha
+from .store import Audit, canonical, db, in_transaction, rows, sha, today
 
 ACTIONS = ["allow", "allow_log", "needs_approval", "deny"]  # ordered by strictness. Old policy files write "approve"
 MATRIX = {  # handbook chapter 07, section 4.0.2
@@ -42,6 +41,10 @@ MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
 
 class PolicyError(RuntimeError):
     pass
+
+
+class Stopped(RuntimeError):
+    """The agent was stopped. The message is the reason."""
 
 
 # ---------- policy ----------
@@ -73,7 +76,7 @@ DECLARED = ("writes", "external", "reversible", "snapshot", "production", "chang
 
 
 def check_facts(name: str, tp) -> None:
-    """Also used by the hub, whose tools carry the same fields."""
+    """Also used by the hub, whose tools carry the same fields. Facts that contradict each other are refused: nobody can say which one is wrong."""
     for k in ("writes", "reversible", "snapshot"):
         if getattr(tp, k) not in (None, True, False) or isinstance(getattr(tp, k), int) and not isinstance(getattr(tp, k), bool):
             raise PolicyError(f"{name}：{k} 必须是 true 或 false")
@@ -93,6 +96,11 @@ def check_facts(name: str, tp) -> None:
     for k in ("amount_arg", "records_arg", "store"):
         if (v := getattr(tp, k)) is not None and (not isinstance(v, str) or not v):
             raise PolicyError(f"{name}：{k} 必须是非空的文字")
+    said = [*_change_facts(tp), *(["writes: true"] if tp.writes else [])]
+    if tp.writes is False and (against := _change_facts(tp) or ([f"risk: {tp.risk}"] if tp.risk >= "R2" else [])):
+        raise PolicyError(f"{name}：声明互相矛盾：writes 是 false，但 {'、'.join(against)} 说明它会写入")
+    if tp.risk == "R0" and said:
+        raise PolicyError(f"{name}：声明互相矛盾：R0 只能读取，但 {'、'.join(said)} 说明它会写入")
 
 
 @dataclass
@@ -196,8 +204,15 @@ def _holds(fact: bool | dict | None, args: dict) -> bool:
     return _no_match(fact, args) if isinstance(fact, dict) else fact is not False
 
 
+def _change_facts(tp) -> list[str]:
+    """Declared facts that only a tool that changes something can have."""
+    return [text for yes, text in ((tp.change not in (None, "none"), f"change: {tp.change}"), (tp.snapshot is True, "snapshot: true"),
+                                   (tp.reversible is False, "reversible: false")) if yes]
+
+
 def _writes(tp: ToolPolicy) -> bool:
-    return tp.risk >= "R2" or tp.writes is True  # R2 means a side effect, so `writes: false` cannot take it back
+    """R2 means a side effect, and so does every fact about a change. `writes: false`, or no `writes`, cannot take that back."""
+    return tp.risk >= "R2" or tp.writes is True or bool(_change_facts(tp))
 
 
 def _sent_level(tp: ToolPolicy, args: dict) -> str:
@@ -271,11 +286,18 @@ CREATE TABLE IF NOT EXISTS gate_killed(agent TEXT PRIMARY KEY, reason TEXT);
 CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);
 CREATE TABLE IF NOT EXISTS gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name));
 CREATE TABLE IF NOT EXISTS gate_running(id TEXT PRIMARY KEY, agent TEXT, kind TEXT, host TEXT, pid INTEGER, started REAL);
-CREATE TABLE IF NOT EXISTS gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL);"""
+CREATE TABLE IF NOT EXISTS gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL);
+CREATE TABLE IF NOT EXISTS gate_order(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, id TEXT);
+CREATE INDEX IF NOT EXISTS gate_order_id ON gate_order(kind, id);"""
 STOP_LIMIT = 300        # AGT-23: seconds from the command to the confirmed effect
 NOT_STOPPED = "没有对它生效的停止命令"
 STOP_WAIT = 4.0         # how long a stop command waits for the confirmation before it reports "not confirmed yet"
-_MINE = "(:a='*' OR {0}=:a OR substr({0}, 1, length(:a)+1)=:a||':')"  # the shared gateway names its sessions <gateway>:<person>
+_COVERS = "({stop}='*' OR {agent}={stop} OR substr({agent}, 1, length({stop})+1)={stop}||':')"  # the shared gateway names its sessions <gateway>:<person>
+_ASKED_BY = "json_extract(gate_approvals.detail,'$.agent')"
+# What came first is read from gate_order, never from a clock: one number for each stop, call and request, given inside the transaction that writes it.
+# A request from before the latest stop of its agent is void for good, also after the agent runs again.
+_AFTER_STOP = ("NOT EXISTS(SELECT 1 FROM gate_order s WHERE s.kind='stop' AND " + _COVERS.format(stop="s.id", agent=_ASKED_BY) +
+               " AND s.seq>COALESCE((SELECT o.seq FROM gate_order o WHERE o.kind='request' AND o.id=gate_approvals.id), 0))")
 OLD_TABLES = {  # gate.db of earlier versions: table -> how one row goes into the shared database
     "killed": "INSERT OR IGNORE INTO gate_killed(agent, reason) VALUES(:agent, :reason)",
     "approvals": "INSERT OR IGNORE INTO gate_approvals VALUES(:id, :session, :digest, :detail, :created, :status)",
@@ -320,20 +342,22 @@ class State:
             raise RuntimeError("State 不能在未提交的事务中使用")
         import_old_state()
         with db(write=False) as c:
-            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_stops'").fetchone()
+            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_order'").fetchone()
         if not ready:
             with db(SCHEMA):
                 pass
 
     def request(self, session: str, digest: str, detail: dict, drill: tuple[dict, str] | None = None) -> str:
-        """`drill` is (detail, why). The approver sees it first when they open this request."""
+        """`drill` is (detail, why). The approver sees it first when they open this request. Raises Stopped: the switch is read in the same transaction."""
         with db() as c:
-            row = c.execute("SELECT id FROM gate_approvals WHERE session=? AND digest=? AND status='pending' AND created>?",
+            self._refuse_stopped(c, str(detail.get("agent", "")))
+            row = c.execute(f"SELECT id FROM gate_approvals WHERE session=? AND digest=? AND status='pending' AND created>? AND {_AFTER_STOP}",
                             (session, digest, time.time() - APPROVAL_TTL)).fetchone()
             if row:
                 return row[0]
             rid = secrets.token_hex(4)
             c.execute("INSERT INTO gate_approvals VALUES(?,?,?,?,?,'pending')", (rid, session, digest, canonical(detail), time.time()))
+            self._next(c, "request", rid)
             if drill:
                 c.execute("INSERT INTO gate_drills VALUES(?,?,?,NULL)", (rid, canonical(drill[0]), drill[1]))
             return rid
@@ -355,26 +379,27 @@ class State:
     def pending(self) -> list[tuple[str, dict, float]]:
         with db(write=False) as c:
             return [(i, json.loads(d), at) for i, d, at in c.execute(
-                "SELECT id, detail, created FROM gate_approvals WHERE status='pending' AND created>? ORDER BY created",
+                f"SELECT id, detail, created FROM gate_approvals WHERE status='pending' AND created>? AND {_AFTER_STOP} ORDER BY created",
                 (time.time() - APPROVAL_TTL,))]
 
     def resolve(self, rid: str, approved: bool) -> bool:
         with db() as c:
-            return c.execute("UPDATE gate_approvals SET status=?, created=? WHERE id=? AND status='pending' AND created>?",
+            return c.execute(f"UPDATE gate_approvals SET status=?, created=? WHERE id=? AND status='pending' AND created>? AND {_AFTER_STOP}",
                              ("approved" if approved else "denied", time.time(), rid, time.time() - APPROVAL_TTL)).rowcount == 1
 
-    def consume(self, session: str, digest: str) -> str | None:
-        """Use an approval once, for exactly these arguments in this session."""
+    def consume(self, session: str, digest: str, agent: str) -> str | None:
+        """Use an approval once, for exactly what the digest covers, in this session. Raises Stopped."""
         with db() as c:
+            self._refuse_stopped(c, agent)
             row = c.execute("UPDATE gate_approvals SET status='used' WHERE id=(SELECT id FROM gate_approvals WHERE session=? AND digest=? "
-                            "AND status='approved' AND created>? LIMIT 1) RETURNING id",
+                            f"AND status='approved' AND created>? AND {_AFTER_STOP} LIMIT 1) RETURNING id",
                             (session, digest, time.time() - APPROVAL_TTL)).fetchone()
             return row[0] if row else None
 
     def reserve(self, agent: str, tool: str, amount: float, limit: float) -> bool:
         """Book the amount before the call, so parallel calls cannot exceed the limit together."""
         with db() as c:
-            key = (date.today().isoformat(), agent, tool)
+            key = (today().isoformat(), agent, tool)
             used = (c.execute("SELECT total FROM gate_spend WHERE day=? AND agent=? AND tool=?", key).fetchone() or [0])[0]
             if used + amount > limit:
                 return False
@@ -384,9 +409,20 @@ class State:
     # The source level of business tasks and of stores that agents write to. It outlives every session (chapter 07, section 4.0.3).
 
     def source_trust(self, kind: str, name: str) -> str | None:
+        """The level now. A task has the lowest level of itself and of every task that it goes back to, whichever of them read something bad first.
+        Only a new authorisation, checked by a person, cuts that line."""
         with db(write=False) as c:
-            row = c.execute("SELECT trust FROM gate_sources WHERE kind=? AND name=?", (kind, name)).fetchone()
-            return row[0] if row else None
+            get = lambda n: c.execute("SELECT trust, detail FROM gate_sources WHERE kind=? AND name=?", (kind, n)).fetchone()
+            row = get(name)
+            if row is None or kind != "task":
+                return row and row["trust"]
+            trust, seen = row["trust"], {name}
+            while (d := json.loads(row["detail"] or "{}")).get("source") is not None and not d.get("person") and d["source"] not in seen:
+                seen.add(d["source"])
+                if (row := get(d["source"])) is None:
+                    return "T4"  # nobody registered it, so it may have read anything
+                trust = max(trust, row["trust"])
+            return trust
 
     def lower_source(self, kind: str, name: str, trust: str) -> None:
         """Only downwards. A store or task that nobody registered may already hold anything, so it is T4."""
@@ -418,6 +454,9 @@ class State:
             holds.add("agent", agent, reason, case, before=old and old[0])
             c.execute("INSERT OR REPLACE INTO gate_killed VALUES(?,?)", (agent, reason))
             c.execute("INSERT OR IGNORE INTO gate_stops VALUES(?,?,NULL)", (agent, time.time()))  # a repeated command does not restart the clock
+            if not old or not c.execute("SELECT 1 FROM gate_order WHERE kind='stop' AND id=?", (agent,)).fetchone():
+                c.execute("DELETE FROM gate_order WHERE kind='stop' AND id=?", (agent,))
+                self._next(c, "stop", agent)
             self._close_queue(c, agent)
 
     def resume(self, agent: str, case: str = "") -> list[str]:
@@ -435,9 +474,22 @@ class State:
             return holds.reasons("agent", agent)
 
     def killed(self, agent: str) -> str | None:
+        """The reason, when this agent, the gateway that it is a session of, or everything is stopped."""
         with db(write=False) as c:
-            row = c.execute("SELECT reason FROM gate_killed WHERE agent IN (?, '*')", (agent,)).fetchone()
-            return (row[0] or "没有写原因") if row else None
+            return self._stop_reason(c, agent)
+
+    @staticmethod
+    def _stop_reason(c, agent: str) -> str | None:
+        row = c.execute(f"SELECT reason FROM gate_killed WHERE {_COVERS.format(stop='gate_killed.agent', agent=':a')}", {"a": agent}).fetchone()
+        return (row[0] or "没有写原因") if row else None
+
+    def _refuse_stopped(self, c, agent: str) -> None:
+        if reason := self._stop_reason(c, agent):
+            raise Stopped(reason)
+
+    @staticmethod
+    def _next(c, kind: str, item: str) -> None:
+        c.execute("INSERT INTO gate_order(kind, id) VALUES(?,?)", (kind, item))
 
     # A stop command and its effect are two moments (AGT-23). Every gateway and proxy registers a call or connection BEFORE it reads the
     # kill switch. So whatever began before the command and is not finished is in gate_running. What began later reads the switch and is refused.
@@ -446,11 +498,17 @@ class State:
         rid = secrets.token_hex(8)
         with db() as c:
             c.execute("INSERT INTO gate_running VALUES(?,?,?,?,?,?)", (rid, agent, kind, socket.gethostname(), os.getpid(), time.time()))
+            self._next(c, "call", rid)
         return rid
 
     def end(self, rid: str) -> None:
         with db() as c:
-            c.execute("DELETE FROM gate_running WHERE id=?", (rid,))
+            self._forget(c, rid)
+
+    @staticmethod
+    def _forget(c, rid: str) -> None:
+        c.execute("DELETE FROM gate_running WHERE id=?", (rid,))
+        c.execute("DELETE FROM gate_order WHERE kind='call' AND id=?", (rid,))
 
     @contextmanager
     def running(self, agent: str, kind: str):
@@ -464,7 +522,7 @@ class State:
     def _close_queue(c, agent: str) -> None:
         """Requests that wait for a person, and approvals not yet used, must not run after the agent is resumed."""
         c.execute("UPDATE gate_approvals SET status='denied' WHERE status IN ('pending','approved') AND "
-                  + _MINE.format("json_extract(detail,'$.agent')"), {"a": agent})
+                  + _COVERS.format(stop=":a", agent=_ASKED_BY), {"a": agent})
 
     def stop_effect(self, agent: str) -> dict:
         """What the stop command has reached so far: {issued, verified, left}. `verified` is the time of the first check that found nothing left,
@@ -476,11 +534,12 @@ class State:
             issued, verified = tuple(stop) if stop else (None, None)
             left = []
             self._close_queue(c, agent)
-            for r in rows(c.execute(f"SELECT * FROM gate_running WHERE {_MINE.format('agent')} ORDER BY started", {"a": agent})):
-                here = r["host"] == socket.gethostname()
-                if here and not _alive(r["pid"]):
-                    c.execute("DELETE FROM gate_running WHERE id=?", (r["id"],))  # its process is gone, so the call is gone
-                elif not here or issued is None or r["started"] < issued:  # the clock of another host proves nothing
+            at = c.execute("SELECT MAX(seq) FROM gate_order WHERE kind='stop' AND id=?", (agent,)).fetchone()[0]
+            for r in rows(c.execute("SELECT r.*, o.seq FROM gate_running r LEFT JOIN gate_order o ON o.kind='call' AND o.id=r.id "
+                                    f"WHERE {_COVERS.format(stop=':a', agent='r.agent')} ORDER BY r.started", {"a": agent})):
+                if r["host"] == socket.gethostname() and not _alive(r["pid"]):
+                    self._forget(c, r["id"])  # its process is gone, so the call is gone
+                elif at is None or r["seq"] is None or r["seq"] < at:  # without a number, an older version wrote it: nobody knows the order
                     left.append(f"{r['kind']}仍在进行（{r['agent']}，主机 {r['host']}，进程 {r['pid']}）")
             if stop and not left and verified is None:
                 verified = time.time()
@@ -576,8 +635,9 @@ class Engine:
 
     def _decide(self, tool: str, args: dict) -> Decision:
         p, t = self.policy, self.trust
+        stopped = lambda reason: Decision("deny", t, "-", [f"Kill Switch 已启用：{reason}"])
         if reason := self.state.killed(p.agent):
-            return Decision("deny", t, "-", [f"Kill Switch 已启用：{reason}"])
+            return stopped(reason)
         tp = p.tools.get(tool)
         if tp is None:
             return Decision("deny", t, "-", ["工具不在白名单中"])
@@ -596,12 +656,15 @@ class Engine:
                 return Decision("deny", t, risk, [*why, f"参数 {tp.daily_sum['arg']} 不是有效的非负数"])
         used = None
         if action == "needs_approval":
-            digest = sha(canonical([tool, args]))
-            used = self.state.consume(self.session, digest)
-            if not used:
-                rid = self.state.request(self.session, digest, {
-                    "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why}, self._drill(tool))
-                return Decision("needs_approval", t, risk, why, rid)
+            # Everything that the person decided on: the arguments, both levels, and the policy that led to them. After a change of one of them they are asked again.
+            digest = sha(canonical([tool, args, t, risk, asdict(p)]))
+            try:
+                if not (used := self.state.consume(self.session, digest, p.agent)):
+                    rid = self.state.request(self.session, digest, {
+                        "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why}, self._drill(tool))
+                    return Decision("needs_approval", t, risk, why, rid)
+            except Stopped as e:  # between the first look at the switch and this one
+                return stopped(e)
             action = "allow_log"
             why.append("已由人工批准")
         if amount is not None and not self.state.reserve(p.agent, tool, amount, tp.daily_sum["max"]):
@@ -790,6 +853,8 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
             judge = None
             if policy.llm_results:
                 from .llm import judge_content as judge
+            if why := engine.state.killed(policy.agent):  # last look before something goes out
+                raise ToolError(f"ADSS 拒绝：Kill Switch 已启用：{why}")
             try:
                 result = await call_next(context)
             except Exception as e:  # an error message is content from the server as well

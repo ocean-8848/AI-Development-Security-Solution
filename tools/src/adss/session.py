@@ -9,6 +9,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from functools import lru_cache
 
 from cryptography.exceptions import InvalidTag
@@ -122,8 +123,34 @@ def _calls(m: dict) -> list[tuple[str, str, str]]:
     return out
 
 
+def _logical(m: dict) -> str:
+    """What a message says, in one spelling. Clients and protocols cut the same text into other blocks, change line breaks, and add or drop their own notes."""
+    content = m.get("content")
+    other = [canonical(p) for p in content if isinstance(p, dict) and not isinstance(p.get("text"), str)] if isinstance(content, list) else []
+    return unicodedata.normalize("NFC", re.sub(r"\s+", "", _said(m))) + "".join(other)
+
+
 def _digest(m: dict) -> str:
-    return _mac("msg", str(m.get("role")), _text(m.get("content")).strip(), canonical(_calls(m)), str(m.get("tool_call_id") or ""))
+    return _mac("msg", str(m.get("role")), _logical(m), canonical(_calls(m)), str(m.get("tool_call_id") or ""))
+
+
+def _heads(head: str, msgs: list[dict]) -> list[str]:
+    """The hash of the history up to and with each message. Neighbours of one speaker count as one message: one protocol joins what another one sends apart."""
+    out, speaker, before, text, calls = [], None, head, "", []
+    for m in msgs:
+        who = (str(m.get("role")), str(m.get("tool_call_id") or ""))
+        if who != speaker:
+            speaker, before, text, calls = who, out[-1] if out else head, "", []
+        text, calls = text + _logical(m), calls + _calls(m)
+        out.append(_mac("chain", before, *who, text, canonical(calls)))
+    return out
+
+
+def past(messages: list) -> int:
+    """How many messages of the request say that they were part of this talk before: all up to the last answer of the model."""
+    msgs = _history(messages)[0]
+    return max((n for role in ("assistant", "tool") if (n := max((i + 1 for i, m in enumerate(msgs) if m["role"] == role), default=0)) and
+                (role == "assistant" or not any(m["role"] == "assistant" for m in msgs))), default=0)
 
 
 def _result(text: str) -> str:
@@ -136,8 +163,8 @@ def _history(messages: list) -> tuple[list[dict], list[str]]:
     return msgs, [_digest(m) for m in msgs]
 
 
-def _find(c, user: str, agent: str, given: str, digests: list[str], prev: str) -> tuple[str, str, int, bool]:
-    """Returns (session or "", hash of the whole history, number of messages already known, `prev` was found)."""
+def _find(c, user: str, agent: str, given: str, msgs: list[dict], prev: str) -> tuple[str, str, int, bool]:
+    """Returns (session or "", the hash that the history starts from, number of messages already known, `prev` was found)."""
     sid = "S-" + _mac("sid", user, agent, given)[:16] if given else ""
     head = _mac("seed", user, agent, given)
     joined = None
@@ -145,35 +172,35 @@ def _find(c, user: str, agent: str, given: str, digests: list[str], prev: str) -
         head = _mac("resp", user, prev)
         if joined := c.execute("SELECT sess FROM sess_heads WHERE head=?", (head,)).fetchone():
             sid = joined["sess"]
-    heads = []
-    for d in digests:
-        head = _mac("chain", head, d)
-        heads.append(head)
+    start, heads = head, _heads(head, msgs)
     known = 0
     for n in range(len(heads), 0, -1):  # longest first: a sub-agent or an edited question continues its own branch
         if r := c.execute("SELECT sess FROM sess_heads WHERE head=?", (heads[n - 1],)).fetchone():
             known, sid = n, r["sess"]
             break
-    return sid, head, known, joined is not None
+    return sid, start, known, joined is not None
 
 
-def locate(user: str, agent: str, messages: list) -> str:
-    """For a request without a session number: the session that its history continues, or the number of a new one. Hand it to record() or follow()."""
+def locate(user: str, agent: str, messages: list) -> tuple[str, bool]:
+    """For a request without a session number: (the session that its history continues, or the number of a new one; whether all of its past was seen here).
+    Hand the number to record() or follow(). A past that nobody saw may hold anything, so the caller must not take it for a fresh start."""
     with db(SCHEMA) as c:
-        return _find(c, user, agent, "", _history(messages)[1], "")[0] or new_id("S")
+        sid, _, known, _ = _find(c, user, agent, "", _history(messages)[0], "")
+    return sid or new_id("S"), known >= past(messages)
 
 
 def follow(user: str, agent: str, sess: str, messages: list, answer: dict) -> None:
     """Remember the history as keyed hashes, so that the next request finds this session. For a gateway without norms: no intent is stored."""
     with db(SCHEMA) as c:
-        s, head, _, _ = _open(c, user, agent, "", _history(messages)[1], "", time.time(), sess)
-        c.execute("INSERT OR IGNORE INTO sess_heads VALUES(?,?)", (_mac("chain", head, _digest(answer | {"role": "assistant"})), s["id"]))
+        msgs = _history(messages)[0]
+        s, start, _, _ = _open(c, user, agent, "", msgs, "", time.time(), sess)
+        c.execute("INSERT OR IGNORE INTO sess_heads VALUES(?,?)", (_heads(start, [*msgs, answer | {"role": "assistant"}])[-1], s["id"]))
 
 
-def _open(c, user: str, agent: str, given: str, digests: list[str], prev: str, now: float, fresh: str = "") -> tuple[dict, str, int, bool]:
-    """Find or start the session. Returns (session, hash of the whole history, number of messages already known, history was rewritten).
+def _open(c, user: str, agent: str, given: str, msgs: list[dict], prev: str, now: float, fresh: str = "") -> tuple[dict, str, int, bool]:
+    """Find or start the session. Returns (session, the hash that the history starts from, number of messages already known, history was rewritten).
     `fresh` is the number that a new session gets."""
-    sid, head, known, joined = _find(c, user, agent, given, digests, prev)
+    sid, start, known, joined = _find(c, user, agent, given, msgs, prev)
     row = c.execute("SELECT * FROM sess WHERE id=?", (sid,)).fetchone() if sid else None
     if row is None:
         s = {"id": sid or fresh or new_id("S"), "user": user, "agent": agent, "given": intent.clean(given, 64), "inferred": int(not given), "segment": 1, "turns": 0, "first": now}
@@ -182,7 +209,7 @@ def _open(c, user: str, agent: str, given: str, digests: list[str], prev: str, n
     rewritten = row is not None and not known and not joined
     s |= {"turns": s["turns"] + 1, "segment": s["segment"] + rewritten, "last": now}
     c.execute("INSERT OR REPLACE INTO sess(id,user,agent,given,inferred,segment,turns,first,last) VALUES(:id,:user,:agent,:given,:inferred,:segment,:turns,:first,:last)", s)
-    return s, head, known, rewritten
+    return s, start, known, rewritten
 
 
 def record(norms: intent.Norms, user: str, agent: str, given: str, messages: list, answer: dict, trust: str = "T1", level: str = "L1", *,
@@ -203,7 +230,7 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
         if rid and at:
             if not c.execute("INSERT OR IGNORE INTO sess_turns VALUES(?)", (_mac("turn", user, rid, repr(at)),)).rowcount:
                 return None
-        s, head, known, rewritten = _open(c, user, agent, given, digests, prev, now, sess)
+        s, start, known, rewritten = _open(c, user, agent, given, msgs, prev, now, sess)
         sid = s["id"]
         shown = {"session": s["given"] or sid, "sess": sid, "subject": pseudonym(user), "agent": agent, "turn": s["turns"]}
         by_user |= {r[0] for r in c.execute("SELECT DISTINCT target FROM intents WHERE sess=? AND stage='discuss'", (sid,))}  # said before the history was cut
@@ -299,7 +326,8 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
             out = [e | {"result": "blocked"} for e in out]
         d = _digest(sent | {"role": "assistant"})
         c.execute("INSERT OR IGNORE INTO sess_seen VALUES(?,?)", (sid, d))
-        ends = [_mac("chain", head, d)] + ([head] if given and digests else [])  # with a session id, a repeated request is a retry and not a new history
+        heads = _heads(start, [*msgs, sent | {"role": "assistant"}])
+        ends = [heads[-1]] + ([heads[-2]] if given and msgs else [])  # with a session id, a repeated request is a retry and not a new history
         if rid:
             ends.append(_mac("resp", user, rid))
         c.executemany("INSERT OR IGNORE INTO sess_heads VALUES(?,?)", [(h, sid) for h in ends])
@@ -317,9 +345,7 @@ def release(user: str, agent: str, given: str, messages: list, answer: dict, pre
             return False
         c.executemany("UPDATE intents SET result='pending' WHERE id=? AND result='blocked'", [(r["id"],) for r in held])
         c.execute("DELETE FROM sess_withheld WHERE turn=?", (turn,))
-        head = _mac("resp", user, prev) if prev else _mac("seed", user, agent, given)
-        for m in [m for m in messages if isinstance(m, dict) and m.get("role") in ("user", "assistant", "tool")] + [answer | {"role": "assistant"}]:
-            head = _mac("chain", head, _digest(m))
+        head = _heads(_mac("resp", user, prev) if prev else _mac("seed", user, agent, given), [*_history(messages)[0], answer | {"role": "assistant"}])[-1]
         c.execute("INSERT OR IGNORE INTO sess_heads VALUES(?,?)", (head, held[0]["sess"]))  # the next request brings the calls, not the refusal
     for r in held:
         if r["action"]:

@@ -3,7 +3,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,11 +14,11 @@ from test_governance import CARD
 from conftest import REASONS, KNOWN
 
 from adss import assets, console, design, dlp, gate, identity, modelgw, people, playbook, registry, siem, triage
-from adss.store import Audit, db, emit
+from adss.store import Audit, db, emit, today
 
 TOOLS = Path(__file__).parents[1]
 HANDBOOK = TOOLS.parent / "handbook"
-PAST = (date.today() - timedelta(1)).isoformat()
+PAST = (today() - timedelta(1)).isoformat()
 
 
 @pytest.fixture
@@ -144,7 +144,7 @@ def test_an_ended_exception_ends_the_approval_everywhere(gw, model):
         c.execute("UPDATE risks SET expires=?", (PAST,))
     assert judgements(gw, model) == ("exception_ended", False, False)
     a = assets.get(model)
-    assert a["state"] == "approved" and a["next_review"] > date.today().isoformat() and "AGT-07" in assets.validity(model).text  # the record stays
+    assert a["state"] == "approved" and a["next_review"] > today().isoformat() and "AGT-07" in assets.validity(model).text  # the record stays
     assert "已失效" in console.page()
 
 

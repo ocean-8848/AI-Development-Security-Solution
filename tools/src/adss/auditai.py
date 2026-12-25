@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import assets, people
 from .checks import SKIP, files, read
@@ -34,6 +34,14 @@ class Vuln(BaseModel):
     title: str
     trigger: str = Field(description="攻击者怎样触发，输入从哪里进入")
     quote: str = Field(description="有缺陷的那一行代码，逐字复制")
+
+    @field_validator("file", "cwe", "title", "trigger", "quote")
+    @classmethod
+    def written(cls, v: str, info) -> str:
+        """A field that is there and says nothing is missing (AUD-06). The answer of this model then counts as not complete, and the audit says so."""
+        if not (re.search(r"\d", v) if info.field_name == "cwe" else v.strip()):
+            raise ValueError(f"{info.field_name} 没有内容")
+        return v
 
 
 class Vulns(BaseModel):
@@ -197,7 +205,7 @@ def sign(aid: str, person: str) -> None:
         if not c.execute("SELECT 1 FROM audits WHERE id=?", (aid,)).fetchone():
             raise ValueError("审计不存在或已签字")
         state = _completion(c, aid)
-        if state["open"] and not state["accepted_by"]:
+        if state["open"] and not people.active(state["accepted_by"]):  # nobody answers for the gaps, or the person who did has left
             raise ValueError(f"审计不完整：{'；'.join(state['open'])}。重新运行，或由另一个人用 audit accept-gaps 接受缺口（AUD-09）")
         if state["accepted_by"] == person:
             raise ValueError("接受缺口的人不能是签字人（AUD-09）")

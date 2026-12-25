@@ -10,11 +10,10 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 from . import intent, session
-from .store import emit
+from .store import emit, timestamp
 
 SESSION_HEADERS = ("x-claude-code-session-id", "x-session-id", "session_id", "session-id")
 _ROUTES = [("messages", re.compile(r"/messages$")), ("responses", re.compile(r"/responses(?:/compact)?$")), ("chat", re.compile(r"/chat/completions$"))]
@@ -127,7 +126,7 @@ def _answer(r) -> dict:
 
 def _when(v) -> float:
     try:
-        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else datetime.fromisoformat(v).timestamp()
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else timestamp(v)
     except (TypeError, ValueError):
         return time.time()
 

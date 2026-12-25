@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .models import home
@@ -25,6 +25,17 @@ def sha(data: str | bytes) -> str:
 
 def now_iso(t: float | None = None) -> str:
     return datetime.fromtimestamp(t if t is not None else time.time(), timezone.utc).isoformat(timespec="milliseconds")
+
+
+def today(t: float | None = None) -> date:
+    """The calendar day in UTC. Every deadline that is a date is counted with it, so two hosts in two time zones agree on whether it has passed."""
+    return datetime.fromtimestamp(t if t is not None else time.time(), timezone.utc).date()
+
+
+def timestamp(text: str) -> float:
+    """Seconds since the epoch. A text without a time zone is UTC, like everything that is written here, not the zone of this host."""
+    t = datetime.fromisoformat(text)
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
 
 
 def new_id(prefix: str) -> str:

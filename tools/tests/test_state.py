@@ -5,13 +5,12 @@ import sqlite3
 import subprocess
 import sys
 import time
-from datetime import date
 
 import pytest
 
 from adss import egress, gate
 from adss.models import home
-from adss.store import db
+from adss.store import db, today
 
 OLD = """CREATE TABLE approvals(id TEXT PRIMARY KEY, session TEXT, digest TEXT, detail TEXT, created REAL, status TEXT, UNIQUE(session, digest, created));
 CREATE TABLE spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool));
@@ -26,7 +25,7 @@ def old():
     con.execute("INSERT INTO killed VALUES('bot', 'incident')")
     con.execute("INSERT INTO approvals VALUES('r1', 's', 'd1', '{\"tool\":\"pay\"}', ?, 'pending')", (time.time(),))
     con.execute("INSERT INTO approvals VALUES('r2', 's', 'd2', '{}', ?, 'approved')", (time.time(),))
-    con.execute("INSERT INTO spend VALUES(?, 'a', 't', 80)", (date.today().isoformat(),))
+    con.execute("INSERT INTO spend VALUES(?, 'a', 't', 80)", (today().isoformat(),))
     con.execute("INSERT INTO drills VALUES('r1', '{}', 'why', 'caught')")
     con.commit()
     con.close()
@@ -40,7 +39,7 @@ def complete() -> None:
     s = gate.State()
     assert s.killed("bot") == "incident"
     assert [p[0] for p in s.pending()] == ["r1"] and s.drill_counts()["caught"] == 1
-    assert s.consume("s", "d2") == "r2" and s.consume("s", "d2") is None  # still valid, still only once
+    assert s.consume("s", "d2", "a") == "r2" and s.consume("s", "d2", "a") is None  # still valid, still only once
     assert not s.reserve("a", "t", 30, 100) and s.reserve("a", "t", 20, 100)
 
 

@@ -264,13 +264,19 @@ about('关键项由第 18 章 2.2 节的标记决定，改完运行 node sync.mj
   expect(key.includes('GOV-01') && key.length >= 3 && key.length <= 10, `关键项应该是少数几条，并且包括资产清单（GOV-01）：${key.join('、') || '没有'}`, () => near(pageOf('18'), '**关键项**'));
   expect(m.levelOf(all(1)).level === 4, '成熟度自评：全部已实施时应该是 ML4', fn('levelOf'));
   for (const [c, group] of m.KEYS) {
-    const [it, ...more] = itemOf(c);
-    if (!it || more.length || it.lv !== 2) { expect(false, `成熟度自评：关键项 ${c} 要有一个 ML2 的检查项，第四栏写 ${c}`, () => near(MATURITY, `'${c}'`, 'var ITEMS =')); continue; }
-    for (const v of [0, 0.5, undefined]) { const r = m.levelOf({ ...all(1), [it.id]: v }); expect(r.level === 1, `成熟度自评：缺少关键项 ${c}（${it.id}），其他全部已实施，得到 ML${r.level}，应该不高于 ML1`, fn('levelOf')); }
-    const skip = m.levelOf({ ...all(1), [it.id]: 'na' }).level;
+    const its = itemOf(c), it = its[0], scope = m.ITEMS.filter(i => key.includes(i.pre) && i.pre.slice(0, 3) === c.slice(0, 3));
+    if (!it || its.some(i => i.lv !== 2)) { expect(false, `成熟度自评：关键项 ${c} 要有 ML2 的检查项，第四栏写 ${c}`, () => near(MATURITY, `'${c}'`, 'var ITEMS =')); continue; }
+    for (const it of its) for (const v of [0, 0.5, undefined]) { const r = m.levelOf({ ...all(1), [it.id]: v }); expect(r.level === 1, `成熟度自评：缺少关键项 ${c}（${it.id}），其他全部已实施，得到 ML${r.level}，应该不高于 ML1`, fn('levelOf')); }
+    const none = { ...all(1), ...Object.fromEntries(scope.map(i => [i.id, 'na'])) }, skip = m.levelOf(none).level;
+    // "No agent" is one fact: one item that says so while another one of the same scope is answered is an unanswered item
+    if (scope.length > 1) for (const it of its) for (const [ans, how] of [[{ ...all(1), [it.id]: 'na' }, '只有它选'], [{ ...none, [it.id]: 1 }, '同类的其他项选']]) expect(m.levelOf(ans).level === 1, `成熟度自评：${it.id}（${c}）与同类的关键项适用性不一致（${how}"不适用"），得到 ML${m.levelOf(ans).level}，应该不高于 ML1`, fn('skipped'));
     expect(group === '甲' ? skip === 1 : skip === 4, `成熟度自评：关键项 ${c} 选"不适用"时得到 ML${skip}`, fn('canSkip'));
-    expect(m.topGaps({ ...all(0), ...Object.fromEntries(key.filter(k => k !== c).flatMap(itemOf).map(i => [i.id, 1])) }, 1)[0]?.it.id === it.id, `成熟度自评：没有做到的关键项 ${c} 没有排在优先缺口的第一位`, fn('topGaps'));
+    expect(m.topGaps({ ...all(0), ...Object.fromEntries(key.filter(k => k !== c).flatMap(itemOf).map(i => [i.id, 1])) }, 1)[0]?.it.pre === c, `成熟度自评：没有做到的关键项 ${c} 没有排在优先缺口的第一位`, fn('topGaps'));
   }
+  // The matrix decides every cell of trust level and operation level. An item about one of them asks for a part of AGT-08, so it cannot be made up for by others
+  const cells = m.ITEMS.filter(i => /\bT\d|\bR[23]\b/.test(i.text));
+  for (const i of cells) expect(i.pre === 'AGT-08', `成熟度自评：${i.id} 问的是 T × R 矩阵的一部分，第四栏要写 AGT-08，不能写 ${i.pre}`, () => near(MATURITY, `'${i.id}'`));
+  for (const [name, asks] of [['R3 的确认', /R3 操作/], ['全部工具调用经过网关', /所有 Agent 工具调用/], ['T4 内容不能触发 R2', /T4.*R2/]]) expect(cells.some(i => asks.test(i.text)), `成熟度自评：关键项 AGT-08 没有问"${name}"`, () => near(MATURITY, "'AGT-08'", 'var ITEMS ='));
   const plain = m.ITEMS.find(i => !key.includes(i.pre));
   if (plain) {
     const one = { ...all(1), [plain.id]: 0 };
