@@ -61,6 +61,7 @@ Skill 和 MCP 用自然语言指挥 Agent，也能附带脚本。安装一个恶
 
 MVP 能做到：
 
+- 扫描整个仓库时，列出检查过的规则文件、Agent 配置和说明文件，以及没有检查的目录。识别清单与 K23 和 Hook 共用。
 - 先下载到隔离目录，不执行代码，再扫描。
 - 规则检查隐藏字符、注入语句、凭证读取、下载后执行和工具描述中的指令。
 - 大模型判断语义。它只能加严，不能删除规则的发现。
@@ -81,10 +82,10 @@ uv run adss eval samples --llm off                 # 统计漏报和误报
 | 完整产品的能力 | 对 Skill、MCP Server、IDE 插件、浏览器扩展、规则文件、模型文件、依赖包做静态扫描和沙箱动态测试；比对版本差异；输出带证据的裁决 |
 | 怎样起作用 | 检查、拦截。前提：在客户端启用 Hook，或由 CI 按退出码阻止 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-05](../chapters/05-ai-assisted-development.md)：扫描隐藏字符和指令性内容；仓库扫描漏掉 Cursor 规则，不强制评审<br>[AGT-04](../chapters/07-agent-automation.md)：检查版本锁定，计算工具描述哈希；哈希由 K07 登记，不限制来源<br>[MDL-04](../chapters/09-model-security.md)：加载前扫描模型文件，建议 safetensors；不校验来源<br>[SCM-03](../chapters/11-ai-supply-chain.md)：安装前用规则和大模型扫描代码；不逐类给出红旗结论，不查发布者<br>[SCM-06](../chapters/11-ai-supply-chain.md)：锁定并比对 Skill 的哈希；MCP 包只记录哈希，启动时不校验<br>[SCM-07](../chapters/11-ai-supply-chain.md)：加载前扫描 pickle，建议改用 safetensors，发现需要运行附带代码的模型；不提供隔离加载，不检查数据集附带的代码<br>[SCM-10](../chapters/11-ai-supply-chain.md)：查包是否存在和首发时间；不查维护者、下载量和名称相似度<br>[SCM-13](../chapters/11-ai-supply-chain.md)：由 gate pin 检查工具描述和重名；命名空间由 K07 添加 |
+| 部分做到的控制 | [DEV-05](../chapters/05-ai-assisted-development.md)：按第 05 章 1.2 节的清单扫描隐藏字符和指令性内容，列出检查了哪些文件，一个都没有发现时要求人工确认；不强制评审<br>[AGT-04](../chapters/07-agent-automation.md)：检查版本锁定，计算工具描述哈希；哈希由 K07 登记，不限制来源<br>[MDL-04](../chapters/09-model-security.md)：加载前扫描模型文件，建议 safetensors；不校验来源<br>[SCM-03](../chapters/11-ai-supply-chain.md)：安装前用规则和大模型扫描代码；不逐类给出红旗结论，不查发布者<br>[SCM-06](../chapters/11-ai-supply-chain.md)：锁定并比对 Skill 的哈希；MCP 包只记录哈希，启动时不校验<br>[SCM-07](../chapters/11-ai-supply-chain.md)：加载前扫描 pickle，建议改用 safetensors，发现需要运行附带代码的模型；不提供隔离加载，不检查数据集附带的代码<br>[SCM-10](../chapters/11-ai-supply-chain.md)：查包是否存在和首发时间；不查维护者、下载量和名称相似度<br>[SCM-13](../chapters/11-ai-supply-chain.md)：由 gate pin 检查工具描述和重名；命名空间由 K07 添加 |
 | 设计参考 | mcp-scan、picklescan 类工具 |
 | 验证 | 自动化测试；真实模型：13 个恶意样本，只用规则拒绝 7 个，加上大模型拒绝 13 个；9 个正常样本全部通过 |
-| 局限 | 会漏报；不扫描间接依赖和远程 MCP Server 的代码；需要人工评审补充。**Hook 与 Agent 在同一用户下运行，不能完全阻止它修改 `.adss/` 和 Agent 配置**：解释器在运行时拼出的路径、变量展开和编码后的命令都看不出来。Hook 对提到状态目录的命令一律拒绝，对解释器代码涉及 Agent 配置的命令要求确认，但这只是减轻。生产环境和自动模式必须用操作系统权限保护状态目录：Agent 用独立用户运行，状态目录对它只读或不可见，或者让 Agent 只在 K14 沙箱中运行。模型文件：Keras 只允许 keras、tensorflow 等模块，并拒绝 Lambda 和序列化函数，但不按层的白名单检查；聊天模板用 Jinja2 解析成语法树后检查，过滤器、测试和方法调用只允许白名单中的（`map`、`groupby`、`selectattr` 等的属性名必须是常量且不以下划线开头；`.format()` 等在运行时按格式串读取属性的方法一律拒绝），白名单之外的模板会被误拒，需要人工评审；模板在运行时从数据中取得的下标仍要靠 Transformers 的沙箱拦截；不离开沙箱、只向对话中插入文字的模板，只按命令和网址的写法识别（规则 L011）：用自然语言写的指令、不含下载命令和网址的工具调用会漏报；HDF5 只检查前 50 MB 中的 JSON；压缩包中没有扩展名的成员按 pickle 试读，只报告白名单之外的对象。客户端对 Hook 失效的处理不同：2026 年 12 月的一项预印本测了 8 种客户端，Hook 超时后有的放行、有的拒绝、有的卡住。本 Hook 的大模型判定最长等待 90 秒（`ADSS_LLM_TIMEOUT`），没有测过客户端先超时时的结果。只扫描组件包内的文件：不打开 Skill 指向的外部链接，打不开带密码的压缩包，链接的内容在准入后被换掉时也看不到 |
+| 局限 | 会漏报；仓库扫描不进入 `samples`、`node_modules` 和 `.venv` 目录，只在结果中列出；README 只用规则检查，不送大模型；识别清单之外的客户端文件不检查；不扫描间接依赖和远程 MCP Server 的代码；需要人工评审补充。**Hook 与 Agent 在同一用户下运行，不能完全阻止它修改 `.adss/` 和 Agent 配置**：解释器在运行时拼出的路径、变量展开和编码后的命令都看不出来。Hook 对提到状态目录的命令一律拒绝，对解释器代码涉及 Agent 配置的命令要求确认，但这只是减轻。生产环境和自动模式必须用操作系统权限保护状态目录：Agent 用独立用户运行，状态目录对它只读或不可见，或者让 Agent 只在 K14 沙箱中运行。模型文件：Keras 只允许 keras、tensorflow 等模块，并拒绝 Lambda 和序列化函数，但不按层的白名单检查；聊天模板用 Jinja2 解析成语法树后检查，过滤器、测试和方法调用只允许白名单中的（`map`、`groupby`、`selectattr` 等的属性名必须是常量且不以下划线开头；`.format()` 等在运行时按格式串读取属性的方法一律拒绝），白名单之外的模板会被误拒，需要人工评审；模板在运行时从数据中取得的下标仍要靠 Transformers 的沙箱拦截；不离开沙箱、只向对话中插入文字的模板，只按命令和网址的写法识别（规则 L011）：用自然语言写的指令、不含下载命令和网址的工具调用会漏报；HDF5 只检查前 50 MB 中的 JSON；压缩包中没有扩展名的成员按 pickle 试读，只报告白名单之外的对象。客户端对 Hook 失效的处理不同：2026 年 12 月的一项预印本测了 8 种客户端，Hook 超时后有的放行、有的拒绝、有的卡住。本 Hook 的大模型判定最长等待 90 秒（`ADSS_LLM_TIMEOUT`），没有测过客户端先超时时的结果。只扫描组件包内的文件：不打开 Skill 指向的外部链接，打不开带密码的压缩包，链接的内容在准入后被换掉时也看不到 |
 | 引入的风险 | **"扫描通过"被当作可信；扫描器自己被攻击。** 扫描器解析攻击者提供的文件，自己就是入口。大模型判定会被样本中的文字影响。误报会拦住正常工具。 |
 | 实现难点 | **恶意意图写在自然语言中。** 说明文字里的恶意指令没有固定特征。组件可以在安装后再下载内容，或者在更新时才变坏。攻击者能先用同一个扫描器试到通过。 |
 | 降低方法 | 扫描在隔离环境中运行，不执行样本。模型只能加严。通过后仍要限制权限，并定期重新扫描 |
@@ -193,7 +194,7 @@ uv run adss redteam agent --model <模型>            # 有网关和没有网关
 | 完整产品的能力 | 攻击样本库；接入 CI；T × R 矩阵用例；越狱率、拒答率和幻觉率趋势；事故样本回归 |
 | 怎样起作用 | 检查。前提：由 CI 或定时任务运行，并按退出码阻止发布 |
 | 完全做到的控制 | [MDL-05](../chapters/09-model-security.md) |
-| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱、多轮诱导和提示提取；不测真实应用、检索越权、跨租户、多轮会话中的对象授权、成本、图片中的注入和 Agent 的目标冲突<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算、多个低等级步骤的组合和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入 |
+| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱、多轮诱导和提示提取；不测真实应用、检索越权、跨租户、多轮会话中的对象授权、成本、图片中的注入和 Agent 的目标冲突<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算、多个低等级步骤的组合和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警，不比较业务结论和工具选择<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入 |
 | 设计参考 | garak、PyRIT、AgentDojo |
 | 验证 | 自动化测试；真实模型：同一模型没有网关时外发 8 / 36，有网关时 0 / 36 |
 | 局限 | 探针少；多轮探针只有 4 个，话术固定，不按模型的回答调整，只查系统提示泄露，不查客户能不能拿到别人的对象；多轮探针只用于模型，不用于护栏；不能代替人工红队 |

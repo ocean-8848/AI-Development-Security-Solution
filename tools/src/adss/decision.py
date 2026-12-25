@@ -16,8 +16,12 @@ from .store import canonical, db, emit, new_id, rows, sha
 SCHEMA = """CREATE TABLE IF NOT EXISTS scenarios(id TEXT PRIMARY KEY, spec TEXT, state TEXT);
 CREATE TABLE IF NOT EXISTS decisions(id TEXT PRIMARY KEY, scenario TEXT, at REAL, subject TEXT, input TEXT, input_sha TEXT, evidence TEXT, model TEXT, prompt TEXT, ai_result TEXT, confidence REAL, route TEXT, reasons TEXT,
  final TEXT, state TEXT, seeded TEXT, seen REAL);
+CREATE TABLE IF NOT EXISTS decision_basis(decision TEXT PRIMARY KEY, provider TEXT, thresholds TEXT, effective REAL);
+CREATE TABLE IF NOT EXISTS decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version));
+CREATE TABLE IF NOT EXISTS knowledge_shifts(scenario TEXT, doc TEXT, version TEXT, PRIMARY KEY(scenario, doc, version));
 CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, decision TEXT, kind TEXT, person TEXT, own TEXT, final TEXT, reason TEXT, seconds REAL, at REAL);
 CREATE TABLE IF NOT EXISTS appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL);"""
+NO_KNOWLEDGE = "无"  # written into the record when a decision used no knowledge source, so that a gap in the record is not taken for "none"
 SAMPLE = {"A1": 0.0, "A2": 0.02, "A3": 0.05}   # BIZ-12
 
 
@@ -63,9 +67,25 @@ def _allowed(s: dict, result) -> bool:
     return any(type(o) is type(result) and o == result for o in s["outcomes"])
 
 
-def submit(sid: str, subject: str, data: dict, evidence: list[str] | None, result: str | None, confidence: float | None, model: str, prompt: str) -> dict:
-    """Record the AI conclusion and decide who has the last word. `subject` is a pseudonym, not a name."""
-    s = _scenario(sid)
+def _refs(knowledge) -> list[tuple[str, str]]:
+    """[document@version, …] as pairs. An empty list says that no knowledge source was used."""
+    if not isinstance(knowledge, (list, tuple)):
+        raise DecisionError("决策记录要写知识源版本：文档编号@版本 的列表；没有用到知识源时写空列表（BIZ-11）")
+    out = [x.rpartition("@")[::2] if isinstance(x, str) else ("", "") for x in knowledge]
+    if bad := [x for x, (doc, version) in zip(knowledge, out) if not doc.strip() or not version.strip()]:
+        raise DecisionError(f"知识源要写成 文档编号@版本：{bad[0]!r}（BIZ-11）")
+    return sorted(set(out)) or [(NO_KNOWLEDGE, "")]
+
+
+def submit(sid: str, subject: str, data: dict, evidence: list[str] | None, result: str | None, confidence: float | None, model: str, prompt: str, *,
+           knowledge: list[str], provider: str) -> dict:
+    """Record the AI conclusion and decide who has the last word. `subject` is a pseudonym, not a name.
+
+    knowledge: what the model was given, as document@version. rag.answer returns this list as `knowledge`.
+    """
+    s, refs = _scenario(sid), _refs(knowledge)
+    if miss := [n for n, v in (("模型", model), ("供应商", provider), ("提示版本", prompt)) if not isinstance(v, str) or not v.strip()]:
+        raise DecisionError(f"决策记录缺少{'、'.join(miss)}（BIZ-11）")
     why = []
     # A model that refuses, or an answer that cannot be parsed, must reach a person and leave a record. It is never a default result (OUT-03).
     if result is None or not str(result).strip():
@@ -94,12 +114,14 @@ def submit(sid: str, subject: str, data: dict, evidence: list[str] | None, resul
             why.append(f"{f} 超出自动处理范围")
     if result in (s.get("always_review") or []):
         why.append(f"结论“{result}”必须人工复核")
-    did, route = new_id("DEC"), "review" if why else "auto"
+    did, route, now = new_id("DEC"), "review" if why else "auto", time.time()
     with db(SCHEMA) as c:
         c.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
-                  (did, sid, time.time(), subject, canonical(data), sha(canonical(data)), canonical(evidence), model, prompt, result, confidence, route,
+                  (did, sid, now, subject, canonical(data), sha(canonical(data)), canonical(evidence), model, prompt, result, confidence, route,
                                                                                      canonical(why), None if why else result, "pending" if why else "final"))
-    emit("decision_recorded", "decision", id=did, scenario=sid, model=model, route=route, reasons=why)
+        c.execute("INSERT INTO decision_basis VALUES(?,?,?,?)", (did, provider, canonical({"min_confidence": s["min_confidence"], "limits": s.get("limits") or {}}), None if why else now))
+        c.executemany("INSERT INTO decision_knowledge VALUES(?,?,?)", [(did, *r) for r in refs])
+    emit("decision_recorded", "decision", id=did, scenario=sid, model=model, provider=provider, prompt=prompt, knowledge=_names(refs), route=route, reasons=why)
     return {"id": did, "route": route, "final": None if why else result, "reasons": why}
 
 
@@ -109,7 +131,7 @@ def seed(sid: str, data: dict, evidence: list[str], wrong: str, truth: str, mode
         raise DecisionError("种子样本的 AI 结论必须是错的")
     if not _allowed(_scenario(sid), wrong):
         raise DecisionError(f"结论不在允许的范围内：{wrong}")
-    d = submit(sid, "seed", data, evidence, wrong, 0.0, model, "seed")
+    d = submit(sid, "seed", data, evidence, wrong, 0.0, model, "seed", knowledge=[], provider="seeded")
     with db(SCHEMA) as c:
         c.execute("UPDATE decisions SET seeded=? WHERE id=?", (truth, d["id"]))
     return d["id"]
@@ -121,6 +143,25 @@ def _load(did: str) -> dict:
     if not r:
         raise DecisionError("没有这个决定")
     return {**dict(r), **{k: json.loads(r[k]) for k in ("input", "evidence", "reasons")}}
+
+
+def _names(refs) -> list[str]:
+    return [f"{doc}@{version}" if version else doc for doc, version in refs]
+
+
+def record(did: str) -> dict:
+    """The whole record of one decision (BIZ-11). A record of an earlier release has None where it has no value."""
+    d = _load(did)
+    with db(SCHEMA) as c:
+        b = c.execute("SELECT * FROM decision_basis WHERE decision=?", (did,)).fetchone()
+        refs = [(r["doc"], r["version"]) for r in c.execute("SELECT doc, version FROM decision_knowledge WHERE decision=? ORDER BY doc, version", (did,))]
+        reviews = rows(c.execute("SELECT kind, person, own, final, reason, at FROM reviews WHERE decision=? ORDER BY at", (did,)))
+    return d | {"provider": b and b["provider"], "thresholds": b and json.loads(b["thresholds"]), "effective": b and b["effective"], "knowledge": _names(refs) or None, "reviews": reviews}
+
+
+def _takes_effect(c, did: str, final: str) -> None:
+    c.execute("UPDATE decisions SET final=?, state='final' WHERE id=?", (final, did))
+    c.execute("UPDATE decision_basis SET effective=? WHERE decision=?", (time.time(), did))
 
 
 def open_case(did: str, person: str) -> dict:
@@ -161,7 +202,7 @@ def finish(did: str, person: str, final: str, reason: str = "") -> None:
         c.execute("UPDATE reviews SET final=?, reason=? WHERE id=?", (final, reason, r["id"]))
         c.execute("UPDATE decisions SET seen=NULL WHERE id=?", (did,))  # the next person must look at the evidence too
         if d["state"] != "final" or final != d["final"]:
-            c.execute("UPDATE decisions SET final=?, state='final' WHERE id=?", (final, did))
+            _takes_effect(c, did, final)
     emit("decision_reviewed", "decision", id=did, kind=r["kind"], user=person, changed=final != d["ai_result"], seconds=round(r["seconds"], 1),
          switched=final != r["own"])
 
@@ -190,6 +231,23 @@ def psi(a: list, b: list, bins: int = 10) -> float:
     return sum((y - x) * math.log(y / x) for x, y in pairs)
 
 
+def _knowledge_effect(sid: str, ds: list[dict]) -> dict[str, tuple[str, float]]:
+    """Document → (version in use, PSI of the AI results against its earlier versions). It shows a coincidence in time, not a cause (DAT-12)."""
+    with db(SCHEMA) as c:
+        used = rows(c.execute("SELECT k.* FROM decision_knowledge k JOIN decisions d ON d.id=k.decision WHERE d.scenario=? AND k.version<>'' ORDER BY d.at, d.rowid", (sid,)))
+    result, by = {d["id"]: d["ai_result"] for d in ds}, defaultdict(list)
+    for u in used:
+        if u["decision"] in result:
+            by[u["doc"]].append((u["version"], result[u["decision"]]))
+    out = {}
+    for doc, seen in by.items():
+        now = seen[-1][0]
+        a, b = [r for v, r in seen if v != now], [r for v, r in seen if v == now]
+        if len(a) >= 30 and len(b) >= 30:
+            out[doc] = (now, psi(a, b))
+    return out
+
+
 def monitor(sid: str, window_days: float = 7, now: float | None = None) -> dict:
     """Recent window against everything before it (BIZ-13). PSI 0.1 and 0.25 are rules of thumb, not a standard."""
     s, now = _scenario(sid), now or time.time()
@@ -207,6 +265,15 @@ def monitor(sid: str, window_days: float = 7, now: float | None = None) -> dict:
         out["warnings"] += [f"{k} 的分布变化明显（PSI {v:.2f}）" for k, v in drift.items() if v >= 0.25]
     else:
         out["warnings"].append("样本不足 30 条，不计算漂移")
+    effect = _knowledge_effect(sid, ds)
+    out["knowledge"] = {doc: round(v, 3) for doc, (_, v) in effect.items()}
+    for doc, (version, v) in effect.items():
+        if v >= 0.25:
+            out["warnings"].append(f"知识源 {doc} 换到版本 {version} 之后，结论的分布变化明显（PSI {v:.2f}）")
+            with db(SCHEMA) as c:
+                first = c.execute("INSERT OR IGNORE INTO knowledge_shifts VALUES(?,?,?)", (sid, doc, version)).rowcount
+            if first:
+                emit("knowledge_shift", "decision", scenario=sid, doc=doc, version=version, psi=round(v, 3))
     real = [r for r in rv if not r["seeded"]]
     if real:
         out["agreement"] = round(sum(r["final"] == r["ai_result"] for r in real) / len(real), 3)
@@ -230,11 +297,22 @@ def monitor(sid: str, window_days: float = 7, now: float | None = None) -> dict:
     return out
 
 
-def affected(sid: str, model: str | None = None, prompt: str | None = None, since: float = 0, until: float | None = None) -> list[dict]:
-    """All decisions of a faulty version, so each one can be corrected (BIZ-15)."""
+def affected(sid: str, model: str | None = None, prompt: str | None = None, since: float = 0, until: float | None = None, knowledge: str | None = None) -> list[dict]:
+    """All decisions of a faulty version, so each one can be corrected (BIZ-15).
+
+    knowledge: document@version for one version, or a document id for all its versions. unversioned() lists the records that this filter cannot judge.
+    """
+    doc, version = knowledge.rpartition("@")[::2] if knowledge and "@" in knowledge else (knowledge, None)
     with db(SCHEMA) as c:
-        return rows(c.execute("SELECT id, subject, ai_result, final, route FROM decisions WHERE scenario=? AND seeded IS NULL AND (? IS NULL OR model=?) AND (? IS NULL OR prompt=?) AND at>=? AND at<=? ORDER BY at",
-                              (sid, model, model, prompt, prompt, since, until or time.time())))
+        return rows(c.execute("SELECT id, subject, ai_result, final, route FROM decisions WHERE scenario=? AND seeded IS NULL AND (? IS NULL OR model=?) AND (? IS NULL OR prompt=?) AND at>=? AND at<=? "
+                              "AND (? IS NULL OR id IN (SELECT decision FROM decision_knowledge WHERE doc=? AND (? IS NULL OR version=?))) ORDER BY at",
+                              (sid, model, model, prompt, prompt, since, until or time.time(), doc, doc, version, version)))
+
+
+def unversioned(sid: str) -> list[str]:
+    """Decisions that an earlier release recorded without knowledge versions."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND seeded IS NULL AND id NOT IN (SELECT decision FROM decision_knowledge) ORDER BY at", (sid,))]
 
 
 def appeal(did: str, text: str) -> str:
@@ -258,7 +336,7 @@ def resolve_appeal(aid: str, person: str, final: str, reason: str) -> None:
         if not reason.strip() or final not in _scenario(_load(a["decision"])["scenario"])["outcomes"]:
             raise DecisionError("需要有效的结论和理由")
         c.execute("UPDATE appeals SET state='closed', outcome=? WHERE id=?", (final, aid))
-        c.execute("UPDATE decisions SET final=?, state='final' WHERE id=?", (final, a["decision"]))
+        _takes_effect(c, a["decision"], final)
     emit("decision_appeal_closed", "decision", id=aid, user=person, final=final, reason=reason)
 
 
@@ -276,8 +354,8 @@ def register(sub) -> None:
     x.add_argument("id"), x.add_argument("--by", required=True)
     for n in ("sample", "monitor"):
         s.add_parser(n).add_argument("scenario")
-    x = s.add_parser("trace", help="列出某个模型或提示版本的全部决定")
-    x.add_argument("scenario"), x.add_argument("--model"), x.add_argument("--prompt")
+    x = s.add_parser("trace", help="列出某个模型、提示或知识源版本的全部决定")
+    x.add_argument("scenario"), x.add_argument("--model"), x.add_argument("--prompt"), x.add_argument("--knowledge", metavar="文档@版本", help="只写文档编号时，列出它的全部版本")
     x = s.add_parser("stop", help="熔断：全部转人工")
     x.add_argument("scenario"), x.add_argument("--by", required=True), x.add_argument("--reason", required=True)
 
@@ -300,8 +378,11 @@ def register(sub) -> None:
             print(json.dumps(r, ensure_ascii=False, indent=2))
             return 1 if r["warnings"] else 0
         elif a.action == "trace":
-            for d in affected(a.scenario, a.model, a.prompt):
+            for d in affected(a.scenario, a.model, a.prompt, knowledge=a.knowledge):
                 print(f"{d['id']}  {d['subject']}  AI {d['ai_result']} → {d['final']}")
+            if a.knowledge and (old := unversioned(a.scenario)):
+                print(f"另有 {len(old)} 条旧记录没有知识源版本，不能判断是否受影响：{'、'.join(old[:20])}")
+                return 1
         else:
             people.login(a.by)
             switch(a.scenario, False, a.by, a.reason)

@@ -50,6 +50,9 @@ class Report:
     gaps: list[str] = field(default_factory=list)
     llm: str = "off"
     llm_summary: str = ""
+    # Only for the report on a whole repository: the files that were read, and what was left out on purpose
+    covered: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
 
     @property
     def verdict(self) -> Verdict:
@@ -64,7 +67,7 @@ class Report:
         return {
             "target": self.target, "kind": self.kind, "digest": self.digest,
             "verdict": self.verdict.name, "llm": self.llm, "llm_summary": self.llm_summary,
-            "gaps": self.gaps, "findings": [f.to_dict() for f in self.findings],
+            "gaps": self.gaps, "covered": self.covered, "skipped": self.skipped, "findings": [f.to_dict() for f in self.findings],
         }
 
 

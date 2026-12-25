@@ -1,6 +1,6 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
-// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 13, 15, 17 and 18.
+// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 13, 15 and 17 to 20.
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -487,6 +487,19 @@ for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/tools\/|ha
       expect(!less.length && !more.length, `${f} 用一份用例名单说明 DET-10，但名单与 5.3 节的必选用例不同：${less.length ? `缺少 ${less.join('、')}` : ''}${more.length ? ` 多出 ${more.join('、')}` : ''}。只是其中一个阶段时，在同一行写"${MARK}"`);
     }
   }
+}
+
+// 20. The table of instruction files in chapter 05 is the source. The scan, the merge check and the hook read the same list from one data file
+{
+  const ch05 = read(chapters.find(p => p.includes('/05-'))), table = (ch05.split('\n### 1.2 ')[1] ?? '').split(/\n##+ /)[0];
+  const list = JSON.parse(read(join(ROOT, 'tools/src/adss/instruction_files.json'))), kinds = { rule: '规则文件', config: 'Agent 配置', context: '说明文件' };
+  same(new Set(Object.keys(kinds)), new Set(Object.keys(list)), 'check.mjs 与 instruction_files.json 的类别');
+  for (const [k, name] of Object.entries(kinds)) {
+    const cell = table.match(new RegExp(`^\\| ${name} \\|([^|]*)\\|`, 'm'))?.[1];
+    expect(cell, `第 05 章 1.2 节的表没有"${name}"一行`);
+    if (cell) same(new Set([...cell.matchAll(/`([^`]+)`/g)].map(m => m[1])), new Set(list[k]), `第 05 章 1.2 节与 instruction_files.json 的${name}`);
+  }
+  for (const m of ['scan', 'prgate', 'hook']) expect(/^\s*(from|import) .*\binstruction_files\b/m.test(read(join(ROOT, `tools/src/adss/${m}.py`))), `${m}.py 没有使用共用的识别清单 instruction_files`);
 }
 
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);

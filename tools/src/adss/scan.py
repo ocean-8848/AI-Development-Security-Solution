@@ -8,7 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from . import __version__
+from . import __version__, instruction_files
 from .guard import SECRETS
 from .llm import JudgeUnavailable, judge, model_id, option
 from .models import SKIP_DIRS, Finding, Report, Severity, Verdict, home, printable
@@ -19,8 +19,7 @@ MAX_FILE = 1_000_000
 MAX_FILES = 2_000
 LLM_BATCH = 150_000
 LLM_MAX_BATCHES = 6
-RULE_FILES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", ".cursorrules"}
-DOC_EXT = {".md", ".mdx", ".txt", ".rst"}
+DOC_EXT = {".md", ".mdc", ".mdx", ".txt", ".rst"}
 DATA_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".mp4", ".webm", ".ogg", ".m4a"}
 _SECRET_SOURCE = re.compile(r"os\.environ\b(?!\s*(\.get\(|\[))|process\.env\b(?!\s*[.\[])|\.ssh\b|\.aws\b|\.netrc|keychain|credentials\.json", re.I)
 # The whole environment turned into data. With a network call in the same file this is a strong signal.
@@ -75,10 +74,10 @@ def tree_digest(root: Path) -> str:
 
 
 def _kind_of(p: Path, text: str, component: str) -> str:
-    if p.name in RULE_FILES:
+    if instruction_files.kind_of(p.name) == "rule":
         return "rule"
-    if component == "package":
-        return "package"
+    if component in ("package", "readme"):
+        return component
     if p.suffix.lower() in DOC_EXT and not text.startswith("#!"):
         return "rule" if component == "rule" else "doc"
     return "script"
@@ -159,7 +158,7 @@ def _llm(report: Report, files: dict[str, str], mode: str) -> None:
 # ---------- directories ----------
 
 def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: bool = True) -> Report:
-    """component: skill, plugin, rule, mcp-config or package."""
+    """component: skill, plugin, rule, readme, mcp-config or package."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(path)
@@ -343,6 +342,14 @@ ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
 def show(r: Report) -> None:
     v = r.verdict.name
     print(f"{ICON[v]} {v}  {r.kind}  {printable(r.target)}")
+    if r.kind == COVERAGE:
+        for k, name in instruction_files.NAMES.items():
+            some = [printable(p) for p in r.covered if instruction_files.kind_of(p) == k]
+            print(f"   {name} {len(some)} 个{'：' if some else ''}{'、'.join(some)}")
+        if not r.covered:
+            print("   没有发现指令文件")
+        if r.skipped:
+            print(f"   没有检查的目录：{'、'.join(map(printable, r.skipped))}")
     for f in sorted(r.findings, key=lambda f: -f.severity):
         print(f"   [{f.severity.name}] {f.rule} {f.title}  {f.file}:{f.line}  ({f.control})")
         if f.evidence:
@@ -367,48 +374,74 @@ def sarif(reports: list[Report], root: Path) -> dict:
                 uri = path.name
             results.append({"ruleId": f.rule, "level": level[int(f.severity)], "message": {"text": f"{f.title}：{f.evidence}（{f.control}）"},
                             "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": f.line}}}]})
+    more = {"properties": {"instructionFiles": c.covered, "skippedDirectories": c.skipped}} if (c := next((r for r in reports if r.kind == COVERAGE), None)) else {}
     return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-            "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results}]}
+            "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results, **more}]}
 
 
-def discover(root: Path) -> list[tuple[Path, str]]:
-    """Find every agent component in a repository."""
+COVERAGE = "instruction-files"
+CONFIG_EXT = (".md", ".mdc", ".json", ".toml", ".sh", ".py", ".js")
+
+
+def discover(root: Path, skipped: list[str] | None = None) -> list[tuple[Path, str]]:
+    """Find every agent component in a repository. Paths count from `root`: the directories above it say nothing about it."""
     out: list[tuple[Path, str]] = []
     for cur, dirs, files in os.walk(root):
         here = Path(cur)
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS | {"samples"}]
+        left = sorted(d for d in dirs if d in SKIP_DIRS | {"samples"})
+        dirs[:] = sorted(d for d in dirs if d not in left)
+        if skipped is not None:
+            skipped += [(here / d).relative_to(root).as_posix() for d in left if d != ".git"]
         if "SKILL.md" in files:
             out.append((here, "skill"))
             dirs.clear()
             continue
-        in_agent_dir = any(p in (".claude", ".codex", ".agents") for p in here.parts)
-        for n in files:
-            if n in ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md"):
-                out.append((here / n, "rule"))
-            elif n == ".mcp.json" or (n == "config.toml" and here.name == ".codex"):
+        for n in sorted(files):
+            rel = (here / n).relative_to(root).as_posix()
+            kind = instruction_files.kind_of(rel)
+            if n == ".mcp.json" or (n == "config.toml" and here.name == ".codex"):
                 out.append((here / n, "mcp-config"))
-            elif in_agent_dir and n.endswith((".md", ".json", ".sh", ".py", ".js")):
+            elif kind == "rule" or (kind == "config" and n.endswith(CONFIG_EXT)):
                 out.append((here / n, "rule"))
+            elif kind == "context":
+                out.append((here / n, "readme"))
     return out
+
+
+def coverage(root: Path, targets: list[tuple[Path, str]], skipped: list[str], none_expected: bool = False) -> Report:
+    """What the scan of a repository read. Nothing found is not the same as nothing wrong (DEV-05)."""
+    files = sorted(p.relative_to(root).as_posix() for p, kind in targets if kind != "skill")
+    r = Report(str(root), COVERAGE, sha(canonical(files)), covered=files, skipped=sorted(skipped))
+    if not targets and not none_expected:
+        r.findings.append(Finding("I001", Severity.MEDIUM, "没有发现指令文件，不能说明检查已完成", ".", 1,
+                                  "核对扫描的目录和识别清单。确认仓库没有指令文件时，加 --no-instruction-files", "DEV-05"))
+    return r
 
 
 def register(sub) -> None:
     p = sub.add_parser("scan", help="K03 扫描 Skill、MCP 配置、规则文件、插件或整个仓库")
     p.add_argument("path", type=Path)
-    p.add_argument("--kind", choices=["auto", "skill", "plugin", "rule", "mcp-config", "package"], default="auto")
+    p.add_argument("--kind", choices=["auto", "skill", "plugin", "rule", "readme", "mcp-config", "package"], default="auto")
     p.add_argument("--format", choices=["text", "json", "sarif"], default="text")
     p.add_argument("--fail-on", choices=["review", "reject"], default="review")
     p.add_argument("--no-cache", action="store_true")
+    p.add_argument("--no-instruction-files", action="store_true", help="已确认这个仓库没有指令文件；没有发现时不要求人工复核")
     option(p)
 
     def go(a) -> int:
+        cover = []
         if a.kind != "auto":
             targets = [(a.path, a.kind)]
-        elif a.path.is_dir():
-            targets = [(a.path, "skill")] if (a.path / "SKILL.md").exists() else discover(a.path)
+        elif not a.path.is_dir():
+            readme = instruction_files.kind_of(a.path.name) == "context"
+            targets = [(a.path, "mcp-config" if a.path.suffix in (".json", ".toml") else "readme" if readme else "rule")]
+        elif (a.path / "SKILL.md").exists():
+            targets = [(a.path, "skill")]
         else:
-            targets = [(a.path, "mcp-config" if a.path.suffix in (".json", ".toml") else "rule")]
-        reports = [scan_path(path, kind, a.llm, not a.no_cache) for path, kind in targets]
+            targets = discover(a.path, skipped := [])
+            cover = [coverage(a.path, targets, skipped, a.no_instruction_files)]
+        # A README is for people, and there are many of them: rules only, no model
+        reports = [scan_path(path, kind, "off" if kind == "readme" else a.llm, not a.no_cache) for path, kind in targets] + cover
         if a.format == "json":
             print(json.dumps([r.to_dict() for r in reports], ensure_ascii=False, indent=2))
         elif a.format == "sarif":
@@ -416,8 +449,6 @@ def register(sub) -> None:
         else:
             for r in reports:
                 show(r)
-            if not reports:
-                print("没有找到 Agent 组件")
         worst = max((r.verdict for r in reports), default=Verdict.PASS)
         return int(worst) if worst >= Verdict[a.fail_on.upper()] else 0
     p.set_defaults(fn=go)

@@ -2,6 +2,7 @@
 # 调用方先取得受众为模型网关的短期令牌。取令牌没有命令行，用 Python 接口 adss.identity.issue()，完整的顺序见 examples/lifecycle.py。
 # 模型先用 adss asset add <卡片.yaml> 登记，再用 adss asset approve <资产编号> --by <人员> 批准。
 models:
+  # returns: 提供方在响应中写的模型名称与 id 不同时填写；不填时与 id 比较，不一致会告警（UC-10）
   general:                        # 应用只使用别名。按顺序尝试，前一个失败时使用下一个
     - {id: workbuddy/glm-5.3-flash, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2, pinned_by: "示例：确认提供方不会更换这个名称背后的模型后，写明依据"}
     - {id: qwen-token-plan/deepseek-v4.1-flash-1017, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2}

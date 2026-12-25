@@ -139,12 +139,16 @@ MVP 能做到：
 - 复核分三步：先看证据，再写自己的判断，最后才看 AI 结论。改变主意要写理由。
 - 混入已知错误的案例，检验复核人是否在思考。
 - 抽样质检、漂移监控（PSI）和分组比较。
-- 按模型或提示版本找出全部决定。申诉由没有参与第一次复核的人处理。熔断后全部转人工。
+- 每条决策记录都有模型、供应商、提示版本、知识源版本、当时的阈值、复核信息和生效时间。知识源写成"文档编号@版本"，没有用到时写"无"；缺少任何一项版本时拒绝提交。
+- 按模型、提示或知识源版本找出全部决定。旧记录没有知识源版本时，单独列出，不当作没有受影响。
+- 比较同一篇文档换版本前后的结论，变化明显时产生事件（UC-22）。
+- 申诉由没有参与第一次复核的人处理。熔断后全部转人工。
 
 ```bash
 uv run adss decision define examples/decision.yaml      # 定义场景。负责人先用 adss people add … 登记
 uv run adss decision pending                            # 等待复核的决定
 uv run adss decision monitor <场景>                      # 漂移和分组差异
+uv run adss decision trace <场景> --knowledge <文档@版本>   # 用过这个版本的全部决定
 uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
 ```
 
@@ -153,10 +157,10 @@ uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
 | 完整产品的能力 | 记录每个 AI 决定的输入、版本、依据、复核人；复核界面；抽样质检；漂移监控；批量回溯 |
 | 怎样起作用 | 记录、检查。前提：业务系统调用函数，并按返回的路由执行 |
 | 完全做到的控制 | [BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[BIZ-11](../chapters/08-ai-business-decisions.md)、[BIZ-12](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
-| 部分做到的控制 | [BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[OUT-03](../chapters/12-ai-output-security.md)：结论缺失、不在允许范围、没有依据或置信度无效时转人工并留下记录；不解析模型的原始输出，不检查模式，只管提交给它的业务决定<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型或提示版本列出全部决定；不跟踪纠正，不回写业务系统 |
+| 部分做到的控制 | [BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[OUT-03](../chapters/12-ai-output-security.md)：结论缺失、不在允许范围、没有依据或置信度无效时转人工并留下记录；不解析模型的原始输出，不检查模式，只管提交给它的业务决定<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型、提示或知识源版本列出全部决定；不跟踪纠正，不回写业务系统 |
 | 设计参考 | 模型监控库的漂移指标 |
 | 验证 | 自动化测试 |
-| 局限 | 没有图形界面；抽查比例固定；需要接入业务系统的复核页面。输入按原样存进本机数据库，不按数据等级只存哈希，也不加密；L3/L4 数据按第 10 章处理要由部署方补上 |
+| 局限 | 没有图形界面；抽查比例固定；需要接入业务系统的复核页面。输入按原样存进本机数据库，不按数据等级只存哈希，也不加密；L3/L4 数据按第 10 章处理要由部署方补上；知识源版本由调用方提交，只检查格式，不核对它是否真的送进了模型；换版本前后的比较要求两边各有 30 条以上的决定，只说明同时发生，不说明原因 |
 | 引入的风险 | **复核人成为替 AI 担责的人。** 记录中有个人信息和决定理由，属于 L3 或 L4 数据。有了"已复核"的记录，企业可能更放心地扩大自动化，错误反而放大。 |
 | 实现难点 | **真正的独立判断难以度量。** 正确答案往往数月后才出现，例如坏账和离职。分组公平性需要敏感属性，而收集这些属性本身受限制。复核量大时，人会跟随 AI 的结论。 |
 | 降低方法 | 限制每人每天的复核量。混入已知答案的案例。保留申诉和熔断，不把复核率当作质量指标 |

@@ -13,7 +13,9 @@ from .store import db, emit, rows
 ROLES = {"admin", "security", "reviewer", "finance", "helpdesk", "business", "employee"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,
  active INTEGER DEFAULT 1);
-CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);"""
+CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item));"""
+EXCEPTION_DAYS = 30
 
 
 class PeopleError(ValueError):
@@ -54,7 +56,31 @@ def listing() -> list[dict]:
 def deactivate(pid: str) -> None:
     with db(SCHEMA) as c:
         c.execute("UPDATE people SET active=0 WHERE id=?", (pid,))
-    emit("person_deactivated", "people", user=pid)
+    from .offboarding import unsettled
+    emit("person_deactivated", "people", user=pid, unsettled=[f"{x['kind']}:{x['id']}" for x in unsettled(pid)])
+
+
+def exception_until(kind: str, item: str, owner: str) -> float | None:
+    """End of an approved exception that is still valid. It counts for this owner only."""
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT until FROM owner_exceptions WHERE kind=? AND item=? AND owner=? AND until>?", (kind, item, owner, time.time())).fetchone()
+    return r and r["until"]
+
+
+def accountable(kind: str, item: str, owner: str) -> bool:
+    """True while somebody answers for the item: its owner is active, or a person accepted the gap for a limited time."""
+    with db(SCHEMA) as c:
+        return bool(c.execute("SELECT 1 FROM people WHERE id=? AND active=1", (owner,)).fetchone()) or exception_until(kind, item, owner) is not None
+
+
+def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, reason: str) -> None:
+    if get(by)["role"] not in ("security", "admin") or by == owner:
+        raise PeopleError("例外要由负责人以外的安全角色批准")
+    if not 1 <= days <= EXCEPTION_DAYS or not reason.strip():
+        raise PeopleError(f"例外要写理由，期限为 1–{EXCEPTION_DAYS} 天")
+    with db(SCHEMA) as c:
+        c.execute("INSERT OR REPLACE INTO owner_exceptions VALUES(?,?,?,?,?,?)", (kind, item, owner, time.time() + days * 86400, by, reason))
+    record_approval("absent_owner", f"{kind}:{item}", by, "people", owner=owner, days=days, reason=reason)
 
 
 def authenticate(pid: str, passphrase: str) -> dict | None:
@@ -145,6 +171,9 @@ def register(sub) -> None:
         elif a.action == "deactivate":
             admin(a.by)
             deactivate(a.id)
+            from .offboarding import unsettled
+            if left := unsettled(a.id):
+                print(f"还有 {len(left)} 项没有核销，其中的身份和任务已不能使用。查看：adss offboard list {a.id}")
         else:
             for r in listing():
                 print(f"{r['id']:<14}{r['name']:<12}{r['role']:<10}{r['phone']:<18}{'' if r['active'] else '已停用'}")

@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 
 from . import dlp, guard, people
-from .store import db, emit, new_id, rows
+from .store import canonical, db, emit, new_id, rows, sha
 from .textrules import normalise
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS rag_sources(id TEXT PRIMARY KEY, tenant TEXT, trust TEXT, max_level TEXT, owner TEXT, state TEXT);
@@ -60,6 +60,11 @@ def _terms(text: str) -> list[str]:
     return words
 
 
+def _version(title: str, parts: list[str]) -> str:
+    """The digest of what the index holds. It is computed from the content each time, so it cannot differ from what the model gets."""
+    return sha(canonical([title, parts]))[:16]
+
+
 def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | None = None) -> dict:
     """Scan, then index. Secrets are removed. A document with injected instructions waits in quarantine."""
     did = doc_id or new_id("D")
@@ -89,12 +94,22 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
             state, note = "quarantine", "这篇文档曾被下线，需要人工放行"
         c.execute("INSERT OR REPLACE INTO rag_docs VALUES(?,?,?,?,?,?,?,?)", (did, source, title, level, s["trust"], json.dumps(acl), state, note))
         c.execute("DELETE FROM rag_chunks WHERE doc=?", (did,))
-        for n, i in enumerate(range(0, max(len(r.clean), 1), CHUNK)):
-            part = r.clean[i:i + CHUNK + 80]
+        parts = [r.clean[i:i + CHUNK + 80] for i in range(0, max(len(r.clean), 1), CHUNK)]
+        version = _version(title, parts)
+        for n, part in enumerate(parts):
             t = Counter(_terms(title + "\n" + part))
             c.execute("INSERT INTO rag_chunks VALUES(?,?,?,?,?)", (f"{did}#{n}", did, part, json.dumps(t), sum(t.values())))
-    emit("rag_ingest", "rag", doc=did, source=source, level=level, state=state, note=note, redacted=len([h for h in r.hits + rt.hits if h["type"] in ("secret", "pii")]))
-    return {"id": did, "state": state, "level": level, "note": note}
+    emit("rag_ingest", "rag", doc=did, version=version, source=source, level=level, state=state, note=note, redacted=len([h for h in r.hits + rt.hits if h["type"] in ("secret", "pii")]))
+    return {"id": did, "version": version, "state": state, "level": level, "note": note}
+
+
+def _versions(c, docs: dict[str, dict] | list[dict]) -> dict[str, str]:
+    """Document → version, for the content that is indexed now."""
+    out = {}
+    for d in docs.values() if isinstance(docs, dict) else docs:
+        parts = rows(c.execute("SELECT id, text FROM rag_chunks WHERE doc=?", (d["id"],)))
+        out[d["id"]] = _version(d["title"], [p["text"] for p in sorted(parts, key=lambda p: int(p["id"].rpartition("#")[2]))])
+    return out
 
 
 def _visible(c, person: str, tenant: str) -> dict[str, dict]:
@@ -124,12 +139,18 @@ def search(person: str, tenant: str, query: str, k: int = 5, session: str = "") 
     people.get(person)
     with db(SCHEMA) as c:
         docs = _visible(c, person, tenant)
-        chunks = [r for r in rows(c.execute("SELECT * FROM rag_chunks")) if r["doc"] in docs]
-    out = [{"doc": r["doc"], "chunk": r["id"], "text": r["text"],
-            **{x: docs[r["doc"]][x] for x in ("title", "source", "trust", "level")}} for r in _rank(chunks, query, k)]
-    emit("rag_search", "rag", user=person, tenant=tenant, session=session, docs=sorted({r["doc"] for r in out}), sources=sorted({r["source"] for r in out}),
+        ranked = _rank([r for r in rows(c.execute("SELECT * FROM rag_chunks")) if r["doc"] in docs], query, k)
+        version = _versions(c, {r["doc"]: docs[r["doc"]] for r in ranked})
+    out = [{"doc": r["doc"], "version": version[r["doc"]], "chunk": r["id"], "text": r["text"],
+            **{x: docs[r["doc"]][x] for x in ("title", "source", "trust", "level")}} for r in ranked]
+    emit("rag_search", "rag", user=person, tenant=tenant, session=session, docs=sorted({r["doc"] for r in out}), knowledge=knowledge(out), sources=sorted({r["source"] for r in out}),
          trust=max((r["trust"] for r in out), default="T1"), data_level=max((r["level"] for r in out), default="L1"))
     return out
+
+
+def knowledge(hits: list[dict]) -> list[str]:
+    """document@version for everything that the model gets, cited or not. A decision record takes this list (BIZ-11)."""
+    return sorted({f"{h['doc']}@{h['version']}" for h in hits})
 
 
 def build_prompt(hits: list[dict]) -> tuple[str, str]:
@@ -151,7 +172,7 @@ def answer(person: str, tenant: str, question: str, call=None, session: str = ""
     """call(messages) -> text. By default the configured LLM endpoint."""
     hits = search(person, tenant, question, session=session)
     if not hits:
-        return {"answer": "没有找到你有权查看的相关文档。", "docs": [], "trust": "T1", "grounded": True, "invalid_citations": []}
+        return {"answer": "没有找到你有权查看的相关文档。", "docs": [], "knowledge": [], "trust": "T1", "grounded": True, "invalid_citations": []}
     system, block = build_prompt(hits)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"{block}\n\nQuestion: {question}"}]
     if call is None:
@@ -168,9 +189,9 @@ def answer(person: str, tenant: str, question: str, call=None, session: str = ""
     g = guard.check(call(messages), "output")
     cited = set(re.findall(r"\[([A-Za-z0-9_-]+)\]", g.text))
     known = {h["doc"] for h in hits}
-    out = {"answer": g.text, "docs": sorted(cited & known), "trust": max(h["trust"] for h in hits), "grounded": bool(cited & known),
+    out = {"answer": g.text, "docs": sorted(cited & known), "knowledge": knowledge(hits), "trust": max(h["trust"] for h in hits), "grounded": bool(cited & known),
            "invalid_citations": sorted(cited - known)}
-    emit("rag_answer", "rag", user=person, tenant=tenant, session=session, docs=out["docs"], trust=out["trust"], grounded=out["grounded"],
+    emit("rag_answer", "rag", user=person, tenant=tenant, session=session, docs=out["docs"], knowledge=out["knowledge"], trust=out["trust"], grounded=out["grounded"],
          output_hits=sorted({f"{h['type']}:{h['name']}" for h in g.hits}))
     return out
 
@@ -246,7 +267,9 @@ def forget(person: str, mid: str | None = None) -> int:
 
 def docs() -> list[dict]:
     with db(SCHEMA) as c:
-        return rows(c.execute("SELECT * FROM rag_docs ORDER BY source, id"))
+        out = rows(c.execute("SELECT * FROM rag_docs ORDER BY source, id"))
+        version = _versions(c, out)
+    return [{**d, "version": version[d["id"]]} for d in out]
 
 
 def register(sub) -> None:
@@ -279,13 +302,13 @@ def register(sub) -> None:
                 print({"online": "✅", "quarantine": "⛔"}[r["state"]], r["id"], x["title"], r["note"])
         elif a.action == "search":
             for h in search(a.user, a.tenant, a.query):
-                print(f"{h['doc']}  {h['trust']} {h['level']}  {h['title']}")
+                print(f"{h['doc']}@{h['version']}  {h['trust']} {h['level']}  {h['title']}")
         elif a.action == "ask":
             people.login(a.user)
             print(json.dumps(answer(a.user, a.tenant, a.query), ensure_ascii=False, indent=2))
         elif a.action == "docs":
             for d in docs():
-                print(f"{d['id']:<14}{d['source']:<12}{d['trust']} {d['level']} {d['state']:<11}{d['title']}  {d['note']}")
+                print(f"{d['id']}@{d['version']}  {d['source']:<12}{d['trust']} {d['level']} {d['state']:<11}{d['title']}  {d['note']}")
         elif a.action == "take-down":
             print("已下线", take_down(a.target, a.reason, a.delete), "个文档")
         else:

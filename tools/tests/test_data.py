@@ -5,7 +5,7 @@ import pytest
 from conftest import approvals
 from starlette.testclient import TestClient
 
-from adss import assets, dlp, gate, identity, modelgw, people, rag, secretstore, shadow
+from adss import assets, dlp, gate, identity, modelgw, people, rag, secretstore, shadow, siem
 from adss.store import Audit, db
 
 PW = "correct horse battery"
@@ -101,7 +101,8 @@ def gw(monkeypatch):
         if json["model"] in state["fail"]:
             return httpx2.Response(500)
         msg = {"role": "assistant", "content": state["text"], **({"tool_calls": state["tools"]} if state.get("tools") else {})}
-        return httpx2.Response(200, json={"choices": [{"message": msg, "finish_reason": "stop", "logprobs": {}}],
+        returned = {"model": state["returns"]} if "returns" in state else {}
+        return httpx2.Response(200, json={**returned, "choices": [{"message": msg, "finish_reason": "stop", "logprobs": {}}],
                                           "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10}})
     monkeypatch.setattr(httpx2, "post", post)
     token = identity.issue("qa", secret, modelgw.AUDIENCE, ["model:invoke"])
@@ -131,6 +132,40 @@ def test_gateway_redacts_and_routes_by_level(gw):
     assert gw(DOC).status_code == 403 and len(gw.calls) == n  # an L3 text never falls back to an L2 model
     e = Audit().read()[-1]
     assert e["event"] == "model_call" and e["decision"] == "deny" and e["data_level"] == "L3"
+
+
+@pytest.mark.parametrize("returned,verdict", [
+    ("cloud/a-1", "match"), ("a-1", "match"), ("Cloud/A-1", "match"), ("router/cloud/a-1", "match"),
+    ("a-2", "mismatch"), ("other/a-1", "mismatch"), ("cloud/b-1", "mismatch"), ("xa-1", "mismatch"), ("a-1-mini", "mismatch"),
+    (None, "unverifiable"), ("", "unverifiable"), (" ", "unverifiable"), (7, "unverifiable"), (["cloud/a-1"], "unverifiable")])
+def test_gateway_compares_the_version_that_the_provider_returns(gw, returned, verdict):
+    gw.state["returns"] = returned
+    assert gw().status_code == 200
+    events = Audit().read()
+    call, other = events[-1], [e for e in events if e["event"] == "model_version_mismatch"]
+    assert (call["event"], call["model"], call["version_check"]) == ("model_call", "cloud/a-1", verdict)
+    assert call["model_returned"] == (returned if verdict != "unverifiable" else "")
+    assert [(e["model"], e["model_returned"], e["id"]) for e in other] == ([("cloud/a-1", returned, call["id"])] if verdict == "mismatch" else [])
+    alerts = [a for a in siem.run() if a["rule"] == "UC-10"]  # cloud/b-1 is registered too, and it is still not what was asked for
+    assert [a["group"] for a in alerts] == (["cloud/a-1"] if verdict == "mismatch" else [])
+
+
+def test_gateway_a_provider_that_says_nothing_or_fails_is_not_verified(gw):
+    gw()  # the answer has no "model" at all
+    assert Audit().read()[-1]["version_check"] == "unverifiable"
+    gw.state |= {"fail": {"cloud/a-1", "cloud/b-1", "local/c-1"}, "returns": "local/c-1"}
+    assert gw().status_code == 502
+    assert (Audit().read()[-1]["model_returned"], Audit().read()[-1]["version_check"]) == ("", "unverifiable")
+
+
+def test_gateway_accepts_a_written_name_of_the_provider(gw):
+    gw.cfg.models["general"][0].returns = "a-1-20261001"
+    gw.state["returns"] = "a-1-20261001"
+    gw()
+    assert Audit().read()[-1]["version_check"] == "match"
+    gw.state["returns"] = "a-1-20261101"
+    gw()
+    assert Audit().read()[-1]["version_check"] == "mismatch"
 
 
 def test_gateway_replaces_personal_data_and_puts_it_back(gw):

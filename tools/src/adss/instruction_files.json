@@ -1,0 +1,5 @@
+{
+  "rule": ["CLAUDE.md", "CLAUDE.*.md", "AGENTS.md", "AGENTS.*.md", "GEMINI.md", "GEMINI.*.md", "copilot-instructions.md", ".github/instructions/**/*.instructions.md", ".cursorrules", ".cursor/rules/**", ".claude/rules/**", ".claude/commands/**", ".claude/agents/**"],
+  "config": [".claude/**", ".codex/**", ".cursor/**", ".agents/**", ".gemini/**", ".mcp.json"],
+  "context": ["README", "README.md", "README.*.md", "README.txt", "README.rst"]
+}

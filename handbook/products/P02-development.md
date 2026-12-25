@@ -129,7 +129,7 @@ MVP 能做到：
 - 找出删除测试、断言减少和永远成立的断言。注释和字符串中的断言不计数，`assert 1 == 1`、`assert x == x` 算永远成立。
 - 测试文件也检查危险代码（如反弹 Shell），因为 CI 会运行它们。`adss:allow-secret` 等关闭检查的注释本身会被标出，也不能让密钥逃过本闸门。
 - 列出新增依赖。加上 `--online` 时，查询包是否存在和首次发布时间。
-- 标出对 CI 配置、Agent 指令文件等控制文件的修改。超过 1,000 行的变更一律标出，不依赖 AI 标注。
+- 标出对 CI 配置、Agent 规则文件和配置等控制文件的修改。识别清单与 K03 共用，不含 README。超过 1,000 行的变更一律标出，不依赖 AI 标注。
 
 ```bash
 uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online

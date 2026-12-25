@@ -9,11 +9,11 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from . import instruction_files
 from .llm import option
 
 _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
 _CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$"
-_RULES = r"(?:^|/)(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?)\.md$|\.claude/(?:rules|commands|agents)/"
 _STATE = r"(?:^|/)\.adss(?:/|$)"
 # Case-insensitive: macOS and Windows file systems are, so .ADSS/lock.json is the same file as .adss/lock.json.
 PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]), re.I)
@@ -230,8 +230,9 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
                 if _DISABLE_GUARDS.search(_fold(text)):
                     return "deny", f"修改 Agent 配置：{Path(full).name}。新内容关闭 Hook 或权限确认"
                 actions.append(("ask", f"修改 Agent 配置：{Path(full).name}。确认其中没有新增的 MCP、Hook 或权限放宽"))
-            if any(re.search(f"{_SKILL}|{_RULES}", v, re.I) for v in views) and text:
-                kind = "rule" if any(re.search(_RULES, v, re.I) for v in views) else "doc" if full.lower().endswith((".md", ".txt")) else "script"
+            rule = any(instruction_files.kind_of(v) == "rule" for v in views)
+            if (rule or any(re.search(_SKILL, v, re.I) for v in views)) and text:
+                kind = "rule" if rule else "doc" if full.lower().endswith((".md", ".txt")) else "script"
                 reports.append(scan_snippet(text, kind, Path(full).name, llm))
     if not actions and not reports:
         return None

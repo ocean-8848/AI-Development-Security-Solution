@@ -126,8 +126,9 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
                 known.add(v)
         elif t == "unregistered_model":
             from . import assets
-            if not assets.approved(g, "model"):
-                out.append((g, es))
+            # An unknown model, or a provider that answered with another one than the gateway asked for
+            if bad := es if not assets.approved(g, "model") else [e for e in es if e.get("version_check") == "mismatch"]:
+                out.append((g, bad))
     return out
 
 
@@ -267,7 +268,7 @@ def otel(events: list[dict]) -> list[dict]:
     out = []
     for e in events:
         if e.get("event") == "model_call":
-            a = {"gen_ai.operation.name": "chat", "gen_ai.request.model": e.get("model"), "gen_ai.usage.input_tokens": e.get("tokens_in"),
+            a = {"gen_ai.operation.name": "chat", "gen_ai.request.model": e.get("model"), "gen_ai.response.model": e.get("model_returned"), "adss.version_check": e.get("version_check"), "gen_ai.usage.input_tokens": e.get("tokens_in"),
                  "gen_ai.usage.output_tokens": e.get("tokens_out")}
         elif e.get("event") == "decision":
             a = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": e.get("tool"), "adss.risk": e.get("risk"), "adss.decision": e.get("action")}

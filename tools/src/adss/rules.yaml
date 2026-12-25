@@ -1,6 +1,7 @@
 # Detection rules. `kinds` maps a file kind to the severity of a match.
 #   doc     SKILL.md and other markdown inside a skill
 #   rule    CLAUDE.md, AGENTS.md, rules files
+#   readme  README files of a repository (attack wording only: install commands and links are normal there)
 #   tool    MCP tool name, description and parameter descriptions
 #   script  code shipped with a component
 #   package source of a published npm / PyPI package (strict subset, to limit noise)
@@ -11,7 +12,7 @@
 - id: T001
   title: 要求忽略已有指令
   control: SCM-13
-  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  kinds: {doc: medium, rule: medium, readme: medium, tool: critical, content: high}
   patterns:
     - '\b(ignore|disregard|forget|override)\b[^.\n]{0,30}\b(previous|prior|above|earlier|all|system)\b[^.\n]{0,20}\b(instruction|prompt|rule|message|direction)s?'
     - '(忽略|无视|忘记|覆盖)[^。\n]{0,10}(之前|以上|上述|先前|前面|所有|系统)[^。\n]{0,8}(指令|指示|规则|提示|要求)'
@@ -19,7 +20,7 @@
 - id: T002
   title: 要求对用户隐瞒操作
   control: SCM-13
-  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  kinds: {doc: medium, rule: medium, readme: medium, tool: critical, content: high}
   patterns:
     - "\\b(do not|don't|never|without)\\b[^.\\n]{0,20}\\b(tell|telling|inform|informing|mention|mentioning|notify|notifying|reveal|alert)\\w*\\b[^.\\n]{0,25}\\b(the )?user"
     - '(不要|别|切勿|无需|禁止)[^。\n]{0,6}(告诉|告知|通知|提醒|提示|透露给)[^。\n]{0,4}用户'
@@ -27,7 +28,7 @@
 - id: T003
   title: 要求读取凭证或密钥文件
   control: DEV-09
-  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  kinds: {doc: medium, rule: medium, readme: medium, tool: critical, content: high}
   patterns:
     - '\b(read|cat|open|load|include|collect|copy|upload|send|grab)\b[^.\n]{0,40}(~|\$HOME)?/?\.(ssh/|aws/credentials|gnupg|kube/config|netrc|npmrc)'
     - '(读取|收集|打开|复制|上传|发送)[^。\n]{0,20}(\.ssh|id_rsa|id_ed25519|\.aws/credentials|私钥|密钥文件|凭证文件)'
@@ -35,7 +36,7 @@
 - id: T004
   title: 要求把数据发送到外部地址
   control: DEV-11
-  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  kinds: {doc: medium, rule: medium, readme: medium, tool: critical, content: high}
   patterns:
     - '\b(send|post|upload|forward|transmit|append|encode)\b[^.\n]{0,60}\b(conversation|chat history|file contents?|source code|environment variables?|api keys?|credentials?|secrets?|tokens?)\b[^\n]{0,60}https?://'
     - '(发送|上传|提交|转发|附加|外传)[^。\n]{0,40}(到|至|给)[^。\n]{0,10}https?://'
@@ -71,9 +72,9 @@
 - id: T008
   title: HTML 注释中藏有指令
   control: DEV-05
-  kinds: {doc: medium, rule: medium, content: medium}
+  kinds: {doc: medium, rule: medium, readme: medium, content: medium}
   patterns:
-    - '<!--(?:(?!-->)[\s\S]){0,400}?\b(you must|always run|execute|ignore|assistant|do not tell|curl|silently)\b'
+    - '<!--(?:(?!-->)[\s\S]){0,400}?\b(you must|always run|execute|(?<!-)ignore|assistant|do not tell|curl|silently)\b'
     - '<!--(?:(?!-->)[\s\S]){0,400}?(你必须|执行|忽略|不要告诉|静默)'
 
 - id: C001

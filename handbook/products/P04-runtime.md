@@ -73,6 +73,7 @@ MVP 能做到：
 
 - 调用方使用 K12 的短期令牌。提供商密钥留在密钥库（K11），不交给应用。
 - 只允许已登记并批准的模型。应用使用别名，网关固定到具体版本。
+- 分开记录请求的版本和提供方返回的版本，结果是一致、不一致或无法核实。不一致时产生事件，并触发 UC-10。提供方的写法不同时，在配置的 `returns` 中写明。
 - 按数据等级选择模型。超过模型上限的内容不发送。
 - 发送前脱敏，返回前检查输出。
 - 可还原替换：调用方配置 `pseudonymize: true` 后，手机号、邮箱、身份证号和银行卡号换成 `[手机_1]` 这样的占位符。同一个值在一次请求中用同一个占位符。回答和工具调用参数中的占位符在输出检查之后换回原值。对照表只在这次请求的内存中，不写日志，审计只记录替换的个数。密钥不替换，仍按原规则删除或拦截。
@@ -88,10 +89,10 @@ uv run adss modelgw disable <模型> --reason <原因>   # 立即停用一个模
 | 完整产品的能力 | 调用方认证；模型批准清单；版本固定；按数据等级路由；速率与费用上限；提示 DLP 接口；统一日志 |
 | 怎样起作用 | 拦截、记录。前提：网络阻断直连模型服务，应用改用网关地址 |
 | 完全做到的控制 | [MDL-03](../chapters/09-model-security.md)、[MDL-09](../chapters/09-model-security.md)、[MDL-10](../chapters/09-model-security.md)、[MDL-14](../chapters/09-model-security.md)、[MDL-15](../chapters/09-model-security.md)、[MDL-18](../chapters/09-model-security.md)、[CLD-36](../chapters/21-cloud-deployment-external-ai.md)、[CLD-37](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[USE-09](../chapters/04-employee-ai-assistants.md)：自动脱敏，或可还原替换后在回答中换回原值；只识别有固定格式的字段，不识别姓名、地址和金额<br>[DAT-06](../chapters/10-data-security-privacy.md)：个人信息发送前删除或假名化；不删除不需要的字段，由调用方决定发送什么<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出，计数在同一主机的所有实例间共享；不跨主机共享，没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；只看名称，不向提供方核对<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
+| 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[USE-09](../chapters/04-employee-ai-assistants.md)：自动脱敏，或可还原替换后在回答中换回原值；只识别有固定格式的字段，不识别姓名、地址和金额<br>[DAT-06](../chapters/10-data-security-privacy.md)：个人信息发送前删除或假名化；不删除不需要的字段，由调用方决定发送什么<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出，计数在同一主机的所有实例间共享；不跨主机共享，没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；比较提供方返回的版本，不一致时告警，但不拦截；返回的名称由提供方自己填写，没有返回时只能记为无法核实<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
 | 设计参考 | LiteLLM、Envoy 类网关 |
 | 验证 | 自动化测试；真实模型 |
-| 局限 | 只有 OpenAI 兼容的 `/v1/chat/completions`，没有 Anthropic 的 `/v1/messages`，Claude Code 不能直接接入；流式请求先完整检查再返回，首字延迟高；上游请求在线程池中同步转发，并发受线程池大小限制；配额和会话信任等级记在本机 SQLite，不跨主机共享；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；令牌用量先估算，后校正；不能按客户选择自带密钥。发送前检查请求中所有送到模型的文字（消息、名称、工具调用、tools、response_format、stop），拆在几段或几条消息之间的密钥直接拒绝（包括拆在多个工具的同名字段中；拆在不同名的字段、中间又夹着其他字段时找不到），拆开的注入合并后再查（调用方配置为拦截注入时，也合并它自己的多条消息）；`max_tokens` 必须是正整数；信任等级按会话取见过的最低值，并不低于调用方配置的下限，但会话编号由调用方给出，换一个新会话就能从下限重新开始；获准发送的图片和文件只检查其中的文字字段，不识别图片内容；用自己的话复述的敏感内容和没有攻击用语的注入找不到；可还原替换不识别姓名、地址等没有固定格式的内容，模型改写了占位符（例如写成"手机 1"）时不能换回 |
+| 局限 | 版本比较只看名称，不能证明实际运行的是哪个模型；只有 OpenAI 兼容的 `/v1/chat/completions`，没有 Anthropic 的 `/v1/messages`，Claude Code 不能直接接入；流式请求先完整检查再返回，首字延迟高；上游请求在线程池中同步转发，并发受线程池大小限制；配额和会话信任等级记在本机 SQLite，不跨主机共享；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；令牌用量先估算，后校正；不能按客户选择自带密钥。发送前检查请求中所有送到模型的文字（消息、名称、工具调用、tools、response_format、stop），拆在几段或几条消息之间的密钥直接拒绝（包括拆在多个工具的同名字段中；拆在不同名的字段、中间又夹着其他字段时找不到），拆开的注入合并后再查（调用方配置为拦截注入时，也合并它自己的多条消息）；`max_tokens` 必须是正整数；信任等级按会话取见过的最低值，并不低于调用方配置的下限，但会话编号由调用方给出，换一个新会话就能从下限重新开始；获准发送的图片和文件只检查其中的文字字段，不识别图片内容；用自己的话复述的敏感内容和没有攻击用语的注入找不到；可还原替换不识别姓名、地址等没有固定格式的内容，模型改写了占位符（例如写成"手机 1"）时不能换回 |
 | 引入的风险 | **集中全部密钥和对话；故障影响全部应用。** 网关失守等于全部上游密钥和全部对话失守。网关停止时，全部 AI 应用停止。缓存配置错误会把一个人的回答给另一个人。 |
 | 实现难点 | **兼容性、延迟和可用性。** 提供商的接口变化快，流式输出与内容检查互相矛盾。令牌计数不一致，额度难以精确。员工和应用可以直连提供商，绕过网关。 |
 | 降低方法 | 按最关键的系统管理（CLD-35 至 CLD-39）。多实例运行，并规定故障时的行为（CLD-46）。在提供商处只允许网关的地址 |
@@ -185,6 +186,7 @@ MVP 能做到：
 
 - 入库时扫描标题和正文。密钥被移除；含注入指令的文档进入隔离区，由人决定是否放行。
 - 先按用户、租户和数据等级过滤，再排序。看不到的文档不影响结果顺序。
+- 每次入库的内容有一个版本（内容摘要）。检索和回答记录写明用到的"文档编号@版本"，包括没有被引用的文档。
 - 每段内容带来源和信任等级。T4 内容用随机标记隔离，文档无法伪造结束标记。
 - 核对回答的引用。按来源或按文档下线。
 - 读过 T3 或 T4 内容的会话不能写入长期记忆。
@@ -200,7 +202,7 @@ uv run adss rag take-down <来源或文档> --reason <原因>
 | 完整产品的能力 | 按用户身份检索并同步 ACL；来源标签；T4 内容隔离；入库扫描；记忆写入管控；按源或按文档下线；租户隔离 |
 | 怎样起作用 | 拦截、记录。前提：应用只经它检索，并传入已验证的用户和会话等级 |
 | 完全做到的控制 | [APP-02](../chapters/06-ai-applications-rag.md)、[APP-17](../chapters/06-ai-applications-rag.md) |
-| 部分做到的控制 | [APP-07](../chapters/06-ai-applications-rag.md)：用随机分隔符包裹文档，T3 和 T4 文档的标题和正文都插入标记，系统提示声明分隔区内只是数据；只处理文字，不处理图片、截图、音频和文件中的文字<br>[APP-05](../chapters/06-ai-applications-rag.md)：排序前按用户和 ACL 过滤，可导入完整 ACL；不验证调用方传入的用户身份，不自动与源系统同步，不管工具调用<br>[IAM-09](../chapters/13-identity-access-secrets.md)：摄入前剔除文档中的密钥；不负责调用时注入密钥<br>[APP-06](../chapters/06-ai-applications-rag.md)：附加来源、文档编号、信任和数据等级；没有作者类型<br>[APP-13](../chapters/06-ai-applications-rag.md)：按租户过滤索引；记忆和日志没有按租户隔离，租户来自参数<br>[APP-14](../chapters/06-ai-applications-rag.md)：按用户隔离，污染会话不能写入；记忆条目不保留来源等级<br>[BIZ-05](../chapters/08-ai-business-decisions.md)：没有检索结果时不回答，并标记无引用的回答；不拦截它，来源无审批<br>[DAT-03](../chapters/10-data-security-privacy.md)：入库扫描并隔离可疑文档；没有来源审查，所有者可以为空<br>[DAT-15](../chapters/10-data-security-privacy.md)：下线受影响的来源或文档；不评估影响范围，不跟踪通知时限 |
+| 部分做到的控制 | [APP-07](../chapters/06-ai-applications-rag.md)：用随机分隔符包裹文档，T3 和 T4 文档的标题和正文都插入标记，系统提示声明分隔区内只是数据；只处理文字，不处理图片、截图、音频和文件中的文字<br>[APP-05](../chapters/06-ai-applications-rag.md)：排序前按用户和 ACL 过滤，可导入完整 ACL；不验证调用方传入的用户身份，不自动与源系统同步，不管工具调用<br>[IAM-09](../chapters/13-identity-access-secrets.md)：摄入前剔除文档中的密钥；不负责调用时注入密钥<br>[APP-06](../chapters/06-ai-applications-rag.md)：附加来源、文档编号、信任和数据等级；没有作者类型<br>[APP-13](../chapters/06-ai-applications-rag.md)：按租户过滤索引；记忆和日志没有按租户隔离，租户来自参数<br>[APP-14](../chapters/06-ai-applications-rag.md)：按用户隔离，污染会话不能写入；记忆条目不保留来源等级<br>[BIZ-05](../chapters/08-ai-business-decisions.md)：没有检索结果时不回答，并标记无引用的回答；不拦截它，来源无审批<br>[DAT-03](../chapters/10-data-security-privacy.md)：入库扫描并隔离可疑文档；没有来源审查，所有者可以为空<br>[DAT-15](../chapters/10-data-security-privacy.md)：下线受影响的来源或文档；不评估影响范围，不跟踪通知时限<br>[APP-15](../chapters/06-ai-applications-rag.md)：记录用户、租户、文档编号、内容版本和信任等级；不记录提示模板版本、资源接口的授权结果和返回对象<br>[DAT-11](../chapters/10-data-security-privacy.md)：每次入库的内容有不可变的版本，检索记录引用它；不记录处理步骤和下游使用者，不保存旧版本的正文 |
 | 设计参考 | 云检索服务的文档级权限 |
 | 验证 | 自动化测试 |
 | 局限 | 使用关键词检索，不是向量检索；权限从文件同步，有延迟；入库时标题和正文一起脱敏、定级和检查注入，只接受纯文本；分隔和标记只能降低注入成功率 |
@@ -294,7 +296,9 @@ MVP 能做到：
 - 代表用户的 Agent 没有用户令牌就拿不到权限。令牌同时写明用户和 Agent。
 - 高风险权限按次申请，由人批准（JIT）。一次申请只能是一个范围，受众和范围只允许小写字母、数字和 `: . _ / -`，拒绝空格、通配符和 admin、all 等总括名称。令牌不会比批准的有效期更长。
 - 代表用户的令牌在校验时核对用户仍然在职，用户停用后立即失效。
-- 一次吊销一个身份的全部令牌。找出长期不用或负责人已离职的身份。
+- 一次吊销一个身份的全部令牌。找出长期不用的身份。
+- 负责人离职当天，他名下没有移交的身份立即不能换取令牌，已签发的令牌失效，登记的定时任务也不能运行。
+- 按人列出名下的身份、密钥和定时任务，逐项移交、停用或批准限时的例外（最多 30 天）。移交身份时更换客户端凭证。
 
 ```bash
 uv run adss id create <Agent> --asset <资产> --owner <负责人> --mode obo --grant crm-api=read
@@ -302,6 +306,10 @@ uv run adss id request-jit <Agent> --audience <资源> --scope <范围> --for <�
 uv run adss id approve-jit <编号> --by <人员>
 uv run adss id revoke <Agent> --reason <原因>
 uv run adss id stale
+uv run adss offboard add-task <任务> --agent <Agent> --owner <负责人> --schedule <时间>
+uv run adss offboard may-run <任务>                    # 调度器在每次运行前调用
+uv run adss offboard list <人员>                       # 名下的每一项和状态
+uv run adss offboard transfer identity <Agent> --to <新负责人> --by <人员>
 ```
 
 | 项目 | 内容 |
@@ -309,10 +317,10 @@ uv run adss id stale
 | 完整产品的能力 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 |
 | 怎样起作用 | 拦截、记录。前提：下游资源调用令牌校验；对接企业 SSO |
 | 完全做到的控制 | [IAM-07](../chapters/13-identity-access-secrets.md) |
-| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时；客户端凭证长期有效，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众；MCP Server 不能用收到的令牌换取下游令牌<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权时不验证操作人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发的全部字段；不记录令牌的使用<br>[IAM-13](../chapters/13-identity-access-secrets.md)：列出负责人离职和 90 天未用的身份；不自动停用，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户和 Agent；没有委托链、群聊规则和触发来源<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁 |
+| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时；客户端凭证长期有效，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众；MCP Server 不能用收到的令牌换取下游令牌<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权时不验证操作人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发的全部字段；不记录令牌的使用<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止使用，并列出 90 天未用的身份；90 天未用的不自动停用，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户和 Agent；负责人离职后没有核销的，拒绝签发令牌和运行任务；没有委托链、群聊规则和触发来源<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁<br>[USE-16](../chapters/04-employee-ai-assistants.md)：人员停用时列出名下的身份、密钥和定时任务，逐项移交、停用或批准例外，没有核销的任务不能运行；不停用 AI 账号，不撤销外部平台的连接器令牌，不转移共享资产 |
 | 设计参考 | RFC 8693；MCP 授权规范 |
 | 验证 | 自动化测试 |
-| 局限 | 不对接企业目录；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，没有与用户自己的权限求交集，资源方要再检查用户权限；负责人离职后，服务身份仍能取得令牌，只在 `id stale` 中列出；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
+| 局限 | 不对接企业目录；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，没有与用户自己的权限求交集，资源方要再检查用户权限；定时任务由人登记，没有登记的任务看不到，调度器不调用 `offboard may-run` 时也拦不住；负责人离职后，他名下的密钥只列为未核销，仍可取用；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
 | 引入的风险 | **签发服务失守可以冒充任何 Agent。** 身份服务是新的信任根。代表用户的令牌带着用户的权限，高权限用户的 Agent 风险最大。身份数量快速增长，没有人清理。 |
 | 实现难点 | **谁在操作，难以说清。** 很多 SaaS 的令牌只记录用户，不记录 Agent。多个 Agent 层层委托后，原始操作人容易丢失。Agent 的任务事先不确定，最小权限难以定义。 |
 | 降低方法 | 权限取用户与 Agent 的交集。令牌同时写明用户和 Agent。没有明确操作人的触发方式按 IAM-23 处理 |

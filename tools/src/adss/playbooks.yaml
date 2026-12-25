@@ -40,10 +40,12 @@ bad-model:
   steps:
     - {do: snapshot}
     - {do: disable_model, with: {model: "{model}"}}
+    - {manual: 比较请求的版本和提供方返回的版本（告警中的 model_returned）。提供方只是写法不同时，在网关配置的 returns 写明}
     - {manual: 登记模型并完成评估，或切换到已批准的版本（MDL-13）}
 poisoned-source:
   title: 下线被污染的知识源
   steps:
     - {do: snapshot}
     - {do: take_down, with: {target: "{target}"}}
-    - {manual: 用审计日志找出引用过这个来源的回答，并通知使用者}
+    - {manual: 从审计日志的 rag_answer 事件找出用过这个来源的回答，并通知使用者}
+    - {manual: 对每个用到它的业务场景运行 adss decision trace <场景> --knowledge <文档@版本>，逐个复核受影响的决定（BIZ-15）}

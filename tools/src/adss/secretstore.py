@@ -170,6 +170,13 @@ def enable(name: str) -> None:
     emit("secret_enabled", "secrets", name=name)
 
 
+def change_owner(name: str, owner: str) -> None:
+    """Use offboarding.transfer, which checks who may do this. The value stays: replace it with put()."""
+    with db(SCHEMA) as c:
+        c.execute("UPDATE vault_meta SET meta=json_set(meta, '$.owner', ?) WHERE name=?", (owner, name))
+    emit("secret_owner_changed", "secrets", name=name, owner=owner)
+
+
 def listing() -> list[dict]:
     """Names and rules, never values."""
     with db(SCHEMA) as c:

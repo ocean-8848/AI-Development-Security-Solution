@@ -105,7 +105,7 @@ print(f"  同一问题，ann 检索到 {[h['doc'] for h in rag.search('ann', 'ma
 title("6 业务决定和内容标识（K18、K19）")
 decision.define(yaml.safe_load(Path("examples/decision.yaml").read_text("utf-8")))
 for amount, conf in ((80, 0.95), (5000, 0.99)):
-    print(f"  退款 {amount} 元，置信度 {conf} → {decision.submit('refund', 'u-1', {'amount': amount, 'region': 'n'}, ['订单 1'], '批准', conf, 'm1', 'p1')}")
+    print(f"  退款 {amount} 元，置信度 {conf} → {decision.submit('refund', 'u-1', {'amount': amount, 'region': 'n'}, ['订单 1'], '批准', conf, 'm1', 'p1', knowledge=[], provider='示例供应商')}")
 marked = label.mark_text("您的退款已受理。", "md", "example.com")
 print(f"  {marked.splitlines()[-3]}  验证：{label.read_text(marked, 'md')['signature']}，改动后：{label.read_text(marked.replace('受理', '拒绝'), 'md')['signature']}")
 

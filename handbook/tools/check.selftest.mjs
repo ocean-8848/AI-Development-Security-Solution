@@ -35,7 +35,7 @@ const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<scrip
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
 
-const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md';
+const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/adss/instruction_files.json';
 const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
 
 // [name, mistake, text that check.mjs must print; null = it must pass, options]. The pages are built again after the mistake, unless raw is set. New files are added to Git, unless untracked is set.
@@ -127,9 +127,16 @@ const CASES = [
   ['18 正确的引用', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.2. 第 01 章第 5 节。handbook 14 (AUD-25)\n'), null],
 
   ['19 不完整的用例名单说明 DET-10', () => swap(C15, '（阶段性名单，不代表 DET-10 符合）', '（DET-10）'), /15-monitoring.*名单与 5\.3 节的必选用例不同：缺少 UC-02/],
-  ['19 产品页写不完整的名单', () => add(P06, '\nUC-01 至 UC-17 满足 DET-10。\n'), /P06-.*缺少 UC-18、UC-19、UC-20 多出 UC-08/],
+  ['19 产品页写不完整的名单', () => add(P06, '\nUC-01 至 UC-17 满足 DET-10。\n'), /P06-.*缺少 UC-18、UC-19、UC-20、UC-21 多出 UC-08/],
   ['19 必选用例改变后，完整的名单也要改', () => { add(P06, `\n${REQUIRED()}满足 DET-10。\n`); swap(C15, line(C15, '| UC-20 |'), line(C15, '| UC-20 |').replace('| 必选 |', '| 可选 |')); }, /P06-.*多出 UC-20/],
   ['19 完整的名单和阶段性名单可以写', () => { add(P06, `\n${REQUIRED()}满足 DET-10。\n\n先上线 UC-01（阶段性名单，不代表 DET-10 符合）。\n`); }, null],
+
+  ['20 代码的识别清单少一种文件', () => swap(FILES, '".cursorrules", ', ''), /规则文件: \.cursorrules 只在左侧/],
+  ['20 第 05 章的识别清单少一种文件', () => swap(C05, '`.cursorrules`、', ''), /规则文件: \.cursorrules 只在右侧/, { sync: true }],
+  ['20 文件归入了不同的类别', () => { swap(C05, '、`.mcp.json` |', ' |'); swap(C05, '| 说明文件 | `README`', '| 说明文件 | `.mcp.json`、`README`'); }, /Agent 配置: \.mcp\.json 只在右侧[\s\S]*说明文件: \.mcp\.json 只在左侧/],
+  ['20 表中少一个类别', () => swap(C05, line(C05, '| 说明文件 |'), ''), /第 05 章 1\.2 节的表没有"说明文件"一行/],
+  ...['scan', 'prgate', 'hook'].map(m => [`20 ${m} 不用共用的清单`, () => writeFileSync(at(`${CLI}${m}.py`), text(`${CLI}${m}.py`).replaceAll('instruction_files', 'own_files')), `${m}.py 没有使用共用的识别清单`]),
+  ['20 两边同时增加一种文件', () => { swap(C05, '`.cursorrules`、', '`.cursorrules`、`.newrules`、'); swap(FILES, '".cursorrules", ', '".cursorrules", ".newrules", '); }, null],
 ];
 
 /** Every local module that Node really loads for a build changes the fingerprint. V8 lists the modules, so this does not repeat the search in sources.mjs. */

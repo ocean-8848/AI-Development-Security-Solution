@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from . import assets, dlp, guard, identity, secretstore
+from .models import printable
 from .store import db, emit, new_id
 
 AUDIENCE = "adss-model-gateway"
@@ -49,7 +50,20 @@ class Target:
     base_url: str
     max_data_level: str = "L2"
     api_key: str = ""                # vault:// reference
+    returns: str = ""                # the name that the provider writes into its answers, when it differs from id
     pinned_by: str = ""              # why an id without a date or number names one model, e.g. a self-hosted file with this hash
+
+
+def compare_version(target: Target, returned) -> tuple[str, str]:
+    """(name in the answer, match | mismatch | unverifiable). It compares names. It does not prove which model did the work:
+    the provider writes this name itself. An answer without a name is unverifiable, never a match.
+
+    Routers add or drop the vendor in front, so "a-1" matches "cloud/a-1". "other/a-1" does not."""
+    if not isinstance(returned, str) or not returned.strip():
+        return "", "unverifiable"
+    want, have = ((x.strip().lower()).split("/") for x in (target.returns or target.id, returned))
+    n = min(len(want), len(have))
+    return printable(returned.strip(), 200), "match" if want[-n:] == have[-n:] else "mismatch"
 
 
 @dataclass
@@ -379,13 +393,14 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         used, data, errors = 0, None, []
         try:
             for t in targets:
-                log |= {"model": t.id, "key": t.api_key.removeprefix("vault://")}
+                log |= {"model": t.id, "key": t.api_key.removeprefix("vault://"), "model_returned": "", "version_check": "unverifiable"}
                 try:
                     headers = {"Authorization": f"Bearer {secretstore.resolve(t.api_key, 'adss-model-gateway')}"} if t.api_key else {}
                     r = httpx2.post(f"{t.base_url.rstrip('/')}/chat/completions", json=sent | {"model": t.id}, headers=headers, timeout=cfg.timeout)
                     if r.status_code == 200:
                         data = r.json()
                         msg = data["choices"][0]["message"]
+                        log["model_returned"], log["version_check"] = compare_version(t, data.get("model"))
                         break
                     errors.append(str(r.status_code))
                     if r.status_code in (400, 413, 422):  # the request is at fault; another model will not help
@@ -393,6 +408,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
                 except (httpx2.HTTPError, ValueError, KeyError, IndexError, secretstore.SecretError) as e:
                     data = None
                     errors.append(type(e).__name__)
+            if log["version_check"] == "mismatch":
+                emit("model_version_mismatch", "modelgw", **{k: log[k] for k in ("id", "session", "agent", "user", "model", "model_returned")})
             if data is None:
                 raise Refused(502, f"上游模型失败：{'、'.join(errors)}")
             usage = data.get("usage") or {}

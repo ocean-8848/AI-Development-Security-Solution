@@ -58,13 +58,15 @@ flowchart TB
 
 MVP 能做到：
 
-- 20 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-20。
+- 22 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-22。
 - 支持匹配、计数、去重计数、有序序列、突增、新值和日志中断。
 - 告警带证据和建议的剧本。重复运行不产生重复告警。
-- 三条业务结果规则读取业务系统导出的事件，缺少关键字段时也告警：
+- 四条规则读取业务系统或调度平台导出的事件，缺少关键字段时也告警：
   - `task_effect`（UC-18）：`task`、`agent`、`authorized_risk`、`effect_risk`。
   - `output_check`（UC-19）：`app`、`result`（通过时为 `ok`）、`action`（`auto`、`stop`、`retry`、`review`）。
   - `object_access`（UC-20）：`customer`、`owner`、`authz`（`allow`、`deny`）、`returned`、`delegation`（有委托时填写）。编号先脱敏。
+  - `automation_run`（UC-21）：`task`、`agent`、`owner_active`（责任人在职时为 `true`）、`exception`（有例外时填写编号）。
+- UC-21 也读取 K12 的拒绝记录：负责人离职后，身份仍在申请令牌，或任务仍要运行。UC-22 读取 K18 比较知识源版本的结果。
 - 导入外部事件。按 OpenTelemetry GenAI 约定导出。
 - 事件写入哈希链，修改任何一条都能被发现。
 - 关闭以后，同一对象又有新事件时，告警重新打开。
@@ -92,7 +94,7 @@ uv run adss triage sample                             # 本周要抽查的告警
 | 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户；没有任务编号和委托关系<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-10](../chapters/15-monitoring-detection-response.md)：每条必选用例都有规则，自动测试用模拟事件逐条触发；不检查企业环境中每条用例的数据源有没有数据，也不生成逐项对照表<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用 |
 | 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[24 章](../chapters/24-ai-for-soc.md)第 2 节） |
 | 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](P08-verification.md) |
-| 局限 | 批处理，不是实时；审计日志在本机，只靠哈希链，能写文件的人可以截断尾部或重算整条链，生产环境要实时送到只追加的远端存储；突增和新值规则需要历史数据；UC-18 至 UC-20 的事件要由编排平台和业务系统提供，本产品的组件不产生它们，也不能核实其中的等级和所有者写得对不对；`siem ingest` 只接受规则在 `external` 中列出的事件名（目前是 UC-11 的 `inference_access`、UC-13 的 `canary_used` 和 UC-18 至 UC-20 的三个事件），其他事件名整个文件拒绝；导入的事件只参与列出它的规则和日志中断检测，不进入其他规则和它们的基线；生产环境把规则和字段迁移到 SIEM。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
+| 局限 | 批处理，不是实时；审计日志在本机，只靠哈希链，能写文件的人可以截断尾部或重算整条链，生产环境要实时送到只追加的远端存储；突增和新值规则需要历史数据；UC-18 至 UC-20 的事件，以及 UC-21 的 `automation_run`，要由编排平台、调度平台和业务系统提供，本产品的组件不产生它们，也不能核实其中的等级和所有者写得对不对；`siem ingest` 只接受规则在 `external` 中列出的事件名（目前是 UC-11 的 `inference_access`、UC-13 的 `canary_used`、UC-18 至 UC-20 的三个事件和 UC-21 的 `automation_run`），其他事件名整个文件拒绝；导入的事件只参与列出它的规则和日志中断检测，不进入其他规则和它们的基线；生产环境把规则和字段迁移到 SIEM。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
 | 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。**分诊会错误地关闭真实攻击**，两个模型也会犯同样的错误。分析员看到建议后，会跟随建议。 |
 | 实现难点 | **没有"正常的 AI 行为"可以对照。** 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。分诊缺少有标签的真实攻击：0 次漏报也需要 73 个攻击案例，才能说明漏报率低于 5%。 |
 | 降低方法 | 默认只保存摘要和哈希。日志访问另外授权并记录。分析日志的模型没有写权限。每条规则写明预期告警量。分诊按 AUD-25：涉及 L3 数据或 R2 操作的告警直接交给人；影子阶段不显示结论；每周抽查 |

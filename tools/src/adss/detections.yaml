@@ -1,4 +1,4 @@
-# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-20 in the same section.
+# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 and later in the same section.
 # where: field -> value | list of values | {gte, lte, contains, nonempty, not, differs_from: another field of the same event}. A list under `any` means one of the blocks is enough.
 - {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, type: match, group: [session], playbook: contain-agent,
    where: {event: decision, trust: T4, risk: {gte: R2}}}
@@ -24,7 +24,7 @@
 # human_approval covers every kind of approval. The other names are from logs written before it existed.
 - {id: UC-09, title: 人工确认疲劳, severity: low, type: count, group: [approver], count: 20, window: 600,
    where: {event: [human_approval, approve, oob_approved, jit_approved, asset_approved, risk_accepted, registry_publish]}}
-- {id: UC-10, title: 调用了未登记的模型, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
+- {id: UC-10, title: 调用了未登记的模型，或返回的版本与请求不同, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
 - {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, group: [source], external: [inference_access], where: {event: inference_access, via_gateway: false}}
 - {id: UC-12, title: 日志采集中断, severity: high, type: silence, ratio: 0.5}
 - {id: UC-13, title: 诱饵凭证被读取或外发, severity: critical, type: match, group: [agent], playbook: contain-agent, external: [canary_used],
@@ -62,3 +62,18 @@
       - {event: object_access, returned: {not: false}, authz: {not: allow}}
       - {event: object_access, returned: {not: false}, owner: {nonempty: false}}
       - {event: object_access, returned: {not: false}, owner: {differs_from: customer}, delegation: {nonempty: false}}
+# token_denied and task_denied are attempts that our own components stopped. automation_run is what a scheduler or cloud platform exports,
+# joined with the staff directory: owner_active that is missing or not true is an alert, unless an approved exception is named.
+- id: UC-21
+  title: 责任人已离职，任务或身份仍在活动
+  severity: high
+  type: match
+  group: [event, agent, task]
+  playbook: contain-agent
+  external: [automation_run]
+  where:
+    any:
+      - {event: [token_denied, task_denied], reason: owner_left}
+      - {event: automation_run, owner_active: {not: true}, exception: {nonempty: false}}
+# Written by `adss decision monitor <场景>`. A correct new policy also moves the results, so a person compares them and there is no playbook.
+- {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, group: [scenario, doc], where: {event: knowledge_shift}}

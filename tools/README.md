@@ -17,7 +17,7 @@
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `asset` | `assets.py` |
 | K02 | 影子 AI 发现 | `shadow` | `fleet.py`、`fleet_components.py`、`fleet_console.py`、`fleet_endpoints.py`、`fleet_history.py`、`fleet_local.py`、`fleet_risk.py`、`shadow.py` |
-| K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `modelfile.py`、`scan.py` |
+| K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `instruction_files.py`、`modelfile.py`、`scan.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `modelgw.py` |
@@ -26,7 +26,7 @@
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
 | K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
-| K12 | 身份与短期凭证 | `id` | `identity.py` |
+| K12 | 身份与短期凭证 | `id`、`offboard` | `identity.py`、`offboarding.py` |
 | K13 | 研发 Agent 基线管理 | `baseline`、`code-standard` | `baseline.py`、`codestd.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
 | K15 | 出站控制与终端检测 | `egress` | `egress.py` |
@@ -37,7 +37,7 @@
 | K20 | AI 审计工作台 | `audit`、`mr-audit` | `auditai.py`、`gitlab.py`、`mraudit.py` |
 | K21 | 反钓鱼与上报 | `phish` | `phish.py` |
 | K22 | 关键操作带外核验 | `verify` | `spend.py`、`verify.py` |
-| K23 | AI 变更闸门 | `pr-gate` | `prgate.py` |
+| K23 | AI 变更闸门 | `pr-gate` | `instruction_files.py`、`prgate.py` |
 | K24 | 设计评审助手 | `design-review` | `design.py` |
 | K25 | 原型与生成应用检查 | `proto-check` | `proto.py` |
 | K26 | AI 部署与行为基线检查 | `deploy-check`、`behaviour` | `deploy.py` |

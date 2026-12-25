@@ -68,11 +68,24 @@ def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mod
     return secret
 
 
+def _has_owner(r) -> None:
+    """Nobody answers for the identity of a person who left, so it stops the same day (USE-16, IAM-23)."""
+    if not people.accountable("identity", r["id"], r["owner"]):
+        emit("token_denied", "identity", agent=r["id"], owner=r["owner"], reason="owner_left")
+        raise IdentityError(f"{r['id']} 的负责人已离开，先移交、停用或批准例外（USE-16）")
+
+
 def _agent(c, agent: str) -> dict:
     r = c.execute("SELECT * FROM agents WHERE id=?", (agent,)).fetchone()
     if not r or r["state"] != "active":
         raise IdentityError("Agent 身份不存在或已停用")
+    _has_owner(r)
     return {**dict(r), "grants": json.loads(r["grants"])}
+
+
+def usable(agent: str) -> None:
+    with db(SCHEMA) as c:
+        _agent(c, agent)
 
 
 def user_token(person: str, ttl: int = 900, audience: str = "adss-token-exchange") -> str:
@@ -165,10 +178,22 @@ def restore(agent: str, by: str) -> str:
     people.get(by)
     secret = secrets.token_urlsafe(32)
     with db(SCHEMA) as c:
-        if not c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent)).rowcount:
+        r = c.execute("SELECT id, owner FROM agents WHERE id=?", (agent,)).fetchone()
+        if not r:
             raise IdentityError("Agent 身份不存在")
+        _has_owner(r)
+        c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent))
     people.record_approval("identity_restore", agent, by, "identity", agent=agent)
     return secret
+
+
+def change_owner(agent: str, owner: str) -> str:
+    """Use offboarding.transfer, which checks who may do this. Returns a new client secret for an identity in use: the old secret and tokens end."""
+    secret = secrets.token_urlsafe(32)
+    with db(SCHEMA) as c:
+        c.execute("UPDATE agents SET owner=? WHERE id=?", (owner, agent))
+        used = c.execute("UPDATE agents SET secret_hash=?, epoch=epoch+1 WHERE id=? AND state='active'", (sha(secret), agent)).rowcount
+    return secret if used else ""
 
 
 def request_jit(agent: str, audience: str, scope: str, requested_for: str, reason: str) -> str:
@@ -202,7 +227,7 @@ def approve_jit(jid: str, approver: str) -> None:
 
 
 def stale(days: int = 90) -> list[dict]:
-    """Identities without use, or whose owner left (IAM-13)."""
+    """Identities without use, or whose owner left (IAM-13). The latter have already stopped: they wait for a handover."""
     active = {p["id"] for p in people.listing() if p["active"]}
     with db(SCHEMA) as c:
         return [{**r, "why": "负责人已离开" if r["owner"] not in active else f"{days} 天未使用"}

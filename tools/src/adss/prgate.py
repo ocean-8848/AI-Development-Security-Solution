@@ -9,6 +9,7 @@ import tomllib
 import unicodedata
 from pathlib import Path
 
+from . import instruction_files
 from .checks import CRIT, HIGH, LOW, MED, Found, conclude
 from .secretstore import scan_lines
 from .textrules import scan_text
@@ -19,7 +20,7 @@ TRAILER = re.compile(r"(?im)^(Assisted-by|Co-authored-by|Generated-by):\s*(.+)$"
 TEST = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+\.py$|[._](test|spec)\.[jt]sx?$|_test\.(go|py)$|Test\.java$")
 SENSITIVE = [(re.compile(p), t, c) for p, t, c in (
     (r"(^|/)\.github/(workflows|actions)/|(^|/)\.gitlab-ci\.yml$|(^|/)Jenkinsfile|(^|/)\.circleci/", "流水线", "PDL-13"),
-    (r"(^|/)(CLAUDE|AGENTS|GEMINI)(\.\w+)?\.md$|(^|/)\.(claude|codex|cursor|agents|gemini)/|(^|/)\.mcp\.json$|\.cursorrules$|copilot-instructions\.md$", "Agent 指令或配置", "PDL-13"),
+    (instruction_files.CONTROL, "Agent 指令或配置", "PDL-13"),
     (r"(^|/)CODEOWNERS$|(^|/)\.github/(dependabot|settings)\.yml$", "评审规则", "PDL-13"),
     (r"\.tf$|\.tfvars$|(^|/)(k8s|helm|deploy|terraform)/|(^|/)Dockerfile|docker-compose", "部署和权限", "PDL-13"),
     (r"(^|/)\.devcontainer|(^|/)\.vscode/(tasks|settings)\.json$|(^|/)\.husky/|\.pre-commit-config\.yaml$", "自动执行的开发配置", "CLD-06"))]
@@ -181,7 +182,7 @@ def _content(f: Found, path: str, d: dict, is_test: bool) -> None:
     # The allow comment of the secret scanner is reported above as a weakened check, so it cannot hide a key from this gate.
     hits = [x for x, _ in scan_lines(body.replace("adss:allow-secret", ""), path)]
     # Test code runs in CI with its credentials: dangerous code counts there too.
-    hits += [x for x in scan_text(body, "doc" if path.endswith((".md", ".txt")) else "script", path) if x.severity >= HIGH]
+    hits += [x for x in scan_text(body, "rule" if instruction_files.kind_of(path) == "rule" else "doc" if path.endswith((".md", ".txt")) else "script", path) if x.severity >= HIGH]
     for x in hits:
         x.line = d["added"][min(x.line, len(d["added"])) - 1][0]  # the line in the file, not in the added text
         f.append(x)

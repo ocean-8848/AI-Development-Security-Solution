@@ -53,6 +53,8 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-18": [{"event": "task_effect", "time": at(1), "task": "t1", "agent": "pay", "authorized_risk": "R1", "effect_risk": "R3"}],
         "UC-19": [{"event": "output_check", "time": at(1), "app": "refund", "result": "schema_error", "action": "auto"}],
         "UC-20": [{"event": "object_access", "time": at(1), "customer": "c1", "owner": "c2", "authz": "allow", "returned": True}],
+        "UC-21": [{"event": "automation_run", "time": at(1), "task": "nightly", "agent": "bot", "owner_active": False}],
+        "UC-22": [{"event": "knowledge_shift", "time": at(1), "scenario": "refund", "doc": "refund-rule", "version": "b", "psi": 0.9}],
     }
     assert set(cases) == {r["id"] for r in siem.load()}
     for uc, ev in cases.items():
@@ -78,6 +80,11 @@ RISKS = ["R0", "R1", "R2", "R3"]
     ("UC-20", {"event": "object_access", "customer": "c1", "authz": "allow", "returned": True}, True),
     ("UC-20", {"event": "object_access", "owner": "c2", "authz": "allow", "returned": True}, True),
     ("UC-20", {"event": "object_access", "authz": "allow", "returned": True}, True),
+    ("UC-21", {"event": "automation_run", "task": "t", "agent": "a", "owner_active": True}, False),
+    ("UC-21", {"event": "automation_run", "task": "t", "agent": "a", "owner_active": False, "exception": "EX-1"}, False),
+    ("UC-21", {"event": "automation_run", "task": "t", "agent": "a", "owner_active": False}, True),
+    ("UC-21", {"event": "automation_run", "task": "t", "agent": "a"}, True),
+    ("UC-21", {"event": "automation_run"}, True),
 ])
 def test_business_results_are_compared_and_a_missing_field_is_an_alert(uc, event, bad):
     siem.ingest(json.dumps(event))  # through the import, as a business system would send it
@@ -227,7 +234,7 @@ SPEC = {"id": "refund", "autonomy": "A3", "level": "S2", "reversible": True, "ow
 
 
 def put(result="批准", conf=0.95, amount=50, region="n", model="m1", ev=("订单 1",)):
-    return decision.submit("refund", "u-1", {"amount": amount, "region": region}, list(ev), result, conf, model, "p1")
+    return decision.submit("refund", "u-1", {"amount": amount, "region": region}, list(ev), result, conf, model, "p1", knowledge=[], provider="vendor")
 
 
 def test_decision_routing(staff):
@@ -243,6 +250,81 @@ def test_decision_routing(staff):
     assert put()["reasons"] == ["熔断开关已启用"]
 
 
+def test_biz11_a_decision_is_traced_to_the_exact_version_of_a_document(staff):
+    from adss import rag
+    rag.add_source("policy", "main", "T1", "ann")
+    rag.set_groups("bob", "main", ["all"])
+    decision.define(SPEC)
+    ask = lambda: rag.answer("bob", "main", "退款期限", lambda ms: "期限见 [refund-rule]。")
+    decide = lambda refs: decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, ["订单 1"], "批准", 0.95, "m1", "p1", knowledge=refs, provider="vendor")["id"]
+    versions, ids = [], []
+    for days in ("七天", "三十天"):
+        versions.append(rag.ingest("policy", "退款规则", f"退款期限为{days}。", ["group:all"], "refund-rule")["version"])
+        answer = ask()
+        assert answer["knowledge"] == [f"refund-rule@{versions[-1]}"]
+        ids.append(decide(answer["knowledge"]))
+    none = decide([])
+    assert versions[0] != versions[1]
+    trace = lambda k: [d["id"] for d in decision.affected("refund", knowledge=k)]
+    assert [trace(f"refund-rule@{v}") for v in versions] == [[ids[0]], [ids[1]]]
+    assert trace("refund-rule") == ids and trace(decision.NO_KNOWLEDGE) == [none] and trace("refund-rule@0000") == []
+    # The same content is the same version again, whatever happened in between
+    assert rag.ingest("policy", "退款规则", "退款期限为七天。", ["group:all"], "refund-rule")["version"] == versions[0]
+    log = {e["event"]: e for e in Audit().read()}
+    assert log["rag_ingest"]["version"] == versions[0]
+    assert log["rag_search"]["knowledge"] == log["rag_answer"]["knowledge"] == [f"refund-rule@{versions[1]}"]
+    assert log["decision_recorded"]["knowledge"] == ["无"]
+
+
+@pytest.mark.parametrize("bad", [{"knowledge": None}, {"knowledge": "refund-rule@abc"}, {"knowledge": ["refund-rule"]}, {"knowledge": ["@abc"]}, {"knowledge": ["refund-rule@"]}, {"knowledge": [None]},
+                                 {"provider": ""}, {"provider": None}, {"model": " "}, {"prompt": ""}])
+def test_biz11_a_record_without_a_version_is_refused(staff, bad):
+    decision.define(SPEC)
+    args = {"model": "m1", "prompt": "p1", "knowledge": [], "provider": "vendor", **bad}
+    with pytest.raises(decision.DecisionError, match="BIZ-11"):
+        decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, ["订单 1"], "批准", 0.95, **args)
+    assert not [e for e in Audit().read() if e["event"] == "decision_recorded"]
+
+
+def test_biz11_the_record_keeps_the_threshold_of_that_day_and_when_it_took_effect(staff):
+    decision.define(SPEC)
+    auto, waiting = put()["id"], put(conf=0.5)["id"]
+    decision.define({**SPEC, "min_confidence": 0.3, "limits": {}})
+    r, w = decision.record(auto), decision.record(waiting)
+    assert (r["provider"], r["model"], r["prompt"], r["knowledge"]) == ("vendor", "m1", "p1", ["无"])
+    assert r["thresholds"] == {"min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}} == w["thresholds"]
+    assert r["effective"] >= r["at"] and w["effective"] is None
+    decision.open_case(waiting, "bob"), decision.own_judgement(waiting, "bob", "批准"), decision.finish(waiting, "bob", "批准")
+    assert decision.record(waiting)["effective"] >= w["at"] and decision.record(waiting)["reviews"][0]["person"] == "bob"
+
+
+def test_uc22_a_document_change_that_moves_the_results_is_an_alert(staff):
+    decision.define(SPEC)
+    many = lambda refs, results: [decision.submit("refund", "u", {"amount": 50, "region": "n"}, ["订单 1"], results[i % len(results)], 0.95, "m1", "p1", knowledge=refs, provider="v") for i in range(30)]
+    half = ["批准", "拒绝"]
+    many(["rule@a", "steady@x"], half), many(["rule@b", "steady@x"], half)
+    assert not any("知识源" in w for w in decision.monitor("refund")["warnings"]) and "UC-22" not in fired(siem.run())  # a new version, the same results
+    many(["rule@c", "steady@x"], ["批准"])
+    m = decision.monitor("refund")
+    assert [w for w in m["warnings"] if "知识源" in w] == ["知识源 rule 换到版本 c 之后，结论的分布变化明显（PSI %.2f）" % m["knowledge"]["rule"]] and "steady" not in m["knowledge"]
+    decision.monitor("refund")  # a second run is no second event
+    alerts = [a for a in siem.run() if a["rule"] == "UC-22"]
+    assert [(a["group"], a["count"]) for a in alerts] == [("refund|rule", 1)]
+
+
+def test_biz11_older_records_without_versions_are_reported_not_hidden(staff, monkeypatch, capsys):
+    from adss import cli
+    decision.define(SPEC)
+    old = put()["id"]
+    with db() as c:  # a record that an earlier release wrote
+        c.execute("DELETE FROM decision_basis WHERE decision=?", (old,)), c.execute("DELETE FROM decision_knowledge WHERE decision=?", (old,))
+    assert decision.unversioned("refund") == [old] and decision.record(old)["knowledge"] is None
+    monkeypatch.setattr("sys.argv", ["adss", "decision", "trace", "refund", "--knowledge", "refund-rule@abc"])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert e.value.code == 1 and "1 条旧记录没有知识源版本" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("bad,reason", [
     ({"result": None}, "没有结论"), ({"result": " "}, "没有结论"), ({"result": "送他一辆车"}, "结论不在允许的范围内"),
     ({"result": "抱歉，我不能处理这个请求"}, "结论不在允许的范围内"), ({"result": {"decision": "批准"}}, "结论不在允许的范围内"), ({"result": ["批准"]}, "结论不在允许的范围内"),
@@ -252,7 +334,7 @@ def test_decision_routing(staff):
 def test_out03_abnormal_output_goes_to_a_person_and_leaves_a_record(staff, bad, reason):
     decision.define(SPEC)
     args = {"evidence": ["订单 1"], "result": "批准", "confidence": 0.95, **bad}
-    d = decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, model="m1", prompt="p1", **args)
+    d = decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, model="m1", prompt="p1", knowledge=[], provider="vendor", **args)
     assert d["route"] == "review" and d["final"] is None and d["reasons"] == [reason]
     assert [p["id"] for p in decision.pending()] == [d["id"]]
     log = [x for x in Audit().read() if x["event"] == "decision_recorded"]
