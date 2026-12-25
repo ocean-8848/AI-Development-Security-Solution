@@ -37,8 +37,9 @@ const intoMap = s => swap(MAP, tests(), tests() + s);
 
 const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/adss/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
-const C18 = 'handbook/chapters/18-implementation-roadmap.md', C19 = 'handbook/chapters/19-scenario-tooling.md', MATURITY = LAB + 'maturity-assessment.html';
+const MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/chapters/07-agent-automation.md', C12 = 'handbook/chapters/12-ai-output-security.md';
+const C01 = 'handbook/chapters/01-landscape-threat-model.md', C02 = 'handbook/chapters/02-ai-governance.md', C03 = 'handbook/chapters/03-standards-compliance.md', C18 = 'handbook/chapters/18-implementation-roadmap.md', C19 = 'handbook/chapters/19-scenario-tooling.md', C26 = 'handbook/chapters/26-ai-for-data-security.md', H = 'handbook/tools/';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
 const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
 
@@ -220,6 +221,57 @@ const CASES = [
   ['24 正确的链接', () => add(FINANCE, '<a href="scenario-scoping.html">a</a><a href="../index.html#c07/4">b</a><a href="https://example.com/x">c</a><a href="#x">d</a><!-- <a href="gone.html"> -->'), null],
 
   ['20 两边同时增加一种文件', () => { swap(C05, '`.cursorrules`、', '`.cursorrules`、`.newrules`、'); swap(FILES, '".cursorrules", ', '".cursorrules", ".newrules", '); }, null],
+
+  ['32 样板 A 没有业务验收附件', () => swap(C19, line(C19, '| A-T5 '), ''), /样板 A：没有独立的业务验收附件/],
+  ['32 只在正文提到业务验收', () => { swap(C19, line(C19, '| B-T5 '), ''); swap(C19, '**决定 B-D，D6**。', '业务验收已经完成。\n\n**决定 B-D，D6**。'); }, /样板 B：没有独立的业务验收附件/],
+  ['32 业务验收的列与 T01 不同', () => swap(T01, '| 现有流程 | 预期改善 | 不可接受的损失 |', '| 现有流程 | 预期改善 | 最大损失 |'), /业务验收表的列与 T01 第 1\.1 部分不同/],
+  ['32 业务验收不通过仍然批准', () => swap(C19, '委员会主席签署拒绝。', '委员会主席批准上线。'), /C-T4 不通过，决定却不是拒绝/],
+  ['32 未验证写成没有期限的批准', () => swap(C19, '所以只批准到 D36，不批准推广', '仍然批准推广'), /A-T5 未验证，决定要写成有期限和退出条件的试点/],
+  ['32 没有数字却写通过', () => swap(C19, '未验证：D6 时还没有试点数据 | 用时没有减少，或返工率高于试点前；最迟 D36 判定 | 研发主管 | 未验证 |', '安全测试全部通过 | 用时没有减少 | 研发主管 | 通过 |'), /A-T5 写了通过，但实测结果没有数字/],
+  ['32 矩阵把 K07 写成无条件必需', () => swap(C19, '○ Agent 与自动化、R2 或更高操作', '●'), /样板 B（只读问答）不应该需要 K07/],
+  ['32 矩阵把 K27 写成无条件必需', () => swap(C19, line(C19, '| K27 '), '| K27 工作流编排审计 | ○ 工作流编排平台 |  | ● | ○ 工作流编排平台 |  |\n'), /样板 B（只读问答）不应该需要 K27/],
+  ['32 矩阵的条件不是工具中的名称', () => swap(C19, '○ Agent 与自动化、R2 或更高操作', '○ Agent 与自动化、比较重要时'), /条件"比较重要时"不是定级工具中的名称/],
+  ['32 矩阵漏掉 Agent 需要的 K07', () => swap(C19, '○ Agent 与自动化、R2 或更高操作', ''), /样板 C（Agent 发信）应该需要 K07/],
+
+  ['33 T01 少一个触发条件', () => swap(T01, line(T01, '| 欧盟市场 |'), ''), /T01 第 4\.1 部分: 欧盟市场 CMP-07 只在左侧/],
+  ['33 T01 没有待确认', () => swap(T01, '| 数据出境 | 包括调用境外模型 API | ☐ 是　☐ 否　☐ 待确认 |', '| 数据出境 | 包括调用境外模型 API | ☐ 是　☐ 否 |'), /"数据出境"没有是、否、待确认三个选项/],
+  ['33 数据出境没有选出 CMP-06', () => swap(SCOPING, "for (const [key,[label,ids]] of Object.entries(duties)) rule(ids,label,f[key] || 'unknown');", ''), /S1 \+ 数据出境没有选出 CMP-06 和 CMP-02/],
+  ['33 待确认被当作否', () => swap(SCOPING, "Object.entries(duties)) rule(ids,label,f[key] || 'unknown');", "Object.entries(duties)) rule(ids,label,f[key]==='yes' ? 'yes' : 'no');"), /数据出境待确认时，CMP-06 显示/],
+  ['33 义务判定只看 S 等级', () => swap(SCOPING, "open.length || lv>=2?'yes':'no'", "lv>=2?'yes':'no'"), /待确认时，没有要求义务判定（CMP-02）/],
+  ['33 签字不区分判定和准入', () => swap(T01, '### 17.2 最终准入签字', '最终准入签字'), /没有分开"参与义务判定"和"最终准入签字"/],
+
+  ['34 任务单列出全部控制', () => swap(SCOPING, "if (x.active && x.status!=='待确认'", "if (x.status!=='待确认'"), /S1 的任务单有 \d+ 行/],
+  ['34 任务单丢掉待确认的事实', () => swap(SCOPING, "if ((f[k] || 'unknown')==='unknown') out.push({kind:'待确认'", "if (false) out.push({kind:'待确认'"), /任务单没有列出待确认的/],
+  ['34 企业共用基线不再列出', () => swap(SCOPING, "rows.filter(x => x.group==='甲' && !PER_SCENARIO[x.id])", "rows.filter(x => x.group==='甲' && x.id==='GOV-05')"), /S1 的(候选控制|任务单)/],
+
+  ['35 首周的表没有前置条件', () => swap(C18, '| 天 | 谁 | 前置条件 | 做什么 |', '| 天 | 谁 | 说明 | 做什么 |'), /没有"前置条件"和"未满足时怎么办"两列/],
+  ['35 不告知就检测电脑', () => swap(C18, '企业检测电脑之前，USE-17 的告知和个人信息保护影响评估已经完成，日期早于启用日期', '没有'), /前置条件没有写 USE-17 的告知和评估/],
+  ['35 只写一名负责人', () => swap(C18, '每一项分别写业务责任人和技术责任人，本人确认', '每一项写一名负责人'), /没有分别登记业务责任人和技术责任人/],
+
+  ['36 M1 只报已登记场景的比例', () => swap(C18, '| 登记覆盖率 | ≥ 95% |', '| 已登记场景中有负责人的比例 | 100% |'), /M1 应该分开报告的指标/],
+  ['36 第 02 章没有定义发现覆盖率', () => swap(C02, '| 发现覆盖率 |', '| 来源覆盖率 |'), /"发现覆盖率"在第 02 章第 8 节没有定义/],
+  ['36 已签署和验证通过混在一起', () => swap(C18, '| 已签署，未验证 |', '| 已签署 |'), /没有单独统计"已签署，未验证"/],
+
+  ['37 只降低概率的措施写成根本的办法', () => swap(H + 'layers.mjs', "'AGT-07 AGT-08 AGT-09 APP-08 APP-11'", "'AGT-07 AGT-08 AGT-09 APP-07 APP-08 APP-11'"), /把 APP-07 写成"根本的办法"，但它只降低概率/, { sync: true }],
+  ['37 消除条件没有写前提', () => swap(H + 'effects.mjs', "'每个资源都校验受众；网关不透传令牌'", "''"), /IAM-06 写了"消除条件"，但没有写前提/, { sync: true }],
+  ['37 消除条件的反例测试不存在', () => swap(H + 'effects.mjs', 'test_governance.py::test_token_exchange', 'test_governance.py::test_nothing'), /IAM-06 的反例测试不存在/, { sync: true }],
+  ['37 消除条件的措施写成只能减轻', () => { swap(H + 'layers.mjs', "'PPL-04 PPL-05 AGT-13'", "'PPL-04 PPL-05'"); swap(H + 'layers.mjs', "'BIZ-09 AGT-12 CMP-05 PPL-01", "'AGT-13 BIZ-09 AGT-12 CMP-05 PPL-01"); }, /把 AGT-13 写成"只能减轻"，但它消除条件/, { sync: true }],
+  ['37 部署前提没有验证却写已验证', () => swap(H + 'paths.mjs', "normal: '脱敏后仍能调用；没有测量回答质量', verdict: '只验证了机制'", "normal: '脱敏后仍能调用；没有测量回答质量', verdict: '已验证'"), /部署前提"全部模型调用经过网关"没有验证，结论不能写"已验证"/, { sync: true }],
+  ['37 没有产品的控制漏了归类', () => swap(P00, 'GOV-05、GOV-09、', 'GOV-09、'), /没有产品的控制与 P00 第 1\.2 节: GOV-05 只在左侧/, { sync: true }],
+  ['37 有产品的控制写成没有产品', () => swap(P00, 'GOV-05、GOV-09、', 'GOV-01、GOV-05、GOV-09、'), /没有产品的控制与 P00 第 1\.2 节: GOV-01 只在右侧/, { sync: true }],
+  ['37 手工改四类的数量', () => swap(P00, '由组织流程落实 51 条', '由组织流程落实 60 条'), /P00-overview\.md 的派生内容过期/],
+
+  ['正例 32 样板 A 补上实测数字后写通过', () => { swap(C19, '未验证：D6 时还没有试点数据', 'D36 测得中位用时 4 小时，返工率没有上升'); swap(C19, '研发主管 | 未验证 |', '研发主管 | 通过 |'); }, null, { sync: true }],
+  ['正例 32 一种能力只加一个工具中的条件', () => swap(C19, '○ Agent 与自动化、R2 或更高操作', '○ Agent 与自动化、R2 或更高操作、远程 MCP 服务'), null, { sync: true }],
+  ['正例 33 改写触发条件的说明', () => swap(T01, '| 数据出境 | 包括调用境外模型 API |', '| 数据出境 | 包括使用境外的模型 API |'), null],
+  ['正例 34 改写任务单的证据说明', () => swap(SCOPING, "'资产登记号'", "'资产清单中的编号'"), null],
+  ['正例 35 改写未满足时的做法', () => swap(C18, '不启用。继续用采购、报销、SSO 和自报补充清单。', '不启用。先用采购和自报补充清单。'), null],
+  ['正例 36 企业调整登记覆盖率的目标', () => swap(C18, '| 登记覆盖率 | ≥ 95% |', '| 登记覆盖率 | ≥ 90% |'), null],
+  ['正例 37 改写消除条件的前提', () => swap(H + 'effects.mjs', "'每个资源都校验受众；网关不透传令牌'", "'每个资源都校验受众；任何一层都不透传令牌'"), null, { sync: true }],
+  ['38 商业产品配内部系统的指标', () => swap(C26, '商业产品：未找到同口径测评。厂商内部系统另有自报结果，见 4.2 节，不用于产品效果比较 |', '精确率最高 92%〔内部系统，自报〕 |'), /Databricks 数据分类 是商业产品，但数字测的是内部系统/],
+  ['38 数字没有写明谁测的', () => swap(C26, '准确率 98%，没有方法〔商业产品，自报〕', '准确率 98%'), /Varonis 的"准确率 98%"没有写明被测对象和谁测的/],
+  ['38 只改下次核对的日期', () => swap(C26, '下次核对：2027 年 3 月', '下次核对：2027 年 6 月'), /第 26 章：下次核对是 2027 年 6 月，但结论最后核对于 2026 年 12 月/],
+  ['38 重新核对结论后可以改日期', () => { swap(C26, '下次核对：2027 年 3 月', '下次核对：2027 年 6 月'); swap(C26, '> 结论核对：2026 年 12 月', '> 结论核对：2027 年 3 月'); }, null],
 ];
 
 /** Every local module that Node really loads for a build changes the fingerprint. V8 lists the modules, so this does not repeat the search in sources.mjs. */

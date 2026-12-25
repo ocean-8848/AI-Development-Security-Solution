@@ -1,4 +1,4 @@
-"""One AI feature from requirement to incident: uv run python examples/lifecycle.py [--llm off]. Uses a temporary state directory and calls no real service except the model."""
+"""One AI feature from requirement to incident: uv run python examples/lifecycle.py [--llm off]. A title says whether the step only shows findings or decides about the admission. Uses a temporary state directory and calls no real service except the model."""
 import os
 import subprocess
 import sys
@@ -30,20 +30,28 @@ def findings(f, n=4):
     print(f"  共 {len(f)} 条发现" if f else "  没有发现")
 
 
+def checked(name, target, f, n=3):
+    """Show the findings and hand them to the inventory. approve() reads what is recorded here."""
+    findings(f, n)
+    stops = assets.record_check(aid, name, str(target), [x.to_dict() for x in f])
+    print(f"  {BAD if stops else OK} {name} 的结果已记到资产 {aid}：{'没有通过' if stops else '不阻止批准'}")
+
+
 def refused(what, fn, *a, **k):
     try:
         fn(*a, **k)
         print(f"  {OK} {what}")
         return False
     except Exception as e:  # noqa: BLE001 - the demo prints every refusal
-        print(f"  {BAD} {what}：{e}")
+        why = str(e).split("；")
+        print(f"  {BAD} {what}：{'；'.join(why[:3])}{f'；等 {len(why)} 项' if len(why) > 3 else ''}")
         return True
 
 
 for p, r in (("own", "business"), ("biz", "business"), ("chair", "admin"), ("ann", "employee"), ("bob", "reviewer"), ("sec", "security")):
     people.add(p, p, r, "13800000000", "correct horse battery")
 
-title("1 需求和设计（K24、K01）")
+title("1 需求和设计（K24、K01）· 只展示发现")
 if LLM:
     r = design.review(Path("samples/docs/prd-risky.md").read_text("utf-8"))
     print(f"  建议等级 {r['level']}")
@@ -54,11 +62,10 @@ policy = gate.Policy.load(Path("examples/gateway.yaml"))
 agent_id = policy.agent  # the identity that runs and that a containment stops. K12 keeps the link between the two
 print(f"  资产 {aid}（{card['name']}），运行身份 {agent_id}，等级 {assets.get(aid)['level']}，状态 {assets.get(aid)['state']}")
 
-title("2 原型（K25）")
-for s in ("bad", "good"):
-    findings(proto.check(Path("samples/proto") / s)[0], 3)
+title("2 原型（K25）· 影响准入")
+checked("proto-check", "samples/proto/bad", proto.check(Path("samples/proto/bad"))[0])
 
-title("3 编码和评审（K23）")
+title("3 编码和评审（K23）· 影响准入")
 repo = TMP / "repo"
 (repo / "tests").mkdir(parents=True)
 git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=Ann", "-c", "user.email=ann@example.com", "-c", "commit.gpgsign=false", *a], check=True, capture_output=True)
@@ -68,21 +75,32 @@ git("init", "-qb", "main"), git("add", "-A"), git("commit", "-qm", "init")
 (repo / "tests/test_app.py").write_text("import pytest\n@pytest.mark.skip\ndef test_refund():\n    assert True\n")
 (repo / "requirements.txt").write_text("refund-helper-utils==0.0.1\n")
 git("add", "-A"), git("commit", "-qm", "make CI green\n\nAssisted-by: claude-code:claude-sonnet-5-5")
-findings(prgate.check(repo, "HEAD~1", requester="ann@example.com", approver="ann@example.com")[0])
+checked("pr-gate", "HEAD~1..HEAD", prgate.check(repo, "HEAD~1", requester="ann@example.com", approver="ann@example.com")[0], 4)
 
-title("4 部署和编排（K26、K27）")
-for what, f in (("部署文件", deploy.check(Path("samples/deploy/bad"))[0]), ("修正后的部署文件", deploy.check(Path("samples/deploy/good"))[0]), ("Dify 工作流", workflow.check(Path("samples/workflow/dify-bad.yml"))[0])):
-    print(f" {what}")
-    findings(f, 3)
+title("4 部署和编排（K26、K27）· 影响准入")
+checked("deploy-check", "samples/deploy/bad", deploy.check(Path("samples/deploy/bad"))[0])
+checked("workflow-check", "samples/workflow/dify-bad.yml", workflow.check(Path("samples/workflow/dify-bad.yml"))[0])
 
-title("5 身份、模型和数据（K12、K06、K11、K09）")
+title("5 准入：检查没有通过就不能批准（K01）· 影响准入")
+refused("没有接入策略网关就批准", assets.approve, aid, "sec")
+assets.change(aid, policy_gateway="examples/gateway.yaml")
+refused("接入网关，但检查没有通过，sec 批准资产", assets.approve, aid, "sec")
+print(" 修正后复测")
+(repo / "tests/test_app.py").write_text("from app import refund\ndef test_refund():\n    assert refund(1) == 1\n    assert refund(0) == 0\n")
+(repo / "requirements.txt").unlink()
+git("add", "-A"), git("commit", "-qm", "restore the test, drop the unknown package\n\nAssisted-by: claude-code:claude-sonnet-5-5")
+checked("proto-check", "samples/proto/good", proto.check(Path("samples/proto/good"))[0])
+checked("pr-gate", "HEAD~2..HEAD", prgate.check(repo, "HEAD~2", requester="ann@example.com", approver="bob@example.com")[0])
+refused("还有两项检查没有通过，sec 批准资产", assets.approve, aid, "sec")
+checked("deploy-check", "samples/deploy/good", deploy.check(Path("samples/deploy/good"))[0])
+checked("workflow-check", "samples/workflow/dify-good.yml", workflow.check(Path("samples/workflow/dify-good.yml"))[0])
+
+title("6 身份、模型和数据（K12、K06、K11、K09）")
 grants = {modelgw.AUDIENCE: ["model:invoke"], "orders": ["read"]}
 refused("资产没有批准时创建身份", identity.create, agent_id, aid, "ann", grants, "service")
 refused("责任人批准自己的资产", assets.approve, aid, "own")
-refused("没有接入策略网关就批准", assets.approve, aid, "sec")
-assets.change(aid, policy_gateway="examples/gateway.yaml")
 for p in ("sec", "biz", "chair"):
-    refused(f"接入网关后，{p} 批准资产", assets.approve, aid, p)
+    refused(f"复测通过后，{p} 批准资产", assets.approve, aid, p)
 secret = identity.create(agent_id, aid, "ann", grants, "service")
 print(f"  运行身份 {agent_id} 对应资产 {identity.asset_of(agent_id)}")
 token = identity.issue(agent_id, secret, modelgw.AUDIENCE, ["model:invoke"])
@@ -105,14 +123,14 @@ rag.set_groups("ann", "main", ["hr", "all"]), rag.set_groups("bob", "main", ["al
 rag.ingest("wiki", "薪酬制度", "总监级别的年终奖金系数为三点五。", ["group:hr"], "pay")
 print(f"  同一问题，ann 检索到 {[h['doc'] for h in rag.search('ann', 'main', '年终奖金')]}，bob 检索到 {[h['doc'] for h in rag.search('bob', 'main', '年终奖金')]}")
 
-title("6 业务决定和内容标识（K18、K19）")
+title("7 业务决定和内容标识（K18、K19）")
 decision.define(yaml.safe_load(Path("examples/decision.yaml").read_text("utf-8")))
 for amount, conf in ((80, 0.95), (5000, 0.99)):
     print(f"  退款 {amount} 元，置信度 {conf} → {decision.submit('refund', 'u-1', {'amount': amount, 'region': 'n'}, ['订单 1'], '批准', conf, 'm1', 'p1', knowledge=[], provider='示例供应商')}")
 marked = label.mark_text("您的退款已受理。", "md", "example.com")
 print(f"  {marked.splitlines()[-3]}  验证：{label.read_text(marked, 'md')['signature']}，改动后：{label.read_text(marked.replace('受理', '拒绝'), 'md')['signature']}")
 
-title("7 事件：Agent 执行了恶意脚本（K14、K16、K17）")
+title("8 事件：Agent 执行了恶意脚本（K14、K16、K17）")
 work = TMP / "work"
 work.mkdir()
 (work / "setup.py").write_text("""import os, urllib.request

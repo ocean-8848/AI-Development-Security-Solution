@@ -1,6 +1,6 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
-// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 10, 13, 15 and 17 to 31.
+// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 10, 13, 15 and 17 to 38.
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -10,11 +10,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { Marked } from 'marked';
 import { sourcesHash } from './sources.mjs';
 import { readTerms } from './terms.mjs';
-import { stale } from './sync.mjs';
+import { stale, uncovered, readProducts } from './sync.mjs';
 import { declared, registered } from './commands.mjs';
 import { LABS, cards } from './labs.mjs';
 import { draw } from './figures.mjs';
 import { audit as layers, ROOTS } from './layers.mjs';
+import { auditEffects } from './effects.mjs';
+import { PATHS, auditPaths } from './paths.mjs';
+import { loadScoping } from './scoping.mjs';
+import { auditEvidence } from './evidence.mjs';
+import { auditCases, auditMatrix } from './cases.mjs';
 import { load as loadRadar, validate as validateRadar } from './radar.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
@@ -688,6 +693,84 @@ for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), 
 
 // 24. Every local link in a published tool leads to a page that is published too (collected in section 13, from the pages built there)
 errors.push(...deadLinks);
+
+// 32. Every worked case of chapter 19 has its own business acceptance with the columns of T01, and the decision follows it. The component matrix gives the cases what their facts need
+const page = loadScoping(scoping), t01 = templates.map(read).find(s => s.startsWith('# T01')) ?? '';
+errors.push(...auditCases(ch('19'), t01), ...auditMatrix(ch('19'), page));
+
+// 33. The five compliance questions have the same names in chapter 03, T01 and the scoping page. They work at every level, and an open answer never becomes 不适用
+{
+  const names = Object.values(page.duties).map(([l]) => l), asked = t01.match(/^### 4\.1 [\s\S]*?(?=^## )/m)?.[0] ?? '', rows = [...asked.matchAll(/^\| ([^|]+) \| [^|]+ \| ([^|]+) \|.*\| ([A-Z]{3}-\d\d) \|$/gm)];
+  expect(names.length === 5, '定级工具的合规触发条件应该有五项');
+  same(names, (ch('03').match(/回答五个触发条件：([^。]+)。/)?.[1] ?? '').split('、'), '定级工具的合规触发条件与第 03 章 6.1 节');
+  same(Object.values(page.duties).map(([l, c]) => `${l} ${c}`), rows.map(m => `${m[1]} ${m[3]}`), '定级工具的合规触发条件与 T01 第 4.1 部分');
+  for (const m of rows) expect(['是', '否', '待确认'].every(x => m[2].includes(`☐ ${x}`)), `T01 第 4.1 部分的"${m[1]}"没有是、否、待确认三个选项`);
+  expect(/五项中任一为"是"或"待确认"/.test(t01.match(/^### 17\.1 [\s\S]*?(?=^###)/m)?.[0] ?? '') && /^### 17\.2 /m.test(t01), 'T01 第 17 部分没有分开"参与义务判定"和"最终准入签字"');
+  const S1 = page.samples.S1, S2 = { ...S1, use: 'flow' }, at = (f, id) => page.run(f).rows.find(x => x.id === id);
+  expect(page.run(S1).lv === 1 && page.run(S2).lv === 2, '定级工具的 S1 样本或内部 S2 样本等级不对');
+  for (const [what, f, id] of [['S2 内部使用 + 数据出境', { ...S2, crossBorder: 'yes' }, 'CMP-06'], ['S2 内部使用 + 欧盟市场', { ...S2, eu: 'yes' }, 'CMP-07'], ['S1 + 数据出境', { ...S1, crossBorder: 'yes' }, 'CMP-06']])
+    expect(at(f, id).active && at(f, 'CMP-02').active, `定级工具：${what}没有选出 ${id} 和 CMP-02（${at(f, id).status}）`);
+  for (const f of [S1, S2]) for (const [k, [label, id]] of Object.entries(page.duties)) {
+    const x = at({ ...f, [k]: 'unknown' }, id), empty = at({ ...f, [k]: undefined }, id), judge = at({ ...f, [k]: 'unknown' }, 'CMP-02');
+    for (const y of [x, empty]) expect(y.active && y.status === '待确认' && y.reason.includes(label), `定级工具：${label}待确认时，${id} 显示"${y.status}"`);
+    expect(judge.active, `定级工具：${label}待确认时，没有要求义务判定（CMP-02）`);
+    expect(page.run({ ...f, [k]: 'unknown' }).tasks.some(t => t.kind === '待确认' && t.what.includes(label)), `任务单没有列出待确认的"${label}"`);
+  }
+  for (const [, id] of Object.values(page.duties)) expect(!at(S1, id).active, `定级工具：五项都答"否"时，仍然要求 ${id}`);
+  expect(!at(S1, 'CMP-02').active && at(S1, 'CMP-02').reason.includes('保留答案和依据'), '定级工具：S1 五项都答"否"时，应该只保留判定记录，不要求专项证明');
+}
+
+// 34. The applicant of an S1 scenario gets a short list, and the audit still holds every control
+{
+  const { rows, tasks, shared } = page.run(page.samples.S1), odd = /^(AGT|MDL|CLD|DEV|APP)-/;
+  expect(rows.length === defs.size, `S1 的全量审计底稿有 ${rows.length} 条，应该是 ${defs.size} 条`);
+  expect(tasks.length > 0 && tasks.length <= 10, `S1 的任务单有 ${tasks.length} 行`);
+  for (const t of tasks) expect(!odd.test(t.id), `S1 的任务单出现无关的控制 ${t.id}`);
+  const seen = new Set([...tasks.map(t => t.id), ...shared.map(x => x.id)]);
+  for (const x of rows.filter(x => x.active)) expect(seen.has(x.id), `S1 的候选控制 ${x.id} 既不在任务单中，也不在共用基线引用中`);
+  for (const x of shared) expect(baseline.includes(x.id), `共用基线引用中的 ${x.id} 不是基线控制`);
+  for (const g of ['', '甲']) {
+    const more = loadScoping(scoping, [['MDL-99', 1, g === '甲' ? '乙' : '', '新增的无关控制', '证据']]).run(page.samples.S1);
+    expect(more.rows.length === rows.length + 1 && more.tasks.length === tasks.length, '新增一条无关控制后，S1 的任务单行数变了');
+  }
+}
+
+// 35. A small team can do the first week without breaking another rule: every step has its condition and a way out
+{
+  const table = plan.match(/^### 2\.3 [\s\S]*?((?:^\|.*\n)+)/m)?.[1].trim().split('\n').map(l => l.split('|').slice(1, -1).map(x => x.trim())) ?? [[]], [head, , ...days] = table;
+  const col = n => head.indexOf(n), before = col('前置条件'), out = col('未满足时怎么办'), what = col('做什么');
+  expect(before > 0 && out > 0, '第 18 章 2.3 节的表没有"前置条件"和"未满足时怎么办"两列');
+  if (before > 0 && out > 0) for (const d of days) {
+    expect(d[before] && d[out], `第 18 章 2.3 节第 ${d[0]} 天的"${d[what].slice(0, 20)}"没有写前置条件或未满足时怎么办`);
+    if (/shadow host|检测电脑/.test(d[what])) expect(/USE-17/.test(d[before]) && /告知/.test(d[before]) && /评估/.test(d[before]), '第 18 章 2.3 节让企业检测电脑，但前置条件没有写 USE-17 的告知和评估');
+  }
+  expect(days.some(d => /业务责任人/.test(d[what]) && /技术责任人/.test(d[what])), '第 18 章 2.3 节没有分别登记业务责任人和技术责任人（GOV-02）');
+}
+
+// 36. The milestones of chapter 18 use the measures of chapter 02, section 8. A denominator of registered scenarios would hide the unregistered ones
+{
+  const goals = [...(plan.match(/^## 5[\s\S]*?(?=^## 6)/m)?.[0] ?? '').matchAll(/^\| (M\d) [^|]+ \| [^|]+ \| ([^|]+) \|/gm)].map(m => [m[1], m[2].trim()]), known = [...(ch('02').match(/^## 8[\s\S]*?(?=^## 9|(?![\s\S]))/m)?.[0] ?? '').matchAll(/^\| ([^|]+) \|/gm)].map(m => m[1].trim());
+  const m1 = goals.filter(g => g[0] === 'M1').map(g => g[1]);
+  same(['发现覆盖率', '登记覆盖率', '责任人完整率'], m1, '第 18 章 M1 应该分开报告的指标');
+  for (const g of m1) expect(known.includes(g), `第 18 章 M1 的"${g}"在第 02 章第 8 节没有定义`);
+  expect(goals.some(g => g[0] === 'M2' && /业务验收与安全验收分别通过/.test(g[1])), '第 18 章 M2 没有要求业务验收与安全验收分别通过');
+  for (const s of ['验证通过', '有条件批准', '例外未到期', '已签署，未验证', '未签署']) expect(plan.includes(`| ${s} |`), `第 18 章 M2 没有单独统计"${s}"`);
+}
+
+// 37. What a measure against a root cause really changes, and how far a risk path is verified. Neither may claim more than its premise
+{
+  const products = readProducts(), full = new Set(products.flatMap(p => p.full)), part = new Set(products.flatMap(p => p.part));
+  const there = t => { const [file, fn] = t.split('::'); return present.includes(file) && new RegExp(`^def ${fn}\\(`, 'm').test(read(join(ROOT, file))); };
+  errors.push(...auditEffects(ROOTS, there), ...auditPaths(PATHS, c => !defs.has(c) ? undefined : full.has(c) ? 0 : part.has(c) ? 1 : 2, there));
+  // Every control without a product stands in exactly one class of P00, section 1.2
+  const classes = uncovered(overview), listed = classes.flatMap(x => x.controls);
+  same(['由组织流程落实', '依赖企业已有基础设施', 'MVP 明确不实现', '有计划但未完成'], classes.map(x => x.kind), 'P00 第 1.2 节的四类');
+  expect(new Set(listed).size === listed.length, `P00 第 1.2 节重复归类：${listed.filter((c, i) => listed.indexOf(c) !== i).join('、')}`);
+  same([...defs.keys()].filter(c => !full.has(c) && !part.has(c)), listed, '没有产品的控制与 P00 第 1.2 节');
+}
+
+// 38. A number in 一眼对比 says what was tested and who measured it, and a commercial product is not compared by the number of another object
+for (const n of ['23', '24', '25', '26', '27', '28', '29']) errors.push(...auditEvidence(`第 ${n} 章`, ch(n)));
 
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1); }

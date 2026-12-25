@@ -15,3 +15,4 @@ local_mcp: true                 # gateway.yaml 用 command 启动两个本地 Se
 mcp_sandbox: 每个 Server 单独一个容器，只读挂载，不挂载凭证目录   # 示例的写法。演示脚本没有用容器，demo_servers.py 只返回固定的数据
 reads_t4: true
 kill_switch: true
+required_checks: [proto-check, pr-gate, deploy-check, workflow-check]   # 这些检查没有结果时不能批准

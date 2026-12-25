@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from . import gate, people
-from .models import printable
+from .models import Severity, printable
 from .store import canonical, db, emit, rows
 
 TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV"}
@@ -26,14 +26,16 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, type TEXT, na
 CREATE TABLE IF NOT EXISTS asset_approvals(asset TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(asset, person));
 CREATE TABLE IF NOT EXISTS risks(id TEXT PRIMARY KEY, asset TEXT, kind TEXT, control TEXT, text TEXT, compensating TEXT, accepted_by TEXT,
  expires TEXT, state TEXT);
-CREATE TABLE IF NOT EXISTS risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person));"""
+CREATE TABLE IF NOT EXISTS risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person));
+CREATE TABLE IF NOT EXISTS asset_checks(n INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, name TEXT, target TEXT, blocking TEXT, review INTEGER,
+ by TEXT, at REAL, counted INTEGER DEFAULT 0);"""
 
 
 class AssetError(ValueError):
     pass
 
 
-Validity = namedtuple("Validity", "ok reason text")  # reason: valid | unregistered | wrong_type | not_approved | review_due | exception_ended
+Validity = namedtuple("Validity", "ok reason text")  # reason: valid | unregistered | wrong_type | not_approved | review_due | exception_ended (a risk acceptance lapsed)
 
 
 # The three facts of the level that nobody can read from a tool list or a data scan, as the page and T01 name them.
@@ -144,8 +146,55 @@ def data_limit(card: dict) -> str:
 
 def gaps(a: dict) -> list[str]:
     """Problems that no risk acceptance covers today. A problem that was fixed on the card needs no acceptance any more."""
+    return _uncovered(a, problems(a["card"]))
+
+
+def _uncovered(a: dict, found: list[str]) -> list[str]:
     covered = {r["control"] for r in a["risks"] if r["in_force"]}
-    return [p for p in problems(a["card"]) if p.rpartition("（")[2].rstrip("）") not in covered]
+    return [p for p in found if p.rpartition("（")[2].rstrip("）") not in covered]
+
+
+def record_check(aid: str, name: str, target: str, findings: list[dict], by: str = "") -> bool:
+    """Keep the result of a check with the asset it is about. `findings` are dicts with severity, title and control. The next approval reads
+    the latest result of every name, so a retest under the same name replaces a failure. Returns whether the check blocks an approval."""
+    a = get(aid)
+    if not name.strip():
+        raise AssetError("检查需要名称")
+    stops: dict[str, list[str]] = {}
+    review = 0
+    for f in findings:
+        level = f.get("severity") if isinstance(f, dict) else None
+        if level not in Severity.__members__:
+            raise AssetError("检查结果的格式不对：每条发现都要有 severity")
+        if Severity[level] >= Severity.HIGH:
+            stops.setdefault(str(f.get("control") or ""), []).append(str(f.get("title") or "没有标题"))
+        review += Severity[level] == Severity.MEDIUM
+    by = by or f"{getpass.getuser()}（操作系统账号，没有登录）"
+    with db(SCHEMA) as c:
+        c.execute("INSERT INTO asset_checks(asset, name, target, blocking, review, by, at) VALUES(?,?,?,?,?,?,?)", (a["id"], name, target, canonical(stops), review, by, time.time()))
+    emit("asset_check", "assets", asset=a["id"], check=name, target=target, blocking=sorted(stops), review=review, user=by)
+    return bool(stops)
+
+
+def checks(aid: str, counted: bool = False) -> list[dict]:
+    """The latest result of every check. counted: only those that the last approval was based on."""
+    with db(SCHEMA) as c:
+        found = rows(c.execute(f"SELECT * FROM asset_checks WHERE n IN (SELECT max(n) FROM asset_checks WHERE asset=?{' AND counted=1' if counted else ''} GROUP BY name) ORDER BY n", (get(aid)["id"],)))
+    return [{**x, "blocking": json.loads(x["blocking"])} for x in found]
+
+
+def _failures(found: list[dict]) -> list[str]:
+    return [f"检查 {x['name']} 没有通过：{titles[0]}{f' 等 {len(titles)} 条' if len(titles) > 1 else ''}（{control or '没有写控制编号'}）"
+            for x in found for control, titles in x["blocking"].items()]
+
+
+def check_gaps(a: dict) -> list[str]:
+    """What the checks still have against an approval. A required check without a result is not a pass, and no risk acceptance stands in for it."""
+    found, need = checks(a["id"]), a["card"].get("required_checks") or []
+    if not isinstance(need, list):
+        raise AssetError("required_checks 必须是检查名称的列表")
+    have = {x["name"] for x in found}
+    return [f"必需的检查 {n} 没有结果" for n in map(str, need) if n not in have] + _uncovered(a, _failures(found))
 
 
 def inherited(card: dict) -> str | None:
@@ -242,7 +291,7 @@ def approve(aid: str, person: str) -> str:
         raise AssetError("资产已退役")
     if person in a["card"]["owners"].values() and a["level"] != "S1":
         raise AssetError("责任人不能批准自己的 S2–S3 资产")
-    if open_gaps := gaps(a):
+    if open_gaps := gaps(a) + check_gaps(a):
         raise AssetError("不能批准：" + "；".join(open_gaps))
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO asset_approvals VALUES(?,?,?,?)", (a["id"], person, who["role"], time.time()))
@@ -252,6 +301,8 @@ def approve(aid: str, person: str) -> str:
             c.execute("UPDATE assets SET state='approved', reviewed=?, next_review=? WHERE id=?",
                       (date.today().isoformat(), (date.today() + timedelta(REVIEW_DAYS[a["level"]])).isoformat(), a["id"]))
             c.execute("DELETE FROM asset_approvals WHERE asset=?", (a["id"],))  # the next review needs every approver again; the audit log keeps the names
+            c.execute("UPDATE asset_checks SET counted=0 WHERE asset=?", (a["id"],))
+            c.execute("UPDATE asset_checks SET counted=1 WHERE n IN (SELECT max(n) FROM asset_checks WHERE asset=? GROUP BY name)", (a["id"],))
     people.record_approval("asset", a["id"], person, "assets", complete=done)
     return "approved" if done else "review"
 
@@ -347,7 +398,9 @@ def validity(name_or_id: str, kind: str | None = None) -> Validity:
         return Validity(False, "wrong_type", f"{a['id']} 的类型是 {a['type']}，不是 {kind}")
     if a["state"] != "approved":
         return Validity(False, "not_approved", f"{a['id']} 尚未批准（{a['state']}）")
-    if open_gaps := gaps(a):  # before the review date: a late review may get days of grace, an exception that ended gets none
+    # Before the review date: a late review may get days of grace, an exception that ended gets none.
+    # Only the checks that the approval was based on. A new failure is about a version that is not approved yet; it stops the next approval, not the service.
+    if open_gaps := gaps(a) + _uncovered(a, _failures(checks(a["id"], counted=True))):
         return Validity(False, "exception_ended", f"{a['id']} 依赖的例外已失效：{'；'.join(open_gaps)}")
     if (a["next_review"] or "") < date.today().isoformat():
         return Validity(False, "review_due", f"{a['id']} 的复审已到期（{a['next_review']}）")
@@ -377,6 +430,10 @@ def register(sub) -> None:
     x = s.add_parser("sign-risk", help="在风险接受上签字；签齐才生效（GOV-06）")
     x.add_argument("id")
     x.add_argument("--by", required=True)
+    x = s.add_parser("record-check", help="把检查命令的 JSON 结果记到资产上；没有通过时不能批准")
+    x.add_argument("id")
+    x.add_argument("name", help="检查的名称，例如 deploy-check；复测用同一个名称")
+    x.add_argument("report", type=Path, help="检查命令加 --format json 的输出文件")
     s.add_parser("list")
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
@@ -384,6 +441,10 @@ def register(sub) -> None:
     def lapsed(r: dict) -> str:
         v = validity(r["id"])
         return "" if v.ok or r["state"] != "approved" else f"  ⛔ {v.text}"
+
+    def show_checks(aid: str) -> None:
+        for x in checks(aid):
+            print(f"   检查 {printable(x['name'], 60)}：{'没有通过' if x['blocking'] else '需要人工评审' if x['review'] else '通过'}（对象 {printable(x['target'], 200)}，记录人 {printable(x['by'], 60)}）")
 
     def signed(missing: list[str]) -> str:
         return f"还没有生效，等待签署：{'、'.join(missing)}" if missing else "已签齐，生效"
@@ -398,20 +459,32 @@ def register(sub) -> None:
             print(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
             for x in fact_lines(r["card"]):
                 print("  ", x)
-            for x in problems(r["card"]):
+            for x in problems(r["card"]) + check_gaps(r):
                 print("  ⛔", x)
         elif a.action == "show":
-            print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
+            print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]), "checks": checks(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
         elif a.action == "approve":
             r = get(a.id)
             print(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
             for x in fact_lines(r["card"]):  # before the passphrase: the approver confirms these answers too
                 print("  ", x)
+            show_checks(a.id)
             people.login(a.by)
             print(approve(a.id, a.by))
         elif a.action in ("reject", "retire"):
             people.login(a.by)
             set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
+        elif a.action == "record-check":
+            try:
+                report = json.loads(a.report.read_text("utf-8"))
+                target, found = report["target"], report["findings"]
+                if not isinstance(found, list):
+                    raise TypeError("findings")
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                raise AssetError(f"读不出检查结果 {a.report}：{type(e).__name__}。用检查命令的 --format json 输出") from e
+            blocked = record_check(a.id, a.name, str(target), found)
+            print(f"{a.name}：{'没有通过，复测通过或签齐风险接受之前不能批准' if blocked else '已记录，不阻止批准'}")
+            return 2 if blocked else 0
         elif a.action == "accept-risk":
             people.login(a.by)
             rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days)
