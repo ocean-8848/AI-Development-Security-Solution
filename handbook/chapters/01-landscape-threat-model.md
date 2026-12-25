@@ -50,12 +50,12 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **5 模型** | 模型从哪来，会不会变？ | 6 类 | 18 条 | 18 条中 13 条有产品，6 条完全做到 | [09](09-model-security.md) |
 | **6 数据** | 什么数据进了 AI，能不能删掉？ | 7 类 | 21 条 | 21 条中 8 条有产品 | [10](10-data-security-privacy.md) |
 | **7 运行环境** | AI 跑在哪里，能连到哪里？ | 4 类 | 20 条 | 20 条中 18 条有产品，5 条完全做到 | [21](21-cloud-deployment-external-ai.md) |
-| **8 治理与合规** | 谁负责，要守哪些规则？ | 7 类 | 21 条 | 21 条中 9 条有产品，7 条完全做到 | [02](02-ai-governance.md)、[03](03-standards-compliance.md) |
+| **8 治理与合规** | 谁负责，要守哪些规则？ | 7 类 | 21 条 | 21 条中 9 条有产品，6 条完全做到 | [02](02-ai-governance.md)、[03](03-standards-compliance.md) |
 | **9 身份与密钥** | 以谁的名义，拿着什么钥匙？ | 7 类 | 26 条 | 26 条中 25 条有产品，2 条完全做到 | [13](13-identity-access-secrets.md) |
 | **10 供应链** | 装了谁做的东西？ | 9 类 | 26 条 | 26 条中 21 条有产品，1 条完全做到 | [11](11-ai-supply-chain.md)、[21](21-cloud-deployment-external-ai.md) |
 | **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 29 条有产品，1 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
 | **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 40 条 | 40 条中 27 条有产品，11 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
-| **合计** | — | **80 类** | **323 条** | **323 条中 221 条有产品，47 条完全做到** | — |
+| **合计** | — | **80 类** | **323 条** | **323 条中 221 条有产品，46 条完全做到** | — |
 
 ### 2.2 每一层的风险和方案
 
@@ -160,7 +160,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 |---|---|---|---|---|
 | 资产不清，没有责任人 | 登记全部 AI 资产，每项写明业务和技术责任人 | 完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01) | <span class="tip" data-tip="OWASP MCP、OWASP Skill、OWASP 数据、CoSAI、微软">5 份</span> | GOV-01、GOV-02 |
 | 定级缺失或过时 | 上线前定级；变更后 10 个工作日内重新定级；定期复审 | 都有产品，2 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[设计评审助手](../products/P02-development.md#k24) | <span class="tip" data-tip="OWASP Skill、微软">2 份</span> | GOV-03、GOV-11、GOV-12 |
-| 制度只在纸上 | 委员会和书面审批权限；例外和风险接受都有到期日；每年做差距评估 | 6 条中 3 条有产品，3 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01) | <span class="tip" data-tip="OWASP Skill、微软">2 份</span> | CMP-09、GOV-05、GOV-06、GOV-07、GOV-08、GOV-09 |
+| 制度只在纸上 | 委员会和书面审批权限；例外和风险接受都有到期日；每年做差距评估 | 6 条中 3 条有产品，2 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01) | <span class="tip" data-tip="OWASP Skill、微软">2 份</span> | CMP-09、GOV-05、GOV-06、GOV-07、GOV-08、GOV-09 |
 | 法规义务遗漏 | 维护法规清单；把义务对应到控制和责任人；确认备案；跟踪修订 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP 数据、NIST AI 600-1、CSA MAESTRO、TC260 框架、GB/T 45654">5 份</span> | CMP-01、CMP-02、CMP-04、CMP-07、CMP-11 |
 | 生成内容没有标识 | 按标识办法和国家标准加显式和隐式标识 | 都有产品：[内容标识](../products/P01-governance-people.md#k19) | <span class="tip" data-tip="OWASP 数据、NIST AI 600-1、CSA MAESTRO、TC260 框架、GB/T 45654">5 份</span> | CMP-05 |
 | 个人信息未评估，违规出境 | 上线前做影响评估；传输前判定出境路径 | 没有产品，靠制度和流程 | <span class="tip" data-tip="NIST AI 600-1、CoSAI、TC260 框架、TC260 智能体、GB/T 45654">5 份</span> | CMP-03、CMP-06 |

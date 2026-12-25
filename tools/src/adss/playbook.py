@@ -124,7 +124,7 @@ def plan(name: str, params: dict) -> list[dict]:
             continue
         args = {k: re.sub(r"\{(\w+)\}", lambda m: params.get(m[1], ""), v) for k, v in (s.get("with") or {}).items()}
         if missing := [k for k, v in args.items() if not v]:
-            out.append({"manual": f"告警中没有 {'、'.join(missing)}，请人工确认后执行 {s['do']}"})
+            out.append({"manual": f"告警中没有 {'、'.join(missing)}，请人工确认后执行 {s['do']}", "instead_of": s["do"]})
         else:
             out.append({"do": s["do"], "with": args})
     return out
@@ -134,10 +134,11 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
     """The caller has authenticated `by`. A step that fails does not stop the others: containment goes on."""
     if people.get(by)["role"] not in ROLES:
         raise ValueError("只有安全人员可以执行处置")
+    if alert:
+        siem.get(alert)  # an unknown alert stops here, before anything is switched off
     steps, case = plan(name, params), new_id("CASE")
     with db(SCHEMA) as c:
         c.execute("INSERT INTO cases VALUES(?,?,?,?,?,?,NULL,'open')", (case, name, alert, canonical(params), by, time.time()))
-    failed = 0
     for n, s in enumerate(steps, 1):
         undo = None
         if "manual" in s:
@@ -146,16 +147,45 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
             try:
                 (result, undo), status = ACTIONS[s["do"]](case, **s["with"]), "done"
             except Exception as e:  # noqa: BLE001 - any failure is a result that the operator must see
-                status, result, failed = "failed", f"{type(e).__name__}: {printable(str(e))}", failed + 1
+                status, result = "failed", f"{type(e).__name__}: {printable(str(e))}"
         with db(SCHEMA) as c:
             c.execute("INSERT INTO case_steps VALUES(?,?,?,?,?,?,?)", (case, n, canonical(s), status, result, canonical(undo) if undo else "", now_iso()))
         emit("playbook_step", "playbook", case=case, step=s.get("do", "manual"), status=status, user=by)
-    with db(SCHEMA) as c:
-        c.execute("UPDATE cases SET contained=?, state=? WHERE id=?", (time.time(), "partial" if failed else "contained", case))
-    if alert:
-        with db(siem.SCHEMA) as c:
-            c.execute("UPDATE alerts SET state='handled', note=? WHERE id=?", (case, alert))
+    _settle(case, by, first=True)
     return case
+
+
+def _settle(case: str, by: str, first: bool) -> None:
+    """The state of the case and of its alert follow from the steps. A case is contained when no step that stops something is missing: none
+    failed, and none was left to a person because the alert did not name the object. Other manual steps keep only the alert open."""
+    c = show(case)
+    failed = sum(s["status"] == "failed" for s in c["steps"])
+    todo = [json.loads(s["step"]) for s in c["steps"] if s["status"] == "todo"]
+    state = "partial" if failed or any("instead_of" in s for s in todo) else "contained"
+    if state != c["state"]:
+        with db(SCHEMA) as x:
+            x.execute("UPDATE cases SET contained=?, state=? WHERE id=?", (time.time(), state, case))
+    if c["alert"]:
+        siem.responded(c["alert"], case, by, failed, len(todo), first)
+
+
+def finish(case: str, n: int, by: str, note: str) -> dict:
+    """A person did step `n` by hand: a manual step, or one that failed. The caller has authenticated `by`."""
+    if people.get(by)["role"] not in ROLES:
+        raise ValueError("只有安全人员可以完成处置步骤")
+    if not note.strip():
+        raise ValueError("必须写明做了什么，以及怎样确认已经生效")
+    c = show(case)
+    if c["state"] == "undone":
+        raise ValueError("这次处置已经复原。用 adss siem close 写结论")
+    s = next((x for x in c["steps"] if x["n"] == n), None)
+    if not s or s["status"] not in ("todo", "failed"):
+        raise ValueError(f"{case} 的第 {n} 步不存在，或者已经完成")
+    with db(SCHEMA) as x:
+        x.execute("UPDATE case_steps SET status='done', result=?, at=? WHERE case_id=? AND n=?", (f"{s['result']} → {by}：{printable(note, 400)}", now_iso(), case, n))
+    emit("playbook_step", "playbook", case=case, step=json.loads(s["step"]).get("do", "manual"), status="done", by_hand=True, user=by, note=note)
+    _settle(case, by, first=False)
+    return show(case)
 
 
 def respond(alert_id: str, by: str) -> str:
@@ -206,16 +236,23 @@ def register(sub) -> None:
     x.add_argument("playbook", choices=list(load()))
     x.add_argument("params", nargs="+", metavar="名称=值", help="例如 target=wiki")
     x.add_argument("--by", required=True)
+    x = s.add_parser("done", help="人工步骤已经做完，或失败的步骤已由人补做")
+    x.add_argument("case"), x.add_argument("step", type=int), x.add_argument("--by", required=True)
+    x.add_argument("--note", required=True, help="做了什么，怎样确认已经生效")
     x = s.add_parser("undo")
     x.add_argument("case"), x.add_argument("--by", required=True)
     s.add_parser("show").add_argument("case")
     s.add_parser("list")
 
-    def steps(case: str) -> None:
+    def steps(case: str) -> int:
+        """Exit code: 0 contained, 1 needs a person because a step failed or had no object."""
         c = show(case)
         print(f"{case}  {c['state']}  用时 {(c['contained'] or time.time()) - c['opened']:.1f} 秒")
         for x in c["steps"]:
             print(f"  {x['n']}. {'✅' if x['status'] == 'done' else '✋' if x['status'] == 'todo' else '↩️' if x['status'] == 'undone' else '⛔'} {x['result']}")
+        if c["alert"]:
+            print(f"告警 {c['alert']}：{siem.get(c['alert'])['state']}")
+        return 1 if c["state"] == "partial" else 0
 
     def go(a) -> int:
         if a.action == "plan":
@@ -224,12 +261,16 @@ def register(sub) -> None:
                 print(f"  {i}. " + (f"自动：{x['do']} {x['with']}" if "do" in x else f"人工：{x['manual']}"))
         elif a.action == "run":
             people.login(a.by)
-            steps(respond(a.alert, a.by))
+            return steps(respond(a.alert, a.by))
         elif a.action == "start":
             if bad := [x for x in a.params if "=" not in x]:
                 raise ValueError(f"参数要写成 名称=值：{'、'.join(bad)}")
             people.login(a.by)
-            steps(run(a.playbook, dict(x.split("=", 1) for x in a.params), a.by))
+            return steps(run(a.playbook, dict(x.split("=", 1) for x in a.params), a.by))
+        elif a.action == "done":
+            people.login(a.by)
+            finish(a.case, a.step, a.by, a.note)
+            return steps(a.case)
         elif a.action == "undo":
             people.login(a.by)
             print("\n".join(undo(a.case, a.by)))

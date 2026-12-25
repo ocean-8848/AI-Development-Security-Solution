@@ -255,8 +255,10 @@ for (const p of [join(HB, 'README.md'), ...chapters, ...products, ...templates])
 // 15. The repository describes itself correctly. Git decides what exists, so that a local file outside Git gives the same result here and in CI
 {
   const git = (...a) => execFileSync('git', ['ls-files', '-z', ...a], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+  // Only the .gitignore files of the repository. --exclude-standard would also read the ignore file of the user, and the result would differ per computer
+  const RULES = ['--exclude-per-directory=.gitignore'];
   const dirsOf = fs => new Set(fs.flatMap(f => f.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
-  const tracked = git(), present = [...tracked, ...git('-o', '--exclude-standard')].filter(f => existsSync(join(ROOT, f))), known = new Set([...present, ...dirsOf(present)]);
+  const tracked = git(), present = [...tracked, ...git('-o', ...RULES)].filter(f => existsSync(join(ROOT, f))), known = new Set([...present, ...dirsOf(present)]);
   // Samples are test input, dist is generated
   const docs = present.filter(f => f.endsWith('.md') && !/^(tools\/samples|handbook\/dist)\//.test(f));
   const prose = f => read(join(ROOT, f)).replace(/^[ \t]*(`{3,})[\s\S]*?^[ \t]*\1/gm, '');
@@ -292,12 +294,46 @@ for (const p of [join(HB, 'README.md'), ...chapters, ...products, ...templates])
   }
 
   // 15.4 No tracked file is ignored, and files that usually hold secrets are only in the samples
-  for (const f of git('-ci', '--exclude-standard')) expect(false, `${f} 已提交，但被 .gitignore 忽略`);
+  for (const f of git('-ci', ...RULES)) expect(false, `${f} 已提交，但被 .gitignore 忽略`);
   for (const f of tracked) if (!f.startsWith('tools/samples/')) expect(!/(^|\/)\.env(\.[^/]*)?$|\.(pem|key)$/.test(f), `${f} 是密钥类文件，只能放在 tools/samples/`);
 
   // 15.5 Another page mentions every page in docs/, by link or by path
   const cited = new Set(docs.flatMap(f => [...paths(prose(f)), ...[...prose(f).matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g)].map(m => rel(resolve(ROOT, dirname(f), decodeURIComponent(m[1]))))].filter(t => t !== f)));
   for (const f of docs) if (f.startsWith('docs/')) expect(cited.has(f), `${f} 没有被任何文档引用`);
+}
+
+// 16. The decision table of T03 gives exactly one conclusion for every level, score and number of key questions with 0 points
+{
+  const t03 = read(templates.find(p => p.includes('/T03-'))), lines = (t03.match(/^## R\. [\s\S]*?(?=^## )/m)?.[0] ?? '').split('\n').filter(l => l.startsWith('|')).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
+  const RANK = { 拒绝: 0, 有条件接受: 1, 接受: 2 }, head = (lines[0] ?? []).map(c => c.replace(/（.*）$/, ''));
+  // One condition as a test of (score in %, key questions with 0 points). 其余情况 is what no other column takes
+  const atom = s => {
+    let m;
+    if ((m = s.match(/^得分率 (≥|<) (\d+)%$/))) return x => m[1] === '<' ? x < +m[2] : x >= +m[2];
+    if ((m = s.match(/^得分率 (\d+)%–(\d+)%$/))) return x => x >= +m[1] && x <= +m[2];
+    if ((m = s.match(/^关键问题有 (?:(≥) )?(\d+)(?:–(\d+))? 个 0 分$/))) return (_, z) => z >= +m[2] && (m[1] || z <= +(m[3] ?? m[2]));
+    if (s === '关键问题无 0 分') return (_, z) => z === 0;
+    if (s === '关键问题有任何 0 分') return (_, z) => z > 0;
+    expect(false, `T03 的决策表有无法读取的条件：${s}`);
+    return () => false;
+  };
+  const cond = s => { const any = s.split('；或').map(p => p.split('，且').map(atom)); return (x, z) => any.some(all => all.every(f => f(x, z))); };
+  expect(head.length === 4 && Object.keys(RANK).every(k => head.includes(k)), 'T03 第 R 部分的决策表无法读取');
+  same(['S1', 'S2', 'S3'], lines.slice(2).map(r => r[0]), 'T03 决策表的场景等级');
+  if (head.length === 4) for (const row of lines.slice(2)) {
+    const cells = row.slice(1).map((s, i) => [head[i + 1], s]), tests = cells.filter(([, s]) => s !== '其余情况').map(([k, s]) => [k, cond(s)]), rest = cells.filter(([, s]) => s === '其余情况').map(([k]) => k);
+    const decide = (x, z) => { const hit = tests.filter(([, f]) => f(x, z)).map(([k]) => k); return hit.length ? hit : rest; };
+    const bad = { none: [], many: [], worse: [], key: [] }, at = (x, z) => `${x}% 和 ${z} 个 0 分`;
+    for (let x = 0; x <= 100; x += 0.5) for (let z = 0; z <= 5; z++) {
+      const c = decide(x, z);
+      if (c.length !== 1) { bad[c.length ? 'many' : 'none'].push(`${at(x, z)}${c.length ? `同时得到${c.join('、')}` : ''}`); continue; }
+      const better = d => d.length === 1 && RANK[d[0]] > RANK[c[0]];
+      if (x > 0 && better(decide(x - 0.5, z)) || z < 5 && better(decide(x, z + 1))) bad.worse.push(at(x, z));
+      if (z && c[0] === '接受') bad.key.push(at(x, z));
+    }
+    for (const [k, what] of [['none', '没有结论'], ['many', '有多个结论'], ['worse', '不如更低的分数或更多的 0 分'], ['key', '有关键问题 0 分却是"接受"']])
+      expect(!bad[k].length, `T03 决策表 ${row[0]}：${bad[k].length} 种组合${what}，例如 ${bad[k][0]}`);
+  }
 }
 
 // 13. dist was built from these sources

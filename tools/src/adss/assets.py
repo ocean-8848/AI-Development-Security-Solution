@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 from . import people
+from .models import printable
 from .store import canonical, db, emit, rows
 
 TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV"}
@@ -16,11 +17,14 @@ DATA, OPS = ["L1", "L2", "L3", "L4"], ["R0", "R1", "R2", "R3"]
 REVIEW_DAYS = {"S1": 365, "S2": 182, "S3": 91}          # GOV-11
 ACCEPT_DAYS = {"S1": 365, "S2": 365, "S3": 182}         # GOV-07
 APPROVALS = {"S1": {"any": 1}, "S2": {"security": 1}, "S3": {"security": 1, "business": 1, "admin": 1}}  # GOV-06; admin = committee chair
+# GOV-06, the other column of the table: who signs a risk acceptance. All of them sign, or it has no effect. "owner" is the business owner of the asset.
+SIGNERS = {"S1": {"owner": "业务责任人"}, "S2": {"business": "业务部门负责人", "security": "安全负责人"}, "S3": {"admin": "AI 安全委员会主席"}}
 SCHEMA = """CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, type TEXT, name TEXT, card TEXT, level TEXT, state TEXT, reviewed TEXT,
  next_review TEXT);
 CREATE TABLE IF NOT EXISTS asset_approvals(asset TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(asset, person));
 CREATE TABLE IF NOT EXISTS risks(id TEXT PRIMARY KEY, asset TEXT, kind TEXT, control TEXT, text TEXT, compensating TEXT, accepted_by TEXT,
- expires TEXT, state TEXT);"""
+ expires TEXT, state TEXT);
+CREATE TABLE IF NOT EXISTS risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person));"""
 
 
 class AssetError(ValueError):
@@ -112,8 +116,18 @@ def get(aid: str) -> dict:
         r = dict(r)
         r["approvals"] = rows(c.execute("SELECT person, role FROM asset_approvals WHERE asset=?", (r["id"],)))
         r["risks"] = rows(c.execute("SELECT * FROM risks WHERE asset=?", (r["id"],)))
+        for x in r["risks"]:
+            x["signatures"] = rows(c.execute("SELECT person, role FROM risk_signatures WHERE risk=? ORDER BY at", (x["id"],)))
     r["card"] = json.loads(r["card"])
+    for x in r["risks"]:
+        # Worked out at every read: when the asset moves to a higher level, the signatures of the lower level are not enough any more.
+        x["missing"] = [name for role, name in SIGNERS[r["level"]].items() if not any(_signs_as(role, r, s) for s in x["signatures"])]
+        x["in_force"] = x["state"] == "open" and not x["missing"] and x["expires"] >= date.today().isoformat()
     return r
+
+
+def _signs_as(role: str, asset: dict, who: dict) -> bool:
+    return who["person"] == asset["card"]["owners"]["business"] if role == "owner" else who["role"] == role
 
 
 def change(aid: str, **fields) -> str:
@@ -136,7 +150,7 @@ def approve(aid: str, person: str) -> str:
         raise AssetError("资产已退役")
     if person in a["card"]["owners"].values() and a["level"] != "S1":
         raise AssetError("责任人不能批准自己的 S2–S3 资产")
-    covered = {r["control"] for r in a["risks"] if r["state"] == "open" and r["expires"] >= date.today().isoformat()}
+    covered = {r["control"] for r in a["risks"] if r["in_force"]}
     if gaps := [p for p in problems(a["card"]) if p.rpartition("（")[2].rstrip("）") not in covered]:
         raise AssetError("不能批准：" + "；".join(gaps))
     with db(SCHEMA) as c:
@@ -162,21 +176,58 @@ def set_state(aid: str, state: str, by: str) -> None:
 
 
 def accept_risk(aid: str, control: str, text: str, compensating: str, person: str, days: int) -> str:
-    a, who = get(aid), people.get(person)
-    if not compensating.strip():
-        raise AssetError("风险接受必须写明补偿控制（GOV-07）")
-    if days < 1 or days > ACCEPT_DAYS[a["level"]]:
-        raise AssetError(f"{a['level']} 的有效期最长 {ACCEPT_DAYS[a['level']]} 天（GOV-07）")
-    if a["level"] == "S3" and control == "AGT-08":
-        raise AssetError("不能对 S3 场景的 R3 人工确认要求批准例外（GOV-08）")
-    if (a["level"] == "S3" and who["role"] != "admin") or (a["level"] == "S2" and who["role"] not in ("admin", "security")):
-        raise AssetError("没有这个等级的风险接受权限（GOV-06）")
+    """Write a risk acceptance with its first signature. It covers a gap only after everybody in SIGNERS has signed (sign_risk)."""
+    a = get(aid)
+    if not text.strip() or not compensating.strip():
+        raise AssetError("风险接受必须写明理由和补偿控制（GOV-07）")
+    if days < 1:
+        raise AssetError(f"{a['level']} 的有效期是 1 至 {ACCEPT_DAYS[a['level']]} 天（GOV-07）")
+    expires = (date.today() + timedelta(days)).isoformat()
     with db(SCHEMA) as c:
         rid = f"RA-{date.today().year}-{c.execute('SELECT count(*) FROM risks').fetchone()[0] + 1:03d}"
-        c.execute("INSERT INTO risks VALUES(?,?,'acceptance',?,?,?,?,?,'open')",
-                  (rid, a["id"], control, text, compensating, person, (date.today() + timedelta(days)).isoformat()))
-    people.record_approval("risk", a["id"], person, "assets", id=rid, control=control, days=days)
+        _sign(c, a, {"id": rid, "control": control, "expires": expires, "signatures": []}, person)
+        c.execute("INSERT INTO risks VALUES(?,?,'acceptance',?,?,?,?,?,'open')", (rid, a["id"], control, text, compensating, person, expires))
+    _record_signature(a["id"], rid, person)
     return rid
+
+
+def risk(rid: str) -> dict:
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT asset FROM risks WHERE id=?", (rid,)).fetchone()
+    if not r:
+        raise AssetError(f"没有这条风险接受：{rid}")
+    return next(x for x in get(r["asset"])["risks"] if x["id"] == rid)
+
+
+def sign_risk(rid: str, person: str) -> list[str]:
+    """Add one signature. Returns who still has to sign. The caller has authenticated `person`."""
+    with db(SCHEMA) as c:
+        r = risk(rid)
+        if r["expires"] < date.today().isoformat():
+            raise AssetError(f"{rid} 已经到期，请重新写一条")
+        _sign(c, get(r["asset"]), r, person)
+        c.execute("UPDATE risks SET accepted_by=accepted_by||'、'||? WHERE id=?", (person, rid))
+    return _record_signature(r["asset"], rid, person)
+
+
+def _sign(c, a: dict, r: dict, person: str) -> None:
+    """Every signature passes the rules of the level that the asset has now, also when the acceptance was written at a lower level."""
+    level, who = a["level"], people.get(person)
+    if r["expires"] > (date.today() + timedelta(ACCEPT_DAYS[level])).isoformat():
+        raise AssetError(f"{level} 的有效期最长 {ACCEPT_DAYS[level]} 天（GOV-07）")
+    if level == "S3" and r["control"] == "AGT-08":
+        raise AssetError("不能对 S3 场景的 R3 人工确认要求批准例外（GOV-08）")
+    if not any(_signs_as(role, a, {"person": person, "role": who["role"]}) for role in SIGNERS[level]):
+        raise AssetError(f"{level} 的风险接受由{'和'.join(SIGNERS[level].values())}签署，{person} 不能签（GOV-06）")
+    if any(s["person"] == person for s in r["signatures"]):
+        raise AssetError(f"{person} 已经签过 {r['id']}")
+    c.execute("INSERT INTO risk_signatures VALUES(?,?,?,?)", (r["id"], person, who["role"], time.time()))
+
+
+def _record_signature(aid: str, rid: str, person: str) -> list[str]:
+    r = risk(rid)
+    people.record_approval("risk", aid, person, "assets", id=rid, control=r["control"], expires=r["expires"], complete=not r["missing"])
+    return r["missing"]
 
 
 def due(today: str | None = None, window: int = 14) -> list[dict]:
@@ -213,14 +264,20 @@ def register(sub) -> None:
         x = s.add_parser(n)
         x.add_argument("id")
         x.add_argument("--by", required=True)
-    x = s.add_parser("accept-risk")
+    x = s.add_parser("accept-risk", help="写一条风险接受，并签第一个名字")
     x.add_argument("id")
     for f in ("control", "text", "compensating", "by"):
         x.add_argument(f"--{f}", required=True)
     x.add_argument("--days", type=int, default=90)
+    x = s.add_parser("sign-risk", help="在风险接受上签字；签齐才生效（GOV-06）")
+    x.add_argument("id")
+    x.add_argument("--by", required=True)
     s.add_parser("list")
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
+
+    def signed(missing: list[str]) -> str:
+        return f"还没有生效，等待签署：{'、'.join(missing)}" if missing else "已签齐，生效"
 
     def run(a) -> int:
         if a.action == "add":
@@ -240,7 +297,14 @@ def register(sub) -> None:
             set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
         elif a.action == "accept-risk":
             people.login(a.by)
-            print(accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days))
+            rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days)
+            print(rid, signed(risk(rid)["missing"]))
+        elif a.action == "sign-risk":
+            r = risk(a.id)
+            for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", r["expires"]), ("已签", r["accepted_by"])):
+                print(f"{name}：{printable(v, 400)}")
+            people.login(a.by)
+            print(a.id, signed(sign_risk(a.id, a.by)))
         elif a.action == "lineage":
             print(yaml.safe_dump(lineage(a.id), allow_unicode=True, sort_keys=False))
         elif a.action == "due":

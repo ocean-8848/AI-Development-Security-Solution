@@ -2,6 +2,7 @@
 import io
 import json
 import random
+import re
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
@@ -106,7 +107,7 @@ def test_containment_and_undo(staff):
     with pytest.raises(ValueError):
         playbook.respond(alert["id"], "ann")
     case = playbook.respond(alert["id"], "sec")
-    assert gate.State().killed("bot") and playbook.show(case)["state"] == "contained" and siem.get(alert["id"])["state"] == "handled"
+    assert gate.State().killed("bot") and playbook.show(case)["state"] == "contained" and siem.get(alert["id"])["state"] == "waiting"
     with pytest.raises(ValueError):
         identity.check(tok, "crm", "read")
     with pytest.raises(ValueError):
@@ -122,6 +123,63 @@ def test_containment_goes_on_after_a_failed_step(staff):
     st = {json.loads(s["step"]).get("do"): s["status"] for s in playbook.show(case)["steps"]}
     assert st["kill_agent"] == "done" and st["revoke_identity"] == "failed" and st["disable_secrets_of"] == "done" and playbook.show(case)["state"] == "partial"
     assert "manual" in playbook.plan("contain-agent", {})[1]
+
+
+def unhandled():
+    """The number on the console page, and the text of its alert table."""
+    from adss.console import page
+    h = page()
+    return int(re.search(r"<b[^>]*>(\d+)</b><span>未处理告警", h)[1]), h.split("<h2>告警</h2>")[1].split("</section>")[0]
+
+
+def test_a_partly_failed_containment_keeps_the_alert_open_everywhere(staff, person, monkeypatch):
+    monkeypatch.setattr(people, "login", lambda who: people.get(who))
+    emit("sandbox_run", "sandbox", agent="ghost", canaries=["ssh"])  # this agent has no identity, so one step fails
+    aid = siem.run()[0]["id"]
+    seen = lambda: [(e["state"], e["failed"], e["todo"]) for e in Audit().read() if e["event"] == "alert_response"]
+    assert unhandled()[0] == 1
+
+    code, out = person("respond", "run", aid, "--by", "sec")
+    case = playbook.listing()[0]["id"]
+    assert code == 1 and "⛔" in out and f"告警 {aid}：partial" in out
+    assert playbook.show(case)["state"] == "partial" and siem.get(aid)["state"] == "partial"
+    assert unhandled()[0] == 1 and "止损部分失败" in unhandled()[1] and seen() == [("partial", 1, 2)]
+    assert [e["status"] for e in Audit().read() if e["event"] == "playbook_step"] == ["done", "done", "failed", "done", "todo", "todo"]
+
+    with pytest.raises(ValueError, match="安全人员"):
+        playbook.finish(case, 3, "ann", "x")
+    with pytest.raises(ValueError, match="必须写明"):
+        playbook.finish(case, 3, "sec", " ")
+    with pytest.raises(ValueError, match="已经完成"):
+        playbook.finish(case, 2, "sec", "x")
+    code, out = person("respond", "done", case, "3", "--by", "sec", "--note", "没有登记身份，已在身份系统确认")
+    assert code == 0 and playbook.show(case)["state"] == "contained" and siem.get(aid)["state"] == "waiting"
+    assert unhandled()[0] == 1 and "待人工步骤" in unhandled()[1]
+
+    playbook.finish(case, 5, "sec", "没有外发")
+    assert siem.get(aid)["state"] == "waiting"
+    playbook.finish(case, 6, "sec", "已加入")
+    assert siem.get(aid)["state"] == "handled" and unhandled()[0] == 0
+    assert seen() == [("partial", 1, 2), ("waiting", 0, 2), ("waiting", 0, 1), ("handled", 0, 0)]
+
+
+def test_a_step_without_an_object_is_not_contained(staff):
+    emit("sandbox_run", "sandbox", agent="ghost", canaries=["ssh"])
+    aid = siem.run()[0]["id"]
+    case = playbook.run("contain-agent", {}, "sec", aid)  # nothing was switched off
+    assert playbook.show(case)["state"] == "partial" and siem.get(aid)["state"] == "waiting"
+
+
+def test_a_late_step_does_not_change_an_alert_that_moved_on(staff):
+    emit("sandbox_run", "sandbox", agent="ghost", canaries=["ssh"])
+    aid = siem.run()[0]["id"]
+    case = playbook.respond(aid, "sec")
+    siem.close(aid, "sec", "演练")
+    playbook.finish(case, 3, "sec", "x")
+    assert siem.get(aid)["state"] == "closed"
+    with pytest.raises(ValueError, match="没有这条告警"):
+        playbook.run("contain-agent", {"agent": "ghost"}, "sec", "AL-none")
+    assert len(playbook.listing()) == 1
 
 
 def test_security_staff_can_start_a_playbook_without_an_alert(staff, monkeypatch, capsys):

@@ -13,6 +13,9 @@ from .store import Audit, canonical, db, emit, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);"""
+# What a person still has to work on. "partial": a containment step failed. "waiting": a manual step is not done. The other states are
+# "handled" (every step of the playbook is done), "closed" and "auto_closed" (somebody wrote a conclusion).
+UNRESOLVED = ("open", "partial", "waiting")
 TYPES = {"match", "count", "distinct", "sum", "sequence", "spike", "new_value", "unregistered_model", "silence"}
 
 
@@ -240,6 +243,21 @@ def close(aid: str, by: str, note: str, state: str = "closed", verdict: str = ""
         if verdict:
             c.execute("INSERT OR REPLACE INTO alert_verdicts VALUES(?,?,?,?)", (aid, verdict, by, time.time()))
     emit("alert_closed", "siem", id=aid, user=by, note=note, state=state, verdict=verdict)
+
+
+def responded(aid: str, case: str, by: str, failed: int, todo: int, first: bool = True) -> str:
+    """The only way in which a containment case (K17) changes an alert. Only a case without failed and without open steps makes it "handled".
+    A later step of the case (first=False) changes nothing when a person closed the alert or new events opened it again."""
+    new = "partial" if failed else "waiting" if todo else "handled"
+    with db(SCHEMA) as c:
+        old = c.execute("SELECT state, note FROM alerts WHERE id=?", (aid,)).fetchone()
+        if not old:
+            raise ValueError(f"没有这条告警：{aid}")
+        if not first and (old["state"] not in ("partial", "waiting") or old["note"] != case):
+            return old["state"]
+        c.execute("UPDATE alerts SET state=?, note=? WHERE id=?", (new, case, aid))
+    emit("alert_response", "siem", id=aid, case=case, user=by, was=old["state"], state=new, failed=failed, todo=todo)
+    return new
 
 
 def otel(events: list[dict]) -> list[dict]:

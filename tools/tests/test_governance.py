@@ -69,13 +69,94 @@ def test_toxic_combination_blocks_and_exception_rules(staff):
     with pytest.raises(assets.AssetError):
         assets.accept_risk(aid, "AGT-07", "x", " ", "sec", 30)
     with pytest.raises(assets.AssetError):
-        assets.accept_risk(aid, "AGT-07", "x", "y", "biz", 30)
-    assets.accept_risk(aid, "AGT-07", "30 天内接入", "工具只读", "sec", 30)
+        assets.accept_risk(aid, "AGT-07", " ", "y", "sec", 30)
+    rid = assets.accept_risk(aid, "AGT-07", "30 天内接入", "工具只读", "sec", 30)
+    with pytest.raises(assets.AssetError, match="AGT-07"):  # one of two signatures
+        assets.approve(aid, "sec")
+    assert assets.sign_risk(rid, "biz") == []
     assert assets.approve(aid, "sec") == "approved"
-    assert approvals() == [("risk", aid, "sec"), ("asset", aid, "sec")]
+    assert approvals() == [("risk", aid, "sec"), ("risk", aid, "biz"), ("asset", aid, "sec")]
     s3 = assets.add({**CARD, "name": "pay", "max_operation_level": "R3"})
     with pytest.raises(assets.AssetError, match="不能对 S3"):
         assets.accept_risk(s3, "AGT-08", "x", "y", "ciso", 30)
+
+
+S1 = {"max_data_level": "L2", "max_operation_level": "R1", "in_business_process": False}
+S3 = {"public": True}
+
+
+@pytest.mark.parametrize("change,signers,refused", [
+    (S1, ["biz"], ["biz2", "sec", "ciso", "dev"]),        # the business owner of this asset, not any business user
+    ({}, ["biz2", "sec"], ["ciso", "dev"]),               # both; the chair replaces neither
+    ({}, ["sec", "biz"], ["ciso", "dev"]),                # in any order
+    (S3, ["ciso"], ["sec", "biz", "dev"])])
+def test_gov06_a_risk_acceptance_needs_every_signature_of_its_level(staff, change, signers, refused):
+    aid = assets.add({**CARD, **change})
+    for p in refused:
+        with pytest.raises(assets.AssetError, match="GOV-06"):
+            assets.accept_risk(aid, "AGT-07", "x", "y", p, 30)
+    rid = assets.accept_risk(aid, "AGT-07", "x", "y", signers[0], 30)
+    for p in signers[1:]:
+        assert assets.risk(rid)["missing"] and not assets.risk(rid)["in_force"]
+        for q in [*refused, signers[0]]:  # nobody signs for another role, and nobody signs twice
+            with pytest.raises(assets.AssetError):
+                assets.sign_risk(rid, q)
+        assets.sign_risk(rid, p)
+    r = assets.risk(rid)
+    assert r["in_force"] and [s["person"] for s in r["signatures"]] == signers and r["accepted_by"] == "、".join(signers)
+    assert [e["complete"] for e in Audit().read() if e["event"] == "human_approval"] == [False] * (len(signers) - 1) + [True]
+
+
+def test_gov06_an_admission_approval_is_not_a_signature(staff):
+    aid = assets.add(CARD)
+    assert assets.approve(aid, "sec") == "approved"
+    rid = assets.accept_risk(aid, "AGT-07", "x", "y", "biz", 30)
+    assert assets.risk(rid)["missing"] == ["安全负责人"] and not assets.risk(rid)["in_force"]
+    gap = assets.add({**CARD, "name": "gap", "policy_gateway": False, **S3})
+    for p in ("sec", "biz2", "ciso"):  # everybody who admits an S3 asset
+        with pytest.raises(assets.AssetError, match="AGT-07"):
+            assets.approve(gap, p)
+    assets.accept_risk(gap, "AGT-07", "x", "y", "ciso", 30)
+    assert [assets.approve(gap, p) for p in ("sec", "biz2", "ciso")] == ["review", "review", "approved"]
+
+
+def test_gov06_a_higher_level_needs_its_own_signature(staff):
+    aid = assets.add({**CARD, "policy_gateway": False})
+    rid, long = (assets.accept_risk(aid, "AGT-07", "x", "y", "sec", days) for days in (30, 300))
+    human = assets.accept_risk(aid, "AGT-08", "x", "y", "sec", 30)
+    for r in (rid, long, human):
+        assert assets.sign_risk(r, "biz") == []
+    assert assets.change(aid, max_operation_level="R3", human_approval=True) == "S3"
+    assert assets.risk(rid)["missing"] == ["AI 安全委员会主席"]
+    with pytest.raises(assets.AssetError, match="AGT-07"):
+        assets.approve(aid, "sec")
+    with pytest.raises(assets.AssetError, match="182"):  # the term of S3 is shorter
+        assets.sign_risk(long, "ciso")
+    with pytest.raises(assets.AssetError, match="GOV-08"):
+        assets.sign_risk(human, "ciso")
+    assert assets.sign_risk(rid, "ciso") == [] and assets.approve(aid, "sec") == "review"
+
+
+def test_an_expired_acceptance_has_no_effect_and_takes_no_signature(staff):
+    aid = assets.add({**CARD, "policy_gateway": False})
+    rid, half = (assets.accept_risk(aid, "AGT-07", "x", "y", "sec", 30) for _ in range(2))
+    assets.sign_risk(rid, "biz")
+    with db() as c:
+        c.execute("UPDATE risks SET expires='2020-01-01'")
+    with pytest.raises(assets.AssetError, match="AGT-07"):
+        assets.approve(aid, "sec")
+    with pytest.raises(assets.AssetError, match="到期"):
+        assets.sign_risk(half, "biz")
+
+
+def test_risk_signatures_from_the_command_line(staff, person, monkeypatch):
+    monkeypatch.setattr(people, "login", lambda who: people.get(who))
+    aid = assets.add({**CARD, "policy_gateway": False})
+    code, out = person("asset", "accept-risk", aid, "--control", "AGT-07", "--text", "30 天内接入", "--compensating", "工具只读", "--by", "biz", "--days", "30")
+    assert code == 0 and "还没有生效" in out and "安全负责人" in out
+    code, out = person("asset", "sign-risk", out.split()[0], "--by", "sec")
+    assert code == 0 and "30 天内接入" in out and "工具只读" in out and "已签齐" in out  # the signer sees what it is
+    assert assets.approve(aid, "sec") == "approved"
 
 
 @pytest.fixture

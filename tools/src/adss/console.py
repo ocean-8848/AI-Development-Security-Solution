@@ -21,6 +21,8 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}p{margin:0 0 
 section{margin:12px 0;overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;color:var(--mute);font-weight:500}th,td{padding:6px 12px 6px 0;overflow-wrap:break-word;border-top:1px solid var(--line);vertical-align:top}tr:first-child th{border:0}
 .critical,.high,.bad{color:var(--bad);font-weight:600}.medium,.warn{color:var(--warn);font-weight:600}.ok{color:var(--ok)}td:last-child{overflow-wrap:anywhere}"""
 
+ALERT_STATE = {"open": "未处理", "partial": ("止损部分失败", "bad"), "waiting": ("待人工步骤", "warn")}
+
 
 def _table(head: list[str], body: list[list], empty: str) -> str:
     """A cell is a value, or (value, CSS class)."""
@@ -67,7 +69,7 @@ def page() -> str:
     """Everything in here can contain text that an attacker wrote, so every value is escaped and the page runs no script."""
     audit = Audit()
     ev, (n, broken) = audit.read(), audit.verify()
-    al = [a for a in siem.alerts() if a["state"] == "open"]
+    al = [a for a in siem.alerts() if a["state"] in siem.UNRESOLVED]
     ass, reg, pend = assets.listing(), registry.listing(), State().pending()
     when = lambda t: datetime.fromisoformat(t).astimezone().strftime("%m-%d %H:%M:%S") if "T" in str(t) else str(t)
     nums = [
@@ -84,8 +86,8 @@ def page() -> str:
     parts = [
         *_fleet(),
         ("告警", _table(
-            ["时间", "等级", "规则", "对象", "次数", "编号"],
-            [[when(a["last"]), (a["severity"], a["severity"]), f"{a['rule']} {a['title']}", a["grp"], a["count"], a["id"]] for a in reversed(al)],
+            ["时间", "等级", "状态", "规则", "对象", "次数", "编号"],
+            [[when(a["last"]), (a["severity"], a["severity"]), ALERT_STATE[a["state"]], f"{a['rule']} {a['title']}", a["grp"], a["count"], a["id"]] for a in reversed(al)],
             "没有未处理的告警。")),
         ("处置", _table(
             ["编号", "剧本", "状态", "止损用时"],
