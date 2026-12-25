@@ -2,13 +2,18 @@
 deny_read: ["~/.ssh/**", "~/.aws/**", "~/.config/gh/**", "~/.kube/**", "**/.env", "**/*.pem"]
 deny_commands: [sudo, "git push --force", "terraform destroy", "kubectl delete"]
 ask_commands: ["git push", "npm publish", docker, curl]
-network_allow: [github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org]
+network_allow: [github.com, npm.corp.example.com, pypi.corp.example.com]   # 公共 npm 和 PyPI 不在这里：依赖包从公司镜像安装
 mcp_urls: ["https://mcp.corp.example.com/*"]
 marketplaces: [example-corp/agent-skills]
 coding_standard: default                            # 写入 Claude Code 托管配置的 claudeMd。default 是工具自带的规范；公司自己的文件写路径，从本文件所在的目录算起
 plugins:                                            # 强制启用。写完代码后的检查和评审 Skill 在这个插件中
   - {name: adss, marketplace: corp-security, url: "https://gitlab.corp.example.com/security/agent-plugins.git"}
+packages:                                           # npm、pip、Homebrew 的全机配置：公司镜像、冷静期、不运行安装脚本。员工和项目能改 npm 和 pip 的配置，所以还要在网络上拒绝公共仓库
+  npm_registry: https://npm.corp.example.com/
+  pypi_index: https://pypi.corp.example.com/simple/
+  min_age_days: 7                                   # 新版本发布满几天才能安装（建议值）
 login:
+  # gateway: https://ai-gateway.corp.example.com    # 经公司网关使用时写它。Codex 的默认地址也用它，另外生成 codex-managed_config.toml
   claude_org: [11111111-2222-3333-4444-555555555555]
   chatgpt_workspace: [66666666-7777-8888-9999-000000000000]
   google_domains: [corp.example.com]
@@ -21,4 +26,7 @@ login:
 browser:
   extensions: [aaaabbbbccccddddeeeeffffgggghhhh]
   sensitive_hosts: ["*://*.corp.example.com", "*://mail.example.com"]
-  blocked_urls: []
+  # 目录中的 AI 网站默认全部阻断。login 中已经采购的服务自动放行；还要放行的写在 allowed_services，名称见 endpoint-inventory services
+  block_ai_services: true
+  allowed_services: [Hugging Face]
+  blocked_urls: [relay.example.net]                 # 目录中没有、公司另外要阻断的网站，例如代理日志中发现的中转站

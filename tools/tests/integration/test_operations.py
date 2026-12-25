@@ -65,6 +65,9 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
         "UC-25": [{"event": "human_approval", "time": at(60 * 12 * i), "approver": "sec", "kind": "document_release"} for i in range(10, 0, -1)],
         "UC-26": [{"event": "emergency_release", "component": "external", "time": at(60 * 24 * d), "team": f"t{d}", "reason": f"r{d}", "missing_check": "red-team"} for d in (80, 40, 1)],
+        "UC-46": [{"event": "endpoint_risk", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "asset": "mcp:npm:x@1.0.0", "severity": "high", "rules": ["REFUSED-PACKAGE"]}],
+        "UC-47": [{"event": "gateway_bypass", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "rule": "B001", "subject": "Codex → relay.example.net", "severity": "high"}],
+        "UC-48": [{"event": "endpoint_silent", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "reason": "停止上报"}],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

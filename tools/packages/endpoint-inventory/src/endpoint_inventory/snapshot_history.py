@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 from pydantic import TypeAdapter
 
 from inspection_runtime.state_store import canonical, db, emit, rows, sha
-from .snapshot_inventory import Label, inventory, needs_review
+from .snapshot_inventory import Label, inventory, needs_review, signals
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS fleet_batches(
@@ -24,21 +24,46 @@ def latest(con):
     return 0, {}
 
 
+class BatchRefused(ValueError):
+    """The text names computers and times only, so it can be shown."""
+
+
+def serious(row):
+    """The rules of this item that need a person now."""
+    return {(source, rule): control for source, rule, priority, control in signals(row) if priority <= 'P1'}
+
+
+def announce(before, after):
+    """One event for each item with a serious finding that was not there before. K16 makes the alert (UC-46)."""
+    old = {}
+    for row in before:
+        old.setdefault((row['device'], row['client'], row['key']), set()).update(serious(row))
+    for row in after:
+        new = {k: c for k, c in serious(row).items() if k not in old.get((row['device'], row['client'], row['key']), ())}
+        if new:
+            emit('endpoint_risk', 'shadow', device=row['device'], user=row.get('user') or '', client=row['client'], asset=row['key'], severity='high',
+                 rules=sorted(rule for _, rule in new), controls=sorted({c for x in new.values() for c in x.split(',') if c}))
+
+
 def save(raw, observed):
     report = inventory(raw)
     when = datetime.fromisoformat(observed)
     if not when.tzinfo or when > datetime.now(timezone.utc):
-        raise ValueError('需要含时区的实际采集时间')
+        raise BatchRefused('采集时间要含时区，并且不晚于现在')
     stamp = when.astimezone(timezone.utc).isoformat(timespec='microseconds')
     digest = sha(canonical(raw))
     with db(SCHEMA) as con:
         _, previous = latest(con)
-        if previous and (stamp <= previous['observed'] or previous['devices'].keys() != report['devices'].keys()):
-            raise ValueError('需要同一设备范围的更新批次')
+        if previous and stamp <= previous['observed']:
+            raise BatchRefused(f"采集时间不晚于上一批（{previous['observed']}）")
+        retired = set(raw.get('retired', []))
+        if left := sorted(previous.get('devices', {}).keys() - report['devices'].keys() - retired):
+            raise BatchRefused(f"缺少上一批有的设备：{'、'.join(left[:20])}。设备已停用时，写进 retired；没有上报时，留在 expected")
         report['observed'] = stamp
         batch = con.execute('INSERT INTO fleet_batches(observed,payload,digest) VALUES(?,?,?)',
                             (stamp, canonical(report), digest)).lastrowid
         emit('fleet_import', 'shadow', batch=batch, digest=digest, observed=stamp)
+        announce(previous.get('observations', []), report['observations'])
         return batch
 
 
@@ -118,7 +143,7 @@ def dashboard(selected=None):
                 return {(r['device'], r['client'], r['key']) for r in data['observations']}
             old, current = links(prev), links(report)
             report['changes'] = [(*link, '新观察') for link in sorted(current-old)] + [
-                (*link, '本次未见' if report['devices'][link[0]] == 'complete' else '待补查')
+                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if report['devices'][link[0]] == 'complete' else '待补查')
                 for link in sorted(old-current)]
         return dict(batch=batch, history=history, tickets=tickets, **report)
 

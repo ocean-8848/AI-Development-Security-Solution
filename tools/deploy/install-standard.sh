@@ -24,6 +24,7 @@ put "$STD/claude/CLAUDE.md" "$CLAUDE/CLAUDE.md"
 if [ -n "$BASE" ]; then
   put "$BASE/claude-managed-settings.json" "$CLAUDE/managed-settings.json"
   put "$BASE/codex-requirements.toml" "$ROOT/etc/codex/requirements.toml"
+  if [ -f "$BASE/codex-managed_config.toml" ]; then put "$BASE/codex-managed_config.toml" "$ROOT/etc/codex/managed_config.toml"; fi
 fi
 
 # Codex 只读用户目录中的 AGENTS.md。以该用户的身份写：员工把文件换成符号链接时，root 不会写到别处。

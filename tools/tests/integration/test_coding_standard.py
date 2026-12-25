@@ -1,5 +1,7 @@
 """K13 secure coding standard: what agents read, whether it is still there, and the same rules on code."""
 import json
+import os
+import subprocess
 
 import pytest
 
@@ -30,3 +32,19 @@ def test_host_check(tmp_path):
 def test_plugin_registers_the_checks(name):
     h = json.loads((ROOT / "hooks" / name).read_text())["hooks"]
     assert {"PreToolUse", "SessionStart", "PostToolUse", "Stop"} == set(h)
+
+
+def test_the_installer_puts_the_codex_defaults_only_when_there_is_a_gateway(tmp_path):
+    for name, login in (("with", {"gateway": "https://ai-gw.corp.example"}), ("without", {})):
+        out, root = tmp_path / name, tmp_path / f"{name}-root"
+        out.mkdir()
+        files = managed_baseline.build({"login": login})
+        for n, text in files.items():
+            (out / n).write_text(text if isinstance(text, str) else json.dumps(text))
+        std = tmp_path / "std"
+        for n in ("claude/CLAUDE.md", "codex/AGENTS.md"):
+            (std / n).parent.mkdir(parents=True, exist_ok=True)
+            (std / n).write_text(coding_standard.compile_all(coding_rules.load())[n], "utf-8")
+        r = subprocess.run(["sh", str(ROOT / "deploy/install-standard.sh"), str(std), str(out)], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert (root / "etc/codex/managed_config.toml").exists() == (name == "with")

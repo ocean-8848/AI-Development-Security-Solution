@@ -16,8 +16,10 @@ from human_approval import reviewers
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Report, Verdict, home, printable
 from inspection_runtime.state_store import canonical, sha
+from inspection_runtime.tree_fingerprint import tree_digest
+from security_policies.package_reference import package_of
 from . import package_fetch
-from .component_scan import package_of, redact_config, review_component, scan_mcp_servers, scan_path, show, tree_digest
+from .component_scan import redact_config, review_component, scan_mcp_servers, scan_path, show
 
 SKILL_DIRS = {"claude": ".claude/skills", "codex": ".agents/skills"}
 

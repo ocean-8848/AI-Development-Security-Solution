@@ -237,10 +237,15 @@ def office_text(data: bytes, limit: int = OFFICE_LIMIT, text_limit: int = OFFICE
     return "".join(out)
 
 
+# By the first bytes or by the name: a small picture has no zero byte, and then it looked like text without anything sensitive in it.
+_PICTURE = re.compile(rb"\x89PNG|\xff\xd8\xff|GIF8[79]a|RIFF.{4}WEBP|II\*\x00|MM\x00\*|.{4}ftyp(?:heic|heix|mif1|avif)|%PDF-", re.S)
+_PICTURE_NAMES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".ico", ".pdf"}
+
+
 def extract(path: Path) -> str | None:
     """Text of an upload, or None when it cannot be read. The caller treats None as not allowed."""
     data = path.read_bytes()
-    if len(data) > 20_000_000:
+    if len(data) > 20_000_000 or _PICTURE.match(data) or path.suffix.lower() in _PICTURE_NAMES:
         return None
     if path.suffix.lower() in (".docx", ".xlsx", ".pptx"):
         return office_text(data)
@@ -323,7 +328,7 @@ def arguments(p) -> None:
         elif a.action == "check":
             t = extract(a.path)
             if t is None:
-                print("⛔ 无法检查内容（图片、PDF、加密或过大），按不允许处理")
+                print("⛔ 无法检查，转人工（图片、PDF、加密或过大的文件，工具读不到内容）。人工确认之前按不允许处理")
                 return 2
             r = classify(t)
             print(json.dumps({"level": r.level, "after_redaction": r.clean_level, "hits": r.hits[:20]}, ensure_ascii=False, indent=2))

@@ -67,6 +67,10 @@ MVP 能做到：
 
 - 一份 YAML 写明：禁止读取的路径、拒绝和询问的命令、允许的域名、MCP 地址和插件市场。
 - 生成 Claude Code 和 Codex 的托管配置文件。
+- 填写 `login.gateway` 时，生成 Codex 的默认配置，把请求地址指向公司网关。它的优先级高于用户自己的配置文件。能否完全锁定，**需要核实**。
+- 把 Claude Code、Chrome 和 Edge 的设置另外生成 plist，供 Jamf Pro 这类 MDM 作为配置描述文件下发。检查本机时，Claude Code 的描述文件优先于托管文件。
+- 生成 npm、pip 和 Homebrew 的全机配置：公司镜像、冷静期、不运行安装脚本。
+- 生成 Squid 的出站示例：只放行写明的域名，其余全部拒绝。
 - 只读比对本机配置，列出与基线不同的地方。
 - 用一份安全编码规范生成各工具的指令文件：14 条规则，其中 11 条每次加载；4 种语言有示例。
 - 把规范写进仓库，只改自己的标记段。检查电脑和仓库中的规范是否缺失、过期或被覆盖。
@@ -88,10 +92,10 @@ uv run development-review coding-standard scan <代码目录>
 | 完整产品的能力 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 |
 | 怎样起作用 | 生成、检查。前提：由 MDM 下发配置，并防止用户修改 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置和安全编码规范，并比对本机；不下发，不测钩子失效时客户端是否拒绝<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单；不管 Codex 和手工复制的 Skill<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 不限模型提供方 |
+| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置和安全编码规范，并比对本机；不下发，不测钩子失效时客户端是否拒绝<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单，以及 npm、pip 和 Homebrew 的镜像配置；员工和项目能改 npm 和 pip 的配置，不管 Codex 和手工复制的 Skill<br>[SCM-10](../chapters/11-ai-supply-chain.md)：为 npm 和 pip 生成版本冷静期，默认 7 天；Homebrew 没有这项设置，不检查维护者和名称<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 只设默认请求地址，能否锁定需要核实 |
 | 设计参考 | 厂商托管设置文档 |
 | 验证 | 自动化测试；**没有在真实终端下发，写文件后的钩子没有在真实的 Claude Code 和 Codex 会话中运行** |
-| 局限 | 只生成文件，由 MDM 下发。基线配置不支持 Gemini CLI 和 Cursor；规范支持 Cursor，不支持 Gemini CLI。安装脚本不支持 Windows，Windows 要由设备管理工具复制文件。规范的检查逐行匹配，跨行的写法和变量传递会漏掉；登录和数据归属没有程序检查；新依赖和测试弱化只在合并请求中检查 |
+| 局限 | 只生成文件，由 MDM 下发。安装脚本不安装 npm、pip 和 Homebrew 的配置。pip 的冷静期要求索引提供上传时间。出站示例没有在真实的 Squid 上运行，描述文件没有在真实的 Jamf 上下发。基线配置不支持 Gemini CLI 和 Cursor；规范支持 Cursor，不支持 Gemini CLI。安装脚本不支持 Windows，Windows 要由设备管理工具复制文件。规范的检查逐行匹配，跨行的写法和变量传递会漏掉；登录和数据归属没有程序检查；新依赖和测试弱化只在合并请求中检查 |
 | 引入的风险 | **错误的基线会同时影响全部研发。** 下发通道失守后，攻击者可以改写每台电脑的 Agent 配置。基线太严时，研发会改用没有管控的工具。 |
 | 实现难点 | **工具更新快，配置项经常变化。** 各工具的配置格式不同，部分限制只是提示，不是强制。新版本会增加默认开启的能力。管理员权限的员工可以改回去。 |
 | 降低方法 | 先在小组试用，再逐步下发。每次升级后重新验证限制。检查实际状态，不只检查下发记录 |
@@ -106,9 +110,10 @@ uv run development-review coding-standard scan <代码目录>
 MVP 能做到：
 
 - 生成租户限制请求头、浏览器策略、客户端登录限制和 AWS Bedrock 策略。
+- 把目录中没有批准的 AI 服务写进浏览器的阻断清单。批准的服务写在 `browser.allowed_services`。
 - 从代理日志找出使用个人账号的用户。
 - 检查浏览器扩展目录，列出白名单之外、权限过大的扩展。
-- 检查一台电脑能不能绕过公司 AI 网关：环境变量、shell 启动文件和 Claude Code、Codex、Continue、aider 的配置中有没有模型提供商的密钥（只输出前 6 个字符），请求地址是不是网关，网关地址是写在托管配置中还是只写在员工能改的用户配置中。加 `--probe` 时尝试连接模型提供商的 API 域名。
+- 检查一台电脑能不能绕过公司 AI 网关：环境变量、shell 启动文件和 Claude Code、Codex、Gemini CLI、OpenCode、Continue、aider 的配置中有没有模型提供商的密钥（只输出前 6 个字符），请求地址是不是网关，网关地址是写在托管配置中还是只写在员工能改的用户配置中。也检查这些客户端记录过的项目目录。不认识的客户端报"没有检查"，不报通过。加 `--probe` 时尝试连接模型提供商的 API 域名。
 
 ```bash
 uv run configuration-checks baseline compile examples/baseline.yaml --out <输出目录>
@@ -122,7 +127,7 @@ uv run configuration-checks client-access check --gateway https://ai-gw.example.
 | 完整产品的能力 | 租户限制；客户端强制公司登录；浏览器助手和扩展白名单；云模型平台策略；个人账号统计 |
 | 怎样起作用 | 生成、检查。前提：由 MDM、解密 TLS 的代理和 AWS 组织下发策略 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不管 AI 会议机器人和 AI 浏览器<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[USE-08](../chapters/04-employee-ai-assistants.md)：从员工电脑实测能不能连到模型提供商；只测 TCP 连接，不配置阻断，没有阻断页<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；检查电脑上的提供商密钥和请求地址，覆盖四种客户端；Codex 不限提供方，不检查 IDE 插件和浏览器<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
+| 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不管 AI 会议机器人和 AI 浏览器<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[USE-08](../chapters/04-employee-ai-assistants.md)：从员工电脑实测能不能连到模型提供商；生成浏览器的 AI 服务阻断清单；只管 Chrome，只测 TCP 连接，没有阻断页<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；检查电脑上的提供商密钥和请求地址，覆盖六种客户端；Codex 的请求地址能否锁定需要核实，不检查 IDE 插件和浏览器<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
 | 设计参考 | 各厂商租户限制文档 |
 | 验证 | 自动化测试；**策略文件没有在真实租户、浏览器和 AWS 账号验证** |
 | 局限 | 看不到手机和个人电脑；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测。终端检查只认识列出的变量名和密钥格式，看不到项目目录中的 `.env`、密钥管理器和自己写的脚本；网络探测只建立 TCP 连接，代理接受连接后再拒绝时会误报 |

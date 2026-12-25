@@ -120,8 +120,9 @@ AI 供应链比传统软件供应链多出三类风险：
 |---|---|---|---|
 | [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | — | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-13、SCM-15、SCM-17、SCM-18、SCM-21、SCM-22 |
 | [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
+| [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | SCM-05、SCM-10 |
 | [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | SCM-04、SCM-16 |
-| [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | SCM-05 |
+| [K02 影子 AI 发现](../products/P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | — | SCM-18 |
 | [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | SCM-16 |
 | [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | SCM-18 |
 | [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | SCM-10 |

@@ -85,19 +85,30 @@ def parse(text: str) -> list[tuple[str, str, int]]:
     return list(_csv(text))
 
 
-def report(events) -> dict:
-    ok = sanctioned()
+def known_domains(path: Path | None) -> list[str]:
+    """The company's own list of domains that need no look: one on each line, # starts a comment."""
+    return [] if path is None else [d.lower() for line in path.read_text("utf-8").splitlines() if (d := line.split("#")[0].strip())]
+
+
+def report(events, known=()) -> dict:
+    ok = sanctioned() | set(known)
     allowed = lambda h: any(h == d or h.endswith("." + d) for d in ok)
     apps: dict[str, dict] = {}
     unknown: dict[str, set] = defaultdict(set)
+    unlisted: dict[str, dict] = {}
     seen = 0
     for user, host, up in events:
         host = host.lower().rstrip(".")
         seen += 1
         s = service(host)
         if not s:
-            if _AI_WORD.search(host) and not allowed(host):
-                unknown[host].add(user)
+            if host and not allowed(host):
+                x = unlisted.setdefault(host, {"host": host, "bytes_up": 0, "requests": 0, "users": set()})
+                x["bytes_up"] += up
+                x["requests"] += 1
+                x["users"].add(user)
+                if _AI_WORD.search(host):
+                    unknown[host].add(user)
             continue
         a = apps.setdefault(s["app"], {"app": s["app"], "category": s["category"], "risk": s["risk"], "approved": True, "users": set(), "requests": 0,
                                        "bytes_up": 0, "hosts": set()})
@@ -109,7 +120,8 @@ def report(events) -> dict:
     out = sorted(apps.values(), key=lambda a: (a["approved"], -a["risk"], -a["bytes_up"]))
     for a in out:
         a["users"], a["hosts"] = sorted(a["users"]), sorted(a["hosts"])
-    return {"events": seen, "apps": out, "unknown": {h: sorted(u) for h, u in sorted(unknown.items())}}
+    return {"events": seen, "apps": out, "unknown": {h: sorted(u) for h, u in sorted(unknown.items())},
+            "unlisted": [x | {"users": sorted(x["users"])} for x in sorted(unlisted.values(), key=lambda x: (-x["bytes_up"], -x["requests"], x["host"]))]}
 
 
 def blocklist() -> list[str]:

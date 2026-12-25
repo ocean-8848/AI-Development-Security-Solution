@@ -41,6 +41,54 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 批准范围是整个协议、主机和端口组合，不能区分同域不同路径、租户或账号。已知服务商按内置域名表匹配，不意味着企业批准。列出已配置的提供方，包括可能未启用的项；不判断实际调用、转发、留存或阻断结果。
 
+## 全公司盘点和受影响范围
+
+本节的部分已经实现。没有在真实的 MDM 上验证。
+
+1. 生成采集器：`endpoint-inventory collector-package --out endpoint-collector.pyz`。它是一个文件，只读，不装依赖。
+2. 登记每台设备：`endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>`。得到的文件含设备凭证，只发给这一台设备，发送后删除。
+3. 用 MDM 下发采集器并定时运行。做法见下面的"用 Jamf Pro 下发"。读取其他应用的数据可能要在 MDM 中给"完全磁盘访问权限"。没有读到的位置写进报告。
+4. 启动中心服务：`endpoint-inventory serve`。对外监听必须有证书。
+5. 导入设备总数，作为覆盖率的分母。二选一：
+   - Jamf Pro：设置 `JAMF_CLIENT_ID` 和 `JAMF_CLIENT_SECRET`，运行 `endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com`。设备编号是序列号，所以第 2 步也用序列号登记。API 客户端只给 Read Computers 权限。
+   - 其他 MDM：导出含 `device` 和 `person` 列的 CSV，运行 `endpoint-inventory expected-devices <文件>`。
+6. 每天运行 `coverage --alert`、`reconcile --gateway <地址> --alert`，再运行 `incident-response detection run`。
+
+收到公告时，运行 `endpoint-inventory affected <包名@版本或内容指纹>`：
+
+| 状态 | 意思 |
+|---|---|
+| 仍在 | 最近的报告中有它 |
+| 已移除 | 后来的报告读到了同一个位置，其中没有它 |
+| 不确定 | 那个位置没有读到，或者设备超过 48 小时没有上报 |
+| 未知 | 这台设备的情况不能确定，需要补查 |
+
+`--format csv` 是处置清单。`--format json` 使用检查结果的通用格式。其他系统用 `GET /v1/affected?ref=…` 和 `GET /v1/coverage` 读取，令牌由 `endpoint-inventory reader <名称>` 生成。每次读取都写入审计日志。
+
+只采集组件、配置和密钥的变量名。不采集会话、提示和文件正文。启用前按 USE-17 告知员工。
+
+### 用 Jamf Pro 下发
+
+> 💡 注意：下面的示例没有在真实的 Jamf 上验证。依据是 2026 年 12 月能打开的 Jamf 官方文档（11.20 至 11.35 版）。其他 MDM 用同类做法。
+
+| 目的 | 在 Jamf Pro 中怎样做 | 本仓库的文件 |
+|---|---|---|
+| 定时运行采集器（推荐） | 用策略运行一次安装脚本。脚本安装每 6 小时运行一次的 LaunchDaemon | `tools/deploy/install-collector.sh`、`endpoint-collector.plist` |
+| 定时运行采集器（另一种） | 用[策略运行脚本](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Running_Scripts_Using_a_Policy)：触发条件 Recurring Check-in，频率 [Once every day](https://learn.jamf.com/r/en-US/jamf-pro-documentation-11.21.0/Execution_Frequency_for_Policies)。参数 4 写 Python 路径 | `tools/deploy/jamf/run-collector.sh` |
+| 下发 Claude Code、Chrome 和 Edge 的设置 | 配置描述文件的 [Application & Custom Settings](https://developer.jamf.com/jamf-pro/docs/application-custom-settings)。每个 plist 一个描述文件，文件名就是偏好域 | `configuration-checks baseline compile <基线> --out <目录>` 生成的三个 `.plist` |
+| 下发 Codex 的设置和编码规范 | 用策略运行安装脚本 | `tools/deploy/install-standard.sh` |
+| 找出多久没有上报的设备 | [扩展属性](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Extension_Attribute_Input_Types_macOS)，类型 Integer。智能分组条件：大于 48，或等于 -1 | `tools/deploy/jamf/extension-attribute-report-age.sh` |
+| 找出指向外部地址的设备 | 扩展属性，类型 String。智能分组条件：包含"外部地址" | `tools/deploy/jamf/extension-attribute-model-address.sh` |
+| 覆盖率的总数 | [设备清单 API](https://developer.jamf.com/jamf-pro/reference/get_v4-computers-inventory) | `endpoint-inventory expected-devices --jamf <地址>` |
+
+使用前核实：
+
+- 扩展属性的脚本在设备提交清单时运行，所以结果比实际情况晚。
+- 扩展属性的内容只来自采集器写的 `status.json`：上次成功的时间和模型地址的主机名。本机管理员可以改写它。准确的结论以中心服务为准。
+- API 的路径随版本改变。默认是 v4。旧版本用 `--token-path` 和 `--inventory-path` 指定。
+- **需要核实**：策略脚本的前三个参数由 Jamf 填写，自定义参数从第 4 个开始；智能分组对整数的比较条件；"完全磁盘访问权限"描述文件对 Python 的写法。
+- **没有解决**：怎样把每台设备不同的凭证文件安全地送到设备。不要用扩展属性和载荷变量传凭证：能看清单的人和本机用户可能读到它。试点时由管理员逐台放置。
+
 ## 可运行范围：K02 离线批次
 
 在 tools 目录运行 `uv run endpoint-inventory fleet examples/fleet.json`。输入为[合成样本](../tools/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。不是安全认证或实际阻断。
@@ -96,7 +144,9 @@ uv run security-dashboard
 
 所有列表按每页 50 行展示。趋势保留最近 20 批的入口。关键词随本地查询地址保存，请只用代号，勿输入个人信息和密钥。
 
-## 目标架构与责任边界（未实现）
+## 目标架构与责任边界（部分实现）
+
+采集、设备认证和历史存储已经实现，见"全公司盘点和受影响范围"。没有实现租户隔离、审批服务和回执。
 
 终端管理或授权采集器 → 身份验证与字段过滤 → 租户隔离的快照库 → 资产索引与审批比对 → 运营控制台 → 工单与复测。审批服务单独维护签署策略。员工设备不能写审批表。采集失败只更新覆盖状态，不清除历史资产。审计人员只读脱敏证据。跨部门导出需授权和留痕。
 

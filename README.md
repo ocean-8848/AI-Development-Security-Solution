@@ -55,7 +55,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
 | [`docs/GOAL-violation-intent.md`](docs/GOAL-violation-intent.md) | 识别和拦截员工 AI 违规行为（K08 的意图识别、K33）的需求、验收标准、进度和结果 | 源文件 |
-| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`endpoint-inventory`）的需求、用法和验收步骤，当前使用。"目标架构"一节没有实现 | 源文件 |
+| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`endpoint-inventory`）的需求、用法和验收步骤，当前使用。"目标架构"一节只实现了一部分 | 源文件 |
 | [`docs/research/`](docs/research/README.md) | 组件调研（持续维护）和调研快照（写明截止日期，不再更新），用来追溯来源 | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
 | `handbook/chapters/` | 方案正文。控制要求只在这里定义 | 源文件，有生成的部分 |

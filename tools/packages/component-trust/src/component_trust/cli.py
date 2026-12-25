@@ -5,6 +5,7 @@ COMMANDS = {
     "scan": ("component_scan", "K03 扫描 Skill、MCP 配置、规则文件、插件或整个仓库"),
     "install": ("quarantined_install", "K04 先扫描，再安装扫描过的副本"),
     "check-installed-skills": ("installed_components", "K04 比对已安装的 Skill 与登记记录"),
+    "package": ("package_check", "K03 检查一个 npm 或 PyPI 包的一个版本，保存和查询结论"),
     "scan-model": ("model_file_scan", "K03 模型文件检查（pickle、safetensors、Keras、GGUF）"),
     "registry": ("artifact_registry", "K04 内部组件仓库（Skill 市场）"),
 }

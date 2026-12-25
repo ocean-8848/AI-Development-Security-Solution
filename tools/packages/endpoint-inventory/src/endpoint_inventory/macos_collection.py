@@ -94,7 +94,9 @@ def run(args):
         raw = current()
         if args.skill_dir or args.mcp_config:
             from .component_inventory import collect as components
-            raw['snapshots'][0]['assets'].extend(components(args.skill_dir, args.mcp_config))
+            assets, problems = components(args.skill_dir, args.mcp_config)
+            raw['snapshots'][0]['assets'].extend(assets)
+            raw['snapshots'][0]['problems'] = problems
         if args.model_config:
             from .model_endpoints import collect as endpoints
             raw['snapshots'][0]['assets'].extend(endpoints(args.model_config))
@@ -115,6 +117,8 @@ def run(args):
     print(f"批次 {batch} · {len({r['client'] for r in rows})} 类产品或痕迹 · {len(rows)} 条观察 · 部分覆盖")
     for r in rows:
         print(r['status'], r['key'], r['scan'], ','.join(r['rules']))
+    for x in report['problems']:
+        print('没有检查', x['kind'], x['item'], x['reason'])
     if args.console:
         from inspection_runtime import local_page
 

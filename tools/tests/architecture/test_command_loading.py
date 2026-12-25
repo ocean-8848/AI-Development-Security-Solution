@@ -130,7 +130,7 @@ def test_every_module_with_commands_is_in_a_table():
     """Both ways: a module that nobody loads has commands that nobody can call. A module that a command module calls for a command below its own is loaded with that one."""
     below = {to for m in code_map.read(SRC).values() for n in ast.walk(m.tree)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "arguments" and (to := m.module_of(n.func.value))}
-    assert below == {"action_verification.budget_ledger"} and with_arguments(SRC) - below == {f"{package}.{m}" for package, m, _ in full_names().values()}
+    assert below == {"action_verification.budget_ledger", "endpoint_inventory.endpoint_commands"} and with_arguments(SRC) - below == {f"{package}.{m}" for package, m, _ in full_names().values()}
     for text in ("def arguments(p): pass", "from .x import arguments", "from .x import go as arguments", "arguments = f", "if A:\n    def arguments(p): pass", "try:\n    pass\nexcept E:\n    arguments = 1"):
         assert with_arguments({"tool.new": text}) == {"tool.new"}, text
     assert not with_arguments({"tool.new": "class X:\n    def arguments(self): pass\ndef f():\n    arguments = 1"})

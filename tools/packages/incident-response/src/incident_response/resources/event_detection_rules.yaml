@@ -115,3 +115,9 @@
       - {event: emergency_release}
       - {event: human_approval, kind: risk, complete: true}
       - {event: human_approval, kind: document_release_batch}
+# UC-46 to UC-48 come from the inventory when something begins on a computer, not again on every day on which it goes on.
+# asset is kind:name@version. The playbook removes it from the computers; a component of our own registry is also revoked there (UC-05).
+- {id: UC-46, title: 终端上有高风险或被禁用的组件, severity: high, type: match, group: [device, object], each: {asset: remove-component}, where: {event: endpoint_risk, component: shadow}}
+# B001 another address, B002 a key of a provider, B003 a coding agent and no use of the gateway. For B003 a person asks first, so there is no playbook.
+- {id: UC-47, title: 终端绕过公司 AI 网关, severity: medium, severity_from: severity, type: match, group: [device, rule, subject], where: {event: gateway_bypass, component: shadow}}
+- {id: UC-48, title: 终端停止上报盘点, severity: medium, type: match, group: [device], where: {event: endpoint_silent, component: shadow}}

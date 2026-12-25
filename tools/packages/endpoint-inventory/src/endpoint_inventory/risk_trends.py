@@ -7,8 +7,7 @@ from pathlib import Path
 from inspection_runtime.state_store import db
 from . import snapshot_history
 from .component_inventory import read_text, unique_object
-
-PRIORITY = {'CRITICAL':'P0', 'HIGH':'P1', 'MEDIUM':'P2', 'LOW':'P3'}
+from .snapshot_inventory import PRIORITY, signals
 
 
 def attach(raw, specs):
@@ -37,18 +36,6 @@ def attach(raw, specs):
         matches[0].setdefault('checks', {})[module] = hits
 
 
-def signals(row):
-    if row['status'] != 'approved':
-        control = {'client':'USE-01','endpoint':'CLD-38','skill':'SCM-03','mcp':'AGT-04'}[row['key'].split(':')[0]]
-        yield 'policy', row['status'], 'P1' if row['status']=='denied' else 'P3', control
-    if row['key'].startswith(('skill:', 'mcp:')) and row.get('scan') != 'PASS':
-        scan = row.get('scan', 'UNSCANNED')
-        yield 'K03', scan, 'P1' if scan=='REJECT' else 'P2', ','.join(row.get('controls', []))
-    for module, findings in row.get('checks', {}).items():
-        for finding in findings:
-            yield module, finding['rule'], PRIORITY[finding['severity']], finding['control']
-
-
 def report(selected=None):
     active, seen = {}, set()
     with db(write=False):  # one moment for all three questions
@@ -71,6 +58,9 @@ def report(selected=None):
                 item = active[identity]
                 row = observed.get(identity[:3])
                 source = item['source']
+                if identity[0] not in data['devices']:  # out of the scope: nobody looked, so it is not solved
+                    gone.append(dict(item, trend='设备已退出'))
+                    continue
                 if row is None:
                     known = data['devices'][identity[0]] == 'complete'
                 elif source == 'K03':
@@ -84,7 +74,7 @@ def report(selected=None):
             active = current
             seen.update(active)
         tickets = {(r['device'],r['asset']):r for r in snapshot_history.open_tickets()}
-    items = sorted([*active.values(), *gone], key=lambda x:(x['trend']=='本次消失',x['priority'],x['device'],x['client'],x['asset'],x['source'],x['rule']))
+    items = sorted([*active.values(), *gone], key=lambda x:(x['trend'] in ('本次消失','设备已退出'),x['priority'],x['device'],x['client'],x['asset'],x['source'],x['rule']))
     for item in items:
         ticket = tickets.get((item['device'], item['asset']))
         item.update(owner=ticket['owner'] if ticket else None, due=ticket['due'] if ticket else None)
