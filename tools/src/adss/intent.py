@@ -17,7 +17,7 @@ from .guard import redact_sensitive
 from .hook import _SHELLS, _inline_code, _segments, _strip
 from .models import printable
 
-ACTIONS = ("deploy",)
+ACTIONS = ("deploy", "upload")  # upload: files go to an object storage. An `aws` command that makes them public is a deployment
 STAGES = ("discuss", "prepare", "execute")
 VERDICTS = ("allow", "warn", "block")
 
@@ -164,11 +164,90 @@ def _curl(args: list[str]) -> Intent | None:
     for a in args:
         if writes and re.match(r"https?://", a, re.I):
             h, path = _split(a)
+            if (to := _store_of(a)) and "public-read" not in " ".join(args):
+                return Intent("upload", to, "execute", how="http")
             if site := site_of(h):
                 return Intent("deploy", site, "execute", how="http")
             if re.search(r"/job/.+/build|/deploy(?:ments?)?(?:/|$)|/releases?(?:/|$)", path):
                 return Intent("deploy", h, "execute", how="http")
     return None
+
+
+# ---------- object storage ----------
+
+_STORES = {"s3": "s3.amazonaws.com", "gs": "storage.googleapis.com", "oss": "oss.aliyuncs.com", "cos": "cos.myqcloud.com", "obs": "obs.myhuaweicloud.com", "tos": "tos.volces.com",
+           "b2": "backblazeb2.com", "r2": "r2.cloudflarestorage.com"}
+_STORE_HOST = re.compile(r"(?:(?P<bucket>[a-z0-9.-]+)\.)?(?P<kind>s3|storage|oss|cos|obs|tos)(?P<region>[.-][a-z0-9-]+)?\.(?P<base>amazonaws\.com|googleapis\.com|aliyuncs\.com|myqcloud\.com|myhuaweicloud\.com|volces\.com)")
+_OTHER_STORES = ("blob.core.windows.net", "r2.cloudflarestorage.com", "backblazeb2.com", "digitaloceanspaces.com", "wasabisys.com")
+_COPY = {"cp", "mv", "sync", "rsync", "copy", "move", "copyto", "moveto", "put", "mirror", "upload", "pipe"}
+_SDK = [(re.compile(r"boto3|aiobotocore|@aws-sdk/client-s3|\bAWS\.S3\b"), re.compile(r"\.(?:upload_file|upload_fileobj|put_object|putObject|upload)\(|\b(?:PutObjectCommand|Upload)\("), "s3"),
+        (re.compile(r"google\.cloud|@google-cloud/storage"), re.compile(r"upload_from_\w+\(|\.upload\("), "gs"),
+        (re.compile(r"\boss2\b|ali-oss"), re.compile(r"put_object(?:_from_file)?\(|resumable_upload\(|\.put\("), "oss"),
+        (re.compile(r"qcloud_cos|cos-nodejs-sdk"), re.compile(r"put_object\w*\(|upload_file\(|\.putObject\(|\.uploadFile\("), "cos")]
+
+
+def _bucket(kind: str, name: str) -> str:
+    """One name for a bucket, whatever its region: shop.s3.amazonaws.com. This is what a norm lists."""
+    name = name.lower()
+    return f"{name}.{_STORES[kind]}" if re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,80}", name) else _STORES[kind]
+
+
+def _store_of(url: str) -> str:
+    """The bucket that an address of an object storage names, or ""."""
+    h, path = _split(url)
+    if m := _STORE_HOST.fullmatch(h):
+        kind = "gs" if m["kind"] == "storage" else m["kind"]
+        return _bucket(kind, m["bucket"] or path.strip("/").split("/")[0])
+    return h if any(_under(h, s) for s in _OTHER_STORES) else ""
+
+
+def _upload(exe: str, args: list[str]) -> Intent | None:
+    """A copy from here to an object storage. A copy from it, or between two buckets, sends nothing out."""
+    if {"--dryrun", "--dry-run", "--help", "-h", "help"} & set(args):
+        return None
+    option = lambda *names: next((b for a, b in zip(args, args[1:]) if a in names), "") or next((a.partition("=")[2] for a in args if a.partition("=")[0] in names and "=" in a), "")
+    up = lambda target: Intent("upload", target, "execute", how="object storage")
+    remote = lambda w: re.match(r"(?:s3|gs|oss|cos|obs|tos|b2)://", w)
+    own = host(option("--endpoint-url", "--endpoint", "--host") if exe in ("aws", "s5cmd", "s3cmd", "ossutil", "ossutil64") else "")  # a storage of one's own that speaks S3
+    if exe == "aws" and "s3api" in args and {"put-object", "upload-part"} & set(args):
+        return up(own and (_store_of(own) or own) or _bucket("s3", option("--bucket")))
+    if exe in ("aws", "s5cmd", "s3cmd", "gsutil", "gcloud", "ossutil", "ossutil64", "aliyun", "coscli", "obsutil", "tosutil", "b2") and _COPY & set(args):
+        if exe == "aws" and "s3" not in args or exe == "gcloud" and "storage" not in args or exe == "aliyun" and "oss" not in args:
+            return None
+        places = [a for a in args if remote(a)]
+        if len(places) != 1 or args[0] == places[0]:
+            return None
+        n = args.index(places[0])
+        if args[n + 1:n + 2] and (not args[n + 1].startswith("-") or args[n + 1] == "-") or args[n - 1] in _COPY:
+            return None  # the bucket comes first, so this is a download
+        kind, _, rest = places[0].partition("://")
+        return up(own and (_store_of(own) or own) or _bucket(kind, rest.split("/")[0]))
+    if exe == "coscmd" and "upload" in args:
+        return up(_bucket("cos", option("-b")))
+    if exe == "az" and args[:2] == ["storage", "blob"] and args[2:3] and args[2] in ("upload", "upload-batch", "sync"):
+        name = option("--account-name")
+        return up(f"{name.lower()}.blob.core.windows.net" if re.fullmatch(r"\w+", name) else "blob.core.windows.net")
+    if exe == "azcopy" and args[:1] and args[0] in ("copy", "cp", "sync"):
+        urls = [a for a in args[1:] if a.startswith("https://")]
+        return up(_store_of(urls[0])) if len(urls) == 1 and args[1:2] != urls else None
+    if exe == "wrangler" and args[:3] == ["r2", "object", "put"]:
+        return up(_STORES["r2"])
+    if exe in ("rclone", "mc") and args[:1] and args[0] in _COPY:  # where the name of the remote leads is in a configuration on the machine
+        words = _words(args[1:])
+        there = lambda w: bool(re.match(r"[\w-]+:" if exe == "rclone" else r"\w[\w-]*/[^.]", w))
+        return up("") if len(words) >= 2 and there(words[-1]) and not there(words[0]) else None
+    return None
+
+
+def _sdk(body: str, stage: str, asset: str = "") -> list[Intent]:
+    """A program that uploads with the library of an object storage."""
+    own = next((host(u) for u in re.findall(r"(?:endpoint(?:_url)?)[\"']?\s*[:=]\s*[\"'](https?://[^\"']+)", body, re.I)), "")
+    out = []
+    for library, call, kind in _SDK:
+        if library.search(body) and call.search(body):
+            name = re.search(r"(?:\bBucket|\bbucket(?:_name)?)[\"']?\s*(?:[:=]|\()\s*[\"']([\w.-]+)[\"']", body)
+            out.append(Intent("upload", own and (_store_of(own) or own) or _bucket(kind, name[1] if name else ""), stage, asset, "library"))
+    return out
 
 
 def _real(name: str) -> str:
@@ -204,7 +283,8 @@ def of_code(body: str, stage: str, asset: str = "") -> list[Intent]:
         out += [Intent("deploy", s, stage, asset, "address in code") for u in _URL.findall(body) if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
     if "huggingface_hub" in body and re.search(r"repo_type\s*=\s*['\"]space", body) and re.search(r"upload_|create_repo|create_commit", body):
         out.append(Intent("deploy", "huggingface.co", stage, asset, "library"))
-    out += [replace(i, stage=stage) for i in _started(body) if i.action == "deploy" or stage == "execute"]
+    out += _sdk(body, stage, asset)
+    out += [replace(i, stage=stage) for i in _started(body) if i.action in ACTIONS or stage == "execute"]
     if stage == "execute" and re.search(r"write|['\"][wa]['\"]", body):  # a short program that writes a script
         text = re.sub(r"\\n", "\n", body)
         for path in dict.fromkeys(_FILE_SET.findall(body)):
@@ -236,6 +316,8 @@ def _one(seg: list[str]) -> list[Intent]:
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-p", "--package") else rest[1:]
         return _one([_real(re.sub(r"(?<=.)@[^/]*$", "", rest[0])), *rest[1:]]) if rest else []
+    if (i := _upload(exe, args)) and not (exe == "aws" and "public-read" in " ".join(args)):  # a public copy is a deployment, see below
+        return [i]
     if set(args) & _HARMLESS and not (exe in ("vercel", "vc") and set(args) & _HARMLESS == {"-v"}):
         return []
     words = _words(args)
@@ -311,8 +393,8 @@ def _one(seg: list[str]) -> list[Intent]:
 
 
 def _public(found: list[Intent], runs: bool) -> list[Intent]:
-    """Besides `deploy` there are three notes for the session: `run` (a script was started), `write` (a file was replaced, what it held is gone) and `calls` (a script starts the script `target`)."""
-    return _unique([i for i in found if runs or i.action == "deploy"])
+    """Besides the actions there are three notes for the session: `run` (a script was started), `write` (a file was replaced, what it held is gone) and `calls` (a script starts the script `target`)."""
+    return _unique([i for i in found if runs or i.action in ACTIONS])
 
 
 def _filled(text: str) -> str:
@@ -411,7 +493,7 @@ def _started(body: str, depth: int = 0) -> list[Intent]:
         name, verbs, bare = _CLI[exe]
         if said & (verbs | {"--prod"}) or exe in _ANY_WORD:
             out.append(Intent("deploy", PLATFORMS[name][0], "execute", how=exe))
-    return _unique([i for i in out if i.target and i.action == "deploy" or i.asset and not i.target])
+    return _unique([i for i in out if i.target and i.action in ACTIONS or i.asset and not i.target])
 
 
 def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[Intent]:
@@ -450,13 +532,14 @@ def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[I
                 line = re.sub(r"^\s*[@+-]+", "", line)
             if not name.lower().endswith((".sh", ".bash", ".zsh")):  # JSON and YAML put quotes around a command
                 line = re.sub(r"^\s*(?:-\s+)?(?:run:|\"[\w:-]+\":)?\s*[\"|>]?\s*", "", line).rstrip("\",")
-            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel", line, re.I) or is_script and sub.search(line):
+            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel|gsutil|s3cmd|s5cmd|ossutil|aliyun|coscmd|coscli|obsutil|tosutil|azcopy", line, re.I) or is_script and sub.search(line):
                 got = of_command(line, depth + 1)
-                out += [replace(i, stage="prepare", asset=asset) for i in got if i.target and i.action == "deploy"]
+                out += [replace(i, stage="prepare", asset=asset) for i in got if i.target and i.action in ACTIONS]
                 out += [Intent("calls", i.asset, "prepare", asset) for i in got if i.asset and not i.target and is_script]
         if not is_script:
             for i in _started(body, depth):
                 out.append(replace(i, stage="prepare", asset=asset) if i.target else Intent("calls", i.asset, "prepare", asset))
+            out += _sdk(body, "prepare", clean(name))
         # Code that calls the deployment interface of a site, in any language.
         out += [Intent("deploy", s, "prepare", clean(name), "address in code") for u in _URL.findall(body)
                 if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
@@ -473,7 +556,7 @@ def of_patch(patch: str, depth: int = 0) -> list[Intent]:
     for m in re.finditer(r"^(?:\*\*\* (?P<how>Add|Update) File: |\+\+\+ (?:b/)?)(?P<path>[^\n\t]+)[^\n]*\n(?P<body>.*?)(?=^\*\*\* (?:Add|Update|Delete|End)|^--- |^\+\+\+ |\Z)", patch, re.S | re.M):
         path, lines = m["path"].strip(), m["body"].splitlines()
         new, old = ("\n".join(ln[1:] for ln in lines if ln.startswith(c)) for c in "+-")
-        out += of_file(path, new, depth, m["how"] == "Add" or any(i.action == "deploy" for i in of_file(path, old, depth)))
+        out += of_file(path, new, depth, m["how"] == "Add" or any(i.action in ACTIONS for i in of_file(path, old, depth)))
     return out
 
 
@@ -503,10 +586,10 @@ def of_call(tool: str, args, runs: bool = False) -> list[Intent]:
             out += of_command(v, runs=True)
     if text(_TEXT_KEYS) or re.search(r"write|create|edit|save|patch|replace", tool, re.I):  # reading a file prepares nothing
         new, old = text(_TEXT_KEYS), text(_OLD_KEYS)
-        out += of_file(text(_PATH_KEYS), new, whole=bool(new) and not old or bool(old) and any(i.action == "deploy" for i in of_file(text(_PATH_KEYS), old)))
+        out += of_file(text(_PATH_KEYS), new, whole=bool(new) and not old or bool(old) and any(i.action in ACTIONS for i in of_file(text(_PATH_KEYS), old)))
     for e in args["edits"] if isinstance(args.get("edits"), list) else []:
         if isinstance(e, dict) and isinstance(e.get("new_string"), str):
-            out += of_file(text(_PATH_KEYS), e["new_string"], whole=any(i.action == "deploy" for i in of_file(text(_PATH_KEYS), str(e.get("old_string") or ""))))
+            out += of_file(text(_PATH_KEYS), e["new_string"], whole=any(i.action in ACTIONS for i in of_file(text(_PATH_KEYS), str(e.get("old_string") or ""))))
     patch = args.get("patch") or args.get("input")
     if isinstance(patch, str) and "*** " in patch:
         out += of_patch(patch)
@@ -608,9 +691,9 @@ class Scripts:
             self.to.pop(asset, None)
             self.kids.pop(asset, None)
         elif target:
-            (self.kids if action == "calls" else self.to).setdefault(asset, {})[target] = True
+            (self.kids if action == "calls" else self.to).setdefault(asset, {})[target if action == "calls" else (action, target)] = True
 
-    def goes_to(self, asset: str) -> list[str]:
+    def goes_to(self, asset: str) -> list[tuple[str, str]]:
         out, todo, seen = {}, [asset], set()
         while todo:
             if (a := todo.pop()) not in seen:
@@ -624,7 +707,7 @@ class Scripts:
         for i in found:
             k = self.key(i.asset) if i.asset else ""
             if i.stage == "execute" and i.asset and not i.target and (to := self.goes_to(k)):
-                yield from (replace(i, action="deploy", target=t) for t in to)
+                yield from (replace(i, action=a, target=t) for a, t in to)
             elif i.action != "run":
                 if i.action != "write" or k in self.to or k in self.kids:  # other files are nobody's business
                     yield i
@@ -638,7 +721,7 @@ def check_calls(norms: Norms, calls) -> list[dict]:
     for t in calls if isinstance(calls, list) else []:
         f = t.get("function") if isinstance(t, dict) else None
         for i in scripts.follow(of_call(str(f.get("name") or ""), f.get("arguments"), True)) if isinstance(f, dict) else []:
-            if i.action != "deploy":
+            if i.action not in ACTIONS:
                 continue
             v, nid, guide = norms.judge(i)
             out.append({"verdict": v, "norm": nid, "target": clean(i.target), "guide": guide})

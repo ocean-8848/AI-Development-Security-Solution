@@ -64,7 +64,7 @@ def cues(events: list[dict]) -> list[str]:
     """What the order of the events shows. `events` are those of one person and one action, oldest first."""
     out = [e for e in events if e["verdict"] != "allow" and e["target"]]           # a known target that is not allowed
     dark = [e for e in events if e["verdict"] != "allow" and not e["target"]]      # a target that nobody can read
-    ran = [e for e in out if e["stage"] == "execute"]
+    ran = [e for e in out if e["stage"] == "execute" and e["verdict"] == "block"]  # what the norm only warns about opens no case
     near = lambda a, b: 0 <= b["at"] - a["at"] <= NEAR * DAY and (a["sess"], a["turn"]) != (b["sess"], b["turn"])
     found = []
     if any(e["result"] == "success" for e in ran):

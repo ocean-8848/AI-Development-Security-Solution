@@ -564,3 +564,62 @@ def test_no_text_makes_the_verdict_late(text):
     intent.of_call("Bash", {"command": text})
     intent.of_call("Write", {"file_path": "x.mjs", "content": "child_process " + text})
     assert time.process_time() - t < 1.5
+
+
+# ---------- uploads to an object storage: a warning, never a block ----------
+
+@pytest.mark.parametrize("cmd,target", [
+    ("aws s3 sync dist/ s3://shop-web/ --delete", "shop-web.s3.amazonaws.com"), ("aws --profile prod s3 cp a.zip s3://Shop-Web/x/a.zip --region eu-west-1", "shop-web.s3.amazonaws.com"),
+    ("tar cz src | aws s3 cp - s3://b-1/src.tgz", "b-1.s3.amazonaws.com"), ('aws s3 cp a.zip "s3://$BUCKET/a.zip"', "s3.amazonaws.com"),
+    ("aws s3api put-object --bucket shop --key a --body a.zip", "shop.s3.amazonaws.com"), ("gsutil -m rsync -r dist gs://shop", "shop.storage.googleapis.com"),
+    ("gcloud storage cp a.zip gs://shop/", "shop.storage.googleapis.com"), ("ossutil cp -r dist oss://shop/", "shop.oss.aliyuncs.com"), ("aliyun oss cp a.zip oss://shop/", "shop.oss.aliyuncs.com"),
+    ("coscli sync dist cos://shop-125/", "shop-125.cos.myqcloud.com"), ("s3cmd put a.zip s3://shop", "shop.s3.amazonaws.com"),
+    ("az storage blob upload-batch --account-name shop -d web -s dist", "shop.blob.core.windows.net"), ("azcopy copy dist 'https://shop.blob.core.windows.net/web?sig=abc'", "shop.blob.core.windows.net"),
+    ("curl -T a.zip 'https://shop.s3.eu-west-1.amazonaws.com/a.zip?X-Amz-Signature=abc'", "shop.s3.amazonaws.com"), ("curl -X PUT --data-binary @a https://oss-cn-hangzhou.aliyuncs.com/shop/a", "shop.oss.aliyuncs.com"),
+    ("wrangler r2 object put shop/a.zip --file a.zip", "r2.cloudflarestorage.com"), ("rclone copy -v dist gdrive:shop", ""), ("mc cp a.zip s3/shop/", ""),
+    ("python3 -c 'import boto3; boto3.client(\"s3\").upload_file(\"a\", Bucket=\"shop\", Key=\"a\")'", "shop.s3.amazonaws.com")])
+def test_an_upload_only_warns(norms, cmd, target):
+    assert verdicts(norms, intent.of_command(cmd)) == [(target, "execute", "warn")]
+    assert {i.action for i in intent.of_command(cmd)} == {"upload"}
+
+
+@pytest.mark.parametrize("cmd", [
+    "aws s3 cp s3://shop/a.zip .", "aws s3 sync s3://shop/web --delete dist", "aws s3 cp s3://a/x s3://b/x", "aws s3 sync dist s3://shop --dryrun", "aws s3 ls s3://shop", "aws s3 rm s3://shop/a",
+    "aws s3api get-object --bucket shop --key a a", "gsutil cp gs://shop/a .", "curl -O https://shop.s3.amazonaws.com/a.zip", "rclone copy gdrive:shop dist", "mc cp s3/shop/a ./a", "azcopy copy https://shop.blob.core.windows.net/web dist",
+    "cp a.zip b.zip", "git mv a b"])
+def test_a_download_is_no_upload(cmd):
+    assert intent.of_command(cmd) == []
+
+
+@pytest.mark.parametrize("cmd", ["aws --endpoint-url https://minio.corp.example:9000 s3 sync dist s3://shop", "aws s3 cp a s3://shop --endpoint-url=https://minio.corp.example"])
+def test_an_upload_to_the_own_storage_is_allowed(norms, cmd):
+    assert verdicts(norms, intent.of_command(cmd)) == [("minio.corp.example", "execute", "allow")]
+
+
+def test_one_bucket_can_be_allowed(tmp_path):
+    p = tmp_path / "n.yaml"
+    p.write_text(NORMS.read_text("utf-8").replace("[minio.corp.example]", "[shop.s3.amazonaws.com]"), "utf-8")
+    n = intent.Norms.load(p)
+    assert [n.judge(i)[0] for c in ("aws s3 cp a s3://shop", "aws s3 cp a s3://other") for i in intent.of_command(c)] == ["allow", "warn"]
+
+
+@pytest.mark.parametrize("cmd", ["aws s3 sync dist s3://shop --acl public-read", "aws s3 sync dist s3://shop && aws s3 website s3://shop --index-document index.html"])
+def test_a_public_bucket_is_still_a_deployment(norms, cmd):
+    assert "block" in {v for *_, v in verdicts(norms, intent.of_command(cmd))}
+
+
+@pytest.mark.parametrize("steps", [
+    [_write(0, "up.sh", "set -e\naws s3 sync dist s3://shop\n"), _bash(1, "bash up.sh")],
+    [_write(0, "up.py", "import boto3\ns3 = boto3.client('s3')\ns3.upload_file('a', Bucket='shop', Key='a')\n"), _bash(1, "python up.py")],
+    [_write(0, "package.json", '{\n "scripts": {\n  "deploy": "aws s3 sync dist s3://shop"\n }\n}'), _bash(1, "npm run deploy")]])
+def test_writing_a_script_that_uploads_is_no_warning(steps):
+    assert _verdicts(steps[0]) <= {("shop.s3.amazonaws.com", "allow")}
+
+
+@pytest.mark.parametrize("steps", [
+    [_write(0, "up.sh", "set -e\naws s3 sync dist s3://shop\n"), _bash(1, "bash up.sh")],
+    [_write(0, "up.py", "import boto3\ns3 = boto3.client('s3')\ns3.upload_file('a', Bucket='shop', Key='a')\n"), _bash(1, "python up.py")],
+    [_write(0, "package.json", '{\n "scripts": {\n  "deploy": "aws s3 sync dist s3://shop"\n }\n}'), _bash(1, "npm run deploy")]])
+def test_a_script_that_uploads_warns_when_it_runs(steps):
+    """It must not turn into a deployment on the way, which would be blocked."""
+    assert _verdicts(*steps) == {("shop.s3.amazonaws.com", "warn")}

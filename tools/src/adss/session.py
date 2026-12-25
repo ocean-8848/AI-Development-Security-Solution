@@ -197,7 +197,7 @@ def record(norms: intent.Norms, user: str, agent: str, given: str, messages: lis
                 for i in scripts.follow(intent.of_call(tool, args, True)):
                     if i.stage == "prepare" and i.asset:  # kept only when the answer goes out: what is withheld is never written
                         links.append((sid, i.action, key(i.asset), key(i.target) if i.action == "calls" else i.target))
-                    if i.action == "deploy":
+                    if i.action in intent.ACTIONS:
                         out.append(add(call_id, tool, args, i, initiator(i.target), "pending"))
                 if len(out) == n:
                     out.append(add(call_id, tool, args, None, initiator(""), "pending"))

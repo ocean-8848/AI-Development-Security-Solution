@@ -188,3 +188,21 @@ def test_reveal_needs_a_second_security_person(norms, monkeypatch):
     r = insight.reveal(cid, "s1", "s2", "调查")
     assert r["user"] == "wang" and any("Vercel" in p.get("said", "") for p in r["pieces"].values())
     assert "insight_reveal" in (home() / "audit.jsonl").read_text("utf-8")
+
+
+def test_uploads_that_only_warn_open_no_case_until_the_norm_blocks_them(tmp_path):
+    """Three sessions with a successful upload are normal work while the norm says `warn`."""
+    text = (ROOT / "examples/norms.yaml").read_text("utf-8")
+    strict = tmp_path / "strict.yaml"
+    strict.write_text(text.replace("prepare: allow, execute: warn", "prepare: allow, execute: block"), "utf-8")
+    assert strict.read_text("utf-8") != text
+    for path, cases in ((ROOT / "examples/norms.yaml", 0), (strict, 1)):
+        n = intent.Norms.load(path)
+        for k in range(3):
+            call = {"id": "k1", "type": "function", "function": {"name": "Bash", "arguments": '{"command": "aws s3 sync dist s3://shop"}'}}
+            ask = {"role": "user", "content": f"把 dist 传到 S3 {path.name} {k}"}
+            answer = {"role": "assistant", "content": "", "tool_calls": [call]}
+            session.record(n, "wang", "cc", f"{path.name}{k}", [ask], answer)
+            session.record(n, "wang", "cc", f"{path.name}{k}", [ask, answer, {"role": "tool", "tool_call_id": "k1", "content": "exit code 0"}], {"role": "assistant", "content": "好了"})
+        assert [e["verdict"] for e in session.timeline("wang") if e["result"] == "success"][-3:] == ["block" if cases else "warn"] * 3
+        assert len(insight.run(n, use_model=False)) == cases
