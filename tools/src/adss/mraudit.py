@@ -348,11 +348,14 @@ def register(sub) -> None:
             todo = list(dict.fromkeys(a.project + gitlab.in_groups(gl, a.group)))
             if not todo:
                 raise ValueError("没有项目：写 --project 或 --group")
-            if a.undo:
-                said = gitlab.undo(gl, todo, a.hook, a.keep_checks)
-                print("\n".join(said))
-                return 1 if any(gitlab.ASK in line for line in said) else 0
-            print("\n".join(gitlab.setup(gl, todo, a.hook, secret, a.apply, a.mode == "gate")))
+            say = lambda line: print(line, flush=True)
+            try:
+                if a.undo:
+                    return 1 if any(gitlab.ASK in line for line in gitlab.undo(gl, todo, a.hook, a.keep_checks, say)) else 0
+                gitlab.setup(gl, todo, a.hook, secret, a.apply, a.mode == "gate", say)
+            except gitlab.Unfinished as e:
+                print(e)
+                return 3
             if not a.apply:
                 print("只显示，没有修改。确认后加 --apply")
             return 0

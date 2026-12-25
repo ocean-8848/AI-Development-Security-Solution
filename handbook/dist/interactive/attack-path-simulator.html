@@ -198,7 +198,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 <body>
 <div class="page">
   <header class="top">
-    <a class="back" href="index.html">← 返回工具目录</a>
+    <a class="back" href="../index.html#labs">← 返回工具目录</a>
     <h1>攻击路径模拟器</h1>
   </header>
   <p class="lead">选择一条 AI 攻击链，启用或关闭控制，逐步观察攻击在哪一步被拦截、被检测，或造成什么影响。本页用于验证控制组合，并说明为什么需要纵深防御。配套章节：<a href="../chapters/05-ai-assisted-development.md">05 AI 辅助研发</a>、<a href="../chapters/06-ai-applications-rag.md">06 AI 应用与 RAG</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/11-ai-supply-chain.md">11 AI 供应链</a>、<a href="../chapters/12-ai-output-security.md">12 AI 输出安全</a>、<a href="../chapters/13-identity-access-secrets.md">13 身份、权限与密钥</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
@@ -673,11 +673,13 @@ function minimalSet(k) {
 <script>
 // The only code that opens a link to a chapter (../chapters/….md) from an interactive tool. build.mjs copies it into every published page.
 // Inside the handbook the page around the tool opens the chapter. On its own the tool leads to the same chapter of the published handbook, because the .md file is not next to it.
+// The link back to the list of tools (build.mjs makes it ../index.html#labs) goes to the list in the handbook around the tool in the same way.
 // A tool that was opened from a disk goes to the public address. A tool on a server goes to the handbook on that server.
 (function () {
   var PUBLISHED = 'https://ocean-8848.github.io/AI-Development-Security-Solution/index.html';
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]'), h = a && a.getAttribute('href');
+    if (h === '../index.html#labs' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNav: 'labs' }, '*'); return; }
     if (!h || /^[a-z][a-z0-9+.-]*:/i.test(h) || !/^[^#]+\.md(#|$)/.test(h)) return;
     if (window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNavMd: h }, '*'); return; }
     a.href = (/^https?:$/.test(window.location.protocol) ? '../index.html' : PUBLISHED) + '#md:' + h;

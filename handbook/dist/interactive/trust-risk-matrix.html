@@ -163,7 +163,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 <body>
 <div class="page">
   <header class="top">
-    <a class="back" href="index.html">← 返回工具目录</a>
+    <a class="back" href="../index.html#labs">← 返回工具目录</a>
     <h1>信任 × 风险决策矩阵</h1>
   </header>
   <p class="lead">策略网关用两个维度决定一次工具调用怎样处理：触发调用的输入来源信任等级（T0–T4），和操作风险等级（R0–R3）。本工具按本方案的基线矩阵给出决策和推理过程。配套章节：<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/13-identity-access-secrets.md">13 身份、权限与密钥</a>。</p>
@@ -373,11 +373,13 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 <script>
 // The only code that opens a link to a chapter (../chapters/….md) from an interactive tool. build.mjs copies it into every published page.
 // Inside the handbook the page around the tool opens the chapter. On its own the tool leads to the same chapter of the published handbook, because the .md file is not next to it.
+// The link back to the list of tools (build.mjs makes it ../index.html#labs) goes to the list in the handbook around the tool in the same way.
 // A tool that was opened from a disk goes to the public address. A tool on a server goes to the handbook on that server.
 (function () {
   var PUBLISHED = 'https://ocean-8848.github.io/AI-Development-Security-Solution/index.html';
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]'), h = a && a.getAttribute('href');
+    if (h === '../index.html#labs' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNav: 'labs' }, '*'); return; }
     if (!h || /^[a-z][a-z0-9+.-]*:/i.test(h) || !/^[^#]+\.md(#|$)/.test(h)) return;
     if (window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNavMd: h }, '*'); return; }
     a.href = (/^https?:$/.test(window.location.protocol) ? '../index.html' : PUBLISHED) + '#md:' + h;

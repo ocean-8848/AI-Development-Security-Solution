@@ -180,7 +180,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 <body>
 <div class="page">
   <header class="top">
-    <a class="back" href="index.html">← 返回工具目录</a>
+    <a class="back" href="../index.html#labs">← 返回工具目录</a>
     <h1>防御架构探索器</h1>
   </header>
   <p class="lead">本工具展示本方案的整体防御架构：治理层在上，五类使用场景共用一条请求路径。点击任一节点，查看职责、实现方式、控制前缀、局限和缺失后果。打开"失效模拟"，检查关掉某个控制后哪些威胁失去覆盖。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
@@ -324,7 +324,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
       pfx: ['APP', 'DAT', 'OUT'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
     { id: 'sc-07', label: 'Agent 与自动化', sub: '07 · AGT', phase: 'none', scen: true, x: 461, y: 104, w: 137, h: 44,
       duty: 'Agent 自主规划并调用工具、MCP 和工作流。',
-      mech: ['策略网关按信任 × 风险矩阵决策', 'R3 操作人工确认', 'Agent 独立身份与短期令牌'],
+      mech: ['策略网关按信任 × 风险矩阵决策', 'R3 操作按矩阵人工确认或拒绝', 'Agent 独立身份与短期令牌'],
       pfx: ['AGT', 'IAM'], limit: '场景节点不是控制。它说明哪些控制在该场景最关键。', miss: '—' },
     { id: 'sc-08', label: 'AI 业务决策', sub: '08 · BIZ', phase: 'none', scen: true, x: 610, y: 104, w: 137, h: 44,
       duty: 'AI 参与审批、评分、推荐等业务决策。',
@@ -361,7 +361,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
       miss: '错误信息直接进入业务决策。漏洞代码、抢注包和泄露数据直接到达用户。' },
     { id: 'gateway', label: '策略网关', sub: '约束 · 关键控制点', phase: 'constrain', x: COLX[2], y: ROWY[1],
       duty: '在"模型输出 → 动作"之间做独立于模型的决策：放行、记录后放行、人工确认或拒绝。',
-      mech: ['信任 × 风险决策矩阵（T0–T4 × R0–R3）', '会话被 T4 内容污染后按 T4 处理', '参数校验、预算与数量上限、速率限制', 'R3 操作人工确认；出口域名白名单'],
+      mech: ['信任 × 风险决策矩阵（T0–T4 × R0–R3）', '会话被 T4 内容污染后按 T4 处理', '参数校验、预算与数量上限、速率限制', 'R3 操作按矩阵人工确认或拒绝；出口域名白名单'],
       pfx: ['AGT', 'IAM'],
       limit: '网关只看到工具调用，看不到纯文本输出对人的影响。规则配置错误会整体放行。',
       miss: '注入内容可以直接触发发邮件、付款、删除数据。这是攻击面地图中最有效的控制点。' },
@@ -526,11 +526,13 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 <script>
 // The only code that opens a link to a chapter (../chapters/….md) from an interactive tool. build.mjs copies it into every published page.
 // Inside the handbook the page around the tool opens the chapter. On its own the tool leads to the same chapter of the published handbook, because the .md file is not next to it.
+// The link back to the list of tools (build.mjs makes it ../index.html#labs) goes to the list in the handbook around the tool in the same way.
 // A tool that was opened from a disk goes to the public address. A tool on a server goes to the handbook on that server.
 (function () {
   var PUBLISHED = 'https://ocean-8848.github.io/AI-Development-Security-Solution/index.html';
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]'), h = a && a.getAttribute('href');
+    if (h === '../index.html#labs' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNav: 'labs' }, '*'); return; }
     if (!h || /^[a-z][a-z0-9+.-]*:/i.test(h) || !/^[^#]+\.md(#|$)/.test(h)) return;
     if (window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNavMd: h }, '*'); return; }
     a.href = (/^https?:$/.test(window.location.protocol) ? '../index.html' : PUBLISHED) + '#md:' + h;

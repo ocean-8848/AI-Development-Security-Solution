@@ -185,7 +185,7 @@ footer.note { margin-top: 40px; color: var(--text-2); font-size: 12px; border-to
 <body>
 <div class="page">
   <header class="top">
-    <a class="back" href="index.html">← 返回工具目录</a>
+    <a class="back" href="../index.html#labs">← 返回工具目录</a>
     <h1>成熟度自评</h1>
   </header>
   <p class="lead">用 50 个可验证的检查项，评估企业 AI 安全在 9 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
@@ -283,7 +283,7 @@ var ITEMS = [
   ['PC-04', 'PC', 3, 'CLD', '外部 Agent、Skill、工作流和 AI 网关经过评估，并锁定版本。', 0],
   ['PC-05', 'PC', 3, 'CLD', '推理服务、AI 网关和编排平台不暴露公网，AI 工作负载出站默认拒绝。', 0.5],
   ['PC-06', 'PC', 4, 'CLD', 'AI 应用的实际行为每天与声明的基线自动比对；诱饵凭证每季度测试。', 0],
-  ['AA-01', 'AA', 2, 'AGT', 'R3 操作执行前必须经过人工确认，确认记录可查。', 1],
+  ['AA-01', 'AA', 2, 'AGT', 'R3 操作按矩阵人工确认或拒绝，确认和拒绝的记录可查。', 1],
   ['AA-02', 'AA', 3, 'AGT', '所有 Agent 工具调用经过策略网关，按 T0–T4 × R0–R3 决策。', 0],
   ['AA-03', 'AA', 3, 'APP', 'RAG 检索按最终用户权限过滤，不使用全局服务账号。', 0.5],
   ['AA-04', 'AA', 3, 'AGT', '上下文含 T4 内容时，Agent 不能触发 R2 及以上操作。', 0],
@@ -483,11 +483,13 @@ function summaryText(ans, date) {
 <script>
 // The only code that opens a link to a chapter (../chapters/….md) from an interactive tool. build.mjs copies it into every published page.
 // Inside the handbook the page around the tool opens the chapter. On its own the tool leads to the same chapter of the published handbook, because the .md file is not next to it.
+// The link back to the list of tools (build.mjs makes it ../index.html#labs) goes to the list in the handbook around the tool in the same way.
 // A tool that was opened from a disk goes to the public address. A tool on a server goes to the handbook on that server.
 (function () {
   var PUBLISHED = 'https://ocean-8848.github.io/AI-Development-Security-Solution/index.html';
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]'), h = a && a.getAttribute('href');
+    if (h === '../index.html#labs' && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNav: 'labs' }, '*'); return; }
     if (!h || /^[a-z][a-z0-9+.-]*:/i.test(h) || !/^[^#]+\.md(#|$)/.test(h)) return;
     if (window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNavMd: h }, '*'); return; }
     a.href = (/^https?:$/.test(window.location.protocol) ? '../index.html' : PUBLISHED) + '#md:' + h;

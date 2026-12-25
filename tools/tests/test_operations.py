@@ -8,7 +8,7 @@ from email.message import EmailMessage
 
 import pytest
 
-from adss import assets, decision, gate, identity, label, people, phish, playbook, secretstore, siem
+from adss import assets, console, decision, gate, identity, label, people, phish, playbook, secretstore, siem
 from adss.store import Audit, db, emit
 
 
@@ -158,6 +158,19 @@ def test_containment_goes_on_after_a_failed_step(staff):
     st = {json.loads(s["step"]).get("do"): s["status"] for s in playbook.show(case)["steps"]}
     assert st["kill_agent"] == "done" and st["revoke_identity"] == "failed" and st["disable_secrets_of"] == "done" and playbook.show(case)["state"] == "partial"
     assert "manual" in playbook.plan("contain-agent", {})[1]
+
+
+def test_only_a_finished_containment_has_a_time(staff, monkeypatch):
+    """Three moments: a step fails, a person repairs it, and a later step that is not containment."""
+    clock = [1000.0]
+    monkeypatch.setattr(playbook.time, "time", lambda: clock[0])
+    case = playbook.run("contain-agent", {"agent": "ghost"}, "sec")
+    assert playbook.show(case)["contained"] is None and "0.0 秒" not in console.page() and playbook.containment_time(playbook.show(case)) == "止损没有完成"
+    clock[0] += 90
+    playbook.finish(case, 3, "sec", "已在身份系统确认")
+    clock[0] += 500
+    playbook.finish(case, 5, "sec", "没有外发")
+    assert playbook.containment_time(playbook.show(case)) == "90.0 秒"
 
 
 def unhandled():

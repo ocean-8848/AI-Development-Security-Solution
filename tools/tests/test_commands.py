@@ -14,6 +14,7 @@ import ast
 import html
 import io
 import itertools
+import json
 import re
 import shlex
 import subprocess
@@ -143,6 +144,32 @@ def in_sentence(text: str):
             yield e
 
 
+def in_dockerfile(text: str):
+    """CMD and ENTRYPOINT as a list of words. Together they are one command. Other lines, and a command inside a shell word, are read as text."""
+    note, start = re.compile(r"^\s*#.*\n?", re.M), {}
+    for m in note.finditer(text):
+        yield from in_sentence(m[0])
+    for line in re.sub(r"\\\n\s*", " ", note.sub("", text)).split("\n"):
+        if re.match(r"\s*FROM\s", line, re.I):  # a new stage starts without a command
+            yield from in_words(start)
+            start = {}
+        m = re.match(r"\s*(CMD|ENTRYPOINT)\s+(\[.*\])\s*$", line, re.I)
+        if m:
+            start[m[1].upper()] = json.loads(m[2])
+        else:
+            yield from in_sentence(line)
+    yield from in_words(start)
+
+
+def in_words(start: dict):
+    words = start.get("ENTRYPOINT", []) + start.get("CMD", [])
+    if words and Path(words[0]).name == "adss":
+        yield shlex.join(words[1:])
+    else:
+        for w in words:
+            yield from in_sentence(w)
+
+
 def in_python(text: str):
     tree = ast.parse(text)
     docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body and isinstance(n.body[0], ast.Expr)}
@@ -169,7 +196,9 @@ def examples():
             found, names = in_markdown, True
         elif f.suffix == ".py" and rel.startswith(("tools/src/", "tools/examples/")):
             found, names = in_python, True
-        elif f.suffix in (".yaml", ".yml", ".sh") or f.name == "Dockerfile" or rel.startswith("tools/hooks/"):
+        elif f.name == "Dockerfile" or f.suffix == ".Dockerfile":
+            found, names = in_dockerfile, False
+        elif f.suffix in (".yaml", ".yml", ".sh") or rel.startswith("tools/hooks/"):
             found, names = in_sentence, False
         else:
             continue
@@ -182,6 +211,7 @@ def test_every_example_can_be_parsed(parser):
     bad = [f"{f}：adss {e}\n    {why}" for f, e, names in found if (why := problem(parser, e, names))]
     assert not bad, "\n" + "\n".join(bad)
     assert {Path(f).suffix for f, *_ in found} >= {".md", ".py", ".yaml", ".yml", ".json"} and len(found) > 200, "the examples are not found any more"
+    assert [e for f, e, _ in found if f == "tools/deploy/Dockerfile"] == ["mr-audit serve --help"], "the command of the image is not checked"
 
 
 # ---------- the check fails when it should ----------
@@ -209,3 +239,18 @@ def test_examples_are_found_where_people_read_them():
     assert list(in_markdown("```bash\n# adss a\ncd x && uv run adss b \\\n  --c <d>\nadss e; adss f\n```\n`adss g --h a\\|b` <!-- `adss i` --> adss j\n")) == ["a", "b --c <d>", "e; adss f", "f", "g --h a|b"]
     assert list(in_python('"""adss a"""\nx = f"先运行 adss b {y} --c，再试"\nz = "用 adss d <名称> 轮换" "（adss e）"  # adss f …\n')) == ["b <value> --c", "d <名称>", "e", "f …"]
     assert list(in_sentence("- {manual: 运行 adss a b}\ncmd: [sh, 'adss c \"$X\"']\n不是由 adss 安装，useradd adss && x")) == ["a b", 'c "$X"']
+
+
+@pytest.mark.parametrize("text,want", [
+    ('CMD ["adss", "mr-audit", "serve", "--help"]', ["mr-audit serve --help"]),
+    ('ENTRYPOINT ["/app/bin/adss"]\nCMD ["gate", "run", "x y.yaml"]', ["gate run 'x y.yaml'"]),
+    ('CMD ["adss", \\\n  "gone"]', ["gone"]),
+    ('ENTRYPOINT ["sh", "-c"]\nCMD ["adss gone"]', ["gone"]),
+    ('CMD ["adss", "a"]\nFROM x\nCMD ["adss", "b"]', ["a", "b"]),
+    ('CMD adss gone\nRUN useradd adss && x', ["gone"])])
+def test_the_command_of_an_image_is_found(text, want):
+    assert list(in_dockerfile(text)) == want
+
+
+def test_a_wrong_command_of_an_image_fails(parser):
+    assert "invalid choice" in problem(parser, next(in_dockerfile('CMD ["adss", "mr-audit", "gone"]')), names=False)

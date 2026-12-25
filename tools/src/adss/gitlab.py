@@ -29,6 +29,15 @@ class GitLabError(RuntimeError):
     pass
 
 
+class Unfinished(GitLabError):
+    """A batch stopped at one project. The projects before it are done, and their receipts have been said."""
+
+    def __init__(self, done: list[str], failed: str, why: Exception, left: list[str]):
+        listed = lambda ps: f"（{len(ps)} 个）：{'、'.join(ps) or '无'}"
+        super().__init__(f"失败：{failed}，{printable(str(why), 300)}\n已处理{listed(done)}\n未处理{listed(left)}\n"
+                         f"带 --apply 或 --undo 时，{failed} 可能只改了一部分。排除原因后，用同一条命令再运行一次；已处理的项目再运行一次没有影响")
+
+
 class GitLab:
     """Only the calls that the audit needs. Redirects are not followed, because the token would go with them."""
 
@@ -172,7 +181,19 @@ def _remember(p: str, old: dict) -> None:
             c.execute("INSERT INTO mr_setup VALUES(?,?) ON CONFLICT(project) DO UPDATE SET before=excluded.before", (p, json.dumps({"changed": old | rec["changed"]})))
 
 
-def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, gate: bool = True) -> list[str]:
+def _batch(projects: list[str], one, say) -> list[str]:
+    """Do one project after the other, and say each receipt at once, so that it is not lost when a later project fails or the process is stopped."""
+    out = []
+    for n, p in enumerate(projects):
+        try:
+            out.append(one(p))
+        except Exception as e:  # noqa: BLE001 - whatever stops the batch, the person must learn which projects are done
+            raise Unfinished(projects[:n], p, e, projects[n + 1:]) from e
+        say(out[-1])
+    return out
+
+
+def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, gate: bool = True, say=lambda line: None) -> list[str]:
     """Webhook, and with `gate` the merge checks. Only the old values of the settings that this changes are kept, so that `undo` puts back nothing else."""
     if not hook.startswith("https://") or not hook.endswith("/gitlab/webhook"):
         raise ValueError("Webhook 地址要用 https，并以 /gitlab/webhook 结尾")
@@ -180,16 +201,17 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, 
         raise ValueError("没有设置 ADSS_GITLAB_WEBHOOK_SECRET，或者少于 16 个字符")
     if apply and not alive(hook):
         raise ValueError("审计服务没有响应 /healthz。先启动服务，否则合并检查会挡住全部合并")
-    kind, out = "signing_token" if secret.startswith("whsec_") else "token", []
-    for p in projects:
+    kind = "signing_token" if secret.startswith("whsec_") else "token"
+
+    def one(p: str) -> str:
         path = f"/projects/{quote(p, safe='')}"
         now = gl.call("GET", path)
         old = {k: now.get(k) for k in CHECKS}
         mine = next((h for h in gl.pages(f"{path}/hooks") if h["url"] == hook), None)
         todo = [k for k, v in CHECKS.items() if gate and old[k] != v]
-        out.append(f"{p} {printable(now['path_with_namespace'])}：Webhook {'更新' if mine else '新建'}；合并检查{'不修改（旁路提醒）' if not gate else '修改 ' + '、'.join(todo) if todo else '已经打开'}")
+        said = f"{p} {printable(now['path_with_namespace'])}：Webhook {'更新' if mine else '新建'}；合并检查{'不修改（旁路提醒）' if not gate else '修改 ' + '、'.join(todo) if todo else '已经打开'}"
         if not apply:
-            continue
+            return said
         _remember(p, {})
         body = {"url": hook, "merge_requests_events": True, "push_events": False, "enable_ssl_verification": True, kind: secret}
         got = gl.call("PUT", f"{path}/hooks/{mine['id']}", body) if mine else gl.call("POST", f"{path}/hooks", body)
@@ -199,28 +221,26 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, 
             _remember(p, {k: old[k] for k in todo})
             gl.call("PUT", path, {k: CHECKS[k] for k in todo})
         emit("mr_audit_setup", "mraudit", project=p, changed=todo)
-    return out
+        return said
+    return _batch(projects, one, say)
 
 
 def _show(v) -> str:
     return "开" if v else "关"
 
 
-def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False) -> list[str]:
+def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False, say=lambda line: None) -> list[str]:
     """Put back the merge checks that we changed, and delete the webhook. A check that someone changed after us stays as it is.
 
     A record of an older version does not say what we changed. Then a person decides, and `keep_checks` finishes the work without touching the checks."""
-    out = []
-    for p in projects:
+    def one(p: str) -> str:
         path = f"/projects/{quote(p, safe='')}"
         if (rec := _record(p)) is None:
-            out.append(f"{p}：没有记录，不修改")
-            continue
+            return f"{p}：没有记录，不修改"
         now = gl.call("GET", path)
         if "changed" not in rec and not keep_checks and (diff := [k for k in CHECKS if bool(rec.get(k)) != bool(now.get(k))]):
-            out.append(f"{p}：{ASK}，没有修改。旧版本的记录没有写明哪些设置由本工具修改。与安装前不同的设置："
-                       + "；".join(f"{k} 安装前{_show(rec.get(k))}，现在{_show(now.get(k))}" for k in diff) + "。先在 GitLab 中逐项决定并修改，再加 --keep-checks 运行一次")
-            continue
+            return (f"{p}：{ASK}，没有修改。旧版本的记录没有写明哪些设置由本工具修改。与安装前不同的设置："
+                    + "；".join(f"{k} 安装前{_show(rec.get(k))}，现在{_show(now.get(k))}" for k in diff) + "。先在 GitLab 中逐项决定并修改，再加 --keep-checks 运行一次")
         changed = {} if keep_checks else rec.get("changed", {})
         back = {k: bool(v) for k, v in changed.items() if bool(now.get(k)) == CHECKS[k]}  # null: nobody has set it, which is the same as off
         if back:
@@ -232,8 +252,8 @@ def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False) 
             c.execute("DELETE FROM mr_setup WHERE project=?", (p,))
         left = [k for k in changed if k not in back]
         emit("mr_audit_undo", "mraudit", project=p, restored=list(back), left=left)
-        out.append(f"{p}：{'已恢复 ' + '、'.join(back) if back else '没有修改合并检查'}{'；安装后有人改过 ' + '、'.join(left) + '，保留现在的值' if left else ''}；已删除 Webhook")
-    return out
+        return f"{p}：{'已恢复 ' + '、'.join(back) if back else '没有修改合并检查'}{'；安装后有人改过 ' + '、'.join(left) + '，保留现在的值' if left else ''}；已删除 Webhook"
+    return _batch(projects, one, say)
 
 
 # ---------- webhook and queue ----------

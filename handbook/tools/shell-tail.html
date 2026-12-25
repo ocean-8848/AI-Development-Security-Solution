@@ -449,35 +449,46 @@ function enhanceCode(root) {
 
 // Checklists (过关标准, 检查项): interactive, saved per document in this browser. The functions that read and write the saved state:
 /* checklist.mjs */
+let drawChecks = null;  // of the document that is open
+addEventListener('storage', e => { if (drawChecks && (e.key === null || e.key === drawChecks.key)) drawChecks(); });  // another tab changed the list
 function initChecks(id) {
   const key = 'adss-ck:' + id, boxes = [...view.querySelectorAll('li > input[type=checkbox]')];
+  drawChecks = null;
   if (!boxes.length) return;
-  let raw = null; try { raw = localStorage.getItem(key); } catch (e) {}
-  const items = checkItems(boxes.map(b => b.parentElement.textContent)), { marks, states, gone, lost } = loadChecks(raw, items);
-  const save = () => { try { localStorage.setItem(key, saveChecks(marks)); } catch (e) {} };
+  const items = checkItems(boxes.map(b => b.parentElement.textContent)), list = openChecks(() => localStorage, key, items), { gone, lost } = list;
   const lists = [...new Set(boxes.map(b => b.closest('ul, ol')))];
   const prog = lists.map(l => { const p = document.createElement('div'); p.className = 'ck-prog'; l.before(p); return p; });
-  const named = gone.filter(k => k[0] !== '#'), notes = [
+  const note = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.setAttribute('role', 'status'); p.textContent = text; p.hidden = !text; prog[0].before(p); return p; };
+  const named = gone.filter(k => k[0] !== '#');
+  note('ck-note', [
     lost && `这个浏览器中有旧格式的 ${lost} 项勾选。旧格式只记录位置，控制增删后会对应到别的控制，所以没有套用。请重新核对并勾选。`,
-    gone.length && `以前勾选的 ${gone.length} 项已经修改或删除${named.length ? `（${named.join('、')}）` : ''}，请重新核对。`].filter(Boolean);
-  if (notes.length) { const p = document.createElement('p'); p.className = 'ck-note'; p.setAttribute('role', 'status'); p.textContent = notes.join(''); prog[0].before(p); }
-  const upd = () => lists.forEach((l, i) => {
-    const bs = [...l.querySelectorAll(':scope > li > input[type=checkbox]')], n = bs.filter(b => b.checked).length, r = l.querySelectorAll(':scope > li.review').length;
-    prog[i].innerHTML = `<span>已勾选 ${n} / ${bs.length}${r ? `，待复核 ${r}` : ''}</span><i style="--p:${bs.length ? n / bs.length * 100 : 0}%"></i>${n + r ? '<button type="button" class="ck-reset">清空</button>' : ''}`;
-    l.classList.toggle('ck-done', bs.length > 0 && n === bs.length);
-  });
-  boxes.forEach((b, k) => {
-    b.disabled = false; b.removeAttribute('disabled');
-    b.checked = states[k] === 'checked';
-    const li = b.parentElement; li.classList.add('ck-item'); li.classList.toggle('checked', b.checked); li.classList.toggle('review', states[k] === 'review');
-    b.setAttribute('aria-label', (states[k] === 'review' ? '内容已变化，待复核：' : '') + li.textContent.trim().slice(0, 60));
-    b.addEventListener('change', () => {
-      if (b.checked) marks[items[k].key] = items[k].print; else delete marks[items[k].key];
-      li.classList.toggle('checked', b.checked); li.classList.remove('review'); b.setAttribute('aria-label', li.textContent.trim().slice(0, 60)); save(); upd();
+    gone.length && `以前勾选的 ${gone.length} 项已经修改或删除${named.length ? `（${named.join('、')}）` : ''}，请重新核对。`].filter(Boolean).join(''));
+  const warn = note('ck-note ck-warn', '');
+  drawChecks = () => {
+    const { states, newer, failed } = list.now();
+    const why = newer ? '勾选记录由更新版本的页面写入，这个版本读不了。为了不覆盖它，勾选已停用。请刷新页面；仍然看到这条提示时，打开最新版本。'
+      : failed ? '勾选没有保存：浏览器的存储已满或被禁用。关闭这个页面后，没有保存的勾选会丢失。请先抄录，再清理存储。' : '';
+    if (warn.textContent !== why) { warn.textContent = why; warn.hidden = !why; }
+    boxes.forEach((b, k) => {
+      const li = b.parentElement;
+      b.disabled = newer; b.checked = states[k] === 'checked';
+      li.classList.toggle('checked', b.checked); li.classList.toggle('review', states[k] === 'review');
+      b.setAttribute('aria-label', (states[k] === 'review' ? '内容已变化，待复核：' : '') + items[k].label);
     });
-    li.addEventListener('click', e => { if (e.target === b || e.target.closest('a, button, input, summary')) return; b.checked = !b.checked; b.dispatchEvent(new Event('change')); });
+    lists.forEach((l, i) => {
+      const bs = [...l.querySelectorAll(':scope > li > input[type=checkbox]')], n = bs.filter(b => b.checked).length, r = l.querySelectorAll(':scope > li.review').length;
+      prog[i].innerHTML = `<span>${newer ? '只读，不显示勾选' : `已勾选 ${n} / ${bs.length}${r ? `，待复核 ${r}` : ''}${failed ? '，没有保存' : ''}`}</span><i style="--p:${bs.length ? n / bs.length * 100 : 0}%"></i>${n + r ? '<button type="button" class="ck-reset">清空</button>' : ''}`;
+      l.classList.toggle('ck-done', bs.length > 0 && n === bs.length && !failed);
+    });
+  };
+  drawChecks.key = key;
+  boxes.forEach((b, k) => {
+    const li = b.parentElement; li.classList.add('ck-item');
+    items[k].label = li.textContent.trim().slice(0, 60);
+    b.addEventListener('change', () => { list.set(k, b.checked); drawChecks?.(); });
+    li.addEventListener('click', e => { if (b.disabled || e.target === b || e.target.closest('a, button, input, summary')) return; b.checked = !b.checked; b.dispatchEvent(new Event('change')); });
   });
-  upd();
+  drawChecks();
 }
 // Single delegated listener on #view (avoids duplicate listeners across chapter navigations)
 view.addEventListener('click', e => {

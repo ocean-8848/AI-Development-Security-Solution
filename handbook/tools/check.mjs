@@ -1,6 +1,6 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
-// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 10, 13, 15 and 17 to 21.
+// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 10, 13, 15 and 17 to 24.
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -280,6 +280,11 @@ for (const value of ['yes','no','unknown']) {
   const row = inspectScope('B',{tenant:value}).find(x=>x.id==='APP-13');
   expect(row.active === (value !== 'no') && row.reason.includes({yes:'是',no:'否',unknown:'待确认'}[value]), '多租户判断错误：'+value);
 }
+// AGT-17 depends on the whole task, not on the number of Agents: one Agent with several tools is enough
+for (const [name, combined, multi, want] of [['单工具的独立任务','no','no',false],['单 Agent 多工具的组合任务','yes','no',true],['多 Agent 协作','no','yes',true],['是否有组合任务待确认','unknown','no',true]]) {
+  const row = inspectScope('C', { combined, multi }).find(x => x.id === 'AGT-17');
+  expect(row.active === want, `定级工具：${name}${want ? '没有选出' : '误选了'} AGT-17（${row.reason}）`);
+}
 for (const id of baseline) {
   expect(defs.get(id) === '必须', `基线控制 ${id} 不是"必须"`);
   expect(plan.slice(plan.indexOf('\n## 3')).includes(id), `基线控制 ${id} 没有安排时间（第 18 章第 3 节）`);
@@ -321,6 +326,7 @@ for (const p of [join(HB, 'README.md'), ...chapters, ...products, ...templates])
 }
 
 // 13. The committed pages are exactly what build.mjs makes from these sources: the same files, with the same content
+const deadLinks = [];  // for section 24, which needs the built pages
 const navOf = new Map();  // path below handbook/ → group in the navigation of the published page
 {
   const stamp = join(HB, 'dist/sources.sha256'), tmp = mkdtempSync(join(tmpdir(), 'handbook-pages-'));
@@ -339,6 +345,17 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
       for (const f of pages) expect(tracked.includes(base + f), `${base}${f} 还没有加入 Git，提交后网页会缺少它，请运行 git add`);
       const data = runInNewContext(`(${read(join(tmp, 'index.html')).match(/const DATA = (.*);$/m)[1]})`);
       for (const g of data.nav) for (const id of g.items) navOf.set(data.docs[id].file, g.part === 'prod' ? data.parts.prod : g.name);
+      // A link to a chapter (.md) is opened by chapter-links.js, so it is compared with the pages that the handbook knows
+      const places = new Set(['', 'labs', ...Object.keys(data.docs), ...data.labs.map(l => l.id)]);
+      for (const f of built.filter(f => /^interactive\/.*\.html$/.test(f))) {
+        const html = read(join(tmp, f)).replace(/<!--[\s\S]*?-->/g, ''), scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+        const found = [...html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/g, '$1').matchAll(/\s(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')/g), ...scripts.matchAll(/\s(?:href|src)="([^"'`+$]+)"/g)].map(m => m[1] ?? m[2]);
+        for (const l of new Set(found)) {
+          if (/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(l)) continue;
+          const [path, frag = ''] = l.split('#'), to = join(dirname(f), decodeURIComponent(path.replace(/\?.*$/, '')));
+          if (path.endsWith('.md') ? !data.mdMap[path] : !built.includes(to) || to === 'index.html' && !places.has(frag.split('/')[0])) deadLinks.push(`handbook/dist/${f} 的链接 ${l} 没有目标：发布目录中没有这个${path.endsWith('.md') ? '章节' : '文件或位置'}`);
+        }
+      }
     }
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
@@ -568,6 +585,24 @@ for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/tools\/|ha
     }
   }
 }
+
+// 22. No page says that a person confirms every R3 operation: the matrix refuses T3 × R3 and T4 × R3. Naming T0–T2, or adding 或拒绝, is correct
+{
+  const ACT = '人工(?:确认|批准)(?!率|或(?:被|直接)?拒绝)', R3 = 'R3 ?(?:操作|调用|工具|动作)?';
+  const every = new RegExp(`${R3}[^。；，|\\n]{0,8}(?:一律|全部|强制|都|均|必须|始终|仍然|总是)[^。；|\\n]{0,10}${ACT}|(?:所有|全部|任何|每个|凡是)(?:的)? ?R3[^。；|\\n]{0,12}${ACT}|R3 ?(?:操作|调用)${ACT}`, 'g');
+  for (const f of present.filter(f => /^(README\.md|tools\/README\.md|docs\/.*\.md|handbook\/(?!dist\/|tools\/).*\.(md|html))$/.test(f)))
+    for (const l of read(join(ROOT, f)).split('\n')) for (const m of l.matchAll(every))
+      expect(/T0[^。；|]{0,12}$/.test(l.slice(0, m.index)), `${f} 写了"${m[0]}"。矩阵拒绝 T3、T4 触发的 R3，写成"R3 按矩阵人工确认或拒绝"`);
+}
+
+// 23. The 理由 of a control explains. What it requires stands before 理由 or in 证据, because only those reach the checklist, the baseline table and the tool
+for (const p of chapters) for (const l of read(p).split('\n')) {
+  const m = l.match(/^(?:- )?\*\*([A-Z]{3}-\d\d)\*\*（(?:必须|应该)）.*?理由：(.*?)证据：/), words = m?.[2].match(/必须|不得|不能|只能|不计入|禁止|不允许|不应|不准|应当|应该|务必/g);
+  expect(!words, `${m?.[1]} 的理由中有规范用语"${[...new Set(words)].join('、')}"：把要求移到"理由"之前或"证据"中，或者改成说明原因的句子`);
+}
+
+// 24. Every local link in a published tool leads to a page that is published too (collected in section 13, from the pages built there)
+errors.push(...deadLinks);
 
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1); }

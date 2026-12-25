@@ -189,7 +189,7 @@ uv run adss cloud-check <自己的仓库>
 | 完整产品的能力 | 检查开发容器、编辑器自动任务、CI 工作流权限和云端 Agent 配置 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并；平台设置另外检查 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器、IDE 任务、Agent 钩子和 Cursor 常驻规则；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置、仓库 `.env` 中改变下载源和加载器的变量，以及关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI、VS Code 和仓库内 Claude Code、Gemini CLI 配置的全自动选项；不查用户级配置、其他客户端和命令行默认值 |
+| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器、IDE 任务、Agent 钩子和 Cursor 常驻规则；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限，不查各环境是否共用数据库和账号<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置、仓库 `.env` 中改变下载源和加载器的变量，以及关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI、VS Code 和仓库内 Claude Code、Gemini CLI 配置的全自动选项；不查用户级配置、其他客户端和命令行默认值 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查；看不到云平台和代码平台的在线设置。常驻规则只按命令写法识别，用自然语言描述的命令会漏报。仓库的 `.env` 只按变量名识别下载源、代理、证书和加载器（规则 I020），不认识各工具自己的变量，也不检查 `.env.local` 等其他文件名 |
@@ -255,7 +255,7 @@ uv run adss workflow-check samples/workflow/dify-combined-bad.yml   # 每个节�
 | 完整产品的能力 | 解析编排平台的导出文件；找出从不可信输入到代码、HTTP 和工具节点的路径；检查明文密钥 |
 | 怎样起作用 | 检查。前提：CI 按退出码阻止发布，平台关闭直接编辑 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [AGT-03](../chapters/07-agent-automation.md)：在一个工作流文件中找出"读内部数据再用 GET 外发"这一种组合；不登记任务、参与身份和组合后的等级，不认识其他组合<br>[CLD-31](../chapters/21-cloud-deployment-external-ai.md)：审计导出文件；不导出，不阻止未审计的发布<br>[CLD-32](../chapters/21-cloud-deployment-external-ai.md)：查到达写操作和代码节点的路径；GET 请求只在带出内部数据时报告<br>[CLD-33](../chapters/21-cloud-deployment-external-ai.md)：查常见密钥格式、密钥变量和请求头；其他位置的随机串会漏掉<br>[CLD-34](../chapters/21-cloud-deployment-external-ai.md)：查 SSRF 地址和无鉴权 Webhook；不查部署位置、默认密钥和沙箱 |
+| 部分做到的控制 | [AGT-03](../chapters/07-agent-automation.md)：在一个工作流文件中找出"读内部数据再用 GET 外发"这一种组合；不登记任务、参与身份和组合后的等级，不认识其他组合<br>[CLD-31](../chapters/21-cloud-deployment-external-ai.md)：审计导出文件；不导出，不阻止未审计的发布<br>[CLD-32](../chapters/21-cloud-deployment-external-ai.md)：查到达写操作和代码节点的路径；GET 请求只在带出内部数据时报告；经过人工节点的路径不报告，看不出人工节点放行了 T4 触发的 R2 操作<br>[CLD-33](../chapters/21-cloud-deployment-external-ai.md)：查常见密钥格式、密钥变量和请求头；其他位置的随机串会漏掉<br>[CLD-34](../chapters/21-cloud-deployment-external-ai.md)：查 SSRF 地址和无鉴权 Webhook；不查部署位置、默认密钥和沙箱 |
 | 设计参考 | 污点分析 |
 | 验证 | 自动化测试 |
 | 局限 | 只支持 Dify 和 n8n；静态检查；组合效果只认识一种，不跨工作流文件，不跟踪会话变量，也不知道哪些公网域名属于企业自己；n8n 的部分结构没有用官方资料核实 |

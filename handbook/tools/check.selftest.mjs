@@ -37,6 +37,7 @@ const intoMap = s => swap(MAP, tests(), tests() + s);
 
 const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/adss/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
+const C07 = 'handbook/chapters/07-agent-automation.md', C12 = 'handbook/chapters/12-ai-output-security.md';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
 const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
 
@@ -157,6 +158,24 @@ const CASES = [
   ['21 章节引用模板时没有链接', () => add(C15, '\n见 T02 第 8 部分。\n'), /没有链接到模板/],
   ['21 正确的引用', () => { add(T01, '\n第 8 部分的"批准的场景等级"来自 [T03](T03-ai-vendor-security-questionnaire.md) 第 S 部分的"允许的场景风险等级"。先完成第 5 部分，再填写。\n'); add(C15, '\n见 [T02](../templates/T02-ai-incident-runbook.md) 第 9.1 部分的"事件编号"。\n'); }, null],
 
+  ['10 AGT-17 只看 Agent 之间的通信', () => swap(SCOPING, "combined:['多个工具或 Agent 共同完成的任务','AGT-17']", "combined:['多个工具或 Agent 共同完成的任务','AGT-06']"), /单 Agent 多工具的组合任务没有选出 AGT-17/],
+  ['10 两个事实中后一个覆盖前一个', () => swap(SCOPING, 'if (!old || rank[value] > rank[old.value])', 'if (true)'), /单 Agent 多工具的组合任务没有选出 AGT-17/],
+  ['10 单工具的独立任务也选出 AGT-17', () => swap(SCOPING, "if (p==='AGT' && !f.scen", "if (id==='AGT-17') status='条件命中';\n      else if (p==='AGT' && !f.scen"), /单工具的独立任务误选了 AGT-17/],
+
+  ...['R3 一律人工确认。', 'R3 操作全部人工确认。', 'R3 强制人工确认。', 'R3 操作执行前必须经过人工确认。', '所有 R3 调用都要人工批准。', '每个 R3 操作经过人工确认。'].map(s => [`22 ${s}`, () => add(C15, `\n${s}\n`), /15-monitoring.*矩阵拒绝 T3、T4 触发的 R3/]),
+  ['22 交互工具中的简写', () => add(FINANCE, '<p>R3 操作人工确认</p>'), /financial-review\.html 写了"R3 操作人工确认"/],
+  ['22 正确的写法', () => add(C15, '\nR3 一律按矩阵人工确认或拒绝。T0–T2 触发的 R3 必须人工确认，T3、T4 触发的 R3 直接拒绝。R3 操作始终需要人工确认或被拒绝。指标是 R3 人工确认率。\n'), null],
+
+  ...['必须', '不得', '只能', '不计入', '应该'].map(w => [`23 理由中写"${w}"`, () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', `理由：地址${w}先检查。`)); }, new RegExp(`OUT-06 的理由中有规范用语"${w}"`), { sync: true }]),
+  ['23 列表中的定义行', () => { const l = line(C05, '- **DEV-06**'); swap(C05, l, l.replace('理由：', '理由：不能跳过确认。')); }, /DEV-06 的理由中有规范用语"不能"/, { sync: true }],
+  ['23 要求和证据中可以写规范用语', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '不得跳过检查。理由：').replace('证据：', '证据：必须附日期；')); }, null, { sync: true }],
+
+  ['24 发布的工具链接到没有发布的文件', () => swap('handbook/tools/build.mjs', `.replaceAll('href="index.html"', 'href="../index.html#labs"')`, ''), /interactive\/scenario-scoping\.html 的链接 index\.html 没有目标/],
+  ['24 工具链接到没有的位置', () => swap('handbook/tools/build.mjs', '../index.html#labs"\')', '../index.html#tools"\')'), /的链接 \.\.\/index\.html#tools 没有目标/],
+  ['24 工具链接到没有的章节', () => swap(SCOPING, '<a href="../chapters/02-ai-governance.md">', '<a href="../chapters/02-gone.md">'), /scenario-scoping\.html 的链接 \.\.\/chapters\/02-gone\.md 没有目标/],
+  ['24 工具引用没有打包的文件', () => add(FINANCE, '<img src="assets/x.png">'), /financial-review\.html 的链接 assets\/x\.png 没有目标/],
+  ['24 正确的链接', () => add(FINANCE, '<a href="scenario-scoping.html">a</a><a href="../index.html#c07/4">b</a><a href="https://example.com/x">c</a><a href="#x">d</a><!-- <a href="gone.html"> -->'), null],
+
   ['20 两边同时增加一种文件', () => { swap(C05, '`.cursorrules`、', '`.cursorrules`、`.newrules`、'); swap(FILES, '".cursorrules", ', '".cursorrules", ".newrules", '); }, null],
 ];
 
@@ -199,12 +218,70 @@ function ticks() {
   ].filter(([ok]) => !ok).map(([, why]) => why).join('；');
 }
 
+/** The checklist of the built page as people use it: the real initChecks() with small stand-ins for the elements of the page. Two pages share one storage, as two tabs do. */
+function tabs() {
+  must(build());
+  const html = text('handbook/dist/index.html'), KEY = 'adss-ck:c17', wrong = [];
+  const functions = html.match(/^const (?:checkItems|fingerprint|loadChecks|mergeChecks|openChecks|saveChecks) = /gm)?.length, from = html.search(/^const \w+ = function /m);
+  if (functions !== 6) return `网页中应该有 6 个清单函数，读到 ${functions} 个`;
+  const script = html.slice(from, html.indexOf('// Single delegated listener on #view (avoids'));
+  const browser = () => {
+    const data = new Map(), open = [], b = { data, broken: '', tab(names) {
+      const el = () => ({ hidden: false, textContent: '', innerHTML: '', on: {}, set: new Set(), attr: {}, before(p) { notes.push(p); },
+        get classList() { const s = this.set; return { add: c => s.add(c), contains: c => s.has(c), toggle: (c, v) => v ? s.add(c) : s.delete(c) }; },
+        setAttribute(k, v) { this.attr[k] = v; }, addEventListener(k, f) { this.on[k] = f; }, dispatchEvent(e) { this.on[e.type](e); } });
+      const notes = [], ul = el(), boxes = names.map(n => { const li = Object.assign(el(), { textContent: n }); return Object.assign(el(), { checked: false, disabled: true, parentElement: li, closest: () => ul }); });
+      ul.querySelectorAll = q => q.includes('review') ? boxes.filter(x => x.parentElement.set.has('review')) : boxes;
+      const heard = [], at = { getItem: k => { if (b.broken === 'all') throw new Error('SecurityError'); return data.get(k) ?? null; },
+        setItem: (k, v) => { if (b.broken) throw new Error('QuotaExceededError'); data.set(k, v); for (const t of open) if (t !== page) t.heard.forEach(f => f({ key: k })); } };
+      const context = { view: { querySelectorAll: () => boxes }, document: { createElement: el }, Event: class { constructor(type) { this.type = type; } }, addEventListener: (k, f) => { if (k === 'storage') heard.push(f); } };
+      Object.defineProperty(context, 'localStorage', { get() { if (b.broken === 'all') throw new Error('SecurityError'); return at; } });
+      const page = { heard, says: () => notes.filter(p => !p.hidden).map(p => p.textContent + p.innerHTML).join(' '), ticks: () => boxes.map(x => +x.checked).join(''), locked: () => boxes.every(x => x.disabled),
+        click: n => { const li = boxes[n].parentElement; li.on.click({ target: { closest: () => null } }); } };
+      open.push(page);
+      runInNewContext(`${script}\ninitChecks('c17')`, context);
+      return page;
+    } };
+    return b;
+  };
+  const want = (what, got, exp) => { if (JSON.stringify(got) !== JSON.stringify(exp)) wrong.push(`${what}：应该是 ${JSON.stringify(exp)}，实际是 ${JSON.stringify(got)}`); };
+  const L = ['GOV-01 甲', 'GOV-02 乙', 'GOV-03 丙'];
+  {
+    const b = browser(), x = b.tab(L), y = b.tab(L);
+    x.click(0); want('另一个标签页看到新的勾选', y.ticks(), '100');
+    y.heard.length = 0; x.click(1);  // y did not hear of this one
+    y.click(2); want('两个标签页各勾选一项后重新打开', b.tab(L).ticks(), '111');
+    x.click(0); want('取消的项目不会回来', [y.click(1), b.tab(L).ticks()][1], '001');
+    b.data.clear(); x.heard.forEach(f => f({ key: null })); want('另一个标签页清空存储', x.ticks(), '000');
+  }
+  {
+    const b = browser(), x = b.tab(L), y = b.tab([...L, 'GOV-04 丁']);  // x is an older copy of the page
+    y.click(3); x.click(0); want('旧页面不认识的勾选', b.tab([...L, 'GOV-04 丁']).ticks(), '1001');
+    want('已删除的条目只提示一次', [/GOV-04/.test(b.tab(L).says()), (b.tab(L).click(1), /GOV-04/.test(b.tab(L).says()))], [true, false]);
+  }
+  {
+    const b = browser(), x = b.tab(L);
+    x.click(0); want('保存成功时没有提示', /没有保存/.test(x.says()), false);
+    b.broken = 'write'; x.click(1);
+    want('存储已满', [x.ticks(), /勾选没有保存/.test(x.says()), /已勾选 2 \/ 3，没有保存/.test(x.says()), b.tab(L).ticks()], ['110', true, true, '100']);
+    b.broken = ''; x.click(2); want('存储恢复后补存', [/没有保存/.test(x.says()), b.tab(L).ticks()], [false, '111']);
+    b.broken = 'all'; const z = b.tab(L); want('存储被禁用', [z.ticks(), /勾选没有保存/.test(z.says())], ['000', true]);
+    z.click(0); want('存储被禁用时仍能在本页勾选', [z.ticks(), /没有保存/.test(z.says())], ['100', true]);
+  }
+  {
+    const b = browser(), later = '{"v":3,"marks":[1]}', y = b.tab(L); b.data.set(KEY, later);
+    const x = b.tab(L); x.click(0); y.click(0);  // y was open before the newer page wrote
+    want('更高版本的记录', [x.ticks(), x.locked(), /更新版本/.test(x.says()), y.locked(), y.ticks(), b.data.get(KEY)], ['000', true, true, true, '000', later]);
+  }
+  return wrong.join('；');
+}
+
 /** The published tools: inside the handbook a chapter link goes to the page around it, alone it leads to a page that exists. */
 function links() {
   must(build());
   const click = (html, href, { alone, protocol = 'https:' }) => {
     const sent = [], a = { href, getAttribute: () => a.href }, handlers = [], window = { location: { protocol } };
-    window.parent = alone ? window : { postMessage: m => sent.push(m.cexNavMd) };
+    window.parent = alone ? window : { postMessage: m => sent.push(m.cexNavMd ?? m.cexNav) };
     let stopped = 0;
     for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if (js.includes('cexNavMd')) runInNewContext(js, { window, document: { addEventListener: (_, f) => handlers.push(f) } });
     for (const f of handlers) f({ target: { closest: () => a }, preventDefault: () => stopped++ });
@@ -216,10 +293,13 @@ function links() {
     for (const [what, href, how, want] of [
       ['在总页面中', md, { alone: false }, says(1, md, md)], ['在服务器上独立打开', md, { alone: true }, says(0, '', `../index.html#md:${md}`)],
       ['从磁盘独立打开', md, { alone: true, protocol: 'file:' }, says(0, '', `https://ocean-8848.github.io/AI-Development-Security-Solution/index.html#md:${md}`)],
-      ['外部链接', web, { alone: false }, says(0, '', web)], ['页内链接', '#x', { alone: true }, says(0, '', '#x')]]) {
+      ['外部链接', web, { alone: false }, says(0, '', web)], ['页内链接', '#x', { alone: true }, says(0, '', '#x')],
+      ['返回工具目录，在总页面中', '../index.html#labs', { alone: false }, says(1, 'labs', '../index.html#labs')], ['返回工具目录，独立打开', '../index.html#labs', { alone: true }, says(0, '', '../index.html#labs')]]) {
       const got = click(html, href, how);
       if (got !== want) wrong.push(`${f} ${what}：应该是 ${want}；实际是 ${got}`);
     }
+    if (!/<a class="back" href="\.\.\/index\.html#labs">/.test(html)) wrong.push(`${f} 的"返回工具目录"没有指向总页面的工具目录`);
+    if (!/<a class="back" href="index\.html">/.test(text(`${LAB}${f}.html`))) wrong.push(`${f} 的源文件应该仍然返回 interactive/index.html`);
     if (/(src|href)="assets\//.test(html)) wrong.push(`${f} 还需要 assets/ 中的文件`);
   }
   return wrong.join('\n      ');
@@ -276,7 +356,7 @@ must(run('git', ['init', '-q', '--template=']));
 git('add', '-A', '-f'); git('commit', '-qm', 'base'); git('tag', 'base');
 
 // These return what is wrong, and do not run check.mjs
-const OWN = [['指纹包括构建加载的全部模块', fingerprint], ['勾选状态跟随控制编号', ticks], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
+const OWN = [['指纹包括构建加载的全部模块', fingerprint], ['勾选状态跟随控制编号', ticks], ['清单在多个标签页、存储失败和新版本记录下', tabs], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
 let failed = 0, ran = 0;
 const only = process.argv[2] ?? '';
 for (const c of [...CASES, ...OWN].filter(c => c[0].includes(only))) {

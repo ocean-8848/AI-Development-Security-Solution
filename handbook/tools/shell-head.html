@@ -256,6 +256,8 @@ details.predict, .doc details { margin: 14px 0; border: 1px solid var(--rule); b
 .doc li.ck-item.review { background: var(--warn-soft); }
 .doc li.ck-item.review::after { content: "内容已变化，待复核"; margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--warn); }
 .doc .ck-note { margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); font-size: 14px; }
+.doc .ck-note[hidden] { display: none; }
+.doc .ck-warn { position: sticky; top: calc(var(--bar) + 8px + env(safe-area-inset-top, 0px)); z-index: 5; border: 1px solid var(--warn); font-weight: 600; }
 .doc li.ck-item.checked > input + * , .doc li.ck-item.checked { text-decoration-color: var(--ink-2); }
 .ck-prog { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; font-size: 13px; color: var(--ink-2); }
 .ck-prog i { flex: 1; max-width: 220px; height: 6px; border-radius: 3px; background: var(--tint); position: relative; overflow: hidden; }

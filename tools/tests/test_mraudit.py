@@ -605,6 +605,64 @@ def test_undo_that_needs_a_person_is_not_a_success(admin, monkeypatch, person):
     assert person(*run, "--keep-checks")[0] == 0 and admin.hooks["1"] == []
 
 
+class Broken(Admin):
+    """Three projects. Every call to the second one fails, as when GitLab is overloaded."""
+
+    def __init__(self):
+        super().__init__()
+        self.set["3"], self.hooks["3"], self.down = {**self.set["1"], "path_with_namespace": "g/3"}, [], True
+
+    def call(self, method, path, body=None):
+        if self.down and path.split("/")[2] == "2":
+            raise gitlab.GitLabError("GitLab GET /projects/2 返回 503")
+        return super().call(method, path, body)
+
+
+@pytest.fixture
+def broken(monkeypatch):
+    gl = Broken()
+    monkeypatch.setattr(gitlab, "alive", lambda h: True)
+    monkeypatch.setattr(gitlab, "GitLab", lambda *a: gl)
+    monkeypatch.setenv("ADSS_GITLAB_WEBHOOK_SECRET", SECRET)
+    return gl
+
+
+BATCH = ["mr-audit", "setup", "--project", "1", "--project", "2", "--project", "3", "--hook", HOOK]
+
+
+def test_setup_reports_completed_projects_before_batch_failure(broken, person):
+    code, out = person(*BATCH, "--mode", "gate", "--apply")
+    assert code != 0 and [len(broken.hooks[p]) for p in "123"] == [1, 0, 0]
+    assert "1 g/1：Webhook 新建" in out and "失败：2" in out and "503" in out and "未处理（1 个）：3" in out and "已处理（1 个）：1" in out
+    assert "g/3" not in out
+    broken.down = False  # the same command again finishes the work, and does not add a second webhook
+    assert person(*BATCH, "--mode", "gate", "--apply")[0] == 0 and [len(broken.hooks[p]) for p in "123"] == [1, 1, 1]
+
+
+def test_undo_reports_completed_projects_before_batch_failure(broken, person):
+    broken.down = False
+    gitlab.setup(broken, ["1", "2", "3"], HOOK, SECRET, apply=True)
+    broken.down = True
+    code, out = person(*BATCH, "--undo")
+    assert code != 0 and [len(broken.hooks[p]) for p in "123"] == [0, 1, 1]
+    assert "1：已恢复" in out and "失败：2" in out and "503" in out and "未处理（1 个）：3" in out and "已处理（1 个）：1" in out
+    broken.down = False
+    code, out = person(*BATCH, "--undo")
+    assert code == 0 and "1：没有记录，不修改" in out and [len(broken.hooks[p]) for p in "123"] == [0, 0, 0]
+
+
+def test_a_receipt_is_printed_as_soon_as_a_project_is_done(broken):
+    """So that it is not lost when the process is stopped in the middle."""
+    said = []
+
+    def stop(line):
+        said.append(line)
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        gitlab.setup(broken, ["1", "3"], HOOK, SECRET, apply=True, say=stop)
+    assert len(said) == 1 and [len(broken.hooks[p]) for p in "13"] == [1, 0]
+
+
 def test_mode_is_advise_unless_asked():
     import argparse
     p = argparse.ArgumentParser()
