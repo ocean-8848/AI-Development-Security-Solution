@@ -57,6 +57,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-21": [{"event": "automation_run", "time": at(1), "task": "nightly", "agent": "bot", "owner_active": False}],
         "UC-22": [{"event": "knowledge_shift", "time": at(1), "scenario": "refund", "doc": "refund-rule", "version": "b", "psi": 0.9}],
         "UC-23": [{"event": "insight_case", "component": "insight", "time": at(1), "case": "CASE-1", "level": "high"}],
+        "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
     }
     assert set(cases) == {r["id"] for r in siem.load()}
     for uc, ev in cases.items():
@@ -194,7 +195,8 @@ def test_a_partly_failed_containment_keeps_the_alert_open_everywhere(staff, pers
     assert code == 1 and "⛔" in out and f"告警 {aid}：partial" in out
     assert playbook.show(case)["state"] == "partial" and siem.get(aid)["state"] == "partial"
     assert unhandled()[0] == 1 and "止损部分失败" in unhandled()[1] and seen() == [("partial", 1, 2)]
-    assert [e["status"] for e in Audit().read() if e["event"] == "playbook_step"] == ["done", "done", "failed", "done", "todo", "todo"]
+    assert [e["status"] for e in Audit().read() if e["event"] == "playbook_step"] == ["done", "issued", "failed", "issued", "todo", "todo"]
+    assert [s["status"] for s in playbook.show(case)["steps"]] == ["done", "done", "failed", "done", "todo", "todo"], "the two commands were confirmed"
 
     with pytest.raises(ValueError, match="安全人员"):
         playbook.finish(case, 3, "ann", "x")

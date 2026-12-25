@@ -153,6 +153,23 @@ class Proxy:
             self.kill_cache[agent] = (time.time(), value)
         return value
 
+    @staticmethod
+    def _begin(agent: str) -> str:
+        """Register the connection. "" when that is not possible: the connection is refused then (default deny)."""
+        from .gate import State
+        try:
+            return State().begin(agent, "出站连接")
+        except sqlite3.Error:
+            return ""
+
+    @staticmethod
+    def _end(running: str) -> None:
+        from .gate import State
+        try:
+            State().end(running)
+        except sqlite3.Error:  # the entry stays, so a stop is not reported as confirmed: the safe side
+            pass
+
     def _sent(self, agent: str, n: int, limit_mb: float) -> bool:
         """Count bytes sent in the current clock hour. False once the agent is over its hourly limit.
 
@@ -213,7 +230,7 @@ class Proxy:
     async def _client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, rec: dict | None = None) -> None:
         up = down = 0
         agent, host, port, reason, start, note = "", "", 0, None, time.time(), ""
-        logged, counted = False, False
+        logged, counted, running = False, False, ""
         peer = str((w.get_extra_info("peername") or ("?",))[0])
         try:
             head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 15)
@@ -246,7 +263,8 @@ class Proxy:
                     raise ValueError("target")
                 host, port = u.hostname, u.port or 80
             host = host.lower().rstrip(".")
-            reason = "Kill Switch 已启用，或无法确认它的状态" if self.killed(agent, fresh=True) else decide(rule, host, port)
+            running = self._begin(agent)  # before the kill switch is read (AGT-23)
+            reason = "Kill Switch 已启用，或无法确认它的状态" if not running or self.killed(agent, fresh=True) else decide(rule, host, port)
             if reason and rule.mode == "audit" and reason == "域名不在白名单中":
                 note, reason = "audit", None
             if not reason:
@@ -330,6 +348,8 @@ class Proxy:
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError, ConnectionError):
             reason = reason or "请求无效"
         finally:
+            if running:
+                self._end(running)
             if counted:
                 self.total -= 1
                 self.open[agent] -= 1

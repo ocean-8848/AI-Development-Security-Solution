@@ -1,5 +1,7 @@
 # Research report: AI dev-security handbook (as of 2026-12-07)
 
+> 调研快照，截至 2026-12-07，不再更新。
+
 Items marked [U] are unverified: I found them only in secondary sources, from memory, or in sources that conflict. I wrote no repository files. Several fetched pages redirected or were blocked (noted in the topics below).
 
 ---

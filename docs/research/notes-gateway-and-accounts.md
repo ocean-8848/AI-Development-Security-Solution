@@ -1,5 +1,7 @@
 # Research report, 2026-12-07
 
+> 调研快照，截至 2026-12-07，不再更新。
+
 **How to read this**
 - Unmarked claims come from a source I opened: vendor docs, GitHub advisories or source code, the CISA KEV JSON, or arXiv abstracts.
 - **[T]** = I read only the advisory's title and version metadata, not its body.

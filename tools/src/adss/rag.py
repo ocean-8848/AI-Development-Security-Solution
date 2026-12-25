@@ -231,6 +231,13 @@ def take_down(target: str, reason: str, delete: bool = False) -> int:
     return len(ids)
 
 
+def online(target: str) -> list[str]:
+    """Documents of this source, or this document, that a search can still return."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT d.id FROM rag_docs d JOIN rag_sources s ON s.id=d.source "
+                                        "WHERE (d.id=? OR d.source=?) AND d.state='online' AND s.state='online'", (target, target))]
+
+
 def release(doc: str, by: str) -> None:
     """A person has read a quarantined document and accepts it."""
     people.get(by)

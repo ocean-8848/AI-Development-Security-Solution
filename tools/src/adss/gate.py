@@ -5,13 +5,15 @@ import asyncio
 import getpass
 import json
 import math
+import os
 import random
 import re
 import secrets
+import socket
 import sqlite3
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -23,7 +25,7 @@ from .llm import option
 from .models import Verdict, home, printable
 from .people import at_terminal, human_confirms, human_types, login, record_approval
 from .scan import scan_tools, show, tool_fingerprint
-from .store import Audit, canonical, db, in_transaction, sha
+from .store import Audit, canonical, db, in_transaction, rows, sha
 
 ACTIONS = ["allow", "allow_log", "needs_approval", "deny"]  # ordered by strictness. Old policy files write "approve"
 MATRIX = {  # handbook chapter 07, section 4.0.2
@@ -266,7 +268,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS gate_approvals(id TEXT PRIMARY KEY, sessi
 CREATE TABLE IF NOT EXISTS gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool));
 CREATE TABLE IF NOT EXISTS gate_killed(agent TEXT PRIMARY KEY, reason TEXT);
 CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);
-CREATE TABLE IF NOT EXISTS gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name));"""
+CREATE TABLE IF NOT EXISTS gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name));
+CREATE TABLE IF NOT EXISTS gate_running(id TEXT PRIMARY KEY, agent TEXT, kind TEXT, host TEXT, pid INTEGER, started REAL);
+CREATE TABLE IF NOT EXISTS gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL);"""
+STOP_LIMIT = 300        # AGT-23: seconds from the command to the confirmed effect
+STOP_WAIT = 4.0         # how long a stop command waits for the confirmation before it reports "not confirmed yet"
+_MINE = "(:a='*' OR {0}=:a OR substr({0}, 1, length(:a)+1)=:a||':')"  # the shared gateway names its sessions <gateway>:<person>
 OLD_TABLES = {  # gate.db of earlier versions: table -> how one row goes into the shared database
     "killed": "INSERT OR IGNORE INTO gate_killed(agent, reason) VALUES(:agent, :reason)",
     "approvals": "INSERT OR IGNORE INTO gate_approvals VALUES(:id, :session, :digest, :detail, :created, :status)",
@@ -311,7 +318,7 @@ class State:
             raise RuntimeError("State 不能在未提交的事务中使用")
         import_old_state()
         with db(write=False) as c:
-            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_sources'").fetchone()
+            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_stops'").fetchone()
         if not ready:
             with db(SCHEMA):
                 pass
@@ -405,15 +412,91 @@ class State:
     def kill(self, agent: str, reason: str) -> None:
         with db() as c:
             c.execute("INSERT OR REPLACE INTO gate_killed VALUES(?,?)", (agent, reason))
+            c.execute("INSERT OR IGNORE INTO gate_stops VALUES(?,?,NULL)", (agent, time.time()))  # a repeated command does not restart the clock
+            self._close_queue(c, agent)
 
     def resume(self, agent: str) -> None:
         with db() as c:
             c.execute("DELETE FROM gate_killed WHERE agent=?", (agent,))
+            c.execute("DELETE FROM gate_stops WHERE agent=?", (agent,))
 
     def killed(self, agent: str) -> str | None:
         with db(write=False) as c:
             row = c.execute("SELECT reason FROM gate_killed WHERE agent IN (?, '*')", (agent,)).fetchone()
             return (row[0] or "没有写原因") if row else None
+
+    # A stop command and its effect are two moments (AGT-23). Every gateway and proxy registers a call or connection BEFORE it reads the
+    # kill switch. So whatever began before the command and is not finished is in gate_running. What began later reads the switch and is refused.
+
+    def begin(self, agent: str, kind: str) -> str:
+        rid = secrets.token_hex(8)
+        with db() as c:
+            c.execute("INSERT INTO gate_running VALUES(?,?,?,?,?,?)", (rid, agent, kind, socket.gethostname(), os.getpid(), time.time()))
+        return rid
+
+    def end(self, rid: str) -> None:
+        with db() as c:
+            c.execute("DELETE FROM gate_running WHERE id=?", (rid,))
+
+    @contextmanager
+    def running(self, agent: str, kind: str):
+        rid = self.begin(agent, kind)
+        try:
+            yield
+        finally:
+            self.end(rid)
+
+    @staticmethod
+    def _close_queue(c, agent: str) -> None:
+        """Requests that wait for a person, and approvals not yet used, must not run after the agent is resumed."""
+        c.execute("UPDATE gate_approvals SET status='denied' WHERE status IN ('pending','approved') AND "
+                  + _MINE.format("json_extract(detail,'$.agent')"), {"a": agent})
+
+    def stop_effect(self, agent: str) -> dict:
+        """What the stop command has reached so far: {issued, verified, left}. `verified` is the time of the first check that found nothing left,
+        so it is never earlier than the real effect."""
+        with db() as c:
+            stop = c.execute("SELECT issued, verified FROM gate_stops WHERE agent=?", (agent,)).fetchone()
+            issued, verified = tuple(stop) if stop else (None, None)
+            left = [] if self.killed(agent) else ["停止状态没有写入"]
+            self._close_queue(c, agent)
+            for r in rows(c.execute(f"SELECT * FROM gate_running WHERE {_MINE.format('agent')} ORDER BY started", {"a": agent})):
+                here = r["host"] == socket.gethostname()
+                if here and not _alive(r["pid"]):
+                    c.execute("DELETE FROM gate_running WHERE id=?", (r["id"],))  # its process is gone, so the call is gone
+                elif not here or issued is None or r["started"] < issued:  # the clock of another host proves nothing
+                    left.append(f"{r['kind']}仍在进行（{r['agent']}，主机 {r['host']}，进程 {r['pid']}）")
+            if stop and not left and verified is None:
+                verified = time.time()
+                c.execute("UPDATE gate_stops SET verified=? WHERE agent=?", (verified, agent))
+        return {"issued": issued, "verified": verified, "left": left}
+
+    def confirm_stop(self, agent: str, wait: float | None = None) -> dict:
+        """Wait a short time until the effect is confirmed. An open connection is cut within a second or two."""
+        end = time.monotonic() + (STOP_WAIT if wait is None else wait)
+        while (e := self.stop_effect(agent))["left"] and time.monotonic() < end:
+            time.sleep(0.2)
+        return e
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass  # it exists, but belongs to somebody else
+    return True
+
+
+def stop_report(e: dict) -> tuple[bool, str]:
+    """(confirmed, one line for people). A stop without a confirmation is never reported as done or in time."""
+    if e["left"]:
+        return False, f"待验证：停止命令已下达，尚未确认生效。{'；'.join(e['left'])}"
+    if e["issued"] is None or e["verified"] is None:
+        return False, "待验证：没有停止命令的记录"
+    s = e["verified"] - e["issued"]
+    return True, f"已确认生效：下达后 {s:.1f} 秒" + (f"，超过 {STOP_LIMIT // 60} 分钟，未达标（AGT-23）" if s > STOP_LIMIT else "")
 
 
 def drill_outcome(typed: str, tool: str) -> str:
@@ -670,6 +753,10 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
             return [t for t in tools if public[t.name].partition(".")[0] not in bad]
 
         async def on_call_tool(self, context, call_next):
+            with engine.state.running(policy.agent, "工具调用"):
+                return await self._call(context, call_next)
+
+        async def _call(self, context, call_next):
             name = public.get(context.message.name, context.message.name)
             args = context.message.arguments or {}
             server = name.partition(".")[0]
@@ -723,6 +810,15 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
 
 
 # ---------- command line ----------
+
+def _confirm(state: State, audit: Audit, agent: str, wait: float | None = None) -> int:
+    """Exit code 0 only when the effect is confirmed."""
+    e = state.confirm_stop(agent, wait)
+    ok, text = stop_report(e)
+    audit.write(event="kill_effect", agent=agent, confirmed=ok, issued=e["issued"], verified=e["verified"], left=len(e["left"]))
+    print(text if ok else f"{text}\n处理后运行 adss gate stop-status '{agent}' 再核实一次")
+    return 0 if ok else 1
+
 
 def command(a) -> int:
     state, audit = State(), Audit()
@@ -802,7 +898,10 @@ def command(a) -> int:
     elif a.action == "kill":
         state.kill(a.agent, a.reason)
         audit.write(event="kill", agent=a.agent, reason=a.reason)
-        print(f"已停止 {a.agent}")
+        print(f"已下达停止命令：{a.agent}", flush=True)
+        return _confirm(state, audit, a.agent)
+    elif a.action == "stop-status":
+        return _confirm(state, audit, a.agent, 0)
     elif a.action == "resume":
         if not human_confirms(a.agent, "恢复前，确认事件已经处理。"):
             print("未恢复", file=sys.stderr)
@@ -856,6 +955,7 @@ def register(sub) -> None:
     x = s.add_parser("kill")
     x.add_argument("agent", help="Agent 名称，* 表示全部")
     x.add_argument("--reason", default="人工停止")
+    s.add_parser("stop-status", help="核实停止命令是否已经生效").add_argument("agent")
     s.add_parser("resume").add_argument("agent")
     s.add_parser("pending")
     s.add_parser("verify")

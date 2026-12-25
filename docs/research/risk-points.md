@@ -1,6 +1,8 @@
 # 新增关注点调研
 
-标记的含义见[调研报告](README.md)第 1 节。控制要求见[第 21 章](../../handbook/chapters/21-cloud-deployment-external-ai.md)。更多链接见两份检索笔记。
+> 调研快照，截至 2026-12-07，不再更新。
+
+标记的含义见[调研资料](README.md)第 1 节。控制要求见[第 21 章](../../handbook/chapters/21-cloud-deployment-external-ai.md)。更多链接见两份检索笔记。
 
 | 关注点 | 章节 | 组件 |
 |---|---|---|
@@ -91,7 +93,7 @@
 
 ## 11. Agent 运行环境
 
-- Claude Code、Codex CLI、Cursor 和 Gemini CLI 都有过沙箱或信任绕过漏洞。共同模式见[调研报告](README.md)第 2 节第 6 条。
+- Claude Code、Codex CLI、Cursor 和 Gemini CLI 都有过沙箱或信任绕过漏洞。共同模式见[调研结论](findings-2026-12-08.md)第 1 节第 6 条。
 - Claude Code 沙箱的默认值允许读取 `~/.ssh` 和云凭证。沙箱启动失败时，命令在沙箱外运行，除非设置 `failIfUnavailable`。[沙箱文档](https://code.claude.com/docs/en/sandboxing)
 - 允许访问 Docker 套接字等于允许访问主机。
 - [Cline 事件](https://cline.bot/blog/post-mortem-unauthorized-cline-cli-npm)：任何 GitHub 用户都能触发带 Shell 的 Agent，npm 令牌被用来发布恶意版本，约 8 小时后下架。

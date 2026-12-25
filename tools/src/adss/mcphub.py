@@ -191,6 +191,10 @@ class Hub:
     async def call(self, token: str | None, client: str, tool: str, args: dict) -> dict:
         """client: the agent's name, for the log only."""
         person = self.user(token)
+        with self.state.running(f"{self.cat.agent}:{person['id']}", "工具调用"):
+            return await self._call(person, token, client, tool, args)
+
+    async def _call(self, person: dict, token: str | None, client: str, tool: str, args: dict) -> dict:
         if why := self.state.killed(self.cat.agent):  # one switch stops the gateway for everyone (AGT-23)
             raise HubError(f"ADSS 拒绝：网关已停用：{why}")
         if tool not in self.cat.visible(person["role"]):

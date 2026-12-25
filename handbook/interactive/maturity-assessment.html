@@ -34,6 +34,7 @@
   .seg input:checked + span.v0 { background: var(--sell-soft); color: var(--sell); font-weight: 600; }
   .seg input:checked + span.v1 { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
   .seg input:checked + span.v2 { background: var(--buy-soft); color: var(--buy); font-weight: 600; }
+  .seg input:checked + span.v3 { background: var(--border); font-weight: 600; }
   .seg input:focus-visible + span { outline: 2px solid var(--info); outline-offset: -2px; }
   button:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
   .lvl { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -68,7 +69,7 @@
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>成熟度自评</h1>
   </header>
-  <p class="lead">用 50 个可验证的检查项，评估企业 AI 安全在 9 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
+  <p class="lead">用 53 个可验证的检查项，评估企业 AI 安全在 9 个域的实施程度，得到 ML1–ML4 成熟度等级、各域得分和优先缺口。本页是精简版，完整检查清单见 <a href="../chapters/17-audit-checklist-maturity.md">17 审计与成熟度</a>。配套章节：<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -80,7 +81,8 @@
   </div>
 
   <div class="callout small">
-    <strong>等级规则：</strong>每个检查项标有等级（ML2 / ML3 / ML4），表示“达到该等级必须完成”。如果标为 ML<sub>k</sub> 及以下的全部检查项中，≥ 80% 为“已实施”，企业达到 ML<sub>k</sub>。等级逐级判定：未达到 ML2，就不判定 ML3。“部分”计入域得分（0.5 分），但不计入等级判定。ML1 是起点，不需要条件。
+    <strong>等级规则：</strong>每个检查项标有等级（ML2 / ML3 / ML4），表示“达到该等级必须完成”。如果标为 ML<sub>k</sub> 及以下的全部检查项中，≥ 80% 为“已实施”，企业达到 ML<sub>k</sub>。等级逐级判定：未达到 ML2，就不判定 ML3。“部分”计入域得分（0.5 分），但不计入等级判定。ML1 是起点，不需要条件。<br>
+    <strong>关键项：</strong>标有“关键项”的检查项只要有一项没有做到（“部分”也算没有做到），等级就不高于 ML1，其他项的得分不能抵消。没有对应的场景时选“不适用”，这一项不计入得分和等级。选择标准见 <a href="../chapters/17-audit-checklist-maturity.md">第 17 章</a> 4.3 节。
   </div>
 
   <div class="btn-row">
@@ -107,7 +109,7 @@
       </div>
       <div class="card" style="margin-top:16px">
         <h3>优先缺口 Top 5</h3>
-        <p class="small muted" style="margin:0">排序：先看等级低的未完成项；同等级时，先看得分低的域；再先看“未实施”。</p>
+        <p class="small muted" style="margin:0">排序：先看关键项；再看等级低的未完成项；同等级时，先看得分低的域；再先看“未实施”。</p>
         <ol class="gaps" id="gaps"></ol>
       </div>
     </div>
@@ -132,15 +134,19 @@ var DOMAINS = [
 ];
 var LEVELS = { 1: '初始', 2: '基础', 3: '管控', 4: '优化' };
 var LEVEL_DESC = {
-  1: '没有 AI 资产清单；控制依赖个人习惯。',
+  1: '缺少关键项，或基础控制不足；控制依赖个人习惯。',
   2: '有清单和使用政策；关键控制已上线，但覆盖不全。',
   3: '所有 S2–S3 场景有准入、约束和日志；定期审计。',
   4: '控制自动化；有度量和红队验证；持续改进。'
 };
 var THRESHOLD = 0.8;
 /* [编号, 域, 等级, 控制前缀, 检查描述, 示例值(0/0.5/1)] */
+/* 关键项：[控制, 第 18 章的组]。来源是第 18 章 2.2 节的标记 */
+/* sync:keys */
+var KEYS = [["GOV-01","甲"],["PPL-05","甲"],["DEV-12","乙"],["APP-05","丙"],["AGT-08","丙"],["AGT-23","丙"]];
+/* /sync */
 var ITEMS = [
-  ['GC-01', 'GC', 2, 'GOV', '已建立 AI 资产清单，覆盖全部 S2–S3 场景。', 1],
+  ['GC-01', 'GC', 2, 'GOV-01', '已建立 AI 资产清单，覆盖全部 S2–S3 场景。', 1],
   ['GC-02', 'GC', 2, 'GOV', '已发布 AI 使用政策，并经管理层批准。', 1],
   ['GC-03', 'GC', 2, 'GOV', '每个 S2–S3 场景有指定的业务责任人和安全责任人。', 1],
   ['GC-04', 'GC', 3, 'GOV', '新场景上线前完成 S1–S3 定级；S2–S3 场景完成安全评审。', 0.5],
@@ -151,24 +157,27 @@ var ITEMS = [
   ['US-03', 'US', 3, 'USE', '已部署影子 AI 发现手段，每月输出发现报告。', 0],
   ['US-04', 'US', 3, 'USE', 'L3–L4 数据输入外部 AI 服务前经过 DLP 检查。', 0.5],
   ['US-05', 'US', 2, 'PPL', '全员每年完成 AI 安全培训，内容覆盖 AI 钓鱼和深度伪造。', 0.5],
+  ['US-06', 'US', 2, 'PPL-05', '付款和收款账户变更由系统强制双人复核，复核人不只依据音视频指令批准。', 1],
   ['DV-01', 'DV', 2, 'DEV', '研发人员只使用已批准的 AI 编码工具和企业账号。', 1],
   ['DV-02', 'DV', 2, 'DEV', 'Coding Agent 默认不能读取 .env、私钥和凭证文件。', 1],
   ['DV-03', 'DV', 3, 'DEV', 'Coding Agent 在沙箱中运行，网络出口使用白名单。', 0],
   ['DV-04', 'DV', 3, 'DEV', 'AI 生成的代码与人工代码执行同一套代码评审和 SAST / SCA 检查。', 1],
   ['DV-05', 'DV', 3, 'DEV', '新增依赖在合入前校验包是否真实存在及其来源。', 0],
   ['DV-06', 'DV', 4, 'DEV', '研发 Agent 的提示注入防护每半年接受 1 次红队测试。', 0],
+  ['DV-07', 'DV', 2, 'DEV-12', '研发 Agent 没有生产环境凭证，也不能访问生产环境。没有研发 Agent 时选“不适用”。', 1],
   ['PC-01', 'PC', 2, 'PDL', 'AI 功能的需求文档写明滥用场景、失败后果、人工兜底和数据清单。', 0.5],
   ['PC-02', 'PC', 2, 'CLD', '工作用途只使用公司采购的 AI 账号或云模型，员工有可用的公司方案。', 1],
   ['PC-03', 'PC', 3, 'PDL', '发起人不能批准自己的 AI 变更；编码 Agent 的身份不能部署。', 0.5],
   ['PC-04', 'PC', 3, 'CLD', '外部 Agent、Skill、工作流和 AI 网关经过评估，并锁定版本。', 0],
   ['PC-05', 'PC', 3, 'CLD', '推理服务、AI 网关和编排平台不暴露公网，AI 工作负载出站默认拒绝。', 0.5],
   ['PC-06', 'PC', 4, 'CLD', 'AI 应用的实际行为每天与声明的基线自动比对；诱饵凭证每季度测试。', 0],
-  ['AA-01', 'AA', 2, 'AGT', 'R3 操作按矩阵人工确认或拒绝，确认和拒绝的记录可查。', 1],
+  ['AA-01', 'AA', 2, 'AGT-08', 'R3 操作按矩阵人工确认或拒绝，确认和拒绝的记录可查。没有 Agent 时选“不适用”。', 1],
   ['AA-02', 'AA', 3, 'AGT', '所有 Agent 工具调用经过策略网关，按 T0–T4 × R0–R3 决策。', 0],
-  ['AA-03', 'AA', 3, 'APP', 'RAG 检索按最终用户权限过滤，不使用全局服务账号。', 0.5],
+  ['AA-03', 'AA', 2, 'APP-05', 'RAG 检索按最终用户权限过滤，不使用全局服务账号。没有自建 AI 应用时选“不适用”。', 1],
   ['AA-04', 'AA', 3, 'AGT', '上下文含 T4 内容时，Agent 不能触发 R2 及以上操作。', 0],
   ['AA-05', 'AA', 2, 'APP', 'AI 应用的系统提示和提示模板纳入版本管理，修改需评审。', 1],
   ['AA-06', 'AA', 4, 'APP', 'S3 应用和 Agent 上线前完成提示注入红队测试，重大变更后复测。', 0],
+  ['AA-07', 'AA', 2, 'AGT-23', '每个 Agent 有紧急停止开关，演练时确认过已经生效：旧令牌被拒绝，进行中的任务已终止。没有 Agent 时选“不适用”。', 1],
   ['DA-01', 'DA', 2, 'DAT', '已建立 L1–L4 数据分级，并规定每级数据可进入的 AI 服务。', 1],
   ['DA-02', 'DA', 2, 'DAT', '与外部模型供应商签订数据处理协议，明确保留期和训练用途。', 1],
   ['DA-03', 'DA', 3, 'DAT', '知识库入库前完成数据分级和敏感信息脱敏。', 0.5],
@@ -192,58 +201,69 @@ var ITEMS = [
   ['IO-06', 'IO', 4, 'AUD', '安全团队使用 AI 辅助审计 Agent 权限和日志，结论经人工确认。', 0]
 ].map(function (r) { return { id: r[0], dom: r[1], lv: r[2], pre: r[3], text: r[4], sample: r[5] }; });
 
+/* 关键项所在的组；不是关键项时为空。甲组适用于所有企业，不能选“不适用” */
+function keyGroup(it) { for (var i = 0; i < KEYS.length; i++) if (KEYS[i][0] === it.pre) return KEYS[i][1]; return ''; }
+function canSkip(it) { var g = keyGroup(it); return g !== '' && g !== '甲'; }
+function valueOf(ans, it) { var v = ans[it.id]; return v === 'na' ? (canSkip(it) ? 'na' : 0) : v === 1 || v === 0.5 ? v : 0; }
+/* 没有做到的关键项。“部分”也算没有做到 */
+function missingKeys(ans) { return ITEMS.filter(function (it) { return keyGroup(it) && valueOf(ans, it) !== 1 && valueOf(ans, it) !== 'na'; }); }
+
 function domainScores(ans) {
   var out = {};
   DOMAINS.forEach(function (d) {
-    var its = ITEMS.filter(function (it) { return it.dom === d.id; });
-    var sum = its.reduce(function (s, it) { return s + (ans[it.id] || 0); }, 0);
+    var its = ITEMS.filter(function (it) { return it.dom === d.id && valueOf(ans, it) !== 'na'; });
+    var sum = its.reduce(function (s, it) { return s + valueOf(ans, it); }, 0);
     out[d.id] = its.length ? sum / its.length : 0;
   });
   return out;
 }
 
-/* 逐级判定：≤Lk 的项中“已实施”占比 ≥ 80% 才达到 MLk */
+/* 逐级判定：≤Lk 的项中“已实施”占比 ≥ 80% 才达到 MLk。有关键项没有做到时，等级不高于 ML1（第 17 章 4.3 节） */
 function levelOf(ans) {
   var conds = [], level = 1, stop = false;
   [2, 3, 4].forEach(function (k) {
-    var its = ITEMS.filter(function (it) { return it.lv <= k; });
-    var done = its.filter(function (it) { return ans[it.id] === 1; }).length;
+    var its = ITEMS.filter(function (it) { return it.lv <= k && valueOf(ans, it) !== 'na'; });
+    var done = its.filter(function (it) { return valueOf(ans, it) === 1; }).length;
     var need = Math.ceil(its.length * THRESHOLD - 1e-9);
     var met = done >= need;
     conds.push({ k: k, done: done, total: its.length, need: need, met: met });
     if (!stop && met) level = k; else stop = true;
   });
-  return { level: level, conds: conds };
+  var missing = missingKeys(ans);
+  return { level: missing.length ? 1 : level, conds: conds, missing: missing };
 }
 
 function topGaps(ans, n) {
   var ds = domainScores(ans);
-  return ITEMS.map(function (it, i) { return { it: it, i: i, v: ans[it.id] || 0 }; })
-    .filter(function (x) { return x.v < 1; })
+  return ITEMS.map(function (it, i) { return { it: it, i: i, v: valueOf(ans, it), key: keyGroup(it) !== '' }; })
+    .filter(function (x) { return x.v !== 'na' && x.v < 1; })
     .sort(function (a, b) {
-      return a.it.lv - b.it.lv || ds[a.it.dom] - ds[b.it.dom] || a.v - b.v || a.i - b.i;
+      return b.key - a.key || a.it.lv - b.it.lv || ds[a.it.dom] - ds[b.it.dom] || a.v - b.v || a.i - b.i;
     })
-    .slice(0, n).map(function (x) { return { it: x.it, v: x.v, domScore: ds[x.it.dom] }; });
+    .slice(0, n).map(function (x) { return { it: x.it, v: x.v, key: x.key, domScore: ds[x.it.dom] }; });
 }
 
 function sampleAnswers() { var a = {}; ITEMS.forEach(function (it) { a[it.id] = it.sample; }); return a; }
 function emptyAnswers() { var a = {}; ITEMS.forEach(function (it) { a[it.id] = 0; }); return a; }
 function domName(id) { for (var i = 0; i < DOMAINS.length; i++) if (DOMAINS[i].id === id) return DOMAINS[i].name; return id; }
-var STATE_TXT = { 0: '未实施', 0.5: '部分', 1: '已实施' };
+var STATE_TXT = { 0: '未实施', 0.5: '部分', 1: '已实施', na: '不适用' };
 
 function summaryText(ans, date) {
   var L = levelOf(ans), ds = domainScores(ans), g = topGaps(ans, 5), lines = [];
   lines.push('AI研发安全方案与产品 · 成熟度自评结果' + (date ? '（' + date + '）' : ''));
   lines.push('总体等级：ML' + L.level + ' ' + LEVELS[L.level]);
-  lines.push('等级规则：≤ MLk 的检查项中“已实施”≥ 80% 即达到 MLk，逐级判定。');
+  lines.push('等级规则：≤ MLk 的检查项中“已实施”≥ 80% 即达到 MLk，逐级判定；有关键项没有做到时，不高于 ML1。');
+  lines.push('没有做到的关键项：' + (L.missing.map(function (it) { return it.id + '（' + it.pre + '）'; }).join('、') || '无'));
   L.conds.forEach(function (c) { lines.push('  ML' + c.k + ' 条件：' + c.done + ' / ' + c.total + ' 已实施（需 ≥ ' + c.need + '）' + (c.met ? ' 满足' : ' 未满足')); });
   lines.push('各域得分：');
   DOMAINS.forEach(function (d) { lines.push('  ' + d.name + '（' + d.pre + '）：' + Math.round(ds[d.id] * 100) + '%'); });
   lines.push('优先缺口 Top 5：');
   g.forEach(function (x, i) { lines.push('  ' + (i + 1) + '. [' + x.it.id + ' · ML' + x.it.lv + ' · ' + x.it.pre + '] ' + x.it.text + '（当前：' + STATE_TXT[x.v] + '）'); });
-  var undone = ITEMS.filter(function (it) { return (ans[it.id] || 0) < 1; });
+  var undone = ITEMS.filter(function (it) { return valueOf(ans, it) !== 'na' && valueOf(ans, it) < 1; });
   lines.push('未完成项（' + undone.length + ' 项）：');
-  undone.forEach(function (it) { lines.push('  - ' + it.id + ' ML' + it.lv + ' ' + STATE_TXT[ans[it.id] || 0] + '：' + it.text); });
+  undone.forEach(function (it) { lines.push('  - ' + it.id + ' ML' + it.lv + ' ' + STATE_TXT[valueOf(ans, it)] + '：' + it.text); });
+  var skipped = ITEMS.filter(function (it) { return valueOf(ans, it) === 'na'; });
+  if (skipped.length) lines.push('不适用（' + skipped.length + ' 项，理由写在评审记录中）：' + skipped.map(function (it) { return it.id; }).join('、'));
   lines.push('完整检查清单见第 17 章《审计与成熟度》。');
   return lines.join('\n');
 }
@@ -254,11 +274,12 @@ function summaryText(ans, date) {
   var $ = function (id) { return document.getElementById(id); };
   var STORE = 'adss-maturity-v1';
   var ans = emptyAnswers();
-  try { var s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s) ITEMS.forEach(function (it) { if (s[it.id] === 0 || s[it.id] === 0.5 || s[it.id] === 1) ans[it.id] = s[it.id]; }); } catch (e) {}
+  try { var s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s) ITEMS.forEach(function (it) { ans[it.id] = valueOf(s, it); }); } catch (e) {}
   function save() { try { localStorage.setItem(STORE, JSON.stringify(ans)); } catch (e) {} }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function lvPill(lv) { return '<span class="pill ' + (lv === 2 ? 'info' : lv === 3 ? 'accent' : 'buy') + '">ML' + lv + '</span>'; }
-  var VALS = [0, 0.5, 1];
+  function valsOf(it) { return canSkip(it) ? [0, 0.5, 1, 'na'] : [0, 0.5, 1]; }
+  function parse(v) { return v === 'na' ? 'na' : parseFloat(v); }
 
   function buildItems() {
     var root = $('items'); root.innerHTML = '';
@@ -267,10 +288,10 @@ function summaryText(ans, date) {
       card.setAttribute('aria-labelledby', 'h_' + d.id);
       var h = '<h3 id="h_' + d.id + '"><span>' + esc(d.name) + ' <span class="pill tag">' + esc(d.pre) + '</span></span><span class="sc" id="sc_' + d.id + '"></span></h3><div class="bar"><i id="bar_' + d.id + '"></i></div>';
       ITEMS.filter(function (it) { return it.dom === d.id; }).forEach(function (it) {
-        h += '<div class="item"><div class="meta"><span class="pill tag">' + it.id + '</span>' + lvPill(it.lv) + '<span class="pill tag">' + it.pre + '</span></div>' +
+        h += '<div class="item"><div class="meta"><span class="pill tag">' + it.id + '</span>' + lvPill(it.lv) + (keyGroup(it) ? '<span class="pill sell">关键项</span>' : '') + '<span class="pill tag">' + it.pre + '</span></div>' +
           '<div class="txt" id="t_' + it.id + '">' + esc(it.text) + '</div>' +
           '<fieldset class="seg" aria-labelledby="t_' + it.id + '"><legend>' + it.id + ' 实施状态</legend>' +
-          VALS.map(function (v, k) {
+          valsOf(it).map(function (v, k) {
             return '<label><input type="radio" name="q_' + it.id + '" value="' + v + '"' + (ans[it.id] === v ? ' checked' : '') + '><span class="v' + k + '">' + STATE_TXT[v] + '</span></label>';
           }).join('') + '</fieldset></div>';
       });
@@ -279,13 +300,13 @@ function summaryText(ans, date) {
     });
     root.addEventListener('change', function (e) {
       var t = e.target; if (!t || t.type !== 'radio') return;
-      ans[t.name.slice(2)] = parseFloat(t.value); save(); render();
+      ans[t.name.slice(2)] = parse(t.value); save(); render();
     });
   }
   function syncRadios() {
     ITEMS.forEach(function (it) {
       var r = document.querySelectorAll('input[name="q_' + it.id + '"]');
-      for (var i = 0; i < r.length; i++) r[i].checked = parseFloat(r[i].value) === ans[it.id];
+      for (var i = 0; i < r.length; i++) r[i].checked = parse(r[i].value) === ans[it.id];
     });
   }
 
@@ -320,12 +341,12 @@ function summaryText(ans, date) {
     $('cond').innerHTML = '<thead><tr><th>等级</th><th class="num">已实施 / 项数</th><th class="num">需要</th><th>结果</th></tr></thead><tbody>' +
       L.conds.map(function (c) { return '<tr><td>ML' + c.k + '（≤ ML' + c.k + ' 的项）</td><td class="num">' + c.done + ' / ' + c.total + '</td><td class="num">≥ ' + c.need + '</td><td class="' + (c.met ? 'ok' : 'no') + '">' + (c.met ? '满足' : '未满足') + '</td></tr>'; }).join('') + '</tbody>';
     var next = L.conds.filter(function (c) { return c.k === L.level + 1; })[0];
-    $('nextHint').innerHTML = next ? '达到 <strong>ML' + next.k + '</strong> 还需要 <strong>' + (next.need - next.done) + '</strong> 项“已实施”（在 ≤ ML' + next.k + ' 的检查项中）。' : '已达到最高等级 ML4。保持度量和红队验证。';
+    $('nextHint').innerHTML = L.missing.length ? '<strong>等级不高于 ML1</strong>：有 ' + L.missing.length + ' 个关键项没有做到（' + L.missing.map(function (it) { return it.id; }).join('、') + '）。其他项的得分不能抵消。' : next ? '达到 <strong>ML' + next.k + '</strong> 还需要 <strong>' + (next.need - next.done) + '</strong> 项“已实施”（在 ≤ ML' + next.k + ' 的检查项中）。' : '已达到最高等级 ML4。保持度量和红队验证。';
     drawRadar(ds);
     $('domList').innerHTML = DOMAINS.map(function (d) { var p = Math.round(ds[d.id] * 100); return '<span>' + esc(d.name) + '</span><span class="b"><i style="width:' + p + '%"></i></span><span class="p">' + p + '%</span>'; }).join('');
     $('gaps').innerHTML = g.length ? g.map(function (x) {
-      return '<li><span class="pill tag">' + x.it.id + '</span> ' + lvPill(x.it.lv) + ' ' + esc(x.it.text) +
-        '<div class="why">' + esc(domName(x.it.dom)) + '（域得分 ' + Math.round(x.domScore * 100) + '%）· 当前：' + STATE_TXT[x.v] + (x.it.lv > L.level ? ' · 达到 ML' + x.it.lv + ' 所需' : ' · 已达等级的未完成项，优先补齐') + '</div></li>';
+      return '<li><span class="pill tag">' + x.it.id + '</span> ' + lvPill(x.it.lv) + (x.key ? ' <span class="pill sell">关键项</span>' : '') + ' ' + esc(x.it.text) +
+        '<div class="why">' + esc(domName(x.it.dom)) + '（域得分 ' + Math.round(x.domScore * 100) + '%）· 当前：' + STATE_TXT[x.v] + (x.key ? ' · 缺少它时等级不高于 ML1' : x.it.lv > L.level ? ' · 达到 ML' + x.it.lv + ' 所需' : ' · 已达等级的未完成项，优先补齐') + '</div></li>';
     }).join('') : '<li>没有未完成项。</li>';
   }
 

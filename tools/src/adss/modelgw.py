@@ -121,6 +121,11 @@ def disable_model(model: str, reason: str) -> None:
     emit("model_disabled", "modelgw", model=model, reason=reason)
 
 
+def disabled_models() -> set[str]:
+    with db(SCHEMA) as c:
+        return {r[0] for r in c.execute("SELECT model FROM gw_disabled")}
+
+
 def enable_model(model: str) -> None:
     with db(SCHEMA) as c:
         c.execute("DELETE FROM gw_disabled WHERE model=?", (model,))
@@ -380,6 +385,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
     claimed = trust if trust in TRUST else "T4"
     log = {"id": rid, "session": session, "trust": claimed, "trust_claimed": trust if trust in TRUST else "invalid", "agent": "", "user": "",
            "model": "", "data_level": "L1"}
+    running = ""
     try:
         try:
             claims = identity.check(token, AUDIENCE, "model:invoke")
@@ -387,6 +393,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(401, str(e)) from e
         agent = claims["act"]["sub"]
         log |= {"agent": agent, "user": claims["sub"]}
+        running = State().begin(agent, "模型调用")
         if reason := State().killed(agent):
             raise Refused(403, f"Kill Switch 已启用：{reason}")
         if translate is not None:
@@ -405,8 +412,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
         if after > caller.get("max_data_level", "L3"):
             raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
-        with db(SCHEMA) as c:
-            off = {r[0] for r in c.execute("SELECT model FROM gw_disabled")}
+        off = disabled_models()
         usable = [t for t in cfg.models[alias] if t.id not in off and (not cfg.require_registered or assets.approved(t.id, "model"))]
         targets = [t for t in usable if _data_limit(t) >= after]
         if not targets:
@@ -481,6 +487,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         log |= {"decision": "deny", "reason": str(e), "status": e.status}
         raise
     finally:
+        if running:
+            State().end(running)
         emit("model_call", "modelgw", **log, latency_ms=round((time.time() - start) * 1000))
 
 

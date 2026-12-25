@@ -1,6 +1,8 @@
 # AI 应用密钥管理调研
 
-截至 2026 年 12 月 7 日。标记的含义见[调研报告](README.md)第 1 节。控制要求见[第 13 章](../../handbook/chapters/13-identity-access-secrets.md)第 4.5 节。
+> 调研快照，截至 2026-12-07，不再更新。
+
+截至 2026 年 12 月 7 日。标记的含义见[调研资料](README.md)第 1 节。控制要求见[第 13 章](../../handbook/chapters/13-identity-access-secrets.md)第 4.5 节。
 
 ## 1. 对设计的影响
 

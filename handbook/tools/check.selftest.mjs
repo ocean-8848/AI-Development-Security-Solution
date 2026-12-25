@@ -37,6 +37,7 @@ const intoMap = s => swap(MAP, tests(), tests() + s);
 
 const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/adss/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
+const C18 = 'handbook/chapters/18-implementation-roadmap.md', C19 = 'handbook/chapters/19-scenario-tooling.md', MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/chapters/07-agent-automation.md', C12 = 'handbook/chapters/12-ai-output-security.md';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
 const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
@@ -182,6 +183,34 @@ const CASES = [
 
   ...['必须', '不得', '只能', '不计入', '应该'].map(w => [`23 理由中写"${w}"`, () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', `理由：地址${w}先检查。`)); }, new RegExp(`OUT-06 的理由中有规范用语"${w}"`), { sync: true }]),
   ['23 列表中的定义行', () => { const l = line(C05, '- **DEV-06**'); swap(C05, l, l.replace('理由：', '理由：不能跳过确认。')); }, /DEV-06 的理由中有规范用语"不能"/, { sync: true }],
+  ...[['每年演练一次（建议值）。', '每年演练'], ['有效期 ≤ 90 天。', '≤ 90'], ['字段至少包括：时间、会话。', '至少包括'], ['要求：先检查。', '要求：'], ['每天比较一次。', '每天比较'], ['24 小时内完成。', '24 小时内完成']].map(([s, w]) => [`27 理由中写具体要求"${s}"`, () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('证据：', `${s}证据：`)); }, `OUT-06 的理由中有具体要求"${w}`, { sync: true }]),
+  ['27 理由中的事实可以有数字', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('证据：', '至少有三起公开事件与此有关。漏洞可能在公布后一天内被利用。2026 年有 3 个事件在 24 小时内被发现。证据：')); }, null, { sync: true }],
+  ['27 要求中可以写数值', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '每年演练一次（建议值）。理由：')); }, null, { sync: true }],
+
+  ['28 最小配置比矩阵宽', () => swap(C07, line(C07, '| T4 | 记录后放行 | 人工确认 |'), '| T4 | 记录后放行 | 记录后放行 | 不开放 | 不开放 |\n'), /最小配置：T4 × R1 写"记录后放行"，4\.0\.2 节的矩阵是"人工确认"/],
+  ['28 最小配置开放了 R2 但不确认', () => swap(C07, line(C07, '| T3 | 记录后放行 | 记录后放行 |'), '| T3 | 记录后放行 | 记录后放行 | 放行 | 不开放 |\n'), /最小配置：T3 × R2 写"放行"/],
+  ['28 最小配置少一行', () => swap(C07, line(C07, '| T2 | 放行 | 记录后放行 |'), ''), /第 07 章最小配置表的触发来源/],
+  ['28 最小配置改回两条硬规则', () => add(C19, '\n先只实现两条硬规则。\n'), /写了"两条硬规则"/],
+  ['28 最小配置开放一格并与矩阵相同', () => swap(C07, line(C07, '| T3 | 记录后放行 | 记录后放行 |'), '| T3 | 记录后放行 | 记录后放行 | 人工确认 | 不开放 |\n'), null],
+
+  ['29 关键项缺失时不封顶', () => swap(MATURITY, 'level: missing.length ? 1 : level', 'level: level'), /缺少关键项 GOV-01（GC-01），其他全部已实施，得到 ML4/],
+  ['29 关键项写"部分"也算做到', () => swap(MATURITY, "valueOf(ans, it) !== 1 && valueOf(ans, it) !== 'na'; }); }", "valueOf(ans, it) === 0; }); }"), /缺少关键项 GOV-01（GC-01），其他全部已实施，得到 ML4/],
+  ['29 关键项的标记被取消', () => { const l = line(C18, '| GOV-01 | '); swap(C18, l, l.replace('**关键项**。', '')); }, /并且包括资产清单（GOV-01）/, { sync: true }],
+  ['29 新的关键项没有检查项', () => { const l = line(C18, '| IAM-09 | '); swap(C18, l, l.replace('| IAM-09 | ', '| IAM-09 | **关键项**。')); }, /关键项 IAM-09 要有一个 ML2 的检查项/, { sync: true }],
+  ['29 标记改变后没有运行 sync', () => { const l = line(C18, '| IAM-09 | '); swap(C18, l, l.replace('| IAM-09 | ', '| IAM-09 | **关键项**。')); }, /17-audit-checklist-maturity\.md/],
+  ['29 甲组的关键项可以选不适用', () => swap(MATURITY, "return g !== '' && g !== '甲';", "return g !== '';"), /关键项 GOV-01 选"不适用"时得到 ML4/],
+  ['29 没有 Agent 时关键项不能选不适用', () => swap(MATURITY, "return g !== '' && g !== '甲';", 'return false;'), /关键项 AGT-08 选"不适用"时得到 ML1/],
+
+  ['30 T03 只有自报材料也能接受', () => swap(T03, '，并且四项关键结论的独立取证结果都是"已核实"或不适用，见第 Q.2 部分', ''), /"接受"没有要求独立取证/],
+  ['30 T03 少一项独立取证', () => swap(T03, line(T03, '| 数据驻留 | C-01'), ''), /T03 独立取证的关键结论/],
+  ['30 T03 独立取证引用没有的问题', () => swap(T03, '| 子处理者 | D-01、P-06 |', '| 子处理者 | D-01、P-60 |'), /引用了不存在的问题 P-60/],
+  ['30 T03 结论不记录独立取证', () => swap(T03, line(T03, '| 关键结论的独立取证'), ''), /第 S 部分没有记录独立取证的结果/],
+
+  ['31 调研快照没有写截止日期', () => swap('docs/research/axivow.md', '> 调研快照，截至 2026-12-15，不再更新。\n', ''), /axivow\.md 是调研快照：标题下面要写/],
+  ['31 调研快照的日期与目录不同', () => swap('docs/research/axivow.md', '截至 2026-12-15，', '截至 2026-12-25，'), /文件写 2026-12-25，README\.md 写 2026-12-15/],
+  ['31 持续维护的文件写成快照', () => swap('docs/research/components.md', '# 组件调研：K01 至 K33\n', '# 组件调研：K01 至 K33\n\n> 调研快照，截至 2026-12-07，不再更新。\n'), /components\.md 写了快照的截止日期，却列在/],
+  ['31 新的调研文件不说明属于哪一类', () => { put('docs/research/a.md', '# A\n'); add('docs/research/README.md', '\n[A](a.md)\n'); }, /要把 a\.md 写进"目录（持续维护）"或"调研快照"中的一个/],
+
   ['23 要求和证据中可以写规范用语', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '不得跳过检查。理由：').replace('证据：', '证据：必须附日期；')); }, null, { sync: true }],
 
   ['24 发布的工具链接到没有发布的文件', () => swap('handbook/tools/build.mjs', `.replaceAll('href="index.html"', 'href="../index.html#labs"')`, ''), /interactive\/scenario-scoping\.html 的链接 index\.html 没有目标/],
