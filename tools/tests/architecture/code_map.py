@@ -2,7 +2,10 @@
 
 What cannot be read from the text (a module, a member or a table whose name is put together when the code runs) is a finding of its own, see unreadable().
 Nothing is imported or run. Owners are not listed by hand: a table belongs to the module that has its CREATE TABLE, a private member belongs to the module that defines it.
-Every function takes {module name: source text}, so that a test can ask the same questions about a wrong example."""
+Every function takes {module name: source text}, so that a test can ask the same questions about a wrong example.
+
+A tool reaches another tool in one way: a function in its other_tools.py that loads the api.py of that tool, `people().login(…)`. Both are followed to the module
+that defines the member, so neither hides a cycle, a private member or a table. The table COMMANDS of a cli.py counts as imports of the modules that it names."""
 from __future__ import annotations
 
 import ast
@@ -13,7 +16,7 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 
 
 def sources() -> dict[str, str]:
-    """{"adss.gate": text}. A package is named after its folder."""
+    """{"tool_gateway.call_gateway": text}. A package is named after its folder."""
     out = {}
     for f in sorted(SRC.rglob("*.py")):
         parts = f.relative_to(SRC).with_suffix("").parts
@@ -79,6 +82,10 @@ class Module:
         while more := {local: owner for local, value in named if local not in self.modules and (owner := self.module_of(value))}:
             self.modules |= more  # `other = gate` is a second name of the module
         self.bound: dict[int, dict[str, list]] = {}
+        self.tools: dict[str, str] = {}       # local name of a function of other_tools.py → the api module that it returns, see read()
+        if name.endswith(".cli"):
+            for m in _command_modules(self.tree):
+                self._add(f"{self.package}.{m}")
         if self.dynamic:  # a module that loads by name: every text in it that is a module counts as an import
             for _, text in _texts(self.tree):
                 for one in (text, text.partition(LATER)[0], text.rpartition(LATER)[2]):
@@ -94,9 +101,11 @@ class Module:
             self.targets.add(name)
 
     def module_of(self, node) -> str | None:
-        """The module that an expression such as `gate` or `adss.gate` stands for."""
+        """The module that an expression such as `gate` or `tool_gateway.call_gateway` stands for."""
         if isinstance(node, ast.Name):
             return self.modules.get(node.id)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.args and not node.keywords:
+            return self.tools.get(node.func.id)
         if isinstance(node, ast.Attribute):
             dotted = ast.unparse(node)
             return self.modules.get(dotted) or (dotted if dotted in self.all and dotted.split(".")[0] in {m.split(".")[0] for m in self.modules} else None)
@@ -115,14 +124,71 @@ class Module:
         return out
 
 
+def _command_modules(tree) -> list[str]:
+    """The modules that the table COMMANDS of a cli.py names: {"scan": ("component_scan", "help"), …}."""
+    table = next((n.value for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "COMMANDS" for t in n.targets)), None)
+    return [v.elts[0].value for v in table.values if isinstance(v, ast.Tuple) and isinstance(v.elts[0], ast.Constant)] if isinstance(table, ast.Dict) else []
+
+
+OTHER, API = ".other_tools", ".api"
+
+
+def accessors(m: Module) -> dict[str, str]:
+    """The functions of an other_tools.py: name → api module. Exactly `def people(): from reviewer_directory import api; return api`."""
+    out = {}
+    for f in m.tree.body:
+        if isinstance(f, ast.FunctionDef) and len(f.body) == 2 and isinstance(i := f.body[0], ast.ImportFrom) and isinstance(r := f.body[1], ast.Return) \
+                and [(a.name, a.asname) for a in i.names] == [("api", None)] and isinstance(r.value, ast.Name) and r.value.id == "api" and not i.level:
+            out[f.name] = f"{i.module}.api"
+    return out
+
+
 def read(src: dict[str, str]) -> dict[str, Module]:
-    return {name: Module(name, text, set(src)) for name, text in src.items()}
+    mods = {name: Module(name, text, set(src)) for name, text in src.items()}
+    known = {name: accessors(m) for name, m in mods.items() if name.endswith(OTHER)}
+    for m in mods.values():
+        m.tools = {local: api for local, (owner, f) in m.members.items() if (api := known.get(owner, {}).get(f)) in mods}
+    return mods
+
+
+def origin(mods: dict[str, Module], owner: str, member: str) -> tuple[str, str]:
+    """Where a member is defined, when the module only passes it on, as every api.py does."""
+    seen = set()
+    while (owner, member) not in seen and owner in mods and member in mods[owner].members and mods[owner].members[member][0] in mods:
+        seen.add((owner, member))
+        owner, member = mods[owner].members[member]
+    return owner, member
+
+
+def foreign_members(mods: dict[str, Module], m: Module) -> set[tuple[str, str]]:
+    """(api module, member) of every use of another tool. A use without a member counts as the whole api."""
+    out = set()
+    for n in ast.walk(m.tree):
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Call) and (api := m.module_of(n.value)):
+            out.add((api, n.attr))
+    named = {id(n.value.func) for n in ast.walk(m.tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Call) and m.module_of(n.value)}
+    return out | {(m.tools[n.id], "") for n in ast.walk(m.tree) if isinstance(n, ast.Name) and n.id in m.tools and id(n) not in named}
 
 
 # ---------- 1. imports ----------
 
 def imports(src: dict[str, str]) -> dict[str, set[str]]:
-    return {name: m.targets for name, m in read(src).items()}
+    """module → modules that it uses. A use of another tool counts for the module that uses it and the one that defines the member; other_tools.py has no imports of its own then."""
+    mods = read(src)
+    out = {name: set() if name.endswith(OTHER) and accessors(m) else set(m.targets) for name, m in mods.items()}
+    for name, m in mods.items():
+        out[name] |= {origin(mods, api, member)[0] if member else api for api, member in foreign_members(mods, m)} - {name}
+    return out
+
+
+def loads(src: dict[str, str]) -> dict[str, set[str]]:
+    """module → modules that Python loads for it at the latest when its functions run: the api.py of another tool loads everything that it offers."""
+    mods = read(src)
+    out = {name: set() if name.endswith(OTHER) and accessors(m) else set(m.targets) for name, m in mods.items()}
+    for name, m in mods.items():
+        out[name] |= {api for api, _ in foreign_members(mods, m)}
+        out[name] |= {".".join(x.split(".")[:i]) for x in {name, *out[name]} for i in range(1, x.count(".") + 1)} & set(src) - {name}
+    return out
 
 
 def cycles(graph: dict[str, set[str]]) -> list[list[str]]:
@@ -284,14 +350,15 @@ def _values(mods, m: Module, function, node, seen: frozenset = frozenset()) -> t
     texts, whole = {t for _, t in _texts(node)}, True
     for n in ast.walk(node):
         if isinstance(n, ast.Attribute) and (owner := m.module_of(n.value)):
-            key, places = (owner, n.attr), [(mods[owner], None, v) for v in _bindings(mods[owner], mods[owner].tree, n.attr)]
+            owner, member = origin(mods, owner, n.attr)
+            key, places = (owner, member), [(mods[owner], None, v) for v in _bindings(mods[owner], mods[owner].tree, member)]
         elif isinstance(n, ast.Name) and n.id not in m.modules:
             local = _bindings(m, function, n.id) if function else []
             if not local and n.id in _parameters(function):
                 whole = False
                 continue
             if not local and n.id in m.members:
-                owner, member = m.members[n.id]
+                owner, member = origin(mods, *m.members[n.id])
                 key, places = (owner, member), [(mods[owner], None, v) for v in _bindings(mods[owner], mods[owner].tree, member)]
             else:
                 key, places = (m.name, n.id), [(m, function if local else None, v) for v in local or _bindings(m, m.tree, n.id)]
@@ -405,10 +472,12 @@ def foreign_schemas(src: dict[str, str]) -> list[str]:
                 break
         holds[name] = found
     for name, m in mods.items():
-        for owner, member in m.members.values():
+        for owner, member in (origin(mods, *x) for x in m.members.values()):
             if member in holds.get(owner, ()):
                 out.append(f"{name} imports {owner}.{member}")
         for n in ast.walk(m.tree):
-            if isinstance(n, ast.Attribute) and (owner := m.module_of(n.value)) and owner != name and n.attr in holds.get(owner, ()):
-                out.append(f"{name}:{n.lineno} uses {owner}.{n.attr}")
+            if isinstance(n, ast.Attribute) and (via := m.module_of(n.value)):
+                owner, member = origin(mods, via, n.attr)
+                if owner != name and member in holds.get(owner, ()):
+                    out.append(f"{name}:{n.lineno} uses {owner}.{member}")
     return out

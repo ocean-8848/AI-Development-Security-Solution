@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" adss hook --client claude",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" coding-agent-hooks --client claude",
             "timeout": 240,
             "onFailure": "block"
           }
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" adss hook --client claude",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" coding-agent-hooks --client claude",
             "timeout": 120
           }
         ]
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" adss hook --client claude",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" coding-agent-hooks --client claude",
             "timeout": 60
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" adss hook --client claude",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" coding-agent-hooks --client claude",
             "timeout": 60
           }
         ]

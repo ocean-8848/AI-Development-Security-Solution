@@ -1,5 +1,5 @@
-# K01 资产卡片。adss asset add examples/agent-card.yaml
-name: refund-assistant          # 与 gateway.yaml 的 agent、modelgw.yaml 和 egress.yaml 的调用方是同一个对象。资产编号（asset_id）与运行身份（agent_id）的对应关系记在 K12
+# K01 资产卡片。ai-asset-registry add examples/agent-card.yaml
+name: refund-assistant          # 与 tool-call-policy.yaml 的 agent、model-gateway.yaml 和 egress.yaml 的调用方是同一个对象。资产编号（asset_id）与运行身份（agent_id）的对应关系记在 K12
 type: agent
 owners: {business: own, technical: ann}
 max_data_level: L3
@@ -11,8 +11,8 @@ in_business_process: true
 #   exposure: 只对本部门 12 人开放，入口在内网（对应 public）
 #   affects_people_or_money: ……
 #   in_business_process: ……
-local_mcp: true                 # gateway.yaml 用 command 启动两个本地 Server
+local_mcp: true                 # tool-call-policy.yaml 用 command 启动两个本地 Server
 mcp_sandbox: 每个 Server 单独一个容器，只读挂载，不挂载凭证目录   # 示例的写法。演示脚本没有用容器，demo_servers.py 只返回固定的数据
 reads_t4: true
 kill_switch: true
-required_checks: [proto-check, pr-gate, deploy-check, workflow-check]   # 这些检查没有结果时不能批准
+required_checks: [prototype, changes, deployment, workflow]   # 这些检查没有结果时不能批准

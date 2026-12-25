@@ -1,8 +1,8 @@
-"""The commands that people read are the commands that the code has. This uses the parser that `adss` really starts; handbook/tools/check.mjs only reads the source text.
+"""The commands that people read are the commands that the code has. This uses the parsers that the installed programs really start; handbook/tools/check.mjs only reads the source text.
 
 1. P00 and the code name the same commands.
-2. Every `adss …` example in the handbook, the other Markdown pages, the YAML and JSON files, the shell scripts, the image and the messages of the code can be parsed.
-   A command written as a list of words (["adss", "gate", …]) is an example too. Nothing is run.
+2. Every example in the handbook, the other Markdown pages, the YAML and JSON files, the shell scripts, the image and the messages of the code can be parsed.
+   A command written as a list of words (["tool-gateway", "policy", …]) is an example too. Nothing is run.
 3. A file of a kind that this test does not read may not hold a command.
 
 How to write an example, so that this test can read it:
@@ -10,7 +10,7 @@ How to write an example, so that this test can read it:
   a|b      one of several values. Each of them is tried
   [ … ]    an optional part. The example is tried with it and without it
   …        at the end: arguments are left out on purpose. The subcommand and the options that are written must still exist
-A name without arguments (`adss mr-audit`, `adss secrets`) is the name of a tool, not an example. In YAML files it is not accepted: there a person looks for the next step."""
+A name without arguments (`development-review merge-request`) is the name of a tool, not an example. In YAML files it is not accepted: there a person looks for the next step."""
 import argparse
 import ast
 import html
@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from adss import cli
+from tool_commands import PROGRAMS, full_names, parser as parser_of, subcommands
 
 ROOT = Path(__file__).resolve().parents[2]
 P00 = ROOT / "handbook/products/P00-overview.md"
@@ -35,7 +35,7 @@ VALUE = "1"  # stands for <…>, and is a valid text, path and number
 
 @pytest.fixture(scope="module")
 def parser():
-    """The parser of `adss`, with every module loaded. It raises instead of ending the process, and accepts VALUE where only some words are allowed."""
+    """{program: its parser}, with every module loaded. A parser raises instead of ending the process, and accepts VALUE where only some words are allowed."""
     check = argparse.ArgumentParser._check_value
 
     def error(self, message):
@@ -48,26 +48,21 @@ def parser():
     with pytest.MonkeyPatch.context() as m:
         m.setattr(argparse.ArgumentParser, "error", error)
         m.setattr(argparse.ArgumentParser, "_check_value", value)
-        yield cli.parser(cli.COMMANDS)
+        yield {p: parser_of(p) for p in PROGRAMS}
 
 
-def _subs(p) -> dict:
-    return next((a.choices for a in p._actions if isinstance(a, argparse._SubParsersAction)), {})
-
-
-def test_p00_names_every_command_and_no_other(parser):
-    real = set(_subs(parser))
+def test_p00_names_every_command_and_no_other():
     text = P00.read_text(encoding="utf-8")
     cells = re.findall(r"^\| K\d\d \| .*\| ([^|]+) \|$", text, re.M)
     shared = re.search(r"^### [\d.]+ 公共入口\n(.*?)(?=^##)", text, re.M | re.S)[1]
-    cells += re.findall(r"^\| (`[a-z-]+`) \| [^|]+ \|$", shared, re.M)
-    assert real == {c for cell in cells for c in re.findall(r"`([a-z-]+)`", cell)}
+    cells += re.findall(r"^\| (`[a-z -]+`) \| [^|]+ \|$", shared, re.M)
+    assert set(full_names()) == {c for cell in cells for c in re.findall(r"`([a-z -]+)`", cell)}
 
 
 # ---------- read one example ----------
 
 def problem(parser, text: str, names: bool = True) -> str:
-    """Why the example cannot be run, or "". `text` starts after `adss `."""
+    """Why the example cannot be run, or "". `text` starts with the name of the program."""
     text = re.sub(r"<[^<>]*>|\$\$?\{[^}]*\}|\$\$?\w+", VALUE, text)
     text = re.sub(r"(^|\s)#.*", "", text)
     if re.search(r"\[[^\[\]]*\]", text):
@@ -79,24 +74,26 @@ def problem(parser, text: str, names: bool = True) -> str:
         words = list(itertools.takewhile(lambda w: not re.fullmatch(r"[|&;>]+", w), lex))
     except ValueError as e:
         return f"引号不成对：{e}"
-    if "--" in words:  # cli.main() cuts the command of another program off here
+    if "--" in words:  # cli_support.run() cuts the command of another program off here
         words = words[:words.index("--")]
     left_out = bool(words) and words[-1] in ("…", "...")
     if left_out:
         words.pop()
-    p, path = parser, []
-    while words[len(path):] and words[len(path)] in _subs(p):
+    if words[:1] and words[0] not in parser:
+        return f"没有这个程序：{words[0]}"
+    p, path = parser[words[0]], words[:1]
+    while words[len(path):] and words[len(path)] in subcommands(p):
         path.append(words[len(path)])
-        p = _subs(p)[path[-1]]
+        p = subcommands(p)[path[-1]]
     rest = words[len(path):]
-    if left_out or names and not rest and (len(path) == 1 or _subs(p)):
-        if not path or rest and _subs(p):
+    if left_out or names and not rest and (" ".join(path) in full_names() or subcommands(p)):
+        if rest and subcommands(p) and not rest[0].startswith("-"):
             return f"没有这个子命令：{' '.join(words)}"
         known = {o for a in p._actions for o in a.option_strings}
         return "".join(f"没有这个参数：{w} " for w in rest if w.startswith("--") and w.split("=")[0] not in known)
     for one in itertools.product(*(w.split("\x01") for w in words)):
         try:
-            parser.parse_args(list(one))
+            parser[one[0]].parse_args(list(one[1:]))
         except ValueError as e:
             return str(e)
         except SystemExit:  # --help
@@ -106,7 +103,10 @@ def problem(parser, text: str, names: bool = True) -> str:
 
 # ---------- find the examples ----------
 
-RUN = re.compile(r"(?:^|(?<=[\s;&|(]))(?:uv run (?:--[\w-]+(?: tools)? )*)?adss ")
+PROGRAM = "(?:" + "|".join(sorted(PROGRAMS, key=len, reverse=True)) + ")"
+# A task can have the name of a program: in `configuration-checks model-gateway x.yaml` the program is the first one
+TASK = "".join(f"(?<!{name.removesuffix(task)})" for name in full_names() for _, _, task in [name.partition(" ")] if task in PROGRAMS)
+RUN = re.compile(rf"{TASK}(?:^|(?<=[\s;&|(]))(?:uv run (?:--[\w-]+(?: tools)? )*)?({PROGRAM}) ")
 
 
 def in_markdown(text: str):
@@ -115,24 +115,24 @@ def in_markdown(text: str):
     for m in fence.finditer(text):
         for line in re.sub(r"\s*\\\n\s*", " ", m[3]).split("\n"):
             code, _, note = re.sub(r"(^|\s)#", "\0", line, count=1).partition("\0")
-            yield from (code[c.end():] for c in RUN.finditer(code))
+            yield from (code[c.start(1):] for c in RUN.finditer(code))
             yield from in_sentence(note)
     for m in re.finditer(r"(`+)(.+?)\1", fence.sub("", text)):
         span = m[2].replace("\\|", "|")  # in a table
-        yield from (span[c.end():] for c in RUN.finditer(span))
+        yield from (span[c.start(1):] for c in RUN.finditer(span))
 
 
 # In a sentence the example ends where the Chinese text goes on
-SENTENCE = re.compile(r"(?<![\w./-])adss ((?:<[^<>\n]*>|[\x20-\x3b\x3d\x3f-\x5f\x61-\x7e…])+)")
+SENTENCE = re.compile(rf"{TASK}(?<![\w./-])({PROGRAM}) ((?:<[^<>\n]*>|[\x20-\x3b\x3d\x3f-\x5f\x61-\x7e…])+)")
 
 
 def in_sentence(text: str):
     for m in SENTENCE.finditer(html.unescape(text)):
-        e = m[1].strip()
+        e = m[2].strip()
         while e and (e[-1] in ".,;:" or e[-1] in ")]}" and e.count(e[-1]) > e.count("([{"[")]}".index(e[-1])]) or e[-1] in "'\"`" and e.count(e[-1]) % 2):
             e = e[:-1].rstrip()
-        if re.match(r"[a-z]", e):
-            yield e
+        if re.match(r"(?:--)?[a-z]", e):  # a tool with one task starts with an option
+            yield f"{m[1]} {e}"
 
 
 def in_dockerfile(text: str):
@@ -159,8 +159,8 @@ def argv(words: list) -> str | None:
     """The example in a command that is written as a list of words. None when the list starts another program."""
     words = [w if isinstance(w, str) else VALUE for w in words]
     for i, w in enumerate(words):
-        if w == "adss.cli" and words[i - 1:i] == ["-m"] or Path(w).name == "adss" and (i == 0 or STARTER.fullmatch(Path(words[0]).name) and words[i - 1] != "--project"):
-            return shlex.join(words[i + 1:])
+        if Path(w).name in PROGRAMS and (i == 0 or STARTER.fullmatch(Path(words[0]).name) and words[i - 1] != "--project"):
+            return shlex.join([Path(w).name, *words[i + 1:]])
     return None
 
 
@@ -268,23 +268,26 @@ def examples():
                 yield rel, e, how[1]
 
 
-# These files start `adss` themselves. An example that is not found there is a command that nobody checks
-STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, ".github/workflows/adss.yml": 1}
+# These files start a program themselves. An example that is not found there is a command that nobody checks
+STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
+
+
+UNREAD_GAP = r"""["',\s]+"""
 
 
 def unread(text: str) -> str:
     """A command in a file of a kind that has no reader."""
-    m = re.search(rf"(?<![\w./-])adss[\"',\s]+(?:{'|'.join(cli.COMMANDS)})(?![\w-])", text)
+    m = re.search(rf"(?<![\w./-])(?:{'|'.join(c.replace(' ', UNREAD_GAP) for c in full_names() if ' ' in c)})(?![\w-])", text)
     return m[0] if m else ""
 
 
 def test_every_example_can_be_parsed(parser):
     found = list(examples())
-    bad = [f"{f}：adss {e}\n    {why}" for f, e, names in found if (why := problem(parser, e, names))]
+    bad = [f"{f}：{e}\n    {why}" for f, e, names in found if (why := problem(parser, e, names))]
     assert not bad, "\n" + "\n".join(bad)
     assert {Path(f).suffix for f, *_ in found} >= {".md", ".py", ".yaml", ".yml", ".json"} and len(found) > 200, "the examples are not found any more"
-    assert {f: n for f, least in STARTS.items() if (n := sum(f == g for g, *_ in found)) < least} == {}, "a file that starts adss is not checked"
-    assert [e for f, e, _ in found if f == "tools/deploy/Dockerfile"] == ["mr-audit serve --help"], "the command of the image is not checked"
+    assert {f: n for f, least in STARTS.items() if (n := sum(f == g for g, *_ in found)) < least} == {}, "a file that starts a program is not checked"
+    assert [e for f, e, _ in found if f == "tools/deploy/Dockerfile"] == ["development-review merge-request serve --help"], "the command of the image is not checked"
 
 
 def test_no_command_in_a_file_that_is_not_read():
@@ -295,70 +298,73 @@ def test_no_command_in_a_file_that_is_not_read():
 # ---------- the check fails when it should ----------
 
 @pytest.mark.parametrize("text", [
-    "mr-audit", "secrets", "secrets put …", "secrets put <名称> --agent <Agent> --owner <负责人>   # 值从终端读取", "secrets scan . --history && echo ok", "install skill <目录[#ref]> --client claude|codex",
-    "agent-admit <卡片.yaml> [--package <目录>] [-- <命令>]", 'mr-audit serve --gitlab "$$URL" --group "$$GROUP" --mode "$$MODE"', "id create <Agent> --asset <a> --owner <b> --mode <方式> --grant <c>", "scan --help"])
+    "development-review merge-request", "credential-management", "credential-management put …", "credential-management put <名称> --agent <Agent> --owner <负责人>   # 值从终端读取", "credential-management scan . --history && echo ok", "component-trust install skill <目录[#ref]> --client claude|codex",
+    "agent-assessment admission <卡片.yaml> [--package <目录>] [-- <命令>]", 'development-review merge-request serve --gitlab "$$URL" --group "$$GROUP" --mode "$$MODE"', "nonhuman-identity agent create <Agent> --asset <a> --owner <b> --mode <方式> --grant <c>", "component-trust scan --help"])
 def test_a_correct_example_passes(parser, text):
     assert problem(parser, text) == ""
 
 
 @pytest.mark.parametrize("text,why", [
-    ("gone", "invalid choice"), ("gone …", "没有这个子命令"), ("secrets gone …", "没有这个子命令"), ("id issue <Agent>", "invalid choice"), ("secrets put", "--agent"), ("secrets scan --history", "path"),
-    ("mr-audit setup --group <群组>", "--hook"), ("mr-audit setup --group <群组> --undo", "--hook"), ("mr-audit setup --gone …", "没有这个参数"), ("secrets scan . --gone", "unrecognized"),
-    ("mr-audit serve --mode warn", "invalid choice"), ("install skill x --client claude|other", "other"), ("secrets put <名称> [--agent <Agent>]", "--agent"), ("secrets put 'a", "引号")])
+    ("component-trust gone", "invalid choice"), ("component-trust gone …", "没有这个子命令"), ("adss scan .", "没有这个程序"), ("credential-management gone …", "没有这个子命令"), ("nonhuman-identity agent issue <Agent>", "invalid choice"), ("credential-management put", "--agent"), ("credential-management scan --history", "path"),
+    ("development-review merge-request setup --group <群组>", "--hook"), ("development-review merge-request setup --group <群组> --undo", "--hook"), ("development-review merge-request setup --gone …", "没有这个参数"), ("credential-management scan . --gone", "unrecognized"),
+    ("development-review merge-request serve --mode warn", "invalid choice"), ("component-trust install skill x --client claude|other", "other"), ("credential-management put <名称> [--agent <Agent>]", "--agent"), ("credential-management put 'a", "引号")])
 def test_a_wrong_example_fails(parser, text, why):
     assert why in problem(parser, text)
 
 
 def test_a_yaml_file_needs_the_whole_command(parser):
-    assert problem(parser, "id", names=False) and not problem(parser, "id list", names=False)
+    assert problem(parser, "nonhuman-identity agent", names=False) and not problem(parser, "nonhuman-identity agent list", names=False)
+
+
+P = "content-provenance"  # stands for every program
 
 
 def test_examples_are_found_where_people_read_them():
-    assert list(in_markdown("```bash\n# adss a\ncd x && uv run adss b \\\n  --c <d>\nadss e; adss f\n```\n`adss g --h a\\|b` <!-- `adss i` --> adss j\n")) == ["a", "b --c <d>", "e; adss f", "f", "g --h a|b"]
-    assert list(in_python('"""adss a"""\nx = f"先运行 adss b {y} --c，再试"\nz = "用 adss d <名称> 轮换" "（adss e）"  # adss f …\n')) == ["b <value> --c", "d <名称>", "e", "f …"]
-    assert list(in_sentence("- {manual: 运行 adss a b}\ncmd: [sh, 'adss c \"$X\"']\n不是由 adss 安装，useradd adss && x")) == ["a b", 'c "$X"']
+    assert list(in_markdown("```bash\n# content-provenance a\ncd x && uv run content-provenance b \\\n  --c <d>\ncontent-provenance e; content-provenance f\n```\n`content-provenance g --h a\\|b` <!-- `content-provenance i` --> content-provenance j\n")) == [f"{P} {x}" for x in ("a", "b --c <d>", "e; content-provenance f", "f", "g --h a|b")]
+    assert list(in_python('"""content-provenance a"""\nx = f"先运行 content-provenance b {y} --c，再试"\nz = "用 content-provenance d <名称> 轮换" "（content-provenance e）"  # content-provenance f …\n')) == [f"{P} {x}" for x in ("b <value> --c", "d <名称>", "e", "f …")]
+    assert list(in_sentence("- {manual: 运行 content-provenance a b}\ncmd: [sh, 'content-provenance c \"$X\"']\n不是由 content-provenance 安装，useradd content-provenance && x")) == [f"{P} a b", f'{P} c "$X"']
 
 
 @pytest.mark.parametrize("text,want", [
-    ('CMD ["adss", "mr-audit", "serve", "--help"]', ["mr-audit serve --help"]),
-    ('ENTRYPOINT ["/app/bin/adss"]\nCMD ["gate", "run", "x y.yaml"]', ["gate run 'x y.yaml'"]),
-    ('CMD ["adss", \\\n  "gone"]', ["gone"]),
-    ('ENTRYPOINT ["sh", "-c"]\nCMD ["adss gone"]', ["gone"]),
-    ('CMD ["adss", "a"]\nFROM x\nCMD ["adss", "b"]', ["a", "b"]),
-    ('CMD adss gone\nRUN useradd adss && x', ["gone"])])
+    ('CMD ["content-provenance", "mr-audit", "serve", "--help"]', ["mr-audit serve --help"]),
+    ('ENTRYPOINT ["/app/bin/content-provenance"]\nCMD ["gate", "run", "x y.yaml"]', ["gate run 'x y.yaml'"]),
+    ('CMD ["content-provenance", \\\n  "gone"]', ["gone"]),
+    ('ENTRYPOINT ["sh", "-c"]\nCMD ["content-provenance gone"]', ["gone"]),
+    ('CMD ["content-provenance", "a"]\nFROM x\nCMD ["content-provenance", "b"]', ["a", "b"]),
+    ('CMD content-provenance gone\nRUN useradd content-provenance && x', ["gone"])])
 def test_the_command_of_an_image_is_found(text, want):
-    assert list(in_dockerfile(text)) == want
+    assert list(in_dockerfile(text)) == [f"{P} {x}" for x in want]
 
 
 def test_a_wrong_command_of_an_image_fails(parser):
-    assert "invalid choice" in problem(parser, next(in_dockerfile('CMD ["adss", "mr-audit", "gone"]')), names=False)
+    assert "invalid choice" in problem(parser, next(in_dockerfile('CMD ["content-provenance", "gone"]')), names=False)
 
 
 @pytest.mark.parametrize("read,text", [
-    (in_yaml, "command: [adss, gone, --x]"), (in_yaml, "a:\n  - command:\n      - /app/bin/adss\n      - gone\n      - --x\n"), (in_yaml, "entrypoint: [adss]\ncommand: [gone, --x]"),
-    (in_yaml, "containers: [{command: [adss], args: [gone, --x]}]"), (in_yaml, "command: adss\nargs: [gone, --x]"), (in_yaml, "x: !reference [a, b]\nscript:\n  - adss gone --x\n"),
-    (in_yaml, "run: |\n  adss gone \\\n    --x\n"), (in_yaml, "command: [uv, run, --frozen, adss, gone, --x]"), (in_script, "exec adss gone \\\n  --x\n"),
-    (in_json, '{"mcpServers": {"a": {"command": "adss", "args": ["gone", "--x"]}}}'), (in_json, '{"hooks": [{"command": "X=\\"a\\" uv run adss gone --x"}]}'), (in_json, '{"run": ["adss", "gone", "--x"]}'),
-    (in_python, "run(['adss', 'gone', '--x'])"), (in_python, "run([sys.executable, '-m', 'adss.cli', 'gone', '--x'])"), (in_python, "run(('uv', 'run', 'adss', 'gone', '--x'))")])
+    (in_yaml, "command: [content-provenance, gone, --x]"), (in_yaml, "a:\n  - command:\n      - /app/bin/content-provenance\n      - gone\n      - --x\n"), (in_yaml, "entrypoint: [content-provenance]\ncommand: [gone, --x]"),
+    (in_yaml, "containers: [{command: [content-provenance], args: [gone, --x]}]"), (in_yaml, "command: content-provenance\nargs: [gone, --x]"), (in_yaml, "x: !reference [a, b]\nscript:\n  - content-provenance gone --x\n"),
+    (in_yaml, "run: |\n  content-provenance gone \\\n    --x\n"), (in_yaml, "command: [uv, run, --frozen, content-provenance, gone, --x]"), (in_script, "exec content-provenance gone \\\n  --x\n"),
+    (in_json, '{"mcpServers": {"a": {"command": "content-provenance", "args": ["gone", "--x"]}}}'), (in_json, '{"hooks": [{"command": "X=\\"a\\" uv run content-provenance gone --x"}]}'), (in_json, '{"run": ["content-provenance", "gone", "--x"]}'),
+    (in_python, "run(['content-provenance', 'gone', '--x'])"), (in_python, "run(('uv', 'run', 'content-provenance', 'gone', '--x'))")])
 def test_a_command_is_found_however_it_is_written(parser, read, text):
     found = list(read(text))
-    assert found == ["gone --x"]
+    assert found == [f"{P} gone --x"]
     assert "invalid choice" in problem(parser, found[0], names=False)
 
 
 def test_a_value_that_the_code_puts_in_is_a_value():
-    assert list(in_python("run(['adss', 'scan', str(path), '--llm', 'off'])")) == ["scan 1 --llm off"]
+    assert list(in_python("run(['component-trust', 'scan', str(path), '--llm', 'off'])")) == ["component-trust scan 1 --llm off"]
 
 
 def test_a_list_for_another_program_is_not_ours():
-    assert list(in_yaml("command: [grep, adss, file]\nstages: [adss-audit]\nargs: [--project, adss]")) == []
+    assert list(in_yaml("command: [grep, content-provenance, file]\nstages: [content-provenance-audit]\nargs: [--project, content-provenance]")) == []
 
 
-@pytest.mark.parametrize("text", ['run = "adss gate run x"', '["adss", "gate"]', "$ adss   mr-audit serve"])
+@pytest.mark.parametrize("text", ['run = "tool-gateway policy run x"', '["tool-gateway", "policy"]', "$ development-review   merge-request serve"])
 def test_a_command_in_an_unknown_kind_of_file_is_seen(text):
     assert unread(text)
 
 
-@pytest.mark.parametrize("text", ['name = "adss-tools"', "src/adss/gate.py", "adss.cli:main", "adss gateway"])
+@pytest.mark.parametrize("text", ['name = "adss-tools"', "src/tool_gateway/call_gateway.py", "adss.cli:main", "adss gateway"])
 def test_other_uses_of_the_name_are_not_commands(text):
     assert not unread(text)

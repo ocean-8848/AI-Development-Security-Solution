@@ -5,7 +5,7 @@
 | 部分 | 内容 | 状态 |
 |---|---|---|
 | 安全方案 [`handbook/`](handbook/README.md) | 29 章。每条控制写明要求、理由和证据。附模板、路线图和交互工具 | 可以使用。分级、数值和基线是本方案的设计，没有用真实企业验证 |
-| 安全产品 [`tools/`](tools/README.md) | 33 个组件的最小版本，共用命令 `adss` | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
+| 安全产品 [`tools/`](tools/README.md) | 33 个组件的最小版本，每个工具有自己的命令 | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
 
 **核心想法只有一个：** 模型会被它读到的内容误导，所以关键决定由模型之外的程序做出。程序看两件事：内容从哪里来（T0–T4），动作有多危险（R0–R3）。
 
@@ -18,8 +18,8 @@
 
 - **向个人或企业交付 Agent**：[第 20 章第 6.5 节](handbook/chapters/20-product-lifecycle.md)从员工电脑讲到客户退出；用 [T01 第 14.1 节](handbook/templates/T01-ai-system-intake-review.md)记录分环境验收结果。
 
-- **macOS 本机盘点**：在 `tools/` 运行 `ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console`。打开终端打印的本地地址。
-- **企业 AI 终端盘点**：[产品需求与试点验收](docs/agent-security.md) · [Axivow 源码对照](docs/research/axivow.md)。在 `tools/` 运行 `uv run adss shadow fleet examples/fleet.json`。样本有待复核项，预期退出码为 1。
+- **macOS 本机盘点**：在 `tools/` 运行 `ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console`。打开终端打印的本地地址。
+- **企业 AI 终端盘点**：[产品需求与试点验收](docs/agent-security.md) · [Axivow 源码对照](docs/research/axivow.md)。在 `tools/` 运行 `uv run endpoint-inventory fleet examples/fleet.json`。样本有待复核项，预期退出码为 1。
 
 - **保护 AI**：从[业务方案和三个上线案例](handbook/chapters/19-scenario-tooling.md)选一个场景，再用[基线验收表](handbook/chapters/17-audit-checklist-maturity.md)第 3.4 节抽查。
 - **用 AI 做安全**：从[试点评估](handbook/chapters/22-ai-for-security.md)比较人工与辅助流程的质量和成本。
@@ -31,8 +31,8 @@
 | 看要治理哪些层面，有没有遗漏 | [第 01 章](handbook/chapters/01-landscape-threat-model.md)第 2 节；下载后打开[分层治理地图](handbook/interactive/governance-map.html) | 15 分钟 |
 | 在一个小团队里马上行动 | [第 18 章](handbook/chapters/18-implementation-roadmap.md) 2.3 节：首周五件事 | 15 分钟 |
 | 给一个 AI 场景定级，并拿到控制清单 | 下载仓库后在浏览器打开 [定级工具](handbook/interactive/scenario-scoping.html) | 10 分钟 |
-| 让 AI 按公司的规范写代码 | [第 05 章](handbook/chapters/05-ai-assisted-development.md) 6.6 节；工具是 `adss code-standard` | 10 分钟 |
-| 在每个合并请求上自动审计代码 | [第 25 章](handbook/chapters/25-ai-for-code-security.md) 3.9 节；工具是 `adss mr-audit` | 10 分钟 |
+| 让 AI 按公司的规范写代码 | [第 05 章](handbook/chapters/05-ai-assisted-development.md) 6.6 节；工具是 `development-review coding-standard` | 10 分钟 |
+| 在每个合并请求上自动审计代码 | [第 25 章](handbook/chapters/25-ai-for-code-security.md) 3.9 节；工具是 `development-review merge-request` | 10 分钟 |
 | 看产品运行 | 下面的命令 | 5 分钟 |
 | 修改方案或代码 | [CLAUDE.md](CLAUDE.md)：每个事实在哪里改、怎样检查 | 10 分钟 |
 
@@ -55,7 +55,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
 | [`docs/GOAL-violation-intent.md`](docs/GOAL-violation-intent.md) | 识别和拦截员工 AI 违规行为（K08 的意图识别、K33）的需求、验收标准、进度和结果 | 源文件 |
-| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`adss shadow`）的需求、用法和验收步骤，当前使用。"目标架构"一节没有实现 | 源文件 |
+| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`endpoint-inventory`）的需求、用法和验收步骤，当前使用。"目标架构"一节没有实现 | 源文件 |
 | [`docs/research/`](docs/research/README.md) | 组件调研（持续维护）和调研快照（写明截止日期，不再更新），用来追溯来源 | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
 | `handbook/chapters/` | 方案正文。控制要求只在这里定义 | 源文件，有生成的部分 |
@@ -69,7 +69,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
 | `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
-| `tools/src/` | 产品代码，都在 `tools/src/adss/`。一个组件由一个或几个模块实现，少数模块服务两个组件。共用模块和入口没有组件编号。对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
+| `tools/src/` | 产品代码。每个目录是一个工具，目录名就是命令名（下划线换成连字符）。`inspection_runtime/` 和 `security_policies/` 由各工具共用，`command_compat/` 只转发旧命令。一个组件由一个或几个模块实现，少数模块服务两个组件。共用模块和入口没有组件编号。对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
 | `tools/tests/` | 自动化测试 | 源文件 |
 | `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置 | 源文件 |
 | `tools/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动 | 源文件 |

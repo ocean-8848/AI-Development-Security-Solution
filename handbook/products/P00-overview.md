@@ -13,7 +13,7 @@
 | 词 | 含义 |
 |---|---|
 | 组件 | 方案中的一个能力位置，编号 K01 到 K33。编号不随实现变化 |
-| ADSS 产品 | 本方案自己实现的最小版本（MVP），代码在仓库的 `tools/` 目录。全部产品共用一个命令 `adss` |
+| ADSS 产品 | 本方案自己实现的最小版本（MVP），代码在仓库的 `tools/` 目录。每个产品有自己的命令，名称说明它的用途 |
 | 业界产品 | 可以采购或引入的商业产品和开源项目，见 [P09 业界产品对照与选型](P09-market.md) |
 
 ADSS 产品有三个用途：
@@ -113,7 +113,7 @@ flowchart TB
 
 ## 3. 产品目录
 
-"阶段"是 4+1 控制模型的阶段。"命令"是 `adss` 的子命令。
+"阶段"是 4+1 控制模型的阶段。"命令"写程序和任务，用空格分开，例如 `component-trust scan`。只有一项任务的程序只写名称。
 
 ### 3.1 治理、人员与业务产品
 
@@ -121,12 +121,12 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K01 | [AI 资产与准入平台](P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | 治理 | `asset` |
-| K02 | [影子 AI 发现](P01-governance-people.md#k02) | 从日志中找出未批准的 AI 服务和使用者 | 治理、观测 | `shadow` |
-| K18 | [决策记录与质检平台](P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | 约束、观测 | `decision` |
-| K19 | [内容标识](P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `label` |
-| K21 | [反钓鱼与上报](P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | 观测、响应 | `phish` |
-| K22 | [关键操作带外核验](P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | 约束 | `verify` |
+| K01 | [AI 资产与准入平台](P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | 治理 | `ai-asset-registry` |
+| K02 | [影子 AI 发现](P01-governance-people.md#k02) | 从日志中找出未批准的 AI 服务和使用者 | 治理、观测 | `endpoint-inventory` |
+| K18 | [决策记录与质检平台](P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | 约束、观测 | `decision-review` |
+| K19 | [内容标识](P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `content-provenance` |
+| K21 | [反钓鱼与上报](P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | 观测、响应 | `phishing-response` |
+| K22 | [关键操作带外核验](P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | 约束 | `action-verification` |
 
 ### 3.2 产研流程产品
 
@@ -134,10 +134,10 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K24 | [设计评审助手](P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | 准入 | `design-review` |
-| K25 | [原型与生成应用检查](P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | 准入 | `proto-check` |
-| K23 | [AI 变更闸门](P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | 准入 | `pr-gate` |
-| K20 | [AI 审计工作台](P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | 准入 | `audit`、`mr-audit` |
+| K24 | [设计评审助手](P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | 准入 | `development-review design` |
+| K25 | [原型与生成应用检查](P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | 准入 | `development-review prototype` |
+| K23 | [AI 变更闸门](P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | 准入 | `development-review changes` |
+| K20 | [AI 审计工作台](P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | 准入 | `development-review code`、`development-review merge-request` |
 
 ### 3.3 供应链产品
 
@@ -145,10 +145,10 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `scan`、`model-scan` |
-| K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `registry`、`install`、`status` |
-| K28 | [外部 Agent 准入](P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-admit` |
-| K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `redteam`、`eval` |
+| K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model` |
+| K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust install`、`component-trust installed` |
+| K28 | [外部 Agent 准入](P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
+| K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` |
 
 ### 3.4 运行时产品
 
@@ -156,15 +156,15 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K06 | [模型网关](P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `modelgw` |
-| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `gate`、`mcphub` |
-| K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `guard`、`intent` |
-| K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `rag` |
-| K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `dlp` |
-| K11 | [密钥管理与密钥扫描](P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | 约束、响应 | `secrets` |
-| K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `id`、`offboard` |
-| K14 | [一次性沙箱](P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `sandbox` |
-| K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `egress` |
+| K06 | [模型网关](P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `model-gateway` |
+| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway policy`、`tool-gateway shared-mcp` |
+| K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent` |
+| K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
+| K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |
+| K11 | [密钥管理与密钥扫描](P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | 约束、响应 | `credential-management` |
+| K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding` |
+| K14 | [一次性沙箱](P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `execution-isolation sandbox` |
+| K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress` |
 
 ### 3.5 基线、部署与配置检查产品
 
@@ -172,13 +172,13 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K13 | [研发 Agent 基线管理](P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | 约束 | `baseline`、`code-standard` |
-| K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `baseline`、`aiclient` |
-| K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `runtime` |
-| K32 | [云端研发环境检查](P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `cloud-check` |
-| K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `deploy-check`、`behaviour` |
-| K27 | [工作流编排审计](P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `workflow-check` |
-| K29 | [AI 网关配置审计](P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | 准入 | `gateway-check` |
+| K13 | [研发 Agent 基线管理](P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | 约束 | `configuration-checks baseline`、`development-review coding-standard` |
+| K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `configuration-checks baseline`、`configuration-checks client-access` |
+| K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `configuration-checks runtime` |
+| K32 | [云端研发环境检查](P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `configuration-checks cloud-development` |
+| K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `configuration-checks deployment`、`configuration-checks behaviour-drift` |
+| K27 | [工作流编排审计](P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `configuration-checks workflow` |
+| K29 | [AI 网关配置审计](P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | 准入 | `configuration-checks model-gateway` |
 
 ### 3.6 观测与响应产品
 
@@ -186,9 +186,9 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K16 | [AI 遥测与 SIEM 检测](P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | 观测 | `siem`、`triage` |
-| K33 | [违规意图识别](P06-detect-respond.md#k33) | 关联一名员工的多个 AI 会话，发现不符合公司规范的行为。只告警，不拦截 | 观测 | `insight` |
-| K17 | [止损编排](P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | 响应 | `respond` |
+| K16 | [AI 遥测与 SIEM 检测](P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | 观测 | `incident-response detection`、`incident-response triage` |
+| K33 | [违规意图识别](P06-detect-respond.md#k33) | 关联一名员工的多个 AI 会话，发现不符合公司规范的行为。只告警，不拦截 | 观测 | `incident-response violation-cases` |
+| K17 | [止损编排](P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | 响应 | `incident-response containment` |
 
 ### 3.7 公共入口
 
@@ -196,9 +196,9 @@ flowchart TB
 
 | 命令 | 做什么 |
 |---|---|
-| `people` | 登记批准人和评审人的身份与口令 |
-| `hook` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 |
-| `console` | 在本机网页中查看全部产品的状态，只读 |
+| `reviewer-directory` | 登记批准人和评审人的身份与口令 |
+| `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 |
+| `security-dashboard` | 在本机网页中查看全部产品的状态，只读 |
 
 采购还是自研，见 [P09 业界产品对照与选型](P09-market.md)第 5 节。
 
@@ -220,10 +220,10 @@ flowchart TB
 
 ```bash
 cd tools && uv sync
-uv run python examples/lifecycle.py --llm off   # 从需求到事件处置的完整演示
-uv run adss deploy-check samples/deploy/bad     # 试一个检查
-uv run adss runtime                             # 体检当前环境，不显示凭证的值
-uv run pytest -q                                # 自动化测试，不联网
+uv run python examples/lifecycle.py --llm off               # 从需求到事件处置的完整演示
+uv run configuration-checks deployment samples/deploy/bad   # 试一个检查
+uv run configuration-checks runtime                         # 体检当前环境，不显示凭证的值
+uv run pytest -q                                            # 自动化测试，不联网
 ```
 
 使用自己的 OpenAI 兼容端点：
@@ -233,7 +233,7 @@ export ADSS_LLM_BASE_URL=http://127.0.0.1:3425/v1
 export ADSS_LLM_MODELS=模型1,模型2          # 前一个失败时使用下一个
 ```
 
-> 💡 注意：`scan`、`audit` 和 `design-review` 默认调用大模型。被检查的内容会发送给模型服务，发送前先脱敏。没有批准的模型服务时，`scan` 使用 `--llm off`。
+> 💡 注意：`component-trust scan`、`development-review code` 和 `development-review design` 默认调用大模型。被检查的内容会发送给模型服务，发送前先脱敏。没有批准的模型服务时，`component-trust scan` 使用 `--llm off`。
 
 ## 6. 统一的设计规则
 

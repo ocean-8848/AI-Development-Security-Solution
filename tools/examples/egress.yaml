@@ -1,4 +1,4 @@
-# K15。adss egress serve examples/egress.yaml
+# K15。execution-isolation egress serve examples/egress.yaml
 agents:
   refund-assistant: {allow: [api.example.com], private: [], mode: block}
   coding-agent: {allow: [github.com, "*.githubusercontent.com", pypi.org, files.pythonhosted.org], mode: audit}   # 先观察，再改为 block

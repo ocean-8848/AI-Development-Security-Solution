@@ -1,4 +1,4 @@
-# 公司规范。adss intent check examples/norms.yaml '<命令>'
+# 公司规范。content-protection intent check examples/norms.yaml '<命令>'
 # 规范写“允许什么”。不在清单中的目标都算偏离，所以出现新的外部平台时不需要改规则。
 evidence_days: 30   # 命中规范的调用保留一小段脱敏原文，加密保存，到期删除。0 表示不保存
 norms:

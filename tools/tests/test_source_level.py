@@ -5,12 +5,14 @@ import json
 import pytest
 from conftest import KNOWN
 from test_data import gw  # noqa: F401 - fixture
-from test_gate import engine, memory_engine, use
-from test_intent import norms  # noqa: F401 - fixture
-from test_mcphub import EXAMPLE, hub, login  # noqa: F401 - fixture
+from test_call_gateway import engine, memory_engine, use
+from test_tool_call_intent import norms  # noqa: F401 - fixture
+from test_shared_mcp_gateway import EXAMPLE, hub, login  # noqa: F401 - fixture
 from test_stop_effect import events
 
-from adss import gate, mcphub, modelgw, session
+from model_gateway import conversation_sessions, model_routing
+from security_policies import tool_call_policy
+from tool_gateway import call_gateway, shared_mcp_gateway
 
 # ---------- 3. what a tool is declared to be ----------
 
@@ -20,28 +22,28 @@ CHANGES = [{"change": "delete"}, {"change": "schema"}, {"change": "permission"},
 def load(tmp_path, tool, trust="T4"):
     p = tmp_path / "policy.yaml"
     p.write_text(json.dumps({"agent": "a", "initial_trust": trust, "servers": {"s": {}}, "tools": {"s.t": tool}}))
-    return gate.Policy.load(p)
+    return tool_call_policy.Policy.load(p)
 
 
 @pytest.mark.parametrize("fact", CHANGES, ids=str)
 @pytest.mark.parametrize("risk,writes", [("R0", None), ("R0", False), ("R0", True), ("R1", False), ("R2", False), ("R3", False)])
 def test_a_declaration_that_contradicts_itself_does_not_load(tmp_path, fact, risk, writes):
-    with pytest.raises(gate.PolicyError, match="矛盾"):
+    with pytest.raises(tool_call_policy.PolicyError, match="矛盾"):
         load(tmp_path, {"risk": risk, **fact, "production": True, **({} if writes is None else {"writes": writes})})
 
 
 @pytest.mark.parametrize("risk,writes", [("R0", True), ("R2", False), ("R3", False)])
 def test_a_level_that_contradicts_writes_does_not_load(tmp_path, risk, writes):
-    with pytest.raises(gate.PolicyError, match="矛盾"):
+    with pytest.raises(tool_call_policy.PolicyError, match="矛盾"):
         load(tmp_path, {"risk": risk, "writes": writes, "change": "none"})
 
 
 @pytest.mark.parametrize("fact", CHANGES, ids=str)
 def test_a_change_without_the_word_writes_is_a_write(tmp_path, fact):
     """The policy object can also be made by code, so the level does not rest on the loader alone."""
-    for tool in (gate.ToolPolicy("R1", external=False, store="none", **fact), gate.ToolPolicy("R0", external=False, store="none", production=True, **fact)):
-        assert gate._writes(tool)
-        assert gate.Engine(gate.Policy("a", {"s": {}}, {"s.t": tool}, "T4")).decide("s.t", {}).action in ("deny", "needs_approval")
+    for tool in (tool_call_policy.ToolPolicy("R1", external=False, store="none", **fact), tool_call_policy.ToolPolicy("R0", external=False, store="none", production=True, **fact)):
+        assert tool_call_policy.writes_something(tool)
+        assert call_gateway.Engine(tool_call_policy.Policy("a", {"s": {}}, {"s.t": tool}, "T4")).decide("s.t", {}).action in ("deny", "needs_approval")
 
 
 def test_the_catalog_of_the_shared_gateway_has_the_same_rule(tmp_path):
@@ -50,8 +52,8 @@ def test_the_catalog_of_the_shared_gateway_has_the_same_rule(tmp_path):
     name = next(n for n, t in raw["tools"].items() if t["risk"] == "R0")
     raw["tools"][name] |= {"change": "delete", "production": True}
     (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), "utf-8")
-    with pytest.raises((mcphub.HubError, gate.PolicyError), match="矛盾"):
-        mcphub.Catalog.load(tmp_path / "c.yaml")
+    with pytest.raises((shared_mcp_gateway.HubError, tool_call_policy.PolicyError), match="矛盾"):
+        shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml")
 
 
 # ---------- 3. what an approval is for ----------
@@ -83,7 +85,7 @@ async def test_a_changed_catalog_reaches_a_person_who_is_already_connected(hub):
     eng.trust, calls = "T2", eng.calls
     hub.cat.tools[tool] = copy.copy(hub.cat.tools[tool])
     hub.cat.tools[tool].risk = "R3"
-    with pytest.raises(mcphub.HubError):
+    with pytest.raises(shared_mcp_gateway.HubError):
         await hub.call(login("dev"), "cli", tool, {"builds": [1]})
     assert len(hub.sent) == 1 and hub.engines["dev"].policy.tools[tool].risk == "R3"
     assert hub.engines["dev"].trust == "T2" and hub.engines["dev"].calls >= calls, "a new policy is not a new session"
@@ -94,7 +96,7 @@ async def test_a_changed_catalog_reaches_a_person_who_is_already_connected(hub):
 @pytest.mark.parametrize("depth", [1, 2, 4])
 @pytest.mark.parametrize("read_by", ["first", "middle"])
 def test_a_derived_task_takes_what_its_ancestors_read_later(depth, read_by):
-    s = gate.State()
+    s = call_gateway.State()
     s.start_task("t0")
     for i in range(depth):
         s.start_task(f"t{i + 1}", f"t{i}")
@@ -108,7 +110,7 @@ def test_a_derived_task_takes_what_its_ancestors_read_later(depth, read_by):
 
 
 def test_a_new_authorisation_is_the_only_border():
-    s = gate.State()
+    s = call_gateway.State()
     s.start_task("a")
     s.start_task("b", "a", person="ann", checked="工单系统中的原始单据")
     s.start_task("c", "b")
@@ -119,10 +121,10 @@ def test_a_new_authorisation_is_the_only_border():
 
 
 def test_a_relation_to_something_unknown_or_in_a_circle():
-    s = gate.State()
+    s = call_gateway.State()
     s.start_task("a")
     s.start_task("b", "a")
-    from adss.store import db
+    from inspection_runtime.state_store import db
     with db() as c:
         c.execute("UPDATE gate_sources SET detail=? WHERE kind='task' AND name='a'", (json.dumps({"source": "b"}),))
     assert s.source_trust("task", "b") == "T1"  # ends
@@ -148,7 +150,7 @@ def talk(request, gw, norms):
     gw.state["text"] = LONG
 
     def ask(messages, trust="T1", **kw):
-        message = modelgw.handle(gw.cfg, gw.token, {"model": "general", "messages": messages}, trust, **kw)[0]["choices"][0]["message"]
+        message = model_routing.handle(gw.cfg, gw.token, {"model": "general", "messages": messages}, trust, **kw)[0]["choices"][0]["message"]
         e = events("model_call")[-1]
         return message, e["trust"], e["session"]
     return ask
@@ -175,11 +177,11 @@ def test_one_turn_sent_as_two_messages_is_the_same_history(talk):
 def test_both_protocols_give_the_same_history():
     openai = [{"role": "user", "content": "读文件"}, {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read", "arguments": '{"p": 1}'}}]},
               {"role": "tool", "tool_call_id": "c1", "content": "内容"}, {"role": "assistant", "content": "好了"}]
-    anthropic = modelgw.from_anthropic({"max_tokens": 5, "messages": [
+    anthropic = model_routing.from_anthropic({"max_tokens": 5, "messages": [
         {"role": "user", "content": [{"type": "text", "text": "读文件"}]}, {"role": "assistant", "content": [{"type": "tool_use", "id": "c1", "name": "read", "input": {"p": 1}}]},
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": [{"type": "text", "text": "内容"}]}]}, {"role": "assistant", "content": [{"type": "text", "text": "好了"}]}]})[0]["messages"]
-    session.follow("ann", "qa", "S-1", openai[:-1], openai[-1])
-    assert session.locate("ann", "qa", [*anthropic, {"role": "user", "content": "继续"}]) == ("S-1", True)
+    conversation_sessions.follow("ann", "qa", "S-1", openai[:-1], openai[-1])
+    assert conversation_sessions.locate("ann", "qa", [*anthropic, {"role": "user", "content": "继续"}]) == ("S-1", True)
 
 
 @pytest.mark.parametrize("change", [

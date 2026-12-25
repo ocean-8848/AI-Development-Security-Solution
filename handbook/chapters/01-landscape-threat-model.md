@@ -470,16 +470,16 @@ flowchart TB
 
 **能消除的条件。** 下面的后果只在前提成立时不会发生。反例测试只检查 MVP 的机制，不检查企业部署的前提。
 
-- AGT-02：不会发生"Agent 调用白名单以外的工具"。前提：全部工具调用经过网关。反例测试：`tools/tests/test_gate.py::test_budget_kill_whitelist_and_call_limit`。
+- AGT-02：不会发生"Agent 调用白名单以外的工具"。前提：全部工具调用经过网关。反例测试：`tools/tests/test_call_gateway.py::test_budget_kill_whitelist_and_call_limit`。
 - AGT-08：不会发生"读过不可信内容（T4）的会话，自动执行 R2 及以上的操作"。前提：全部工具调用经过网关；来源和操作等级登记正确。反例测试：`tools/tests/test_handoffs.py::test_the_gateway_follows_chapter_07_for_every_combination`。
-- AGT-13：不会发生"一次批准被用于第二个或参数不同的 R3 操作"。前提：批准只在网关中记录和使用。反例测试：`tools/tests/test_gate.py::test_approval_is_single_use_and_bound_to_arguments`。
+- AGT-13：不会发生"一次批准被用于第二个或参数不同的 R3 操作"。前提：批准只在网关中记录和使用。反例测试：`tools/tests/test_call_gateway.py::test_approval_is_single_use_and_bound_to_arguments`。
 - APP-05：不会发生"检索结果中出现提问者无权看的文档"。前提：身份来自登录会话；文档权限与源系统已同步。反例测试：`tools/tests/test_data.py::test_rag_permission_and_tenant`。
 - BIZ-06：不会发生"S3 且不可逆的决定没有人看过就生效"。前提：决定都提交到决策平台；等级和是否可逆填写属实。反例测试：`tools/tests/test_operations.py::test_decision_routing`。
 - GOV-03：不会发生"没有批准的资产取得运行身份"。前提：身份只由登记平台签发，没有别的凭证。反例测试：`tools/tests/test_governance.py::test_wildcard_and_unapproved`。
 - IAM-06：不会发生"签发给一个资源的令牌被另一个资源接受"。前提：每个资源都校验受众；网关不透传令牌。反例测试：`tools/tests/test_governance.py::test_token_exchange`。
 - PDL-10：不会发生"发起人一个人批准并合并自己的 AI 变更"。前提：代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记。反例测试：`tools/tests/test_redblue_round2.py::test_author_cannot_approve_under_another_spelling`。
-- PPL-04：不会发生"只凭一条来信，就完成付款、改账户或重置凭证"。前提：执行系统只接受核验过的请求；登记的号码正确。反例测试：`tools/tests/test_verify.py::test_callback_rules`。
-- PPL-05：不会发生"一个人就完成付款或收款账户变更"。前提：付款系统强制核对两个批准人；两人不共用账号。反例测试：`tools/tests/test_verify.py::test_approvals`。
+- PPL-04：不会发生"只凭一条来信，就完成付款、改账户或重置凭证"。前提：执行系统只接受核验过的请求；登记的号码正确。反例测试：`tools/tests/test_out_of_band_verification.py::test_callback_rules`。
+- PPL-05：不会发生"一个人就完成付款或收款账户变更"。前提：付款系统强制核对两个批准人；两人不共用账号。反例测试：`tools/tests/test_out_of_band_verification.py::test_approvals`。
 - SCM-06：不会发生"批准之后被替换的内容仍能安装"。前提：只用校验哈希和签名的安装入口；签名密钥没有泄露。反例测试：`tools/tests/test_posture.py::test_registry_rejects_and_detects_tampering`。
 - SCM-21：不会发生"不在适用范围内的人从内部市场装上组件"。前提：只能从内部市场安装；安装人的身份属实。反例测试：`tools/tests/test_posture.py::test_registry_audience_limits_who_installs`。
 

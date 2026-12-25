@@ -256,7 +256,7 @@ flowchart TB
 
 ```bash
 # 在员工电脑上只读检查：有没有提供商密钥，请求地址是不是网关，能不能直连提供商
-uv run adss aiclient check --gateway https://ai-gw.example.com --probe
+uv run configuration-checks client-access check --gateway https://ai-gw.example.com --probe
 ```
 
 ### 5.4 敏感信息：拦截、脱敏和可还原替换

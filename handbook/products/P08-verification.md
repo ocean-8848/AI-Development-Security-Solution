@@ -265,9 +265,9 @@
 
 | 顺序 | 工作 | 完成标准 |
 |---|---|---|
-| 1 | 先用只读检查：`deploy-check`、`workflow-check`、`cloud-check`、`gateway-check`、`pr-gate` 接入流水线，只报告不阻断 | 2 周的误报清单 |
+| 1 | 先用只读检查：`configuration-checks` 的 `deployment`、`workflow`、`cloud-development`、`model-gateway`，以及 `development-review changes` 接入流水线，只报告不阻断 | 2 周的误报清单 |
 | 2 | 修正规则后，对高风险发现改为阻断 | 误报率 ≤ 5%（建议值） |
-| 3 | 用 `runtime` 和 `agent-admit` 建立 Agent 环境模板 | 体检没有高风险项 |
+| 3 | 用 `configuration-checks runtime` 和 `agent-assessment admission` 建立 Agent 环境模板 | 体检没有高风险项 |
 | 4 | 把登记文件换成内部仓库（K04），并建立自己的标注样本集 | 客户端只能从内部仓库安装；能按版本报告漏报率和误报率 |
 | 5 | 用采购产品替换 K06、K11、K12、K16，保留策略和事件字段 | 端到端演示在新组件上通过；每次调用能对应到一个人和一个 Agent；本机删除日志不影响证据 |
 | 6 | 网关集中部署，人工确认接入企业审批系统 | 审批人与发起人分离 |

@@ -53,16 +53,16 @@
   "K22": {
     "PPL-04": [
       "test_claims.py::test_ppl04_resets_and_exports_need_a_callback_and_approval",
-      "test_verify.py::test_callback_rules",
-      "test_verify.py::test_payee_change_needs_master_data_and_cooling",
+      "test_out_of_band_verification.py::test_callback_rules",
+      "test_out_of_band_verification.py::test_payee_change_needs_master_data_and_cooling",
       "test_claim_parts.py::test_ppl04_the_number_to_call_never_comes_from_the_request",
       "test_claim_parts.py::test_ppl04_every_kind_of_request_waits_for_the_call"
     ],
     "PPL-05": [
       "test_claim_guards.py::test_ppl05_nobody_approves_their_own_payment",
       "test_claim_guards.py::test_ppl05_a_changed_payee_needs_two_people",
-      "test_verify.py::test_approvals",
-      "test_verify.py::test_callback_rules",
+      "test_out_of_band_verification.py::test_approvals",
+      "test_out_of_band_verification.py::test_callback_rules",
       "test_claim_parts.py::test_ppl05_who_made_the_call_does_not_also_approve"
     ]
   },
@@ -149,15 +149,15 @@
   },
   "K07": {
     "AGT-02": [
-      "test_gate.py::test_budget_kill_whitelist_and_call_limit",
+      "test_call_gateway.py::test_budget_kill_whitelist_and_call_limit",
       "test_claim_parts.py::test_agt02_only_the_exact_name_is_on_the_list"
     ],
     "AGT-08": [
-      "test_gate.py::test_matrix",
-      "test_gate.py::test_taint_only_gets_worse",
+      "test_call_gateway.py::test_matrix",
+      "test_call_gateway.py::test_taint_only_gets_worse",
       "test_handoffs.py::test_the_gateway_follows_chapter_07_for_every_combination",
       "test_claim_parts.py::test_agt08_a_policy_cannot_loosen_any_field_of_the_matrix",
-      "test_gate.py::test_policy_cannot_be_loosened"
+      "test_call_gateway.py::test_policy_cannot_be_loosened"
     ]
   },
   "K09": {
@@ -177,7 +177,7 @@
   },
   "K11": {
     "IAM-22": [
-      "test_appsecrets.py::test_usage_outside_the_gateway",
+      "test_application_key_audit.py::test_usage_outside_the_gateway",
       "test_claim_parts.py::test_iam22_every_day_is_compared_with_all_calls_of_that_day"
     ]
   },
@@ -206,25 +206,25 @@
   },
   "K16": {
     "AUD-25": [
-      "test_triage.py::test_closes_only_when_every_condition_holds",
-      "test_triage.py::test_the_model_can_only_stop_a_closing",
-      "test_triage.py::test_a_later_bad_replay_ends_closing",
-      "test_triage.py::test_a_high_alert_is_never_closed_by_code",
-      "test_triage.py::test_low_confidence_is_only_a_suggestion",
-      "test_triage.py::test_a_failed_query_is_not_an_empty_answer",
-      "test_triage.py::test_orders_in_the_log_go_to_a_person_without_a_model_call",
-      "test_triage.py::test_a_loud_alert_about_the_same_agent_stops_it",
-      "test_triage.py::test_serious_actions_go_to_a_person_even_when_both_models_agree",
-      "test_triage.py::test_needs_a_precedent_from_a_person",
-      "test_triage.py::test_levels_go_up_one_step_with_proof_and_by_security_staff",
-      "test_triage.py::test_closing_stops_until_last_week_is_checked",
-      "test_triage.py::test_a_miss_opens_the_alert_and_ends_closing",
-      "test_triage.py::test_replay_counts_misses_and_saves_the_proof",
-      "test_triage.py::test_aud25_drawn_is_not_checked",
-      "test_triage.py::test_aud25_one_real_attack_before_stops_the_closing",
-      "test_triage.py::test_aud25_an_affected_asset_that_is_not_settled_stops_the_closing",
-      "test_triage.py::test_a_change_while_the_model_thinks_stops_it",
-      "test_triage.py::test_without_a_guide_or_a_model_a_person_decides"
+      "test_alert_triage.py::test_closes_only_when_every_condition_holds",
+      "test_alert_triage.py::test_the_model_can_only_stop_a_closing",
+      "test_alert_triage.py::test_a_later_bad_replay_ends_closing",
+      "test_alert_triage.py::test_a_high_alert_is_never_closed_by_code",
+      "test_alert_triage.py::test_low_confidence_is_only_a_suggestion",
+      "test_alert_triage.py::test_a_failed_query_is_not_an_empty_answer",
+      "test_alert_triage.py::test_orders_in_the_log_go_to_a_person_without_a_model_call",
+      "test_alert_triage.py::test_a_loud_alert_about_the_same_agent_stops_it",
+      "test_alert_triage.py::test_serious_actions_go_to_a_person_even_when_both_models_agree",
+      "test_alert_triage.py::test_needs_a_precedent_from_a_person",
+      "test_alert_triage.py::test_levels_go_up_one_step_with_proof_and_by_security_staff",
+      "test_alert_triage.py::test_closing_stops_until_last_week_is_checked",
+      "test_alert_triage.py::test_a_miss_opens_the_alert_and_ends_closing",
+      "test_alert_triage.py::test_replay_counts_misses_and_saves_the_proof",
+      "test_alert_triage.py::test_aud25_drawn_is_not_checked",
+      "test_alert_triage.py::test_aud25_one_real_attack_before_stops_the_closing",
+      "test_alert_triage.py::test_aud25_an_affected_asset_that_is_not_settled_stops_the_closing",
+      "test_alert_triage.py::test_a_change_while_the_model_thinks_stops_it",
+      "test_alert_triage.py::test_without_a_guide_or_a_model_a_person_decides"
     ]
   }
 }

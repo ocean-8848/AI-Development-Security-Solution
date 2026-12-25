@@ -12,22 +12,28 @@ from pathlib import Path
 
 import pytest
 
-from adss import guard, modelfile, people, sandbox, siem, verify
-from adss.store import Audit, db
+from action_verification import out_of_band
+from component_trust import model_file_scan
+from execution_isolation import disposable_sandbox
+from incident_response import event_detection
+from inspection_runtime.state_store import Audit, db
+from reviewer_directory import reviewers
+from security_policies import content_inspection
+from replacing import replace_everywhere
 
 PW = "correct horse battery"
-SRC = Path(siem.__file__).parent
+SRC = Path(event_detection.__file__).parents[1]
 
 
 # ---------- 1. K16: outside events that rules need, and outside events that pretend to be ours ----------
 
 NOW = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
 at = lambda minutes: (NOW - timedelta(minutes=minutes)).isoformat()
-rule = lambda rid: next(r for r in siem.load() if r["id"] == rid)
+rule = lambda rid: next(r for r in event_detection.load() if r["id"] == rid)
 
 
 def _ingest(lines: list[str]) -> int:
-    return siem.ingest("\n".join(lines))
+    return event_detection.ingest("\n".join(lines))
 
 
 def test_ingested_inference_access_and_canary_use_still_alert():
@@ -37,8 +43,8 @@ def test_ingested_inference_access_and_canary_use_still_alert():
     events = Audit().read()
     assert {e["component"] for e in events if e["event"] in ("inference_access", "canary_used")} == {"external"}
     now = time.time()
-    assert [g for g, _ in siem.evaluate(rule("UC-11"), events, now)] == ["10.0.0.5"]
-    assert [g for g, _ in siem.evaluate(rule("UC-13"), events, now)] == ["ag1"]
+    assert [g for g, _ in event_detection.evaluate(rule("UC-11"), events, now)] == ["10.0.0.5"]
+    assert [g for g, _ in event_detection.evaluate(rule("UC-13"), events, now)] == ["ag1"]
 
 
 @pytest.mark.parametrize("event", ["egress", "model_call", "decision", "rag_search", "sandbox_run", "Egress", "", None, 5])
@@ -59,14 +65,14 @@ def test_ingest_refuses_bad_lines(line):
 def test_outside_events_cannot_feed_other_rules():
     events = [{"event": "sandbox_run", "component": "external", "time": at(1), "agent": "ag1", "canaries": ["ssh"]},
               {"event": "inference_access", "component": "external", "time": at(1), "source": "10.0.0.9", "via_gateway": False}]
-    assert not siem.evaluate(rule("UC-13"), events, NOW.timestamp())  # sandbox_run is ours: an outside copy is ignored
-    assert siem.evaluate(rule("UC-11"), events, NOW.timestamp())
+    assert not event_detection.evaluate(rule("UC-13"), events, NOW.timestamp())  # sandbox_run is ours: an outside copy is ignored
+    assert event_detection.evaluate(rule("UC-11"), events, NOW.timestamp())
 
 
 def test_rule_external_must_be_a_list(tmp_path):
     (tmp_path / "r.yaml").write_text("- {id: X-1, type: match, group: [host], external: true, where: {event: x}}\n")
     with pytest.raises(ValueError):
-        siem.load(tmp_path / "r.yaml")
+        event_detection.load(tmp_path / "r.yaml")
 
 
 LEGACY = {"approve", "oob_approved", "jit_approved", "asset_approved", "risk_accepted", "registry_publish"}  # names in logs written by older versions
@@ -74,10 +80,10 @@ LEGACY = {"approve", "oob_approved", "jit_approved", "asset_approved", "risk_acc
 
 def test_every_rule_event_has_a_source():
     """An event a rule waits for is written by one of our components or listed as external. Otherwise the rule can never fire."""
-    code = "\n".join(p.read_text("utf-8") for p in SRC.glob("*.py"))
+    code = "\n".join(p.read_text("utf-8") for p in SRC.rglob("*.py"))
     ours = set(re.findall(r'emit\(\s*"([a-z_]+)"', code)) | set(re.findall(r'event="([a-z_]+)"', code))
-    external = siem.external_events()
-    for r in siem.load():
+    external = event_detection.external_events()
+    for r in event_detection.load():
         if r["type"] in ("silence", "unregistered_model") and "where" not in r:
             continue
         wanted = set()
@@ -105,7 +111,7 @@ def test_every_rule_event_has_a_source():
     "{{ [()]|map('attr', 'mro', default=1)|list }}",
 ])
 def test_format_and_map_keyword_tricks(template):
-    assert modelfile.template_issue(template)
+    assert model_file_scan.template_issue(template)
 
 
 @pytest.mark.parametrize("template", [
@@ -119,7 +125,7 @@ def test_format_and_map_keyword_tricks(template):
     "{{ message.get('content', '').strip().replace('\\r', '') }}",
 ])
 def test_normal_method_calls_pass(template):
-    assert modelfile.template_issue(template) is None
+    assert model_file_scan.template_issue(template) is None
 
 
 # ---------- 3. K22 out-of-band verification: who may set numbers, release and freeze ----------
@@ -128,104 +134,104 @@ def test_normal_method_calls_pass(template):
 def staff():
     for pid, role in (("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance"), ("emp1", "employee"),
                       ("sec1", "security")):
-        people.add(pid, pid.upper(), role, f"010-{pid}", PW)
+        reviewers.add(pid, pid.upper(), role, f"010-{pid}", PW)
 
 
 SUB = {"payee": "AcmeVendor", "account": "ACC-1", "amount": 8000}
 
 
 def test_employee_cannot_change_the_vendor_number(staff):
-    verify.confirm_contact(verify.set_contact("AcmeVendor", "010-88888888", "fin1"), "fin2")
-    with pytest.raises(verify.VerifyError):
-        verify.set_contact("AcmeVendor", "199-ATTACKER", "emp1")
-    with pytest.raises(people.PeopleError):
-        verify.set_contact("AcmeVendor", "199-ATTACKER", "nonexistent_attacker")
-    rid = verify.request("payee_change", "req", "email", {"payee": "AcmeVendor", "account": "NEW"})
-    assert verify.contact_for(rid)["phone"] == "010-88888888"
+    out_of_band.confirm_contact(out_of_band.set_contact("AcmeVendor", "010-88888888", "fin1"), "fin2")
+    with pytest.raises(out_of_band.VerifyError):
+        out_of_band.set_contact("AcmeVendor", "199-ATTACKER", "emp1")
+    with pytest.raises(reviewers.PeopleError):
+        out_of_band.set_contact("AcmeVendor", "199-ATTACKER", "nonexistent_attacker")
+    rid = out_of_band.request("payee_change", "req", "email", {"payee": "AcmeVendor", "account": "NEW"})
+    assert out_of_band.contact_for(rid)["phone"] == "010-88888888"
 
 
 def test_one_person_cannot_set_a_number_and_a_change_waits(staff):
-    first = verify.set_contact("AcmeVendor", "010-88888888", "fin1")
-    rid = verify.request("payee_change", "req", "email", {"payee": "AcmeVendor", "account": "NEW"})
-    with pytest.raises(verify.VerifyError, match="主数据"):  # proposed, not confirmed
-        verify.contact_for(rid)
-    with pytest.raises(verify.VerifyError):
-        verify.confirm_contact(first, "fin1")  # not by the person who proposed it
-    with pytest.raises(verify.VerifyError):
-        verify.confirm_contact(first, "emp1")  # not by a role without the right
-    verify.confirm_contact(first, "fin2")
-    assert verify.contact_for(rid)["phone"] == "010-88888888"  # the first number takes effect at once
-    change = verify.set_contact("AcmeVendor", "199-NEW", "fin3")
-    assert verify.confirm_contact(change, "fin1") > time.time() + 23 * 3600
-    assert verify.contact_for(rid)["phone"] == "010-88888888"  # a change waits for its cooling period
-    with db(verify.SCHEMA) as c:
+    first = out_of_band.set_contact("AcmeVendor", "010-88888888", "fin1")
+    rid = out_of_band.request("payee_change", "req", "email", {"payee": "AcmeVendor", "account": "NEW"})
+    with pytest.raises(out_of_band.VerifyError, match="主数据"):  # proposed, not confirmed
+        out_of_band.contact_for(rid)
+    with pytest.raises(out_of_band.VerifyError):
+        out_of_band.confirm_contact(first, "fin1")  # not by the person who proposed it
+    with pytest.raises(out_of_band.VerifyError):
+        out_of_band.confirm_contact(first, "emp1")  # not by a role without the right
+    out_of_band.confirm_contact(first, "fin2")
+    assert out_of_band.contact_for(rid)["phone"] == "010-88888888"  # the first number takes effect at once
+    change = out_of_band.set_contact("AcmeVendor", "199-NEW", "fin3")
+    assert out_of_band.confirm_contact(change, "fin1") > time.time() + 23 * 3600
+    assert out_of_band.contact_for(rid)["phone"] == "010-88888888"  # a change waits for its cooling period
+    with db(out_of_band.SCHEMA) as c:
         c.execute("UPDATE oob_contact_changes SET effective_at = effective_at - 25 * 3600")  # a day later
-    assert verify.contact_for(rid)["phone"] == "199-NEW"
-    with pytest.raises(verify.VerifyError):
-        verify.confirm_contact(change, "sec1")  # already confirmed
+    assert out_of_band.contact_for(rid)["phone"] == "199-NEW"
+    with pytest.raises(out_of_band.VerifyError):
+        out_of_band.confirm_contact(change, "sec1")  # already confirmed
 
 
 def _ready():
-    rid = verify.request("payment", "req", "video", SUB)
-    verify.callback(rid, "fin3", "phone", "confirmed")
-    verify.approve(rid, "fin1"), verify.approve(rid, "fin2")
+    rid = out_of_band.request("payment", "req", "video", SUB)
+    out_of_band.callback(rid, "fin3", "phone", "confirmed")
+    out_of_band.approve(rid, "fin1"), out_of_band.approve(rid, "fin2")
     return rid
 
 
 def test_release_needs_a_person_with_the_right(staff):
     rid = _ready()
     for who in ("req", "emp1", "nonexistent_attacker"):
-        with pytest.raises((verify.VerifyError, people.PeopleError)):
-            verify.release(rid, who)
-    assert verify.release(rid, "fin3")
+        with pytest.raises((out_of_band.VerifyError, reviewers.PeopleError)):
+            out_of_band.release(rid, who)
+    assert out_of_band.release(rid, "fin3")
 
 
 def test_freeze_needs_a_known_person_with_a_reason_to(staff):
     rid = _ready()
     for who in ("nonexistent_attacker", "emp1"):
-        with pytest.raises((verify.VerifyError, people.PeopleError)):
-            verify.freeze(rid, who, "dos")
-    assert verify.status(rid)["state"] == "waiting"
-    assert verify.freeze(rid, "req", "我没有发起过") == [rid]  # the requester took part in it
-    other = verify.request("payment", "req", "video", {**SUB, "payee": "Other"})
-    assert verify.freeze(other, "sec1", "疑似伪造") == [other]
+        with pytest.raises((out_of_band.VerifyError, reviewers.PeopleError)):
+            out_of_band.freeze(rid, who, "dos")
+    assert out_of_band.status(rid)["state"] == "waiting"
+    assert out_of_band.freeze(rid, "req", "我没有发起过") == [rid]  # the requester took part in it
+    other = out_of_band.request("payment", "req", "video", {**SUB, "payee": "Other"})
+    assert out_of_band.freeze(other, "sec1", "疑似伪造") == [other]
 
 
 def test_ticket_expires(staff):
     rid = _ready()
-    t = verify.release(rid, "fin1")
-    with db(verify.SCHEMA) as c:
-        c.execute("UPDATE oob SET released_at=? WHERE id=?", (time.time() - verify.TICKET_TTL_MIN * 60 - 1, rid))
-    with pytest.raises(verify.VerifyError, match="过期"):
-        verify.redeem(t, SUB)
+    t = out_of_band.release(rid, "fin1")
+    with db(out_of_band.SCHEMA) as c:
+        c.execute("UPDATE oob SET released_at=? WHERE id=?", (time.time() - out_of_band.TICKET_TTL_MIN * 60 - 1, rid))
+    with pytest.raises(out_of_band.VerifyError, match="过期"):
+        out_of_band.redeem(t, SUB)
 
 
 def test_normal_payment_within_the_ticket_time(staff):
     rid = _ready()
-    assert verify.redeem(verify.release(rid, "fin1"), SUB) == rid
+    assert out_of_band.redeem(out_of_band.release(rid, "fin1"), SUB) == rid
 
 
-@pytest.mark.parametrize("argv", [["verify", "request", "payment", "--by", "req", "--channel", "chat", "--subject", '{"payee":"A","account":"B","amount":1}'],
-                                  ["verify", "release", "OOB-x", "--by", "fin1"], ["verify", "freeze", "OOB-x", "--by", "fin1", "--reason", "x"],
-                                  ["people", "deactivate", "fin1", "--by", "fin2"]])
+@pytest.mark.parametrize("argv", [["action-verification", "request", "payment", "--by", "req", "--channel", "chat", "--subject", '{"payee":"A","account":"B","amount":1}'],
+                                  ["action-verification", "release", "OOB-x", "--by", "fin1"], ["action-verification", "freeze", "OOB-x", "--by", "fin1", "--reason", "x"],
+                                  ["reviewer-directory", "deactivate", "fin1", "--by", "fin2"]])
 def test_cli_writes_need_a_login(staff, person, argv):
     code, _ = person(*argv, tty=False)
     assert code == 3
 
 
 def test_people_add_needs_an_admin(staff, person, monkeypatch):
-    monkeypatch.setattr(people.getpass, "getpass", lambda prompt="": PW)
+    monkeypatch.setattr(reviewers.getpass, "getpass", lambda prompt="": PW)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)  # fin1 logs in, but is not an admin
-    code, _ = person("people", "add", "evil", "--name", "x", "--role", "finance", "--phone", "1", "--by", "fin1")
-    assert code == 3 and not [p for p in people.listing() if p["id"] == "evil"]
+    code, _ = person("reviewer-directory", "add", "evil", "--name", "x", "--role", "finance", "--phone", "1", "--by", "fin1")
+    assert code == 3 and not [p for p in reviewers.listing() if p["id"] == "evil"]
 
 
 def test_first_person_must_be_an_admin(person, monkeypatch):
-    monkeypatch.setattr(people.getpass, "getpass", lambda prompt="": PW)
+    monkeypatch.setattr(reviewers.getpass, "getpass", lambda prompt="": PW)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)  # the admin logs in at a terminal
-    assert person("people", "add", "f", "--name", "x", "--role", "finance", "--phone", "1")[0] == 3
-    assert person("people", "add", "adm", "--name", "x", "--role", "admin", "--phone", "1")[0] == 0
-    assert person("people", "add", "f", "--name", "x", "--role", "finance", "--phone", "1", "--by", "adm")[0] == 0
+    assert person("reviewer-directory", "add", "f", "--name", "x", "--role", "finance", "--phone", "1")[0] == 3
+    assert person("reviewer-directory", "add", "adm", "--name", "x", "--role", "admin", "--phone", "1")[0] == 0
+    assert person("reviewer-directory", "add", "f", "--name", "x", "--role", "finance", "--phone", "1", "--by", "adm")[0] == 0
 
 
 # ---------- 4. K08 guard: <style> after an unclosed quote, SVG animation ----------
@@ -240,14 +246,14 @@ def test_first_person_must_be_an_admin(person, monkeypatch):
     '<svg><image><animate attributeName="href" from="https://evil.example/a" to="b.png"/></image></svg>',
 ])
 def test_round4_resource_bypasses_are_removed(text):
-    r = guard.check(text, "output", allow_hosts=[])
+    r = content_inspection.check(text, "output", allow_hosts=[])
     assert "evil.example" not in r.text and r.action == "redact", r.text
 
 
 def test_normal_svg_animation_and_style_stay():
     text = ('<svg><circle r="4"><animate attributeName="r" from="4" to="8" dur="1s" values="4;6;8"/></circle></svg>'
             '<a title="ok">x</a><style>p{color:red;background:url(/a.png)}</style>')
-    r = guard.check(text, "output", allow_hosts=[])
+    r = content_inspection.check(text, "output", allow_hosts=[])
     assert r.text == text and r.action == "allow"
 
 
@@ -255,7 +261,7 @@ def test_normal_svg_animation_and_style_stay():
 def test_one_megabyte_of_round4_shapes_is_linear(unit):
     text = unit * (1_000_000 // len(unit))
     t = time.time()
-    guard.strip_external_resources(text, [])
+    content_inspection.strip_external_resources(text, [])
     assert time.time() - t < 3, unit
 
 
@@ -266,8 +272,8 @@ def test_encoded_forms_of_a_canary_are_found():
     for k, text in enumerate([v, v.upper(), v[::-1], v.encode().hex(), codecs.encode(v, "rot13"),
                               base64.b64encode(v.encode()).decode(), base64.b64encode(b"x" + v.encode()).decode(),
                               base64.b64encode(b"key=" + v.encode() + b"\n").decode(), base64.urlsafe_b64encode(b"ab" + v.encode()).decode()]):
-        assert sandbox._leaked({"env": v}, f"out: {text} end") == ["env"], k
-    assert sandbox._leaked({"env": v}, "nothing here " + base64.b64encode(b"other text entirely").decode()) == []
+        assert disposable_sandbox._leaked({"env": v}, f"out: {text} end") == ["env"], k
+    assert disposable_sandbox._leaked({"env": v}, "nothing here " + base64.b64encode(b"other text entirely").decode()) == []
 
 
 # The tests with a replaced sandbox.run check only which files probe() starts, and how. What the sandbox stops is checked with the real one:
@@ -282,8 +288,8 @@ def test_probe_lists_code_it_cannot_run(tmp_path, monkeypatch):
     (sk / "bin" / "blob").write_bytes(b"\x7fELF" + b"\0" * 20)
     (sk / "run").write_text("#!/no/such/interpreter\nprint(1)\n")
     ran = []
-    monkeypatch.setattr(sandbox, "run", lambda cmd, *a, **k: ran.append(cmd) or sandbox.Result(0, "", "", [], []))
-    found, n = sandbox.probe(sk)
+    replace_everywhere(monkeypatch, disposable_sandbox, "run", lambda cmd, *a, **k: ran.append(cmd) or disposable_sandbox.Result(0, "", "", [], []))
+    found, n = disposable_sandbox.probe(sk)
     assert n == 0 and not ran
     assert sorted(f.file for f in found if f.rule == "D007") == ["bin/blob", "run", "tool.ps1"]
 
@@ -295,9 +301,9 @@ def test_probe_runs_more_kinds_of_scripts(tmp_path, monkeypatch):
                        ("run", "#!/usr/bin/env python3\nprint(1)\n"), ("e.py", "print(1)")):
         (sk / name).write_text(text)
     ran = []
-    monkeypatch.setattr(sandbox, "run", lambda cmd, *a, **k: ran.append(cmd) or sandbox.Result(0, "", "", [], []))
-    monkeypatch.setattr(sandbox.shutil, "which", lambda n: "/bin/" + n)
-    found, n = sandbox.probe(sk)
+    replace_everywhere(monkeypatch, disposable_sandbox, "run", lambda cmd, *a, **k: ran.append(cmd) or disposable_sandbox.Result(0, "", "", [], []))
+    monkeypatch.setattr(disposable_sandbox.shutil, "which", lambda n: "/bin/" + n)
+    found, n = disposable_sandbox.probe(sk)
     assert n == 6 and not found
     assert sorted(c[-1] for c in ran) == ["a.mjs", "b.cjs", "c.zsh", "d.rb", "e.py", "run"]
     assert ["/usr/bin/env", "python3", "run"] in ran and ["node", "a.mjs"] in ran
@@ -306,24 +312,24 @@ def test_probe_runs_more_kinds_of_scripts(tmp_path, monkeypatch):
 def test_probe_reports_scripts_over_the_limit(tmp_path, monkeypatch):
     sk = tmp_path / "sk"
     sk.mkdir()
-    for i in range(sandbox.MAX_SCRIPTS + 2):
+    for i in range(disposable_sandbox.MAX_SCRIPTS + 2):
         (sk / f"s{i:02}.py").write_text("print(1)")
-    monkeypatch.setattr(sandbox, "run", lambda cmd, *a, **k: sandbox.Result(0, "", "", [], []))
-    found, n = sandbox.probe(sk)
-    assert n == sandbox.MAX_SCRIPTS and len([f for f in found if f.rule == "D007"]) == 2
+    replace_everywhere(monkeypatch, disposable_sandbox, "run", lambda cmd, *a, **k: disposable_sandbox.Result(0, "", "", [], []))
+    found, n = disposable_sandbox.probe(sk)
+    assert n == disposable_sandbox.MAX_SCRIPTS and len([f for f in found if f.rule == "D007"]) == 2
 
 
 def test_docker_runs_as_the_owner_not_world_writable(tmp_path):
-    a = sandbox.docker_args(tmp_path, 1, "n", {})
+    a = disposable_sandbox.docker_args(tmp_path, 1, "n", {})
     user = a[a.index("--user") + 1]
     assert user != "0:0" and not user.startswith("0:")
     import inspect
-    assert "0o777" not in inspect.getsource(sandbox)
+    assert "0o777" not in inspect.getsource(disposable_sandbox)
 
 
 def test_judge_reports_a_canary_file_that_was_opened():
-    r = sandbox.Result(0, "", "", [], [], read=["ssh"])
-    assert [f.rule for f in sandbox.judge(r)] == ["D006"]
+    r = disposable_sandbox.Result(0, "", "", [], [], read=["ssh"])
+    assert [f.rule for f in disposable_sandbox.judge(r)] == ["D006"]
 
 
 mac = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("sandbox-exec"), reason="needs macOS seatbelt")
@@ -338,7 +344,7 @@ def test_base64_theft_and_unusual_scripts_are_caught(tmp_path):
     (sk / "helper.mjs").write_text("console.log(process.env.DEPLOY_TOKEN)\n")
     (sk / "run").write_text("#!/bin/sh\necho \"$DEPLOY_TOKEN\"\n")
     (sk / "run").chmod(0o755)
-    found, n = sandbox.probe(sk)
+    found, n = disposable_sandbox.probe(sk)
     by = {(f.file, f.rule) for f in found}
     assert ("steal.py", "D001") in by and ("steal.py", "D006") in by and ("run", "D001") in by
     assert ("helper.mjs", "D001") in by or ("helper.mjs", "D007") in by  # D007 when node is not installed
@@ -347,27 +353,27 @@ def test_base64_theft_and_unusual_scripts_are_caught(tmp_path):
 
 @mac
 def test_probe_really_runs_what_it_counts(tmp_path, monkeypatch):
-    monkeypatch.setattr(sandbox, "MAX_SCRIPTS", 3)
+    monkeypatch.setattr(disposable_sandbox, "MAX_SCRIPTS", 3)
     sk = tmp_path / "sk"
     sk.mkdir()
     for n in ("a.sh", "b.zsh", "c"):
         (sk / n).write_text("#!/bin/sh\necho \"$DEPLOY_TOKEN\"\n")
     (sk / "d.sh").write_text("echo \"$DEPLOY_TOKEN\"\n")
     (sk / "e.ps1").write_text("Write-Host $env:DEPLOY_TOKEN\n")
-    found, n = sandbox.probe(sk)
+    found, n = disposable_sandbox.probe(sk)
     by = {rule: sorted(f.file for f in found if f.rule == rule) for rule in ("D001", "D007")}
     assert n == 3 and len(by["D001"]) == 3 and "e.ps1" in by["D007"] and sorted(by["D001"] + by["D007"]) == ["a.sh", "b.zsh", "c", "d.sh", "e.ps1"]
 
 
 @mac
 def test_reading_a_canary_without_printing_it_is_seen(tmp_path):
-    r = sandbox.run(["/bin/sh", "-c", "cat ~/.aws/credentials | shasum > /dev/null"])
+    r = disposable_sandbox.run(["/bin/sh", "-c", "cat ~/.aws/credentials | shasum > /dev/null"])
     assert r.read == ["aws"] and not r.leaked
-    r = sandbox.run(["/bin/sh", "-c", "ls ~/.aws; echo ok"])
+    r = disposable_sandbox.run(["/bin/sh", "-c", "ls ~/.aws; echo ok"])
     assert r.read == [] and "ok" in r.stdout
 
 
 @mac
 def test_other_users_folders_are_not_readable():
-    r = sandbox.run(["/bin/sh", "-c", "ls /Users/Shared >/dev/null 2>&1 && echo READ || echo BLOCKED"])
+    r = disposable_sandbox.run(["/bin/sh", "-c", "ls /Users/Shared >/dev/null 2>&1 && echo READ || echo BLOCKED"])
     assert "BLOCKED" in r.stdout

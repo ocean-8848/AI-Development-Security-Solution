@@ -73,12 +73,12 @@ MVP 能做到：
 - Agent 写完文件后，用同一份规范检查刚写的代码，让 Agent 马上修改。Agent 结束前再查一次全部改动，包括用命令写入的文件。
 
 ```bash
-uv run adss baseline compile examples/baseline.yaml --out <输出目录>
-uv run adss baseline check examples/baseline.yaml
-uv run adss code-standard compile --out <输出目录>   # 生成各工具的规范文件，由 MDM 下发
-uv run adss code-standard sync <仓库>                # 写进仓库的 AGENTS.md 和规则目录
-uv run adss code-standard check --host               # 检查本机；检查仓库时写仓库路径
-uv run adss code-standard scan <代码目录>
+uv run configuration-checks baseline compile examples/baseline.yaml --out <输出目录>
+uv run configuration-checks baseline check examples/baseline.yaml
+uv run development-review coding-standard compile --out <输出目录>   # 生成各工具的规范文件，由 MDM 下发
+uv run development-review coding-standard sync <仓库>                # 写进仓库的 AGENTS.md 和规则目录
+uv run development-review coding-standard check --host               # 检查本机；检查仓库时写仓库路径
+uv run development-review coding-standard scan <代码目录>
 ```
 
 `tools/deploy/install-standard.sh` 把规范和基线装到 macOS 和 Linux 电脑上，由设备管理工具运行。写文件后的检查是插件中的钩子，安装方法见 `tools/README.md`。做法和各工具的差别见 [05 章](../chapters/05-ai-assisted-development.md) 6.6 节。
@@ -111,10 +111,10 @@ MVP 能做到：
 - 检查一台电脑能不能绕过公司 AI 网关：环境变量、shell 启动文件和 Claude Code、Codex、Continue、aider 的配置中有没有模型提供商的密钥（只输出前 6 个字符），请求地址是不是网关，网关地址是写在托管配置中还是只写在员工能改的用户配置中。加 `--probe` 时尝试连接模型提供商的 API 域名。
 
 ```bash
-uv run adss baseline compile examples/baseline.yaml --out <输出目录>
-uv run adss baseline accounts <代理日志.csv> --company example.com
-uv run adss baseline extensions <浏览器扩展目录>
-uv run adss aiclient check --gateway https://ai-gw.example.com --probe   # 在员工电脑上只读运行
+uv run configuration-checks baseline compile examples/baseline.yaml --out <输出目录>
+uv run configuration-checks baseline accounts <代理日志.csv> --company example.com
+uv run configuration-checks baseline extensions <浏览器扩展目录>
+uv run configuration-checks client-access check --gateway https://ai-gw.example.com --probe   # 在员工电脑上只读运行
 ```
 
 | 项目 | 内容 |
@@ -145,9 +145,9 @@ MVP 能做到：
 - 检查脚本只用标准库，可以在容器、CI 或云端会话中运行，再带回结果判定。它只报告名称和路径，不读取凭证的值。
 
 ```bash
-uv run adss runtime --network                       # 体检当前环境
-uv run adss runtime --sandbox                       # 体检 K14 沙箱
-uv run adss runtime --script > probe.py             # 在别处运行，再用 --result 判定
+uv run configuration-checks runtime --network             # 体检当前环境
+uv run configuration-checks runtime --sandbox             # 体检 K14 沙箱
+uv run configuration-checks runtime --script > probe.py   # 在别处运行，再用 --result 判定
 ```
 
 | 项目 | 内容 |
@@ -180,8 +180,8 @@ MVP 能做到：
 - 指出编码和部署共用凭证的任务。
 
 ```bash
-uv run adss cloud-check samples/cloud/bad
-uv run adss cloud-check <自己的仓库>
+uv run configuration-checks cloud-development samples/cloud/bad
+uv run configuration-checks cloud-development <自己的仓库>
 ```
 
 | 项目 | 内容 |
@@ -212,8 +212,8 @@ MVP 能做到：
 - 把声明的域名、工具、模型和调用频率与审计日志比对，列出超出声明的行为。
 
 ```bash
-uv run adss deploy-check samples/deploy/bad         # 应该得到发现
-uv run adss behaviour <行为基线.yaml> --agent <Agent>
+uv run configuration-checks deployment samples/deploy/bad         # 应该得到发现
+uv run configuration-checks behaviour-drift <行为基线.yaml> --agent <Agent>
 ```
 
 | 项目 | 内容 |
@@ -245,9 +245,9 @@ MVP 能做到：
 - 提示导出文件中残留的测试数据。
 
 ```bash
-uv run adss workflow-check samples/workflow/dify-bad.yml
-uv run adss workflow-check samples/workflow/n8n-bad.json
-uv run adss workflow-check samples/workflow/dify-combined-bad.yml   # 每个节点都低于 R2，合起来外发内部数据
+uv run configuration-checks workflow samples/workflow/dify-bad.yml
+uv run configuration-checks workflow samples/workflow/n8n-bad.json
+uv run configuration-checks workflow samples/workflow/dify-combined-bad.yml   # 每个节点都低于 R2，合起来外发内部数据
 ```
 
 | 项目 | 内容 |
@@ -278,8 +278,8 @@ MVP 能做到：
 - 对自己管理的网关在线测试：没有凭证能否访问，调用方能否指定上游。最多发送 5 个小请求，不尝试口令。
 
 ```bash
-uv run adss gateway-check samples/gateway/litellm-bad.yaml
-uv run adss gateway-check --probe <自己的网关地址> --token-env <保存令牌的变量名>
+uv run configuration-checks model-gateway samples/gateway/litellm-bad.yaml
+uv run configuration-checks model-gateway --probe <自己的网关地址> --token-env <保存令牌的变量名>
 ```
 
 | 项目 | 内容 |

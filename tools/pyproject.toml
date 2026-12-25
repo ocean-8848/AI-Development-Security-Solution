@@ -1,7 +1,7 @@
 [project]
 name = "adss-tools"
 version = "0.1.0"
-description = "ADSS MVP: runnable versions of the 32 security components in the handbook"
+description = "ADSS MVP: runnable versions of the 33 security components in the handbook, one command for each tool"
 requires-python = ">=3.11"
 dependencies = [
     "fastmcp>=4.2,<5",
@@ -18,7 +18,27 @@ dependencies = [
 ]
 
 [project.scripts]
-adss = "adss.cli:main"
+adss = "command_compat.legacy_entry:main"  # the old name: only passes a call on
+action-verification = "action_verification.cli:main"
+agent-assessment = "agent_assessment.cli:main"
+ai-asset-registry = "ai_asset_registry.cli:main"
+coding-agent-hooks = "coding_agent_hooks.cli:main"
+component-trust = "component_trust.cli:main"
+configuration-checks = "configuration_checks.cli:main"
+content-protection = "content_protection.cli:main"
+content-provenance = "content_provenance.cli:main"
+credential-management = "credential_management.cli:main"
+decision-review = "decision_review.cli:main"
+development-review = "development_review.cli:main"
+endpoint-inventory = "endpoint_inventory.cli:main"
+execution-isolation = "execution_isolation.cli:main"
+incident-response = "incident_response.cli:main"
+model-gateway = "model_gateway.cli:main"
+nonhuman-identity = "nonhuman_identity.cli:main"
+phishing-response = "phishing_response.cli:main"
+reviewer-directory = "reviewer_directory.cli:main"
+security-dashboard = "security_dashboard.cli:main"
+tool-gateway = "tool_gateway.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
@@ -28,7 +48,31 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/adss"]
+packages = [
+    "src/action_verification",
+    "src/agent_assessment",
+    "src/ai_asset_registry",
+    "src/coding_agent_hooks",
+    "src/command_compat",
+    "src/component_trust",
+    "src/configuration_checks",
+    "src/content_protection",
+    "src/content_provenance",
+    "src/credential_management",
+    "src/decision_review",
+    "src/development_review",
+    "src/endpoint_inventory",
+    "src/execution_isolation",
+    "src/incident_response",
+    "src/inspection_runtime",
+    "src/model_gateway",
+    "src/nonhuman_identity",
+    "src/phishing_response",
+    "src/reviewer_directory",
+    "src/security_dashboard",
+    "src/security_policies",
+    "src/tool_gateway",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

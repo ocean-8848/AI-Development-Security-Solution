@@ -7,7 +7,7 @@ services:
     image: adss
     restart: unless-stopped
     env_file: mr-audit.env
-    command: [sh, -c, 'exec adss mr-audit serve --host 0.0.0.0 --gitlab "$$GITLAB_URL" --group "$$GITLAB_GROUP" --mode "$$AUDIT_MODE"']
+    command: [sh, -c, 'exec development-review merge-request serve --host 0.0.0.0 --gitlab "$$GITLAB_URL" --group "$$GITLAB_GROUP" --mode "$$AUDIT_MODE"']
     ports: ["127.0.0.1:8795:8795"]
     volumes: ["data:/data"]          # 队列和审计日志。只运行一个副本
     read_only: true

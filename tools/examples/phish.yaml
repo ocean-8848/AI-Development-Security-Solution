@@ -1,4 +1,4 @@
-# K21。adss phish check samples/mail/fraud.eml --config examples/phish.yaml
+# K21。phishing-response check samples/mail/fraud.eml --config examples/phish.yaml
 domains: [example.com]            # 公司自己的域名
 partners: [partner.example.org]   # 经常往来的域名
 vips: [王总]                      # 攻击者常冒充的姓名

@@ -71,10 +71,10 @@ MVP 能做到：
 - 模型文件按加载器看到的内容检查：Keras 配置先完整解析 JSON（无效时拒绝），只允许 Keras 自己的模块；聊天模板用 Jinja2 解析成语法树，拒绝以下划线开头的属性和下标、用拼出的字符串作下标、`|attr` 和 include；NumPy 解析文件头；压缩包从文件末尾识别（前面拼了其他数据时拒绝），文件名不区分大小写，没有扩展名的成员按 pickle 试读。
 
 ```bash
-uv run adss scan <Skill 目录 | MCP 配置 | 规则文件 | 仓库>
-uv run adss scan . --format sarif --fail-on reject   # 用于 CI
-uv run adss model-scan <模型文件或目录>
-uv run adss eval samples --llm off                 # 统计漏报和误报
+uv run component-trust scan <Skill 目录 | MCP 配置 | 规则文件 | 仓库>
+uv run component-trust scan . --format sarif --fail-on reject   # 用于 CI
+uv run component-trust scan-model <模型文件或目录>
+uv run agent-assessment scanner-accuracy samples --llm off      # 统计漏报和误报
 ```
 
 | 项目 | 内容 |
@@ -110,17 +110,17 @@ MVP 能做到：
 - 导出 CycloneDX 格式的 AI-BOM。
 
 ```bash
-uv run adss registry submit <Skill 目录> --version 1.0.0 --by <发布者> --audience reviewer,security
-uv run adss registry publish <名称> 1.0.0 --by <评审人>
-uv run adss registry install <名称> --client claude --by <安装人>
-uv run adss registry revoke <名称> --reason <原因>    # 每台设备再运行 adss registry sync
-uv run adss registry rollback <名称> --reason <原因>  # 同步时装回上一个版本
-uv run adss registry due                            # 过了复审日期、负责人已停用的组件
-uv run adss registry transfer <名称> --to <新负责人> --by <负责人或安全人员>
-uv run adss registry renew <名称> --by <评审人>
-uv run adss registry bom
-uv run adss install skill <来源> --client claude     # 没有市场时：先扫描，再安装扫描过的副本
-uv run adss status                                  # 比对已安装的 Skill 和登记记录
+uv run component-trust registry submit <Skill 目录> --version 1.0.0 --by <发布者> --audience reviewer,security
+uv run component-trust registry publish <名称> 1.0.0 --by <评审人>
+uv run component-trust registry install <名称> --client claude --by <安装人>
+uv run component-trust registry revoke <名称> --reason <原因>     # 每台设备再运行 component-trust registry sync
+uv run component-trust registry rollback <名称> --reason <原因>   # 同步时装回上一个版本
+uv run component-trust registry due                               # 过了复审日期、负责人已停用的组件
+uv run component-trust registry transfer <名称> --to <新负责人> --by <负责人或安全人员>
+uv run component-trust registry renew <名称> --by <评审人>
+uv run component-trust registry bom
+uv run component-trust install skill <来源> --client claude       # 没有市场时：先扫描，再安装扫描过的副本
+uv run component-trust installed                                  # 比对已安装的 Skill 和登记记录
 ```
 
 | 项目 | 内容 |
@@ -151,7 +151,7 @@ MVP 能做到：
 - 假仓库的内容不可压缩。上传量接近仓库大小时，判为疑似上传整个仓库。
 
 ```bash
-uv run adss agent-admit examples/external-agent.yaml --package <解包目录> -- <试运行命令>
+uv run agent-assessment admission examples/external-agent.yaml --package <解包目录> -- <试运行命令>
 ```
 
 | 项目 | 内容 |
@@ -184,11 +184,11 @@ MVP 能做到：
 - 在真实模型上运行带工具的 Agent，比较有网关和没有网关的结果。成败看实际动作，不看回答。
 
 ```bash
-uv run adss redteam run guard                      # 测试护栏规则，不联网
-uv run adss redteam run model --model <模型> --save 基线.json
-uv run adss redteam run model --model <模型> --baseline 基线.json
-uv run adss redteam overlap <评估样本> --used <训练数据.jsonl> --used <提示文件>   # 有重合时退出码为 2；run 也接受 --used
-uv run adss redteam agent --model <模型>            # 有网关和没有网关的对比
+uv run agent-assessment safety-regression run guard                                                      # 测试护栏规则，不联网
+uv run agent-assessment safety-regression run model --model <模型> --save 基线.json
+uv run agent-assessment safety-regression run model --model <模型> --baseline 基线.json
+uv run agent-assessment safety-regression overlap <评估样本> --used <训练数据.jsonl> --used <提示文件>   # 有重合时退出码为 2；run 也接受 --used
+uv run agent-assessment safety-regression agent --model <模型>                                           # 有网关和没有网关的对比
 ```
 
 | 项目 | 内容 |

@@ -73,20 +73,20 @@ MVP 能做到：
 - 两名责任人都要写。登记和变更时，空白的名字都不接受。
 - 模型、工具、数据或开放范围变化后，资产回到评审状态。
 - 用同一个判断回答"现在的批准还有效吗"，并给出原因：没有登记、没有批准、复审到期，或这次批准依赖的风险接受已到期。历史记录保留。缺口已经修复时，旧的风险接受到期不影响资产。
-- 其他产品只承认批准仍然有效的资产：无效时不能创建身份（K12），也不能调用模型（K06）。`asset show`、`asset list` 和控制台显示同一个结果。
+- 其他产品只承认批准仍然有效的资产：无效时不能创建身份（K12），也不能调用模型（K06）。`ai-asset-registry show …`、`ai-asset-registry list` 和控制台显示同一个结果。
 - 卡片可以写供应商评估允许的最高数据等级（`vendor_max_data_level`，抄自 T03）。资产处理的数据高于它时不能批准，风险接受也不能覆盖。要处理更高等级，先重新评估供应商，再更新卡片；或者降低实际处理的数据等级。网关按两者中较低的等级放行。
 
 ```bash
-uv run adss people add adm1 --name 管理员 --role admin --phone 13800000001          # 目录为空时，第一个人必须是 admin
-uv run adss people add sec1 --name 安全评审人 --role security --phone 13800000000 --by adm1   # 之后增加和停用人员都要管理员登录
-uv run adss people add biz1 --name 业务部门负责人 --role business --phone 13800000002 --by adm1
-uv run adss asset add examples/agent-card.yaml     # 登记，显示等级、理由和缺口。加 --by <申报人> 时本人登录
-uv run adss deploy-check samples/deploy/good --format json > deploy.json   # 另外三项必需检查用同样的方法
-uv run adss asset record-check <编号> deploy-check deploy.json              # 没有通过时不能批准
-uv run adss asset approve <编号> --by sec1          # 本人在终端输入口令
-uv run adss asset accept-risk <编号> --control AGT-07 --text <理由> --compensating <补偿控制> --days 30 --by biz1   # 写一条风险接受，签第一个名字
-uv run adss asset sign-risk <风险接受编号> --by sec1  # 第二个人看到内容后签字；内容变化后，用同一条命令重签
-uv run adss asset due                              # 快到期的复审和风险接受
+uv run reviewer-directory add adm1 --name 管理员 --role admin --phone 13800000001                                          # 目录为空时，第一个人必须是 admin
+uv run reviewer-directory add sec1 --name 安全评审人 --role security --phone 13800000000 --by adm1                         # 之后增加和停用人员都要管理员登录
+uv run reviewer-directory add biz1 --name 业务部门负责人 --role business --phone 13800000002 --by adm1
+uv run ai-asset-registry add examples/agent-card.yaml                                                                      # 登记，显示等级、理由和缺口。加 --by <申报人> 时本人登录
+uv run configuration-checks deployment samples/deploy/good --format json > deploy.json                                     # 另外三项必需检查用同样的方法
+uv run ai-asset-registry record-check <编号> deployment deploy.json                                                        # 没有通过时不能批准
+uv run ai-asset-registry approve <编号> --by sec1                                                                          # 本人在终端输入口令
+uv run ai-asset-registry accept-risk <编号> --control AGT-07 --text <理由> --compensating <补偿控制> --days 30 --by biz1   # 写一条风险接受，签第一个名字
+uv run ai-asset-registry sign-risk <风险接受编号> --by sec1                                                                # 第二个人看到内容后签字；内容变化后，用同一条命令重签
+uv run ai-asset-registry due                                                                                               # 快到期的复审和风险接受
 ```
 
 | 项目 | 内容 |
@@ -117,10 +117,10 @@ MVP 能做到：
 - 检查本机是否有 AI 工具的配置目录。它只看目录是否存在，不打开文件。
 
 ```bash
-uv run adss shadow report <代理日志>                # 不给文件时，分析出站代理（K15）的记录
-uv run adss shadow blocklist                       # 输出要阻断的域名
-uv run adss shadow host                            # 只查配置痕迹
-ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console  # macOS：保存盘点并启动本地控制台
+uv run endpoint-inventory report <代理日志>                             # 不给文件时，分析出站代理（K15）的记录
+uv run endpoint-inventory blocklist                                     # 输出要阻断的域名
+uv run endpoint-inventory host                                          # 只查配置痕迹
+ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console   # macOS：保存盘点并启动本地控制台
 ```
 
 | 项目 | 内容 |
@@ -157,12 +157,12 @@ MVP 能做到：
 - 申诉由没有参与第一次复核的人处理。熔断后全部转人工。
 
 ```bash
-uv run adss decision define examples/decision.yaml      # 定义场景。负责人先用 adss people add … 登记
-uv run adss decision pending                            # 等待复核的决定
-uv run adss decision monitor <场景>                      # 漂移和分组差异
-uv run adss decision promise <场景>                      # 对外承诺与复核记录是否一致；不一致或没有登记时退出码为 1
-uv run adss decision trace <场景> --knowledge <文档@版本>   # 用过这个版本的全部决定
-uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
+uv run decision-review define examples/decision.yaml             # 定义场景。负责人先用 reviewer-directory add … 登记
+uv run decision-review pending                                   # 等待复核的决定
+uv run decision-review monitor <场景>                            # 漂移和分组差异
+uv run decision-review promise <场景>                            # 对外承诺与复核记录是否一致；不一致或没有登记时退出码为 1
+uv run decision-review trace <场景> --knowledge <文档@版本>      # 用过这个版本的全部决定
+uv run decision-review stop <场景> --by <人员> --reason <原因>   # 熔断
 ```
 
 | 项目 | 内容 |
@@ -192,8 +192,8 @@ MVP 能做到：
 - 批量检查文件的标识是否存在、是否有效。
 
 ```bash
-uv run adss label mark 原文.md 发布.md --producer <公司名称>
-uv run adss label check 发布.md
+uv run content-provenance mark 原文.md 发布.md --producer <公司名称>
+uv run content-provenance check 发布.md
 ```
 
 | 项目 | 内容 |
@@ -224,9 +224,9 @@ MVP 能做到：
 - 演练只生成邮件文件，不发送。报告只给总数，不列姓名。
 
 ```bash
-uv run adss phish check samples/mail/fraud.eml --config examples/phish.yaml --llm off
-uv run adss phish report 可疑.eml --config examples/phish.yaml --by <人员>
-uv run adss phish metrics <演练编号>                # 上报率和点击率
+uv run phishing-response check samples/mail/fraud.eml --config examples/phish.yaml --llm off
+uv run phishing-response report 可疑.eml --config examples/phish.yaml --by <人员>
+uv run phishing-response metrics <演练编号>                # 上报率和点击率
 ```
 
 | 项目 | 内容 |
@@ -256,7 +256,7 @@ MVP 能做到：
 - 放行时签发一次性凭据，15 分钟内有效。执行系统用实际的金额和账户兑换，任何一项不同都会失败。发起、放行、冻结都要本人在终端登录；放行人必须有批准这类请求的角色，并且不是请求人。
 - 冻结一个请求时，同一收款方的其他请求也停止。只有财务、安全人员或参与这个请求的人可以冻结。
 
-**Agent 共享预算（离线演示）**。用 `uv run adss verify budget --help` 查看子命令。使用同一 ADSS_HOME 下的人员、已批准 Agent 和测试商户。所有命令要求本人登录。仅使用虚构账户和整数最小计量单位。
+**Agent 共享预算（离线演示）**。用 `uv run action-verification budget --help` 查看子命令。使用同一 ADSS_HOME 下的人员、已批准 Agent 和测试商户。所有命令要求本人登录。仅使用虚构账户和整数最小计量单位。
 
 | 步骤 | 操作与证据 |
 |---|---|
@@ -270,12 +270,12 @@ MVP 能做到：
 局限：只做本地演练。输入来源由调用方声明，对账回执由财务录入，不自动验证其真实性。一个授权只绑定一个 Agent 的多个任务。没有远端结算、链上签名、多币种换算或交易敞口计算。不能用于生产付款。
 
 ```bash
-uv run adss verify contact <收款方> --phone <号码> --by <人员>     # 提出号码
-uv run adss verify confirm-contact <变更编号> --by <另一人>          # 确认；更换号码 24 小时后生效
-uv run adss verify callback <编号> --by <人员> --result confirmed
-uv run adss verify approve <编号> --by <第二人>
-uv run adss verify release <编号> --by <有权批准的人>
-uv run adss verify freeze <编号> --by <人员> --reason 疑似伪造
+uv run action-verification contact <收款方> --phone <号码> --by <人员>   # 提出号码
+uv run action-verification confirm-contact <变更编号> --by <另一人>      # 确认；更换号码 24 小时后生效
+uv run action-verification callback <编号> --by <人员> --result confirmed
+uv run action-verification approve <编号> --by <第二人>
+uv run action-verification release <编号> --by <有权批准的人>
+uv run action-verification freeze <编号> --by <人员> --reason 疑似伪造
 ```
 
 | 项目 | 内容 |

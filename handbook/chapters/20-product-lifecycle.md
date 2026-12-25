@@ -233,10 +233,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - run: adss pr-gate origin/main --requester "$REQUESTER" --approver "$APPROVER"
-      - run: adss proto-check .
-      - run: adss deploy-check deploy/
-      - run: adss workflow-check workflows/
+      - run: development-review changes origin/main --requester "$REQUESTER" --approver "$APPROVER"
+      - run: development-review prototype .
+      - run: configuration-checks deployment deploy/
+      - run: configuration-checks workflow workflows/
 ```
 
 `$REQUESTER` 是让 Agent 开始工作的人。从代码托管平台的接口读取批准人，不要从 PR 正文读取。

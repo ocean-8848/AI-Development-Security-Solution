@@ -12,4 +12,4 @@ RUN uv sync --frozen --no-dev --no-editable --no-cache && useradd -u 10001 -M ad
 ENV PATH=/app/.venv/bin:$PATH ADSS_HOME=/data PYTHONDONTWRITEBYTECODE=1
 USER 10001
 # 没有 ENTRYPOINT：流水线任务要用镜像中的 shell
-CMD ["adss", "mr-audit", "serve", "--help"]
+CMD ["development-review", "merge-request", "serve", "--help"]

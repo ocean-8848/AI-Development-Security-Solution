@@ -81,17 +81,17 @@ MVP 能做到：
 - 每类告警从影子开始，再到建议、自动关闭。升级需要安全人员操作和回放证明。更换模型、提示或指南后，回到影子。允许自动关闭的人离职后，回到建议，由另一名安全人员重新允许。
 
 ```bash
-uv run adss siem run                                # 运行检测规则
-uv run adss siem alerts
-uv run adss siem show <告警编号>
-uv run adss siem ingest <外部事件.jsonl>
-uv run adss siem otel
-uv run adss siem affected <告警编号> <资产> <资产> --by <人员>   # 登记受影响的资产
-uv run adss siem settle <告警编号> <资产> --by <人员> --fix <整改项> --evidence <验证结果>
-uv run adss siem close <告警编号> --by <人员> --note <说明> --verdict benign
-uv run adss triage replay samples/triage/cases.yaml   # 测量漏报和误报，需要模型端点
-uv run adss triage run <告警编号>                     # 分诊一条告警
-uv run adss triage sample                             # 本周要抽查的告警
+uv run incident-response detection run                                             # 运行检测规则
+uv run incident-response detection alerts
+uv run incident-response detection show <告警编号>
+uv run incident-response detection ingest <外部事件.jsonl>
+uv run incident-response detection otel
+uv run incident-response detection affected <告警编号> <资产> <资产> --by <人员>   # 登记受影响的资产
+uv run incident-response detection settle <告警编号> <资产> --by <人员> --fix <整改项> --evidence <验证结果>
+uv run incident-response detection close <告警编号> --by <人员> --note <说明> --verdict benign
+uv run incident-response triage replay samples/triage/cases.yaml                   # 测量漏报和误报，需要模型端点
+uv run incident-response triage run <告警编号>                                     # 分诊一条告警
+uv run incident-response triage sample                                             # 本周要抽查的告警
 ```
 
 | 项目 | 内容 |
@@ -126,11 +126,11 @@ MVP 能做到：
 - 假名的边界：它只防止看告警和案件的人直接看到姓名。网关的模型调用日志要保留员工编号（DET-05），并且与意图事件有相同的会话编号。能读整份审计日志的人可以对应到人，所以审计日志要单独授权（DET-07）。
 
 ```bash
-uv run adss insight run examples/norms.yaml           # 生成案件；--llm off 只用规则
-uv run adss siem run                                  # 变成告警
-uv run adss insight list
-uv run adss insight show <案件>                       # 时间线、依据、合理的解释、缺少的信息
-uv run adss insight reveal <案件> --by <人员> --approver <另一人> --reason <理由>
+uv run incident-response violation-cases run examples/norms.yaml   # 生成案件；--llm off 只用规则
+uv run incident-response detection run                             # 变成告警
+uv run incident-response violation-cases list
+uv run incident-response violation-cases show <案件>               # 时间线、依据、合理的解释、缺少的信息
+uv run incident-response violation-cases reveal <案件> --by <人员> --approver <另一人> --reason <理由>
 ```
 
 | 项目 | 内容 |
@@ -168,12 +168,12 @@ MVP 能做到：
 - 失败的步骤和人工步骤由安全人员逐项确认，写明做了什么。全部步骤完成后，告警才变成已处置；已止损而调查没有做完时，告警仍然打开。
 
 ```bash
-uv run adss respond plan <告警编号>                  # 只显示步骤
-uv run adss respond run <告警编号> --by <安全人员>
-uv run adss respond start <剧本> --alert <告警编号> --by <安全人员>   # 告警没有建议剧本时由人选择，对象从告警中取
-uv run adss respond done <处置编号> <步骤号> --by <安全人员> --note <做了什么，怎样确认生效>
-uv run adss respond verify <处置编号> --by <安全人员>       # 再核实一次自动步骤
-uv run adss respond undo <处置编号> --by <安全人员>
+uv run incident-response containment plan <告警编号>                                   # 只显示步骤
+uv run incident-response containment run <告警编号> --by <安全人员>
+uv run incident-response containment start <剧本> --alert <告警编号> --by <安全人员>   # 告警没有建议剧本时由人选择，对象从告警中取
+uv run incident-response containment done <处置编号> <步骤号> --by <安全人员> --note <做了什么，怎样确认生效>
+uv run incident-response containment verify <处置编号> --by <安全人员>                 # 再核实一次自动步骤
+uv run incident-response containment undo <处置编号> --by <安全人员>
 ```
 
 `run`、`start`、`verify` 和 `done` 的退出码：0 必要止损动作全部确认生效，1 还有必要止损动作没有完成或没有确认生效，或有步骤失败，需要人处理。退出码为 0 时，调查步骤仍然可能没有做完。
@@ -199,5 +199,5 @@ uv run adss respond undo <处置编号> --by <安全人员>
 控制台只监听本机，需要令牌，并检查 Host 请求头。它没有批准和处置按钮：这些动作只能由本人在终端完成，Agent 没有入口。
 
 ```bash
-uv run adss console
+uv run security-dashboard
 ```

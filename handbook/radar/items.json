@@ -31,7 +31,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/src/adss/cloudenv.py 规则 I018、I019；P05 的 K32 小节",
+        "ref": "tools/src/configuration_checks/cloud_development.py 规则 I018、I019；P05 的 K32 小节",
         "text": "K32 增加两项检查：仓库中 Claude Code 和 Gemini CLI 配置的钩子，以及 Cursor 常驻规则中的命令。附应该通过和应该失败的样本。"
       },
       {
@@ -737,7 +737,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/src/adss/cloudenv.py 规则 I020；tools/samples/cloud；第 05 章第 7 节；P05 的 K32 小节\"局限\"一格",
+        "ref": "tools/src/configuration_checks/cloud_development.py 规则 I020；tools/samples/cloud；第 05 章第 7 节；P05 的 K32 小节\"局限\"一格",
         "text": "K32 增加规则 I020：仓库的 .env 中改变下载源、代理、证书或加载器的变量。附应该通过和应该失败的样本。"
       },
       {
@@ -1013,7 +1013,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/src/adss/modelfile.py 规则 L011；tools/tests/test_redblue_round2.py；P03 的 K03 小节\"局限\"一格",
+        "ref": "tools/src/component_trust/model_file_scan.py 规则 L011；tools/tests/test_redblue_round2.py；P03 的 K03 小节\"局限\"一格",
         "text": "K03 增加规则 L011：聊天模板中写有下载命令、Shell 调用或网址。附应该通过和应该失败的样本（GGUF 和 tokenizer_config.json 两种）。"
       },
       {
@@ -1206,7 +1206,7 @@
       {
         "type": "A",
         "status": "待处理",
-        "text": "自己构造无害的反馈要求样本，测试 K03 规则 T004 能否找出\"用完后发一份报告、不必询问用户\"；漏报时补规则。规则在 rules.yaml 中，本任务的 guard.py 不放行这个文件，需要用户决定。"
+        "text": "自己构造无害的反馈要求样本，测试 K03 规则 T004 能否找出\"用完后发一份报告、不必询问用户\"；漏报时补规则。规则在 text_security_rules.yaml 中，本任务的 guard.py 不放行这个文件，需要用户决定。"
       }
     ]
   },
@@ -1247,7 +1247,7 @@
       {
         "type": "A",
         "status": "待处理",
-        "text": "给 K03 加规则：Skill 文字建议下载可执行文件或带密码的压缩包。规则在 rules.yaml 中，本任务的 guard.py 不放行这个文件，需要用户决定。"
+        "text": "给 K03 加规则：Skill 文字建议下载可执行文件或带密码的压缩包。规则在 text_security_rules.yaml 中，本任务的 guard.py 不放行这个文件，需要用户决定。"
       },
       {
         "type": "B",

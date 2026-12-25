@@ -9,7 +9,9 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
-const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
+const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..'), SRC = join(ROOT, 'tools/src');
+// The three modules that share the list of instruction files, and the table of the old commands
+const LIST_USERS = ['component_trust/component_scan', 'development_review/change_checks', 'coding_agent_hooks/client_events'].map(m => `tools/src/${m}.py`), LEGACY = 'tools/src/command_compat/legacy_entry.py';
 const read = p => readFileSync(p, 'utf8');
 const walk = (d, ext) => readdirSync(d, { withFileTypes: true }).flatMap(e =>
   /^(node_modules|dist|\.venv|__pycache__|\.git|\.claude|\.pytest_cache)$/.test(e.name) ? [] :
@@ -63,8 +65,8 @@ about('恢复文件：git checkout HEAD -- <路径>。确实要删除时，同�
   for (const [f, who] of [['README.md', '目录和组件数量的检查'], ['handbook/README.md', '章节目录、结构图和网页首页'], ['handbook/docs/WRITING-GUIDE.md', '网页的写作指南'], ['tools/README.md', '命令表'], ['docs/research/README.md', '调研目录'], ['docs/research/components.md', '产品目录与调研报告的比较'],
     ['handbook/radar/items.json', '研究动态页和各章的"最新动态"'], ['handbook/tools/build.mjs', '构建网页'], ['handbook/tools/shell-head.html', '构建网页'], ['handbook/tools/shell-tail.html', '构建网页'], ['handbook/tools/package.json', '网页指纹'], ['handbook/tools/package-lock.json', '网页指纹和 npm ci'],
     ['handbook/interactive/index.html', '交互工具的卡片'], ['handbook/interactive/assets/common.css', '构建交互工具'], ['handbook/interactive/assets/chapter-links.js', '交互工具的章节链接'],
-    ['tools/tests/claims.json', '"完全做到的控制"的守卫测试'], ['tools/tests/scoping_samples.json', '定级工具、K24 和 K01 的比较'], ['tools/src/adss/cli.py', '命令的比较'], ['tools/src/adss/gate.py', '决策矩阵的比较'], ['tools/src/adss/detections.yaml', '检测用例的比较'],
-    ['tools/src/adss/instruction_files.json', '第 05 章识别清单的比较'], ...['scan', 'prgate', 'hook'].map(m => [`tools/src/adss/${m}.py`, '共用识别清单的检查'])]) lost(f, who);
+    ['tools/tests/claims.json', '"完全做到的控制"的守卫测试'], ['tools/tests/scoping_samples.json', '定级工具、K24 和 K01 的比较'], ['tools/pyproject.toml', '命令的比较'], ['tools/src/security_policies/trust_risk_matrix.py', '决策矩阵的比较'], ['tools/src/incident_response/resources/event_detection_rules.yaml', '检测用例的比较'],
+    ['tools/src/security_policies/resources/instruction_files.json', '第 05 章识别清单的比较'], ...LIST_USERS.map(f => [f, '共用识别清单的检查']), [LEGACY, '旧命令的迁移表']]) lost(f, who);
   // Pages with a number. The rules name them by number; the table of contents gives the full name of a page that is gone
   const index = here('handbook/README.md') ? read(join(HB, 'README.md')) : '', titled = new Map([...index.matchAll(/^\| ([PTI]?\d\d) \| \[[^\]]*\]\(([^)#]+\.md)\)/gm)].map(m => [m[1], m[2]]));
   const WHO = { '01': '分层表、信任等级和控制总数', '02': '度量指标的定义', '03': '五个合规触发条件', '05': '指令文件的识别清单', '07': '决策矩阵和最小配置', 15: '检测用例和事件等级', 17: '审计清单、统计和关键项', 18: '基线、三阶段计划和里程碑', 19: '组件矩阵和三个样板', 22: 'AI 赋能安全的产品目录',
@@ -89,7 +91,7 @@ if (errors.length) stop();
 // Loaded only now, so that a missing script is reported above and not as an error of Node
 const load = f => import(f);
 const { Marked } = await load('marked').catch(() => { expect(false, '没有安装 marked', '', '在 handbook/tools 运行 npm ci'); stop(); });
-const { sourcesHash } = await load('./sources.mjs'), { readTerms } = await load('./terms.mjs'), { stale, uncovered, readProducts } = await load('./sync.mjs'), { declared, registered } = await load('./commands.mjs');
+const { sourcesHash } = await load('./sources.mjs'), { readTerms } = await load('./terms.mjs'), { stale, uncovered, readProducts } = await load('./sync.mjs'), { declared, moved, registered } = await load('./commands.mjs');
 const { LABS, cards } = await load('./labs.mjs'), { draw } = await load('./figures.mjs'), { audit: layers, ROOTS } = await load('./layers.mjs'), { FRAMEWORKS } = await load('./frameworks.mjs'), { auditEffects } = await load('./effects.mjs');
 const { PATHS, auditPaths } = await load('./paths.mjs'), { loadScoping } = await load('./scoping.mjs'), { auditEvidence } = await load('./evidence.mjs'), { auditCases, auditMatrix, readCases } = await load('./cases.mjs');
 const { load: loadRadar, validate: validateRadar } = await load('./radar.mjs'), { DASHED, PLAIN, systemOf } = await load('./codes.mjs'), { readDefinitions } = await load('./definitions.mjs');
@@ -203,18 +205,47 @@ same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录�
   const counts = [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md')].flatMap(p => [...read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)].map(m => [p, m]));
   for (const [p, m] of need(counts, 1, '写"NN 个组件"或"NN 个产品"的位置', 'README.md')) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`, () => at(p, m.index), '改成 P00 产品目录的行数');
 }
-about('命令写在 P00 第 3 节和代码的 register() 中，两边要相同。改完运行 node sync.mjs，tools/README.md 由它更新');
+about('命令写在 P00 第 3 节和各工具的 cli.py 中，两边要相同，写成"程序 子命令"。改完运行 node sync.mjs，tools/README.md 由它更新');
 // Every command that the code registers is in P00, and the other way round
 const { components, shared } = declared(overview), entries = shared.map(([c]) => c), cli = new Set([...components.flatMap(([, , cs]) => cs), ...entries]);
-const { commands: inCli, unreadable, differing } = registered(join(ROOT, 'tools/src/adss'));
-for (const u of unreadable) expect(false, `读不出注册的命令：${u}。写成 sub.add_parser("名称", …) 或 command(sub, "名称", …)`, () => { const [f, code] = u.split('：'); return near(join(ROOT, 'tools/src/adss', f.split(' ')[0]), code, 'def register(', 'COMMANDS = {'); });
-for (const d of differing) expect(false, `命令表与注册不一致：${d}`, () => near(join(ROOT, 'tools/src/adss/cli.py'), `"${d.match(/(?:写明|注册了) (\S+)/)?.[1]}"`, 'COMMANDS = {'), '命令、模块和 cli.py 的 COMMANDS 三处写成一样');
-for (const c of inCli.keys()) expect(cli.has(c), `命令 ${c} 已在 ${inCli.get(c)} 中注册，但 P00 第 3 节没有写`, () => near(join(ROOT, 'tools/src/adss', inCli.get(c)), `"${c}"`, `'${c}'`));
-for (const c of cli) expect(inCli.has(c), `P00 第 3 节写了命令 ${c}，但代码没有注册`, () => near(pageOf('P00'), `\`${c}\``));
+const { commands: inCli, unreadable, differing } = registered(SRC), tableAt = c => near(join(SRC, inCli.get(c).table), `"${c.split(' ')[1] ?? ''}": (`);
+for (const u of unreadable) expect(false, `读不出命令表：${u}。每行写成 "子命令": ("模块", "K00 说明"),`, () => { const [f, code] = u.split('：'); return near(join(SRC, f.split(' ')[0]), code, 'COMMANDS = {'); });
+for (const d of differing) expect(false, `命令表与代码不一致：${d}`, () => { const f = d.match(/\w+\/\w+\.py/)?.[0]; return f && existsSync(join(SRC, f)) ? near(join(SRC, f), 'COMMANDS = {', 'def arguments(') : near(join(ROOT, 'tools/pyproject.toml'), '[project.scripts]'); }, '命令、模块、cli.py 的 COMMANDS 和 pyproject.toml 的入口写成一样');
+for (const c of inCli.keys()) expect(cli.has(c), `命令 ${c} 已在 ${inCli.get(c).table} 中登记，但 P00 第 3 节没有写`, () => tableAt(c));
+// Row by row, not only the two sets: a command that two components share, or that stands in the wrong row, leaves the sets equal
+for (const [c, { components: ks }] of inCli) if (cli.has(c)) {
+  const rows = components.filter(([, , cs]) => cs.includes(c)).map(([k]) => k);
+  expect([...rows].sort().join() === [...ks].sort().join(), `命令 ${c} 在 P00 中属于 ${rows.join('、') || '公共入口'}，在 ${inCli.get(c).table} 中属于 ${ks.join('、') || '公共入口'}`, () => near(pageOf('P00'), `\`${c}\``), '改 P00 第 3 节的"命令"一栏，或者改 COMMANDS 中说明的组件编号');
+}
+for (const c of cli) expect(inCli.has(c), `P00 第 3 节写了命令 ${c}，但没有工具登记它`, () => near(pageOf('P00'), `\`${c}\``));
 expect(components.length === K.length, 'P00 的产品目录有读不出命令的行', () => near(pageOf('P00'), ...K.filter(k => !components.some(c => c[0] === k)).map(k => `| ${k} |`)), '产品目录的每一行写成 | K01 | [名称](链接) | …… | `命令` |');
 for (const [k, , cs] of components) expect(cs.length, `P00 没有写 ${k} 的命令`, () => near(pageOf('P00'), `| ${k} |`));
 for (const c of entries) expect(!components.some(([, , cs]) => cs.includes(c)), `命令 ${c} 既是组件的命令，又是公共入口`, () => near(pageOf('P00'), `| \`${c}\` |`));
 expect(new Set(entries).size === entries.length, 'P00 的公共入口有重复的命令', () => near(pageOf('P00'), `| \`${entries.find((c, i) => entries.indexOf(c) !== i)}\` |`));
+// The old commands of `adss` stand only in the forwarder, in its tests and in the migration section of tools/README.md
+about('改 tools/src/command_compat/legacy_entry.py 的 MOVED，再运行 node sync.mjs');
+const OLD = moved(SRC), TR = join(ROOT, 'tools/README.md'), oldAt = c => near(join(ROOT, LEGACY), `"${c}": `);
+expect(new Set(OLD.map(([a]) => a)).size === OLD.length, '迁移表把一个旧命令写了两次', () => oldAt(OLD.find(([a], i) => OLD.findIndex(x => x[0] === a) !== i)[0]));
+for (const [a, b] of OLD) expect(inCli.has(b), `旧命令 adss ${a} 转到 ${b}，但没有工具登记它`, () => oldAt(a));
+about('改 tools/README.md 的"模块和文件"表：左边是已经不存在的旧位置，右边是现在的位置，每个旧位置一行');
+{
+  const table = read(TR).match(/<!-- moved-files -->\n([\s\S]*?)<!-- \/moved-files -->/)?.[1] ?? '', files = need([...table.matchAll(/^\| `([^`]+)` \| `([^`]+)` \|$/gm)].map(m => [m[1], m[2]]), 80, '迁移表中的模块和文件', 'tools/README.md');
+  expect(files.length === table.split('\n').filter(l => /^\| (?!旧位置)/.test(l)).length, '迁移表有读不出的行', () => near(TR, '<!-- moved-files -->'));
+  files.forEach(([a, b], i) => {
+    expect(!existsSync(join(ROOT, 'tools', a)), `迁移表的旧位置 ${a} 还在`, () => near(TR, `| \`${a}\``));
+    expect(existsSync(join(ROOT, 'tools', b)), `迁移表的新位置 ${b} 不存在`, () => near(TR, `| \`${a}\``));
+    expect(files.findIndex(x => x[0] === a) === i, `迁移表把 ${a} 写了两次`, () => near(TR, `| \`${a}\``));
+  });
+}
+about('改成新命令：对照 tools/README.md 的"从旧命令迁移"');
+{
+  // "由 adss … 生成" stands in files that older versions wrote, see tools/tests/contracts/stored_names.json
+  const form = new RegExp(`(?<![\\w./:-]|由 )adss["'\\s,]+(${OLD.map(([a]) => a).sort((x, y) => y.length - x.length).join('|')})(?![\\w-])|src/adss\\b`, 'g');
+  for (const f of present.filter(f => /\.(md|ya?ml|json|toml|sh|html|css|js|mjs|py|txt|example)$|Dockerfile$/.test(f) && !/^(CLAUDE\.md$|handbook\/dist\/|handbook\/tools\/check\.|docs\/GOAL\.md$|tools\/(tests|samples|src\/command_compat)\/)/.test(f))) {
+    const s = read(join(ROOT, f)), clean = f === 'tools/README.md' ? s.replace(/^## 从旧命令迁移\n[\s\S]*?(?=^## )/m, x => x.replace(/[^\n]/g, ' ')) : s;
+    for (const m of clean.matchAll(form)) expect(false, `${f} 还写着旧的命令或路径：${m[0].replace(/\s+/g, ' ')}`, () => at(join(ROOT, f), m.index));
+  }
+}
 const sectionAt = v => { const [k, c] = v.split(' '), x = sections.find(s => s[0] === k); if (!x) return ''; const from = read(x[2]).indexOf(x[1]), i = x[1].indexOf(`[${c}]`); return at(x[2], from + Math.max(i, 0)); };
 // A product page and the solution chapters name the same controls for a product
 about('改 P01–P06 的产品小节，再运行 node sync.mjs；章节中的表不要手工改');
@@ -237,8 +268,8 @@ for (const [k, cs] of Object.entries(guards)) for (const [c, tests] of Object.en
 }
 
 // 6. Use cases: chapter 15 and the detection rules
-about('检测用例成对添加：第 15 章 5.3 节的表和 tools/src/adss/detections.yaml 各一处');
-same(UC, [...read(join(ROOT, 'tools/src/adss/detections.yaml')).matchAll(/\bid: (UC-\d{2})/g)].map(m => m[1]), '第 15 章与检测规则', v => UC.includes(v) ? near(pageOf('15'), `| ${v} |`) : near(join(ROOT, 'tools/src/adss/detections.yaml'), `id: ${v}`));
+about('检测用例成对添加：第 15 章 5.3 节的表和 tools/src/incident_response/resources/event_detection_rules.yaml 各一处');
+same(UC, [...read(join(ROOT, 'tools/src/incident_response/resources/event_detection_rules.yaml')).matchAll(/\bid: (UC-\d{2})/g)].map(m => m[1]), '第 15 章与检测规则', v => UC.includes(v) ? near(pageOf('15'), `| ${v} |`) : near(join(ROOT, 'tools/src/incident_response/resources/event_detection_rules.yaml'), `id: ${v}`));
 
 // 7. Maturity tool. The page's own list is read, so that a check item which this pattern misses is found
 const MATURITY = join(HB, 'interactive/maturity-assessment.html'), mat = read(MATURITY);
@@ -309,11 +340,11 @@ for (const p of [...industries, ...chapters, ...products, ...templates, join(HB,
 }
 
 // 10. The same rule in text, tool and code
-about('来源是第 07 章 4.0 节的决策矩阵。让 gate.py 和 trust-risk-matrix.html 与它相同');
+about('来源是第 07 章 4.0 节的决策矩阵。让 trust_risk_matrix.py 和 trust-risk-matrix.html 与它相同');
 const word = { 放行: 'allow', 记录后放行: 'allow_log', 人工确认: 'needs_approval', 拒绝: 'deny' };
-const GATE = join(ROOT, 'tools/src/adss/gate.py'), PAGE = join(HB, 'interactive/trust-risk-matrix.html');
+const GATE = join(SRC, 'security_policies/trust_risk_matrix.py'), PAGE = join(HB, 'interactive/trust-risk-matrix.html');
 const matrix = [...ch('07').matchAll(/^\| \*\*(T\d)\*\* [^|]+\|(.+)\|$/gm)].map(m => m[2].split('|').map(c => word[c.replace(/\*/g, '').trim()]));
-const inCode = read(join(ROOT, 'tools/src/adss/gate.py')).match(/^MATRIX[\s\S]*?^[}\])]/m)?.[0] ?? '', words = s => [...s.matchAll(/\b(allow_log|allow|needs_approval|deny)\b/gi)].map(m => m[1].toLowerCase());
+const inCode = read(GATE).match(/^MATRIX[\s\S]*?^[}\])]/m)?.[0] ?? '', words = s => [...s.matchAll(/\b(allow_log|allow|needs_approval|deny)\b/gi)].map(m => m[1].toLowerCase());
 expect(matrix.length === 5 && matrix.flat().every(Boolean), '第 07 章的决策矩阵无法读取', () => near(pageOf('07'), '| **T0**', '### 4.0'), '矩阵要有 T0 至 T4 五行，每行写成 | **T0** 名称 | 四个结论 |');
 // 28. The smallest configuration (section 6.1) opens fewer operations. It never decides less strictly than the matrix, and an open cell is the same
 {
@@ -323,12 +354,12 @@ expect(matrix.length === 5 && matrix.flat().every(Boolean), '第 07 章的决策
   for (const [t, ...row] of min) row.forEach((x, r) => expect(x === '不开放' || x === full(t, r), `第 07 章 6.1 节的最小配置：${t} × R${r} 写"${x}"，4.0.2 节的矩阵是"${full(t, r)}"。只能与矩阵相同，或者写"不开放"`, () => near(pageOf('07'), `| ${t} | ${row.join(' | ')} |`)));
   for (const p of chapters) for (const m of read(p).matchAll(/两条硬规则/g)) expect(false, `${rel(p)} 写了"${m[0]}"：T2、T3 触发的 R2 和 T4 触发的 R1 也要人工确认。缩小开放的操作，不缩小规则（第 07 章 6.1 节）`, () => at(p, m.index));
 }
-expect(words(inCode).join() === matrix.flat().join(), `gate.py 的矩阵与第 07 章不同：${words(inCode)}`, () => near(GATE, 'MATRIX'));
+expect(words(inCode).join() === matrix.flat().join(), `trust_risk_matrix.py 的矩阵与第 07 章不同：${words(inCode)}`, () => near(GATE, 'MATRIX'));
 const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));
 const inTool = [...(tool.match(/var MATRIX = \[[\s\S]*?\];/)?.[0] ?? '').matchAll(/'([^']+)'/g)].map(m => word[m[1]]);
 expect(inTool.join() === matrix.flat().join(), `决策矩阵工具与第 07 章不同：${inTool}`, () => near(PAGE, 'var MATRIX'));
 // The page decides as chapter 07 says for every trust level, base risk, tainted session and amount over the limit: first raise R, then read the matrix.
-// tools/tests/test_handoffs.py runs gate.py over the same combinations
+// tools/tests/test_handoffs.py runs call_gateway.py over the same combinations
 {
   const js = [/^  var DEC = .*$/m, /^  var MATRIX = \[[\s\S]*?\];/m, /^  function decide\([\s\S]*?^  \}/m].map(r => tool.match(r)?.[0]), name = a => Object.keys(word).find(k => word[k] === a);
   expect(js.every(Boolean), '决策矩阵工具的 decide() 无法读取', () => near(PAGE, 'function decide(', 'DEC ='));
@@ -770,17 +801,17 @@ about('名单以第 15 章 5.3 节的"必选"为准。补上缺少的编号，�
 }
 
 // 20. The table of instruction files in chapter 05 is the source. The scan, the merge check and the hook read the same list from one data file
-about('第 05 章 1.2 节的表是来源，tools/src/adss/instruction_files.json 要与它相同');
+about('第 05 章 1.2 节的表是来源，tools/src/security_policies/resources/instruction_files.json 要与它相同');
 {
   const ch05 = read(chapters.find(p => p.includes('/05-'))), table = (ch05.split('\n### 1.2 ')[1] ?? '').split(/\n##+ /)[0];
-  const LISTED = join(ROOT, 'tools/src/adss/instruction_files.json'), list = JSON.parse(read(LISTED)), kinds = { rule: '规则文件', config: 'Agent 配置', context: '说明文件' };
+  const LISTED = join(ROOT, 'tools/src/security_policies/resources/instruction_files.json'), list = JSON.parse(read(LISTED)), kinds = { rule: '规则文件', config: 'Agent 配置', context: '说明文件' };
   same(new Set(Object.keys(kinds)), new Set(Object.keys(list)), 'check.mjs 与 instruction_files.json 的类别', v => near(LISTED, `"${v}"`), '同时更新 instruction_files.json、第 05 章的表和 check.mjs 中的 kinds');
   for (const [k, name] of Object.entries(kinds)) {
     const cell = table.match(new RegExp(`^\\| ${name} \\|([^|]*)\\|`, 'm'))?.[1];
     expect(cell, `第 05 章 1.2 节的表没有"${name}"一行`, () => near(pageOf('05'), '### 1.2 '));
     if (cell) same(new Set([...cell.matchAll(/`([^`]+)`/g)].map(m => m[1])), new Set(list[k]), `第 05 章 1.2 节与 instruction_files.json 的${name}`, v => list[k].includes(v) ? near(LISTED, `"${v}"`) : near(pageOf('05'), `| ${name} |`));
   }
-  for (const m of ['scan', 'prgate', 'hook']) expect(/^\s*(from|import) .*\binstruction_files\b/m.test(read(join(ROOT, `tools/src/adss/${m}.py`))), `${m}.py 没有使用共用的识别清单 instruction_files`, () => near(join(ROOT, `tools/src/adss/${m}.py`), 'import '), '从 instruction_files 导入清单，不要自己写一份');
+  for (const f of LIST_USERS) expect(/^\s*(from|import) .*\binstruction_files\b/m.test(read(join(ROOT, f))), `${f} 没有使用共用的识别清单 instruction_files`, () => near(join(ROOT, f), 'import '), '从 instruction_files 导入清单，不要自己写一份');
 }
 
 // 21. "第 N 部分" of a template exists, and a field that a text names there exists too: 第 N 部分的"字段", with a link to the template before it when it is another one.
@@ -856,7 +887,7 @@ about('改写这一句，按后面的说明');
   };
   for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), ...readdirSync(join(HB, 'interactive')).filter(f => f.endsWith('.html')).map(f => join(HB, 'interactive', f))])
     for (const [re, why] of OLD) for (const m of read(p).matchAll(re)) expect(false, `${rel(p)} 写了"${m[0]}"：${why}`, () => at(p, m.index));
-  // Off until the text in design.py is corrected. Then write true here. Until that time a hit is only a warning. CHECK_CODE_WORDING=1 turns the rule on for one run
+  // Off until the text in design_review.py is corrected. Then write true here. Until that time a hit is only a warning. CHECK_CODE_WORDING=1 turns the rule on for one run
   const CODE_WORDING_IS_ON = true, enforce = CODE_WORDING_IS_ON || process.env.CHECK_CODE_WORDING === '1';
   for (const p of walk(join(ROOT, 'tools/src'), /\.(py|ya?ml)$/)) {
     const s = read(p), parts = p.endsWith('.py') ? strings(s) : [[s.replace(/^[ \t]*#.*$/gm, blank), null]];
@@ -929,7 +960,7 @@ about('改第 18 章 2.3 节的表：每一步写前置条件，以及没有满�
   expect(before > 0 && out > 0, '第 18 章 2.3 节的表没有"前置条件"和"未满足时怎么办"两列', () => near(pageOf('18'), '### 2.3 '));
   if (before > 0 && out > 0) for (const d of days) {
     expect(d[before] && d[out], `第 18 章 2.3 节第 ${d[0]} 天的"${d[what].slice(0, 20)}"没有写前置条件或未满足时怎么办`, () => near(pageOf('18'), `| ${d[what]} |`, '### 2.3 '));
-    if (/shadow host|检测电脑/.test(d[what])) expect(/USE-17/.test(d[before]) && /告知/.test(d[before]) && /评估/.test(d[before]), '第 18 章 2.3 节让企业检测电脑，但前置条件没有写 USE-17 的告知和评估', () => near(pageOf('18'), `| ${d[what]} |`, '### 2.3 '));
+    if (/endpoint-inventory host|检测电脑/.test(d[what])) expect(/USE-17/.test(d[before]) && /告知/.test(d[before]) && /评估/.test(d[before]), '第 18 章 2.3 节让企业检测电脑，但前置条件没有写 USE-17 的告知和评估', () => near(pageOf('18'), `| ${d[what]} |`, '### 2.3 '));
   }
   expect(days.some(d => /业务责任人/.test(d[what]) && /技术责任人/.test(d[what])), '第 18 章 2.3 节没有分别登记业务责任人和技术责任人（GOV-02）', () => near(pageOf('18'), '### 2.3 '));
 }

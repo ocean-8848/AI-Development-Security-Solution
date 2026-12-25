@@ -14,7 +14,7 @@
 | 用 AI 生成了一个原型，准备给客户试用 | [K25 原型与生成应用检查](#k25) |
 | Agent 提交了很多代码变更 | [K23 AI 变更闸门](#k23) |
 | 想用大模型做代码安全审计 | [K20 AI 审计工作台](#k20) |
-| 员工写完代码不看安全问题，要在合并请求上自动审计 | [K20 AI 审计工作台](#k20) 的 `mr-audit` |
+| 员工写完代码不看安全问题，要在合并请求上自动审计 | [K20 AI 审计工作台](#k20) 的 `development-review merge-request` |
 
 > 🎯 打个比方：K23 像机场的行李重量和申报检查，K20 像开箱检查。类比的局限：行李不会配合检查员改变自己，Agent 会为了通过检查而修改测试。
 
@@ -68,7 +68,7 @@ MVP 能做到：
 - 文档先脱敏。命中受限代码指纹的文档不发送给模型。
 
 ```bash
-uv run adss design-review samples/docs/prd-risky.md --facts --card 资产卡片.yaml
+uv run development-review design samples/docs/prd-risky.md --facts --card 资产卡片.yaml
 ```
 
 | 项目 | 内容 |
@@ -99,8 +99,8 @@ MVP 能做到：
 - 指出直接连接生产数据库的原型。
 
 ```bash
-uv run adss proto-check samples/proto/bad          # 应该得到发现
-uv run adss proto-check samples/proto/good         # 应该通过
+uv run development-review prototype samples/proto/bad    # 应该得到发现
+uv run development-review prototype samples/proto/good   # 应该通过
 ```
 
 | 项目 | 内容 |
@@ -133,7 +133,7 @@ MVP 能做到：
 - 标出对 CI 配置、Agent 规则文件和配置等控制文件的修改。识别清单与 K03 共用，不含 README。超过 1,000 行的变更一律标出，不依赖 AI 标注。
 
 ```bash
-uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
+uv run development-review changes main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
 ```
 
 在编码 Agent 中评审漏洞时，使用 `secure-review` Skill。它先运行本闸门，再由 Agent 查找和反驳，最后由程序核对引文和覆盖。见 [25 章](../chapters/25-ai-for-code-security.md) 3.3。
@@ -172,15 +172,15 @@ MVP 能做到：
 - 为整个群组一次添加 Webhook；门禁模式同时打开合并检查。默认只显示要改什么；撤销时只恢复自己改过的设置。
 
 ```bash
-uv run adss audit run <代码目录> --model 模型1 --model 模型2
-uv run adss audit judge <发现编号> confirm --by <人员> --note <说明> --proof <PoC>
-uv run adss audit accept-gaps <审计编号> --by <签字人以外的人员> --note <人工补审的记录或接受的理由>   # 只在审计不完整时需要
-uv run adss audit sign <审计编号> --by <人员>
-uv run adss audit bench samples/audit              # 测量模型，需要模型端点
-uv run adss mr-audit run main --repo <仓库> --out <报告目录>          # 本机或流水线；--no-ai 只用规则
-uv run adss mr-audit publish <报告目录>/report.json --gitlab <地址> --project <项目编号> --mr <合并请求编号>
-uv run adss mr-audit serve --gitlab <地址> --group <群组编号>         # 集中服务
-uv run adss mr-audit setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply 才修改
+uv run development-review code run <代码目录> --model 模型1 --model 模型2
+uv run development-review code judge <发现编号> confirm --by <人员> --note <说明> --proof <PoC>
+uv run development-review code accept-gaps <审计编号> --by <签字人以外的人员> --note <人工补审的记录或接受的理由>   # 只在审计不完整时需要
+uv run development-review code sign <审计编号> --by <人员>
+uv run development-review code bench samples/audit                                                                  # 测量模型，需要模型端点
+uv run development-review merge-request run main --repo <仓库> --out <报告目录>                                     # 本机或流水线；--no-ai 只用规则
+uv run development-review merge-request publish <报告目录>/report.json --gitlab <地址> --project <项目编号> --mr <合并请求编号>
+uv run development-review merge-request serve --gitlab <地址> --group <群组编号>                                    # 集中服务
+uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply 才修改
 ```
 
 三种方式怎样选、GitLab 怎样设置，见 [25 章](../chapters/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/README.md`。

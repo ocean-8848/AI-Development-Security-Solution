@@ -4,7 +4,7 @@
 
 ## macOS 本机盘点
 
-在 tools 运行 `ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console`，按终端给出的地址查看本批。每次运行保存一个批次。单机固定代号 Mac-local，每台设备用独立目录。不加 --console 只保存并打印，部分覆盖退出 1，输入错误退出 3。
+在 tools 运行 `ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console`，按终端给出的地址查看本批。每次运行保存一个批次。单机固定代号 Mac-local，每台设备用独立目录。不加 --console 只保存并打印，部分覆盖退出 1，输入错误退出 3。
 
 桌面应用取两个 Applications 目录中的已知包和版本元数据；命令行取 PATH 首个匹配，只有相邻包名符合预期才采用版本。两者分开计数。不运行客户端。没有安装证据时合并同产品配置痕迹。不代表正在使用。无账号、会话、Skill、MCP 或实际网络流向采集，始终标部分覆盖。
 
@@ -16,7 +16,7 @@
 
 
 ```bash
-ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console \
+ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console \
   --skill-dir "Claude=$HOME/.claude/skills" \
   --mcp-config "Codex=$HOME/.codex/config.toml"
 ```
@@ -31,7 +31,7 @@ ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console \
 
 
 ```bash
-ADSS_HOME="$(mktemp -d)" uv run adss shadow local --console \
+ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
   --model-config Demo=examples/model-config.toml --policy examples/model-policy.json
 ```
 
@@ -43,7 +43,7 @@ ADSS_HOME="$(mktemp -d)" uv run adss shadow local --console \
 
 ## 可运行范围：K02 离线批次
 
-在 tools 目录运行 `uv run adss shadow fleet examples/fleet.json`。输入为[合成样本](../tools/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。不是安全认证或实际阻断。
+在 tools 目录运行 `uv run endpoint-inventory fleet examples/fleet.json`。输入为[合成样本](../tools/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。不是安全认证或实际阻断。
 
 | 对象 | 字段与约束 |
 |---|---|
@@ -57,9 +57,9 @@ ADSS_HOME="$(mktemp -d)" uv run adss shadow local --console \
 
 ## 风险中心与体检报告
 
-在已保存批次的同一 ADSS_HOME 下，运行 `uv run adss shadow risks > report.json`。可加 `--batch 1` 回看指定批次。退出 1 表示仍有待处理项或覆盖缺口，3 表示批次无效。控制台「风险中心」支持搜索控制编号、优先级、趋势和负责人。点击优先级查看最近命中的资产。历史报告显示当前未结移除工单负责人，不还原当时的人事状态。
+在已保存批次的同一 ADSS_HOME 下，运行 `uv run endpoint-inventory risks > report.json`。可加 `--batch 1` 回看指定批次。退出 1 表示仍有待处理项或覆盖缺口，3 表示批次无效。控制台「风险中心」支持搜索控制编号、优先级、趋势和负责人。点击优先级查看最近命中的资产。历史报告显示当前未结移除工单负责人，不还原当时的人事状态。
 
-K03 使用组件检查结论。K13 的 `baseline check --format json`、K29、K30、K31 的检查 JSON 需要在导入时显式绑定。在 `shadow fleet` 或 `shadow local` 后追加 `--check-result 'D01,Cursor,mcp:docs@1,K30=check.json'`。字段依次为设备、客户端、完整资产编号、检查器和文件。示例只展示语法。仅在报告确实对应这项资产时使用，可重复指定不同检查器。操作者负责核实来源、采集时间和范围，系统不验证签名。导入保留规则编号、严重性和控制参考，不保存原始证据片段。原文件仍需单独保护。
+K03 使用组件检查结论。K13 的 `configuration-checks baseline check … --format json`、K29、K30、K31 的检查 JSON 需要在导入时显式绑定。在 `endpoint-inventory fleet …` 或 `endpoint-inventory local …` 后追加 `--check-result 'D01,Cursor,mcp:docs@1,K30=check.json'`。字段依次为设备、客户端、完整资产编号、检查器和文件。示例只展示语法。仅在报告确实对应这项资产时使用，可重复指定不同检查器。操作者负责核实来源、采集时间和范围，系统不验证签名。导入保留规则编号、严重性和控制参考，不保存原始证据片段。原文件仍需单独保护。
 
 - 外部检查从严重到低依次为 P0–P3。禁止项与 K03 拒绝为 P1，K03 待审或未查为 P2，未批准待核为 P3。优先级只用于排队，不等于事故等级。
 - 按设备、客户端、资产版本、来源和规则追踪。K03 按结论汇总。待补查计入待处理数；同一资产可能有多个发现。相同范围复查不再命中才记本次消失，再次出现记复发。缺失检查报告或设备覆盖不足时保留待补查。控制编号只作复核线索。
@@ -72,14 +72,14 @@ K03 使用组件检查结论。K13 的 `baseline check --format json`、K29、K3
 
 ```bash
 export ADSS_HOME="$(mktemp -d)"
-uv run adss shadow fleet examples/fleet.json --observed 2025-01-01T08:00:00Z || test $? = 1
-uv run adss shadow assign D01 mcp:docs@1 it1 2030-01-01
-uv run adss shadow assign D02 mcp:docs@1 it2 2030-01-01
-uv run adss shadow fleet examples/fleet-retest.json --observed 2025-01-02T08:00:00Z || test $? = 1
-uv run adss shadow retest 1 sec1              # verified
-uv run adss shadow retest 2 sec1 || test $? = 1  # unknown
-uv run adss shadow history
-uv run adss console
+uv run endpoint-inventory fleet examples/fleet.json --observed 2025-01-01T08:00:00Z || test $? = 1
+uv run endpoint-inventory assign D01 mcp:docs@1 it1 2030-01-01
+uv run endpoint-inventory assign D02 mcp:docs@1 it2 2030-01-01
+uv run endpoint-inventory fleet examples/fleet-retest.json --observed 2025-01-02T08:00:00Z || test $? = 1
+uv run endpoint-inventory retest 1 sec1                  # verified
+uv run endpoint-inventory retest 2 sec1 || test $? = 1   # unknown
+uv run endpoint-inventory history
+uv run security-dashboard
 ```
 
 同一资产在两个客户端均不再出现。D01 有完整快照，工单 1 通过。D02 仅部分覆盖，工单 2 仍需补查。若原版本仍存在，即使批准策略改变也不能通过。没有更新批次时返回 stale。复发后可重新派单。检查最新一批与上一批的差异时，“本次未见”不证明执行了卸载。

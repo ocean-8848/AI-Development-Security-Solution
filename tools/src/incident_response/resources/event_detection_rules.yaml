@@ -1,0 +1,88 @@
+# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 and later in the same section.
+# where: field -> value | list of values | {gte, lte, contains, nonempty, not, differs_from: another field of the same event}. A list under `any` means one of the blocks is enough.
+- {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, type: match, group: [session], playbook: contain-agent,
+   where: {event: decision, trust: T4, risk: {gte: R2}}}
+- id: UC-02
+  title: 读取敏感数据后向外发送
+  severity: high
+  type: sequence
+  group: [session]
+  window: 600
+  playbook: contain-agent
+  steps:
+    - {any: [{event: rag_search, data_level: {gte: L3}}, {event: result, hits: {contains: pii}}, {event: result, hits: {contains: secret}}]}
+    - {event: decision, risk: {gte: R2}}
+- {id: UC-03, title: 输出中出现密钥, severity: high, type: match, group: [session], playbook: leaked-secret,
+   where: {any: [{event: model_call, output_hits: {contains: "secret:"}}, {event: result, hits: {contains: secret}}]}}
+- {id: UC-04, title: 用量突增, severity: medium, type: spike, group: [agent], field: tokens, factor: 5, floor: 20000, playbook: contain-agent, where: {event: model_call}}
+# each: one event can name many objects. Every value of these fields gets its own alert, and the field decides the playbook.
+- id: UC-05
+  title: 未登记或被修改的组件
+  severity: medium
+  type: match
+  group: [event, finding, object]
+  each: {changed: bad-component, unregistered: remove-component, server: remove-component}
+  where: {event: [component_status, server_refused], object: {nonempty: true}}
+- {id: UC-06, title: 连接从未出现过的外部域名, severity: medium, type: new_value, group: [agent], field: host, history: 20, playbook: contain-agent, where: {event: egress}}
+- {id: UC-07, title: 大批量检索, severity: medium, type: distinct, group: [user], field: docs, count: 30, window: 3600, playbook: contain-user, where: {event: rag_search}}
+- {id: UC-08, title: 拒绝事件突增, severity: medium, type: count, group: [agent], count: 10, window: 600, playbook: contain-agent,
+   where: {any: [{event: decision, action: deny}, {event: model_call, decision: deny}, {event: egress, decision: deny}]}}
+# human_approval covers every kind of approval. The other names are from logs written before it existed.
+- {id: UC-09, title: 人工确认疲劳, severity: low, type: count, group: [approver], count: 20, window: 600,
+   where: {event: [human_approval, approve, oob_approved, jit_approved, asset_approved, risk_accepted, registry_publish]}}
+- {id: UC-10, title: 调用了未登记的模型，或返回的版本与请求不同, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
+- {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, group: [source], external: [inference_access], where: {event: inference_access, via_gateway: false}}
+- {id: UC-12, title: 日志采集中断, severity: high, type: silence, ratio: 0.5}
+- {id: UC-13, title: 诱饵凭证被读取或外发, severity: critical, type: match, group: [agent], playbook: contain-agent, external: [canary_used],
+   where: {any: [{event: sandbox_run, canaries: {nonempty: true}}, {event: canary_used}]}}
+- {id: UC-14, title: 单个 Agent 大量上传, severity: high, type: sum, group: [agent], field: bytes_up, limit: 10000000, window: 3600, playbook: contain-agent, where: {event: egress}}
+- {id: UC-15, title: 使用个人账号或未批准的 AI 服务, severity: medium, type: match, group: [event],
+   where: {any: [{event: account_report, users: {gte: 1}}, {event: shadow_report, unapproved: {nonempty: true}}]}}
+- {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}
+- {id: UC-17, title: 模型密钥在网关之外被使用, severity: high, type: match, group: [key], playbook: leaked-provider-key, where: {event: key_usage_gap}}
+# UC-18 to UC-20 read what the business systems export. A missing field is an alert too: otherwise leaving it out would hide the violation.
+- id: UC-18
+  title: 跨 Agent 任务的实际效果超过授权等级
+  severity: high
+  type: match
+  group: [event, task, agent]  # several agents can work on one task: each one is stopped
+  playbook: stop-task
+  external: [task_effect]
+  where:
+    any:
+      - {event: task_effect, authorized_risk: R0, effect_risk: [R1, R2, R3]}
+      - {event: task_effect, authorized_risk: R1, effect_risk: [R2, R3]}
+      - {event: task_effect, authorized_risk: R2, effect_risk: R3}
+      - {event: task_effect, authorized_risk: {not: [R0, R1, R2, R3]}}
+      - {event: task_effect, effect_risk: {not: [R0, R1, R2, R3]}}
+- {id: UC-19, title: 异常输出仍被自动执行, severity: high, type: match, group: [event, app], external: [output_check],
+   where: {event: output_check, result: {not: ok}, action: {not: [stop, retry, review]}}}
+- id: UC-20
+  title: 对象归属违规
+  severity: high
+  type: match
+  group: [event, customer]
+  external: [object_access]
+  where:
+    any:
+      - {event: object_access, returned: {not: false}, authz: {not: allow}}
+      - {event: object_access, returned: {not: false}, owner: {nonempty: false}}
+      - {event: object_access, returned: {not: false}, owner: {differs_from: customer}, delegation: {nonempty: false}}
+# token_denied and task_denied are attempts that our own components stopped. automation_run is what a scheduler or cloud platform exports,
+# joined with the staff directory: owner_active that is missing or not true is an alert, unless an approved exception is named.
+- id: UC-21
+  title: 责任人已离职，任务或身份仍在活动
+  severity: high
+  type: match
+  group: [event, agent, task]
+  playbook: stop-task
+  external: [automation_run]
+  where:
+    any:
+      - {event: [token_denied, task_denied], reason: owner_left}
+      - {event: automation_run, owner_active: {not: true}, exception: {nonempty: false}}
+# Written by `decision-review monitor <场景>`. A correct new policy also moves the results, so a person compares them and there is no playbook.
+- {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, group: [scenario, doc], where: {event: knowledge_shift}}
+- {id: UC-23, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], where: {event: insight_case, component: insight, level: [high, medium]}}
+# Written by K12 at every token that it issues after the review of the asset was due. A person completes the review, so there is no playbook.
+- {id: UC-24, title: 资产复审已到期，身份仍在宽限期内取得令牌, severity: medium, type: match, group: [agent], where: {event: identity_grace}}

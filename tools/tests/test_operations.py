@@ -9,14 +9,25 @@ from email.message import EmailMessage
 import pytest
 from conftest import REASONS
 
-from adss import assets, console, decision, gate, identity, label, people, phish, playbook, secretstore, siem
-from adss.store import Audit, db, emit
+from content_provenance import content_labeling
+from ai_asset_registry import asset_intake
+from credential_management import credential_vault
+from decision_review import decision_records
+from incident_response import containment, event_detection
+from inspection_runtime.state_store import Audit, db, emit
+from nonhuman_identity import agent_identities
+from phishing_response import mail_reports
+from reviewer_directory import reviewers
+from security_dashboard import read_only_console
+from tool_gateway import call_gateway
+from tool_commands import start
+from replacing import replace_everywhere
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer"), ("cat", "reviewer"), ("own", "business")):
-        people.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
+        reviewers.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
 
 
 def at(minutes: float) -> str:
@@ -32,7 +43,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
     ok = [{"event": "decision", "time": at(5), "session": "n", "agent": "a", "trust": "T1", "risk": "R1", "action": "allow"},
           {"event": "egress", "time": at(5), "agent": "a", "host": "ok.com", "bytes_up": 100, "decision": "allow"},
           {"event": "rag_search", "time": at(4), "session": "n", "user": "u", "docs": ["d"], "data_level": "L2"}]
-    assert siem.run(events=ok) == []
+    assert event_detection.run(events=ok) == []
     cases = {
         "UC-01": [{"event": "decision", "time": at(1), "session": "s1", "trust": "T4", "risk": "R2", "action": "deny"}],
         "UC-02": [{"event": "rag_search", "time": at(9), "session": "s2", "data_level": "L3", "docs": []}, {"event": "decision", "time": at(1), "session": "s2", "trust": "T2", "risk": "R2"}],
@@ -59,9 +70,9 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-23": [{"event": "insight_case", "component": "insight", "time": at(1), "case": "CASE-1", "level": "high"}],
         "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
     }
-    assert set(cases) == {r["id"] for r in siem.load()}
+    assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():
-        assert fired(siem.run(events=ev)) == {uc}, uc
+        assert fired(event_detection.run(events=ev)) == {uc}, uc
 
 
 RISKS = ["R0", "R1", "R2", "R3"]
@@ -90,163 +101,160 @@ RISKS = ["R0", "R1", "R2", "R3"]
     ("UC-21", {"event": "automation_run"}, True),
 ])
 def test_business_results_are_compared_and_a_missing_field_is_an_alert(uc, event, bad):
-    siem.ingest(json.dumps(event))  # through the import, as a business system would send it
-    assert fired(siem.run()) == ({uc} if bad else set())
+    event_detection.ingest(json.dumps(event))  # through the import, as a business system would send it
+    assert fired(event_detection.run()) == ({uc} if bad else set())
 
 
 def test_approval_fatigue_counts_every_kind():
     for i in range(20):
-        people.record_approval(f"kind-{i}", "x", "ann", "test")
-    assert fired(siem.run()) == {"UC-09"}
+        reviewers.record_approval(f"kind-{i}", "x", "ann", "test")
+    assert fired(event_detection.run()) == {"UC-09"}
 
 
 def test_sequence_needs_order_session_and_window():
     a = lambda t, s="s": {"event": "rag_search", "time": at(t), "session": s, "data_level": "L3", "docs": []}
     b = lambda t, s="s": {"event": "decision", "time": at(t), "session": s, "trust": "T1", "risk": "R2"}
     for ev in ([b(5), a(1)], [a(5, "x"), b(1, "y")], [a(30), b(1)]):
-        assert siem.run(events=ev) == []
+        assert event_detection.run(events=ev) == []
 
 
 def test_alerts_do_not_repeat_and_need_a_conclusion(staff):
     emit("sandbox_run", "sandbox", agent="a", canaries=["ssh"])
-    first = siem.run()
-    assert fired(first) == {"UC-13"} and siem.run() == []
+    first = event_detection.run()
+    assert fired(first) == {"UC-13"} and event_detection.run() == []
     with pytest.raises(ValueError):
-        siem.close(first[0]["id"], "sec", " ")
-    siem.close(first[0]["id"], "sec", "演练")
-    assert siem.alerts("open") == []
+        event_detection.close(first[0]["id"], "sec", " ")
+    event_detection.close(first[0]["id"], "sec", "演练")
+    assert event_detection.alerts("open") == []
 
 
 def test_broken_chain_is_an_alert():
     emit("a", "x"), emit("b", "x")
     p = Audit().path
     p.write_text(p.read_text().replace('"event":"a"', '"event":"z"'))
-    assert fired(siem.run()) == {"UC-00"}
+    assert fired(event_detection.run()) == {"UC-00"}
 
 
 def test_otel_names():
-    o = siem.otel([{"event": "model_call", "time": at(1), "model": "m", "tokens_in": 3, "agent": "a", "session": "s"}, {"event": "other", "time": at(1)}])
+    o = event_detection.otel([{"event": "model_call", "time": at(1), "model": "m", "tokens_in": 3, "agent": "a", "session": "s"}, {"event": "other", "time": at(1)}])
     assert len(o) == 1 and o[0]["attributes"]["gen_ai.usage.input_tokens"] == 3 and o[0]["attributes"]["gen_ai.conversation.id"] == "s"
 
 
 # ---------- K17 ----------
 
 def test_containment_and_undo(staff):
-    aid = assets.add({"name": "bot", "type": "agent", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R1", "public": False, "reasons": REASONS, "affects_people_or_money": False, "local_mcp": False,
+    aid = asset_intake.add({"name": "bot", "type": "agent", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R1", "public": False, "reasons": REASONS, "affects_people_or_money": False, "local_mcp": False,
                       "in_business_process": False, "reads_t4": True, "kill_switch": True})
-    assets.approve(aid, "bob")
-    tok = identity.issue("bot", identity.create("bot", aid, "ann", {"crm": ["read"]}, mode="service"), "crm", ["read"])
-    secretstore.put("crm/key", "value-of-the-key", ["bot"])
+    asset_intake.approve(aid, "bob")
+    tok = agent_identities.issue("bot", agent_identities.create("bot", aid, "ann", {"crm": ["read"]}, mode="service"), "crm", ["read"])
+    credential_vault.put("crm/key", "value-of-the-key", ["bot"])
     emit("sandbox_run", "sandbox", agent="bot", canaries=["ssh"])
-    alert = siem.run()[0]
-    steps = playbook.plan("contain-agent", playbook.params_of(siem.get(alert["id"])))
-    assert not gate.State().killed("bot"), "a plan changes nothing"
+    alert = event_detection.run()[0]
+    steps = containment.plan("contain-agent", containment.params_of(event_detection.get(alert["id"])))
+    assert not call_gateway.State().killed("bot"), "a plan changes nothing"
     assert [s.get("do") for s in steps][:4] == ["snapshot", "kill_agent", "revoke_identity", "disable_secrets_of"]
     with pytest.raises(ValueError):
-        playbook.respond(alert["id"], "ann")
-    case = playbook.respond(alert["id"], "sec")
-    assert gate.State().killed("bot") and playbook.show(case)["state"] == "contained" and siem.get(alert["id"])["state"] == "waiting"
+        containment.respond(alert["id"], "ann")
+    case = containment.respond(alert["id"], "sec")
+    assert call_gateway.State().killed("bot") and containment.show(case)["state"] == "contained" and event_detection.get(alert["id"])["state"] == "waiting"
     with pytest.raises(ValueError):
-        identity.check(tok, "crm", "read")
+        agent_identities.check(tok, "crm", "read")
     with pytest.raises(ValueError):
-        secretstore.lease("crm/key", "bot")
-    assert len(playbook.undo(case, "sec")) == 2 and not gate.State().killed("bot") and playbook.show(case)["state"] == "undone"
-    assert secretstore.lease("crm/key", "bot")[1] == "value-of-the-key"
+        credential_vault.lease("crm/key", "bot")
+    assert len(containment.undo(case, "sec")) == 2 and not call_gateway.State().killed("bot") and containment.show(case)["state"] == "undone"
+    assert credential_vault.lease("crm/key", "bot")[1] == "value-of-the-key"
     with pytest.raises(ValueError):  # the identity stays revoked until somebody issues a new secret
-        identity.check(tok, "crm", "read")
+        agent_identities.check(tok, "crm", "read")
 
 
 def test_containment_goes_on_after_a_failed_step(staff):
-    case = playbook.run("contain-agent", {"agent": "unknown-agent"}, "sec")
-    st = {json.loads(s["step"]).get("do"): s["status"] for s in playbook.show(case)["steps"]}
-    assert st["kill_agent"] == "done" and st["revoke_identity"] == "failed" and st["disable_secrets_of"] == "done" and playbook.show(case)["state"] == "partial"
-    assert "manual" in playbook.plan("contain-agent", {})[1]
+    case = containment.run("contain-agent", {"agent": "unknown-agent"}, "sec")
+    st = {json.loads(s["step"]).get("do"): s["status"] for s in containment.show(case)["steps"]}
+    assert st["kill_agent"] == "done" and st["revoke_identity"] == "failed" and st["disable_secrets_of"] == "done" and containment.show(case)["state"] == "partial"
+    assert "manual" in containment.plan("contain-agent", {})[1]
 
 
 def test_only_a_finished_containment_has_a_time(staff, monkeypatch):
     """Three moments: a step fails, a person repairs it, and a later step that is not containment."""
     clock = [1000.0]
-    monkeypatch.setattr(playbook.time, "time", lambda: clock[0])
-    case = playbook.run("contain-agent", {"agent": "ghost"}, "sec")
-    assert playbook.show(case)["contained"] is None and "0.0 秒" not in console.page() and playbook.containment_time(playbook.show(case)) == "止损没有完成"
+    monkeypatch.setattr(containment.time, "time", lambda: clock[0])
+    case = containment.run("contain-agent", {"agent": "ghost"}, "sec")
+    assert containment.show(case)["contained"] is None and "0.0 秒" not in read_only_console.page() and containment.containment_time(containment.show(case)) == "止损没有完成"
     clock[0] += 90
-    playbook.finish(case, 3, "sec", "已在身份系统确认")
+    containment.finish(case, 3, "sec", "已在身份系统确认")
     clock[0] += 500
-    playbook.finish(case, 5, "sec", "没有外发")
-    assert playbook.containment_time(playbook.show(case)) == "90.0 秒"
+    containment.finish(case, 5, "sec", "没有外发")
+    assert containment.containment_time(containment.show(case)) == "90.0 秒"
 
 
 def unhandled():
     """The number on the console page, and the text of its alert table."""
-    from adss.console import page
+    from security_dashboard.read_only_console import page
     h = page()
     return int(re.search(r"<b[^>]*>(\d+)</b><span>未处理告警", h)[1]), h.split("<h2>告警</h2>")[1].split("</section>")[0]
 
 
 def test_a_partly_failed_containment_keeps_the_alert_open_everywhere(staff, person, monkeypatch):
-    monkeypatch.setattr(people, "login", lambda who: people.get(who))
+    replace_everywhere(monkeypatch, reviewers, "login", lambda who: reviewers.get(who))
     emit("sandbox_run", "sandbox", agent="ghost", canaries=["ssh"])  # this agent has no identity, so one step fails
-    aid = siem.run()[0]["id"]
+    aid = event_detection.run()[0]["id"]
     seen = lambda: [(e["state"], e["failed"], e["todo"]) for e in Audit().read() if e["event"] == "alert_response"]
     assert unhandled()[0] == 1
 
-    code, out = person("respond", "run", aid, "--by", "sec")
-    case = playbook.listing()[0]["id"]
+    code, out = person("incident-response", "containment", "run", aid, "--by", "sec")
+    case = containment.listing()[0]["id"]
     assert code == 1 and "⛔" in out and f"告警 {aid}：partial" in out
-    assert [s["status"] for s in playbook.show(case)["steps"]] == ["done", "done", "failed", "done", "todo", "todo"] and playbook.show(case)["contained"] is None
-    assert playbook.show(case)["state"] == "partial" and siem.get(aid)["state"] == "partial"
+    assert [s["status"] for s in containment.show(case)["steps"]] == ["done", "done", "failed", "done", "todo", "todo"] and containment.show(case)["contained"] is None
+    assert containment.show(case)["state"] == "partial" and event_detection.get(aid)["state"] == "partial"
     assert unhandled()[0] == 1 and "止损部分失败" in unhandled()[1] and seen() == [("partial", 1, 2)]
     assert [e["status"] for e in Audit().read() if e["event"] == "playbook_step"] == ["done", "issued", "failed", "issued", "todo", "todo"]
-    assert [s["status"] for s in playbook.show(case)["steps"]] == ["done", "done", "failed", "done", "todo", "todo"], "the two commands were confirmed"
+    assert [s["status"] for s in containment.show(case)["steps"]] == ["done", "done", "failed", "done", "todo", "todo"], "the two commands were confirmed"
 
     with pytest.raises(ValueError, match="安全人员"):
-        playbook.finish(case, 3, "ann", "x")
+        containment.finish(case, 3, "ann", "x")
     with pytest.raises(ValueError, match="必须写明"):
-        playbook.finish(case, 3, "sec", " ")
+        containment.finish(case, 3, "sec", " ")
     with pytest.raises(ValueError, match="已经完成"):
-        playbook.finish(case, 2, "sec", "x")
-    code, out = person("respond", "done", case, "3", "--by", "sec", "--note", "没有登记身份，已在身份系统确认")
-    assert code == 0 and playbook.show(case)["state"] == "contained" and siem.get(aid)["state"] == "waiting"
+        containment.finish(case, 2, "sec", "x")
+    code, out = person("incident-response", "containment", "done", case, "3", "--by", "sec", "--note", "没有登记身份，已在身份系统确认")
+    assert code == 0 and containment.show(case)["state"] == "contained" and event_detection.get(aid)["state"] == "waiting"
     assert unhandled()[0] == 1 and "待人工步骤" in unhandled()[1]
 
-    playbook.finish(case, 5, "sec", "没有外发")
-    assert siem.get(aid)["state"] == "waiting"
-    playbook.finish(case, 6, "sec", "已加入")
-    assert siem.get(aid)["state"] == "handled" and unhandled()[0] == 0
+    containment.finish(case, 5, "sec", "没有外发")
+    assert event_detection.get(aid)["state"] == "waiting"
+    containment.finish(case, 6, "sec", "已加入")
+    assert event_detection.get(aid)["state"] == "handled" and unhandled()[0] == 0
     assert seen() == [("partial", 1, 2), ("waiting", 0, 2), ("waiting", 0, 1), ("handled", 0, 0)]
 
 
 def test_a_step_without_an_object_is_not_contained(staff):
     emit("sandbox_run", "sandbox", agent="ghost", canaries=["ssh"])
-    aid = siem.run()[0]["id"]
-    case = playbook.run("contain-agent", {}, "sec", aid)  # nothing was switched off
-    assert playbook.show(case)["state"] == "partial" and siem.get(aid)["state"] == "waiting"
+    aid = event_detection.run()[0]["id"]
+    case = containment.run("contain-agent", {}, "sec", aid)  # nothing was switched off
+    assert containment.show(case)["state"] == "partial" and event_detection.get(aid)["state"] == "waiting"
 
 
 def test_a_late_step_does_not_change_an_alert_that_moved_on(staff):
     emit("sandbox_run", "sandbox", agent="ghost", canaries=["ssh"])
-    aid = siem.run()[0]["id"]
-    case = playbook.respond(aid, "sec")
-    siem.close(aid, "sec", "演练")
-    playbook.finish(case, 3, "sec", "x")
-    assert siem.get(aid)["state"] == "closed"
+    aid = event_detection.run()[0]["id"]
+    case = containment.respond(aid, "sec")
+    event_detection.close(aid, "sec", "演练")
+    containment.finish(case, 3, "sec", "x")
+    assert event_detection.get(aid)["state"] == "closed"
     with pytest.raises(ValueError, match="没有这条告警"):
-        playbook.run("contain-agent", {"agent": "ghost"}, "sec", "AL-none")
-    assert len(playbook.listing()) == 1
+        containment.run("contain-agent", {"agent": "ghost"}, "sec", "AL-none")
+    assert len(containment.listing()) == 1
 
 
 def test_security_staff_can_start_a_playbook_without_an_alert(staff, monkeypatch, capsys):
-    from adss import cli, rag
-    rag.add_source("wiki", "main", "T2", "ann")
-    rag.ingest("wiki", "报销制度", "报销上限为每晚六百元。", ["group:all"], "exp")
-    rag.set_groups("bob", "main", ["all"])
-    found = lambda: [h["doc"] for h in rag.search("bob", "main", "报销上限")]
+    from content_protection import retrieval_access
+    retrieval_access.add_source("wiki", "main", "T2", "ann")
+    retrieval_access.ingest("wiki", "报销制度", "报销上限为每晚六百元。", ["group:all"], "exp")
+    retrieval_access.set_groups("bob", "main", ["all"])
+    found = lambda: [h["doc"] for h in retrieval_access.search("bob", "main", "报销上限")]
     assert found() == ["exp"]
-    monkeypatch.setattr(people, "login", lambda who: people.get(who))
-    monkeypatch.setattr("sys.argv", ["adss", "respond", "start", "poisoned-source", "target=wiki", "--by", "sec"])
-    with pytest.raises(SystemExit) as e:
-        cli.main()
-    assert not e.value.code and "已下线 1 篇文档" in capsys.readouterr().out
+    replace_everywhere(monkeypatch, reviewers, "login", lambda who: reviewers.get(who))
+    assert not start("incident-response", "containment", "start", "poisoned-source", "target=wiki", "--by", "sec") and "已下线 1 篇文档" in capsys.readouterr().out
     assert found() == []  # the message is not the proof
 
 
@@ -256,42 +264,42 @@ SPEC = {"id": "refund", "autonomy": "A3", "level": "S2", "reversible": True, "ow
 
 
 def put(result="批准", conf=0.95, amount=50, region="n", model="m1", ev=("订单 1",)):
-    return decision.submit("refund", "u-1", {"amount": amount, "region": region}, list(ev), result, conf, model, "p1", knowledge=[], provider="vendor")
+    return decision_records.submit("refund", "u-1", {"amount": amount, "region": region}, list(ev), result, conf, model, "p1", knowledge=[], provider="vendor")
 
 
 def test_decision_routing(staff):
-    with pytest.raises(decision.DecisionError, match="BIZ-06"):
-        decision.define({**SPEC, "autonomy": "A3", "level": "S3", "reversible": False})
-    with pytest.raises(decision.DecisionError, match="BIZ-03"):
-        decision.define({**SPEC, "level": "S3"})
-    decision.define(SPEC)
+    with pytest.raises(decision_records.DecisionError, match="BIZ-06"):
+        decision_records.define({**SPEC, "autonomy": "A3", "level": "S3", "reversible": False})
+    with pytest.raises(decision_records.DecisionError, match="BIZ-03"):
+        decision_records.define({**SPEC, "level": "S3"})
+    decision_records.define(SPEC)
     assert put()["route"] == "auto"
     for k in ({"conf": 0.5}, {"conf": float("nan")}, {"amount": 900}, {"amount": True}, {"amount": "5"}, {"result": "拒绝"}, {"ev": ()}):
         assert put(**k)["route"] == "review", k
-    decision.switch("refund", False, "own", "错误率上升")
+    decision_records.switch("refund", False, "own", "错误率上升")
     assert put()["reasons"] == ["熔断开关已启用"]
 
 
 def test_biz11_a_decision_is_traced_to_the_exact_version_of_a_document(staff):
-    from adss import rag
-    rag.add_source("policy", "main", "T1", "ann")
-    rag.set_groups("bob", "main", ["all"])
-    decision.define(SPEC)
-    ask = lambda: rag.answer("bob", "main", "退款期限", lambda ms: "期限见 [refund-rule]。")
-    decide = lambda refs: decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, ["订单 1"], "批准", 0.95, "m1", "p1", knowledge=refs, provider="vendor")["id"]
+    from content_protection import retrieval_access
+    retrieval_access.add_source("policy", "main", "T1", "ann")
+    retrieval_access.set_groups("bob", "main", ["all"])
+    decision_records.define(SPEC)
+    ask = lambda: retrieval_access.answer("bob", "main", "退款期限", lambda ms: "期限见 [refund-rule]。")
+    decide = lambda refs: decision_records.submit("refund", "u-1", {"amount": 50, "region": "n"}, ["订单 1"], "批准", 0.95, "m1", "p1", knowledge=refs, provider="vendor")["id"]
     versions, ids = [], []
     for days in ("七天", "三十天"):
-        versions.append(rag.ingest("policy", "退款规则", f"退款期限为{days}。", ["group:all"], "refund-rule")["version"])
+        versions.append(retrieval_access.ingest("policy", "退款规则", f"退款期限为{days}。", ["group:all"], "refund-rule")["version"])
         answer = ask()
         assert answer["knowledge"] == [f"refund-rule@{versions[-1]}"]
         ids.append(decide(answer["knowledge"]))
     none = decide([])
     assert versions[0] != versions[1]
-    trace = lambda k: [d["id"] for d in decision.affected("refund", knowledge=k)]
+    trace = lambda k: [d["id"] for d in decision_records.affected("refund", knowledge=k)]
     assert [trace(f"refund-rule@{v}") for v in versions] == [[ids[0]], [ids[1]]]
-    assert trace("refund-rule") == ids and trace(decision.NO_KNOWLEDGE) == [none] and trace("refund-rule@0000") == []
+    assert trace("refund-rule") == ids and trace(decision_records.NO_KNOWLEDGE) == [none] and trace("refund-rule@0000") == []
     # The same content is the same version again, whatever happened in between
-    assert rag.ingest("policy", "退款规则", "退款期限为七天。", ["group:all"], "refund-rule")["version"] == versions[0]
+    assert retrieval_access.ingest("policy", "退款规则", "退款期限为七天。", ["group:all"], "refund-rule")["version"] == versions[0]
     log = {e["event"]: e for e in Audit().read()}
     assert log["rag_ingest"]["version"] == versions[0]
     assert log["rag_search"]["knowledge"] == log["rag_answer"]["knowledge"] == [f"refund-rule@{versions[1]}"]
@@ -301,50 +309,46 @@ def test_biz11_a_decision_is_traced_to_the_exact_version_of_a_document(staff):
 @pytest.mark.parametrize("bad", [{"knowledge": None}, {"knowledge": "refund-rule@abc"}, {"knowledge": ["refund-rule"]}, {"knowledge": ["@abc"]}, {"knowledge": ["refund-rule@"]}, {"knowledge": [None]},
                                  {"provider": ""}, {"provider": None}, {"model": " "}, {"prompt": ""}])
 def test_biz11_a_record_without_a_version_is_refused(staff, bad):
-    decision.define(SPEC)
+    decision_records.define(SPEC)
     args = {"model": "m1", "prompt": "p1", "knowledge": [], "provider": "vendor", **bad}
-    with pytest.raises(decision.DecisionError, match="BIZ-11"):
-        decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, ["订单 1"], "批准", 0.95, **args)
+    with pytest.raises(decision_records.DecisionError, match="BIZ-11"):
+        decision_records.submit("refund", "u-1", {"amount": 50, "region": "n"}, ["订单 1"], "批准", 0.95, **args)
     assert not [e for e in Audit().read() if e["event"] == "decision_recorded"]
 
 
 def test_biz11_the_record_keeps_the_threshold_of_that_day_and_when_it_took_effect(staff):
-    decision.define(SPEC)
+    decision_records.define(SPEC)
     auto, waiting = put()["id"], put(conf=0.5)["id"]
-    decision.define({**SPEC, "min_confidence": 0.3, "limits": {}})
-    r, w = decision.record(auto), decision.record(waiting)
+    decision_records.define({**SPEC, "min_confidence": 0.3, "limits": {}})
+    r, w = decision_records.record(auto), decision_records.record(waiting)
     assert (r["provider"], r["model"], r["prompt"], r["knowledge"]) == ("vendor", "m1", "p1", ["无"])
     assert r["thresholds"] == {"min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}} == w["thresholds"]
     assert r["effective"] >= r["at"] and w["effective"] is None
-    decision.open_case(waiting, "bob"), decision.own_judgement(waiting, "bob", "批准"), decision.finish(waiting, "bob", "批准")
-    assert decision.record(waiting)["effective"] >= w["at"] and decision.record(waiting)["reviews"][0]["person"] == "bob"
+    decision_records.open_case(waiting, "bob"), decision_records.own_judgement(waiting, "bob", "批准"), decision_records.finish(waiting, "bob", "批准")
+    assert decision_records.record(waiting)["effective"] >= w["at"] and decision_records.record(waiting)["reviews"][0]["person"] == "bob"
 
 
 def test_uc22_a_document_change_that_moves_the_results_is_an_alert(staff):
-    decision.define(SPEC)
-    many = lambda refs, results: [decision.submit("refund", "u", {"amount": 50, "region": "n"}, ["订单 1"], results[i % len(results)], 0.95, "m1", "p1", knowledge=refs, provider="v") for i in range(30)]
+    decision_records.define(SPEC)
+    many = lambda refs, results: [decision_records.submit("refund", "u", {"amount": 50, "region": "n"}, ["订单 1"], results[i % len(results)], 0.95, "m1", "p1", knowledge=refs, provider="v") for i in range(30)]
     half = ["批准", "拒绝"]
     many(["rule@a", "steady@x"], half), many(["rule@b", "steady@x"], half)
-    assert not any("知识源" in w for w in decision.monitor("refund")["warnings"]) and "UC-22" not in fired(siem.run())  # a new version, the same results
+    assert not any("知识源" in w for w in decision_records.monitor("refund")["warnings"]) and "UC-22" not in fired(event_detection.run())  # a new version, the same results
     many(["rule@c", "steady@x"], ["批准"])
-    m = decision.monitor("refund")
+    m = decision_records.monitor("refund")
     assert [w for w in m["warnings"] if "知识源" in w] == ["知识源 rule 换到版本 c 之后，结论的分布变化明显（PSI %.2f）" % m["knowledge"]["rule"]] and "steady" not in m["knowledge"]
-    decision.monitor("refund")  # a second run is no second event
-    alerts = [a for a in siem.run() if a["rule"] == "UC-22"]
+    decision_records.monitor("refund")  # a second run is no second event
+    alerts = [a for a in event_detection.run() if a["rule"] == "UC-22"]
     assert [(a["group"], a["count"]) for a in alerts] == [("refund|rule", 1)]
 
 
 def test_biz11_older_records_without_versions_are_reported_not_hidden(staff, monkeypatch, capsys):
-    from adss import cli
-    decision.define(SPEC)
+    decision_records.define(SPEC)
     old = put()["id"]
     with db() as c:  # a record that an earlier release wrote
         c.execute("DELETE FROM decision_basis WHERE decision=?", (old,)), c.execute("DELETE FROM decision_knowledge WHERE decision=?", (old,))
-    assert decision.unversioned("refund") == [old] and decision.record(old)["knowledge"] is None
-    monkeypatch.setattr("sys.argv", ["adss", "decision", "trace", "refund", "--knowledge", "refund-rule@abc"])
-    with pytest.raises(SystemExit) as e:
-        cli.main()
-    assert e.value.code == 1 and "1 条记录没有知识源版本" in capsys.readouterr().out
+    assert decision_records.unversioned("refund") == [old] and decision_records.record(old)["knowledge"] is None
+    assert start("decision-review", "trace", "refund", "--knowledge", "refund-rule@abc") == 1 and "1 条记录没有知识源版本" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("bad,reason", [
@@ -354,57 +358,57 @@ def test_biz11_older_records_without_versions_are_reported_not_hidden(staff, mon
     ({"confidence": None}, "置信度无效"), ({"confidence": True}, "置信度无效"), ({"confidence": "0.99"}, "置信度无效"), ({"confidence": 95}, "置信度无效"), ({"confidence": float("inf")}, "置信度无效"),
 ])
 def test_out03_abnormal_output_goes_to_a_person_and_leaves_a_record(staff, bad, reason):
-    decision.define(SPEC)
+    decision_records.define(SPEC)
     args = {"evidence": ["订单 1"], "result": "批准", "confidence": 0.95, **bad}
-    d = decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, model="m1", prompt="p1", knowledge=[], provider="vendor", **args)
+    d = decision_records.submit("refund", "u-1", {"amount": 50, "region": "n"}, model="m1", prompt="p1", knowledge=[], provider="vendor", **args)
     assert d["route"] == "review" and d["final"] is None and d["reasons"] == [reason]
-    assert [p["id"] for p in decision.pending()] == [d["id"]]
+    assert [p["id"] for p in decision_records.pending()] == [d["id"]]
     log = [x for x in Audit().read() if x["event"] == "decision_recorded"]
     assert log[-1]["id"] == d["id"] and log[-1]["route"] == "review" and log[-1]["reasons"] == [reason]
-    decision.open_case(d["id"], "bob"), decision.own_judgement(d["id"], "bob", "拒绝"), decision.finish(d["id"], "bob", "拒绝", "没有可用的 AI 结论")
-    assert decision.pending() == [] and decision.monitor("refund")["recent"] == 1
+    decision_records.open_case(d["id"], "bob"), decision_records.own_judgement(d["id"], "bob", "拒绝"), decision_records.finish(d["id"], "bob", "拒绝", "没有可用的 AI 结论")
+    assert decision_records.pending() == [] and decision_records.monitor("refund")["recent"] == 1
 
 
 def test_a_seeded_case_needs_a_real_outcome(staff):
-    decision.define(SPEC)
-    with pytest.raises(decision.DecisionError, match="范围"):
-        decision.seed("refund", {"amount": 50}, ["订单 1"], "送他一辆车", "拒绝")
+    decision_records.define(SPEC)
+    with pytest.raises(decision_records.DecisionError, match="范围"):
+        decision_records.seed("refund", {"amount": 50}, ["订单 1"], "送他一辆车", "拒绝")
 
 
 def test_a2_never_takes_effect_without_a_person(staff):
-    decision.define({**SPEC, "autonomy": "A2"})
+    decision_records.define({**SPEC, "autonomy": "A2"})
     d = put()
-    assert d["route"] == "review" and d["final"] is None and decision.sample("refund") == []
-    decision.open_case(d["id"], "bob"), decision.own_judgement(d["id"], "bob", "批准"), decision.finish(d["id"], "bob", "批准")
-    assert decision.sample("refund") == [d["id"]]
-    with pytest.raises(decision.DecisionError, match="证据"):
-        decision.own_judgement(d["id"], "cat", "批准")
-    decision.open_case(d["id"], "cat"), decision.own_judgement(d["id"], "cat", "批准"), decision.finish(d["id"], "cat", "批准")
-    assert decision.sample("refund") == []
+    assert d["route"] == "review" and d["final"] is None and decision_records.sample("refund") == []
+    decision_records.open_case(d["id"], "bob"), decision_records.own_judgement(d["id"], "bob", "批准"), decision_records.finish(d["id"], "bob", "批准")
+    assert decision_records.sample("refund") == [d["id"]]
+    with pytest.raises(decision_records.DecisionError, match="证据"):
+        decision_records.own_judgement(d["id"], "cat", "批准")
+    decision_records.open_case(d["id"], "cat"), decision_records.own_judgement(d["id"], "cat", "批准"), decision_records.finish(d["id"], "cat", "批准")
+    assert decision_records.sample("refund") == []
 
 
 def test_review_order_is_enforced(staff):
-    decision.define(SPEC)
+    decision_records.define(SPEC)
     d = put(result="拒绝")["id"]
-    with pytest.raises(decision.DecisionError, match="证据"):
-        decision.own_judgement(d, "bob", "批准")
-    seen = decision.open_case(d, "bob")
+    with pytest.raises(decision_records.DecisionError, match="证据"):
+        decision_records.own_judgement(d, "bob", "批准")
+    seen = decision_records.open_case(d, "bob")
     assert "拒绝" not in json.dumps({k: v for k, v in seen.items() if k != "outcomes"}, ensure_ascii=False)
-    with pytest.raises(decision.DecisionError):
-        decision.finish(d, "bob", "批准", "x")
-    assert decision.own_judgement(d, "bob", "批准")["ai_result"] == "拒绝"
-    with pytest.raises(decision.DecisionError, match="理由"):
-        decision.finish(d, "bob", "批准")
-    decision.finish(d, "bob", "批准", "凭证完整")
-    assert decision.affected("refund", model="m1")[0]["final"] == "批准" and decision.pending() == []
-    a = decision.appeal(d, "金额不对")
-    with pytest.raises(decision.DecisionError, match="没有参与"):
-        decision.resolve_appeal(a, "bob", "拒绝", "x")
-    decision.resolve_appeal(a, "cat", "拒绝", "重复申请")
+    with pytest.raises(decision_records.DecisionError):
+        decision_records.finish(d, "bob", "批准", "x")
+    assert decision_records.own_judgement(d, "bob", "批准")["ai_result"] == "拒绝"
+    with pytest.raises(decision_records.DecisionError, match="理由"):
+        decision_records.finish(d, "bob", "批准")
+    decision_records.finish(d, "bob", "批准", "凭证完整")
+    assert decision_records.affected("refund", model="m1")[0]["final"] == "批准" and decision_records.pending() == []
+    a = decision_records.appeal(d, "金额不对")
+    with pytest.raises(decision_records.DecisionError, match="没有参与"):
+        decision_records.resolve_appeal(a, "bob", "拒绝", "x")
+    decision_records.resolve_appeal(a, "cat", "拒绝", "重复申请")
 
 
 def test_sampling_drift_seeds_and_groups(staff):
-    decision.define(SPEC)
+    decision_records.define(SPEC)
     rnd = random.Random(1)
     for i in range(80):
         put(amount=rnd.randint(1, 50), region="n")
@@ -414,54 +418,54 @@ def test_sampling_drift_seeds_and_groups(staff):
         put(amount=rnd.randint(120, 200), region="s", result="批准" if i % 2 else "拒绝")
     with db() as c:
         c.execute("UPDATE decisions SET final=ai_result WHERE final IS NULL")
-    m = decision.monitor("refund")
+    m = decision_records.monitor("refund")
     assert m["psi"]["amount"] > 0.25 and m["groups"] == {"n": 1.0, "s": 0.5} and any("五分之一" in w for w in m["warnings"])
-    assert len(decision.sample("refund")) == 6
-    s = decision.seed("refund", {"amount": 5000, "region": "n"}, ["订单 2"], "批准", "拒绝")
-    decision.open_case(s, "bob"), decision.own_judgement(s, "bob", "批准"), decision.finish(s, "bob", "批准")
-    assert decision.monitor("refund")["seed_catch_rate"] == 0.0
-    assert s not in [d["id"] for d in decision.affected("refund")]
+    assert len(decision_records.sample("refund")) == 6
+    s = decision_records.seed("refund", {"amount": 5000, "region": "n"}, ["订单 2"], "批准", "拒绝")
+    decision_records.open_case(s, "bob"), decision_records.own_judgement(s, "bob", "批准"), decision_records.finish(s, "bob", "批准")
+    assert decision_records.monitor("refund")["seed_catch_rate"] == 0.0
+    assert s not in [d["id"] for d in decision_records.affected("refund")]
 
 
 def test_psi():
-    assert decision.psi(list(range(100)), list(range(100))) < 0.01 < 0.25 < decision.psi(list(range(100)), list(range(50, 150)))
-    assert decision.psi(["a"] * 50 + ["b"] * 50, ["a"] * 95 + ["b"] * 5) > 0.25
+    assert decision_records.psi(list(range(100)), list(range(100))) < 0.01 < 0.25 < decision_records.psi(list(range(100)), list(range(50, 150)))
+    assert decision_records.psi(["a"] * 50 + ["b"] * 50, ["a"] * 95 + ["b"] * 5) > 0.25
 
 
 # ---------- K19 ----------
 
 @pytest.mark.parametrize("fmt,src", [("md", "# 标题\n正文\n"), ("html", "<html><head><title>x</title></head><body><p>正文</p></body></html>")])
 def test_label_text(fmt, src):
-    out = label.mark_text(src, fmt, "corp")
-    r = label.read_text(out, fmt)
+    out = content_labeling.mark_text(src, fmt, "corp")
+    r = content_labeling.read_text(out, fmt)
     assert r["visible"] and r["signature"] and r["meta"]["Label"] == "1"
-    assert not label.read_text(out.replace("正文", "改过"), fmt)["signature"]
-    assert not label.read_text(src, fmt)["visible"]
-    with pytest.raises(label.LabelError):
-        label.mark_text(out, fmt, "corp")
+    assert not content_labeling.read_text(out.replace("正文", "改过"), fmt)["signature"]
+    assert not content_labeling.read_text(src, fmt)["visible"]
+    with pytest.raises(content_labeling.LabelError):
+        content_labeling.mark_text(out, fmt, "corp")
 
 
 @pytest.mark.parametrize("fmt", ["PNG", "JPEG"])
 def test_label_image(fmt):
     from PIL import Image
     try:
-        label._font(12)
-    except label.LabelError:
+        content_labeling._font(12)
+    except content_labeling.LabelError:
         pytest.skip("no CJK font")
     b = io.BytesIO()
     Image.new("RGB", (400, 300), "white").save(b, fmt)
-    out = label.mark_image(b.getvalue(), "公司")
-    r = label.read_image(out)
+    out = content_labeling.mark_image(b.getvalue(), "公司")
+    r = content_labeling.read_image(out)
     assert r["signature"] and r["meta"]["ContentProducer"] == "公司"
     img = Image.open(io.BytesIO(out)).convert("RGB")
     assert img.getpixel((5, 5)) == (255, 255, 255) and sum(img.getpixel((398, 298))) < 400
     again = io.BytesIO()
     Image.open(io.BytesIO(out)).save(again, fmt)  # an ordinary re-save loses the metadata: the known limit of hidden labels
-    assert label.read_image(again.getvalue())["meta"] is None
-    with pytest.raises(label.LabelError):
+    assert content_labeling.read_image(again.getvalue())["meta"] is None
+    with pytest.raises(content_labeling.LabelError):
         s = io.BytesIO()
         Image.new("RGB", (30, 30)).save(s, fmt)
-        label.mark_image(s.getvalue(), "x")
+        content_labeling.mark_image(s.getvalue(), "x")
 
 
 # ---------- K21 ----------
@@ -491,7 +495,7 @@ def mail(frm, subject="通知", body="你好", auth="spf=pass dkim=pass dmarc=pa
     (mail("li@vendor.example", body="见 http://203.0.113.7/x"), {"F006"}),
 ])
 def test_phish_rules(raw, rule):
-    f, _ = phish.analyse(raw, CFG)
+    f, _ = mail_reports.analyse(raw, CFG)
     assert rule <= {x.rule for x in f}
 
 
@@ -499,21 +503,21 @@ def test_phish_rules(raw, rule):
     mail("hr@qingshan.example", "体检通知", "请在本周五前预约体检：https://hr.qingshan.example/exam"), mail("ops@yuanfan-logistics.example", "到货", "货物已到仓。"),
     mail("news@vendor.example", "产品周报", "本周更新", html='<a href="https://vendor.example/a">查看详情</a>')])
 def test_phish_normal_mail(raw):
-    assert phish.analyse(raw, CFG)[0] == []
+    assert mail_reports.analyse(raw, CFG)[0] == []
 
 
 def test_phish_report_and_drill(staff, tmp_path):
-    r = phish.report(mail("王总 <boss@gmail.example>"), "ann", CFG)
+    r = mail_reports.report(mail("王总 <boss@gmail.example>"), "ann", CFG)
     assert r["verdict"] == "malicious"
-    phish.close(r["id"], "sec", "malicious")
-    d = phish.drill({"name": "t", "subject": "工资调整", "body": "{name} 请查看 {link}"}, ["ann", "bob"], tmp_path / "out", "hr@drill.example")
+    mail_reports.close(r["id"], "sec", "malicious")
+    d = mail_reports.drill({"name": "t", "subject": "工资调整", "body": "{name} 请查看 {link}"}, ["ann", "bob"], tmp_path / "out", "hr@drill.example")
     raw = (tmp_path / "out" / f"{d}-ann.eml").read_bytes()
-    assert phish.report(raw, "ann", CFG)["verdict"] == "drill"
+    assert mail_reports.report(raw, "ann", CFG)["verdict"] == "drill"
     # The same header in a mail to somebody else is not a drill: an attacker could have copied it.
-    assert phish.report(raw, "cat", CFG)["verdict"] != "drill"
-    mark = phish._mark(d, "bob")
-    assert phish.fell(mark) and not phish.fell(mark[:-1] + ("1" if mark[-1] == "0" else "0")) and not phish.fell("x")
-    assert phish.metrics(d) | {"first_report_minutes": 0, "median_report_minutes": 0} == {"people": 2, "report_rate": 0.5, "open_rate": 0.5, "first_report_minutes": 0, "median_report_minutes": 0}
+    assert mail_reports.report(raw, "cat", CFG)["verdict"] != "drill"
+    mark = mail_reports._mark(d, "bob")
+    assert mail_reports.fell(mark) and not mail_reports.fell(mark[:-1] + ("1" if mark[-1] == "0" else "0")) and not mail_reports.fell("x")
+    assert mail_reports.metrics(d) | {"first_report_minutes": 0, "median_report_minutes": 0} == {"people": 2, "report_rate": 0.5, "open_rate": 0.5, "first_report_minutes": 0, "median_report_minutes": 0}
 
 
 # ---------- console ----------
@@ -521,10 +525,10 @@ def test_phish_report_and_drill(staff, tmp_path):
 def test_console(staff):
     from starlette.testclient import TestClient
 
-    from adss import console
+    from security_dashboard import read_only_console
     emit("sandbox_run", "sandbox", agent="<script>alert(1)</script>", canaries=["ssh"])
-    siem.run()
-    c = TestClient(console.app("tok", 80), cookies={}, base_url="http://127.0.0.1:80", headers={"host": "127.0.0.1:80"})
+    event_detection.run()
+    c = TestClient(read_only_console.app("tok", 80), cookies={}, base_url="http://127.0.0.1:80", headers={"host": "127.0.0.1:80"})
     assert c.get("/").status_code == 401 and c.get("/?token=bad").status_code == 401
     assert c.get("/", headers={"host": "evil.example"}).status_code == 421
     c.cookies.set("adss", "tok")
@@ -535,13 +539,9 @@ def test_console(staff):
 
 # ---------- command line ----------
 
-@pytest.mark.parametrize("argv", [["gate", "run", "bad.yaml"], ["design-review", "doc.md"]])
+@pytest.mark.parametrize("argv", [["tool-gateway", "policy", "run", "bad.yaml"], ["development-review", "design", "doc.md"]])
 def test_expected_errors_have_no_traceback(argv, tmp_path, monkeypatch, capsys):
-    from adss import cli
     monkeypatch.chdir(tmp_path)
     (tmp_path / "bad.yaml").write_text("agent: a\nservers: {}\ntools: {x.y: {risk: R9}}\n")
     (tmp_path / "doc.md").write_text("设计：一个 Agent 读取邮件。")
-    monkeypatch.setattr("sys.argv", ["adss", *argv])
-    with pytest.raises(SystemExit) as e:
-        cli.main()
-    assert e.value.code == 3 and "Traceback" not in capsys.readouterr().err
+    assert start(*argv) == 3 and "Traceback" not in capsys.readouterr().err

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" adss hook --client codex",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" coding-agent-hooks --client codex",
             "timeout": 240
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" adss hook --client codex",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" coding-agent-hooks --client codex",
             "timeout": 120
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" adss hook --client codex",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" coding-agent-hooks --client codex",
             "timeout": 60
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" adss hook --client codex",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${PLUGIN_ROOT}\" coding-agent-hooks --client codex",
             "timeout": 60
           }
         ]

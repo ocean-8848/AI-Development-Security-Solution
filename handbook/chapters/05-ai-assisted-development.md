@@ -371,7 +371,7 @@ flowchart TB
 4. 能用程序判断的规则写上检查。不能判断的规则，例如"数据归属"，交给合并前的 AI 审计和人。
 5. 例外写在规范的来源中，写明批准人和到期日（GOV-08）。不接受写在代码注释中的豁免，因为 Agent 也会写注释。
 
-以下为**示例**，完整文件是仓库的 `tools/src/adss/coding_standard.yaml`：
+以下为**示例**，完整文件是仓库的 `tools/src/development_review/resources/secure_coding_standard.yaml`：
 
 ```yaml
 # 示例：规范中的一条规则
@@ -389,10 +389,10 @@ flowchart TB
 **下发的步骤：**
 
 1. 安全团队和两名研发负责人改好规范，写版本号。
-2. 运行 `adss code-standard compile --out <目录>`，得到各工具的文件。用设备管理工具在全部电脑上运行 `tools/deploy/install-standard.sh`。
-3. 运行 `adss code-standard sync <仓库>`，把规范写进仓库。它只改自己的标记段，不改团队原有的内容。
+2. 运行 `development-review coding-standard compile --out <目录>`，得到各工具的文件。用设备管理工具在全部电脑上运行 `tools/deploy/install-standard.sh`。
+3. 运行 `development-review coding-standard sync <仓库>`，把规范写进仓库。它只改自己的标记段，不改团队原有的内容。
 4. 把插件放进公司的插件市场，在基线策略中强制启用，钩子就随插件生效（[K13](../products/P05-posture.md#k13)）。
-5. 每天运行 `adss code-standard check --host`，找出缺失、过期和被覆盖的规范。
+5. 每天运行 `development-review coding-standard check --host`，找出缺失、过期和被覆盖的规范。
 
 > 💡 注意：没有找到对照研究，证明一份规则文件能减少多少漏洞。本方案直接全员下发。上线后用同一组任务测量，方法见 [25 章](25-ai-for-code-security.md) 3.3 节。
 

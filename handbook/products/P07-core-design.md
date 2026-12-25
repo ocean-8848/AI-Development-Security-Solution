@@ -10,9 +10,9 @@
 
 | 工具 | 组件 | 回答的问题 | 命令 |
 |---|---|---|---|
-| 组件准入扫描器 | K03，含 K04 的登记部分 | 这个 Skill 或 MCP 能不能安装？ | `adss scan`、`adss install`、`adss status` |
-| MCP 策略网关 | K07 最小版 | 这次工具调用能不能执行？ | `adss gate` |
-| 护栏 | K08、K10 最小版 | 这段文本能不能进入模型，或交给用户？ | `adss guard` |
+| 组件准入扫描器 | K03，含 K04 的登记部分 | 这个 Skill 或 MCP 能不能安装？ | `component-trust scan`、`component-trust install`、`component-trust installed` |
+| MCP 策略网关 | K07 最小版 | 这次工具调用能不能执行？ | `tool-gateway policy` |
+| 护栏 | K08、K10 最小版 | 这段文本能不能进入模型，或交给用户？ | `content-protection guard` |
 
 > ⚠️ 警告：MVP 是演示级别，不能直接用于生产。第 7 节列出它不能检测和不能阻断的内容。测试结果见 [P08 测试结果与生产化](P08-verification.md)。
 
@@ -112,7 +112,7 @@ Cisco skill-scanner 的 README 公布了一组数据：只用规则时，HIGH �
 
 ### 4.3 安装流程
 
-`adss install` 按以下顺序执行：
+`component-trust install` 按以下顺序执行：
 
 1. 把组件获取到隔离目录。此时不执行任何组件代码。
 2. 扫描隔离目录中的副本。
@@ -120,7 +120,7 @@ Cisco skill-scanner 的 README 公布了一组数据：只用规则时，HIGH �
 4. 安装扫描过的那一份副本，不重新下载。
 5. 把来源、哈希和裁决写入 `lock.json`。
 
-`adss status` 比对已安装的 Skill 与登记哈希，列出未登记和被改动的 Skill。
+`component-trust installed` 比对已安装的 Skill 与登记哈希，列出未登记和被改动的 Skill。
 
 ### 4.4 接入位置
 
@@ -129,8 +129,8 @@ Cisco skill-scanner 的 README 公布了一组数据：只用规则时，HIGH �
 | Claude Code 插件 | Agent 执行安装命令、写入 Skill 或配置、加载 Skill 之前 | `claude --plugin-dir ./tools` |
 | Codex 插件 | Agent 执行命令或 `apply_patch` 之前 | 用户必须先在 Codex 中审阅并信任 Hook |
 | 会话启动检查 | 打开或恢复会话时 | 只用规则，发现未登记或被改动的 Skill 时提醒 |
-| CI | 合并请求 | 输出 SARIF；示例为 `.github/workflows/adss.yml` |
-| 命令行 | 用户主动运行 | 用户自己安装组件时使用 `adss install` |
+| CI | 合并请求 | 输出 SARIF；示例为 `.github/workflows/scan-and-publish-handbook.yml` |
+| 命令行 | 用户主动运行 | 用户自己安装组件时使用 `component-trust install` |
 
 > ⚠️ 警告：用户在自己的终端中运行 `claude mcp add` 或 `/plugin install` 时，没有 Hook 会触发。企业**必须**用托管配置限制安装来源（SCM-05），不能只依赖本插件。
 
@@ -184,7 +184,7 @@ flowchart TB
 | 测试请求 | 按策略的 `drills.rate` 随机出现，与真请求同一工具、同一界面；存在单独的表中，裁决时从不读取；没有终端时不显示；记录不写审批人 | AGT-14 |
 | 清单核对 | 登记工具描述和参数的指纹；有变化时拒绝整个 Server | SCM-12、SCM-13 |
 | 审计 | 参数脱敏；每条日志包含上一条的哈希 | AGT-20 |
-| 紧急停止 | `adss gate kill <Agent>` 对下一次调用立即起作用；调用和连接在读取停止状态之前先登记，登记全部结束后才记为确认生效 | 见第 07 章 Kill Switch |
+| 紧急停止 | `tool-gateway policy kill <Agent>` 对下一次调用立即起作用；调用和连接在读取停止状态之前先登记，登记全部结束后才记为确认生效 | 见第 07 章 Kill Switch |
 
 ### 5.3 策略示例
 
@@ -206,7 +206,7 @@ limits: {calls_per_session: 100, amount_per_call: 200}   # 示例值
 resource_hosts: [example.com]
 ```
 
-完整示例见 `tools/examples/gateway.yaml`。没有写 `result_trust` 或 `store` 的工具，返回内容按 T4 处理。`store` 写工具使用的记忆或其他存储的名称，`none` 表示不使用 Agent 能写入的存储。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 CLD-10 的白名单控制。
+完整示例见 `tools/examples/tool-call-policy.yaml`。没有写 `result_trust` 或 `store` 的工具，返回内容按 T4 处理。`store` 写工具使用的记忆或其他存储的名称，`none` 表示不使用 Agent 能写入的存储。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 CLD-10 的白名单控制。
 
 ## 6. 护栏
 
@@ -218,16 +218,16 @@ resource_hosts: [example.com]
 
 身份证号和银行卡号使用校验位验证，以减少误报。检测前先统一全角字符并移除零宽字符，防止用变形字符绕过。
 
-护栏有三种用法：命令行 `adss guard check`、HTTP 服务 `adss guard serve`、网关内部调用。
+护栏有三种用法：命令行 `content-protection guard check`、HTTP 服务 `content-protection guard serve`、网关内部调用。
 
 ## 7. 局限与残余风险
 
 | 工具 | 不能做到 | 补偿措施 |
 |---|---|---|
-| 扫描器 | `adss scan` 不运行组件 | `adss registry` 上架时在 K14 沙箱中做动态测试 |
+| 扫描器 | `component-trust scan` 不运行组件 | `component-trust registry` 上架时在 K14 沙箱中做动态测试 |
 | 扫描器 | 不扫描包的间接依赖和远程 MCP Server 的代码 | SCA 工具；网关核对工具清单 |
-| 扫描器 | `adss scan` 不扫描模型文件 | `adss model-scan`，或 modelscan 等专用工具 |
-| Hook | 命令解析是尽力而为；改写命令可以绕过 | 托管配置；`adss status` 定期核对 |
+| 扫描器 | `component-trust scan` 不扫描模型文件 | `component-trust scan-model`，或 modelscan 等专用工具 |
+| Hook | 命令解析是尽力而为；改写命令可以绕过 | 托管配置；`component-trust installed` 定期核对 |
 | Hook | 用户直接输入 `/skill` 时，可能不经过加载前检查 | 会话启动检查；从内部仓库安装 |
 | Hook | 按 Codex 文档，Hook 出错或超时的时候，工具可能继续运行 | CI 扫描；托管配置 |
 | 网关 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过 | 删除直连配置；沙箱和出站白名单（AGT-18、CLD-10） |

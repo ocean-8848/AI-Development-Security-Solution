@@ -375,7 +375,7 @@ api.anthropic.com  anthropic-allowed-org-ids: <组织 UUID>
 }
 ```
 
-上面的 JSON 是 Claude Code 托管设置的示例，用来只允许公司的 Bedrock。它不判断 AWS 凭证属于谁。阻止个人 AWS 账号需要 VPC 端点策略。[K30 AI 账号与浏览器管控](../products/P05-posture.md#k30)的 `adss baseline compile …` 从一份公司基线生成这些文件。
+上面的 JSON 是 Claude Code 托管设置的示例，用来只允许公司的 Bedrock。它不判断 AWS 凭证属于谁。阻止个人 AWS 账号需要 VPC 端点策略。[K30 AI 账号与浏览器管控](../products/P05-posture.md#k30)的 `configuration-checks baseline compile …` 从一份公司基线生成这些文件。
 
 ### 6.5 外部 Agent 评估：以 ZCode 和 DSH 为例
 

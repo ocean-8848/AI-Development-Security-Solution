@@ -17,10 +17,10 @@
 
 ## ADSS 代码复用边界
 
-- [K02](../../tools/src/adss/shadow.py) 的 local_tools 检查配置目录存在性，report 分析日志。两者不能证明安装版本。增设离线批次入口，不上传本机路径，不把目录命中合并为设备活跃人数。
-- [K03](../../tools/src/adss/scan.py) 的 scan_path 与 scan_mcp_servers 需要组件内容或定义。后续由获授权的审查流程输出摘要和结论，不在台账服务执行外部组件。
-- [K13](../../tools/src/adss/baseline.py) 的 drift 比较配置；[K30](../../tools/src/adss/aiclient.py) 的 check 检查本地设置。均不等于策略已执行，需单独的设备回执。
-- [K16](../../tools/src/adss/siem.py) 的 ingest 是受限事件导入；暂不接入未知事件。K01 负责审批，K04 管已登记制品。下一阶段由管理员将审批版本和证据引用关联到批次，不以员工自报替代授权。
+- [K02](../../tools/src/endpoint_inventory/service_discovery.py) 的 local_tools 检查配置目录存在性，report 分析日志。两者不能证明安装版本。增设离线批次入口，不上传本机路径，不把目录命中合并为设备活跃人数。
+- [K03](../../tools/src/component_trust/component_scan.py) 的 scan_path 与 scan_mcp_servers 需要组件内容或定义。后续由获授权的审查流程输出摘要和结论，不在台账服务执行外部组件。
+- [K13](../../tools/src/configuration_checks/managed_baseline.py) 的 drift 比较配置；[K30](../../tools/src/configuration_checks/client_access.py) 的 check 检查本地设置。均不等于策略已执行，需单独的设备回执。
+- [K16](../../tools/src/incident_response/event_detection.py) 的 ingest 是受限事件导入；暂不接入未知事件。K01 负责审批，K04 管已登记制品。下一阶段由管理员将审批版本和证据引用关联到批次，不以员工自报替代授权。
 
 ## 采购或自研的验证门槛
 

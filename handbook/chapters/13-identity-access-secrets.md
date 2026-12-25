@@ -308,7 +308,7 @@ flowchart LR
 | 发版平台 | 发布到生产环境 | R3 | 员工本人确认这一次调用；另一个人批准临时权限（IAM-07、IAM-08） |
 | 数据分析平台 | 查询报表 | R1 | 只对业务和财务角色可见；按员工本人的数据权限查询；结果中的 L3、L4 数据脱敏，见 [10 数据安全与隐私](10-data-security-privacy.md) |
 
-落实的产品：[K07 策略网关](../products/P04-runtime.md#k07) 的多人网关（`adss mcphub`）和 [K12 身份与短期凭证](../products/P04-runtime.md#k12)。示例目录见 `tools/examples/mcphub.yaml`。
+落实的产品：[K07 策略网关](../products/P04-runtime.md#k07) 的多人网关（`tool-gateway shared-mcp`）和 [K12 身份与短期凭证](../products/P04-runtime.md#k12)。示例目录见 `tools/examples/shared-mcp-gateway.yaml`。
 
 ## 6. 实施要点
 
@@ -423,12 +423,12 @@ lifecycle:
 MVP 的命令（组件 K11）：
 
 ```bash
-adss secrets app-check ./my-app                       # 客户端密钥、开放代理、日志、提示和子进程
-adss secrets put llm/prod --agent adss-model-gateway --asset qa --env prod --owner ann \
-  --provider openai --upstream key_123 --revoke https://… --cap 2000     # 保存或轮换，值从终端输入
-adss secrets retired                                  # 等待在提供商吊销的旧值
-adss secrets audit                                    # 共用、超期、负责人离职、没有吊销
-adss secrets reconcile usage.csv                      # 用量对账
+credential-management app-check ./my-app                               # 客户端密钥、开放代理、日志、提示和子进程
+credential-management put llm/prod --agent adss-model-gateway --asset qa --env prod --owner ann \
+  --provider openai --upstream key_123 --revoke https://… --cap 2000   # 保存或轮换，值从终端输入
+credential-management retired                                          # 等待在提供商吊销的旧值
+credential-management audit                                            # 共用、超期、负责人离职、没有吊销
+credential-management reconcile usage.csv                              # 用量对账
 ```
 
 ## 7. 局限与残余风险

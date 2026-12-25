@@ -1,4 +1,4 @@
-"""A command loads its own module and what that needs. Everything else may be broken."""
+"""A command loads its own module and what that needs. Everything else may be broken, also every other tool."""
 import ast
 import json
 import os
@@ -9,11 +9,11 @@ from pathlib import Path
 import code_map
 import pytest
 
-from adss import cli
+from tool_commands import PROGRAMS, SCRIPTS, full_names, table
 
 SRC = code_map.sources()
 SAMPLES = Path(__file__).parents[2] / "samples"
-# Runs `adss …` in a new process in which the modules named in BROKEN cannot be imported
+# Runs a program in a new process in which the modules named in BROKEN cannot be imported
 BREAK = """import importlib.abc, json, os, sys
 class Broken(importlib.abc.MetaPathFinder):
     names = set(json.loads(os.environ["BROKEN"]))
@@ -21,12 +21,12 @@ class Broken(importlib.abc.MetaPathFinder):
         if name in self.names:
             raise ImportError("broken on purpose: " + name)
 sys.meta_path.insert(0, Broken())
-from adss import cli
-cli.main()"""
+import importlib
+importlib.import_module(sys.argv.pop(1)).main()"""
 
 
-def needs(command: str) -> set[str]:
-    todo, seen, graph = [f"adss.{cli.COMMANDS[command][0]}"], {"adss", "adss.cli", "adss.models"}, code_map.imports(SRC)
+def closure(*start: str, graph=None) -> set[str]:
+    todo, seen, graph = list(start), set(), graph or code_map.loads(SRC)
     while todo:
         if (m := todo.pop()) not in seen:
             seen.add(m)
@@ -34,44 +34,57 @@ def needs(command: str) -> set[str]:
     return seen
 
 
-def adss(*argv, broken=(), **env):
-    return subprocess.run([sys.executable, "-c", BREAK, *map(str, argv)], capture_output=True, text=True, env={**os.environ, "BROKEN": json.dumps(sorted(broken)), **env})
+def of_every_command(program: str) -> set[str]:
+    """What --help of a program with several commands needs: its table and the shared command line."""
+    package = PROGRAMS[program].partition(".")[0]
+    graph = code_map.loads(SRC) | {f"{package}.cli": {package, "inspection_runtime.cli_support"}}
+    return closure(f"{package}.cli", graph=graph)
 
 
-@pytest.mark.parametrize("argv,code,said", [
-    (["deploy-check", "--help"], 0, "usage: adss deploy-check"),
-    (["deploy-check", SAMPLES / "deploy/bad"], 2, "B014"),
-    (["people", "list"], 0, ""),
-    (["siem", "run"], 0, "0 条新告警")])
-def test_a_command_works_while_every_module_that_it_does_not_need_is_broken(argv, code, said):
-    others = set(SRC) - needs(argv[0])
+def needs(command: str) -> set[str]:
+    package, module, _ = full_names()[command]
+    return closure(f"{package}.{module}") | of_every_command(command.split(" ")[0])
+
+
+def run(program, *argv, broken=(), **env):
+    return subprocess.run([sys.executable, "-c", BREAK, SCRIPTS[program].partition(":")[0], *map(str, argv)], capture_output=True, text=True,
+                          env={**os.environ, "BROKEN": json.dumps(sorted(broken)), **env})
+
+
+@pytest.mark.parametrize("command,argv,code,said", [
+    ("configuration-checks deployment", ["--help"], 0, "usage: configuration-checks deployment"),
+    ("configuration-checks deployment", [SAMPLES / "deploy/bad"], 2, "B014"),
+    ("reviewer-directory", ["list"], 0, ""),
+    ("incident-response detection", ["run"], 0, "0 条新告警")])
+def test_a_command_works_while_every_module_that_it_does_not_need_is_broken(command, argv, code, said):
+    others = set(SRC) - needs(command)
     assert len(others) > 30
-    r = adss(*argv, broken=others)
+    r = run(*command.split(" "), *argv, broken=others)
     assert (r.returncode, r.stderr) == (code, "") and said in r.stdout
 
 
 def test_the_other_command_is_really_broken():
-    r = adss("redteam", "--help", broken={"adss.redteam"})
+    r = run("agent-assessment", "safety-regression", "--help", broken={"agent_assessment.safety_regression"})
     assert r.returncode == 1 and "broken on purpose" in r.stderr
-    assert adss("--help", broken=set(SRC) - {"adss", "adss.cli", "adss.models"}).returncode == 0
+    assert all(run(p, "--help", broken=set(SRC) - of_every_command(p)).returncode == 0 for p in PROGRAMS if "" not in table(p))
 
 
-@pytest.mark.parametrize("argv,code", [(["deploy-check", "--help"], 0), (["people", "list"], 0), (["scan", "--help"], 0), (["guard", "--help"], 0),
-                                       (["scan", SAMPLES / "benign/changelog", "--llm", "off"], 0)])
+@pytest.mark.parametrize("argv,code", [(["configuration-checks", "deployment", "--help"], 0), (["reviewer-directory", "list"], 0), (["component-trust", "scan", "--help"], 0), (["content-protection", "guard", "--help"], 0),
+                                       (["component-trust", "scan", SAMPLES / "benign/changelog", "--llm", "off"], 0)])
 def test_a_wrong_model_setting_does_not_stop_a_command_that_asks_no_model(argv, code):
-    r = adss(*argv, ADSS_LLM_TIMEOUT="invalid")
+    r = run(*argv, ADSS_LLM_TIMEOUT="invalid")
     assert (r.returncode, r.stderr) == (code, "")
 
 
 def test_a_wrong_model_setting_counts_as_no_answer(monkeypatch):
-    from adss import llm
+    from security_policies import model_review
     monkeypatch.setenv("ADSS_LLM_TIMEOUT", "invalid")
     monkeypatch.setenv("ADSS_LLM_BACKEND", "openai")
     monkeypatch.setenv("ADSS_LLM_BASE_URL", "http://127.0.0.1:9/v1")
     monkeypatch.setenv("ADSS_LLM_MODELS", "m")
-    with pytest.raises(llm.JudgeUnavailable, match="ADSS_LLM_TIMEOUT"):
-        llm.judge("skill", {"a": "text"})
-    assert llm.judge_content("text") == "unavailable"
+    with pytest.raises(model_review.JudgeUnavailable, match="ADSS_LLM_TIMEOUT"):
+        model_review.judge("skill", {"a": "text"})
+    assert model_review.judge_content("text") == "unavailable"
 
 
 # ---------- the table, the modules and the imports ----------
@@ -83,8 +96,8 @@ def table_keys(text: str) -> list[str]:
     return [k.value for k in value.keys]
 
 
-def with_register(src: dict[str, str]) -> set[str]:
-    """Modules that offer commands: a name `register` at the top level, defined, assigned or imported, also under `if` or `try`."""
+def with_arguments(src: dict[str, str]) -> set[str]:
+    """Modules that offer commands: a name `arguments` at the top level, defined, assigned or imported, also under `if` or `try`."""
     def names(body):
         for n in body:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -97,23 +110,30 @@ def with_register(src: dict[str, str]) -> set[str]:
                 yield from names(getattr(n, part, []))
             for h in getattr(n, "handlers", []):
                 yield from names(h.body)
-    return {m.removeprefix("adss.") for m, text in src.items() if "register" in names(ast.parse(text).body)}
+    return {m for m, text in src.items() if "arguments" in names(ast.parse(text).body)}
 
 
 def test_every_command_is_written_once():
-    keys = table_keys(SRC["adss.cli"])
-    assert len(keys) == len(set(keys)) and keys == list(cli.COMMANDS)
+    for program, module in PROGRAMS.items():
+        keys = table_keys(SRC[module])
+        assert len(keys) == len(set(keys)) and keys == list(table(program))
     assert table_keys('COMMANDS = {"a": 1, "a": 2}') == ["a", "a"]
 
 
-def test_every_module_with_commands_is_in_the_table():
-    """Both ways: a module that nobody loads has commands that nobody can call. A module that a command module registers below its own command is loaded with that one."""
-    below = {to.removeprefix("adss.") for m in code_map.read(SRC).values() for n in ast.walk(m.tree)
-             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "register" and (to := m.module_of(n.func.value))}
-    assert below == {"spend"} and with_register(SRC) - below == {m for m, _ in cli.COMMANDS.values()}
-    for text in ("def register(sub): pass", "from .x import register", "from .x import go as register", "register = f", "if A:\n    def register(sub): pass", "try:\n    pass\nexcept E:\n    register = 1"):
-        assert with_register({"adss.new": text}) == {"new"}, text
-    assert not with_register({"adss.new": "class X:\n    def register(self): pass\ndef f():\n    register = 1"})
+def test_every_tool_with_commands_can_be_started():
+    """A cli.py without an entry in pyproject.toml is a tool that nobody can call."""
+    assert {m for m in SRC if m.endswith(".cli")} == set(PROGRAMS.values())
+    assert all(module == f"{program.replace('-', '_')}.cli" for program, module in PROGRAMS.items())
+
+
+def test_every_module_with_commands_is_in_a_table():
+    """Both ways: a module that nobody loads has commands that nobody can call. A module that a command module calls for a command below its own is loaded with that one."""
+    below = {to for m in code_map.read(SRC).values() for n in ast.walk(m.tree)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "arguments" and (to := m.module_of(n.func.value))}
+    assert below == {"action_verification.budget_ledger"} and with_arguments(SRC) - below == {f"{package}.{m}" for package, m, _ in full_names().values()}
+    for text in ("def arguments(p): pass", "from .x import arguments", "from .x import go as arguments", "arguments = f", "if A:\n    def arguments(p): pass", "try:\n    pass\nexcept E:\n    arguments = 1"):
+        assert with_arguments({"tool.new": text}) == {"tool.new"}, text
+    assert not with_arguments({"tool.new": "class X:\n    def arguments(self): pass\ndef f():\n    arguments = 1"})
 
 
 # What an import may not do: write, print, start something, reach the network, read the state, change the process. Python itself reports these actions (PEP 578).
@@ -158,18 +178,3 @@ def test_an_import_does_nothing_but_define(module, tmp_path):
 def test_a_side_effect_of_an_import_is_found(line, tmp_path):
     (tmp_path / "toy.py").write_text(line)
     assert side_effects("toy", tmp_path, tmp_path)
-
-
-def test_the_table_says_what_the_modules_register():
-    """The names, the help and the order. --help shows the table; the arguments come from the module."""
-    import argparse
-    import importlib
-    said, real = {}, {}
-    for command, (module, text) in cli.COMMANDS.items():
-        said.setdefault(module, []).append((command, text))
-    for module in said:
-        sub = argparse.ArgumentParser().add_subparsers()
-        importlib.import_module(f"adss.{module}").register(sub)
-        real[module] = [(c.dest, c.help) for c in sub._choices_actions]
-        assert list(sub.choices) == [c for c, _ in real[module]], "a command without a help line"
-    assert said == real

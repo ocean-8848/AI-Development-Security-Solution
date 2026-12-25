@@ -1,0 +1,681 @@
+{
+ "tables": [
+  "agents(id TEXT PRIMARY KEY, asset TEXT, owner TEXT, mode TEXT, grants TEXT, secret_hash TEXT,\n state TEXT, last_used REAL, epoch INTEGER DEFAULT 0)",
+  "alert_assets(alert TEXT, asset TEXT, since REAL, state TEXT, fix TEXT, evidence TEXT, person TEXT, at REAL, PRIMARY KEY(alert, asset))",
+  "alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL)",
+  "alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT)",
+  "appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL)",
+  "approval_basis(asset TEXT, person TEXT, basis TEXT, PRIMARY KEY(asset, person))",
+  "asset_approvals(asset TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(asset, person))",
+  "asset_checks(n INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, name TEXT, target TEXT, blocking TEXT, review INTEGER,\n by TEXT, at REAL, counted INTEGER DEFAULT 0)",
+  "assets(id TEXT PRIMARY KEY, type TEXT, name TEXT, card TEXT, level TEXT, state TEXT, reviewed TEXT,\n next_review TEXT)",
+  "audit_completion(audit TEXT PRIMARY KEY, open TEXT, accepted_by TEXT, note TEXT, at REAL)",
+  "audit_findings(id TEXT PRIMARY KEY, audit TEXT, file TEXT, line INTEGER, cwe TEXT, severity TEXT, title TEXT, trigger_ TEXT, quote TEXT, models TEXT, state TEXT, person TEXT, note TEXT, proof TEXT)",
+  "audits(id TEXT PRIMARY KEY, target TEXT, digest TEXT, models TEXT, prompt TEXT, files TEXT, gaps TEXT, at REAL, signed_by TEXT, signed_at REAL)",
+  "case_effects(case_id TEXT, n INTEGER, issued REAL, verified REAL, PRIMARY KEY(case_id, n))",
+  "case_receipts(case_id TEXT, n INTEGER, person TEXT, at REAL, PRIMARY KEY(case_id, n))",
+  "case_steps(case_id TEXT, n INTEGER, step TEXT, status TEXT, result TEXT, undo TEXT, at TEXT, PRIMARY KEY(case_id, n))",
+  "cases(id TEXT PRIMARY KEY, playbook TEXT, alert TEXT, params TEXT, by_ TEXT, opened REAL, contained REAL, state TEXT)",
+  "decision_basis(decision TEXT PRIMARY KEY, provider TEXT, thresholds TEXT, effective REAL)",
+  "decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version))",
+  "decisions(id TEXT PRIMARY KEY, scenario TEXT, at REAL, subject TEXT, input TEXT, input_sha TEXT, evidence TEXT, model TEXT, prompt TEXT, ai_result TEXT, confidence REAL, route TEXT, reasons TEXT,\n final TEXT, state TEXT, seeded TEXT, seen REAL)",
+  "drill_people(drill TEXT, person TEXT, reported REAL, fell REAL, PRIMARY KEY(drill, person))",
+  "drills(id TEXT PRIMARY KEY, template TEXT, at REAL)",
+  "edm(hash BLOB, dataset TEXT, field TEXT, row INTEGER, level TEXT, PRIMARY KEY(hash, dataset, field, row)) WITHOUT ROWID",
+  "egress_hour(agent TEXT, hour INTEGER, bytes INTEGER, PRIMARY KEY(agent, hour))",
+  "evidence(id TEXT PRIMARY KEY, until REAL, box BLOB)",
+  "fleet_batches(id INTEGER PRIMARY KEY, observed TEXT UNIQUE, payload TEXT, digest TEXT)",
+  "fleet_tickets(id INTEGER PRIMARY KEY, device TEXT, asset TEXT, owner TEXT, due TEXT,\n opened INTEGER, closed INTEGER, result TEXT, reviewer TEXT, checked INTEGER)",
+  "fp(hash INTEGER, doc INTEGER, PRIMARY KEY(hash, doc)) WITHOUT ROWID",
+  "fp_docs(id INTEGER PRIMARY KEY, name TEXT UNIQUE, level TEXT, kind TEXT, total INTEGER)",
+  "gate_approvals(id TEXT PRIMARY KEY, session TEXT, digest TEXT, detail TEXT, created REAL, status TEXT,\n UNIQUE(session, digest, created))",
+  "gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT)",
+  "gate_killed(agent TEXT PRIMARY KEY, reason TEXT)",
+  "gate_order(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, id TEXT)",
+  "gate_running(id TEXT PRIMARY KEY, agent TEXT, kind TEXT, host TEXT, pid INTEGER, started REAL)",
+  "gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name))",
+  "gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool))",
+  "gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL)",
+  "gw_calls(caller TEXT, at REAL)",
+  "gw_disabled(model TEXT PRIMARY KEY, reason TEXT)",
+  "gw_sessions(session TEXT PRIMARY KEY, agent TEXT, trust TEXT, at REAL)",
+  "gw_usage(day TEXT, caller TEXT, tokens INTEGER, PRIMARY KEY(day, caller))",
+  "handovers(kind TEXT, item TEXT, from_person TEXT, to_person TEXT, by TEXT, at REAL)",
+  "hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))",
+  "intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)",
+  "intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,\n asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL)",
+  "jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,\n approver TEXT, until REAL)",
+  "killed(moved_to_adss_db TEXT)",
+  "knowledge_shifts(scenario TEXT, doc TEXT, version TEXT, PRIMARY KEY(scenario, doc, version))",
+  "leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT)",
+  "login_failures(person TEXT, at REAL)",
+  "mr_audits(id TEXT PRIMARY KEY, project TEXT, base TEXT, head TEXT, conclusion TEXT, report TEXT, at REAL)",
+  "mr_jobs(project TEXT, iid INTEGER, sha TEXT, state TEXT, tries INTEGER DEFAULT 0, due REAL, note TEXT, PRIMARY KEY(project, iid, sha))",
+  "mr_setup(project TEXT PRIMARY KEY, before TEXT)",
+  "oob(id TEXT PRIMARY KEY, kind TEXT, requester TEXT, channel TEXT, subject TEXT, created REAL,\n state TEXT, callback TEXT, callback_by TEXT, callback_channel TEXT, released_at REAL, executed_at REAL, note TEXT)",
+  "oob_approvals(request TEXT, person TEXT, at REAL, PRIMARY KEY(request, person))",
+  "oob_contact_changes(id TEXT PRIMARY KEY, payee TEXT, phone TEXT, proposed_by TEXT, proposed_at REAL,\n confirmed_by TEXT, effective_at REAL, state TEXT)",
+  "oob_contacts(payee TEXT PRIMARY KEY, phone TEXT, verified_by TEXT, at REAL)",
+  "oob_frozen(payee TEXT PRIMARY KEY, reason TEXT, at REAL)",
+  "owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item))",
+  "people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,\n active INTEGER DEFAULT 1)",
+  "phish_reports(id TEXT PRIMARY KEY, reporter TEXT, sender TEXT, subject TEXT, digest TEXT, verdict TEXT, rules TEXT, state TEXT, at REAL, closed REAL, campaign TEXT)",
+  "rag_banned(source TEXT, version TEXT, reason TEXT, PRIMARY KEY(source, version))",
+  "rag_chunks(id TEXT PRIMARY KEY, doc TEXT, text TEXT, terms TEXT, size INTEGER)",
+  "rag_docs(id TEXT PRIMARY KEY, source TEXT, title TEXT, level TEXT, trust TEXT, acl TEXT, state TEXT, note TEXT)",
+  "rag_lineage(doc TEXT, version TEXT, ref TEXT, PRIMARY KEY(doc, version, ref))",
+  "rag_members(person TEXT, tenant TEXT, grp TEXT, PRIMARY KEY(person, tenant, grp))",
+  "rag_memory(id TEXT PRIMARY KEY, person TEXT, text TEXT, at REAL)",
+  "rag_memory_source(id TEXT PRIMARY KEY, knowledge TEXT)",
+  "rag_memory_trust(id TEXT PRIMARY KEY, trust TEXT)",
+  "rag_sources(id TEXT PRIMARY KEY, tenant TEXT, trust TEXT, max_level TEXT, owner TEXT, state TEXT)",
+  "rag_taken_down(doc TEXT PRIMARY KEY, source TEXT, version TEXT, reason TEXT)",
+  "rag_versions(doc TEXT, version TEXT, trust TEXT, PRIMARY KEY(doc, version))",
+  "rag_written(digest TEXT PRIMARY KEY, knowledge TEXT, trust TEXT)",
+  "reg(name TEXT, version TEXT, publisher TEXT, digest TEXT, tree TEXT, state TEXT, submitted REAL, reviewer TEXT, report TEXT, manifest TEXT, sig TEXT, reason TEXT,\n PRIMARY KEY(name, version))",
+  "reg_installs(name TEXT, version TEXT, device TEXT, path TEXT, at REAL, PRIMARY KEY(name, device, path))",
+  "reg_owners(name TEXT PRIMARY KEY, owner TEXT)",
+  "review_openers(decision TEXT, person TEXT, at REAL, PRIMARY KEY(decision, person))",
+  "reviews(id TEXT PRIMARY KEY, decision TEXT, kind TEXT, person TEXT, own TEXT, final TEXT, reason TEXT, seconds REAL, at REAL)",
+  "risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person))",
+  "risks(id TEXT PRIMARY KEY, asset TEXT, kind TEXT, control TEXT, text TEXT, compensating TEXT, accepted_by TEXT,\n expires TEXT, state TEXT)",
+  "scenarios(id TEXT PRIMARY KEY, spec TEXT, state TEXT)",
+  "scheduled_tasks(id TEXT PRIMARY KEY, agent TEXT, owner TEXT, schedule TEXT, state TEXT)",
+  "sess(id TEXT PRIMARY KEY, user TEXT, agent TEXT, given TEXT, inferred INTEGER, segment INTEGER, turns INTEGER, first REAL, last REAL)",
+  "sess_calls(sess TEXT, action TEXT, asset TEXT, target TEXT)",
+  "sess_heads(head TEXT PRIMARY KEY, sess TEXT)",
+  "sess_seen(sess TEXT, digest TEXT, PRIMARY KEY(sess, digest))",
+  "sess_turns(id TEXT PRIMARY KEY)",
+  "sess_withheld(turn TEXT, id TEXT PRIMARY KEY, sess TEXT)",
+  "signature_basis(risk TEXT, person TEXT, item TEXT, PRIMARY KEY(risk, person, item))",
+  "spend_grants(id TEXT PRIMARY KEY, agent TEXT, payee TEXT, account TEXT,\n unit TEXT, ceiling INTEGER, per_order INTEGER, expires INTEGER, revoked INTEGER DEFAULT 0)",
+  "spend_orders(id TEXT PRIMARY KEY, gid TEXT, ref TEXT, amount INTEGER,\n trust TEXT, requester TEXT, state TEXT, settlement TEXT UNIQUE, delivery TEXT UNIQUE, UNIQUE(gid,ref))",
+  "stop_reasons(kind TEXT, item TEXT, case_id TEXT, reason TEXT, PRIMARY KEY(kind, item, case_id, reason))",
+  "triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,\n reason TEXT, objection TEXT, why TEXT, evidence TEXT, sampled INTEGER DEFAULT 0, reviewed TEXT)",
+  "triage_levels(rule TEXT PRIMARY KEY, level TEXT, key TEXT, person TEXT, at REAL)",
+  "triage_replays(id TEXT PRIMARY KEY, rule TEXT, key TEXT, at REAL, cases INTEGER, attacks INTEGER, missed INTEGER, benign INTEGER, handed INTEGER)",
+  "vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT)",
+  "vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEXT, created REAL, meta TEXT)",
+  "vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT)"
+ ],
+ "events": [
+  [
+   "account_report",
+   "accounts"
+  ],
+  [
+   "alert",
+   "siem"
+  ],
+  [
+   "alert_closed",
+   "siem"
+  ],
+  [
+   "alert_response",
+   "siem"
+  ],
+  [
+   "asset_added",
+   "assets"
+  ],
+  [
+   "asset_affected",
+   "siem"
+  ],
+  [
+   "asset_changed",
+   "assets"
+  ],
+  [
+   "asset_check",
+   "assets"
+  ],
+  [
+   "asset_settled",
+   "siem"
+  ],
+  [
+   "asset_state",
+   "assets"
+  ],
+  [
+   "audit_judged",
+   "audit"
+  ],
+  [
+   "audit_run",
+   "audit"
+  ],
+  [
+   "check",
+   "(from a variable)"
+  ],
+  [
+   "code_standard",
+   "hook"
+  ],
+  [
+   "code_standard_synced",
+   "codestd"
+  ],
+  [
+   "component_status",
+   "install"
+  ],
+  [
+   "content_labelled",
+   "label"
+  ],
+  [
+   "decision_appeal",
+   "decision"
+  ],
+  [
+   "decision_appeal_closed",
+   "decision"
+  ],
+  [
+   "decision_monitor",
+   "decision"
+  ],
+  [
+   "decision_recorded",
+   "decision"
+  ],
+  [
+   "decision_reviewed",
+   "decision"
+  ],
+  [
+   "dlp_registered",
+   "dlp"
+  ],
+  [
+   "drill_created",
+   "phish"
+  ],
+  [
+   "drill_opened",
+   "phish"
+  ],
+  [
+   "egress",
+   "egress"
+  ],
+  [
+   "egress_auth_failed",
+   "egress"
+  ],
+  [
+   "event",
+   "external"
+  ],
+  [
+   "exception_withdrawn",
+   "people"
+  ],
+  [
+   "fleet_assign",
+   "shadow"
+  ],
+  [
+   "fleet_import",
+   "shadow"
+  ],
+  [
+   "fleet_retest",
+   "shadow"
+  ],
+  [
+   "gate_open",
+   "gwlog"
+  ],
+  [
+   "gateway_import",
+   "gwlog"
+  ],
+  [
+   "guard_auth_failed",
+   "guard"
+  ],
+  [
+   "hub_call",
+   "mcphub"
+  ],
+  [
+   "hub_denied",
+   "mcphub"
+  ],
+  [
+   "hub_personal_token",
+   "mcphub"
+  ],
+  [
+   "human_approval",
+   "(from a variable)"
+  ],
+  [
+   "identity_created",
+   "identity"
+  ],
+  [
+   "identity_grace",
+   "identity"
+  ],
+  [
+   "identity_revoked",
+   "identity"
+  ],
+  [
+   "insight_case",
+   "insight"
+  ],
+  [
+   "intent_error",
+   "gwlog"
+  ],
+  [
+   "intent_error",
+   "modelgw"
+  ],
+  [
+   "intent_result",
+   "(from a variable)"
+  ],
+  [
+   "jit_requested",
+   "identity"
+  ],
+  [
+   "key_usage_gap",
+   "secrets"
+  ],
+  [
+   "knowledge_shift",
+   "decision"
+  ],
+  [
+   "login_failed",
+   "people"
+  ],
+  [
+   "memory_denied",
+   "rag"
+  ],
+  [
+   "model_call",
+   "(from a variable)"
+  ],
+  [
+   "model_call",
+   "modelgw"
+  ],
+  [
+   "model_disabled",
+   "modelgw"
+  ],
+  [
+   "model_enabled",
+   "modelgw"
+  ],
+  [
+   "model_still_disabled",
+   "modelgw"
+  ],
+  [
+   "model_version_mismatch",
+   "modelgw"
+  ],
+  [
+   "mr_audit",
+   "mraudit"
+  ],
+  [
+   "mr_audit_error",
+   "mraudit"
+  ],
+  [
+   "mr_audit_setup",
+   "mraudit"
+  ],
+  [
+   "mr_audit_undo",
+   "mraudit"
+  ],
+  [
+   "mr_webhook_refused",
+   "mraudit"
+  ],
+  [
+   "oob_callback",
+   "verify"
+  ],
+  [
+   "oob_frozen",
+   "verify"
+  ],
+  [
+   "oob_redeemed",
+   "verify"
+  ],
+  [
+   "oob_released",
+   "verify"
+  ],
+  [
+   "oob_requested",
+   "verify"
+  ],
+  [
+   "payee_contact_confirmed",
+   "verify"
+  ],
+  [
+   "payee_contact_proposed",
+   "verify"
+  ],
+  [
+   "person_added",
+   "people"
+  ],
+  [
+   "person_deactivated",
+   "people"
+  ],
+  [
+   "phish_closed",
+   "phish"
+  ],
+  [
+   "phish_report",
+   "phish"
+  ],
+  [
+   "playbook_effect",
+   "playbook"
+  ],
+  [
+   "playbook_step",
+   "playbook"
+  ],
+  [
+   "playbook_undo",
+   "playbook"
+  ],
+  [
+   "rag_acl_sync",
+   "rag"
+  ],
+  [
+   "rag_answer",
+   "rag"
+  ],
+  [
+   "rag_ingest",
+   "rag"
+  ],
+  [
+   "rag_search",
+   "rag"
+  ],
+  [
+   "rag_source",
+   "rag"
+  ],
+  [
+   "rag_take_down",
+   "rag"
+  ],
+  [
+   "redteam_agent",
+   "redteam"
+  ],
+  [
+   "redteam_overlap",
+   "redteam"
+  ],
+  [
+   "redteam_run",
+   "redteam"
+  ],
+  [
+   "registry_install",
+   "registry"
+  ],
+  [
+   "registry_removed",
+   "registry"
+  ],
+  [
+   "registry_renew",
+   "registry"
+  ],
+  [
+   "registry_revoke",
+   "registry"
+  ],
+  [
+   "registry_submit",
+   "registry"
+  ],
+  [
+   "registry_transfer",
+   "registry"
+  ],
+  [
+   "review_dropped",
+   "decision"
+  ],
+  [
+   "risk_closed",
+   "assets"
+  ],
+  [
+   "sandbox_run",
+   "sandbox"
+  ],
+  [
+   "scenario_defined",
+   "decision"
+  ],
+  [
+   "scenario_switch",
+   "decision"
+  ],
+  [
+   "secret_disabled",
+   "secrets"
+  ],
+  [
+   "secret_enabled",
+   "secrets"
+  ],
+  [
+   "secret_lease",
+   "secrets"
+  ],
+  [
+   "secret_owner_changed",
+   "secrets"
+  ],
+  [
+   "secret_revoked_upstream",
+   "secrets"
+  ],
+  [
+   "secret_rolled_back",
+   "secrets"
+  ],
+  [
+   "secret_rotated",
+   "secrets"
+  ],
+  [
+   "secret_scan",
+   "secrets"
+  ],
+  [
+   "secret_still_disabled",
+   "secrets"
+  ],
+  [
+   "secret_stored",
+   "secrets"
+  ],
+  [
+   "secret_tenant_purged",
+   "secrets"
+  ],
+  [
+   "session_error",
+   "modelgw"
+  ],
+  [
+   "shadow_report",
+   "shadow"
+  ],
+  [
+   "spend_denied",
+   "verify"
+  ],
+  [
+   "spend_grant",
+   "verify"
+  ],
+  [
+   "spend_pending",
+   "verify"
+  ],
+  [
+   "spend_reconciled",
+   "verify"
+  ],
+  [
+   "spend_reserved",
+   "verify"
+  ],
+  [
+   "spend_revoked",
+   "verify"
+  ],
+  [
+   "task_denied",
+   "offboarding"
+  ],
+  [
+   "task_registered",
+   "offboarding"
+  ],
+  [
+   "task_run",
+   "offboarding"
+  ],
+  [
+   "task_stopped",
+   "offboarding"
+  ],
+  [
+   "token_denied",
+   "identity"
+  ],
+  [
+   "token_issued",
+   "identity"
+  ],
+  [
+   "triage",
+   "triage"
+  ],
+  [
+   "triage_level",
+   "triage"
+  ],
+  [
+   "triage_replay",
+   "triage"
+  ],
+  [
+   "triage_reviewed",
+   "triage"
+  ]
+ ],
+ "sources": [
+  "audit",
+  "design",
+  "gwlog",
+  "judge",
+  "llm",
+  "modelgw",
+  "mraudit",
+  "phish",
+  "rag",
+  "redteam",
+  "skill",
+  "triage"
+ ],
+ "variables": [
+  "ADSS_FONT",
+  "ADSS_GITLAB_ADMIN_TOKEN",
+  "ADSS_GITLAB_TOKEN",
+  "ADSS_GITLAB_WEBHOOK_SECRET",
+  "ADSS_GUARD_TOKEN",
+  "ADSS_HOME",
+  "ADSS_INGEST_TOKEN",
+  "ADSS_LLM_API_KEY",
+  "ADSS_LLM_BACKEND",
+  "ADSS_LLM_BASE_URL",
+  "ADSS_LLM_MODEL",
+  "ADSS_LLM_MODELS",
+  "ADSS_LLM_TIMEOUT",
+  "ADSS_MASTER_KEY",
+  "ADSS_REVIEW_GRACE_DAYS",
+  "ADSS_SANDBOX",
+  "ADSS_SANDBOX_IMAGE",
+  "ADSS_STANDARD"
+ ],
+ "texts with adss": [
+  "#\\s*(noqa|nosec|type:\\s*ignore)|eslint-disable|@ts-(ignore|nocheck)|nosemgrep|NOLINT|adss:allow-secret|gitleaks:allow|pragma:\\s*allowlist",
+  "(?:^|/)\\.adss(?:/|$)",
+  "(?<![\\w-])\\.adss(?![\\w-])",
+  ".adss",
+  ".adss-new",
+  ".claude/rules/adss-",
+  ".cursor/rules/adss-",
+  "<!-- adss-finding:",
+  "<!-- adss-finding:([0-9a-f]{20}) -->",
+  "<!-- adss-mr-audit -->",
+  "<!-- adss:code-standard begin -->",
+  "<!-- adss:code-standard end -->",
+  "Bearer adss-invalid",
+  "CREATE TABLE killed(moved_to_adss_db TEXT)",
+  "adss",
+  "adss-",
+  "adss-box-",
+  "adss-gate",
+  "adss-identity",
+  "adss-mcp-hub",
+  "adss-model-gateway",
+  "adss-mr-",
+  "adss-no-such-model",
+  "adss-scan",
+  "adss-spend",
+  "adss-token-exchange",
+  "adss.data_level",
+  "adss.db",
+  "adss.decision",
+  "adss.documents",
+  "adss.risk",
+  "adss.trust",
+  "adss.version_check",
+  "adss/mr-audit",
+  "adss:allow-secret",
+  "adss:kind",
+  "adss:level",
+  "adss:reviewer",
+  "adss_policy",
+  "x-adss-client",
+  "x-adss-session",
+  "x-adss-trust"
+ ]
+}

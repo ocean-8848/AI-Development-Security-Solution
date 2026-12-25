@@ -34,7 +34,7 @@ adss-mr-audit:
     GIT_CONFIG_KEY_0: safe.directory
     GIT_CONFIG_VALUE_0: $CI_PROJECT_DIR
   script:  # 只读 git 对象，不安装依赖，不运行仓库中的代码
-    - adss mr-audit run "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" --project "$CI_PROJECT_PATH" --out adss-report
+    - development-review merge-request run "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" --project "$CI_PROJECT_PATH" --out adss-report
   allow_failure: true               # 旁路提醒。门禁时：退出码 1 由讨论挡住，2 使任务失败
   artifacts:
     when: always
@@ -56,4 +56,4 @@ adss-mr-report:
   variables:
     GIT_STRATEGY: none              # 持有令牌的任务不接触代码
   script:
-    - adss mr-audit publish adss-report/report.json --project "$CI_PROJECT_ID" --mr "$CI_MERGE_REQUEST_IID" --no-status
+    - development-review merge-request publish adss-report/report.json --project "$CI_PROJECT_ID" --mr "$CI_MERGE_REQUEST_IID" --no-status

@@ -8,14 +8,15 @@ import pytest
 SRC = c.sources()
 ARGS, FIELDS = "the names are keys of a table in the same module, the object holds the arguments of the command line", "the names are declared fields, the object is a record and not a module"
 UNREADABLE = {
-    "adss.cli importlib": "the entry loads the one module that its table names for the command; code_map counts every name in the table as an import",
-    "adss.aiclient.run getattr(a, k)": ARGS, "adss.baseline.run getattr(a, c)": ARGS, "adss.secrets_command.run getattr(a, k)": ARGS,
-    "adss.design.extract getattr(facts, f'{k}_quote')": FIELDS, "adss.design.extract setattr(facts, f'{k}_quote')": FIELDS, "adss.design.grading getattr(x, f'{k}_quote')": FIELDS,
-    "adss.gate._rules getattr(tp, k)": FIELDS, "adss.gate.check_facts getattr(tp, k)": FIELDS, "adss.insight.judge getattr(op, k)": FIELDS, "adss.mcphub.policy getattr(self, k)": FIELDS,
-    "adss.gate.import_old_state SQL": "the tables are in gate.db, the file of an older version; the names come from OLD_TABLES in the same module"}
+    "inspection_runtime.cli_support importlib": "it loads the one module that the table of a tool names for the command; code_map counts every name in such a table as an import of the cli.py",
+    "command_compat.legacy_entry importlib": "it loads the cli.py that the table MOVED names for the old command, and calls nothing else",
+    "configuration_checks.client_access.run getattr(a, k)": ARGS, "configuration_checks.managed_baseline.run getattr(a, c)": ARGS, "credential_management.credential_command.run getattr(a, k)": ARGS,
+    "development_review.design_review.extract getattr(facts, f'{k}_quote')": FIELDS, "development_review.design_review.extract setattr(facts, f'{k}_quote')": FIELDS, "development_review.design_review.grading getattr(x, f'{k}_quote')": FIELDS,
+    "security_policies.tool_call_policy._rules getattr(tp, k)": FIELDS, "security_policies.tool_call_policy.check_facts getattr(tp, k)": FIELDS, "incident_response.violation_cases.judge getattr(op, k)": FIELDS, "tool_gateway.shared_mcp_gateway.policy getattr(self, k)": FIELDS,
+    "tool_gateway.call_gateway.import_old_state SQL": "the tables are in gate.db, the file of an older version; the names come from OLD_TABLES in the same module"}
 OTHER_TABLES = {
-    "adss.gate.import_old_state": "the same: `drills` in gate.db is not the table of adss.phish",
-    "adss.store._move_tables": "the database layer renames a table of an older version before any module opens it; the owner would come too late, because the other module may create the name first"}
+    "tool_gateway.call_gateway.import_old_state": "the same: `drills` in gate.db is not the table of phishing_response.mail_reports",
+    "inspection_runtime.state_store._move_tables": "the database layer renames a table of an older version before any module opens it; the owner would come too late, because the other module may create the name first"}
 
 
 def test_no_import_cycle():
@@ -50,8 +51,8 @@ def test_every_table_has_one_owner():
 
 
 def test_only_the_command_line_loads_modules_by_name():
-    """A name in a text is an import that nobody sees. Only the entry needs it."""
-    assert [n for n, m in c.read(SRC).items() if m.dynamic] == ["adss.cli"]
+    """A name in a text is an import that nobody sees. Only the two entries need it: the shared command line and the old command."""
+    assert [n for n, m in c.read(SRC).items() if m.dynamic] == ["command_compat.legacy_entry", "inspection_runtime.cli_support"]
 
 
 def test_what_cannot_be_read_is_forbidden():
@@ -61,7 +62,7 @@ def test_what_cannot_be_read_is_forbidden():
 
 
 def test_the_command_line_is_imported_by_nobody():
-    assert not [n for n, to in c.imports(SRC).items() if "adss.cli" in to]
+    assert not [n for n, to in c.imports(SRC).items() if any(x.endswith(".cli") or x.startswith("command_compat") for x in to)]
 
 
 # ---------- the rules fail when they should ----------
@@ -178,12 +179,13 @@ def test_a_second_owner_is_seen():
 # ---------- one transaction where two results belong together ----------
 
 def test_a_step_that_belongs_to_the_transaction_of_its_caller_refuses_to_run_alone():
-    from adss import siem, verify
-    for step in (lambda: verify.redeem_for_budget("OOB-1.x", {"grant": "BUD-1"}), lambda: verify.cancel_for_budget(["OOB-1"]),
-                 lambda: siem.revision("AL-1"), lambda: siem.record_verdict("AL-1", "benign", "sec"), lambda: siem.reopen("AL-1", "note")):
+    from action_verification import out_of_band
+    from incident_response import event_detection
+    for step in (lambda: out_of_band.redeem_for_budget("OOB-1.x", {"grant": "BUD-1"}), lambda: out_of_band.cancel_for_budget(["OOB-1"]),
+                 lambda: event_detection.revision("AL-1"), lambda: event_detection.record_verdict("AL-1", "benign", "sec"), lambda: event_detection.reopen("AL-1", "note")):
         with pytest.raises(RuntimeError, match="事务"):
             step()
 
 
 def test_only_the_budget_ledger_uses_its_entry_of_the_verification():
-    assert [n for n, text in SRC.items() if "_for_budget" in text] == ["adss.spend", "adss.verify"]
+    assert [n for n, text in SRC.items() if "_for_budget" in text] == ["action_verification.budget_ledger", "action_verification.out_of_band"]

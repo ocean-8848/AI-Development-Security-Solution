@@ -6,7 +6,7 @@ import code_map
 import pytest
 
 # Shown to the person in front of this machine. Nothing is decided with it.
-SHOWN = ["adss.console datetime.fromisoformat(t).astimezone"]
+SHOWN = ["security_dashboard.read_only_console datetime.fromisoformat(t).astimezone"]
 
 
 def local_times(src) -> list[str]:

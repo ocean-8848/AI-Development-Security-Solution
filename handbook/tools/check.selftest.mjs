@@ -30,18 +30,19 @@ const drop = f => rmSync(at(f));
 const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsWith(start)); if (l.length !== 1) throw new Error(`${f} 中应该有一行以 ${start} 开头，实际有 ${l.length} 行`); return l[0] + '\n'; };
 const build = () => run(process.execPath, ['handbook/tools/build.mjs']);
 
-const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/products/P00-overview.md', DIST = 'handbook/dist/interactive/', CLI = 'tools/src/adss/';
+const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/products/P00-overview.md', DIST = 'handbook/dist/interactive/', SRC = 'tools/src/', GUARD = SRC + 'content_protection/content_guard.py', LEGACY = SRC + 'command_compat/legacy_entry.py', TR = 'tools/README.md', PACKAGE = 'tools/src/content_provenance/', PYPROJECT = 'tools/pyproject.toml';
+const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
 
-const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/adss/instruction_files.json';
+const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/src/security_policies/resources/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
 const MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/chapters/07-agent-automation.md', C12 = 'handbook/chapters/12-ai-output-security.md';
 const C01 = 'handbook/chapters/01-landscape-threat-model.md', C02 = 'handbook/chapters/02-ai-governance.md', C03 = 'handbook/chapters/03-standards-compliance.md', C18 = 'handbook/chapters/18-implementation-roadmap.md', C19 = 'handbook/chapters/19-scenario-tooling.md', C26 = 'handbook/chapters/26-ai-for-data-security.md', H = 'handbook/tools/';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
-const C11 = 'handbook/chapters/11-ai-supply-chain.md', RADAR = 'handbook/radar/items.json', DESIGN = CLI + 'design.py', WORDING = { env: { CHECK_CODE_WORDING: '1' }, raw: true };
+const C11 = 'handbook/chapters/11-ai-supply-chain.md', RADAR = 'handbook/radar/items.json', DESIGN = SRC + 'development_review/design_review.py', WORDING = { env: { CHECK_CODE_WORDING: '1' }, raw: true };
 const everyPage = (re, to) => { for (const f of git('ls-files', '-z', '--', '*.md').split('\0').filter(f => /^(README\.md|tools\/README\.md|handbook\/)/.test(f))) writeFileSync(at(f), text(f).replace(re, to)); };
 const C06 = 'handbook/chapters/06-ai-applications-rag.md', C08 = 'handbook/chapters/08-ai-business-decisions.md', C17 = 'handbook/chapters/17-audit-checklist-maturity.md';
 const P01 = 'handbook/products/P01-governance-people.md', GUARDS = 'tools/tests/claims.json', SAME_LEVEL = 'tools/tests/scoping_samples.json';
@@ -112,19 +113,35 @@ const CASES = [
   ['06 子目录的 README 没有加入 Git', () => { put('docs/new/a.md', 'a\n'); git('add', 'docs/new/a.md'); put('docs/new/README.md', '[A](a.md)\n'); intoMap(row('docs/new/')); }, /docs\/new\/README\.md 没有列出 docs\/new\/a\.md/, { untracked: true }],
   ...['agent-payments.md', 'axivow.md'].map(f => [`06 调研目录漏了 ${f}`, () => swap('docs/research/README.md', line('docs/research/README.md', `| [${f}]`), ''), `没有列出 docs/research/${f}`]),
 
-  ...[['mcphub', '`gate`、`mcphub`', '`gate`'], ['aiclient', '`baseline`、`aiclient`', '`baseline`']].map(([c, a, b]) => [`07 P00 漏了 ${c}`, () => swap(P00, a, b), `命令 ${c} 已在 ${c}.py 中注册，但 P00 第 3 节没有写`, { sync: true }]),
-  ['07 P00 漏了公共入口 people', () => swap(P00, line(P00, '| `people` |'), ''), /命令 people 已在 people_command\.py 中注册/, { sync: true }],
-  ['07 代码增加了命令', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    sub.add_parser("newcmd")\n'), /命令 newcmd 已在 people_command\.py 中注册/],
-  ['07 P00 写了没有的命令', () => swap(P00, '`gate`、`mcphub`', '`gate`、`mcphub`、`gone`'), /写了命令 gone，但代码没有注册/, { sync: true }],
-  ['07 名称不是字面量的注册', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    n = "newcmd"\n    sub.add_parser(n)\n'), /读不出注册的命令：people_command\.py/],
-  ['07 模块注册了命令表没有的命令', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    sub.add_parser("newcmd")\n'), /命令表与注册不一致：people_command\.py 注册了 newcmd/],
-  ['07 命令表写错了模块', () => swap(CLI + 'cli.py', '"shadow": ("shadow_command"', '"shadow": ("offboarding"'), /命令表与注册不一致：cli\.py 的 COMMANDS 写明 shadow 在 offboarding\.py 中/],
-  ['07 命令表有读不出的一行', () => swap(CLI + 'cli.py', '"shadow": ("shadow_command", "K02 影子 AI 发现")', '"shadow": SHADOW'), /读不出注册的命令：cli\.py 的 COMMANDS："shadow": SHADOW/],
-  ['07 有命令的模块没有写进命令表', () => put(CLI + 'orphan.py', '"""K99 样例"""\n\n\ndef register(sub) -> None:\n    sub.add_parser("orphan")\n'), /命令表与注册不一致：orphan\.py 有 register\(\)，但 cli\.py 的 COMMANDS 没有写它/],
-  ['07 从别处导入 register 的模块没有写进命令表', () => put(CLI + 'orphan.py', '"""K99 样例"""\nfrom .shadow_command import register  # noqa: F401\n'), /命令表与注册不一致：orphan\.py 有 register\(\)/],
-  ['07 命令表把一个命令写了两次', () => swap(CLI + 'cli.py', '    "shadow": (', '    "shadow": ("offboarding", "重复"),\n    "shadow": ('), /命令表与注册不一致：cli\.py 的 COMMANDS 把 shadow 写了两次/],
-  ['07 同一个命令注册了两次', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    sub.add_parser("shadow")\n'), /命令表与注册不一致：shadow 注册了两次/],
-  ['07 tools/README.md 的命令表过期', () => swap(P00, '`gate`、`mcphub`', '`gate`'), /tools\/README\.md 的派生内容过期/],
+  ...[[`${GATE} shared-mcp`, 'tool_gateway/cli.py'], [`${CONFIG} client-access`, 'configuration_checks/cli.py']].map(([c, f]) => [`07 P00 漏了 ${c}`, () => swap(P00, `、\`${c}\``, ''), `命令 ${c} 已在 ${f} 中登记，但 P00 第 3 节没有写`, { sync: true }]),
+  ['07 P00 漏了公共入口', () => swap(P00, line(P00, `| \`${PEOPLE}\` |`), ''), `命令 ${PEOPLE} 已在 reviewer_directory/cli.py 中登记`, { sync: true }],
+  ['07 代码增加了命令', () => swap(PACKAGE + 'cli.py', 'COMMANDS = {\n', 'COMMANDS = {\n    "newcmd": ("content_labeling", "K19 样例"),\n'), '命令 content-provenance newcmd 已在 content_provenance/cli.py 中登记'],
+  ['07 P00 写了没有的命令', () => swap(P00, `、\`${GATE} shared-mcp\``, `、\`${GATE} shared-mcp\`、\`${GATE} gone\``), `写了命令 ${GATE} gone，但没有工具登记它`, { sync: true }],
+  ['07 命令表有读不出的一行', () => swap(PACKAGE + 'cli.py', '"": ("content_labeling", "K19 AI 生成内容标识"),', '"": LABEL,'), '读不出命令表：content_provenance/cli.py 的 COMMANDS："": LABEL,'],
+  ['07 命令表写错了模块', () => swap(PACKAGE + 'cli.py', '("content_labeling"', '("api"'), '命令表与代码不一致：content_provenance/cli.py 的 COMMANDS 写明 content-provenance 在 content_provenance/api.py 中，但那里没有 arguments()'],
+  ['07 有命令的模块没有写进命令表', () => put(PACKAGE + 'orphan.py', '"""K99 样例"""\n\n\ndef arguments(p) -> None:\n    pass\n'), /命令表与代码不一致：content_provenance\/orphan\.py 有 arguments\(\)，但没有 cli\.py 的 COMMANDS 写它/],
+  ['07 从别处导入 arguments 的模块没有写进命令表', () => put(PACKAGE + 'orphan.py', '"""K99 样例"""\nfrom .content_labeling import arguments  # noqa: F401\n'), /命令表与代码不一致：content_provenance\/orphan\.py 有 arguments\(\)/],
+  ['07 命令表把一个命令写了两次', () => swap(PACKAGE + 'cli.py', 'COMMANDS = {\n', 'COMMANDS = {\n    "": ("api", "K19 重复"),\n'), '命令表与代码不一致：content_provenance/cli.py 的 COMMANDS 把 content-provenance 写了两次'],
+  ['07 工具没有写进 pyproject.toml 的入口', () => swap(PYPROJECT, 'content-provenance = "content_provenance.cli:main"\n', ''), 'content_provenance/cli.py 没有对应的入口'],
+  ['07 入口指向不存在的模块', () => swap(PYPROJECT, 'content-provenance = "content_provenance.cli:main"\n', 'content-provenance = "content_provenance.cli:main"\ngone-tool = "gone_tool.cli:main"\n'), '入口 gone-tool 指向不存在的 gone_tool.cli'],
+  ['07 工具的包没有装进发行包', () => swap(PYPROJECT, '    "src/content_provenance",\n', ''), 'src/content_provenance 没有写进 pyproject.toml 的 packages'],
+  // The two sets of commands stay equal in these cases: only the comparison row by row finds them
+  ['07 两个组件共用的命令，P00 的一行漏了它', () => swap(P00, `| \`${CONFIG} baseline\`、\`${REVIEW} coding-standard\` |`, `| \`${REVIEW} coding-standard\` |`), `命令 ${CONFIG} baseline 在 P00 中属于 K30，在 configuration_checks/cli.py 中属于 K13、K30`, { sync: true }],
+  ['07 命令写到了 P00 的另一个组件', () => { swap(P00, '| `content-provenance` |', `| \`${PHISH}\` |`); swap(P00, line(P00, '| K21 |'), line(P00, '| K21 |').replace(`\`${PHISH}\``, '`content-provenance`')); }, '命令 content-provenance 在 P00 中属于 K21，在 content_provenance/cli.py 中属于 K19', { sync: true }],
+  ['07 命令的说明和模块的第一行写了不同的组件', () => swap(PACKAGE + 'content_labeling.py', '"""K19 ', '"""K18 '), 'content_provenance/cli.py 写明 content-provenance 属于 K19，但 content_provenance/content_labeling.py 的第一行没有写 K19', { raw: true }],
+  ['07 tools/README.md 的命令表过期', () => swap(P00, `、\`${GATE} shared-mcp\``, ''), /tools\/README\.md 的派生内容过期/],
+
+  ['07 旧命令的迁移表过期', () => swap(TR, line(TR, '| `adss label` |'), ''), /tools\/README\.md 的派生内容过期/],
+  ['07 旧命令转到没有的新命令', () => swap(LEGACY, '"label": "content-provenance"', '"label": "content-labels"'), '旧命令 adss label 转到 content-labels，但没有工具登记它', { sync: true }],
+  ['07 迁移表把一个旧命令写了两次', () => swap(LEGACY, '    "label": "content-provenance",\n', '    "label": "content-provenance",\n    "label": "content-provenance",\n'), '迁移表把一个旧命令写了两次', { sync: true }],
+  ['07 迁移表的新位置不存在', () => swap(TR, '`src/content_provenance/content_labeling.py` |', '`src/content_provenance/gone.py` |'), '迁移表的新位置 src/content_provenance/gone.py 不存在', { raw: true }],
+  ['07 迁移表的旧位置还在', () => put('tools/src/adss/label.py', ''), '迁移表的旧位置 src/adss/label.py 还在', { raw: true }],
+  ['07 迁移表把一个文件写了两次', () => { const l = line(TR, '| `src/adss/label.py` |'); swap(TR, l, l + l); }, '迁移表把 src/adss/label.py 写了两次', { raw: true }],
+  ['07 迁移表有读不出的一行', () => { const l = line(TR, '| `src/adss/label.py` |'); swap(TR, l, `${l}| src/adss/x.py | 没有了 |\n`); }, '迁移表有读不出的行', { raw: true }],
+  ['07 迁移表没有内容', () => swap(TR, '<!-- moved-files -->', ''), '迁移表中的模块和文件：只读到 0 项', { raw: true }],
+  ...[['文档', () => add(MAP, '\n运行 `uv run adss gate pending`。\n'), 'README.md'], ['CI', () => add('tools/ci/gitlab-mr-audit.yml', '\n# adss mr-audit run\n'), 'tools/ci/gitlab-mr-audit.yml'], ['分开写的参数', () => add('tools/deploy/compose.yaml', '\n# ["adss", "mr-audit"]\n'), 'tools/deploy/compose.yaml'],
+    ['旧的路径', () => add(GUARD, '\n# see src/adss/scan.py\n'), GUARD], ['迁移一节之外', () => add(TR, '\n`adss scan .`\n'), TR]].map(([what, f, where]) => [`07 还写着旧命令：${what}`, f, `${where} 还写着旧的命令或路径`, { raw: true }]),
+  ['07 名称中有 adss 的数据不算旧命令', () => add(MAP, '\n状态目录是 `.adss/`，提交状态是 `adss/mr-audit`，身份是 `adss-identity`，标记是 `adss:code-standard`。\n'), null],
 
   ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],
   ['17 labs.mjs 写了没有的工具', () => drop(LAB + 'trust-risk-matrix.html'), /trust-risk-matrix/, { build: /ENOENT/ }],
@@ -148,12 +165,12 @@ const CASES = [
   ['15 只改证据就算重新确认', () => swap(FINANCE, "state: current(item, scope) === 'recheck' ? 'recheck' : item.state}", 'state: item.state, scope}'), /只有人重新选择结论才算重新确认/],
   ['15 定级工具和 K24、K01 不同', () => put('tools/tests/scoping_samples.json', text('tools/tests/scoping_samples.json').replace('"name": "内部业务流程", "level": "S2"', '"name": "内部业务流程", "level": "S1"')), /样本"内部业务流程"定为 S2，K24 和 K01 是 S1/],
 
-  ['18 没有写是哪一章', () => add(CLI + 'guard.py', '\n# follows handbook 4.5\n'), /guard\.py 写了"handbook 4\.5"，没有说明是哪一章/],
-  ['18 没有的节', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.9\n'), /第 01 章没有第 4\.9 节/],
-  ['18 没有的节（中文）', () => add('tools/examples/gateway.yaml', '\n# 见第 07 章 6.9 节\n'), /gateway\.yaml 写了"第 07 章 6\.9 节"，但第 07 章没有/],
+  ['18 没有写是哪一章', () => add(GUARD, '\n# follows handbook 4.5\n'), /guard\.py 写了"handbook 4\.5"，没有说明是哪一章/],
+  ['18 没有的节', () => add(GUARD, '\n# handbook chapter 01, section 4.9\n'), /第 01 章没有第 4\.9 节/],
+  ['18 没有的节（中文）', () => add('tools/examples/tool-call-policy.yaml', '\n# 见第 07 章 6.9 节\n'), /tool-call-policy\.yaml 写了"第 07 章 6\.9 节"，但第 07 章没有/],
   ['18 没有的节（倒写）', () => add('handbook/tools/terms.mjs', '\n// section 9.9 of chapter 15\n'), /第 15 章没有第 9\.9 节/],
-  ['18 没有的章', () => add(CLI + 'guard.py', '\n# handbook 77\n'), /不存在的第 77 章/],
-  ['18 正确的引用', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.2. 第 01 章第 5 节。handbook 14 (AUD-25)\n'), null],
+  ['18 没有的章', () => add(GUARD, '\n# handbook 77\n'), /不存在的第 77 章/],
+  ['18 正确的引用', () => add(GUARD, '\n# handbook chapter 01, section 4.2. 第 01 章第 5 节。handbook 14 (AUD-25)\n'), null],
 
   ['19 不完整的用例名单说明 DET-10', () => swap(C15, '（阶段性名单，不代表 DET-10 符合）', '（DET-10）'), /15-monitoring.*名单与 5\.3 节的必选用例不同：缺少 UC-02/],
   ['19 产品页写不完整的名单', () => add(P06, '\nUC-01 至 UC-17 满足 DET-10。\n'), /P06-.*缺少 UC-18、UC-19、UC-20、UC-21 多出 UC-08/],
@@ -164,7 +181,7 @@ const CASES = [
   ['20 第 05 章的识别清单少一种文件', () => swap(C05, '`.cursorrules`、', ''), /规则文件: \.cursorrules 只在右侧/, { sync: true }],
   ['20 文件归入了不同的类别', () => { swap(C05, '、`.mcp.json` |', ' |'); swap(C05, '| 说明文件 | `README`', '| 说明文件 | `.mcp.json`、`README`'); }, /Agent 配置: \.mcp\.json 只在右侧[\s\S]*说明文件: \.mcp\.json 只在左侧/],
   ['20 表中少一个类别', () => swap(C05, line(C05, '| 说明文件 |'), ''), /第 05 章 1\.2 节的表没有"说明文件"一行/],
-  ...['scan', 'prgate', 'hook'].map(m => [`20 ${m} 不用共用的清单`, () => writeFileSync(at(`${CLI}${m}.py`), text(`${CLI}${m}.py`).replaceAll('instruction_files', 'own_files')), `${m}.py 没有使用共用的识别清单`]),
+  ...['component_trust/component_scan', 'development_review/change_checks', 'coding_agent_hooks/client_events'].map(m => [`20 ${m} 不用共用的清单`, () => writeFileSync(at(`${SRC}${m}.py`), text(`${SRC}${m}.py`).replaceAll('instruction_files', 'own_files')), `${m}.py 没有使用共用的识别清单`]),
   ['21 引用的字段不存在', () => add(T01, '\n填写第 8 部分的"批准的等级"。\n'), /T01-.*第 8 部分没有字段"批准的等级"/],
   ['21 字段被删除后，引用它的模板也要改', () => swap(T01, line(T01, '| 批准的最高数据等级 |'), ''), /T01 第 8 部分没有字段"批准的最高数据等级"/],
   ['26 T03 退出条款不再是条件性关键题', () => { const l = line(T03, '| P-03、P-08 |'); swap(T03, l, ''); }, /条件性关键题缺少 P-03（数据的返还和删除）/],
@@ -250,16 +267,16 @@ const CASES = [
   ['04 引用不存在的控制、组件和用例', () => add(C15, '\n见 DEV-99、K99 和 UC-99。\n'), ['引用不存在的控制 DEV-99', '引用不存在的组件 K99', '引用不存在的检测用例 UC-99'], { raw: true }],
   ['04 引用已停用的控制', () => add(C15, '\n见 DEV-18。\n'), '引用已停用的 DEV-18，请改为 PDL-09', { raw: true }],
   ['04 研究动态的分类不存在', () => { const F = 'handbook/radar/items.json', items = JSON.parse(text(F)); items[0].line = '其他'; put(F, JSON.stringify(items)); }, /radar\/items\.json .*line 只能是/, { raw: true }],
-  ['05 P00 的产品没有写进其他页面', () => { put(CLI + 'extra.py', '\"\"\"K99 a component\"\"\"\n'); const l = line(P00, '| K32 |'); swap(P00, l, `${l}| K99 | [样例](P01-governance-people.md#k01) | 样例 | 治理 | 没有 |\n| K98 | 样例 | 样例 | 治理 | 没有 |\n`); },
+  ['05 P00 的产品没有写进其他页面', () => { put(PACKAGE + 'extra.py', '\"\"\"K99 a component\"\"\"\n'); const l = line(P00, '| K32 |'); swap(P00, l, `${l}| K99 | [样例](P01-governance-people.md#k01) | 样例 | 治理 | 没有 |\n| K98 | 样例 | 样例 | 治理 | 没有 |\n`); },
     ['产品目录与产品页: K99 只在左侧', '产品目录与第 19 章矩阵: K99 只在左侧', '产品目录与 P09: K99 只在左侧', 'P09 第 5 节没有说明 K99', '产品目录与调研报告: K99 只在左侧', '写 33 个组件，实际 35', 'P00 的产品目录有读不出命令的行', 'P00 没有写 K99 的命令'], { raw: true }],
   ['05 同一个产品写了两次', () => { const l = line(P00, '| K01 |'), s = text(P01), at = s.indexOf('### <a id="k01">'); swap(P00, l, l + l); add(P01, '\n' + s.slice(at, s.indexOf('\n### <a id=', at + 1) + 1)); }, ['产品目录有重复的编号', '有产品被介绍了两次'], { raw: true }],
-  ['05 公共入口又写了组件的命令', () => { const l = line(P00, '| `people` |'); swap(P00, l, `${l}${l}| \`gate\` | 样例 |\n`); }, ['命令 gate 既是组件的命令，又是公共入口', 'P00 的公共入口有重复的命令'], { raw: true }],
+  ['05 公共入口又写了组件的命令', () => { const l = line(P00, `| \`${PEOPLE}\` |`); swap(P00, l, `${l}${l}| \`content-provenance\` | 样例 |\n`); }, ['命令 content-provenance 既是组件的命令，又是公共入口', 'P00 的公共入口有重复的命令'], { raw: true }],
   ['05 产品页的声明没有写进章节', () => swap(P01, '| 部分做到的控制 | [GOV-', '| 部分做到的控制 | [GOV-13](../chapters/02-ai-governance.md)：样例<br>[GOV-'), /产品页与方案章节的"落实控制的产品": K\d\d GOV-13 只在左侧/, { raw: true }],
   ['05 完全做到的控制没有登记守卫测试', () => { const f = GUARDS, all = JSON.parse(text(f)); delete all.K01['GOV-01']; put(f, JSON.stringify(all)); }, /守卫测试的登记（tools\/tests\/claims\.json）: K01 GOV-01 只在左侧/],
   ['05 登记了产品页没有声明的控制', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-99'] = all.K01['GOV-01']; put(f, JSON.stringify(all)); }, /守卫测试的登记（tools\/tests\/claims\.json）: K01 GOV-99 只在右侧/],
   ['05 登记了控制，但没有点名测试', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-01'] = []; put(f, JSON.stringify(all)); }, /K01 GOV-01 没有点名守卫测试/],
   ['05 守卫测试改了名字', () => swap('tools/tests/test_claim_guards.py', 'def test_gov01_every_kind_of_asset_is_in_the_inventory(', 'def test_next_review('), /K01 GOV-01 的守卫测试不存在：test_claim_guards\.py::test_gov01/],
-  ['06 检测规则少一个用例', () => swap('tools/src/adss/detections.yaml', 'id: UC-01,', 'id: UC-00,'), '第 15 章与检测规则: UC-01 只在左侧', { raw: true }],
+  ['06 检测规则少一个用例', () => swap('tools/src/incident_response/resources/event_detection_rules.yaml', 'id: UC-01,', 'id: UC-00,'), '第 15 章与检测规则: UC-01 只在左侧', { raw: true }],
   ['07 自评工具的数量过期', () => { swap(LAB + 'maturity-assessment.html', '用 53 个可验证的检查项', '用 52 个可验证的检查项'); swap(LAB + 'maturity-assessment.html', '在 9 个域的实施程度', '在 8 个域的实施程度'); }, ['自评工具写 52 项，实际 53', '自评工具的域数量不一致'], { raw: true }],
 
   ['08 链接到不存在的页面', () => add(MAP, '\n[样例](handbook/gone.md)\n'), 'README.md 链接失效：handbook/gone.md', { raw: true }],
@@ -270,7 +287,7 @@ const CASES = [
     ['figures.mjs 与 handbook/figures: old.svg 只在右侧', 'figures/ambush.svg 不是由 figures.mjs 画的', 'figures/ambush.svg 没有页面使用', '的 Mermaid 图用了不跟随主题的颜色 #123456'], { raw: true }],
 
   ['10 第 07 章的矩阵少一行', () => edit(C07, '| **T0** 系统策略 |', '**T0**', 'T0'), '第 07 章的决策矩阵无法读取', { raw: true }],
-  ['10 代码和页面的矩阵改了一格', () => { swap(CLI + 'gate.py', '"R1": "needs_approval", "R2": "deny"', '"R1": "needs_approval", "R2": "allow"'); swap(MATRIX, "['记录后放行', '人工确认', '拒绝', '拒绝']", "['记录后放行', '人工确认', '放行', '拒绝']"); }, ['gate.py 的矩阵与第 07 章不同', '决策矩阵工具与第 07 章不同'], { raw: true }],
+  ['10 代码和页面的矩阵改了一格', () => { swap(SRC + 'security_policies/trust_risk_matrix.py', '"R1": "needs_approval", "R2": "deny"', '"R1": "needs_approval", "R2": "allow"'); swap(MATRIX, "['记录后放行', '人工确认', '拒绝', '拒绝']", "['记录后放行', '人工确认', '放行', '拒绝']"); }, ['trust_risk_matrix.py 的矩阵与第 07 章不同', '决策矩阵工具与第 07 章不同'], { raw: true }],
   ['10 决策函数读不出', () => swap(MATRIX, '  var DEC = ', '  var  DEC = '), '决策矩阵工具的 decide() 无法读取', { raw: true }],
   ['10 信任等级的说明不同', () => { edit(C01, '| T0 | 系统策略', '| T0 |', '| 零 |'); edit(C01, '| T1 | 已认证用户', '已认证用户的直接指令', '员工的指令'); }, ['第 01 章的信任等级表无法读取', '决策矩阵工具的 T1 与第 01 章不同'], { raw: true }],
   ['15 金融评估放行全部方案', () => swap(FINANCE, 'const noted = ', "const kept = assess, YES = '可提交执行评审'; assess = (f, s) => { const r = kept(f, s); return {...r, decision: YES, bans: [], actions: r.actions.map(a => ({...a, decision: YES}))}; };\nconst noted = "),
@@ -355,7 +372,7 @@ const CASES = [
 
   // The number of a control has to be right in every part, also in its prefix
   ['04 拼错前缀的控制编号', () => add(C02, '\n见 ZZZ-01、GV-01 和 DEX-02。\n'), ['引用 ZZZ-01，但前缀 ZZZ 不是控制，也没有在 codes.mjs 中登记', '引用 GV-01，但前缀 GV 不是控制', '引用 DEX-02，但前缀 DEX 不是控制，也没有在 codes.mjs 中登记。是不是 DEV-02', /位置：handbook\/chapters\/02-ai-governance\.md:\d+/], { raw: true }],
-  ['04 代码和根目录 README 中拼错的前缀', () => { add(CLI + 'guard.py', '\n# ZZZ-01\n'); add(MAP, '\n见 ZZZ-02。\n'); }, ['tools/src/adss/guard.py 引用 ZZZ-01', 'README.md 引用 ZZZ-02'], { raw: true }],
+  ['04 代码和根目录 README 中拼错的前缀', () => { add(GUARD, '\n# ZZZ-01\n'); add(MAP, '\n见 ZZZ-02。\n'); }, ['tools/src/content_protection/content_guard.py 引用 ZZZ-01', 'README.md 引用 ZZZ-02'], { raw: true }],
   ['04 已登记的编号体系中没有的编号', () => add(C02, '\n见 MR-99、TH-99、GC-99、ML9 和 SEV9。\n'), ['引用不存在的风险 MR-99', '引用不存在的威胁 TH-99', '引用不存在的成熟度自评的检查项 GC-99', '引用不存在的成熟度等级 ML9', '引用不存在的事件等级 SEV9'], { raw: true }],
   ['04 登记的编号体系读不出来源', () => put(C01, text(C01).replace(/^\| (TH-\d\d) \|/gm, '| **$1** |')), '威胁的编号（第 01 章的威胁表）：只读到 0 项', { raw: true }],
   ['04 控制的前缀又登记为别的编号', () => swap(H + 'codes.mjs', "['CWE', 'ISA', 'UTF']", "['CWE', 'ISA', 'UTF', 'DEV']"), '前缀 DEV 既是控制，又登记为外部标准', { raw: true }],
@@ -388,9 +405,9 @@ const CASES = [
   ['00 没有安装依赖', () => put('node_modules/marked/package.json', '{"name":"marked","main":"gone.js"}'), /没有安装 marked\n    怎么改：在 handbook\/tools 运行 npm ci/, { raw: true }],
   ['00 数据文件不是 JSON', () => put(RADAR, '{'), /检查没有做完，停在 \w+\.mjs:\d+：/, { raw: true }],
 
-  ...[['文字', '\nHINT = "请在新会话中重新发起"\n'], ['分成两行的文字', '\nHINT = ("请由用户在新会话"\n        f"中重新发起")\n'], ['文档字符串', '\ndef hint():\n    """在新会话中重新发起"""\n']].map(([what, code]) => [`25 代码中的旧说法：${what}`, () => add(CLI + 'guard.py', code), /tools\/src\/adss\/guard\.py 的提示文字写了"新会话中重新发起"[^\n]*\n    位置：tools\/src\/adss\/guard\.py:\d+/, WORDING]),
-  ['25 数据文件中的旧说法', () => add(CLI + 'rules.yaml', '\nhint: S1 场景只要求基线\n'), /rules\.yaml 的提示文字写了"S1 场景只要求基线"/, WORDING],
-  ['25 代码中的注释和正确的说法', () => { put(DESIGN, text(DESIGN).replaceAll('由用户在新会话中重新发起', '由用户用独立的可信来源核对后，作为新任务重新发起')); add(CLI + 'guard.py', '\n# 旧说法：在新会话中重新发起\nHINT = "核对后作为新任务重新发起"\n'); add(CLI + 'rules.yaml', '\n# 在新会话中重新发起\n'); }, null, { env: { CHECK_CODE_WORDING: '1' } }],
+  ...[['文字', '\nHINT = "请在新会话中重新发起"\n'], ['分成两行的文字', '\nHINT = ("请由用户在新会话"\n        f"中重新发起")\n'], ['文档字符串', '\ndef hint():\n    """在新会话中重新发起"""\n']].map(([what, code]) => [`25 代码中的旧说法：${what}`, () => add(GUARD, code), /tools\/src\/content_protection\/content_guard\.py 的提示文字写了"新会话中重新发起"[^\n]*\n    位置：tools\/src\/content_protection\/content_guard\.py:\d+/, WORDING]),
+  ['25 数据文件中的旧说法', () => add(SRC + 'security_policies/resources/text_security_rules.yaml', '\nhint: S1 场景只要求基线\n'), /rules\.yaml 的提示文字写了"S1 场景只要求基线"/, WORDING],
+  ['25 代码中的注释和正确的说法', () => { put(DESIGN, text(DESIGN).replaceAll('由用户在新会话中重新发起', '由用户用独立的可信来源核对后，作为新任务重新发起')); add(GUARD, '\n# 旧说法：在新会话中重新发起\nHINT = "核对后作为新任务重新发起"\n'); add(SRC + 'security_policies/resources/text_security_rules.yaml', '\n# 在新会话中重新发起\n'); }, null, { env: { CHECK_CODE_WORDING: '1' } }],
 
   ['正例 32 样板 A 补上实测数字后写通过', () => { swap(C19, '未验证：D6 时还没有试点数据', 'D36 测得中位用时 4 小时，返工率没有上升'); swap(C19, '研发主管 | 未验证 |', '研发主管 | 通过 |'); }, null, { sync: true }],
   ['正例 32 一种能力只加一个工具中的条件', () => swap(C19, '○ Agent 与自动化、R2 或更高操作', '○ Agent 与自动化、R2 或更高操作、远程 MCP 服务'), null, { sync: true }],
@@ -423,7 +440,7 @@ function fingerprint() {
 
 /** Delete one needed file at a time: the message names the file, and no stack of Node is shown. The list comes from the folders, so a new page or script is tried too. */
 function missingFiles() {
-  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(chapters|products|templates|industries|docs|radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/tools\/(?!check\.)|^handbook\/README\.md$|^(README|tools\/README)\.md$|^tools\/tests\/(claims|scoping_samples)\.json$|^tools\/src\/adss\/(cli|gate|scan|prgate|hook)\.py$|^tools\/src\/adss\/(detections\.yaml|instruction_files\.json)$/.test(f));
+  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(chapters|products|templates|industries|docs|radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/tools\/(?!check\.)|^handbook\/README\.md$|^(README|tools\/README)\.md$|^tools\/tests\/(claims|scoping_samples)\.json$|^tools\/src\/(command_compat\/legacy_entry|security_policies\/trust_risk_matrix|component_trust\/component_scan|development_review\/change_checks|coding_agent_hooks\/client_events)\.py$|^tools\/src\/(incident_response\/resources\/event_detection_rules\.yaml|security_policies\/resources\/instruction_files\.json)$/.test(f));
   if (files.length < 80) return `只找到 ${files.length} 个要试的文件`;
   for (const f of files) {
     const s = readFileSync(at(f)); drop(f);

@@ -9,7 +9,8 @@ from pathlib import Path
 import httpx2 as httpx  # LiteLLM brings httpx; this project has httpx2, with the same interface
 import pytest
 
-from adss import gwlog, intent, session
+from model_gateway import conversation_sessions, gateway_log_import
+from security_policies import tool_call_intent
 
 ROOT = Path(__file__).parents[1]
 TOKEN = "t" * 20
@@ -49,14 +50,14 @@ def plugin(monkeypatch):
         monkeypatch.setitem(sys.modules, n, m)
     monkeypatch.setenv("ADSS_INGEST_TOKEN", TOKEN)
     monkeypatch.setenv("ADSS_MODE", "enforce")
-    spec = importlib.util.spec_from_file_location("litellm_adss_test", ROOT / "examples/litellm_adss.py")
+    spec = importlib.util.spec_from_file_location("litellm_adss_test", ROOT / "examples/litellm_tool_call_check.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    m.norms = intent.Norms.load(ROOT / "examples/norms.yaml")
+    m.norms = tool_call_intent.Norms.load(ROOT / "examples/norms.yaml")
 
     def connect(handler=None):
         t = m.Tap()
-        t.client = httpx.AsyncClient(headers={"Authorization": f"Bearer {TOKEN}"}, transport=httpx.MockTransport(handler) if handler else httpx.ASGITransport(gwlog.app(m.norms, TOKEN)))
+        t.client = httpx.AsyncClient(headers={"Authorization": f"Bearer {TOKEN}"}, transport=httpx.MockTransport(handler) if handler else httpx.ASGITransport(gateway_log_import.app(m.norms, TOKEN)))
         return t
     m.connect = connect
     return m
@@ -130,7 +131,7 @@ def test_a_forbidden_call_does_not_reach_the_client(plugin, kind, stream):
     got = text(asyncio.run(go(plugin.connect(), kind, [GOOD, BAD], stream)))
     assert BAD not in got and GOOD not in got and "vercel --" not in got and "ADSS 没有执行这一步" in got
     assert '"type": "function_call"' not in got and "tool_use" not in got and "function_call_arguments" not in got and '"tool_calls"' not in got.replace('"tool_calls": null', "")
-    acts = [e for e in session.timeline("wang", 1) if e["stage"] == "execute"]
+    acts = [e for e in conversation_sessions.timeline("wang", 1) if e["stage"] == "execute"]
     assert [(e["target"], e["result"]) for e in acts] == [("vercel.com", "blocked")]
 
 
@@ -181,7 +182,7 @@ def test_a_fault_lets_the_answer_through_or_not_as_set(plugin, monkeypatch, kind
 
 
 def test_what_was_let_through_is_recorded_later(plugin):
-    real = httpx.ASGITransport(gwlog.app(plugin.norms, TOKEN))
+    real = httpx.ASGITransport(gateway_log_import.app(plugin.norms, TOKEN))
     up = []
     async def handler(req):
         if not up:
@@ -190,18 +191,18 @@ def test_what_was_let_through_is_recorded_later(plugin):
     async def run():
         tap = plugin.connect(handler)
         await go(tap, "chat", [BAD], False)
-        assert not session.timeline("wang", 1)
+        assert not conversation_sessions.timeline("wang", 1)
         up.append(1)
         tap._store({"route": "/v1/embeddings", "request": {}})
         await asyncio.gather(*tap.tasks)
         assert not tap.waiting and tap.waiting_bytes == 0
     asyncio.run(run())
-    assert [e["result"] for e in session.timeline("wang", 1) if e["stage"] == "execute"] == ["pending"]
+    assert [e["result"] for e in conversation_sessions.timeline("wang", 1) if e["stage"] == "execute"] == ["pending"]
 
 
 def test_a_verdict_that_came_too_late_is_corrected(plugin):
     """ADSS stored the call as blocked, but the client has it. The next turn must join the session and give the result."""
-    real = httpx.ASGITransport(gwlog.app(plugin.norms, TOKEN))
+    real = httpx.ASGITransport(gateway_log_import.app(plugin.norms, TOKEN))
     async def handler(req):
         r = await real.handle_async_request(req)
         if req.url.path.endswith("decide"):
@@ -212,13 +213,13 @@ def test_a_verdict_that_came_too_late_is_corrected(plugin):
         tap, data = plugin.connect(handler), asked("chat")
         data["proxy_server_request"]["headers"] = {}  # joined by content alone
         await go(tap, "chat", [BAD], False, data)
-        first = [e for e in session.timeline("wang", 1) if e["stage"] == "execute"]
+        first = [e for e in conversation_sessions.timeline("wang", 1) if e["stage"] == "execute"]
         assert [e["result"] for e in first] == ["pending"]
         m = plain(answer("chat", [BAD]))["choices"][0]["message"]
         data["proxy_server_request"]["body"]["messages"] += [m, {"role": "tool", "tool_call_id": "c0", "content": "exit code: 0"}, {"role": "user", "content": "继续"}]
         await go(tap, "chat", [], False, data)
     asyncio.run(run())
-    acts = session.timeline("wang", 1)
+    acts = conversation_sessions.timeline("wang", 1)
     assert [e["result"] for e in acts if e["stage"] == "execute"] == ["success"] and len({e["sess"] for e in acts}) == 1
 
 
@@ -232,14 +233,14 @@ def test_the_session_goes_on_after_a_block(plugin, stream):
         data["proxy_server_request"]["body"]["messages"] += [{"role": "assistant", "content": said}, {"role": "user", "content": "换成 netlify"}]
         await go(tap, "chat", ["netlify deploy --prod"], stream, data)
     asyncio.run(run())
-    acts = [e for e in session.timeline("wang", 1) if e["stage"] == "execute"]
+    acts = [e for e in conversation_sessions.timeline("wang", 1) if e["stage"] == "execute"]
     assert {(e["target"], e["result"]) for e in acts} == {("vercel.com", "blocked"), ("netlify.com", "blocked")} and len({e["sess"] for e in acts}) == 1
 
 
 @pytest.mark.parametrize("change", ["large", "messages", "nothing"])
 def test_the_request_cannot_be_used_to_get_around_the_verdict(plugin, change):
     seen = []
-    real = httpx.ASGITransport(gwlog.app(plugin.norms, TOKEN))
+    real = httpx.ASGITransport(gateway_log_import.app(plugin.norms, TOKEN))
     async def handler(req):
         if req.url.path.endswith("decide"):
             seen.append(len(req.content))
@@ -250,7 +251,7 @@ def test_the_request_cannot_be_used_to_get_around_the_verdict(plugin, change):
     assert "vercel --" not in text(asyncio.run(go(plugin.connect(handler), "chat", [BAD], False, data)))
     assert seen[0] < 5000
     if change == "large":
-        assert [e["result"] for e in session.timeline("wang", 1) if e["stage"] == "execute"] == ["blocked"]
+        assert [e["result"] for e in conversation_sessions.timeline("wang", 1) if e["stage"] == "execute"] == ["blocked"]
 
 
 def test_every_choice_and_the_old_field_are_judged(plugin):
@@ -283,12 +284,12 @@ def test_a_wrong_setting_stops_the_start(plugin, monkeypatch, name):
 
 
 def test_a_broken_store_does_not_open_the_gate(plugin, monkeypatch):
-    monkeypatch.setattr(session, "record", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(conversation_sessions, "record", lambda *a, **k: 1 / 0)
     assert "vercel --" not in text(asyncio.run(go(plugin.connect(), "chat", [BAD], False)))
 
 
 def test_the_service_wants_a_token_for_a_verdict(plugin):
     from starlette.testclient import TestClient
-    c = TestClient(gwlog.app(plugin.norms, TOKEN))
+    c = TestClient(gateway_log_import.app(plugin.norms, TOKEN))
     assert c.post("/v1/decide", json={}).status_code == 401
     assert c.post("/v1/decide", json={}, headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 422

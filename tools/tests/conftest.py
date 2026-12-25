@@ -1,9 +1,15 @@
 import sys
 
+import importlib
+from pathlib import Path
 import pytest
 
-from adss import cli
-from adss.store import Audit
+from inspection_runtime.state_store import Audit
+from tool_commands import start
+
+# A tool takes a function of another one from its api.py, which loads at the first use. Loaded while a test replaces that function, it would keep the replacement for all later tests
+for f in sorted((Path(__file__).parents[1] / "src").glob("*/api.py")):
+    importlib.import_module(f"{f.parent.name}.api")
 
 
 REASONS = {k: "测试：依据写在需求文档第 1 节" for k in ("exposure", "affects_people_or_money", "in_business_process")}  # a no needs one (K01)
@@ -25,7 +31,7 @@ def isolated(tmp_path, monkeypatch):
 
 @pytest.fixture
 def person(monkeypatch, capsys):
-    """Run `adss <args>` as a person at a terminal who types these answers."""
+    """Run a command, `component-trust scan …`, as a person at a terminal who types these answers."""
     def run(*argv, types=(), tty=True):
         answers = iter(types)
 
@@ -35,14 +41,10 @@ def person(monkeypatch, capsys):
             if isinstance(v, type):
                 raise v
             return v
-        monkeypatch.setattr(sys, "argv", ["adss", *argv])
         monkeypatch.setattr("builtins.input", typed)
         for s in (sys.stdin, sys.stdout):
             monkeypatch.setattr(s, "isatty", lambda: tty, raising=False)
-        try:
-            code = cli.main()
-        except SystemExit as e:
-            code = e.code
+        code = start(*argv)
         assert next(answers, None) is None, "not every answer was asked for"
-        return code or 0, capsys.readouterr().out
+        return code, capsys.readouterr().out
     return run

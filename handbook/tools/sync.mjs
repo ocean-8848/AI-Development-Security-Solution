@@ -1,19 +1,19 @@
 // Rewrite every table that repeats facts from another page. Edit the source, then run this; never edit the derived tables.
 //   Source: product pages P01–P06 (name, bold one-liner, 完全做到的控制, 部分做到的控制, bold lead of 引入的风险 and 实现难点)
 //           solution chapters (control definitions) and the checklist groups in chapter 17
-//           the component number in the first line of each module in tools/src/adss
+//           the component number in the first line of each module below tools/src
 //           layers.mjs (layer → risk → control) and frameworks.mjs (external risk lists)
 //           effects.mjs (what a measure against a root cause changes) and paths.mjs (how far a risk path is controlled)
 //           the table of controls without a product in P00, section 1.2 (its counts are derived); the cases of chapter 19 and the scoping page (the numbers in P08, section 2.10)
 //   Derived: sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
-//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the key controls in section 4.3 of chapter 17 and in maturity-assessment.html (source: the mark 关键项 in the baseline tables of chapter 18), the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table in tools/README.md
+//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the key controls in section 4.3 of chapter 17 and in maturity-assessment.html (source: the mark 关键项 in the baseline tables of chapter 18), the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table and the table of the old commands (source: MOVED in command_compat/legacy_entry.py) in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAYERS, REFS, ROOTS, TRACKS, items, topics } from './layers.mjs';
 import { FRAMEWORKS, OUTSIDE } from './frameworks.mjs';
-import { declared, registered } from './commands.mjs';
+import { componentsOf, declared, modules, registered, moved } from './commands.mjs';
 import { LABS } from './labs.mjs';
 import { EFFECTS, KINDS } from './effects.mjs';
 import { PATHS } from './paths.mjs';
@@ -184,15 +184,16 @@ export function derive() {
     out.set(p, get(p).replace(/\[([PT]?\d\d) (?!章)([^\]]+)\](?=\((?:[^)#\s]*\/)?([PT]?\d\d-[^)#\/\s]+\.md)\))/g, (m, n, t, f) => title.has(f) && !/第 ?\d/.test(t) ? `[${title.get(f)}]` : m));
 
   // tools/README.md: component, command, module; then the shared entries of P00
-  const tr = join(ROOT, 'tools/README.md'), src = join(ROOT, 'tools/src/adss'), mods = {};
-  for (const f of readdirSync(src).filter(f => f.endsWith('.py')).sort()) for (const k of (read(join(src, f)).match(/^"""(K\d\d(?: and K\d\d)?)/)?.[1] ?? '').match(/K\d\d/g) ?? []) (mods[k] ??= []).push(f);
+  const tr = join(ROOT, 'tools/README.md'), src = join(ROOT, 'tools/src'), mods = {};
+  for (const [f, text] of modules(src)) for (const k of componentsOf(text)) (mods[k] ??= []).push(f);
   const { components, shared } = declared(get(p00)), where = registered(src).commands, cat = components.sort((x, y) => x[0].localeCompare(y[0]));
-  out.set(tr, swap(get(tr), /(?<=<!-- sync:modules -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 组件 | 名称 | 命令 | 模块（`src/adss/`） |', '|---|---|---|---|', ...cat.map(([k, n, cs]) => {
+  out.set(tr, swap(get(tr), /(?<=<!-- sync:modules -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 组件 | 名称 | 命令 | 模块（在 `src/` 中） |', '|---|---|---|---|', ...cat.map(([k, n, cs]) => {
     if (!mods[k]) throw new Error(`没有模块在第一行写明 ${k}`);
     return `| ${k} | ${n} | ${cs.map(c => `\`${c}\``).join('、')} | ${mods[k].map(f => `\`${f}\``).join('、')} |`; }), '',
-    '公共入口不属于单个组件：', '', '| 命令 | 做什么 | 模块（`src/adss/`） |', '|---|---|---|', ...shared.map(([c, what]) => {
+    '公共入口不属于单个组件：', '', '| 命令 | 做什么 | 模块（在 `src/` 中） |', '|---|---|---|', ...shared.map(([c, what]) => {
       if (!where.has(c)) throw new Error(`P00 的公共入口 ${c} 没有在代码中注册`);
-      return `| \`${c}\` | ${what} | \`${where.get(c)}\` |`; })].join('\n') + '\n', 'tools/README.md'));
+      return `| \`${c}\` | ${what} | \`${where.get(c).file}\` |`; })].join('\n') + '\n', 'tools/README.md'));
+  out.set(tr, swap(get(tr), /(?<=<!-- sync:moved -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 旧命令 | 新命令 |', '|---|---|', ...moved(src).map(([a, b]) => `| \`adss ${a}\` | \`${b}\` |`)].join('\n') + '\n', '旧命令的迁移表'));
 
   // T02: the conditions and deadlines of each severity level come from chapter 15
   const t02 = pageOf('templates', 'T02'), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+ \| [^|]+) \|/gm)].map(m => [m[1], m[2]]));

@@ -1,6 +1,7 @@
 #!/bin/sh
 # 在一台 macOS 或 Linux 电脑上安装安全编码规范和 Agent 基线。由设备管理工具以 root 运行，可以重复运行。
-#   install-standard.sh <code-standard compile 的输出目录> [baseline compile 的输出目录]
+#   install-standard.sh <规范文件的目录> [基线文件的目录]
+# 两个目录分别是 development-review coding-standard compile … 和 configuration-checks baseline compile … 的输出目录
 # Windows：把 claude/CLAUDE.md 复制到 C:\Program Files\ClaudeCode\，把 codex/AGENTS.md 复制到 %USERPROFILE%\.codex\。
 set -eu
 STD=${1:?用法：install-standard.sh <规范目录> [基线目录]}
