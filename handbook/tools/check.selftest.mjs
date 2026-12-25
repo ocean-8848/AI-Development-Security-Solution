@@ -1,7 +1,7 @@
 // Proves that check.mjs and build.mjs fail when they should: puts one mistake at a time into a copy of the repository and reads the result.
 // Usage: node check.selftest.mjs [text in the name of a case]   Exit code 1 when a mistake is not found, or when correct content is refused.
 // The copy holds what a commit of the working tree would hold, so uncommitted changes are tested too. It is in the temporary folder of the system and is deleted at the end.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, symlinkSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, cpSync, realpathSync, symlinkSync, lstatSync, readlinkSync, existsSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -41,6 +41,8 @@ const MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/chapters/07-agent-automation.md', C12 = 'handbook/chapters/12-ai-output-security.md';
 const C01 = 'handbook/chapters/01-landscape-threat-model.md', C02 = 'handbook/chapters/02-ai-governance.md', C03 = 'handbook/chapters/03-standards-compliance.md', C18 = 'handbook/chapters/18-implementation-roadmap.md', C19 = 'handbook/chapters/19-scenario-tooling.md', C26 = 'handbook/chapters/26-ai-for-data-security.md', H = 'handbook/tools/';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
+const C11 = 'handbook/chapters/11-ai-supply-chain.md', RADAR = 'handbook/radar/items.json', DESIGN = CLI + 'design.py', WORDING = { env: { CHECK_CODE_WORDING: '1' }, raw: true };
+const everyPage = (re, to) => { for (const f of git('ls-files', '-z', '--', '*.md').split('\0').filter(f => /^(README\.md|tools\/README\.md|handbook\/)/.test(f))) writeFileSync(at(f), text(f).replace(re, to)); };
 const C06 = 'handbook/chapters/06-ai-applications-rag.md', C08 = 'handbook/chapters/08-ai-business-decisions.md', C17 = 'handbook/chapters/17-audit-checklist-maturity.md';
 const P01 = 'handbook/products/P01-governance-people.md', GUARDS = 'tools/tests/claims.json', SAME_LEVEL = 'tools/tests/scoping_samples.json';
 const DEFINE = id => `\n**${id}**（必须）做一件事。理由：样例。证据：样例。\n`;
@@ -340,6 +342,45 @@ const CASES = [
   ['37 没有产品的控制少一类', () => edit(P00, '| 有计划但未完成 |', '有计划但未完成', '以后再做'), 'P00 第 1.2 节的四类: 有计划但未完成 只在左侧', { raw: true }],
   ['37 没有产品的控制归类两次', () => swap(P00, 'GOV-05、GOV-09、', 'GOV-05、GOV-05、GOV-09、'), 'P00 第 1.2 节重复归类：GOV-05', { raw: true }],
 
+  // The number of a control has to be right in every part, also in its prefix
+  ['04 拼错前缀的控制编号', () => add(C02, '\n见 ZZZ-01、GV-01 和 DEX-02。\n'), ['引用 ZZZ-01，但前缀 ZZZ 不是控制，也没有在 codes.mjs 中登记', '引用 GV-01，但前缀 GV 不是控制', '引用 DEX-02，但前缀 DEX 不是控制，也没有在 codes.mjs 中登记。是不是 DEV-02', /位置：handbook\/chapters\/02-ai-governance\.md:\d+/], { raw: true }],
+  ['04 代码和根目录 README 中拼错的前缀', () => { add(CLI + 'guard.py', '\n# ZZZ-01\n'); add(MAP, '\n见 ZZZ-02。\n'); }, ['tools/src/adss/guard.py 引用 ZZZ-01', 'README.md 引用 ZZZ-02'], { raw: true }],
+  ['04 已登记的编号体系中没有的编号', () => add(C02, '\n见 MR-99、TH-99、GC-99、ML9 和 SEV9。\n'), ['引用不存在的风险 MR-99', '引用不存在的威胁 TH-99', '引用不存在的成熟度自评的检查项 GC-99', '引用不存在的成熟度等级 ML9', '引用不存在的事件等级 SEV9'], { raw: true }],
+  ['04 登记的编号体系读不出来源', () => put(C01, text(C01).replace(/^\| (TH-\d\d) \|/gm, '| **$1** |')), '威胁的编号（第 01 章的威胁表）：只读到 0 项', { raw: true }],
+  ['04 控制的前缀又登记为别的编号', () => swap(H + 'codes.mjs', "['CWE', 'ISA', 'UTF']", "['CWE', 'ISA', 'UTF', 'DEV']"), '前缀 DEV 既是控制，又登记为外部标准', { raw: true }],
+  ['04 已登记的编号可以写', () => add(C02, '\nTH-03、MR-01、UC-00、ML2、SEV1、CWE-89、UTF-16、GPT-5.2、SHA-256、CVE-2026-12345。\n'), null],
+
+  ['01 定义行先写证据后写理由', () => { const l = line(C11, '- **SCM-01**'), [, a, why, proof] = l.match(/^(.*?)理由：(.*?)证据：(.*)\n$/); swap(C11, l, `${a}证据：${proof}理由：${why}\n`); }, [/SCM-01 的定义行不合格式："证据："写在了"理由："之前\n    位置：handbook\/chapters\/11-ai-supply-chain\.md:\d+/, 'sync.mjs 不能派生：'], { raw: true }],
+  ['01 定义行没有理由', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace(/理由：.*?(?=证据：)/, '')); }, 'OUT-06 的定义行不合格式：没有写"理由："', { raw: true }],
+  ['01 定义行写了两次证据', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '证据：记录。理由：')); }, 'OUT-06 的定义行不合格式："证据："写了 2 次', { raw: true }],
+  ['01 定义行没有要求', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace(/）.*?理由：/, '）理由：')); }, 'OUT-06 的定义行不合格式：要求是空的', { raw: true }],
+  ['01 定义行的强度和编号', () => { edit(C12, '- **OUT-06**', '（必须）', '（建议）'); add(C12, '\n**OUTX-07**（必须）做一件事。理由：样例。证据：样例。\n'); }, ['OUT-06 的定义行不合格式：编号后面要紧接（必须）或（应该）', 'OUTX-07 的定义行不合格式：编号要写成三个大写字母'], { raw: true }],
+  ['01 停用编号的写法', () => swap(C08, '> 停用的编号：BIZ-16（由 PDL-22 代替）。', '> 停用的编号：BIZ-16，由 PDL-22 代替。'), '08-ai-business-decisions.md 的停用编号读不出来', { raw: true }],
+
+  // A list that is empty or too short
+  ['07 自评工具没有检查项', () => { const s = text(MATURITY), i = s.indexOf('var ITEMS = ['), j = s.indexOf('].map(function (r)', i); put(MATURITY, (s.slice(0, i) + 'var ITEMS = [' + s.slice(j)).replace(/\d+ 个可验证的检查项/g, '0 个可验证的检查项').replace(/在 \d+ 个域/g, '在 0 个域')); }, ['成熟度自评：能读出的检查项与页面的 ITEMS：两边都没有读到内容', '成熟度自评的域与检查项所在的域: GC 只在左侧'], { raw: true }],
+  ['07 自评工具少了一个控制前缀', () => { swap(MATURITY, line(MATURITY, "  ['GC-05'"), ''); put(MATURITY, text(MATURITY).replace(/53 个可验证的检查项/g, '52 个可验证的检查项')); }, '控制前缀与成熟度自评的检查项: GC CMP 只在左侧', { raw: true }],
+  ['07 自评工具有读不出的检查项', () => edit(MATURITY, "  ['GC-06'", "'GC', 4", "'GC', 5"), '能读出的检查项与页面的 ITEMS: GC-06 只在右侧', { raw: true }],
+  ['07 自评工具的编号重复', () => edit(MATURITY, "  ['GC-06'", 'GC-06', 'GC-05'), '成熟度自评有重复的检查项编号', { raw: true }],
+  ['07 自评工具不再写数量', () => put(MATURITY, text(MATURITY).replace(/\d+ 个可验证的检查项/g, '许多检查项').replace(/在 \d+ 个域/g, '在各个域')), ['自评工具写"N 个可验证的检查项"的位置：只读到 0 项', '自评工具写"在 N 个域"的位置：只读到 0 项'], { raw: true }],
+  ['03 第 01 章不再写控制总数', () => put(C01, text(C01).replace(/\d{3} 条控制/g, '全部控制')), '中"NNN 条控制"的总数：只读到 0 项', { raw: true }],
+  ['05 没有页面写组件总数', () => everyPage(/\d\d 个(组件|产品)/g, '全部$1'), '写"NN 个组件"或"NN 个产品"的位置：只读到 0 项', { raw: true }],
+  ['04 研究动态被清空', () => put(RADAR, '[]'), '研究动态的条目：只读到 0 项', { raw: true }],
+  ['15 金融评估不列出控制', () => swap(FINANCE, 'const noted = ', 'const kept = assess; assess = (f, s) => ({...kept(f, s), controls: []});\nconst noted = '), '金融评估列出的控制：只读到 0 项', { raw: true }],
+  ['10 第 18 章第 3 节读不出任务', () => swap(C18, '\n## 3. ', '\n### 3. '), '第 18 章第 3 节的任务：只读到 0 项', { raw: true }],
+  ['24 发布的工具没有任何链接', () => swap(H + 'build.mjs', 'const inline = html => html.', "const inline = html => html.replaceAll('href=', 'data-href=')."), '在发布的交互工具中没有读到任何链接'],
+  ['32 第 19 章少一个样板', () => swap(C19, '\n#### C · ', '\n#### 丙 · '), '定级工具的样板与第 19 章的样板: C 只在左侧', { raw: true }],
+  ['38 一眼对比没有一行产品', () => put(C26, text(C26).replace(/(^### 4\.\d+ 一眼对比\n[\s\S]*?^\|.*\n\|[-| :]+\|\n)(?:\|.*\n)+/m, '$1')), '第 26 章："一眼对比"表没有一行产品', { raw: true }],
+
+  ['00 删除章节、产品页和数据文件', () => { drop(C15); drop(P06); drop(RADAR); drop(H + 'layers.mjs'); }, ['缺少 handbook/chapters/15-monitoring-detection-response.md。需要它的是：检测用例和事件等级、handbook/README.md 的目录表', '缺少 handbook/products/P06-detect-respond.md', '缺少 handbook/radar/items.json', '缺少 handbook/tools/layers.mjs。需要它的是：handbook/tools/'], { raw: true }],
+  ['00 删除一个交互工具', () => drop(MATRIX), '缺少 handbook/interactive/trust-risk-matrix.html。需要它的是：labs.mjs 中的"信任 × 风险决策矩阵"', { raw: true }],
+  ['00 没有安装依赖', () => put('node_modules/marked/package.json', '{"name":"marked","main":"gone.js"}'), /没有安装 marked\n    怎么改：在 handbook\/tools 运行 npm ci/, { raw: true }],
+  ['00 数据文件不是 JSON', () => put(RADAR, '{'), /检查没有做完，停在 \w+\.mjs:\d+：/, { raw: true }],
+
+  ...[['文字', '\nHINT = "请在新会话中重新发起"\n'], ['分成两行的文字', '\nHINT = ("请由用户在新会话"\n        f"中重新发起")\n'], ['文档字符串', '\ndef hint():\n    """在新会话中重新发起"""\n']].map(([what, code]) => [`25 代码中的旧说法：${what}`, () => add(CLI + 'guard.py', code), /tools\/src\/adss\/guard\.py 的提示文字写了"新会话中重新发起"[^\n]*\n    位置：tools\/src\/adss\/guard\.py:\d+/, WORDING]),
+  ['25 数据文件中的旧说法', () => add(CLI + 'rules.yaml', '\nhint: S1 场景只要求基线\n'), /rules\.yaml 的提示文字写了"S1 场景只要求基线"/, WORDING],
+  ['25 代码中的注释和正确的说法', () => { put(DESIGN, text(DESIGN).replaceAll('由用户在新会话中重新发起', '由用户用独立的可信来源核对后，作为新任务重新发起')); add(CLI + 'guard.py', '\n# 旧说法：在新会话中重新发起\nHINT = "核对后作为新任务重新发起"\n'); add(CLI + 'rules.yaml', '\n# 在新会话中重新发起\n'); }, null, { env: { CHECK_CODE_WORDING: '1' } }],
+
   ['正例 32 样板 A 补上实测数字后写通过', () => { swap(C19, '未验证：D6 时还没有试点数据', 'D36 测得中位用时 4 小时，返工率没有上升'); swap(C19, '研发主管 | 未验证 |', '研发主管 | 通过 |'); }, null, { sync: true }],
   ['正例 32 一种能力只加一个工具中的条件', () => swap(C19, '○ Agent 与自动化、R2 或更高操作', '○ Agent 与自动化、R2 或更高操作、远程 MCP 服务'), null, { sync: true }],
   ['正例 33 改写触发条件的说明', () => swap(T01, '| 数据出境 | 包括调用境外模型 API |', '| 数据出境 | 包括使用境外的模型 API |'), null],
@@ -362,7 +403,38 @@ function fingerprint() {
   const hash = () => must(run(process.execPath, ['--input-type=module', '-e', `import { sourcesHash } from ${JSON.stringify(pathToFileURL(at('handbook/tools/sources.mjs')).href)}; console.log(sourcesHash(process.argv[1]))`, at('handbook')]));
   const before = hash(), missed = loaded.filter(f => { const s = text(f); add(f, '\n// changed\n'); const same = hash() === before; writeFileSync(at(f), s); return same; });
   if (loaded.length < 3 || !loaded.includes('handbook/tools/build.mjs')) return `没有读到构建加载的模块：${loaded}`;
-  return missed.length ? `改了这些模块，指纹没有变：${missed.join('、')}` : '';
+  for (const f of ['handbook/tools/package.json', 'handbook/tools/package-lock.json']) { const s = text(f); writeFileSync(at(f), s.replace('12.0.2', '12.0.1')); if (hash() === before) missed.push(f); writeFileSync(at(f), s); }
+  // The parser itself: a changed copy in this temporary folder changes the pages, so it has to change the fingerprint
+  const parser = join(TOP, 'node_modules/marked/lib/marked.esm.js'), s = readFileSync(parser, 'utf8');
+  writeFileSync(parser, s + '\n'); if (hash() === before) missed.push('node_modules/marked'); writeFileSync(parser, s);
+  return missed.length ? `改了这些文件，指纹没有变：${missed.join('、')}` : '';
+}
+
+/** Delete one needed file at a time: the message names the file, and no stack of Node is shown. The list comes from the folders, so a new page or script is tried too. */
+function missingFiles() {
+  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(chapters|products|templates|industries|docs|radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/tools\/(?!check\.)|^handbook\/README\.md$|^(README|tools\/README)\.md$|^tools\/tests\/(claims|scoping_samples)\.json$|^tools\/src\/adss\/(cli|gate|scan|prgate|hook)\.py$|^tools\/src\/adss\/(detections\.yaml|instruction_files\.json)$/.test(f));
+  if (files.length < 80) return `只找到 ${files.length} 个要试的文件`;
+  for (const f of files) {
+    const s = readFileSync(at(f)); drop(f);
+    const c = run(process.execPath, ['handbook/tools/check.mjs']); writeFileSync(at(f), s);
+    if (c.status !== 1 || !c.stderr.includes(`缺少 ${f}。需要它的是：`) || !c.stderr.includes('怎么改：') || /^\s+at |node:internal/m.test(c.stderr)) wrong.push(`${f}：退出码 ${c.status}，${c.stderr.trim().slice(0, 200)}`);
+  }
+  return wrong.join('\n      ');
+}
+
+/** sync.mjs derives nothing from a definition line in another form: no file changes, and the message names the line. */
+function refuses() {
+  const l = line(C11, '- **SCM-01**') , [, a, why, proof] = l.match(/^(.*?)理由：(.*?)证据：(.*)\n$/);
+  swap(C11, l, `${a}证据：${proof}理由：${why}\n`); git('add', '-A'); git('commit', '-qm', 'x');
+  const r = run(process.execPath, ['handbook/tools/sync.mjs']), changed = git('status', '--porcelain').trim();
+  return [[r.status === 1, `退出码是 ${r.status}`], [!changed, `改了文件：${changed}`], [/11-ai-supply-chain\.md:\d+ SCM-01 的定义行不合格式："证据："写在了"理由："之前/.test(r.stderr), `输出是 ${r.stderr.trim()}`]].filter(([ok]) => !ok).map(x => x[1]).join('；');
+}
+
+/** This self test also runs when node_modules is a link to another folder. */
+function linkedModules() {
+  symlinkSync(join(TOP, 'node_modules'), at('handbook/tools/node_modules'));
+  const r = run(process.execPath, ['handbook/tools/check.selftest.mjs', '没有错误时通过']);
+  return r.status === 0 && /自测 1 项，失败 0 项/.test(r.stdout) ? '' : `退出码 ${r.status}：${(r.stderr || r.stdout).trim().slice(0, 300)}`;
 }
 
 /** The text of every checkbox in chapter 17 of the built page, as the browser gives it. */
@@ -509,7 +581,22 @@ function reset() {
 
 const needed = new Set();  // rules of check.mjs that at least one case needs
 
-function trial([, mistake, want, { raw, untracked, sync, build: buildWant } = {}]) {
+const located = new Set();  // rules that gave path:line at least once
+// These are about a whole file, so there is no line to give
+const WHOLE_FILE = /^缺少 |的文件名没有以|有两个文件|属于指定的敏感文件类型|被 \.gitignore 忽略|还没有加入 Git|不能派生|^无法构建网页|^检查没有做完|^handbook\/dist\//;
+/** Every message says how to repair the mistake, and gives a position when it names a page or a source file. */
+function unclear(said) {
+  for (const [s, msg] of said) {
+    const [first, ...more] = msg.split('\n'), place = more.find(l => l.startsWith('    位置：'));
+    if (!/\n    怎么改：\S/.test(msg)) return `没有写怎么改：${first}`;
+    if (!place && !WHOLE_FILE.test(first) && /(?:handbook|tools|docs)\/[\w./-]+\.(?:md|html|py|ya?ml|json|mjs)|README\.md/.test(first)) return `没有写位置：${first}`;
+    if (place && !/^    位置：(?:handbook|tools|docs|README\.md)\S*/.test(place)) return `位置不是仓库中的路径：${place}`;
+    if (/^    位置：\S+:\d+/.test(place ?? '')) located.add(s);
+  }
+  return '';
+}
+
+function trial([, mistake, want, { raw, untracked, sync, build: buildWant, env: more = {} } = {}]) {
   mistake();
   if (sync) must(run(process.execPath, ['handbook/tools/sync.mjs']));
   if (!raw) {
@@ -519,30 +606,38 @@ function trial([, mistake, want, { raw, untracked, sync, build: buildWant } = {}
   }
   if (!untracked) git('add', '-A', '-f');
   const trace = join(TOP, 'sites.json'); rmSync(trace, { force: true });
-  const c = run(process.execPath, ['handbook/tools/check.mjs'], REPO, { CHECK_SITES: trace }), out = c.stdout + c.stderr;
+  const c = run(process.execPath, ['handbook/tools/check.mjs'], REPO, { CHECK_SITES: trace, ...more }), out = c.stdout + c.stderr;
   if (!want) return c.status === 0 ? '' : `应该通过，实际输出：${c.stderr.trim()}`;
   if (c.status === 0) return `应该失败，实际通过`;
   const wants = [want].flat(), missing = text => wants.filter(w => !(w instanceof RegExp ? w.test(text) : text.includes(w)));
   if (missing(out).length) return `失败的原因不对，应该写出 ${missing(out)}，实际输出：${c.stderr.trim().slice(0, 600)}`;
   // A rule is needed here when the case could not succeed without the messages of that rule
   const said = existsSync(trace) ? JSON.parse(readFileSync(trace, 'utf8')) : [];
+  if (unclear(said)) return unclear(said);
   for (const s of new Set(said.map(x => x[0]))) if (missing(said.filter(x => x[0] !== s).map(x => x[1]).join('\n')).length) needed.add(s);
   return '';
 }
 
-/** Every call of expect() and same() in check.mjs, as line:column. The lines that define them are not rules. */
-const rules = () => text('handbook/tools/check.mjs').split('\n').flatMap((l, i) => /^\s*\/\/|^const (?:expect|same) =/.test(l) || /^  for \(const v of [xy]\) expect\(/.test(l) ? [] :
-  [...l.matchAll(/(?<![\w.$])(?:expect|same)\(/g)].map(m => ({ at: `${i + 1}:${m.index + 1}`, says: l.slice(m.index).trim().slice(0, 150) })));
+/** Every call of expect(), same() and need() in check.mjs, as line:column. The rules start at section 0; the lines above it define these functions. */
+const rules = () => {
+  const lines = text('handbook/tools/check.mjs').split('\n'), start = lines.findIndex(l => l.startsWith('// 0. '));
+  return lines.flatMap((l, i) => i < start || /^\s*\/\//.test(l) ? [] : [...l.matchAll(/(?<![\w.$])(?:expect|same|need)\(/g)].map(m => ({ at: `${i + 1}:${m.index + 1}`, says: l.slice(m.index).trim().slice(0, 150) })));
+};
 
 // Copy the working tree: tracked files and new files that the repository does not ignore
 const real = (...a) => must(run('git', ['ls-files', '-z', ...a], ROOT)).split('\0').filter(f => f && existsSync(join(ROOT, f)));
-for (const f of [...real(), ...real('-o', '--exclude-per-directory=.gitignore')]) { mkdirSync(dirname(at(f)), { recursive: true }); copyFileSync(join(ROOT, f), at(f)); }
-symlinkSync(join(TOOLS, 'node_modules'), join(TOP, 'node_modules'));  // above the copy, so that Git does not see it
+// .gitignore names the folder node_modules/. When it is a link, Git lists it as a file. Other links stay links
+for (const f of [...real(), ...real('-o', '--exclude-per-directory=.gitignore')]) {
+  if (/(^|\/)node_modules$/.test(f)) continue;
+  mkdirSync(dirname(at(f)), { recursive: true });
+  if (lstatSync(join(ROOT, f)).isSymbolicLink()) symlinkSync(readlinkSync(join(ROOT, f)), at(f)); else copyFileSync(join(ROOT, f), at(f));
+}
+cpSync(realpathSync(join(TOOLS, 'node_modules')), join(TOP, 'node_modules'), { recursive: true });  // above the copy, so that Git does not see it. Not a link: a case that changes a package would change the real one
 must(run('git', ['init', '-q', '--template=']));
 git('add', '-A', '-f'); git('commit', '-qm', 'base'); git('tag', 'base');
 
 // These return what is wrong, and do not run check.mjs
-const OWN = [['指纹包括构建加载的全部模块', fingerprint], ['勾选状态跟随控制编号', ticks], ['清单在多个标签页、存储失败和新版本记录下', tabs], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
+const OWN = [['指纹包括构建加载的全部模块和依赖', fingerprint], ['缺少文件时说明缺哪个文件', missingFiles], ['定义行不合格式时 sync 不派生', refuses], ['node_modules 是符号链接时自测能运行', linkedModules], ['勾选状态跟随控制编号', ticks], ['清单在多个标签页、存储失败和新版本记录下', tabs], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
 let failed = 0, ran = 0;
 const only = process.argv[2] ?? '';
 for (const c of [...CASES, ...OWN].filter(c => c[0].includes(only))) {
@@ -557,9 +652,10 @@ if (!only) {
   reset();
   const all = rules(), idle = all.filter(r => !needed.has(r.at)), strange = [...needed].filter(s => !all.some(r => r.at === s));
   for (const r of idle) console.error(`没有反例  check.mjs:${r.at}  ${r.says}`);
+  if (process.env.SHOW_UNLOCATED) for (const r of all) if (!located.has(r.at)) console.log(`没有行号  check.mjs:${r.at}  ${r.says}`);
   for (const s of strange) console.error(`读不出规则  check.mjs:${s || '（没有位置）'}`);
   failed += idle.length + strange.length;
-  console.log(`check.mjs 有 ${all.length} 条规则，${all.length - idle.length} 条有反例`);
+  console.log(`check.mjs 有 ${all.length} 条规则，${all.length - idle.length} 条有反例，${located.size} 条在反例中给出了 文件:行号`);
 }
 console.log(`自测 ${ran} 项，失败 ${failed} 项`);
 process.exit(failed ? 1 : 0);

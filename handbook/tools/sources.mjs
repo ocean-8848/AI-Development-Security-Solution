@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // A script and every local module that it imports, directly or through another one. Nobody keeps this list by hand.
 export function modules(dir, file, seen = new Set()) {
@@ -11,12 +12,20 @@ export function modules(dir, file, seen = new Set()) {
   return seen;
 }
 
+/** The files of the installed packages that these scripts load, as [package, file]. The lock file says which version belongs here; this says what is really used. */
+export function packages(dir, files) {
+  const names = new Set([...files].flatMap(f => [...readFileSync(join(dir, f), 'utf8').matchAll(/^import .*from '([^'.][^']*)';$/gm)].map(m => m[1]).filter(n => !n.startsWith('node:'))));
+  return [...names].sort().map(n => [n, fileURLToPath(import.meta.resolve(n))]);
+}
+
 export function sourcesHash(root) {
   const tools = join(root, 'tools');
-  const list = ['README.md', ...[...modules(tools, 'build.mjs'), ...readdirSync(tools).filter(f => /^shell-.*\.html$/.test(f))].map(f => join('tools', f)), ...['chapters', 'industries', 'products', 'templates', 'docs', 'interactive', 'figures', 'radar'].flatMap(d =>
+  const own = modules(tools, 'build.mjs');
+  const list = ['README.md', ...[...own, 'package.json', 'package-lock.json', ...readdirSync(tools).filter(f => /^shell-.*\.html$/.test(f))].map(f => join('tools', f)), ...['chapters', 'industries', 'products', 'templates', 'docs', 'interactive', 'figures', 'radar'].flatMap(d =>
     readdirSync(join(root, d), { recursive: true, withFileTypes: true }).filter(e => e.isFile() && !e.name.startsWith('.'))
       .map(e => join(e.parentPath, e.name).slice(root.length + 1)))].sort();
   const h = createHash('sha256');
   for (const f of list) h.update(f + '\0').update(readFileSync(join(root, f))).update('\0');
+  for (const [name, file] of packages(tools, own)) h.update(name + '\0').update(readFileSync(file)).update('\0');
   return h.digest('hex');
 }

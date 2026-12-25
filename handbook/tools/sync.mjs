@@ -19,10 +19,12 @@ import { EFFECTS, KINDS } from './effects.mjs';
 import { PATHS } from './paths.mjs';
 import { loadScoping } from './scoping.mjs';
 import { measure } from './cases.mjs';
+import { readDefinitions } from './definitions.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
 const list = d => readdirSync(join(HB, d)).filter(f => f.endsWith('.md')).sort().map(f => join(HB, d, f));
+const pageOf = (d, n) => list(d).find(p => basename(p).startsWith(n + '-')) ?? (() => { throw new Error(`缺少 handbook/${d}/${n}-….md`); })();
 const DEF = /^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm;
 const swap = (s, re, text, what) => { if (!re.test(s)) throw new Error(`找不到要更新的位置：${what}`); return s.replace(re, () => text); };
 
@@ -49,7 +51,10 @@ export const uncovered = p00 => [...(p00.match(/^### 1\.2 [^\n]+\n[\s\S]*?(?=^##
 export function derive() {
   const out = new Map(), get = p => out.get(p) ?? read(p), P = readProducts();
   const link = (x, base = '') => `[${x.k} ${x.name}](${base}${x.file}#${x.k.toLowerCase()})`;
-  const chapters = list('chapters'), find = n => chapters.find(p => basename(p).startsWith(n + '-'));
+  const chapters = list('chapters'), find = n => pageOf('chapters', n);
+  // Nothing is derived from a definition that cannot be cut into requirement, reason and evidence
+  const broken = chapters.filter(p => !basename(p).startsWith('17-')).flatMap(p => readDefinitions(read(p)).filter(d => d.bad).map(d => `${p.slice(ROOT.length + 1)}:${d.line} ${d.id} 的定义行不合格式：${d.bad}`));
+  if (broken.length) throw new Error(`${broken.join('\n')}\n写成：**XXX-NN**（必须）要求。理由：……证据：……`);
   const strength = new Map();
 
   for (const p of chapters.filter(p => !basename(p).startsWith('17-'))) {
@@ -65,7 +70,7 @@ export function derive() {
     out.set(p, swap(s, /(?<=^### 4\.\d+ 落实控制的产品\n\n)[\s\S]*?(?=^## 5)/m, table + '\n', basename(p)));
   }
 
-  const p00 = list('products').find(p => p.includes('P00-'));
+  const p00 = pageOf('products', 'P00');
   out.set(p00, get(p00).replace(/^\| (K\d\d) \| [^|]+ \| [^|]+ \|/gm, (m, k) => {
     const x = P.find(x => x.k === k); return x ? `| ${k} | [${x.name}](${x.file}#${k.toLowerCase()}) | ${x.one} |` : m;
   }));
@@ -80,7 +85,7 @@ export function derive() {
     ...PATHS.map(p => `| **${p.name}**（${p.cases}） | ${p.controls.map(c => `${c}（${far(c)}）`).join('、')} | ${p.premises.map(x => `${x.text}（${x.proof ? '已验证' : '没有验证'}）`).join('；')} | ${p.tested.map(x => x[0]).join('；')} | ${p.untested.join('；')} | ${p.normal} | ${p.verdict} |`), '',
     `${PATHS.length} 条路径中，结论是"已验证"的有 ${PATHS.filter(p => p.verdict === '已验证').length} 条。`, ''].join('\n') + '\n', 'P00 的风险路径'));
   // P08: numbers about this repository
-  const p08 = list('products').find(p => p.includes('P08-')), n8 = measure(read(find('19')), P, loadScoping(read(join(HB, 'interactive/scenario-scoping.html')))), pct = (a, b) => `${a} / ${b}（${(100 * a / b).toFixed(1)}%）`;
+  const p08 = pageOf('products', 'P08'), n8 = measure(read(find('19')), P, loadScoping(read(join(HB, 'interactive/scenario-scoping.html')))), pct = (a, b) => `${a} / ${b}（${(100 * a / b).toFixed(1)}%）`;
   out.set(p08, swap(get(p08), /(?<=<!-- sync:metrics -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 指标 | 怎样算 | 现在 |', '|---|---|---|',
     `| 业务验收样板覆盖率 | 第 19 章的样板中，有独立业务验收结果的数量 | ${pct(n8.tested.length, n8.cases)}。有附件的 ${n8.attached.length} 个；结论：${n8.results.join('，')} |`,
     `| 场景验收控制的完整实现比例 | 样板的安全验收附件直接引用的控制中，至少有一个产品完全做到的数量 | ${pct(n8.done.length, n8.cited.length)}。完全做到：${n8.done.join('、') || '没有'}；其余：${n8.cited.filter(c => !n8.done.includes(c)).join('、')} |`,
@@ -190,7 +195,7 @@ export function derive() {
       return `| \`${c}\` | ${what} | \`${where.get(c)}\` |`; })].join('\n') + '\n', 'tools/README.md'));
 
   // T02: the conditions and deadlines of each severity level come from chapter 15
-  const t02 = list('templates').find(p => p.includes('T02-')), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+ \| [^|]+) \|/gm)].map(m => [m[1], m[2]]));
+  const t02 = pageOf('templates', 'T02'), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+ \| [^|]+) \|/gm)].map(m => [m[1], m[2]]));
   if (sev.size !== 4) throw new Error('第 15 章的 SEV 表无法读取');
   out.set(t02, get(t02).replace(/^(\| (SEV\d) [^|]+ \|) [^|]+ \| [^|]+ \|/gm, (m, h, k) => `${h} ${sev.get(k)} |`));
 
@@ -199,9 +204,12 @@ export function derive() {
   return out;
 }
 
-export const stale = () => [...derive()].filter(([p, s]) => s !== read(p)).map(([p]) => p.slice(ROOT.length + 1));
+/** The files that are not up to date, each with the first line that differs. */
+export const stale = () => [...derive()].map(([p, s]) => [p, s.split('\n'), read(p).split('\n')]).filter(([, a, b]) => a.join('\n') !== b.join('\n'))
+  .map(([p, a, b]) => ({ file: p.slice(ROOT.length + 1), line: Math.min(b.length, b.findIndex((l, i) => l !== a[i]) + 1 || b.length) }));
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const d = [...derive()].filter(([p, s]) => s !== read(p));
+  let all; try { all = derive(); } catch (e) { console.error(`没有派生任何内容。${e.constructor === Error ? e.message : e.stack}`); process.exit(1); }
+  const d = [...all].filter(([p, s]) => s !== read(p));
   for (const [p, s] of d) { writeFileSync(p, s); console.log('更新', p.slice(ROOT.length + 1)); }
   console.log(d.length ? `共更新 ${d.length} 个文件` : '没有需要更新的内容');
 }

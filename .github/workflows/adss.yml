@@ -25,8 +25,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # The commands of section 3 in CLAUDE.md, plus the self test of the check
       - name: Test
-        run: uv run --frozen --project tools pytest -q tools
+        working-directory: tools
+        run: uv run --frozen pytest -q
       - name: Scan agent components in this repository
         run: |
           LLM=$([ -n "$ANTHROPIC_API_KEY" ] && echo on || echo off)
@@ -37,10 +39,12 @@ jobs:
           npm ci --ignore-scripts --prefix handbook/tools
           node handbook/tools/check.mjs
       # git status also lists a page that is missing in the commit (untracked after the build) and an old page that is no longer built
-      - name: Rebuild the handbook and compare with the committed pages
+      - name: Generate the pictures, tables and pages again and compare with the commit
         run: |
+          node handbook/tools/figures.mjs
+          node handbook/tools/sync.mjs
           node handbook/tools/build.mjs
-          CHANGED=$(git status --porcelain --untracked-files=all -- handbook/dist)
+          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md)
           if [ -n "$CHANGED" ]; then echo "$CHANGED"; exit 1; fi
       - name: Check that the consistency check fails when it should
         run: node handbook/tools/check.selftest.mjs

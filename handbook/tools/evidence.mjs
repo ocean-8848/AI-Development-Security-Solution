@@ -7,6 +7,7 @@ export function auditEvidence(name, text) {
   const bad = [], say = x => bad.push(`${name}：${x}`), table = text.match(/^### 4\.\d+ 一眼对比\n[\s\S]*?((?:^\|.*\n)+)/m)?.[1];
   if (!table) return [`${name} 没有"一眼对比"表`];
   const [head, , ...rows] = table.trim().split('\n').map(l => l.split('|').slice(1, -1).map(x => x.trim())), from = head.indexOf('来源');
+  if (!rows.length) say('"一眼对比"表没有一行产品');
   for (const r of rows) {
     const cell = r.at(-1), commercial = /商业|社区版加/.test(r[from]);
     for (const [, tag] of cell.matchAll(/〔([^〕]+)〕/g)) { const [o, b, ...more] = tag.split('，'); if (!OBJECTS.includes(o) || !BY.includes(b) || more.length) say(`${r[0]} 的标记〔${tag}〕要写成〔被测对象，谁测的〕`); }
