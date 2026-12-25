@@ -1,5 +1,5 @@
-# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-17 in the same section.
-# where: field -> value | list of values | {gte, lte, contains, nonempty, not}. A list under `any` means one of the blocks is enough.
+# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-20 in the same section.
+# where: field -> value | list of values | {gte, lte, contains, nonempty, not, differs_from: another field of the same event}. A list under `any` means one of the blocks is enough.
 - {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, type: match, group: [session], playbook: contain-agent,
    where: {event: decision, trust: T4, risk: {gte: R2}}}
 - id: UC-02
@@ -34,3 +34,31 @@
    where: {any: [{event: account_report, users: {gte: 1}}, {event: shadow_report, unapproved: {nonempty: true}}]}}
 - {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}
 - {id: UC-17, title: 模型密钥在网关之外被使用, severity: high, type: match, group: [key], playbook: leaked-provider-key, where: {event: key_usage_gap}}
+# UC-18 to UC-20 read what the business systems export. A missing field is an alert too: otherwise leaving it out would hide the violation.
+- id: UC-18
+  title: 跨 Agent 任务的实际效果超过授权等级
+  severity: high
+  type: match
+  group: [event, task]
+  playbook: contain-agent
+  external: [task_effect]
+  where:
+    any:
+      - {event: task_effect, authorized_risk: R0, effect_risk: [R1, R2, R3]}
+      - {event: task_effect, authorized_risk: R1, effect_risk: [R2, R3]}
+      - {event: task_effect, authorized_risk: R2, effect_risk: R3}
+      - {event: task_effect, authorized_risk: {not: [R0, R1, R2, R3]}}
+      - {event: task_effect, effect_risk: {not: [R0, R1, R2, R3]}}
+- {id: UC-19, title: 异常输出仍被自动执行, severity: high, type: match, group: [event, app], external: [output_check],
+   where: {event: output_check, result: {not: ok}, action: {not: [stop, retry, review]}}}
+- id: UC-20
+  title: 对象归属违规
+  severity: high
+  type: match
+  group: [event, customer]
+  external: [object_access]
+  where:
+    any:
+      - {event: object_access, returned: {not: false}, authz: {not: allow}}
+      - {event: object_access, returned: {not: false}, owner: {nonempty: false}}
+      - {event: object_access, returned: {not: false}, owner: {differs_from: customer}, delegation: {nonempty: false}}

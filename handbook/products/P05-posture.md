@@ -240,12 +240,14 @@ MVP 能做到：
 
 - 把画布当作数据流图。从不可信输入出发，查找到代码、HTTP 和工具节点的路径。
 - 检查路径中间有没有人工节点。
+- 找出一种组合效果：读取内部数据的节点和外部 GET 请求各自都低于 R2，连起来就把内部数据发到外部（规则 W010）。
 - 找出明文密钥、由变量决定的请求地址、内网地址和没有鉴权的 Webhook。
 - 提示导出文件中残留的测试数据。
 
 ```bash
 uv run adss workflow-check samples/workflow/dify-bad.yml
 uv run adss workflow-check samples/workflow/n8n-bad.json
+uv run adss workflow-check samples/workflow/dify-combined-bad.yml   # 每个节点都低于 R2，合起来外发内部数据
 ```
 
 | 项目 | 内容 |
@@ -253,10 +255,10 @@ uv run adss workflow-check samples/workflow/n8n-bad.json
 | 完整产品的能力 | 解析编排平台的导出文件；找出从不可信输入到代码、HTTP 和工具节点的路径；检查明文密钥 |
 | 怎样起作用 | 检查。前提：CI 按退出码阻止发布，平台关闭直接编辑 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [CLD-31](../chapters/21-cloud-deployment-external-ai.md)：审计导出文件；不导出，不阻止未审计的发布<br>[CLD-32](../chapters/21-cloud-deployment-external-ai.md)：查到达写操作和代码节点的路径；放过 GET 请求<br>[CLD-33](../chapters/21-cloud-deployment-external-ai.md)：查常见密钥格式、密钥变量和请求头；其他位置的随机串会漏掉<br>[CLD-34](../chapters/21-cloud-deployment-external-ai.md)：查 SSRF 地址和无鉴权 Webhook；不查部署位置、默认密钥和沙箱 |
+| 部分做到的控制 | [AGT-03](../chapters/07-agent-automation.md)：在一个工作流文件中找出"读内部数据再用 GET 外发"这一种组合；不登记任务、参与身份和组合后的等级，不认识其他组合<br>[CLD-31](../chapters/21-cloud-deployment-external-ai.md)：审计导出文件；不导出，不阻止未审计的发布<br>[CLD-32](../chapters/21-cloud-deployment-external-ai.md)：查到达写操作和代码节点的路径；GET 请求只在带出内部数据时报告<br>[CLD-33](../chapters/21-cloud-deployment-external-ai.md)：查常见密钥格式、密钥变量和请求头；其他位置的随机串会漏掉<br>[CLD-34](../chapters/21-cloud-deployment-external-ai.md)：查 SSRF 地址和无鉴权 Webhook；不查部署位置、默认密钥和沙箱 |
 | 设计参考 | 污点分析 |
 | 验证 | 自动化测试 |
-| 局限 | 只支持 Dify 和 n8n；静态检查；n8n 的部分结构没有用官方资料核实 |
+| 局限 | 只支持 Dify 和 n8n；静态检查；组合效果只认识一种，不跨工作流文件，不跟踪会话变量，也不知道哪些公网域名属于企业自己；n8n 的部分结构没有用官方资料核实 |
 | 引入的风险 | **只查到已支持平台的已知节点。** 导出的流程文件可能有密钥，审计工具会接触它们。业务人员把"审计通过"理解为可以连接任何数据。 |
 | 实现难点 | **低代码流程没有固定语义。** 代码节点可以做任何事，静态分析只能标出来。平台更新后结构会变。业务人员数量多，流程没有版本和负责人。 |
 | 降低方法 | 导出前去掉密钥。有代码节点的流程按代码评审。发布权限与编辑权限分离 |

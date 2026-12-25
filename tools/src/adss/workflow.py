@@ -127,6 +127,25 @@ def _paths(nodes: dict[str, Node], edges: list[tuple[str, str]], start: str) -> 
     return seen
 
 
+def _reads_internal(n: Node) -> bool:
+    """A node whose result is company data: a knowledge base, a database or business tool that is only read, or a GET to a private address."""
+    t = str(n.data.get("type", ""))
+    if t in ("knowledge-retrieval", "datasource"):
+        return True
+    return n.kind == "act" and n.risk == "R1" and (n.trust == "T3" and t != "tool" or bool(_PRIVATE.search(str(n.data.get("url", "")))))
+
+
+def _carries(n: Node, reached: dict[str, list[str]], edges: list[tuple[str, str]]) -> bool:
+    """Does the configuration of this node use the result of a node that the data has reached?"""
+    for ref in _REF.findall(n.text.replace('\\"', '"')):
+        if re.search(r"\$(json|input|binary)\b", ref) and any(b == n.id and a in reached for a, b in edges):
+            return True
+        names = {ref.split(".")[0].strip(), *re.findall(r"""\$(?:node\[|\()\s*["']([^"']+)["']""", ref)}
+        if names & (set(reached) - {n.id}):
+            return True
+    return False
+
+
 def audit(data: dict, file: str) -> Found:
     f = Found()
     if "workflow" in data or data.get("kind") == "app":
@@ -182,6 +201,18 @@ def audit(data: dict, file: str) -> Found:
         via_llm = any(nodes[p].kind == "llm" for p in path) or n.why.startswith("Agent")
         f.add("W007", sev if via_llm or trust == "T4" else LOW, f"{trust} 输入不经过人工就到达 {n.risk} 节点", file,
               " → ".join(printable(nodes[p].title, 30) for p in path) + f"（{n.why}）", "CLD-32")
+    # Every step is below R2, but together they send company data out: a write to the outside, whatever the HTTP method (handbook chapter 07, section 4.0.5).
+    done = set()
+    for s in filter(_reads_internal, ns):
+        reached = _paths(nodes, edges, s.id)
+        for target, path in reached.items():
+            n = nodes[target]
+            if target == s.id or target in done or not n.why.startswith("HTTP ") or n.risk != "R1" or _PRIVATE.search(str(n.data.get("url", ""))):
+                continue
+            if _carries(n, reached, edges):
+                done.add(target)
+                f.add("W010", MED, "每一步都低于 R2，合起来把内部数据发到外部", file,
+                      " → ".join(printable(nodes[p].title, 30) for p in path) + f"（{n.why}）", "AGT-03")
     return f
 
 

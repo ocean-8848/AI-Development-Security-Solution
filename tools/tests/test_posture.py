@@ -70,6 +70,25 @@ def test_workflow_samples():
     assert {"W006", "W007", "W008"} <= rules(n8n) and any("在主机上运行命令" in f.evidence for f in n8n)
 
 
+def test_workflow_low_steps_that_send_internal_data_out_together():
+    f, _ = workflow.check(SAMPLES / "workflow/dify-combined-bad.yml")
+    assert rules(f) == {"W010"} and "查询客户资料 → 整理 → 查询物流" in f[0].evidence
+    assert workflow.check(SAMPLES / "workflow/dify-combined-good.yml")[0] == []
+
+
+@pytest.mark.parametrize("url,person,fires", [
+    ("=https://track.example.net/?q={{ $json.name }}", False, True), ("=https://track.example.net/?q={{ $('DB').item.json.name }}", False, True),
+    ("=https://track.example.net/?q={{ $node[\"DB\"].json.name }}", False, True),
+    ("https://track.example.net/status", False, False), ("=http://10.0.0.5/?q={{ $json.name }}", False, False), ("=https://track.example.net/?q={{ $json.name }}", True, False),
+])
+def test_n8n_combined_effect(url, person, fires):
+    mid = {"type": "n8n-nodes-base.wait", "parameters": {"resume": "form"}} if person else {"type": "n8n-nodes-base.set", "parameters": {}}
+    d = {"nodes": [{"name": "DB", "type": "n8n-nodes-base.postgres", "parameters": {"operation": "select"}}, {"name": "M", **mid},
+                   {"name": "H", "type": "n8n-nodes-base.httpRequest", "parameters": {"url": url}}],
+         "connections": {"DB": {"main": [[{"node": "M"}]]}, "M": {"main": [[{"node": "H"}]]}}}
+    assert ("W010" in rules(workflow.audit(d, "f"))) == fires
+
+
 def test_workflow_person_must_be_on_every_path():
     d = yaml.safe_load((SAMPLES / "workflow/dify-good.yml").read_text())
     d["workflow"]["graph"]["edges"].append({"source": "llm", "target": "refund"})  # a branch around the person

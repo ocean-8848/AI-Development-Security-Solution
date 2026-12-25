@@ -472,6 +472,23 @@ for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/tools\/|ha
   }
 }
 
+// 19. A line that names DET-10 together with use cases names every required one, or says that the list is only a stage
+{
+  const MARK = '（阶段性名单，不代表 DET-10 符合）', ch15 = read(chapters.find(p => p.includes('/15-')));
+  const required = [...ch15.matchAll(/^\| (UC-\d{2}) \|.*\| (必选|可选) \|/gm)].filter(m => m[2] === '必选').map(m => m[1]);
+  expect(required.length, '第 15 章 5.3 节的表中读不到必选用例');
+  for (const f of present.filter(f => /^(README\.md|handbook\/(README\.md|(chapters|products|templates|industries)\/.*\.md))$/.test(f))) {
+    for (const l of read(join(ROOT, f)).replace(/```[\s\S]*?```/g, '').split('\n')) {
+      if (!l.includes('DET-10') || l.includes(MARK)) continue;
+      const named = new Set(l.match(/UC-\d{2}/g) ?? []);
+      for (const [, a, b] of l.matchAll(/UC-(\d{2}) ?(?:至|到|–|-|~) ?UC-(\d{2})/g)) for (let i = +a; i <= +b; i++) named.add(`UC-${String(i).padStart(2, '0')}`);
+      if (!named.size) continue;
+      const less = required.filter(u => !named.has(u)), more = [...named].filter(u => !required.includes(u));
+      expect(!less.length && !more.length, `${f} 用一份用例名单说明 DET-10，但名单与 5.3 节的必选用例不同：${less.length ? `缺少 ${less.join('、')}` : ''}${more.length ? ` 多出 ${more.join('、')}` : ''}。只是其中一个阶段时，在同一行写"${MARK}"`);
+    }
+  }
+}
+
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1); }
 console.log('一致性检查通过');

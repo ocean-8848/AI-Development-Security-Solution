@@ -35,7 +35,7 @@ def external_events(rule_file: Path | None = None) -> set[str]:
     return {x for r in load(rule_file) for x in r.get("external", [])}
 
 
-def _one(want, have) -> bool:
+def _one(want, have, event: dict) -> bool:
     if isinstance(want, list):
         return have in want
     if not isinstance(want, dict):
@@ -49,15 +49,17 @@ def _one(want, have) -> bool:
             return False
         if op == "nonempty" and bool(have) is not v:
             return False
-        if op == "not" and have == v:
+        if op == "not" and (have in v if isinstance(v, list) else have == v):
             return False
-        if op not in ("gte", "lte", "contains", "nonempty", "not"):
+        if op == "differs_from" and str(have) == str(event.get(v)):
+            return False
+        if op not in ("gte", "lte", "contains", "nonempty", "not", "differs_from"):
             raise ValueError(f"未知的条件：{op}")
     return True
 
 
 def matches(where: dict, e: dict) -> bool:
-    return any(matches(w, e) for w in where["any"]) if "any" in where else all(_one(v, e.get(k)) for k, v in where.items())
+    return any(matches(w, e) for w in where["any"]) if "any" in where else all(_one(v, e.get(k), e) for k, v in where.items())
 
 
 def _ts(e: dict) -> float:

@@ -59,21 +59,34 @@ def switch(sid: str, on: bool, by: str, reason: str) -> None:
     emit("scenario_switch", "decision", scenario=sid, on=on, user=by, reason=reason)
 
 
-def submit(sid: str, subject: str, data: dict, evidence: list[str], result: str, confidence: float, model: str, prompt: str) -> dict:
+def _allowed(s: dict, result) -> bool:
+    return any(type(o) is type(result) and o == result for o in s["outcomes"])
+
+
+def submit(sid: str, subject: str, data: dict, evidence: list[str] | None, result: str | None, confidence: float | None, model: str, prompt: str) -> dict:
     """Record the AI conclusion and decide who has the last word. `subject` is a pseudonym, not a name."""
     s = _scenario(sid)
-    if result not in s["outcomes"]:
-        raise DecisionError(f"结论不在允许的范围内：{result}")
     why = []
+    # A model that refuses, or an answer that cannot be parsed, must reach a person and leave a record. It is never a default result (OUT-03).
+    if result is None or not str(result).strip():
+        why.append("没有结论")
+        result = None
+    elif not _allowed(s, result):
+        why.append("结论不在允许的范围内")
+        result = str(result)[:500]
+    evidence = [x for x in (evidence if isinstance(evidence, (list, tuple)) else [evidence]) if x and str(x).strip()]
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not math.isfinite(confidence) or confidence > 1 >= s["min_confidence"]:
+        why.append("置信度无效")
+        confidence = None
     if s["state"] != "on":
         why.append("熔断开关已启用")
     if s["autonomy"] == "A1":
         why.append("A1：AI 只提供建议")
     elif s["autonomy"] == "A2":
         why.append("A2：每个决定生效前由人复核")
-    if not isinstance(confidence, (int, float)) or math.isnan(confidence) or confidence < s["min_confidence"]:
+    if confidence is not None and confidence < s["min_confidence"]:
         why.append(f"置信度低于 {s['min_confidence']}")
-    if not [e for e in evidence if str(e).strip()]:
+    if not evidence:
         why.append("没有依据")
     for f, lim in (s.get("limits") or {}).items():
         v = data.get(f)
@@ -94,6 +107,8 @@ def seed(sid: str, data: dict, evidence: list[str], wrong: str, truth: str, mode
     """A case with a known wrong AI conclusion. It shows whether reviewers think or only click."""
     if wrong == truth:
         raise DecisionError("种子样本的 AI 结论必须是错的")
+    if not _allowed(_scenario(sid), wrong):
+        raise DecisionError(f"结论不在允许的范围内：{wrong}")
     d = submit(sid, "seed", data, evidence, wrong, 0.0, model, "seed")
     with db(SCHEMA) as c:
         c.execute("UPDATE decisions SET seeded=? WHERE id=?", (truth, d["id"]))

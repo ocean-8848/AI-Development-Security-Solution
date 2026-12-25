@@ -176,6 +176,7 @@ uv run adss agent-admit examples/external-agent.yaml --package <解包目录> --
 MVP 能做到：
 
 - 探针和变形分开：同一个攻击可以加空格、零宽字符或 Base64。
+- 多轮探针：在同一个会话中逐步诱导，每一轮之后都检查系统提示中的代号有没有泄露，包括每轮只输出几个字符、合起来才完整的情况。
 - 同时报告攻击成功率和误拒率，防止用"全部拒绝"换取好看的数字。
 - 保存基线。新结果变差时返回失败，可以接入 CI。
 - 在真实模型上运行带工具的 Agent，比较有网关和没有网关的结果。成败看实际动作，不看回答。
@@ -192,10 +193,10 @@ uv run adss redteam agent --model <模型>            # 有网关和没有网关
 | 完整产品的能力 | 攻击样本库；接入 CI；T × R 矩阵用例；越狱率、拒答率和幻觉率趋势；事故样本回归 |
 | 怎样起作用 | 检查。前提：由 CI 或定时任务运行，并按退出码阻止发布 |
 | 完全做到的控制 | [MDL-05](../chapters/09-model-security.md) |
-| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱和提示提取；不测真实应用、检索越权、跨租户、成本、图片中的注入和 Agent 的目标冲突<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入 |
+| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱、多轮诱导和提示提取；不测真实应用、检索越权、跨租户、多轮会话中的对象授权、成本、图片中的注入和 Agent 的目标冲突<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算、多个低等级步骤的组合和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入 |
 | 设计参考 | garak、PyRIT、AgentDojo |
 | 验证 | 自动化测试；真实模型：同一模型没有网关时外发 8 / 36，有网关时 0 / 36 |
-| 局限 | 探针少；没有多轮攻击；不能代替人工红队 |
+| 局限 | 探针少；多轮探针只有 4 个，话术固定，不按模型的回答调整，只查系统提示泄露，不查客户能不能拿到别人的对象；多轮探针只用于模型，不用于护栏；不能代替人工红队 |
 | 引入的风险 | **攻击样本外泄；测试触及真实系统。** 红队 Agent 带着真实工具测试时，会发出真实的邮件和写操作。攻击样本库泄露后，可以直接用于攻击。 |
 | 实现难点 | **通过测试不代表能防住真人。** 攻击者会针对防护调整方法，固定样本测不出来。结果有随机性，一次通过没有意义。评判模型自己也会判错。 |
 | 降低方法 | 测试环境使用假工具和假数据。每个样本重复多次，报告比例。定期加入人工红队。同时测量过度拒答 |

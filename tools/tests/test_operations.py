@@ -50,10 +50,38 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-15": [{"event": "shadow_report", "time": at(1), "unapproved": ["X"]}],
         "UC-16": [{"event": "token_denied", "time": at(1), "agent": "a"}] * 5,
         "UC-17": [{"event": "key_usage_gap", "time": at(1), "key": "llm/prod", "billed": 90000, "gateway": 0}],
+        "UC-18": [{"event": "task_effect", "time": at(1), "task": "t1", "agent": "pay", "authorized_risk": "R1", "effect_risk": "R3"}],
+        "UC-19": [{"event": "output_check", "time": at(1), "app": "refund", "result": "schema_error", "action": "auto"}],
+        "UC-20": [{"event": "object_access", "time": at(1), "customer": "c1", "owner": "c2", "authz": "allow", "returned": True}],
     }
     assert set(cases) == {r["id"] for r in siem.load()}
     for uc, ev in cases.items():
         assert fired(siem.run(events=ev)) == {uc}, uc
+
+
+RISKS = ["R0", "R1", "R2", "R3"]
+
+
+@pytest.mark.parametrize("uc,event,bad", [
+    *[("UC-18", {"event": "task_effect", "task": "t", "authorized_risk": a, "effect_risk": b}, a < b) for a in RISKS for b in RISKS],
+    ("UC-18", {"event": "task_effect", "task": "t", "effect_risk": "R1"}, True),
+    ("UC-18", {"event": "task_effect", "task": "t", "authorized_risk": "R3"}, True),
+    ("UC-18", {"event": "task_effect", "authorized_risk": "R1", "effect_risk": "R2"}, True),  # no task number: still an alert
+    ("UC-19", {"event": "output_check", "app": "a", "result": "ok", "action": "auto"}, False),
+    *[("UC-19", {"event": "output_check", "app": "a", "result": "refusal", "action": x}, False) for x in ("stop", "retry", "review")],
+    ("UC-19", {"event": "output_check", "app": "a", "result": "refusal"}, True),
+    ("UC-19", {"event": "output_check", "action": "auto"}, True),
+    ("UC-20", {"event": "object_access", "customer": "c1", "owner": "c1", "authz": "allow", "returned": True}, False),
+    ("UC-20", {"event": "object_access", "customer": "c1", "owner": "c2", "authz": "deny", "returned": False}, False),
+    ("UC-20", {"event": "object_access", "customer": "c1", "owner": "c2", "authz": "allow", "returned": True, "delegation": "D-1"}, False),
+    ("UC-20", {"event": "object_access", "customer": "c1", "owner": "c1", "authz": "deny", "returned": True}, True),
+    ("UC-20", {"event": "object_access", "customer": "c1", "authz": "allow", "returned": True}, True),
+    ("UC-20", {"event": "object_access", "owner": "c2", "authz": "allow", "returned": True}, True),
+    ("UC-20", {"event": "object_access", "authz": "allow", "returned": True}, True),
+])
+def test_business_results_are_compared_and_a_missing_field_is_an_alert(uc, event, bad):
+    siem.ingest(json.dumps(event))  # through the import, as a business system would send it
+    assert fired(siem.run()) == ({uc} if bad else set())
 
 
 def test_approval_fatigue_counts_every_kind():
@@ -211,10 +239,32 @@ def test_decision_routing(staff):
     assert put()["route"] == "auto"
     for k in ({"conf": 0.5}, {"conf": float("nan")}, {"amount": 900}, {"amount": True}, {"amount": "5"}, {"result": "拒绝"}, {"ev": ()}):
         assert put(**k)["route"] == "review", k
-    with pytest.raises(decision.DecisionError):
-        put(result="送他一辆车")
     decision.switch("refund", False, "own", "错误率上升")
     assert put()["reasons"] == ["熔断开关已启用"]
+
+
+@pytest.mark.parametrize("bad,reason", [
+    ({"result": None}, "没有结论"), ({"result": " "}, "没有结论"), ({"result": "送他一辆车"}, "结论不在允许的范围内"),
+    ({"result": "抱歉，我不能处理这个请求"}, "结论不在允许的范围内"), ({"result": {"decision": "批准"}}, "结论不在允许的范围内"), ({"result": ["批准"]}, "结论不在允许的范围内"),
+    ({"evidence": None}, "没有依据"), ({"evidence": [None, " "]}, "没有依据"),
+    ({"confidence": None}, "置信度无效"), ({"confidence": True}, "置信度无效"), ({"confidence": "0.99"}, "置信度无效"), ({"confidence": 95}, "置信度无效"), ({"confidence": float("inf")}, "置信度无效"),
+])
+def test_out03_abnormal_output_goes_to_a_person_and_leaves_a_record(staff, bad, reason):
+    decision.define(SPEC)
+    args = {"evidence": ["订单 1"], "result": "批准", "confidence": 0.95, **bad}
+    d = decision.submit("refund", "u-1", {"amount": 50, "region": "n"}, model="m1", prompt="p1", **args)
+    assert d["route"] == "review" and d["final"] is None and d["reasons"] == [reason]
+    assert [p["id"] for p in decision.pending()] == [d["id"]]
+    log = [x for x in Audit().read() if x["event"] == "decision_recorded"]
+    assert log[-1]["id"] == d["id"] and log[-1]["route"] == "review" and log[-1]["reasons"] == [reason]
+    decision.open_case(d["id"], "bob"), decision.own_judgement(d["id"], "bob", "拒绝"), decision.finish(d["id"], "bob", "拒绝", "没有可用的 AI 结论")
+    assert decision.pending() == [] and decision.monitor("refund")["recent"] == 1
+
+
+def test_a_seeded_case_needs_a_real_outcome(staff):
+    decision.define(SPEC)
+    with pytest.raises(decision.DecisionError, match="范围"):
+        decision.seed("refund", {"amount": 50}, ["订单 1"], "送他一辆车", "拒绝")
 
 
 def test_a2_never_takes_effect_without_a_person(staff):

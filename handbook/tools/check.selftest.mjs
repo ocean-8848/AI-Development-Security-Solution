@@ -35,6 +35,9 @@ const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<scrip
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
 
+const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md';
+const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
+
 // [name, mistake, text that check.mjs must print; null = it must pass, options]. The pages are built again after the mistake, unless raw is set. New files are added to Git, unless untracked is set.
 const CASES = [
   ['没有错误时通过', () => {}, null],
@@ -122,6 +125,11 @@ const CASES = [
   ['18 没有的节（倒写）', () => add('handbook/tools/terms.mjs', '\n// section 9.9 of chapter 15\n'), /第 15 章没有第 9\.9 节/],
   ['18 没有的章', () => add(CLI + 'guard.py', '\n# handbook 77\n'), /不存在的第 77 章/],
   ['18 正确的引用', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.2. 第 01 章第 5 节。handbook 14 (AUD-25)\n'), null],
+
+  ['19 不完整的用例名单说明 DET-10', () => swap(C15, '（阶段性名单，不代表 DET-10 符合）', '（DET-10）'), /15-monitoring.*名单与 5\.3 节的必选用例不同：缺少 UC-02/],
+  ['19 产品页写不完整的名单', () => add(P06, '\nUC-01 至 UC-17 满足 DET-10。\n'), /P06-.*缺少 UC-18、UC-19、UC-20 多出 UC-08/],
+  ['19 必选用例改变后，完整的名单也要改', () => { add(P06, `\n${REQUIRED()}满足 DET-10。\n`); swap(C15, line(C15, '| UC-20 |'), line(C15, '| UC-20 |').replace('| 必选 |', '| 可选 |')); }, /P06-.*多出 UC-20/],
+  ['19 完整的名单和阶段性名单可以写', () => { add(P06, `\n${REQUIRED()}满足 DET-10。\n\n先上线 UC-01（阶段性名单，不代表 DET-10 符合）。\n`); }, null],
 ];
 
 /** Every local module that Node really loads for a build changes the fingerprint. V8 lists the modules, so this does not repeat the search in sources.mjs. */
