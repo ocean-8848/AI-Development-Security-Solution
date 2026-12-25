@@ -11,6 +11,7 @@ import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAYERS, REFS, ROOTS, TRACKS, items, topics } from './layers.mjs';
 import { FRAMEWORKS, OUTSIDE } from './frameworks.mjs';
+import { declared, registered } from './commands.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -142,13 +143,16 @@ export function derive() {
   for (const p of [...['chapters', 'products', 'templates'].flatMap(list), join(HB, 'README.md')])
     out.set(p, get(p).replace(/\[([PT]?\d\d) (?!章)([^\]]+)\](?=\((?:[^)#\s]*\/)?([PT]?\d\d-[^)#\/\s]+\.md)\))/g, (m, n, t, f) => title.has(f) && !/第 ?\d/.test(t) ? `[${title.get(f)}]` : m));
 
-  // tools/README.md: component, command, module
+  // tools/README.md: component, command, module; then the shared entries of P00
   const tr = join(ROOT, 'tools/README.md'), src = join(ROOT, 'tools/src/adss'), mods = {};
   for (const f of readdirSync(src).filter(f => f.endsWith('.py')).sort()) for (const k of (read(join(src, f)).match(/^"""(K\d\d(?: and K\d\d)?)/)?.[1] ?? '').match(/K\d\d/g) ?? []) (mods[k] ??= []).push(f);
-  const cat = [...get(p00).matchAll(/^\| (K\d\d) \| \[([^\]]+)\].*\| ([^|]+) \|$/gm)].sort((x, y) => x[1].localeCompare(y[1]));
-  out.set(tr, swap(get(tr), /(?<=<!-- sync:modules -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 组件 | 名称 | 命令 | 模块（`src/adss/`） |', '|---|---|---|---|', ...cat.map(([, k, n, c]) => {
+  const { components, shared } = declared(get(p00)), where = registered(src).commands, cat = components.sort((x, y) => x[0].localeCompare(y[0]));
+  out.set(tr, swap(get(tr), /(?<=<!-- sync:modules -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 组件 | 名称 | 命令 | 模块（`src/adss/`） |', '|---|---|---|---|', ...cat.map(([k, n, cs]) => {
     if (!mods[k]) throw new Error(`没有模块在第一行写明 ${k}`);
-    return `| ${k} | ${n} | ${c} | ${mods[k].map(f => `\`${f}\``).join('、')} |`; })].join('\n') + '\n', 'tools/README.md'));
+    return `| ${k} | ${n} | ${cs.map(c => `\`${c}\``).join('、')} | ${mods[k].map(f => `\`${f}\``).join('、')} |`; }), '',
+    '公共入口不属于单个组件：', '', '| 命令 | 做什么 | 模块（`src/adss/`） |', '|---|---|---|', ...shared.map(([c, what]) => {
+      if (!where.has(c)) throw new Error(`P00 的公共入口 ${c} 没有在代码中注册`);
+      return `| \`${c}\` | ${what} | \`${where.get(c)}\` |`; })].join('\n') + '\n', 'tools/README.md'));
 
   // T02: the conditions and deadlines of each severity level come from chapter 15
   const t02 = list('templates').find(p => p.includes('T02-')), sev = new Map([...read(find('15')).matchAll(/^\| (SEV\d) [^|]+ \| ([^|]+ \| [^|]+) \|/gm)].map(m => [m[1], m[2]]));

@@ -8,18 +8,9 @@
 - 参考产品：[调研报告](../docs/research/README.md)
 - 每个目录放什么：[仓库地图](../README.md#目录)
 
-| 用途 | 命令 |
-|---|---|
-| 治理、人员和业务 | `asset`、`people`、`shadow`、`decision`、`label`、`phish`、`verify` |
-| 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit`、`mr-audit` |
-| 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
-| 运行时 | `modelgw`、`gate`、`guard`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress` |
-| 配置检查 | `baseline`、`code-standard`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
-| 观测和响应 | `siem`、`respond`、`console` |
-
 ### 组件、命令和模块
 
-由 `handbook/tools/sync.mjs` 从 P00 的目录和每个模块第一行的编号生成。
+由 `handbook/tools/sync.mjs` 生成。命令来自 P00 第 3 节，那里按用途分组；模块来自每个模块第一行的编号。
 
 <!-- sync:modules -->
 | 组件 | 名称 | 命令 | 模块（`src/adss/`） |
@@ -30,7 +21,7 @@
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `modelgw.py` |
-| K07 | 策略网关 | `gate` | `gate.py`、`mcphub.py` |
+| K07 | 策略网关 | `gate`、`mcphub` | `gate.py`、`mcphub.py` |
 | K08 | 护栏 | `guard` | `guard.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
@@ -53,9 +44,17 @@
 | K27 | 工作流编排审计 | `workflow-check` | `workflow.py` |
 | K28 | 外部 Agent 准入 | `agent-admit` | `admission.py` |
 | K29 | AI 网关配置审计 | `gateway-check` | `gwaudit.py` |
-| K30 | AI 账号与浏览器管控 | `baseline` | `aiclient.py`、`baseline.py` |
+| K30 | AI 账号与浏览器管控 | `baseline`、`aiclient` | `aiclient.py`、`baseline.py` |
 | K31 | Agent 运行环境体检 | `runtime` | `runtime.py`、`runtime_probe.py` |
 | K32 | 云端研发环境检查 | `cloud-check` | `cloudenv.py` |
+
+公共入口不属于单个组件：
+
+| 命令 | 做什么 | 模块（`src/adss/`） |
+|---|---|---|
+| `people` | 登记批准人和评审人的身份与口令 | `people.py` |
+| `hook` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 | `hook.py` |
+| `console` | 在本机网页中查看全部产品的状态，只读 | `console.py` |
 <!-- /sync -->
 
 ## 快速开始

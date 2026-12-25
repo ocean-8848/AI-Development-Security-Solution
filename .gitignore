@@ -7,11 +7,25 @@
 !tools/samples/**/.vscode/
 *.swp
 
-# Secrets
+# Files that usually hold secrets. The same types as in section 15.4 of handbook/tools/check.mjs
 .env
 .env.*
+*.env
+*.env.*
 *.pem
 *.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+!id_*.pub
+# Public templates without values
+!*.env.example
 # Scanner input with made-up values. This exception is only for the samples
 !tools/samples/**/.env
 

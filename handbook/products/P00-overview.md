@@ -120,7 +120,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K06 | [模型网关](P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `modelgw` |
-| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `gate` |
+| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `gate`、`mcphub` |
 | K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `guard` |
 | K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `rag` |
 | K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `dlp` |
@@ -136,7 +136,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K13 | [研发 Agent 基线管理](P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | 约束 | `baseline`、`code-standard` |
-| K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `baseline` |
+| K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `baseline`、`aiclient` |
 | K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `runtime` |
 | K32 | [云端研发环境检查](P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `cloud-check` |
 | K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `deploy-check`、`behaviour` |
@@ -151,6 +151,16 @@ flowchart TB
 |---|---|---|---|---|
 | K16 | [AI 遥测与 SIEM 检测](P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | 观测 | `siem`、`triage` |
 | K17 | [止损编排](P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | 响应 | `respond` |
+
+### 3.7 公共入口
+
+这些命令服务全部产品，不属于单个组件。
+
+| 命令 | 做什么 |
+|---|---|
+| `people` | 登记批准人和评审人的身份与口令 |
+| `hook` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 |
+| `console` | 在本机网页中查看全部产品的状态，只读 |
 
 采购还是自研，见 [P09 业界产品对照与选型](P09-market.md)第 5 节。
 

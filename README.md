@@ -44,9 +44,9 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 
 ## 目录
 
-这是唯一的仓库地图，其他页面不重复。`check.mjs` 检查一级和二级目录是否都在表中。
+这是唯一的仓库地图，其他页面不重复。`check.mjs` 双向比较：一级和二级目录都在表中，表中的位置都在仓库中。
 
-生成物都要提交，CI 和网页发布会用到它们。不手工修改生成物：改来源，再运行脚本。"有生成的部分"指文件由人写，其中的派生表格由 `handbook/tools/sync.mjs` 填写。
+生成物都要提交，CI 和网页发布会用到它们。不手工修改生成物：改来源，再运行脚本。"有生成的部分"指文件由人写，其中的派生表格、统计文字或内嵌数据由 `handbook/tools/sync.mjs` 填写。
 
 | 位置 | 放什么 | 源文件还是生成物 |
 |---|---|---|
@@ -64,7 +64,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/interactive/` | 在浏览器中打开的交互工具 | 源文件，有生成的部分 |
 | `handbook/radar/` | 研究动态的条目。网页的研究动态页由它生成 | 源文件 |
 | `handbook/docs/` | 只放 `handbook/` 的编写规范：怎样写作和画图。需求和调研放 `docs/` | 源文件 |
-| `handbook/tools/` | 画图、同步、构建和检查的脚本。不是安全产品 | 源文件，有生成的部分 |
+| `handbook/tools/` | 画图、同步、构建和检查的脚本，以及检查规则的自测。不是安全产品 | 源文件，有生成的部分 |
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
 | `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
@@ -82,4 +82,5 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 
 ```bash
 cd handbook/tools && npm ci && node figures.mjs && node sync.mjs && node build.mjs && node check.mjs
+node check.selftest.mjs   # 只在改了 check.mjs、build.mjs 或 sources.mjs 时需要：逐个造错误，确认检查会失败
 ```

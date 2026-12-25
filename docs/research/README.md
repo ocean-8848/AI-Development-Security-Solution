@@ -8,6 +8,8 @@
 | [risk-points.md](risk-points.md) | 11 个新增关注点：事实、公开事件、对应的控制和组件 |
 | [app-secrets.md](app-secrets.md) | AI 应用的密钥管理：提供商能力、客户端令牌、事件和交付方式 |
 | [product-risks.md](product-risks.md) | 产品自身的风险和行业难点：检索范围、采用的事实、没有采用的数字 |
+| [agent-payments.md](agent-payments.md) | 交易和支付 Agent：八个方向的评审结论、协议对照和无人值守的边界 |
+| [axivow.md](axivow.md) | Axivow 的源码对照：哪些设计值得采用，哪些不采用 |
 | [market-acquisitions.md](market-acquisitions.md) | 2024 至 2026 年 AI 安全市场的主要并购事件 |
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |

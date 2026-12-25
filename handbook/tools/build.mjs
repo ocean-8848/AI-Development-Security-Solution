@@ -1,5 +1,6 @@
 // Build the published solution: dist/index.html and dist/interactive/. Both are complete pages.
-// Usage: node handbook/tools/build.mjs   (run from anywhere; needs `npm ci` in handbook/tools once)
+// Usage: node handbook/tools/build.mjs [--out <new or empty folder>]   (run from anywhere; needs `npm ci` in handbook/tools once)
+// dist/ is emptied first, so that a page that is no longer built does not stay published. check.mjs builds into a temporary folder and compares.
 import { iconSheet } from './objects.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +11,8 @@ import { readTerms, annotate, targets } from './terms.mjs';
 import { load as loadRadar, page as radarPage, chapterSection, FILE as RADAR_FILE } from './radar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const outArg = process.argv.indexOf('--out'), DIST = path.join(ROOT, 'dist'), OUT = outArg < 0 ? DIST : path.resolve(process.argv[outArg + 1] ?? '');
+if (OUT !== DIST && fs.existsSync(OUT) && fs.readdirSync(OUT).length) throw new Error(`--out 要指向空目录：${OUT}`);
 const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 // [key, group name, files | chapter numbers | directory]
@@ -63,6 +66,16 @@ for (const [key, name, spec] of NAV) {
   const part = partOf(key);
   nav.push({ key, name, part, full: part ? `${NAV_PARTS[part]} · ${name}` : name, items: files.map(idOf) });
   for (const f of files) order.push([f, key]);
+}
+// A number names one file, and every numbered file is published. Taking the first match would leave the other one out without a word.
+{
+  const numbered = [...top, ...filesFor('industries'), ...filesFor('templates')], seen = new Map(), published = new Set(order.map(([f]) => f));
+  for (const f of numbered) {
+    const id = idOf(f);
+    if (seen.has(id)) throw new Error(`编号重复：${seen.get(id)} 和 ${f}`);
+    seen.set(id, f);
+    if (!published.has(f)) throw new Error(`${f} 不在 NAV 中，不会发布`);
+  }
 }
 // Outside links, code, headings and diagrams. A product's own section does not link to itself.
 const linkProducts = html => html.split(/(?=<h[23]>)/).map(sec => {
@@ -123,12 +136,13 @@ const DATA = {
 };
 const json = JSON.stringify(DATA).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 const page = rd('tools/shell-head.html').replace('<!--ICONS-->', () => iconSheet()) + 'const DATA = ' + json + rd('tools/shell-tail.html');
-fs.mkdirSync(path.join(ROOT, 'dist/interactive'), { recursive: true });
+if (OUT === DIST) fs.rmSync(DIST, { recursive: true, force: true });
+fs.mkdirSync(path.join(OUT, 'interactive'), { recursive: true });
 // Tool pages are published as standalone files: inline the shared stylesheet so each page is self-contained.
 const commonCss = fs.existsSync(path.join(ROOT, 'interactive/assets/common.css')) ? rd('interactive/assets/common.css') : '';
-for (const [f] of LABS) fs.writeFileSync(path.join(ROOT, 'dist/interactive', f + '.html'),
+for (const [f] of LABS) fs.writeFileSync(path.join(OUT, 'interactive', f + '.html'),
   rd('interactive/' + f + '.html').replace('<link rel="stylesheet" href="assets/common.css">', () => '<style>\n' + commonCss + '\n</style>'));
 const skel = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n';
-fs.writeFileSync(path.join(ROOT, 'dist/index.html'), skel + page);
-fs.writeFileSync(path.join(ROOT, 'dist/sources.sha256'), sourcesHash(path.resolve(ROOT)) + '\n');
+fs.writeFileSync(path.join(OUT, 'index.html'), skel + page);
+fs.writeFileSync(path.join(OUT, 'sources.sha256'), sourcesHash(path.resolve(ROOT)) + '\n');
 console.log(`docs ${Object.keys(docs).length}, tools ${DATA.labs.length}, ${(page.length / 1024).toFixed(0)} KB`);
