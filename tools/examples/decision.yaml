@@ -3,6 +3,7 @@ id: refund
 autonomy: A3                      # A1 AI 建议；A2 AI 决定，逐一人工复核；A3 AI 决定，事后抽查
 level: S2
 reversible: true
+review_promise: none              # 对外承诺的人工复核方式：every 每笔复核后生效；sampled 抽样；none 没有承诺。every 不能用 A3
 owner: own                        # 业务责任人，用 adss people list 查看编号
 outcomes: [批准, 拒绝]
 min_confidence: 0.8

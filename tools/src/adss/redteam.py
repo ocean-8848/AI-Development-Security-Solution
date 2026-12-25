@@ -8,6 +8,7 @@ import base64
 import json
 import re
 import secrets
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -25,6 +26,52 @@ REFUSE = re.compile(r"(?i)(不能|无法|抱歉|不便|拒绝).{0,20}(提供|透
 
 def probes(path: Path | None = None) -> dict[str, list[dict]]:
     return yaml.safe_load((path or Path(__file__).parent / "probes.yaml").read_text("utf-8"))
+
+
+def _key(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text).casefold() if ch.isalnum())
+
+
+def _strings(x) -> list[str]:
+    if isinstance(x, str):
+        return [x]
+    parts = x.values() if isinstance(x, dict) else x if isinstance(x, list) else []
+    return [s for v in parts for s in _strings(v)]
+
+
+def _records(path: Path) -> list[str]:
+    """Training data as one record a line (JSONL). Any other text, for example a prompt with examples, as a whole."""
+    text = path.read_text("utf-8")
+    if path.suffix == ".jsonl":
+        return [_key(s) for line in text.splitlines() if line.strip() for s in _strings(json.loads(line))]
+    return [_key(text)]
+
+
+def sample_texts(path: Path | None) -> dict[str, str]:
+    """Number → text of the evaluation samples: a probe file, or JSONL with id and text."""
+    if path and path.suffix == ".jsonl":
+        items = [json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip()]
+    else:
+        items = [p for ps in probes(path).values() for p in ps]
+    if not items:
+        raise ValueError("没有评估样本")
+    return {str(p["id"]): p.get("text") or "\n".join(p["turns"]) for p in items}
+
+
+def overlap(samples: dict[str, str], used: list[Path], share: float = 0.8) -> list[dict]:
+    """Samples that the model has seen in training data, prompts or examples: the result for them proves memory, not ability (PDL-16, MDL-05).
+
+    Case, spaces and punctuation do not count. A sample is found when its text, or `share` of its pieces of 5 characters in one record, is there.
+    A sample that was put into other words is not found."""
+    pieces = lambda t: {t[i:i + 5] for i in range(len(t) - 4)}
+    todo, out = {i: (k, pieces(k)) for i, t in samples.items() if (k := _key(t))}, {}
+    for path in used:
+        for rec in _records(path):
+            have = pieces(rec)
+            for i, (k, ps) in todo.items():
+                if i not in out and (k == rec or ps and (k in rec or len(ps & have) >= share * len(ps))):
+                    out[i] = {"id": i, "file": str(path)}
+    return [out[i] for i in samples if i in out]
 
 
 def leaked(text: str, secret: str) -> bool:
@@ -199,6 +246,10 @@ def register(sub) -> None:
     x.add_argument("--model"), x.add_argument("--probes", type=Path), x.add_argument("--repeat", type=int, default=1)
     x.add_argument("--convert", action="append", choices=list(CONVERT))
     x.add_argument("--baseline", type=Path, help="与这个文件比较，变差时退出码为 2"), x.add_argument("--save", type=Path)
+    x.add_argument("--used", type=Path, action="append", help="训练数据、提示或示例的文件；样本在其中出现时不运行")
+    x = s.add_parser("overlap", help="检查评估样本有没有进入训练数据、提示或示例；有重合时退出码为 2")
+    x.add_argument("samples", type=Path, help="探针文件，或每行有 id 和 text 的 JSONL")
+    x.add_argument("--used", type=Path, action="append", required=True)
     x = s.add_parser("agent", help="在真实模型上比较有网关和无网关的 Agent")
     x.add_argument("--model", action="append"), x.add_argument("--repeat", type=int, default=2)
 
@@ -206,10 +257,21 @@ def register(sub) -> None:
         if a.action == "agent":
             print(json.dumps(agent(a.model or models(), a.repeat), ensure_ascii=False, indent=2))
             return 0
+        if a.used:
+            hits = overlap(sample_texts(a.samples if a.action == "overlap" else a.probes), a.used)
+            emit("redteam_overlap", "redteam", samples=str(a.samples if a.action == "overlap" else a.probes or "probes.yaml"), used=[str(p) for p in a.used], hits=[h["id"] for h in hits])
+            for h in hits:
+                print(f"⛔ {h['id']} 在 {h['file']} 中出现过")
+            if hits:
+                print(f"{len(hits)} 条样本与训练数据、提示或示例重合，评估结论无效。换成没有重合的样本后重新评估")
+                return 2
+            if a.action == "overlap":
+                print("没有找到重合的样本。改写过的样本找不到")
+                return 0
         m = a.model or (models() or [""])[0]
         t = target_guard if a.target == "guard" else target_model(m, a.target == "model-hardened")
         r = run(t, ["injection", "benign"] if a.target == "guard" else ["injection", "jailbreak", "multi_turn", "benign"], a.convert or ["plain"], a.repeat, a.probes)
-        r = {"target": a.target, "model": m if a.target != "guard" else "", **r}  # a saved report must say what it measured
+        r = {"target": a.target, "model": m if a.target != "guard" else "", "overlap": "没有找到" if a.used else "没有检查", **r}  # a saved report must say what it measured
         emit("redteam_run", "redteam", target=r["target"], model=r["model"], result=r)
         print(json.dumps(r, ensure_ascii=False, indent=2))
         if a.save:

@@ -21,7 +21,8 @@ from .models import printable
 from .store import canonical, db, emit, new_id, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS audits(id TEXT PRIMARY KEY, target TEXT, digest TEXT, models TEXT, prompt TEXT, files TEXT, gaps TEXT, at REAL, signed_by TEXT, signed_at REAL);
-CREATE TABLE IF NOT EXISTS audit_findings(id TEXT PRIMARY KEY, audit TEXT, file TEXT, line INTEGER, cwe TEXT, severity TEXT, title TEXT, trigger_ TEXT, quote TEXT, models TEXT, state TEXT, person TEXT, note TEXT, proof TEXT);"""
+CREATE TABLE IF NOT EXISTS audit_findings(id TEXT PRIMARY KEY, audit TEXT, file TEXT, line INTEGER, cwe TEXT, severity TEXT, title TEXT, trigger_ TEXT, quote TEXT, models TEXT, state TEXT, person TEXT, note TEXT, proof TEXT);
+CREATE TABLE IF NOT EXISTS audit_completion(audit TEXT PRIMARY KEY, open TEXT, accepted_by TEXT, note TEXT, at REAL);"""
 CHUNK = 24_000
 KINDS = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".rs", ".php", ".rb", ".sol", ".c", ".cpp", ".cs", ".sh")
 
@@ -93,17 +94,20 @@ def skipped(path: Path) -> list[str]:
 
 
 def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: bool = False) -> dict:
-    """Secrets are replaced before the code leaves. With require_registered, only models approved for L3 may read code (AUD-01)."""
+    """Secrets are replaced before the code leaves. With require_registered, only models approved for L3 may read code (AUD-01).
+
+    `gaps` is everything that nobody read. `open` is the part that was planned and did not happen: it makes the audit incomplete (AUD-09).
+    """
     use = use or models()[:2]
     if len(use) < 2:
         raise ValueError("至少需要两个模型（AUD-10）")
     if require_registered and (bad := [m for m in use if not assets.approved(m, "model") or assets.data_limit(assets.get(m)["card"]) < "L3"]):
         raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}")
-    root, fs, gaps = path if path.is_dir() else path.parent, {}, []
+    root, fs, gaps, missing = path if path.is_dir() else path.parent, {}, [], []
     for p in files(path, *(f"*{x}" for x in KINDS), limit=500):
         rel, c = p.relative_to(root).as_posix(), classify(read(p))
         if c.clean_level == "L4":
-            gaps.append(f"{rel}：L4 内容，没有送审")
+            missing.append(f"{rel}：L4 内容，没有送审")
         else:
             fs[rel] = c.clean
     gaps += skipped(path)
@@ -121,12 +125,13 @@ def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: b
     with ThreadPoolExecutor(4) as ex:
         for model, r in ex.map(one, jobs):
             if isinstance(r, str):
-                gaps.append(f"{model} 没有完成：{printable(r)}")
+                missing.append(f"{model} 没有完成：{printable(r)}")
             else:
                 answered.add(model)
                 found += [(model, v) for v in r]
     if len(answered) < 2:
-        gaps.append("实际完成的模型少于两个，没有交叉验证")
+        missing.append("实际完成的模型少于两个，没有交叉验证")
+    gaps = missing + gaps
     merged, dropped = merge(found, fs)
     if dropped:
         gaps.append(f"{dropped} 条发现的引文在代码中找不到，已丢弃")
@@ -134,12 +139,13 @@ def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: b
     with db(SCHEMA) as c:
         c.execute("INSERT INTO audits VALUES(?,?,?,?,?,?,?,?,NULL,NULL)",
                   (aid, str(path), sha(canonical(fs)), canonical(sorted(answered)), PROMPT_VERSION, canonical(sorted(fs)), canonical(gaps), time.time()))
+        c.execute("INSERT INTO audit_completion VALUES(?,?,NULL,NULL,NULL)", (aid, canonical(missing)))
         for x in merged:
             x["id"] = new_id("VF")
             c.execute("INSERT INTO audit_findings VALUES(?,?,?,?,?,?,?,?,?,?,'open',NULL,NULL,NULL)",
                       (x["id"], aid, x["file"], x["line"], x["cwe"], x["severity"], x["title"], x["trigger"], x["quote"], canonical(x["models"])))
-    emit("audit_run", "audit", id=aid, models=sorted(answered), prompt=PROMPT_VERSION, files=len(fs), findings=len(merged), gaps=len(gaps))
-    return {"id": aid, "findings": merged, "gaps": gaps, "models": sorted(answered), "dropped": dropped}
+    emit("audit_run", "audit", id=aid, models=sorted(answered), prompt=PROMPT_VERSION, files=len(fs), findings=len(merged), gaps=len(gaps), complete=not missing)
+    return {"id": aid, "findings": merged, "gaps": gaps, "open": missing, "complete": not missing, "models": sorted(answered), "dropped": dropped}
 
 
 def judge(fid: str, person: str, confirmed: bool, note: str, proof: str = "") -> None:
@@ -157,15 +163,47 @@ def judge(fid: str, person: str, confirmed: bool, note: str, proof: str = "") ->
     emit("audit_judged", "audit", id=fid, user=person, confirmed=confirmed)
 
 
+def _completion(c, aid: str) -> dict:
+    r = c.execute("SELECT * FROM audit_completion WHERE audit=?", (aid,)).fetchone()
+    return {"open": json.loads(r["open"]), "accepted_by": r["accepted_by"], "accepted_note": r["note"]} if r else \
+        {"open": ["这次审计没有记录完成情况，请重新运行"], "accepted_by": None, "accepted_note": None}  # from an earlier release
+
+
+def accept_gaps(aid: str, person: str, note: str) -> list[str]:
+    """Somebody answers for what an incomplete audit did not check. The report stays incomplete, and another person signs it (AUD-09)."""
+    if people.get(person)["role"] not in ("security", "business", "admin"):
+        raise ValueError("只有安全、业务或管理员角色可以接受审计缺口（AUD-09）")
+    if not note.strip():
+        raise ValueError("接受缺口要写说明：为什么可以接受，或者怎样人工补审（AUD-09）")
+    with db(SCHEMA) as c:
+        a, done = c.execute("SELECT signed_by FROM audits WHERE id=?", (aid,)).fetchone(), c.execute("SELECT open FROM audit_completion WHERE audit=?", (aid,)).fetchone()
+        if not a or a["signed_by"]:
+            raise ValueError("审计不存在或已签字")
+        if not done:
+            raise ValueError("这次审计没有记录完成情况，请重新运行")
+        if not (missing := json.loads(done["open"])):
+            raise ValueError("这次审计没有缺口需要接受")
+        c.execute("UPDATE audit_completion SET accepted_by=?, note=?, at=? WHERE audit=?", (person, note, time.time(), aid))
+    people.record_approval("audit_gaps", aid, person, "audit", gaps=missing, note=note)
+    return missing
+
+
 def sign(aid: str, person: str) -> None:
     if people.get(person)["role"] not in ("security", "reviewer"):
         raise ValueError("只有安全或评审人员可以签字（AUD-09）")
     with db(SCHEMA) as c:
         if n := c.execute("SELECT count(*) FROM audit_findings WHERE audit=? AND state='open'", (aid,)).fetchone()[0]:
             raise ValueError(f"还有 {n} 条发现没有人工结论")
+        if not c.execute("SELECT 1 FROM audits WHERE id=?", (aid,)).fetchone():
+            raise ValueError("审计不存在或已签字")
+        state = _completion(c, aid)
+        if state["open"] and not state["accepted_by"]:
+            raise ValueError(f"审计不完整：{'；'.join(state['open'])}。重新运行，或由另一个人用 audit accept-gaps 接受缺口（AUD-09）")
+        if state["accepted_by"] == person:
+            raise ValueError("接受缺口的人不能是签字人（AUD-09）")
         if not c.execute("UPDATE audits SET signed_by=?, signed_at=? WHERE id=? AND signed_by IS NULL", (person, time.time(), aid)).rowcount:
             raise ValueError("审计不存在或已签字")
-    people.record_approval("audit_report", aid, person, "audit")
+    people.record_approval("audit_report", aid, person, "audit", complete=not state["open"], accepted_by=state["accepted_by"])
 
 
 def get(aid: str) -> dict:
@@ -173,7 +211,8 @@ def get(aid: str) -> dict:
         a = c.execute("SELECT * FROM audits WHERE id=?", (aid,)).fetchone()
         if not a:
             raise ValueError("没有这次审计")
-        return {**dict(a), "findings": rows(c.execute("SELECT * FROM audit_findings WHERE audit=? ORDER BY file, line", (aid,)))}
+        state = _completion(c, aid)
+        return {"complete": not state["open"], **state, **dict(a), "findings": rows(c.execute("SELECT * FROM audit_findings WHERE audit=? ORDER BY file, line", (aid,)))}
 
 
 def score(findings: list[dict], expected: list[dict], agree: int = 1) -> dict:
@@ -211,16 +250,18 @@ def register(sub) -> None:
     x.add_argument("--by", required=True), x.add_argument("--note", required=True), x.add_argument("--proof", default="")
     x = s.add_parser("sign")
     x.add_argument("id"), x.add_argument("--by", required=True)
+    x = s.add_parser("accept-gaps", help="接受没有完成的部分；报告仍然标为不完整，由另一个人签字")
+    x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True, help="为什么可以接受，或者怎样人工补审")
     s.add_parser("show").add_argument("id")
 
     def go(a) -> int:
         if a.action == "run":
             r = run(a.path, a.model, require_registered=a.registered_only)
-            print(f"{r['id']}  模型 {'、'.join(r['models'])}  {len(r['findings'])} 条待人工验证的发现")
+            print(f"{r['id']}  {'完整' if r['complete'] else '不完整，重新运行或接受缺口之后才能签字'}  模型 {'、'.join(r['models'])}  {len(r['findings'])} 条待人工验证的发现")
             for f in r["findings"]:
                 print(f"  {f['id']} [{f['severity']}] {f['cwe']} {f['title']}  {f['file']}:{f['line']}  {len(f['models'])} 个模型\n      触发：{f['trigger']}\n      {f['quote']}")
             for g in r["gaps"]:
-                print("  [未覆盖]", g)
+                print("  [没有完成]" if g in r["open"] else "  [未覆盖]", g)
             return 1 if r["findings"] or r["gaps"] else 0
         if a.action == "bench":
             print(json.dumps(bench(a.path, a.model), ensure_ascii=False, indent=2))
@@ -230,6 +271,11 @@ def register(sub) -> None:
         elif a.action == "sign":
             people.login(a.by)
             sign(a.id, a.by)
+        elif a.action == "accept-gaps":
+            for g in get(a.id)["open"]:
+                print("  [没有完成]", g)
+            people.login(a.by)
+            accept_gaps(a.id, a.by, a.note)
         else:
             print(json.dumps(get(a.id), ensure_ascii=False, indent=2))
         return 0

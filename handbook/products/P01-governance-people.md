@@ -87,11 +87,11 @@ uv run adss asset due                              # 快到期的复审和风险
 |---|---|
 | 完整产品的能力 | 资产清单、S 等级定级、准入评审单（T01）、例外与风险接受、风险登记册、复审提醒 |
 | 怎样起作用 | 记录、检查。前提：由 K06 和 K12 拒绝未批准的资产 |
-| 完全做到的控制 | [GOV-01](../chapters/02-ai-governance.md)、[GOV-02](../chapters/02-ai-governance.md)、[GOV-03](../chapters/02-ai-governance.md)、[GOV-07](../chapters/02-ai-governance.md)、[GOV-08](../chapters/02-ai-governance.md)、[GOV-11](../chapters/02-ai-governance.md)、[APP-01](../chapters/06-ai-applications-rag.md) |
-| 部分做到的控制 | [GOV-06](../chapters/02-ai-governance.md)：风险接受按等级签字，缺签不生效；准入按等级要求批准人。目录只有角色，分不出负责人和普通成员，也不核对业务部门；S1 准入任何在册人员都能批准，不核对技术责任人；不管理委员会和章程<br>[GOV-04](../chapters/02-ai-governance.md)：登记并批准模型和 SaaS；没有供应商清单，自己不阻断清单外的服务<br>[GOV-12](../chapters/02-ai-governance.md)：变更后重新定级并退回评审；没有命令，不跟踪 10 天期限和事故<br>[DAT-11](../chapters/10-data-security-privacy.md)：派生资产的数据等级不能低于来源；降级要写明理由和来源的业务责任人，模型还要附提取测试；能列出来源和下游。批准人只写在卡片上，不单独签字；不记录处理步骤，不检查使用者能否查看全部训练数据<br>[USE-01](../chapters/04-employee-ai-assistants.md)：列出工具和批准状态；列表没有最高数据等级，也不向员工发布<br>[DEV-01](../chapters/05-ai-assisted-development.md)：登记和批准研发工具；不限制工具接入代码库，不跟踪安全更新，不核实访问仓库的设备<br>[AGT-01](../chapters/07-agent-automation.md)：登记 Agent、责任人和等级，最高操作等级不低于卡片工具清单和策略文件中的最高 R 等级；不要求用途、工具清单和身份，两者都没有时只能用申报值，并在卡片上写明<br>[AGT-18](../chapters/07-agent-automation.md)：没有写明隔离方式时不批准；不检查隔离是否真的生效<br>[BIZ-01](../chapters/08-ai-business-decisions.md)：卡片可以写自主等级；不要求填写，也不按流程确定<br>[BIZ-02](../chapters/08-ai-business-decisions.md)：要求业务责任人；没有单独的决策责任人<br>[BIZ-06](../chapters/08-ai-business-decisions.md)：拒绝批准 S3 不可逆的 A3；不填自主等级或接受风险就能通过<br>[MDL-01](../chapters/09-model-security.md)：登记模型名称和责任人；不要求提供方、版本、部署方式和场景<br>[MDL-03](../chapters/09-model-security.md)：卡片记录资产处理的最高数据等级和供应商允许的最高数据等级，K06 按较低的执行；供应商等级由人从 T03 抄写，不填时不检查，程序不读取问卷<br>[DET-02](../chapters/15-monitoring-detection-response.md)：没有填写止损手段就不批准；不验证三种手段是否可用<br>[PDL-01](../chapters/20-product-lifecycle.md)：登记资产和最高数据等级；没有产研阶段和产出去向 |
+| 完全做到的控制 | [GOV-01](../chapters/02-ai-governance.md)、[GOV-02](../chapters/02-ai-governance.md)、[GOV-03](../chapters/02-ai-governance.md)、[GOV-07](../chapters/02-ai-governance.md)、[APP-01](../chapters/06-ai-applications-rag.md) |
+| 部分做到的控制 | [GOV-06](../chapters/02-ai-governance.md)：风险接受按等级签字，缺签不生效；准入按等级要求批准人。目录只有角色，分不出负责人和普通成员，也不核对业务部门；S1 准入任何在册人员都能批准，不核对技术责任人；不管理委员会和章程<br>[GOV-08](../chapters/02-ai-governance.md)：风险接受写明补偿措施和到期日，到期失效，拒绝免除 S3 的 R3 人工确认；没有紧急上线的登记和补审期限<br>[GOV-11](../chapters/02-ai-governance.md)：按等级计算复审日期，到期后批准失效；不记录上线，不统计紧急上线的比例和重复次数<br>[GOV-04](../chapters/02-ai-governance.md)：登记并批准模型和 SaaS；没有供应商清单，自己不阻断清单外的服务<br>[GOV-12](../chapters/02-ai-governance.md)：变更后重新定级并退回评审；没有命令，不跟踪 10 天期限和事故<br>[DAT-11](../chapters/10-data-security-privacy.md)：派生资产的数据等级不能低于来源；降级要写明理由和来源的业务责任人，模型还要附提取测试；能列出来源和下游。批准人只写在卡片上，不单独签字；不记录处理步骤，不检查使用者能否查看全部训练数据<br>[USE-01](../chapters/04-employee-ai-assistants.md)：列出工具和批准状态；列表没有最高数据等级，也不向员工发布<br>[DEV-01](../chapters/05-ai-assisted-development.md)：登记和批准研发工具；不限制工具接入代码库，不跟踪安全更新，不核实访问仓库的设备<br>[AGT-01](../chapters/07-agent-automation.md)：登记 Agent、责任人和等级，最高操作等级不低于卡片工具清单和策略文件中的最高 R 等级；不要求用途、工具清单和身份，两者都没有时只能用申报值，并在卡片上写明<br>[AGT-18](../chapters/07-agent-automation.md)：没有写明隔离方式时不批准；不检查隔离是否真的生效<br>[BIZ-01](../chapters/08-ai-business-decisions.md)：卡片可以写自主等级；不要求填写，也不按流程确定，不登记对外承诺（K18 的场景可以登记）<br>[BIZ-02](../chapters/08-ai-business-decisions.md)：要求业务责任人；没有单独的决策责任人<br>[BIZ-06](../chapters/08-ai-business-decisions.md)：拒绝批准 S3 不可逆的 A3；不填自主等级或接受风险就能通过<br>[MDL-01](../chapters/09-model-security.md)：登记模型名称和责任人；不要求提供方、版本、部署方式和场景<br>[MDL-03](../chapters/09-model-security.md)：卡片记录资产处理的最高数据等级和供应商允许的最高数据等级，K06 按较低的执行；供应商等级由人从 T03 抄写，不填时不检查，程序不读取问卷<br>[DET-02](../chapters/15-monitoring-detection-response.md)：没有填写止损手段就不批准；不验证三种手段是否可用，不登记备份人员和他们的操作记录<br>[PDL-01](../chapters/20-product-lifecycle.md)：登记资产和最高数据等级；没有产研阶段和产出去向 |
 | 设计参考 | AI 治理平台的生命周期状态 |
 | 验证 | 自动化测试 |
-| 局限 | 没有审批界面；人员目录在本机，不对接企业通讯录；依据是否属实由批准人判断；没有用 `--by` 登记时，申报人只是操作系统账号；策略文件只在登记和变更时读取，之后修改文件要重新运行变更；技术事实触发的控制中，准入只检查 AGT-07、AGT-08 和 AGT-18，其余由[定级工具](../interactive/scenario-scoping.html)列出，人来核对 |
+| 局限 | 没有审批界面；人员目录在本机，不对接企业通讯录；依据是否属实由批准人判断；没有用 `--by` 登记时，申报人只是操作系统账号；策略文件只在登记和变更时读取，之后修改文件要重新运行变更；技术事实触发的控制中，准入只检查 AGT-07、AGT-08 和 AGT-18，其余由[定级工具](../interactive/scenario-scoping.html)列出，人来核对；不区分正常上线和紧急上线，紧急通道成为常态时看不出来 |
 | 引入的风险 | **清单成为攻击地图；登记变成走形式。** 清单写明每个 AI 的权限和缺口，泄露后就是攻击地图。审批太慢时，员工会绕过登记，影子 AI 反而增加。 |
 | 实现难点 | **清单很快过期。** 资产变化比登记快：换模型、加工具都不经过登记表。SaaS 悄悄加入 AI 功能时，没有人会来登记。 |
 | 降低方法 | 清单按 L3 管理。低风险资产自动通过。用 K02 的日志和 K12 的身份反查没有登记的资产 |
@@ -144,6 +144,7 @@ MVP 能做到：
 - 复核分三步：先看证据，再写自己的判断，最后才看 AI 结论。改变主意要写理由。
 - 混入已知错误的案例，检验复核人是否在思考。
 - 抽样质检、漂移监控（PSI）和分组比较。
+- 场景可以登记对外承诺的人工复核方式（`review_promise`）。承诺每笔复核后生效时，拒绝使用 A3，并能列出没有生效前复核记录的决定；事后抽样的记录不算。
 - 每条决策记录都有模型、供应商、提示版本、知识源版本、当时的阈值、复核信息和生效时间。知识源写成"文档编号@版本"，没有用到时写"无"；缺少任何一项版本时拒绝提交。
 - 按模型、提示或知识源版本找出全部决定。旧记录没有知识源版本时，单独列出，不当作没有受影响。
 - 比较同一篇文档换版本前后的结论，变化明显时产生事件（UC-22）。
@@ -153,6 +154,7 @@ MVP 能做到：
 uv run adss decision define examples/decision.yaml      # 定义场景。负责人先用 adss people add … 登记
 uv run adss decision pending                            # 等待复核的决定
 uv run adss decision monitor <场景>                      # 漂移和分组差异
+uv run adss decision promise <场景>                      # 对外承诺与复核记录是否一致；不一致或没有登记时退出码为 1
 uv run adss decision trace <场景> --knowledge <文档@版本>   # 用过这个版本的全部决定
 uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
 ```
@@ -161,8 +163,8 @@ uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
 |---|---|
 | 完整产品的能力 | 记录每个 AI 决定的输入、版本、依据、复核人；复核界面；抽样质检；漂移监控；批量回溯 |
 | 怎样起作用 | 记录、检查。前提：业务系统调用函数，并按返回的路由执行 |
-| 完全做到的控制 | [BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[BIZ-11](../chapters/08-ai-business-decisions.md)、[BIZ-12](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
-| 部分做到的控制 | [BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[OUT-03](../chapters/12-ai-output-security.md)：结论缺失、不在允许范围、没有依据或置信度无效时转人工并留下记录；不解析模型的原始输出，不检查模式，只管提交给它的业务决定<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型、提示或知识源版本列出全部决定；不跟踪纠正，不回写业务系统 |
+| 完全做到的控制 | [BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[BIZ-11](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
+| 部分做到的控制 | [BIZ-01](../chapters/08-ai-business-decisions.md)：场景必须写自主等级，可以登记对外承诺，承诺逐笔复核时拒绝 A3；不按流程确定等级，不登记承诺的出处，不核对合同和对外说明<br>[BIZ-12](../chapters/08-ai-business-decisions.md)：按 A2 和 A3 的比例抽样，列出违反逐笔复核承诺的决定；承诺由人登记，不读取合同和产品说明，不跟踪更正期限<br>[BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[OUT-03](../chapters/12-ai-output-security.md)：结论缺失、不在允许范围、没有依据或置信度无效时转人工并留下记录；不解析模型的原始输出，不检查模式，只管提交给它的业务决定<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型、提示或知识源版本列出全部决定；不跟踪纠正，不回写业务系统 |
 | 设计参考 | 模型监控库的漂移指标 |
 | 验证 | 自动化测试 |
 | 局限 | 没有图形界面；抽查比例固定；需要接入业务系统的复核页面。输入按原样存进本机数据库，不按数据等级只存哈希，也不加密；L3/L4 数据按第 10 章处理要由部署方补上；知识源版本由调用方提交，只检查格式，不核对它是否真的送进了模型；换版本前后的比较要求两边各有 30 条以上的决定，只说明同时发生，不说明原因 |
@@ -275,7 +277,7 @@ uv run adss verify freeze <编号> --by <人员> --reason 疑似伪造
 | 完整产品的能力 | 付款、变更收款账户、重置凭证与 MFA、导出 L3 数据前的回拨核验；系统强制双人复核；疑似深度伪造的快速冻结 |
 | 怎样起作用 | 拦截、记录。前提：付款、ERP 和身份系统在执行前核销放行凭证 |
 | 完全做到的控制 | [PPL-04](../chapters/16-people-awareness.md)、[PPL-05](../chapters/16-people-awareness.md) |
-| 部分做到的控制 | [PPL-10](../chapters/16-people-awareness.md)：冻结未执行的付款和收款方；没有联系银行、保全证据、报警和计时 |
+| 部分做到的控制 | [PPL-10](../chapters/16-people-awareness.md)：冻结未执行的付款和收款方；没有联系银行、保全证据、报警和计时<br>[IAM-08](../chapters/13-identity-access-secrets.md)：请求人和做回拨的人不能批准，每次批准都要本人重新输入口令，停用的人员不能批准，付款等请求先按登记的号码回拨；口令不是多因素认证，不读取账号的冻结和风险标记，不检查会话是否分开<br>[AGT-13](../chapters/07-agent-automation.md)：每个请求单独批准，批准前显示全部字段，放行凭据绑定这些字段，改动后失效；不要求审批人确认摘要，只管四类请求 |
 | 设计参考 | FBI/IC3 的回拨建议 |
 | 验证 | 自动化测试 |
 | 局限 | 不识别伪造的语音和视频；需要资金系统在付款前兑换凭据；人员目录和供应商号码在本机，与 Agent 同一用户运行时，能直接改数据库的进程可以绕过这些检查，生产环境要对接企业通讯录和供应商主数据系统；冻结后没有解冻命令；收款方按名称比较时只保留字母和数字并忽略大小写和全半角，名称只差标点的两个供应商会被当作同一个（冻结和冷静期都按偏严处理），生产环境用供应商编号；本版本之前单人登记的供应商号码仍然有效，需要复核 |
