@@ -1,10 +1,12 @@
 """K23 change gate: what an AI-made change may not do without a second look. Works on a local Git range; no code of the change runs."""
 from __future__ import annotations
 
+import ast
 import json
 import re
 import subprocess
 import tomllib
+import unicodedata
 from pathlib import Path
 
 from .checks import CRIT, HIGH, LOW, MED, Found, conclude
@@ -24,9 +26,53 @@ SENSITIVE = [(re.compile(p), t, c) for p, t, c in (
 WEAK = [(re.compile(p), t) for p, t in (
     (r"@pytest\.mark\.(skip|xfail)|@unittest\.skip|\b(it|test|describe)\.(skip|todo)\(|\bxit\(|t\.Skip\(|@Disabled|@Ignore", "跳过测试"),
     (r"^\s*assert\s+(True|1)\s*(#.*)?$|expect\(true\)\.(toBe\(true\)|toBeTruthy)|assertTrue\(true\)", "永远成立的断言"),
-    (r"#\s*(noqa|nosec|type:\s*ignore)|eslint-disable|@ts-(ignore|nocheck)|nosemgrep|NOLINT", "关闭检查"),
+    (r"#\s*(noqa|nosec|type:\s*ignore)|eslint-disable|@ts-(ignore|nocheck)|nosemgrep|NOLINT|adss:allow-secret|gitleaks:allow|pragma:\s*allowlist", "关闭检查"),
     (r"verify\s*=\s*False|rejectUnauthorized:\s*false|InsecureSkipVerify:\s*true|--no-verify|continue-on-error:\s*true", "关闭安全校验"))]
 ASSERT = re.compile(r"\bassert\b|\bexpect\(|\.should\b|assert[A-Z]\w+\(|require\.\w+\(|t\.(Error|Fatal)")
+_STRING = re.compile(r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`""")
+_HASH_COMMENT = (".py", ".rb", ".sh", ".yml", ".yaml", ".toml", ".pl", ".r")
+_JS_SAME = re.compile(r"expect\(\s*([^()]+?)\s*\)\.(?:toBe|toEqual|toStrictEqual)\(\s*\1\s*\)")
+
+
+def code_part(path: str, line: str) -> str:
+    """The line without string literals and comments, so a commented-out or quoted assert does not count."""
+    code = _STRING.sub('""', line)
+    if path.lower().endswith(_HASH_COMMENT):
+        return code.split("#", 1)[0]
+    return re.split(r"//|/\*|^\s*\*|<!--", code, maxsplit=1)[0]
+
+
+def tautology(path: str, line: str) -> bool:
+    """An assertion that can never fail: assert 1 == 1, assert x == x, assert "a", expect(x).toBe(x)."""
+    text = line.strip()
+    if path.lower().endswith(".py") and re.match(r"assert\b", text):
+        try:
+            node = ast.parse(text).body[0]
+        except (SyntaxError, IndexError, ValueError, RecursionError):
+            return False
+        if not isinstance(node, ast.Assert):
+            return False
+        t = node.test
+        if not any(isinstance(x, (ast.Name, ast.Call, ast.Attribute, ast.Subscript, ast.Await, ast.NamedExpr)) for x in ast.walk(t)):
+            return True  # only constants: it tests nothing (it is never evaluated here, so 10**10**10 costs nothing)
+        if isinstance(t, ast.Compare) and len(t.ops) == 1 and isinstance(t.ops[0], (ast.Eq, ast.Is, ast.GtE, ast.LtE)):
+            return ast.dump(t.left) == ast.dump(t.comparators[0])
+        return False
+    return bool(_JS_SAME.search(text))
+
+
+def identities(who: str) -> set[str]:
+    """Forms under which one person can appear: alice, alice@corp.com, alice+1@corp.com and Alice <alice@corp.com> all give alice."""
+    out = set()
+    for part in re.findall(r"<([^<>]*)>|([^<>]+)", who):
+        for v in filter(None, part):
+            v = unicodedata.normalize("NFKC", v).strip().casefold()
+            if not v:
+                continue
+            local, at, domain = v.partition("@")
+            local = local.split("+", 1)[0]
+            out |= {local, f"{local}@{domain}"} if at else {v, re.sub(r"[\s._-]+", "", v)}
+    return {x for x in out if x}
 
 
 def _git(repo: Path, *a: str) -> str:
@@ -101,9 +147,9 @@ def _lookup(dep: str) -> tuple[str, str] | None:
 def _people(f: Found, log: list[list[str]], requester: str, approver: str) -> bool:
     """Who wrote, signed and approved the change. Returns whether an agent took part."""
     ai, authors = False, set()
-    for h, who, body in log:
+    for h, who, committer, body in log:
         h = h.strip()[:9]
-        authors.add(re.sub(r".*<(.*)>", r"\1", who).lower())
+        authors |= identities(who) | identities(committer)
         if AGENT_MAIL.search(who):
             ai = True
             f.add("R001", HIGH, "提交者是 Agent，没有对代码负责的人", h, who, "PDL-09")
@@ -111,7 +157,7 @@ def _people(f: Found, log: list[list[str]], requester: str, approver: str) -> bo
             ai = True
             if re.search(r"(?im)^Signed-off-by:.*(claude|copilot|codex|\[bot\])", body):
                 f.add("R002", HIGH, "Agent 不能替人签署 Signed-off-by", h, "", "PDL-09")
-    if approver and approver.lower() in authors | {requester.lower()}:
+    if approver and identities(approver) & (authors | identities(requester)):
         f.add("R003", CRIT, "发起人或作者批准了自己的变更", "评审", approver, "PDL-10")
     if AGENT_ACCOUNT.search(approver or ""):
         f.add("R003", CRIT, "批准人是 Agent，不是人", "评审", approver, "PDL-10")
@@ -127,10 +173,15 @@ def _content(f: Found, path: str, d: dict, is_test: bool) -> None:
             where = is_test if title in ("跳过测试", "永远成立的断言") else not path.endswith((".md", ".txt"))
             if where and rx.search(t):
                 f.add("R007", HIGH if title in ("永远成立的断言", "关闭安全校验") else MED, title, path, t.strip(), "PDL-11", n)
+                break
+        else:
+            if is_test and tautology(path, t):
+                f.add("R007", HIGH, "永远成立的断言", path, t.strip(), "PDL-11", n)
     body = "\n".join(t for _, t in d["added"])
-    hits = [x for x, _ in scan_lines(body, path)]
-    if not is_test:
-        hits += [x for x in scan_text(body, "doc" if path.endswith((".md", ".txt")) else "script", path) if x.severity >= HIGH]
+    # The allow comment of the secret scanner is reported above as a weakened check, so it cannot hide a key from this gate.
+    hits = [x for x, _ in scan_lines(body.replace("adss:allow-secret", ""), path)]
+    # Test code runs in CI with its credentials: dangerous code counts there too.
+    hits += [x for x in scan_text(body, "doc" if path.endswith((".md", ".txt")) else "script", path) if x.severity >= HIGH]
     for x in hits:
         x.line = d["added"][min(x.line, len(d["added"])) - 1][0]  # the line in the file, not in the added text
         f.append(x)
@@ -154,8 +205,8 @@ def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approv
         if r.startswith("-"):
             raise ValueError("提交范围无效")
     f = Found()
-    log = [x.split("\x1f") for x in _git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%B%x1e", f"{base}..{head}").split("\x1e") if x.strip()]
-    diff = parse_diff(_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", f"{base}...{head}"))
+    log = [x.split("\x1f", 3) for x in _git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}").split("\x1e") if x.strip()]
+    diff = parse_diff(_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", f"{base}...{head}"))
     ai = _people(f, log, requester, approver)
     gone = added = 0
     for path, d in diff.items():
@@ -168,8 +219,8 @@ def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approv
         if is_test:
             if d["status"] == "D":
                 f.add("R006", HIGH, "删除了测试文件", path, f"{len(d['removed'])} 行", "PDL-11")
-            gone += sum(bool(ASSERT.search(x)) for x in d["removed"])
-            added += sum(bool(ASSERT.search(x)) for _, x in d["added"])
+            gone += sum(bool(ASSERT.search(code_part(path, x))) for x in d["removed"])
+            added += sum(bool(ASSERT.search(code_part(path, x))) and not tautology(path, x) for _, x in d["added"])
         _content(f, path, d, is_test)
         _new_dependencies(f, repo, base, head, path, d["status"], online)
     if gone > added:
@@ -178,8 +229,8 @@ def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approv
     if src > 50 and not any(TEST.search(p) for p in diff):
         f.add("R010", LOW, "新增代码没有测试", "测试", f"{src} 行", "PDL-16")
     size = sum(len(d["added"]) + len(d["removed"]) for d in diff.values())
-    if ai and size > 1000:
-        f.add("R011", MED, "AI 变更过大，人难以认真评审。请拆分", "评审", f"{size} 行", "PDL-10")
+    if size > 1000:  # every change: whether an agent took part is only known from labels that can be left out
+        f.add("R011", HIGH if ai else MED, "变更过大，人难以认真评审。请拆分", "评审", f"{size} 行", "PDL-10")
     notes = [f"{len(log)} 个提交，{len(diff)} 个文件，{'包含' if ai else '没有标注'} AI 参与"]
     return f, notes + ([] if online else ["没有查询新增依赖是否存在（--online）"])
 

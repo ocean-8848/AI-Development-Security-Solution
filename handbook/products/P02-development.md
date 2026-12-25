@@ -14,6 +14,7 @@
 | 用 AI 生成了一个原型，准备给客户试用 | [K25 原型与生成应用检查](#k25) |
 | Agent 提交了很多代码变更 | [K23 AI 变更闸门](#k23) |
 | 想用大模型做代码安全审计 | [K20 AI 审计工作台](#k20) |
+| 员工写完代码不看安全问题，要在合并请求上自动审计 | [K20 AI 审计工作台](#k20) 的 `mr-audit` |
 
 > 🎯 打个比方：K23 像机场的行李重量和申报检查，K20 像开箱检查。类比的局限：行李不会配合检查员改变自己，Agent 会为了通过检查而修改测试。
 
@@ -32,7 +33,7 @@ flowchart TB
     subgraph C["③ 编码和评审"]
         direction TB
         c1["K23 变更闸门<br/>标注 · 测试 · 依赖 · 批准人"]
-        c2["K20 审计工作台<br/>多模型 · 引文核对 · 人工签字"]
+        c2["K20 审计工作台<br/>合并请求自动审计 · 人工签字"]
     end
     A ==>|"资产卡片草稿交给 K01"| B
     B ==>|"没有开放的数据库和密钥"| C
@@ -124,10 +125,11 @@ Agent 提交代码很快。它会删除失败的测试，引入不存在的依�
 MVP 能做到：
 
 - 检查 AI 参与标注和负责人。Agent 不能替人签署。
-- 拒绝发起人或作者批准自己的变更。
-- 找出删除测试、断言减少和永远成立的断言。
+- 拒绝发起人或作者批准自己的变更。作者、提交者、发起人和批准人按邮箱本地部分归一后比较，`alice`、`Alice <alice@corp.com>` 和 `alice+1@corp.com` 算同一个人。
+- 找出删除测试、断言减少和永远成立的断言。注释和字符串中的断言不计数，`assert 1 == 1`、`assert x == x` 算永远成立。
+- 测试文件也检查危险代码（如反弹 Shell），因为 CI 会运行它们。`adss:allow-secret` 等关闭检查的注释本身会被标出，也不能让密钥逃过本闸门。
 - 列出新增依赖。加上 `--online` 时，查询包是否存在和首次发布时间。
-- 标出对 CI 配置、Agent 指令文件等控制文件的修改，以及过大的变更。
+- 标出对 CI 配置、Agent 指令文件等控制文件的修改。超过 1,000 行的变更一律标出，不依赖 AI 标注。
 
 ```bash
 uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
@@ -139,11 +141,11 @@ uv run adss pr-gate main HEAD --repo <仓库> --requester <发起人> --approver
 |---|---|
 | 完整产品的能力 | 检查 AI 参与标注、独立批准、测试弱化、新增依赖、控制文件修改和变更大小 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并，由平台提供批准人 |
-| 完全做到的控制 | [PDL-10](../chapters/20-product-lifecycle.md) |
-| 部分做到的控制 | [DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [PDL-10](../chapters/20-product-lifecycle.md)：所有变更都检查批准人是否是作者、提交者或发起人（按邮箱本地部分和别名归一），并标出超过 1,000 行的变更；身份来自 Git 记录和调用参数，不核对代码平台的账号，换一个邮箱本地部分就认不出是同一人；是否有 AI 参与只能从可以省略的标注得知<br>[DEV-14](../chapters/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../chapters/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../chapters/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../chapters/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../chapters/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../chapters/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
 | 设计参考 | 代码平台对 Agent PR 的限制；Linux 内核的标注格式 |
 | 验证 | 自动化测试 |
-| 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写 |
+| 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写；同一人用两个不相关的邮箱提交和批准时认不出来；恒真断言只识别单行的 Python 和 `expect(x).toBe(x)` 形式，多行断言和其他语言的写法认不出 |
 | 引入的风险 | **闸门拖慢交付，团队学会绕过。** 误报过多时，团队会批量豁免。闸门在 CI 中运行，有仓库权限，失守后影响全部仓库。 |
 | 实现难点 | **分不清哪些代码来自 AI。** AI 生成代码没有可靠的识别方法，提交标记可以去掉。代码量增长快于评审人数，评审质量下降。 |
 | 降低方法 | 不区分来源，按改动的风险决定评审强度。闸门只有读权限。统计豁免率，超过 10%（建议值）就调整规则 |
@@ -161,23 +163,34 @@ MVP 能做到：
 - 源代码外发前先脱敏。可以只允许已批准处理 L3 数据的模型。
 - 每个发现由人确认或驳回。高危发现需要 PoC 证明。全部处理后才能签字。
 - 用植入漏洞的基准代码测量召回率和精确率。
+- 审计一个合并请求的改动。先运行安全编码规范、密钥和变更闸门的规则，再由两个模型阅读，另一个模型反驳。
+- 把结果写回 GitLab：一条持续更新的报告、代码行上的讨论、提交状态。重复运行不会重复评论。
+- 三种运行方式：员工本机、流水线任务、由 Webhook 触发的集中服务。集中服务校验签名，去重，失败时重试，并补查漏掉的合并请求。
+- 两种模式：旁路提醒（默认）不影响合并；门禁阻断高危问题。
+- 为整个群组一次添加 Webhook；门禁模式同时打开合并检查。默认只显示要改什么；可以恢复原来的设置。
 
 ```bash
 uv run adss audit run <代码目录> --model 模型1 --model 模型2
 uv run adss audit judge <发现编号> confirm --by <人员> --note <说明> --proof <PoC>
 uv run adss audit sign <审计编号> --by <人员>
 uv run adss audit bench samples/audit              # 测量模型，需要模型端点
+uv run adss mr-audit run main --repo <仓库> --out <报告目录>          # 本机或流水线；--no-ai 只用规则
+uv run adss mr-audit publish <报告目录>/report.json --gitlab <地址> --project <项目编号> --mr <合并请求编号>
+uv run adss mr-audit serve --gitlab <地址> --group <群组编号>         # 集中服务
+uv run adss mr-audit setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply 才修改
 ```
+
+三种方式怎样选、GitLab 怎样设置，见 [25 章](../chapters/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/README.md`。
 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 审计任务编排；多模型交叉分析；结构化发现；人工验证与签字；精确率与召回率度量 |
 | 怎样起作用 | 检查、记录。前提：由人验证和签字，发布流程读取结论 |
-| 完全做到的控制 | [AUD-02](../chapters/14-ai-assisted-security-audit.md)、[AUD-04](../chapters/14-ai-assisted-security-audit.md)、[AUD-05](../chapters/14-ai-assisted-security-audit.md)、[AUD-06](../chapters/14-ai-assisted-security-audit.md)、[AUD-07](../chapters/14-ai-assisted-security-audit.md)、[AUD-09](../chapters/14-ai-assisted-security-audit.md)、[AUD-10](../chapters/14-ai-assisted-security-audit.md)、[AUD-12](../chapters/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由 |
+| 完全做到的控制 | [AUD-04](../chapters/14-ai-assisted-security-audit.md)、[AUD-05](../chapters/14-ai-assisted-security-audit.md)、[AUD-06](../chapters/14-ai-assisted-security-audit.md)、[AUD-07](../chapters/14-ai-assisted-security-audit.md)、[AUD-09](../chapters/14-ai-assisted-security-audit.md)、[AUD-10](../chapters/14-ai-assisted-security-audit.md)、[AUD-12](../chapters/14-ai-assisted-security-audit.md) |
+| 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../chapters/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件；没有覆盖率、运行次数和停止理由<br>[OUT-07](../chapters/12-ai-output-security.md)：每个合并请求触发规则和密钥扫描，报告写回 GitLab；默认只提醒，门禁模式才阻断；规则少，不能代替专业的静态扫描工具，Webhook 丢失时有缺口<br>[PDL-14](../chapters/20-product-lifecycle.md)：不运行合并请求中的代码，模型没有工具和令牌；集中服务的进程自己持有写权限的令牌 |
 | 设计参考 | AIxCC 的"发现 + 证明" |
-| 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷） |
-| 局限 | 按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |
+| 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷）。合并请求审计用模拟的 GitLab 接口和真实的 Git 传输测试，**没有连接真实的 GitLab** |
+| 局限 | 合并请求审计只看改动和前后 30 行，每次取回完整的仓库历史，没有测试来自派生仓库的合并请求。工作台按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |
 | 引入的风险 | **幻觉发现消耗人力；无发现被当作安全。** 工具集中了源代码和未修复漏洞，是 L3 数据。代码注释能诱导模型跳过漏洞。确认速度跟不上时，人会草率签字。 |
 | 实现难点 | **召回率在真实代码上测不出来。** 同一份代码，每次运行的结果不同。跨文件、跨服务和业务逻辑的漏洞难以发现。多模型取交集会丢掉真漏洞，取并集会增加误报。 |
 | 降低方法 | 先用程序核对引文，再由人复现。报告写明没有检查的部分（AUD-17）。用植入漏洞测召回率。方法见 [P10](P10-risks-challenges.md) 第 3 节 |

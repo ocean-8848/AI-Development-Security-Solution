@@ -165,10 +165,10 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K20 AI 审计工作台](../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | AUD-02、AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12 | AUD-01、AUD-13、AUD-17 |
+| [K20 AI 审计工作台](../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12 | AUD-01、AUD-02、AUD-13、AUD-17 |
 | [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | AUD-08 | AUD-22 |
 | [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | AUD-21 |
-| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | AUD-02 | — |
+| [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | AUD-02 |
 | [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AUD-22 |
 | [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | AUD-20 |
 | [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | AUD-25 | — |

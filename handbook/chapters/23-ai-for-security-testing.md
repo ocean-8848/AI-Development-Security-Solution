@@ -185,6 +185,9 @@ ARTEX 是目前教训最多的例子：
 | 研究者反过来攻击它：36 次中有 33 次，被测目标在它的容器中以 root 运行代码，最快 27 秒 [来源 21](https://nebusec.ai/research/artexpot/) | 测试工具按不可信的系统隔离，不放长期密钥（AUD-20、AUD-22） |
 | 第三方预构建的镜像中有源代码里没有的后门 [来源 22](https://derivai.substack.com/p/artex-ai-pentest-threat-hunting) | 镜像自己构建并固定版本（SCM-06） |
 | Check Point：一组攻击者的控制台记录 292 个目标和 230 个发现，实际转出的钱是 0。Agent 编造了成功 [来源 23](https://research.checkpoint.com/2026/hacking-on-autopilot-inside-artex-cybercrime-campaigns/) | 成功由程序检查目标状态，不由 Agent 报告 |
+| 社区分支 BaaRai/ARTEX 在 2026 年 12 月 14 日一天公开 20 个安全通告。被测网站的内容能让它在控制台容器中执行命令，读取其他任务的记录和凭证。Agent 能在人批准后自己扩大目标范围 [来源](https://github.com/BaaRai/ARTEX/security/advisories/GHSA-9fqx-7xv3-gj58) | 目标范围由 Agent 之外的组件保存和检查，Agent 不能修改（AUD-20）。每个任务一个环境（AUD-22） |
+| 微软：2026 年 12 月，攻击者用一个 Agent 式攻击框架攻破一家德国发动机厂商的诊断软件更新服务。微软认为它可能是 ARTEX 的衍生品。两小时内采集脚本被改写并重新投递 7 次，影响超过一千台设备〔自报〕[来源](https://www.microsoft.com/en-us/security/blog/2026/12/14/agentic-offensive-framework-used-software-supply-chain-attack-affecting-hundreds/) | 攻破一个更新通道后，攻击者能按小时迭代载荷。检测要能发现同一来源在短时间内多次投递 |
+| Unit 42：2026 年 12 月，一个勒索团伙用 ARTEX 的接口侦察技能枚举受害者的基础设施 [来源](https://github.com/PaloAltoNetworks/Unit42-timely-threat-intel/blob/main/2026-12-15-ARTEX-use-in-CL-CRI-1331-activity.txt) | 使用者已经从间谍团伙扩大到勒索团伙 |
 
 > 💡 注意：没有找到 Artex Pro 的设计文档、价格和独立测评。微步在线说它增加了授权核验、行为审计和数据隔离。采购时按第 5.3 节实测。
 

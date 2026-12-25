@@ -1,0 +1,4 @@
+{
+  "approved": ["endpoint:gateway.example@https-443"],
+  "denied": ["endpoint:relay.example@http-8080"]
+}

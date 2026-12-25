@@ -21,7 +21,15 @@ def load(path: Path | None = None) -> list[dict]:
     for r in rs:
         if r.get("type") not in TYPES or not r.get("id"):
             raise ValueError(f"检测规则无效：{r.get('id')}")
+        ext = r.get("external", [])
+        if not isinstance(ext, list) or not all(isinstance(x, str) and x for x in ext):
+            raise ValueError(f"检测规则无效：{r['id']} 的 external 必须是事件名列表")
     return rs
+
+
+def external_events(rule_file: Path | None = None) -> set[str]:
+    """Event names that `siem ingest` may write: the ones a rule says come from outside. Everything else is ours to write."""
+    return {x for r in load(rule_file) for x in r.get("external", [])}
 
 
 def _one(want, have) -> bool:
@@ -60,6 +68,11 @@ def _field(e: dict, name: str):
 def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list[dict]]]:
     """Returns (group, evidence). One burst gives one result."""
     t, out = rule["type"], []
+    if t != "silence":
+        # Events from `siem ingest` are not written by our components: they must not match or teach a rule that trusts our
+        # own fields, such as the UC-06 baseline of known hosts. A rule reads only the outside events it names in `external`.
+        ext = set(rule.get("external", []))
+        events = [e for e in events if e.get("component") != "external" or e.get("event") in ext]
     if t == "silence":
         day, per = 86400, defaultdict(lambda: [0, 0])
         for e in events:
@@ -140,6 +153,28 @@ def _size(rule: dict, win: list[dict]) -> float:
 def _group(rule: dict, e: dict) -> str:
     vals = [str(e.get(k) or "") for k in rule.get("group", [])]
     return "|".join(vals) if any(vals) else ""
+
+
+def ingest(text: str, rule_file: Path | None = None) -> int:
+    """Write outside events to the audit log as component "external". Only event names a rule lists under `external` are taken,
+    so an outside log cannot write egress, model_call or other events of our own components. The whole file is checked first:
+    one bad line and nothing is written."""
+    allowed, events = external_events(rule_file), []
+    for i, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError as x:
+            raise ValueError(f"第 {i} 行不是有效的 JSON") from x
+        if not isinstance(e, dict) or not isinstance(e.get("event"), str):
+            raise ValueError(f"第 {i} 行没有 event")
+        if e["event"] not in allowed:
+            raise ValueError(f"第 {i} 行：事件 {e['event'][:60]!r} 不能导入，只能导入 {sorted(allowed)}")
+        events.append(e)
+    for e in events:
+        emit(e.pop("event"), "external", **{k: v for k, v in e.items() if k not in ("time", "prev", "component")})
+    return len(events)
 
 
 def run(rule_file: Path | None = None, events: list[dict] | None = None, now: float | None = None) -> list[dict]:
@@ -236,7 +271,9 @@ def register(sub) -> None:
     x = s.add_parser("close")
     x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True)
     x.add_argument("--verdict", choices=["benign", "malicious"], default="", help="无害还是真实攻击；分诊用它计算漏报")
-    s.add_parser("ingest", help="导入外部事件（每行一个 JSON，需要 event 字段）").add_argument("file", type=Path)
+    x = s.add_parser("ingest", help="导入外部事件（每行一个 JSON，需要 event 字段；只能是规则 external 中列出的事件）")
+    x.add_argument("file", type=Path)
+    x.add_argument("--rules", type=Path)
     s.add_parser("otel", help="按 OpenTelemetry GenAI 约定导出")
 
     def go(a) -> int:
@@ -256,13 +293,7 @@ def register(sub) -> None:
             login(a.by)
             close(a.id, a.by, a.note, verdict=a.verdict)
         elif a.action == "ingest":
-            n = 0
-            for line in a.file.read_text("utf-8").splitlines():
-                if line.strip():
-                    e = json.loads(line)
-                    emit(str(e.pop("event")), "external", **{k: v for k, v in e.items() if k not in ("time", "prev", "component")})
-                    n += 1
-            print(f"导入 {n} 条")
+            print(f"导入 {ingest(a.file.read_text('utf-8'), a.rules)} 条")
         else:
             for x in otel(Audit().read()):
                 print(json.dumps(x, ensure_ascii=False))

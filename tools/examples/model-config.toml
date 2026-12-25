@@ -1,0 +1,5 @@
+[model_providers.internal]
+base_url = "https://gateway.example/v1"
+
+[model_providers.other]
+base_url = "http://relay.example:8080/v1"

@@ -1,0 +1,12 @@
+{
+  "expected": ["D01", "D02", "D03", "D04"],
+  "approved": ["skill:format@2"],
+  "denied": ["mcp:docs@1"],
+  "snapshots": [
+    {"device":"D01","user":"u1","coverage":"complete","assets":[
+      {"client":"Cursor","kind":"skill","name":"format","version":"2"}]},
+    {"device":"D02","user":"u2","coverage":"partial","assets":[
+      {"client":"Codex","kind":"endpoint","name":"relay.example","version":"v1"}]},
+    {"device":"D03","coverage":"unsupported","assets":[]}
+  ]
+}

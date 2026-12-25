@@ -117,18 +117,33 @@ def register(sub) -> None:
     x.add_argument("--role", choices=sorted(ROLES), required=True)
     x.add_argument("--phone", required=True, help="登记的回拨号码")
     x.add_argument("--manager", default="")
+    x.add_argument("--by", help="办理的管理员；目录为空时，第一个人必须是 admin，不需要 --by")
     s.add_parser("list")
-    s.add_parser("deactivate").add_argument("id")
+    x = s.add_parser("deactivate")
+    x.add_argument("id")
+    x.add_argument("--by", required=True, help="办理的管理员")
+
+    def admin(by: str | None) -> None:
+        """Roles and callback numbers are the roots of trust of approvals (K22): only a logged-in admin changes the directory."""
+        if not by:
+            raise PeopleError("需要 --by <管理员>")
+        if login(by)["role"] != "admin":
+            raise PeopleError("只有 admin 可以增加或停用人员")
 
     def run(a) -> int:
         if a.action == "add":
             if not sys.stdin.isatty():
                 raise PeopleError("口令必须由本人在终端中输入")
+            if listing():
+                admin(a.by)
+            elif a.role != "admin":
+                raise PeopleError("目录为空：第一个人必须是 admin")
             first = getpass.getpass("设置口令：")
             if first != getpass.getpass("再输入一次："):
                 raise PeopleError("两次输入不一致")
             add(a.id, a.name, a.role, a.phone, first, a.manager)
         elif a.action == "deactivate":
+            admin(a.by)
             deactivate(a.id)
         else:
             for r in listing():

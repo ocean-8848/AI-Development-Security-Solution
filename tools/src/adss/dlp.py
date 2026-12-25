@@ -120,9 +120,22 @@ def register_table(dataset: str, data: str, primary: str, support: list[str], le
     return len({r[3] for r in recs})
 
 
+_GAP = re.compile(r"[ \t\-()/.]{1,3}")
+
+
 def match_rows(text: str) -> list[dict]:
     norm = normalise(text)
-    tokens = set(re.findall(r"[A-Za-z0-9@._+-]{2,64}", norm))
+    words = list(re.finditer(r"[A-Za-z0-9@._+-]{1,64}", norm))
+    tokens = {m[0] for m in words if len(m[0]) >= 2}
+    # A value written with spaces ("John Smith", "138 0013 8000") is one cell: join 2–4 neighbouring words that only a space,
+    # hyphen or bracket separates. The cell was squashed the same way when it was registered.
+    for i in range(len(words)):
+        joined = words[i][0]
+        for j in range(i + 1, min(i + 4, len(words))):
+            if not _GAP.fullmatch(norm[words[j - 1].end():words[j].start()]):
+                break
+            joined += words[j][0]
+            tokens.add(joined)
     for run in re.findall(r"[一-鿿]{2,}", norm):  # names have no separators in Chinese text
         tokens |= {run[i:i + n] for n in (2, 3, 4) for i in range(len(run) - n + 1)}
     hashes = list({h for t in tokens if (h := _cell(t))})
@@ -159,20 +172,78 @@ def classify(text: str) -> Classified:
     return Classified(level(hits + rest), clean, level(rest), hits + rest)
 
 
+OFFICE_LIMIT = 100_000_000     # bytes of XML actually decompressed, not what the archive claims
+_BREAKS = {"p", "row", "si", "c", "tr", "br", "tab"}  # elements that end a paragraph, a cell or a line
+
+
+OFFICE_TEXT_LIMIT = 50_000_000  # characters of text taken out of one file
+# Attributes that hold text a person reads or a program shows: WordArt, alternative text, comments, chart titles, field values.
+_TEXT_ATTRS = {"string", "text", "val", "title", "descr", "alt", "name", "content", "value", "caption", "tooltip", "label", "prompt", "author"}
+
+
+def office_text(data: bytes, limit: int = OFFICE_LIMIT, text_limit: int = OFFICE_TEXT_LIMIT) -> str | None:
+    """Text of a .docx, .xlsx or .pptx, read the way Office reads it: an XML parser decodes &#115; and other references, in any
+    encoding the file declares (UTF-8, UTF-16). Streaming, so time and memory grow with the size.
+
+    None (not allowed) for a DTD or entity declaration in any encoding (the parser itself refuses them, before any expansion),
+    broken XML, more than `limit` bytes unpacked, or more than `text_limit` characters of text."""
+    import xml.parsers.expat as expat
+
+    class Refused(Exception):
+        pass
+
+    out: list[str] = []
+    size, total = 0, 0
+
+    def add(t: str) -> None:
+        nonlocal size
+        size += len(t)
+        if size > text_limit:
+            raise Refused("text")
+        out.append(t)
+
+    def refuse(*_a) -> None:
+        raise Refused("dtd")
+
+    def start(name: str, attrs: dict) -> None:
+        for k, v in attrs.items():
+            if k.rpartition(" ")[2].lower() in _TEXT_ATTRS and v.strip():
+                add(f" {v} ")
+
+    def end(name: str) -> None:
+        if name.rpartition(" ")[2] in _BREAKS:
+            add("\n")
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if len(z.infolist()) > 10_000:
+                return None
+            for info in [i for i in z.infolist() if i.filename.lower().endswith(".xml")]:
+                p = expat.ParserCreate(namespace_separator=" ")
+                p.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+                p.StartDoctypeDeclHandler = refuse   # Office files have no DTD; a DTD can define entities
+                p.EntityDeclHandler = refuse
+                p.ExternalEntityRefHandler = refuse
+                p.StartElementHandler, p.EndElementHandler, p.CharacterDataHandler = start, end, add
+                with z.open(info) as f:
+                    while chunk := f.read(1 << 20):
+                        total += len(chunk)
+                        if total > limit:
+                            return None
+                        p.Parse(chunk, False)
+                    p.Parse(b"", True)
+    except (Refused, expat.ExpatError, zipfile.BadZipFile, RuntimeError, OSError, ValueError, NotImplementedError, EOFError, LookupError):
+        return None
+    return "".join(out)
+
+
 def extract(path: Path) -> str | None:
     """Text of an upload, or None when it cannot be read. The caller treats None as not allowed."""
     data = path.read_bytes()
     if len(data) > 20_000_000:
         return None
     if path.suffix.lower() in (".docx", ".xlsx", ".pptx"):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                parts = [i for i in z.infolist() if i.filename.endswith(".xml")]
-                if sum(i.file_size for i in parts) > 100_000_000:
-                    return None
-                return "\n".join(re.sub(r"<[^>]+>", "", re.sub(r"</(?:w:p|a:p|row|si|c)>", "\n", z.read(i).decode("utf-8", "replace"))) for i in parts)
-        except (zipfile.BadZipFile, RuntimeError, OSError):
-            return None
+        return office_text(data)
     if b"\0" in data[:8192]:
         return None
     for enc in ("utf-8", "gb18030"):

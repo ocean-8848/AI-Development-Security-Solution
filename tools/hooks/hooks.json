@@ -24,6 +24,29 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" adss hook --client claude",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_PROJECT_ENVIRONMENT=\"${CLAUDE_PLUGIN_DATA}/venv\" uv run --quiet --frozen --no-dev --project \"${CLAUDE_PLUGIN_ROOT}\" adss hook --client claude",
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }

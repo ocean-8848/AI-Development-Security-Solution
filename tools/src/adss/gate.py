@@ -381,17 +381,23 @@ def clean_result(value, allow_hosts: list[str], judge=None) -> tuple[object, boo
     """
     hits: list[dict] = []
     strings: list[str] = []
+    blocked = False  # kept here, never read back from the cleaned text: the result is attacker text
 
     def one(s: str) -> str:
+        nonlocal blocked
         strings.append(s)
         r = guard.check(s, "input", min_level="L4")
         hits.extend(r.hits)
+        blocked |= r.action == "block"
         text, extra = guard.strip_external_resources(r.text, allow_hosts)
         hits.extend(extra)
         return text
 
+    values: list[str] = []
+
     def walk(x):
         if isinstance(x, str):
+            values.append(x)
             return one(x)
         if isinstance(x, list):
             return [walk(v) for v in x]
@@ -400,11 +406,20 @@ def clean_result(value, allow_hosts: list[str], judge=None) -> tuple[object, boo
         return x
 
     cleaned = walk(value)
-    whole = guard.check("\n".join(strings), "input", judge=judge, min_level="L4") if strings else None
-    injected = any(h["type"] == "injection" for h in hits) or bool(whole and whole.injection)
-    if whole and whole.action == "block" and "[内容已拦截" not in canonical(cleaned):
-        hits += whole.hits
-        cleaned = _blank(cleaned, whole.text)
+    wholes = []
+    if strings:
+        # Joined with line breaks (guard.check also folds them into spaces) and without any separator, for words split between fields.
+        wholes.append(guard.check("\n".join(strings), "input", judge=judge, min_level="L4"))
+        if len(values) > 1:
+            wholes.append(guard.check("".join(values), "input", min_level="L4"))
+    for whole in wholes:
+        if whole.action == "block" or whole.injection:
+            hits += [h for h in whole.hits if h not in hits]
+        blocked |= whole.action == "block"
+    injected = blocked or any(h["type"] == "injection" for h in hits)
+    if blocked:
+        # One field with an injection makes the whole result untrusted: blank every field, not only the one that matched.
+        cleaned = _blank(cleaned, "[内容已拦截：检测到提示注入]")
     return cleaned, injected, hits
 
 

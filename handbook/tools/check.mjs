@@ -3,11 +3,13 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { sourcesHash } from './sources.mjs';
 import { readTerms } from './terms.mjs';
 import { stale } from './sync.mjs';
 import { draw } from './figures.mjs';
 import { audit as layers, ROOTS } from './layers.mjs';
+import { load as loadRadar, validate as validateRadar } from './radar.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -76,7 +78,8 @@ for (const m of ch('01').matchAll(/(\d{3}) 条控制/g)) expect(+m[1] === defs.s
 const K = [...overview.matchAll(/^\| (K\d{2}) \| [^|]+ \| [^|]+ \| [^|]+ \| [^|]+ \|$/gm)].map(m => m[1]);
 expect(new Set(K).size === K.length, '产品目录有重复的编号');
 const UC = [...ch('15').matchAll(/^\| (UC-\d{2}) \|/gm)].map(m => m[1]);
-const sources = [...chapters, ...products, ...templates, join(HB, 'docs/WRITING-GUIDE.md'), ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
+const industries = walk(join(HB, 'industries'), /.md$/);
+const sources = [...industries, ...chapters, ...products, ...templates, join(HB, 'docs/WRITING-GUIDE.md'), ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
   ...walk(join(ROOT, 'tools'), /\.(py|ya?ml|md)$/)];
 const prefixes = Object.keys(byPrefix).join('|');
 for (const p of sources) {
@@ -86,6 +89,9 @@ for (const p of sources) {
   for (const m of s.matchAll(/(?<![A-Za-z0-9])K\d{2}(?![\dA-Za-z])/g)) expect(K.includes(m[0]), `${rel(p)} 引用不存在的组件 ${m[0]}`);
   for (const m of s.matchAll(/(?<![A-Za-z])UC-\d{2}/g)) expect(m[0] === 'UC-00' || UC.includes(m[0]), `${rel(p)} 引用不存在的检测用例 ${m[0]}`);
 }
+
+// 4.1 Research radar: fields, 7-day window, no duplicates, and every chapter, control and component it names exists
+errors.push(...validateRadar(loadRadar(HB), { chapters: new Set(chapters.map(p => p.match(/\/(\d\d)-[^/]+$/)[1])), controls: new Set(defs.keys()), components: new Set(K) }));
 
 // 5. Components: catalogue (P00), product pages, matrix in chapter 19, market table (P09) and the research report
 const rowsOf = s => [...s.matchAll(/^\| (K\d{2}) /gm)].map(m => m[1]);
@@ -129,7 +135,7 @@ for (const p of sources.concat(join(ROOT, 'README.md')).filter(p => p.endsWith('
 
 // 9. References by number: 第 NN 章 exists, and a bare 第 N.N 节 is a heading of the same file
 const heads = s => new Set([...s.matchAll(/^#{2,4} (\d+(?:\.\d+)*)\.? /gm)].map(m => m[1]));
-for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), join(HB, 'docs/WRITING-GUIDE.md')]) {
+for (const p of [...industries, ...chapters, ...products, ...templates, join(HB, 'README.md'), join(HB, 'docs/WRITING-GUIDE.md')]) {
   const s = read(p), own = heads(s);
   for (const m of s.matchAll(/第 (\d\d) 章(?:第 (\d+(?:\.\d+)*) 节)?/g)) {
     const t = chapters.find(q => q.includes(`/${m[1]}-`));
@@ -151,11 +157,60 @@ expect(inTool.join() === matrix.flat().join(), `决策矩阵工具与第 07 章�
 const tiers = [...ch('01').matchAll(/^\| (T\d) \| ([^|]+) \| ([^|]+) \| [^|]+ \|$/gm)];
 expect(tiers.length === 5, '第 01 章的信任等级表无法读取');
 for (const [, k, n, ex] of tiers) expect(tool.includes(`k: '${k}', n: '${n}', ex: '${ex}'`), `决策矩阵工具的 ${k} 与第 01 章不同`);
+const financial = read(join(HB, 'interactive/financial-review.html'));
+const finance = runInNewContext(financial.split('/* rules */')[1] + '\n({assess, domains})');
+expect(finance.domains.length === 8, '金融八域缺项');
+const verified = Array(8).fill('pass'), ready = {risk:true, kill:true, split:true, licensed:true};
+const act = (f, s, k) => finance.assess(f, s).actions.find(a => a.key === k)?.decision;
+expect(finance.assess({trade:true,auto:true,...ready}, verified).decision === '拒绝执行', '无人实盘不得放行');
+expect(finance.assess({pay:true,...ready}, []).decision === '仅隔离模拟', '缺证据不得放行');
+expect(finance.assess({pay:true}, verified).decision === '拒绝执行', '无风控、不能停用的付费不得放行');
+expect(finance.assess({trade:true,risk:true,kill:true,split:true}, verified).decision === '仅隔离模拟', '资格未确认不得提交执行评审');
+expect(finance.assess({}, verified).decision === '可提交只读评审', '只读评审错误');
+expect(finance.assess({trade:true,...ready}, verified).decision === '可提交执行评审', '实盘评审错误');
+const orderFail = verified.map((s, i) => i === 4 ? 'fail' : s);
+expect(act({trade:true,...ready}, orderFail, 'trade') === '拒绝执行' && act({trade:true,...ready}, orderFail, 'query') === '可提交只读评审', '金融评估没有按动作分别判定');
+expect(act({trade:true,risk:true,kill:true,licensed:true}, verified, 'query') === '仅隔离模拟', '读写未隔离时查询不能单独申请');
+expect(act({wallet:true,...ready}, verified.map((s, i) => i === 5 ? 'pending' : s), 'wallet') === '仅隔离模拟', '签名域待验证时不得提交');
+expect(finance.assess({wallet:true,...ready}, verified).bans.some(b => b.includes('授权范围')), '钱包画像缺少禁止项');
+for (const c of finance.assess({trade:true,leverage:true,transfer:true,wallet:true,pay:true,payout:true,...ready}, verified).controls) expect(defs.has(c), `金融评估引用了不存在的控制 ${c}`);
 const scoping = read(join(HB, 'interactive/scenario-scoping.html'));
 for (const k of Object.keys(byPrefix)) expect(scoping.includes(`add('${k}'`) || new RegExp(`'\\d\\d': \\['${k}'`).test(scoping), `定级工具从不选出 ${k}`);
 for (const m of (ch('18').match(/^## 3[\s\S]*?(?=^## 4)/m)?.[0] ?? '').matchAll(/^\| [^|\n]+ \| [^|\n]+ \| [^|\n]+ \| ([^|\n]+) \|$/gm)) if (!/^(对应控制|-+)/.test(m[1])) expect(/[A-Z]{3}-\d\d|全部/.test(m[1]), `第 18 章的任务没有写控制编号：${m[0].slice(0, 60)}`);
 const plan = ch('18'), baseline = [...plan.matchAll(/^\| ([A-Z]{3}-\d\d) \|[^|\n]*\|$/gm)].map(m => m[1]);
 expect(baseline.length > 30 && new Set(baseline).size === baseline.length, '第 18 章的基线表无法读取，或者有重复');
+const probes = [...ch('17').matchAll(/^\| `([A-Z]{3}-\d\d)` \| .+ \| .+ \|$/gm)].map(m => m[1]);
+expect(probes.length === baseline.length && baseline.every(id => probes.includes(id)), '基线验收样例与基线不一致');
+// Run the page's own selection rules without DOM or clipboard access.
+const select = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scoping.indexOf('var form =')) +
+  scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function steps(')) + `
+  f => { const {lv} = classify(f); return listControls(f, lv, pickControls(f, lv)).map(c => c.id); }`);
+function candidates(scen, d, t4 = false) {
+  return select({scen, data:[d], maxD:d, risk:0, exp:'emp', use:'personal', t4});
+}
+for (const d of [2, 3, 4]) {
+  const rag = candidates(['06'], d, true);
+  expect(!rag.some(id => id.startsWith('AGT-')), '只读 RAG 混入 Agent 控制');
+  expect(rag.includes('MDL-05') === (d >= 3), '模型版本评估范围错误');
+  const combined = candidates(['05','06','07'], d);
+  expect(['DEV-02','APP-05','AGT-07'].every(id => combined.includes(id)) && new Set(combined).size === combined.length, '组合场景漏选或重复');
+}
+const inspectScope = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scoping.indexOf('var form =')) +
+  scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function steps(')) + `
+  (key, changes) => {
+    const f = {...samples[key], ...changes};
+    const lv = classify(f).lv;
+    return ledger(f, lv, pickControls(f, lv));
+  }`);
+for (const [key, yes, no] of [['A','DEV-14','DEV-13'],['B','DAT-03','APP-13'],['C','AGT-16','AGT-13']]) {
+  const rows = inspectScope(key, {});
+  expect(rows.length === defs.size && new Set(rows.map(x=>x.id)).size === defs.size && rows.every(x=>x.reason && x.evidence), '全量台账缺项：'+key);
+  expect(rows.find(x=>x.id===yes).active && !rows.find(x=>x.id===no).active, '样板范围错误：'+key);
+}
+for (const value of ['yes','no','unknown']) {
+  const row = inspectScope('B',{tenant:value}).find(x=>x.id==='APP-13');
+  expect(row.active === (value !== 'no') && row.reason.includes({yes:'是',no:'否',unknown:'待确认'}[value]), '多租户判断错误：'+value);
+}
 for (const id of baseline) {
   expect(defs.get(id) === '必须', `基线控制 ${id} 不是"必须"`);
   expect(plan.slice(plan.indexOf('\n## 3')).includes(id), `基线控制 ${id} 没有安排时间（第 18 章第 3 节）`);

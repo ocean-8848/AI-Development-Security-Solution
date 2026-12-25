@@ -139,7 +139,7 @@ def test_ppl04_resets_and_exports_need_a_callback_and_approval(staff, kind, subj
         verify.approve(rid, approvers[0])
     verify.callback(rid, "rev", "phone", "confirmed")
     with pytest.raises(verify.VerifyError):
-        verify.release(rid)
+        verify.release(rid, approvers[0])
     for a in approvers:
         verify.approve(rid, a)
-    assert verify.release(rid)
+    assert verify.release(rid, approvers[0])

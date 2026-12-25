@@ -72,10 +72,15 @@ export function derive() {
   for (const m of get(b).matchAll(/^\*\*([甲乙丙])组：[^\n]+\n\n((?:\|.*\n)+)/gm)) for (const c of m[2].matchAll(/^\| ([A-Z]{3}-\d\d) /gm)) group[c[1]] = m[1];
   const hr = join(HB, 'README.md');
   out.set(hr, swap(get(hr), /\d+ 条基线控制/, `${Object.keys(group).length} 条基线控制`, '基线控制的数量'));
-  // The scoping tool lists the controls themselves: [number, 必须 = 1, baseline group, text]
+  // The scoping tool lists the controls themselves: [number, 必须 = 1, baseline group, text, evidence]
+  const finance = join(HB, 'interactive/financial-review.html');
+  const domains = get(join(HB, 'industries/I01-financial-agents.md')).split('\n')
+    .filter(line => /^\| 0[1-8] /.test(line)).map(line => line.split('|').slice(1,-1).map(s => s.trim()));
+  if (domains.length !== 8 || domains.some((r,i) => r.length !== 4 || !r[0].startsWith('0'+(i+1)))) throw new Error('I01 八域表格式错误');
+  out.set(finance, swap(get(finance), /(?<=\/\* sync:finance \*\/)[\s\S]*?(?=\/\* end \*\/)/, JSON.stringify(domains), 'I01 八域'));
   const sc = join(HB, 'interactive/scenario-scoping.html');
   out.set(sc, swap(get(sc), /(?<=\/\* sync:controls \*\/\n)[\s\S]*?(?=\s*\/\* \/sync \*\/)/, '  var CONTROLS = [\n' + [...text].sort(([x], [y]) => x < y ? -1 : 1)
-    .map(([c, t]) => '    ' + JSON.stringify([c, +t.startsWith('（必须'), group[c] ?? '', short(c).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')])).join(',\n') + '\n  ];', '定级工具的控制清单'));
+    .map(([c, t]) => '    ' + JSON.stringify([c, +t.startsWith('（必须'), group[c] ?? '', short(c).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'), t.split('证据：').at(-1)])).join(',\n') + '\n  ];', '定级工具的控制清单'));
 
   // Layers: chapter 01 sections 2.1–2.3, the summary in README.md and the map. Phase of a control: its group in chapter 17. Support: the product pages.
   const PH = ['准入', '约束', '观测', '响应'], phase = new Map(), ids = cs => [...cs].sort().join('、');

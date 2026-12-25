@@ -61,28 +61,37 @@ flowchart TB
 
 **用一份公司策略生成编码 Agent 的托管配置，并检查漂移。**
 
-每个开发者自己配置 Agent，就会有人打开全自动模式，也会有人允许读取密钥目录。
+每个开发者自己配置 Agent，就会有人打开全自动模式，也会有人允许读取密钥目录。员工只向 AI 提功能要求时，也没有人把安全编码规范告诉 AI。
 
 MVP 能做到：
 
 - 一份 YAML 写明：禁止读取的路径、拒绝和询问的命令、允许的域名、MCP 地址和插件市场。
 - 生成 Claude Code 和 Codex 的托管配置文件。
 - 只读比对本机配置，列出与基线不同的地方。
+- 用一份安全编码规范生成各工具的指令文件：14 条规则，其中 11 条每次加载；4 种语言有示例。
+- 把规范写进仓库，只改自己的标记段。检查电脑和仓库中的规范是否缺失、过期或被覆盖。
+- Agent 写完文件后，用同一份规范检查刚写的代码，让 Agent 马上修改。Agent 结束前再查一次全部改动，包括用命令写入的文件。
 
 ```bash
 uv run adss baseline compile examples/baseline.yaml --out <输出目录>
 uv run adss baseline check examples/baseline.yaml
+uv run adss code-standard compile --out <输出目录>   # 生成各工具的规范文件，由 MDM 下发
+uv run adss code-standard sync <仓库>                # 写进仓库的 AGENTS.md 和规则目录
+uv run adss code-standard check --host               # 检查本机；检查仓库时写仓库路径
+uv run adss code-standard scan <代码目录>
 ```
+
+`tools/deploy/install-standard.sh` 把规范和基线装到 macOS 和 Linux 电脑上，由设备管理工具运行。写文件后的检查是插件中的钩子，安装方法见 `tools/README.md`。做法和各工具的差别见 [05 章](../chapters/05-ai-assisted-development.md) 6.6 节。
 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 统一下发并锁定 AI 研发工具配置：权限模式、命令拒绝列表、密钥路径拒绝、Hooks、外部仓库受限模式 |
 | 怎样起作用 | 生成、检查。前提：由 MDM 下发配置，并防止用户修改 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置并比对本机；不下发<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单；不管 Codex 和手工复制的 Skill<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 不限模型提供方 |
+| 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置和安全编码规范，并比对本机；不下发，不测钩子失效时客户端是否拒绝<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单；不管 Codex 和手工复制的 Skill<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 不限模型提供方 |
 | 设计参考 | 厂商托管设置文档 |
-| 验证 | 自动化测试；**没有在真实终端下发** |
-| 局限 | 只生成文件，由 MDM 下发；不支持 Gemini CLI 和 Cursor |
+| 验证 | 自动化测试；**没有在真实终端下发，写文件后的钩子没有在真实的 Claude Code 和 Codex 会话中运行** |
+| 局限 | 只生成文件，由 MDM 下发。基线配置不支持 Gemini CLI 和 Cursor；规范支持 Cursor，不支持 Gemini CLI。安装脚本不支持 Windows，Windows 要由设备管理工具复制文件。规范的检查逐行匹配，跨行的写法和变量传递会漏掉；登录和数据归属没有程序检查；新依赖和测试弱化只在合并请求中检查 |
 | 引入的风险 | **错误的基线会同时影响全部研发。** 下发通道失守后，攻击者可以改写每台电脑的 Agent 配置。基线太严时，研发会改用没有管控的工具。 |
 | 实现难点 | **工具更新快，配置项经常变化。** 各工具的配置格式不同，部分限制只是提示，不是强制。新版本会增加默认开启的能力。管理员权限的员工可以改回去。 |
 | 降低方法 | 先在小组试用，再逐步下发。每次升级后重新验证限制。检查实际状态，不只检查下发记录 |
@@ -164,8 +173,10 @@ uv run adss runtime --script > probe.py             # 在别处运行，再用 -
 MVP 能做到：
 
 - 检查开发容器、编辑器任务、终端环境变量和云端 Agent 的启动命令。
+- 检查仓库中编码 Agent 的配置：Claude Code 和 Gemini CLI 的钩子、Cursor 常驻规则中的命令。
+- 检查仓库的 `.env`：改变下载源、代理、证书和加载器的变量。
 - 找出公开端口、主机凭证挂载和关闭工作区信任的设置。
-- 检查 CI 工作流：外部触发、写权限、密钥、没有锁定的 Action 和直接拼接的外部文本。
+- 检查 CI 工作流：外部触发、写权限、密钥、没有锁定的 Action 和直接拼接的外部文本。外部人员能触发的 Agent 带着模型密钥时，提醒改用这个任务专用、有费用上限的密钥（规则 I021）。
 - 指出编码和部署共用凭证的任务。
 
 ```bash
@@ -178,10 +189,10 @@ uv run adss cloud-check <自己的仓库>
 | 完整产品的能力 | 检查开发容器、编辑器自动任务、CI 工作流权限和云端 Agent 配置 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并；平台设置另外检查 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器和 IDE 任务；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置和关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI 和 VS Code 的全自动选项；不查其他客户端和命令行默认值 |
+| 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器、IDE 任务、Agent 钩子和 Cursor 常驻规则；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置、仓库 `.env` 中改变下载源和加载器的变量，以及关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI、VS Code 和仓库内 Claude Code、Gemini CLI 配置的全自动选项；不查用户级配置、其他客户端和命令行默认值 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
-| 局限 | 静态检查；看不到云平台和代码平台的在线设置 |
+| 局限 | 静态检查；看不到云平台和代码平台的在线设置。常驻规则只按命令写法识别，用自然语言描述的命令会漏报。仓库的 `.env` 只按变量名识别下载源、代理、证书和加载器（规则 I020），不认识各工具自己的变量，也不检查 `.env.local` 等其他文件名 |
 | 引入的风险 | **结果给出可投毒的仓库和流水线。** 发现清单告诉攻击者哪个流水线最容易利用。误报会拖慢合并。 |
 | 实现难点 | **线上设置不在代码中。** 自动执行的文件种类不断增加，规则总是落后。分支保护、密钥范围和环境审批在平台上设置，文件中看不到。 |
 | 降低方法 | 限制报告的访问。用平台接口补查在线设置。把自动执行的文件交给指定的人评审 |

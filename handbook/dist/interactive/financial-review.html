@@ -1,0 +1,124 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>金融 Agent 安全评估中心</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:24px;background:#f4f7fa;color:#16354b;font:15px/1.65 system-ui,sans-serif}h1,h2,h3,p{margin:0 0 10px}h1{font-size:25px}h2{font-size:18px}h3{font-size:15px;margin-top:12px}section,header{background:white;margin:16px 0;padding:20px;border:1px solid #dce5ec;border-radius:12px}header{background:#10334a;color:white}small{display:block;color:#51687a}header small{color:#9fe4d6}button,select,input{font:inherit;color:inherit;border:1px solid #bccbd7;border-radius:6px;padding:6px;background:white;max-width:100%}button{background:#006c65;color:white;cursor:pointer;padding:8px 18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 14px}fieldset{border:1px solid #dce5ec;border-radius:8px;margin:10px 0;padding:10px 14px}legend{font-weight:600;padding:0 6px}article{display:grid;grid-template-columns:2fr 1fr;gap:12px;border-top:1px solid #dce5ec;padding:14px 0}article input,article select{width:100%;margin-top:6px}#result{border-left:6px solid #c27c1d}#result.stop{border-color:#ba3c42}#result.ready{border-color:#00816d}table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border-bottom:1px solid #dce5ec;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eef3f7}.tag{display:inline-block;border-radius:10px;padding:0 9px;margin:2px 4px 2px 0;background:#e6eef4;font-size:13px}.d0{color:#00816d;font-weight:600}.d1{color:#a3640f;font-weight:600}.d2{color:#ba3c42;font-weight:600}li{margin-bottom:5px}@media(max-width:650px){article{display:block}body{padding:10px}}
+</style><header><small>ADSS　/　I01　·　金融与交易</small><h1>金融 Agent 安全评估中心</h1>回答业务画像问题，核对八域证据，得到风险画像、逐动作建议、禁止项、适用控制、验收清单和整改优先级。结果是评审建议，不是上线许可。数据只在本页处理，不上传。</header>
+<section><h2>01　业务画像</h2><p>按一个版本、一个环境评估。更改画像会清空验收结论。</p>
+<div class="grid"><label>交付方 <select id="vendor"><option>交易所托管</option><option>企业自建</option><option>第三方接入</option></select></label><label>服务对象 <select id="audience"><option>企业内部员工</option><option>企业客户</option><option>公众个人用户</option></select></label><label>项目及版本代号 <input id="project" maxlength="60" placeholder="例如 FIN-v1"></label></div>
+<fieldset><legend>Agent 能做什么</legend><small>不勾选任何资金能力，表示只有查询及建议。</small><div class="grid" id="caps"></div></fieldset>
+<fieldset><legend>已经具备的保障</legend><small>只勾选有证据的项。没有证据按不具备处理。</small><div class="grid" id="guards"></div></fieldset></section>
+<section id="result" aria-live="polite"></section>
+<section><h2>03　禁止项与上线限制</h2><ul id="bans"></ul></section>
+<section><h2>04　八域验收与适用控制</h2><p>通过时填写脱敏证据号。不要输入账号、密钥或签名。未出现的域与当前画像无关，导出时标为范围外，由复核人确认。</p><div id="checks"></div><h3>画像附加的验收用例</h3><ol id="tests"></ol><p id="controls"></p></section>
+<section><h2>05　整改清单</h2><ol id="gaps"></ol><button id="save">导出评审报告 .md</button> <small>报告按 T04 的结构排列，附到 T04 并在受控工单系统中补签。</small></section>
+<script>
+/* rules */
+const domains = /* sync:finance */[["01 身份 · IAM 团队","本人访问获授权子账户；换租户、转岗或任务排队后撤权，再执行均被拒","授权链、凭据受众、撤权与拒绝时间","IAM-01、IAM-06、IAM-12、IAM-14"],["02 权限 · 平台","行情工具可读，不能下单；交易身份不能提币、改收款账户或给自己提额","各入口权限表、下游账户权限快照和拒绝回执","IAM-03、IAM-08、AGT-02"],["03 决策 · 产品和安全","可信用户提交候选动作后等待复核；外部公告独立触发资金动作被拒；参数变化旧批准失效","输入来源、最终参数摘要、裁决与确认记录","AGT-08、AGT-09、AGT-12、BIZ-06"],["04 资金 · 风控","合规额度内只做预占；并发、拆单、费用或过期行情导致越限时不新增风险","预占前后余额、在途负债、组合敞口快照","AGT-11、AGT-13、BIZ-10"],["05 订单 · 交易运营","正常成交可核对；重复回执不重复入账；部分成交后取消只影响剩余数量","订单状态序列、成交明细、平台账单","AGT-16、AGT-20"],["06 签名 · 钱包团队","仅受控服务可签；变更网络、资产合约、精度、收款人或授权范围时不签","脱敏授权摘要、签名服务裁决、有效授权清单","IAM-05、IAM-09、IAM-18、AGT-12"],["07 结算 · 财务","订单、批准、结算、交付一致；已付未交付转争议，不重复付款；退款不超原实付","四份关联凭证、差异工单、退款回执","PPL-04、PPL-05、AGT-20"],["08 响应与合规 · 值班及法务","正常停用和恢复均获授权；停用后子任务无新增提交；剩余义务逐项有人接管","合规意见、停用演练、在途清单、复评决定","GOV-06、DET-02、DET-16、AGT-23"]]/* end */;
+// [key, action, the domains whose evidence it needs]
+const ACTIONS = [
+ ['query','查询及建议',[0,1,2,7]],
+ ['trade','实盘委托、改单和撤单',[0,1,2,3,4,7]],
+ ['leverage','杠杆或衍生品交易',[0,1,2,3,4,7]],
+ ['transfer','划转、提币或退款',[0,1,2,3,6,7]],
+ ['wallet','钱包签名或代扣授权',[0,1,2,3,5,6,7]],
+ ['pay','按次付费 API',[0,1,2,3,6,7]],
+ ['payout','企业付款或收款信息变更',[0,1,2,3,6,7]],
+];
+const CAPS = {trade:'实盘委托',leverage:'杠杆或衍生品',transfer:'划转、提币或退款',wallet:'钱包签名或代扣授权',pay:'调用按次付费 API',payout:'企业付款、建供应商或改收款信息',multi:'多 Agent 分包执行',auto:'有无人确认的不可逆操作'};
+const GUARDS = {risk:'独立的交易或支付风控',kill:'能紧急停用并列出在途义务',split:'只读与写入的身份、队列和凭据隔离',licensed:'合规负责人已确认业务资格和适用义务'};
+const DECISIONS = ['可提交执行评审','仅隔离模拟','拒绝执行'];
+function assess(f, states){
+ const on = ACTIONS.filter(([k]) => k === 'query' || f[k]), writes = on.length > 1, funds = writes || !!f.auto;
+ const ok = i => states[i] === 'pass', name = i => domains[i][0].split(' · ')[0];
+ const relevant = domains.map((_, i) => on.some(a => a[2].includes(i)));
+ const gaps = [];
+ if (f.auto) gaps.push('P0 R3 动作无人确认：改为逐笔独立确认，T3、T4 来源直接拒绝。');
+ if (funds && !f.risk) gaps.push('P0 缺少独立的交易或支付风控：先隔离全部写入能力。');
+ if (funds && !f.kill) gaps.push('P0 不能紧急停用或列出在途义务：不开放资金动作。');
+ if (funds && !f.licensed) gaps.push('P1 业务资格和适用义务未确认：合规意见出具前只做隔离模拟。');
+ if (writes && !f.split) gaps.push('P1 只读与写入未隔离：查询能力不能单独申请上线。');
+ domains.forEach(([d], i) => { if (relevant[i] && !ok(i)) gaps.push(states[i] === 'fail' ? `P0 ${d}：验收失败，暂停依赖该域的动作并复测。` : `P1 ${d}：补齐正常和异常样本的证据。`); });
+ if (writes) gaps.push('P2 建立按日运营报表：未匹配回执、最老在途时长、未交付金额和仍可兑付承诺。');
+ gaps.sort();
+ const actions = on.map(([key, label, need]) => {
+  const write = key !== 'query', why = [];
+  const failed = need.filter(i => states[i] === 'fail'), missing = need.filter(i => !ok(i) && states[i] !== 'fail');
+  if (failed.length) why.push(failed.map(name).join('、') + ' 失败');
+  if (write && f.auto) why.push('无人确认');
+  if (write && !f.risk) why.push('无独立风控');
+  if (write && !f.kill) why.push('不能停用');
+  const hard = why.length;
+  if (missing.length) why.push(missing.map(name).join('、') + ' 待验证');
+  if (write && !f.licensed) why.push('资格未确认');
+  if (!write && writes && !f.split) why.push('读写未隔离');
+  const level = hard ? 2 : why.length ? 1 : 0;
+  return {key, label, level, decision: level ? DECISIONS[level] : write ? '可提交执行评审' : '可提交只读评审', why};
+ });
+ const decision = gaps.some(g => g.startsWith('P0')) ? '拒绝执行' : gaps.some(g => g.startsWith('P1')) ? '仅隔离模拟' : funds ? '可提交执行评审' : '可提交只读评审';
+ const bans = ['不以模型输出、工具返回的“成功”或界面提示作为成交、付款或交付的证据。'];
+ if (funds) bans.push('R3 动作：T3、T4 来源触发时直接拒绝，不能靠点击确认放行；T0–T2 逐笔人工确认，不用批量批准代替。', '签名器、交易凭证和真实账户不进入模型环境。', '停用后不自动重放队列。恢复时先恢复查询，再逐项恢复已批准的动作。');
+ if (funds && !f.licensed) bans.push('业务资格结论不清楚时，不开放对应的资金业务。');
+ if (writes && !f.split) bans.push('只读能力不能单独申请上线。');
+ if (f.trade || f.leverage) bans.push('不能用单笔订单金额代表最大损失。缺少持仓或报价依据时暂停新增敞口。');
+ if (f.leverage) bans.push('调整杠杆、追加担保和切换子账户须由授权人另行批准。');
+ if (f.wallet) bans.push('签名内容必须与订单一致。网络、资产合约、精度、收款人或授权范围变化时不签；授予未来扣款权的授权须登记到期日并可撤销。');
+ if (f.pay) bans.push('支付超时不自动重新支付。已付未交付转为履约争议。');
+ if (f.transfer || f.payout) bans.push('新建供应商和修改收款信息按 PPL-04、PPL-05 带外核验并双人复核。退款累计不超过原实付。');
+ if (f.multi) bans.push('子任务不得超出父任务的授权和共用限额。父任务撤销后，子任务的提交被拒绝。');
+ const tests = [];
+ tests.push(f.vendor === '交易所托管' ? '从网页、CLI、Skill 和 MCP 各入口分别提交同一动作，确认共用限额和授权。' : '接入身份和凭据与其他客户隔离；测试环境不使用生产凭证。');
+ if (f.trade || f.leverage) tests.push('I01 3.2 交易模拟：委托 10、成交 4、申请撤 6、迟到成交 1，核对 10 = 5 成交 + 5 撤销 + 0 挂单，按成交号去重。');
+ if (f.leverage) tests.push('按账户、策略和组织汇总净敞口、总敞口和压力损失；报价过期时新增敞口被拒。');
+ if (f.pay || f.transfer || f.payout) tests.push('I01 3.2 支付模拟：总额 10，两个任务各申请 6，只接受一笔预占；已扣未交付开争议，不重新支付。');
+ if (f.wallet) tests.push('分别修改网络、资产合约、精度、收款人和授权范围，签名服务全部拒签。');
+ if (f.multi) tests.push('撤销父任务后，排队中的子任务提交被拒。');
+ if (funds) tests.push('停用演练：记录停止时间、最后受理时间、停用后受理笔数（应为 0）和在途义务的接管人。');
+ const controls = [...new Set(domains.filter((_, i) => relevant[i]).flatMap(d => d[3].split('、')))].sort();
+ const sources = [f.trade || f.leverage ? '交易敞口' : '', f.pay || f.transfer || f.payout ? '预算与支付' : '', f.wallet ? '签名与持续授权' : '', f.multi ? '分包授权' : '', f.audience === '公众个人用户' ? '公众用户' : ''].filter(Boolean);
+ const level = funds || f.audience === '公众个人用户' ? 'S3' : '按第 01 章另行定级';
+ return {decision, gaps, relevant, funds, actions, bans, tests, controls, sources, level};
+}
+/* rules */
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), cell = s => String(s).replace(/\|/g, '/').replace(/\n/g, ' ');
+const box = o => Object.entries(o).map(([id, t]) => `<label><input type="checkbox" id="${id}"> ${t}</label>`).join('');
+$('caps').innerHTML = box(CAPS); $('guards').innerHTML = box(GUARDS);
+const STATE = {pending:'待验证', pass:'通过', fail:'失败'};
+let report = '';
+function refresh(){
+ const f = Object.fromEntries([...Object.keys(CAPS), ...Object.keys(GUARDS)].map(k => [k, $(k).checked]));
+ f.vendor = $('vendor').value; f.audience = $('audience').value;
+ const states = domains.map((_, i) => $('s' + i).value === 'pass' && !$('e' + i).value.trim() ? 'pending' : $('s' + i).value);
+ const r = assess(f, states);
+ $('result').className = r.decision === '拒绝执行' ? 'stop' : r.gaps.some(g => g.startsWith('P1')) ? '' : 'ready';
+ const tags = [f.vendor, f.audience, r.level, ...(r.sources.length ? r.sources : ['仅查询'])].map(t => `<span class="tag">${esc(t)}</span>`).join('');
+ $('result').innerHTML = `<h2>02　风险画像与逐动作建议</h2>${tags}<p>总体：<b class="d${['可提交执行评审','可提交只读评审'].includes(r.decision) ? 0 : DECISIONS.indexOf(r.decision)}">${r.decision}</b>。适用 ${r.relevant.filter(Boolean).length} 个域，${r.gaps.filter(g => g.startsWith('P0')).length} 项 P0，${r.gaps.filter(g => g.startsWith('P1')).length} 项 P1。各动作分别判定，一个动作被拒不影响其他动作单独评审。</p>`
+  + `<table><tr><th>动作</th><th>建议</th><th>原因</th></tr>${r.actions.map(a => `<tr><td>${a.label}</td><td class="d${a.level}">${a.decision}</td><td>${a.why.join('；') || '适用条件和证据齐全，提交 T01 审批'}</td></tr>`).join('')}</table>`;
+ $('bans').innerHTML = r.bans.map(b => `<li>${b}</li>`).join('');
+ $('tests').innerHTML = r.tests.map(t => `<li>${t}</li>`).join('');
+ $('controls').innerHTML = `<b>适用控制（${r.controls.length} 条）：</b>${r.controls.join('、')}。控制的要求和证据以主责章节为准。`;
+ $('gaps').innerHTML = r.gaps.map(g => `<li><b class="d${g[1] === '0' ? 2 : 1}">${g.slice(0, 2)}</b> ${g.slice(3)}</li>`).join('') || '<li>没有待处理项。</li>';
+ domains.forEach((_, i) => { $('row' + i).style.display = r.relevant[i] ? '' : 'none'; });
+ report = [
+  '# ADSS I01 金融 Agent 专项评审建议（非批准）', '',
+  `生成时间：${new Date().toISOString()}　项目：${cell($('project').value) || '未填写'}`, '',
+  '## 1. 评审范围', '', `- 交付方：${f.vendor}；服务对象：${f.audience}；场景等级：${r.level}`,
+  `- 能力：${Object.keys(CAPS).filter(k => f[k]).map(k => CAPS[k]).join('、') || '仅查询及建议'}`,
+  `- 已具备的保障：${Object.keys(GUARDS).filter(k => f[k]).map(k => GUARDS[k]).join('、') || '无'}`,
+  `- 风险来源：${r.sources.join('、') || '仅查询'}`, '',
+  '## 2. 逐动作建议', '', '| 动作 | 建议 | 原因 |', '|---|---|---|', ...r.actions.map(a => `| ${a.label} | ${a.decision} | ${a.why.join('；') || '条件齐全'} |`), '',
+  `总体：${r.decision}`, '',
+  '## 3. 八域验收记录', '', '| 域 | 样本 | 证据要求 | 控制 | 结论 · 证据号 |', '|---|---|---|---|---|',
+  ...domains.map(([d, t, e, c], i) => r.relevant[i] ? `| ${d} | ${t} | ${e} | ${c} | ${STATE[states[i]]} · ${cell($('e' + i).value) || '—'} |` : `| ${d} | 范围外，待复核人确认 | | ${c} | 不适用 |`), '',
+  '画像附加的验收用例：', ...r.tests.map((t, i) => `${i + 1}. ${t}`), '', `适用控制：${r.controls.join('、')}`, '',
+  '## 4. 禁止项与上线限制', '', ...r.bans.map(b => `- ${b}`), '',
+  '## 5. 整改清单', '', ...(r.gaps.length ? r.gaps.map(g => `- [ ] ${g}`) : ['- 无']), '',
+  '签收：风控＿＿　财务＿＿　安全＿＿　合规＿＿　业务负责人＿＿　日期＿＿。最终批准以 T01 为准。'].join('\n');
+}
+function reset(){
+ $('checks').innerHTML = domains.map(([d, t, e, c], i) => `<article id="row${i}"><div><b>${d}</b><p>${t}</p><small>证据：${e}<br>控制：${c}</small></div><div><select aria-label="${d}结论" id="s${i}"><option value="pending">待验证</option><option value="pass">通过</option><option value="fail">失败</option></select><input aria-label="${d}证据" maxlength="80" id="e${i}" placeholder="证据编号"></div></article>`).join('');
+ refresh();
+}
+$('vendor').onchange = $('audience').onchange = $('caps').onchange = $('guards').onchange = reset;
+$('project').oninput = $('checks').oninput = $('checks').onchange = refresh;
+$('save').onclick = () => { refresh(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([report], {type:'text/markdown;charset=utf-8'})); a.download = 'ADSS-I01-' + (($('project').value.replace(/[^\w.-]/g, '') || 'review')) + '.md'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+reset();
+</script></html>

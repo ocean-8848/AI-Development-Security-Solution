@@ -18,7 +18,7 @@ from .store import emit
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
         "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
-FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra"}
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins"}
 
 
 def load(path: Path) -> dict:
@@ -32,6 +32,12 @@ def load(path: Path) -> dict:
                 raise ValueError(f"login.{k} 需要 UUID：{u}")
     if not any(login.get(k) for k in ("claude_org", "chatgpt_workspace", "bedrock", "gateway")):
         raise ValueError("login 至少写一种公司采购的方式：claude_org、chatgpt_workspace、bedrock 或 gateway（USE-06）")
+    for p in d.get("plugins") or []:
+        if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
+            raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
+    if d.get("coding_standard"):
+        from . import codestd
+        d["coding_standard"] = codestd.core(codestd.load(path.parent / d["coding_standard"]))
     return d
 
 
@@ -62,6 +68,13 @@ def claude(d: dict) -> dict:
         out |= {"forceLoginMethod": "claudeai", "forceLoginOrgUUID": login["claude_org"]}
     if env:
         out["env"] = env
+    if d.get("coding_standard"):  # honoured in managed settings only: a user cannot remove or exclude it
+        out["claudeMd"] = d["coding_standard"]
+    if ps := d.get("plugins"):  # force-enabled plugins are also the only ones whose hooks run under allowManagedHooksOnly
+        src = {p["marketplace"]: {"source": "git", "url": p["url"]} for p in ps}
+        out["extraKnownMarketplaces"] = {k: {"source": v} for k, v in src.items()}
+        out["strictKnownMarketplaces"] += list(src.values())
+        out["enabledPlugins"] = {f"{p['name']}@{p['marketplace']}": True for p in ps}
     return out
 
 
@@ -263,6 +276,7 @@ def register(sub) -> None:
     x.add_argument("policy", type=Path), x.add_argument("--out", type=Path, required=True)
     x = s.add_parser("check", help="只读比对本机的托管配置")
     x.add_argument("policy", type=Path), x.add_argument("--claude", type=Path), x.add_argument("--codex", type=Path)
+    x.add_argument('--format', choices=['text','json'], default='text')
     x = s.add_parser("accounts", help="从代理日志找出个人账号")
     x.add_argument("log", type=Path), x.add_argument("--company", action="append", required=True, metavar="域名或组织 ID")
     x = s.add_parser("extensions", help="检查浏览器扩展目录")
@@ -279,7 +293,7 @@ def register(sub) -> None:
         if a.action == "check":
             plat = "darwin" if sys.platform == "darwin" else "linux"
             live = {c: getattr(a, c) or Path(LIVE[c][plat]) for c in LIVE}
-            return conclude(drift(load(a.policy), live), "baseline", "本机托管配置")
+            return conclude(drift(load(a.policy), live), "baseline", "本机托管配置", a.format)
         if a.action == "accounts":
             f, notes = accounts(a.log.read_text("utf-8", "replace"), a.company)
             return conclude(f, "accounts", str(a.log), notes=notes)

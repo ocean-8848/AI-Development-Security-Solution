@@ -5,8 +5,10 @@ Claims follow RFC 8693: `sub` is the user (or the agent itself), `act.sub` the a
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
+import unicodedata
 
 import jwt
 
@@ -28,6 +30,25 @@ class IdentityError(ValueError):
     pass
 
 
+# One audience or one scope: no spaces (a token lists scopes separated by spaces), no wildcards, no catch-all names.
+_NAME = re.compile(r"[a-z0-9][a-z0-9:._/-]{0,127}")
+_CATCH_ALL = {"all", "admin", "root", "superuser", "any", "full", "everything", "owner"}
+
+
+def _valid(audience: str, scopes) -> None:
+    """Refuse a grant or request that a token could not carry exactly as approved (IAM-03)."""
+    if isinstance(scopes, str) or not scopes:
+        raise IdentityError("范围必须是非空的列表")
+    for x in (audience, *scopes):
+        if isinstance(x, str) and "*" in x:
+            raise IdentityError(f"拒绝通配范围：{printable(x, 80)}（IAM-03）")
+        if not isinstance(x, str) or unicodedata.normalize("NFKC", x) != x or not _NAME.fullmatch(x):
+            raise IdentityError(f"受众或范围无效：{printable(str(x), 80)}。只允许小写字母、数字和 : . _ / -（IAM-03）")
+    for x in scopes:
+        if set(re.split(r"[:._/-]", x)) & _CATCH_ALL:
+            raise IdentityError(f"拒绝通配范围：{audience} {x}（IAM-03）")
+
+
 def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mode: str = "obo") -> str:
     """Return the client secret. It is shown once and stored as a hash. grants: {audience: [scope, …]}."""
     a = assets.get(asset)
@@ -37,8 +58,7 @@ def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mod
     if mode not in ("obo", "service"):
         raise IdentityError("mode 必须是 obo（代表用户）或 service")
     for aud, scopes in grants.items():
-        if "*" in aud or not scopes or any("*" in s or s in ("all", "admin") for s in scopes):
-            raise IdentityError(f"拒绝通配范围：{aud} {scopes}（IAM-03）")
+        _valid(aud, scopes)
     secret = secrets.token_urlsafe(32)
     with db(SCHEMA) as c:
         if c.execute("SELECT 1 FROM agents WHERE id=?", (agent,)).fetchone():
@@ -82,21 +102,26 @@ def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_tok
             people.get(user)
         elif a["mode"] == "obo":
             raise IdentityError("代表用户模式需要用户令牌（IAM-02）")
+        _valid(audience, scopes)
         now = time.time()
-        jit_rows = rows(c.execute("SELECT id, scope FROM jit WHERE agent=? AND audience=? AND state='approved' AND until>? AND requested_for=?",
+        jit_rows = rows(c.execute("SELECT id, scope, until FROM jit WHERE agent=? AND audience=? AND state='approved' AND until>? AND requested_for=?",
                                   (agent, audience, now, user or agent)))
-        extra = {r["scope"]: r["id"] for r in jit_rows}
+        extra = {r["scope"]: r for r in jit_rows if _NAME.fullmatch(r["scope"])}  # rows written before scopes were checked are ignored
         allowed = set(a["grants"].get(audience, [])) | set(extra)
         if not scopes or not set(scopes) <= allowed:
             emit("token_denied", "identity", agent=agent, user=user, audience=audience, scopes=scopes, reason="scope")
             raise IdentityError(f"范围超出授权：{sorted(set(scopes) - allowed)}")
+        exp = int(now) + max(30, min(ttl, MAX_TTL))
         if used := set(scopes) & set(extra):
-            ttl = min(ttl, 300)
+            # The elevation ends when its approval ends: the token never outlives it (IAM-07).
+            exp = min(int(now) + min(ttl, 300), *(int(extra[s]["until"]) for s in used))
+            if exp <= now:
+                raise IdentityError("临时权限即将到期，请重新申请")
             for s in used:  # one elevation, one token
-                c.execute("UPDATE jit SET state='used' WHERE id=?", (extra[s],))
+                c.execute("UPDATE jit SET state='used' WHERE id=?", (extra[s]["id"],))
         c.execute("UPDATE agents SET last_used=? WHERE id=?", (now, agent))
         claims = {"iss": ISSUER, "sub": user or agent, "act": {"sub": agent}, "aud": audience, "scope": " ".join(sorted(scopes)),
-                  "iat": int(now), "exp": int(now) + max(30, min(ttl, MAX_TTL)), "jti": secrets.token_hex(12), "epoch": a["epoch"], "typ": "agent"}
+                  "iat": int(now), "exp": exp, "jti": secrets.token_hex(12), "epoch": a["epoch"], "typ": "agent"}
     emit("token_issued", "identity", agent=agent, user=user or "", audience=audience, scopes=sorted(scopes), jti=claims["jti"], exp=claims["exp"])
     return jwt.encode(claims, signing_key(), "EdDSA")
 
@@ -109,11 +134,18 @@ def check(token: str, audience: str, scope: str | None = None) -> dict:
         raise IdentityError(f"令牌无效：{type(e).__name__}") from e
     if t.get("typ") != "agent" or not isinstance(t["aud"], str):
         raise IdentityError("令牌类型错误")
+    if not isinstance(t.get("act"), dict) or not isinstance(t.get("scope"), str) or not isinstance(t["sub"], str):
+        raise IdentityError("令牌类型错误")
     with db(SCHEMA) as c:
         a = _agent(c, t["act"]["sub"])
         if t["epoch"] != a["epoch"]:
             raise IdentityError("令牌已吊销")
-    if scope and scope not in t["scope"].split():
+    if t["sub"] != t["act"]["sub"]:  # on behalf of a person: that person must still be active
+        try:
+            people.get(t["sub"])
+        except people.PeopleError as e:
+            raise IdentityError("令牌代表的用户已停用") from e
+    if scope and scope not in t["scope"].split(" "):
         raise IdentityError(f"令牌没有范围 {scope}")
     return t
 
@@ -140,6 +172,8 @@ def restore(agent: str, by: str) -> str:
 
 
 def request_jit(agent: str, audience: str, scope: str, requested_for: str, reason: str) -> str:
+    """One scope for one audience. A request that names several scopes or a catch-all is refused."""
+    _valid(audience, [scope])
     with db(SCHEMA) as c:
         _agent(c, agent)
         jid = new_id("JIT")
@@ -160,6 +194,7 @@ def approve_jit(jid: str, approver: str) -> None:
     who = people.get(approver)
     with db(SCHEMA) as c:
         r = pending_jit(jid)
+        _valid(r["audience"], [r["scope"]])  # a row from before scopes were checked is not approved
         if approver == r["requested_for"] or who["role"] not in ("security", "admin"):
             raise IdentityError("批准人不能是受益用户，且必须是安全角色（IAM-08）")
         c.execute("UPDATE jit SET state='approved', approver=?, until=? WHERE id=?", (approver, time.time() + JIT_TTL, jid))

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { convert, titleOf } from './md2data.mjs';
 import { sourcesHash } from './sources.mjs';
 import { readTerms, annotate, targets } from './terms.mjs';
+import { load as loadRadar, page as radarPage, chapterSection, FILE as RADAR_FILE } from './radar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -20,6 +21,7 @@ const NAV = [
   ['p4', '第四篇 · 落地与评估', ['17', '18', '19']],
   ['p5', '第五篇 · 产研全流程与外部边界', ['20', '21']],
   ['p6', '第六篇 · AI 赋能安全', ['22', '23', '24', '25', '26', '27', '28', '29']],
+  ['industry', '行业专项解决方案', 'industries'],
   ['d1', '产品总览', ['products/P00-overview.md']],
   ['d2', '分类介绍', ['P01', 'P02', 'P03', 'P04', 'P05', 'P06']],
   ['d3', '设计、验证、选型与风险', ['P07', 'P08', 'P09', 'P10']],
@@ -35,6 +37,7 @@ const LABS = [
   ['attack-path-simulator', '攻击路径模拟器'],
   ['trust-risk-matrix', '信任 × 风险决策矩阵'],
   ['maturity-assessment', '成熟度自评'],
+  ['financial-review', '金融 Agent 安全评估中心'],
   ['scenario-scoping', '使用场景定级与控制选取'],
 ].filter(([f]) => fs.existsSync(path.join(ROOT, 'interactive', f + '.html')));
 
@@ -42,6 +45,7 @@ const idOf = file => {
   if (file === 'README.md') return 'home';
   if (file === 'docs/WRITING-GUIDE.md') return 'guide';
   let m;
+  if ((m = file.match(/^industries\/I(\d\d)-/))) return 'i' + m[1];
   if ((m = file.match(/^chapters\/(\d\d)-/))) return 'c' + m[1];
   if ((m = file.match(/^products\/P(\d\d)-/))) return 'p' + m[1];
   if ((m = file.match(/^templates\/T(\d\d)-/))) return 't' + m[1];
@@ -66,8 +70,11 @@ const linkProducts = html => html.split(/(?=<h[23]>)/).map(sec => {
   return sec.split(/(<(a|pre|code|h[1-6])\b[\s\S]*?<\/\2>|<[^>]+>)/).map((s, i) => i % 3 === 2 ? '' : i % 3 ? s :
     s.replace(/(?<![\w-])K\d\d(?!\w)/g, k => products[k] && k !== own ? `<a class="kref" href="#${products[k].join('/')}" data-nav="${products[k].join('/')}">${k}</a>` : k)).join('');
 }).join('');
-const mdMap = {};
+const mdMap = { 'radar/README.md': 'radar' };
 for (const [f] of order) mdMap[f] = idOf(f);
+// The 研究动态 page comes right after the home page; it is built from radar/items.json, not from a Markdown file.
+nav.find(g => g.key === 'start').items.splice(1, 0, 'radar');
+const radar = loadRadar(ROOT), chapterFile = nn => path.basename(top.find(f => f.startsWith(`chapters/${nn}-`)));
 
 // Product pages define each component once: K07 in any text links to its section.
 const products = {};
@@ -76,10 +83,13 @@ for (const [f] of order) if (f.startsWith('products/')) for (const m of rd(f).ma
 const pictures = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'figures')).map(f => ['figures/' + f, rd('figures/' + f)]));
 const docs = {}, TERMS = readTerms(ROOT, idOf);
 for (const [file, group] of order) {
-  const md = rd(file);
   const id = idOf(file);
+  const latest = /^c\d\d$/.test(id) ? chapterSection(radar, id.slice(1)) : '';
+  const md = rd(file) + (latest ? '\n\n' + latest : '');
   docs[id] = { id, file, title: titleOf(md), group, html: annotate(linkProducts(convert(md, file, mdMap, { pictures })), id, TERMS) };
 }
+docs.radar = { id: 'radar', file: RADAR_FILE, title: '研究动态', group: 'start',
+  html: annotate(linkProducts(convert(radarPage(radar, chapterFile), 'radar/README.md', mdMap, { pictures })), 'radar', TERMS) };
 
 // Tool cards: read groups, numbers, descriptions and tags from interactive/index.html.
 const LAB_META = new Map();

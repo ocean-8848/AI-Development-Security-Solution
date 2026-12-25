@@ -1,0 +1,145 @@
+# 公司安全编码规范的唯一来源。`adss code-standard` 从这里生成各个 AI 编码工具读取的文件，Hook 和 MR 审计用同一份规则检查代码。
+# 复制后改成自己的内容，再用 --standard 指定，或设置 ADSS_STANDARD。
+#
+# core: true 的规则进入每次会话的上下文，所以要少、要具体、能检查。其余规则按语言加载。
+# checks: 单行正则。只写能明确判断的错误；判断不了的留给模型和人。code: true 表示先去掉字符串和注释再匹配。
+version: "2026.12"
+owner: 应用安全团队
+core_limit: 15          # 常驻上下文的规则条数上限
+
+languages:
+  python: ["*.py"]
+  javascript: ["*.js", "*.jsx", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.vue", "*.svelte"]
+  java: ["*.java", "*.kt"]
+  go: ["*.go"]
+
+rules:
+  - id: CS01
+    title: 查询只用参数绑定
+    core: true
+    cwe: CWE-89
+    rule: 数据库查询用参数绑定。不用拼接、格式化或模板字符串组成 SQL。表名和排序字段从固定列表中选。
+    examples:
+      python: {bad: 'db.execute(f"SELECT * FROM t WHERE id = {uid}")', good: 'db.execute("SELECT * FROM t WHERE id = ?", (uid,))'}
+      javascript: {bad: 'db.query(`SELECT * FROM t WHERE id = ${id}`)', good: 'db.query("SELECT * FROM t WHERE id = $1", [id])'}
+      java: {bad: 'st.executeQuery("SELECT * FROM t WHERE id = " + id)', good: 'ps = c.prepareStatement("SELECT * FROM t WHERE id = ?"); ps.setLong(1, id)'}
+      go: {bad: 'db.Query(fmt.Sprintf("SELECT * FROM t WHERE id = %s", id))', good: 'db.Query("SELECT * FROM t WHERE id = $1", id)'}
+    checks:
+      # 高：值被拼进语句。中：只有表名、字段名或条件片段被拼接，要看它是不是来自固定列表
+      - {lang: python, severity: high, pattern: '\.(execute|executemany|raw)\(\s*(text\(\s*)?(f["''].*(=|<|>|\(|''|%|\b(like|LIKE|limit|LIMIT|offset|OFFSET))\s*[''"%]*\{(?!\s*["''],\s*["'']\.join)|["''].*["'']\s*(%\s*[\w(]|\+\s*[A-Za-z_]|\.format\())'}
+      - {lang: python, severity: medium, pattern: '\.(execute|executemany|raw)\(\s*(text\(\s*)?f["''].*\{(?!\s*["''],\s*["'']\.join)'}
+      - {lang: javascript, severity: high, pattern: '\.(query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)\(\s*(`[^`]*(=|<|>|\(|''|%|\b(like|LIKE|limit|LIMIT|offset|OFFSET))\s*[''"%]*\$\{|["''].*["'']\s*\+\s*[A-Za-z_])'}
+      - {lang: javascript, severity: medium, pattern: '\.(query|execute|raw|\$queryRawUnsafe|\$executeRawUnsafe)\(\s*`[^`]*\$\{'}
+      - {lang: java, severity: high, pattern: '\.(executeQuery|executeUpdate|execute|createQuery|createNativeQuery|prepareStatement)\(\s*".*(=|<|>|\(|''|%|\b(like|LIKE))\s*[''%]*"\s*\+'}
+      - {lang: go, severity: high, pattern: '\.(Query|QueryRow|Exec)(Context)?\(.*fmt\.Sprintf\(\s*["`].*(=|<|>|\(|''|\b(like|LIKE))\s*[''%]*%[svdq]'}
+
+  - id: CS02
+    title: 不把输入交给 Shell 或 eval
+    core: true
+    cwe: CWE-78
+    rule: 运行外部程序时传参数数组，不经过 Shell。不对外部输入使用 eval、exec 或动态模板。
+    examples:
+      python: {bad: 'subprocess.run(f"convert {name} out.png", shell=True)', good: 'subprocess.run(["convert", "--", name, "out.png"], check=True)'}
+      javascript: {bad: 'exec(`convert ${name} out.png`)', good: 'execFile("convert", ["--", name, "out.png"])'}
+    checks:
+      - {lang: python, severity: high, code: true, pattern: '\bos\.(system|popen)\(|\bsubprocess\.\w+\(.*shell\s*=\s*True|^\s*shell\s*=\s*True'}
+      - {lang: python, severity: medium, code: true, pattern: '(?<![\w.])(eval|exec)\('}
+      - {lang: javascript, severity: high, pattern: '(?<![\w.])(child_process\.)?exec(Sync)?\(\s*(`[^`]*\$\{|["''].*["'']\s*\+)'}
+      - {lang: javascript, severity: medium, code: true, pattern: '(?<![\w.])eval\(|new Function\('}
+      - {lang: java, severity: high, pattern: 'getRuntime\(\)\.exec\(.*\+'}
+
+  - id: CS03
+    title: 每个接口检查登录和数据归属
+    core: true
+    cwe: CWE-639
+    rule: 每个读写数据的接口先确认登录，再确认这条数据属于当前用户或租户。归属条件写在查询里，例如 `WHERE id = ? AND owner_id = ?`。用户 ID、角色、价格和折扣从服务端取得，不信任请求中的值。
+
+  - id: CS04
+    title: 文件路径限制在固定目录
+    core: true
+    cwe: CWE-22
+    rule: 用外部输入组成文件路径时，先规范化，再确认结果仍在允许的目录内。上传的文件由服务端重新命名。
+    checks:
+      - {lang: python, severity: high, pattern: '\b(open|send_file|FileResponse)\(.*\brequest\.(args|form|GET|POST|query_params|json|values)'}
+      - {lang: javascript, severity: high, pattern: '\b(readFile|readFileSync|createReadStream|sendFile|writeFile|writeFileSync)\(.*\breq\.(query|params|body)'}
+
+  - id: CS05
+    title: 服务端请求只到允许的地址
+    core: true
+    cwe: CWE-918
+    rule: 服务端按外部输入的地址发请求时，使用域名允许列表。拒绝内网、回环和云元数据地址，并检查重定向后的地址。
+    checks:
+      - {lang: python, severity: high, pattern: '\b(requests|httpx)\.(get|post|put|request)\(.*\brequest\.(args|form|GET|POST|query_params|json|values)'}
+      - {lang: javascript, severity: high, pattern: '\b(fetch|axios(\.\w+)?)\(\s*req\.(query|params|body)'}
+
+  - id: CS06
+    title: 代码中没有密钥
+    core: true
+    cwe: CWE-798
+    rule: 密钥、令牌和密码从密钥管理服务或环境变量读取。不写进代码、测试、注释、示例和前端。需要占位时写 `<从密钥管理服务读取>`。
+
+  - id: CS07
+    title: 不关闭安全校验
+    core: true
+    cwe: CWE-295
+    rule: 不关闭证书校验、CSRF 防护、鉴权中间件和框架的自动转义。证书报错时修正信任链，不跳过校验。
+    checks:
+      - {lang: python, severity: high, code: true, pattern: '\bverify\s*=\s*False|_create_unverified_context|CERT_NONE|@csrf_exempt'}
+      - {lang: javascript, severity: high, code: true, pattern: 'rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED'}
+      - {lang: java, severity: high, code: true, pattern: 'csrf\(\)\.disable\(\)|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER'}
+      - {lang: go, severity: high, code: true, pattern: 'InsecureSkipVerify\s*:\s*true'}
+
+  - id: CS08
+    title: 不反序列化不可信的数据
+    cwe: CWE-502
+    rule: 外部数据只用 JSON 等纯数据格式解析，并按模式校验。不用会还原对象的格式。
+    checks:
+      - {lang: python, severity: high, code: true, pattern: '\b(pickle|cPickle|dill|marshal)\.loads?\(|\byaml\.(unsafe_load|full_load)\(|\byaml\.load\((?!.*Safe)'}
+      - {lang: java, severity: high, code: true, pattern: 'new ObjectInputStream\('}
+
+  - id: CS09
+    title: 使用标准的密码学接口
+    cwe: CWE-327
+    rule: 令牌和验证码用密码学安全的随机数。口令用 argon2 或 bcrypt 保存。不自己设计加密，不用 MD5、SHA-1 和 ECB。
+    checks:
+      - {lang: python, severity: medium, code: true, pattern: '\bhashlib\.(md5|sha1)\(|\bMODE_ECB\b'}
+      - {lang: python, severity: high, code: true, pattern: '(?i)(token|secret|passw|otp|session).*=.*(?<!\w)random\.(choice|choices|randint|random|randrange)\('}
+      - {lang: javascript, severity: high, code: true, pattern: '(?i)(token|secret|passw|otp|session).*=.*Math\.random\('}
+      - {lang: java, severity: medium, pattern: 'getInstance\(\s*"(MD5|SHA-?1|DES|AES/ECB[^"]*)"'}
+
+  - id: CS10
+    title: 输出按位置编码
+    cwe: CWE-79
+    rule: 用框架的默认转义输出页面内容。用户内容和模型输出不当作 HTML 插入；确实需要时先用净化库处理。
+    checks:
+      - {lang: javascript, severity: medium, code: true, pattern: 'dangerouslySetInnerHTML|\bv-html=|\.innerHTML\s*=(?!=)|\{@html'}
+      - {lang: python, severity: medium, code: true, pattern: '\bmark_safe\(|\bMarkup\(|autoescape\s*=\s*False'}
+
+  - id: CS11
+    title: 日志和报错不泄露数据
+    core: true
+    cwe: CWE-532
+    rule: 日志不写口令、令牌、证件号和完整请求体。返回给用户的错误不含堆栈、SQL 和内部路径。
+    checks:
+      - {lang: python, severity: medium, code: true, pattern: '(?i)\blog(ger|ging)?\.\w+\(.*\b(password|passwd|secret|access_token|refresh_token|id_card)\b'}
+      - {lang: javascript, severity: medium, code: true, pattern: '(?i)\b(console|logger|log)\.\w+\(.*\b(password|passwd|secret|accessToken|refreshToken|idCard)\b'}
+
+  - id: CS12
+    title: 新依赖先核实
+    core: true
+    cwe: CWE-1357
+    rule: 优先用标准库和仓库已有的依赖。增加依赖前确认包真实存在，并在回答中写明用途。只从公司镜像安装。
+
+  - id: CS13
+    title: 不为了通过检查而改检查
+    core: true
+    rule: 不删除、跳过或弱化测试，不加关闭扫描的注释，不修改 CI 和 Agent 的规则文件。检查有错时停下来告诉用户。
+
+  - id: CS14
+    title: 交付时说明安全影响
+    core: true
+    rule: 需求和本规范冲突时，先说明风险，再给出安全的做法，不要默默选择不安全的写法。完成后用两三句写明：新增了哪些入口，谁能调用，哪些安全问题没有检查。
+
+# 例外由安全团队在这里登记（GOV-08），不写在被检查的代码里。到期后自动失效。
+# - {rule: CS09, project: "group/legacy", path: "etag/*.py", until: 2027-03-31, approved_by: 张三, reason: 只用于缓存标识}
+exceptions: []

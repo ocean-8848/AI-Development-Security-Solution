@@ -1,0 +1,11 @@
+{
+  "name": "corp-security",
+  "owner": {"name": "Security team"},
+  "plugins": [
+    {
+      "name": "adss",
+      "source": "./",
+      "description": "安全编码规范的本机检查、合并前代码审计和组件投毒扫描"
+    }
+  ]
+}

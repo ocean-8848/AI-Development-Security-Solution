@@ -238,7 +238,7 @@ var SCENARIOS = [
       { lb: '提取密钥', t: '历史提交中的密钥可以被读取', d: '密钥仍然有效，并且能直接部署到生产环境。', tags: ['L4'], block: ['iam-nosecret'] },
       { lb: '影响生产', t: '持有密钥的人修改生产环境', d: '同一个密钥既能读代码，又能部署。', tags: ['R3'], block: ['cld-split'] }
     ],
-    detect: { stage: 3, at: 'T+15 分钟', rule: '单个 Agent 1 小时内向一个域名上传 > 10 MB（UC-14）' },
+    detect: { stage: 3, at: 'T+15 分钟', rule: '单个 Agent 1 小时内上传合计 > 10 MB（UC-14）' },
     impact: '核心代码和提交历史（L3）离开企业；历史密钥（L4）可用于生产环境。',
     respWith: 'T+20 分钟停用 Agent 并更换仓库历史中的密钥。代码已上传的部分无法收回（示例）。',
     respWithout: '没有检测信号触发响应。约 T+60 天看到公开报道后才排查（示例）。' }

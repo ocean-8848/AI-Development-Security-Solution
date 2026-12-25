@@ -32,11 +32,21 @@ def lock_load() -> dict:
 
 
 def lock_put(key: str, value: dict) -> None:
-    data = lock_load()
-    data[key] = {**value, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    tmp = home() / "lock.json.tmp"
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
-    tmp.replace(home() / "lock.json")
+    """Read, change and replace lock.json under an exclusive lock, so two installs at once both stay recorded.
+    The file is written to a private temporary file (0600) and renamed into place."""
+    import fcntl
+    with open(os.open(home() / "lock.json.lock", os.O_RDWR | os.O_CREAT, 0o600)) as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        data = lock_load()
+        data[key] = {**value, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        fd, tmp = tempfile.mkstemp(dir=home(), prefix="lock.json.", suffix=".tmp")  # mode 0600
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, home() / "lock.json")
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
 
 def gate_verdict(report: Report, accept_risk: bool, name: str) -> str:
@@ -152,8 +162,14 @@ def scan_mcp(name: str, server: dict, llm: str) -> tuple[Report, dict]:
 
 
 def install_mcp(name: str, server: dict, client: str, scope: str, llm: str, accept_risk: bool) -> None:
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
-        raise InstallError("Server 名称只允许字母、数字、- 和 _")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):  # a leading - would be read as an option of the client
+        raise InstallError("Server 名称只允许字母、数字、- 和 _，并以字母或数字开头")
+    if "url" in server:
+        u = server["url"]
+        if not isinstance(u, str) or not re.fullmatch(r"https://[^\s]+", u):
+            raise InstallError("远程 MCP Server 的地址必须是 https:// 开头，且不含空白")
+    elif not isinstance(server.get("command"), str) or not server["command"] or server["command"].startswith("-"):
+        raise InstallError("启动命令无效")
     report, info = scan_mcp(name, server, llm)
     show(report)
     by = gate_verdict(report, accept_risk, name)

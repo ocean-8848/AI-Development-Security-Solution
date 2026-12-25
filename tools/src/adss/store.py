@@ -39,9 +39,12 @@ def db(schema: str = "", write: bool = True):
     """One transaction. `schema` holds the CREATE TABLE IF NOT EXISTS statements of the calling component.
 
     A nested call in the same thread joins the open transaction, so components can call each other.
-    With write=False it only reads, and does not wait until another writer is done.
+    With write=False it only reads, and does not wait until another writer is done. A write nested in a read is refused.
     """
     if con := getattr(_local, "con", None):
+        if write and not getattr(_local, "write", False):
+            # A read transaction holds a shared lock; upgrading it inside the same transaction can deadlock with another writer.
+            raise RuntimeError("不能在只读事务中写入：请在最外层用 db(write=True) 打开事务")
         for stmt in filter(str.strip, schema.split(";")):
             con.execute(stmt)
         yield con
@@ -51,8 +54,13 @@ def db(schema: str = "", write: bool = True):
     con.row_factory = sqlite3.Row
     try:
         os.chmod(path, 0o600)
+        con.execute("PRAGMA busy_timeout=10000")
+        if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+            # WAL lets readers go on while one writer commits, so several instances on one host do not block each other.
+            if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
+                raise RuntimeError("无法为共享状态库启用 WAL 日志模式")
         con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        _local.con = con
+        _local.con, _local.write = con, write
         for stmt in filter(str.strip, schema.split(";")):
             con.execute(stmt)
         yield con
@@ -62,7 +70,7 @@ def db(schema: str = "", write: bool = True):
             con.execute("ROLLBACK")
         raise
     finally:
-        _local.con = None
+        _local.con, _local.write = None, False
         con.close()
 
 
@@ -95,8 +103,10 @@ class Audit:
 
     def write(self, **entry) -> dict:
         import fcntl
-        with open(self.path, "ab+") as f:
+        with open(os.open(self.path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600), "ab+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
+            if os.fstat(f.fileno()).st_mode & 0o077:  # a log made by an older version: the audit log is not for other users (DET-07)
+                os.fchmod(f.fileno(), 0o600)
             last = self._last_line(f)
             entry = {"time": now_iso(), **entry, "prev": sha(last) if last else ""}
             f.write(canonical(entry).encode("utf-8", "backslashreplace") + b"\n")
