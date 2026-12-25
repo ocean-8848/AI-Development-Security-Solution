@@ -1,6 +1,7 @@
 """K01 asset inventory and intake. The level follows from the answers; nobody types it in."""
 from __future__ import annotations
 
+import getpass
 import json
 import time
 from collections import namedtuple
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from . import people
+from . import gate, people
 from .models import printable
 from .store import canonical, db, emit, rows
 
@@ -35,36 +36,98 @@ class AssetError(ValueError):
 Validity = namedtuple("Validity", "ok reason text")  # reason: valid | unregistered | wrong_type | not_approved | review_due | exception_ended
 
 
-def _is_public(card: dict) -> bool:
-    """`exposure` (internal | partner | public) is the finer answer. Any other value, for example 待确认, counts as public, and so does a missing answer."""
-    if card.get("exposure") is None:
-        return card.get("public") is not False
-    return card["exposure"] not in ("internal", "partner") or card.get("public") is True
+# The three facts of the level that nobody can read from a tool list or a data scan, as the page and T01 name them.
+FACTS = (("exposure", "面向公众开放"), ("affects_people_or_money", "输出直接影响资金、法律权益或人身安全"), ("in_business_process", "输出进入业务流程"))
+
+
+def answer(card: dict, key: str) -> tuple[str, str]:
+    """(yes | no | unconfirmed, the written reason). Only an explicit no with a reason in `reasons` is a no. The grade reads unconfirmed as yes.
+    `exposure` (internal | partner | public) is the finer answer for `public`; a card may have either."""
+    if key == "exposure" and card.get("exposure") is not None:
+        yes, no = card["exposure"] == "public" or card.get("public") is True, card["exposure"] in ("internal", "partner")
+    else:
+        v = card.get("public" if key == "exposure" else key)
+        yes, no = v is True, v is False
+    reason = card["reasons"].get(key) if isinstance(card.get("reasons"), dict) else None
+    reason = reason.strip() if isinstance(reason, str) else ""
+    return "yes" if yes else "no" if no and reason else "unconfirmed", reason
+
+
+def unconfirmed(card: dict) -> list[str]:
+    return [k for k, _ in FACTS if answer(card, k)[0] == "unconfirmed"]
+
+
+def operation_level(card: dict) -> tuple[str, str]:
+    """The highest operation level and where it comes from. A tool on the card counts even when the card claims less (AGT-01)."""
+    said, tools = card.get("max_operation_level", "R3"), card.get("tools")
+    if said not in OPS:
+        raise AssetError("max_operation_level 必须是 R0–R3")
+    if tools is None:
+        return said, "只有申报值，卡片没有工具清单，不能核对"
+    listed = [(t.get("risk"), t.get("name")) if isinstance(t, dict) else (None, t) for t in tools] if isinstance(tools, list) else [(None, "tools")]
+    top, name = max(((r if r in OPS else "R3", str(n)) for r, n in listed), default=("R0", ""))  # a tool without a valid level counts as R3
+    return (top, f"工具 {name} 是 {top}，申报的是 {said}，按工具定级") if top > said else (said, "不低于工具清单中的最高等级")
+
+
+def fact_lines(card: dict) -> list[str]:
+    """What an approver has to see: the answers that decide the level, with their reasons and who wrote them."""
+    word = {"yes": "是", "no": "否", "unconfirmed": "没有确认或没有写依据，按是处理"}
+    out = [f"{name}：{word[a]}{f'。依据：{printable(why, 400)}' if why else ''}" for k, name in FACTS for a, why in [answer(card, k)]]
+    level, source = operation_level(card)
+    return [*out, f"最高操作等级：{level}（{printable(card.get('operation_level_from') or source, 200)}）", f"申报人：{printable(card.get('declared_by') or '没有记录', 100)}"]
 
 
 def grade(card: dict) -> tuple[str, list[str]]:
-    """Handbook chapter 01, section 5. Returns (level, reasons). A missing answer counts as the worst answer."""
-    d, r = card.get("max_data_level", "L4"), card.get("max_operation_level", "R3")
-    if d not in DATA or r not in OPS:
-        raise AssetError("max_data_level 必须是 L1–L4，max_operation_level 必须是 R0–R3")
+    """Handbook chapter 01, section 5. Returns (level, reasons). A missing answer, and a no without a reason, count as the worst answer."""
+    d, (r, source) = card.get("max_data_level", "L4"), operation_level(card)
+    if d not in DATA:
+        raise AssetError("max_data_level 必须是 L1–L4")
     if card.get("vendor_max_data_level", "L4") not in DATA:
         raise AssetError("vendor_max_data_level 必须是 L1–L4")
-    yes = lambda k: card.get(k) is not False  # an empty answer or 待确认 is not a no
-    s3 = [t for ok, t in ((d == "L4", "处理 L4 数据"), (r == "R3", "能执行 R3 操作"), (_is_public(card), "面向公众开放"),
-                          (yes("affects_people_or_money"), "输出直接影响资金、法律权益或人身安全")) if ok]
+    op = f"能执行 {r} 操作" + (f"（{source}）" if r > card.get("max_operation_level", "R3") else "")
+    is_, text = {}, {}
+    for k, name in FACTS:
+        a = answer(card, k)[0]
+        is_[k], text[k] = a != "no", name + ("（没有确认或没有写依据，按是处理）" if a == "unconfirmed" else "")
+    s3 = [t for ok, t in ((d == "L4", "处理 L4 数据"), (r == "R3", op), *((is_[k], text[k]) for k in ("exposure", "affects_people_or_money"))) if ok]
     if s3:
         return "S3", s3
-    s2 = [t for ok, t in ((d == "L3", "处理 L3 数据"), (r == "R2", "能执行 R2 操作"), (yes("in_business_process"), "输出进入业务流程")) if ok]
+    s2 = [t for ok, t in ((d == "L3", "处理 L3 数据"), (r == "R2", op), (is_["in_business_process"], text["in_business_process"])) if ok]
     return ("S2", s2) if s2 else ("S1", ["没有命中 S2 和 S3 条件"])
 
 
+def _checked(card: dict, by: str) -> dict:
+    """The card as it is stored. The policy file of the gateway is read once, here: its tools and local servers correct what the card claims."""
+    card = {**card, "declared_by": by or f"{getpass.getuser()}（操作系统账号，没有登录）"}
+    card.pop("operation_level_from", None)
+    level, source = operation_level(card)
+    if isinstance(card.get("policy_gateway"), str):
+        path = card["policy_gateway"]
+        try:
+            policy = gate.Policy.load(Path(path))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError, gate.PolicyError) as e:
+            raise AssetError(f"读不出策略文件 {path}，不能核对工具的操作等级：{type(e).__name__}。写策略文件的路径；网关不用这种文件时写 true，并在 tools 中列出工具") from e
+        top, name = max(((gate.fixed_risk(t)[0], n) for n, t in policy.tools.items()), default=("R0", ""))
+        if top > level:
+            level, source = top, f"策略文件 {path} 中的 {name} 是 {top}，申报的是 {card.get('max_operation_level', 'R3')}，按策略定级"
+        if any("command" in s for s in policy.servers.values()):  # started by command = a local stdio server
+            card["local_mcp"] = True
+    if level > card.get("max_operation_level", "R3"):
+        card.update(max_operation_level=level, operation_level_from=source)
+    return card
+
+
 def problems(card: dict) -> list[str]:
-    """Combinations that the intake review must not let through unexplained."""
-    out = []
-    if card.get("reads_t4", True) and card.get("max_operation_level", "R3") >= "R2" and not card.get("policy_gateway"):
+    """Combinations that the intake review must not let through unexplained. None of them asks for the level: a control that follows from a
+    technical fact is needed in S1 too (chapter 01, section 5)."""
+    out, (op, _) = [], operation_level(card)
+    if card.get("reads_t4", True) and op >= "R2" and not card.get("policy_gateway"):
         out.append("读取 T4 内容，又能执行 R2 及以上操作，但没有接入策略网关（AGT-07）")
-    if card.get("max_operation_level", "R3") == "R3" and not card.get("human_approval"):
+    if op == "R3" and not card.get("human_approval"):
         out.append("能执行 R3 操作，但没有人工确认（AGT-08）")
+    # Only an agent must answer the question; for other types only an explicit yes counts
+    if card.get("local_mcp", False if card.get("type") != "agent" else None) is not False and not str(card.get("mcp_sandbox") or "").strip():
+        out.append("使用本地 stdio MCP Server，或者没有回答 local_mcp，但没有在 mcp_sandbox 写明隔离方式（AGT-18）")
     if card.get("type") in ("agent", "app") and not card.get("kill_switch"):
         out.append("没有登记止损手段（DET-02）")
     if card.get("autonomy") == "A3" and card.get("reversible") is not True and grade(card)[0] == "S3":
@@ -119,19 +182,21 @@ def lineage(aid: str) -> dict:
             "regraded": a["card"].get("regraded"), "used_by": down}
 
 
-def add(card: dict) -> str:
+def add(card: dict, by: str = "") -> str:
+    """`by` is a person whom the caller has authenticated. Without one, the account of the operating system is recorded."""
     if card.get("type") not in TYPES or not card.get("name"):
         raise AssetError(f"需要 name 和 type（{'、'.join(TYPES)}）")
     owners = card.get("owners") or {}
     if not owners.get("business") or not owners.get("technical"):
         raise AssetError("需要业务责任人和技术责任人（GOV-02）")
+    card = _checked(card, by)
     inherited(card)
     level, why = grade(card)
     with db(SCHEMA) as c:
         n = c.execute("SELECT count(*) FROM assets WHERE type=?", (card["type"],)).fetchone()[0] + 1
         aid = f"AI-{TYPES[card['type']]}-{n:04d}"
         c.execute("INSERT INTO assets VALUES(?,?,?,?,?,'review',NULL,NULL)", (aid, card["type"], card["name"], canonical(card), level))
-    emit("asset_added", "assets", asset=aid, level=level, reasons=why)
+    emit("asset_added", "assets", asset=aid, level=level, reasons=why, user=card["declared_by"])
     return aid
 
 
@@ -157,16 +222,16 @@ def _signs_as(role: str, asset: dict, who: dict) -> bool:
     return who["person"] == asset["card"]["owners"]["business"] if role == "owner" else who["role"] == role
 
 
-def change(aid: str, **fields) -> str:
+def change(aid: str, by: str = "", **fields) -> str:
     """Any change of model, tools, data or exposure sends the asset back to review (GOV-12)."""
     a = get(aid)
-    card = {**a["card"], **fields}
+    card = _checked({**a["card"], **fields}, by)
     inherited(card)
     level, _ = grade(card)
     with db(SCHEMA) as c:
         c.execute("UPDATE assets SET card=?, level=?, state='review' WHERE id=?", (canonical(card), level, a["id"]))
         c.execute("DELETE FROM asset_approvals WHERE asset=?", (a["id"],))
-    emit("asset_changed", "assets", asset=a["id"], fields=sorted(fields), level_before=a["level"], level=level)
+    emit("asset_changed", "assets", asset=a["id"], fields=sorted(fields), level_before=a["level"], level=level, user=card["declared_by"])
     return level
 
 
@@ -296,7 +361,9 @@ def approved(name_or_id: str, kind: str | None = None) -> bool:
 def register(sub) -> None:
     p = sub.add_parser("asset", help="K01 资产清单与准入")
     s = p.add_subparsers(dest="action", required=True)
-    s.add_parser("add", help="从 YAML 资产卡片登记").add_argument("card", type=Path)
+    x = s.add_parser("add", help="从 YAML 资产卡片登记")
+    x.add_argument("card", type=Path)
+    x.add_argument("--by", default="", help="申报人，本人在终端登录；不写时记录操作系统账号")
     s.add_parser("show").add_argument("id")
     for n in ("approve", "reject", "retire"):
         x = s.add_parser(n)
@@ -324,14 +391,22 @@ def register(sub) -> None:
     def run(a) -> int:
         if a.action == "add":
             card = yaml.safe_load(a.card.read_text("utf-8"))
-            aid = add(card)
+            if a.by:
+                people.login(a.by)
+            aid = add(card, a.by)
             r = get(aid)
-            print(f"{aid}  {r['level']}：{'；'.join(grade(card)[1])}")
-            for x in problems(card):
+            print(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
+            for x in fact_lines(r["card"]):
+                print("  ", x)
+            for x in problems(r["card"]):
                 print("  ⛔", x)
         elif a.action == "show":
-            print(yaml.safe_dump({**get(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
+            print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
         elif a.action == "approve":
+            r = get(a.id)
+            print(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
+            for x in fact_lines(r["card"]):  # before the passphrase: the approver confirms these answers too
+                print("  ", x)
             people.login(a.by)
             print(approve(a.id, a.by))
         elif a.action in ("reject", "retire"):

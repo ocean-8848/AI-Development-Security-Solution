@@ -3,9 +3,15 @@ name: refund-assistant          # 与 gateway.yaml 的 agent、modelgw.yaml 和 
 type: agent
 owners: {business: own, technical: ann}
 max_data_level: L3
-max_operation_level: R2
+max_operation_level: R2          # 不低于工具的最高等级。policy_gateway 写策略文件的路径时，程序读文件核对
 public: true
 affects_people_or_money: true
 in_business_process: true
+# reasons:                      # 上面三项回答 false 时，每一项都写依据。没有依据的按 true 定级
+#   exposure: 只对本部门 12 人开放，入口在内网（对应 public）
+#   affects_people_or_money: ……
+#   in_business_process: ……
+local_mcp: true                 # gateway.yaml 用 command 启动两个本地 Server
+mcp_sandbox: 每个 Server 单独一个容器，只读挂载，不挂载凭证目录   # 示例的写法。演示脚本没有用容器，demo_servers.py 只返回固定的数据
 reads_t4: true
 kill_switch: true

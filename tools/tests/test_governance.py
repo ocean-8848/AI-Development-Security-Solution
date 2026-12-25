@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import jwt
 import pytest
-from conftest import approvals
+from conftest import REASONS, approvals
 
 from adss import assets, identity, people, secretstore
 from adss.keys import signing_key
@@ -13,7 +13,7 @@ from adss.store import Audit, db
 
 PW = "correct horse battery"
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
-        "public": False, "affects_people_or_money": False, "in_business_process": True, "reads_t4": True, "policy_gateway": True, "kill_switch": "adss gate kill"}
+        "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "adss gate kill"}
 
 
 @pytest.fixture
@@ -30,6 +30,68 @@ def test_grade(change, level):
 
 def test_missing_answers_are_worst_case():
     assert assets.grade({})[0] == "S3"
+
+
+LOW = {**CARD, "max_data_level": "L2", "max_operation_level": "R0", "in_business_process": False}
+POLICY = "agent: refund\nservers: {s: {%s}}\ntools: {s.t: {risk: R2, external: false, change: none%s}}\n"
+
+
+@pytest.mark.parametrize("tools,op,level", [
+    ([{"name": "pay", "risk": "R3"}, {"name": "see", "risk": "R0"}], "R3", "S3"), ([{"name": "mail", "risk": "R2"}], "R2", "S2"),
+    ([{"name": "new"}], "R3", "S3"), (["pay"], "R3", "S3"), ([{"name": "see", "risk": "R0"}], "R0", "S1"), ([], "R0", "S1")])
+def test_agt01_a_card_cannot_claim_less_than_its_tools(tools, op, level):
+    a = assets.get(assets.add({**LOW, "tools": tools}))
+    assert (a["card"]["max_operation_level"], a["level"]) == (op, level)
+    assert (op == "R0") == ("operation_level_from" not in a["card"]) and (op == "R0" or "申报的是 R0" in "".join(assets.fact_lines(a["card"])))
+
+
+def test_agt01_a_card_cannot_claim_less_than_its_policy(tmp_path):
+    p = tmp_path / "p.yaml"
+    p.write_text(POLICY % ("url: 'https://x'", ", reversible: true"))
+    aid = assets.add(LOW)
+    assert assets.get(aid)["level"] == "S1"
+    assert assets.change(aid, policy_gateway=str(p)) == "S2"
+    p.write_text(POLICY % ("url: 'https://x'", ""))  # nobody says that it can be undone
+    assert assets.change(aid, policy_gateway=str(p)) == "S3" and "s.t 是 R3" in assets.get(aid)["card"]["operation_level_from"]
+    with pytest.raises(assets.AssetError, match="读不出策略文件"):
+        assets.change(aid, policy_gateway=str(tmp_path / "gone.yaml"))
+
+
+def test_agt18_a_local_server_needs_isolation_at_every_level(staff, tmp_path):
+    p = tmp_path / "p.yaml"
+    p.write_text((POLICY % ("command: x", "")).replace("R2", "R0"))
+    aid = assets.add({**LOW, "policy_gateway": str(p)})  # the card says local_mcp: false, the policy starts one
+    assert assets.get(aid)["level"] == "S1" and assets.get(aid)["card"]["local_mcp"] is True
+    with pytest.raises(assets.AssetError, match="AGT-18"):
+        assets.approve(aid, "biz2")
+    assets.change(aid, mcp_sandbox="容器，只读挂载")
+    assert assets.approve(aid, "biz2") == "approved"
+    agent = {k: v for k, v in LOW.items() if k != "local_mcp"}
+    assert any("AGT-18" in x for x in assets.problems(agent)) and not any("AGT-18" in x for x in assets.problems({**agent, "local_mcp": False}))
+    assert not any("AGT-18" in x for x in assets.problems({**agent, "type": "model"}))
+
+
+@pytest.mark.parametrize("fact,level", [("exposure", "S3"), ("affects_people_or_money", "S3"), ("in_business_process", "S2")])
+def test_gov03_a_no_needs_its_reason(fact, level):
+    assert assets.grade(LOW)[0] == "S1"
+    for reasons in ({k: v for k, v in REASONS.items() if k != fact}, {**REASONS, fact: " "}, {**REASONS, fact: True}):
+        assert assets.grade({**LOW, "reasons": reasons})[0] == level
+    assert assets.grade({**LOW, "reasons": None})[0] == assets.grade({**LOW, "reasons": "都不是"})[0] == "S3"
+
+
+def test_gov03_the_approver_sees_the_facts_and_who_declared_them(staff, person, monkeypatch):
+    aid = assets.add({**LOW, "reasons": {**REASONS, "exposure": "只对财务部 8 人开放"}}, by="dev")
+    order = []
+    monkeypatch.setattr(people, "login", lambda who: order.append(who))
+    code, out = person("asset", "approve", aid, "--by", "biz2")
+    assert code == 0 and "只对财务部 8 人开放" in out and out.count("依据：") == 3 and "申报人：dev" in out and order == ["biz2"]
+    monkeypatch.setattr(people, "login", lambda who: (_ for _ in ()).throw(people.PeopleError("no")))
+    assert "依据：" in person("asset", "approve", aid, "--by", "biz2")[1]  # shown before the passphrase
+    code, out = person("asset", "show", aid)
+    assert "只对财务部 8 人开放" in out and "申报人：dev" in out
+    assets.change(aid, max_data_level="L1")
+    assert "没有登录" in assets.get(aid)["card"]["declared_by"]
+    assert [e["user"] for e in Audit().read() if e["event"] in ("asset_added", "asset_changed")][0] == "dev"
 
 
 def test_intake_flow(staff):
@@ -264,7 +326,7 @@ def test_secret_scan_tree_and_history(tmp_path):
 
 
 def test_derived_assets_inherit_the_highest_level_of_their_sources():
-    base = {"owners": {"business": "own", "technical": "ann"}, "max_operation_level": "R0", "public": False, "affects_people_or_money": False}
+    base = {"owners": {"business": "own", "technical": "ann"}, "max_operation_level": "R0", "public": False, "affects_people_or_money": False, "reasons": REASONS}
     assets.add({**base, "type": "kb", "name": "crm-export", "max_data_level": "L3"})
     assets.add({**base, "type": "kb", "name": "faq", "max_data_level": "L1"})
     with pytest.raises(assets.AssetError, match="L3"):

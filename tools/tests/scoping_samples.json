@@ -1,8 +1,12 @@
 [
-  {"name": "内部个人参考", "level": "S1", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "no"}},
-  {"name": "内部业务流程", "level": "S2", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "yes"}},
-  {"name": "面向公众", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "public", "affects_people_or_money": false, "in_business_process": "no"}},
-  {"name": "合作方个人参考", "level": "S1", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "partner", "affects_people_or_money": false, "in_business_process": "no"}},
-  {"name": "没有写明用途", "level": "S2", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "unknown"}},
-  {"name": "没有写明开放范围", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "unknown", "affects_people_or_money": false, "in_business_process": "no"}}
+  {"name": "内部个人参考", "level": "S1", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["exposure", "affects_people_or_money", "in_business_process"]},
+  {"name": "内部业务流程", "level": "S2", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "yes"}, "reasons": ["exposure", "affects_people_or_money", "in_business_process"]},
+  {"name": "面向公众", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "public", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["exposure", "affects_people_or_money", "in_business_process"]},
+  {"name": "合作方个人参考", "level": "S1", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "partner", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["exposure", "affects_people_or_money", "in_business_process"]},
+  {"name": "没有写明用途", "level": "S2", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "unknown"}, "reasons": ["exposure", "affects_people_or_money", "in_business_process"]},
+  {"name": "没有写明开放范围", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "unknown", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["exposure", "affects_people_or_money", "in_business_process"]},
+  {"name": "开放范围没有依据", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["affects_people_or_money", "in_business_process"]},
+  {"name": "影响人或钱没有依据", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["exposure", "in_business_process"]},
+  {"name": "业务流程没有依据", "level": "S2", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": ["exposure", "affects_people_or_money"]},
+  {"name": "三个否都没有依据", "level": "S3", "facts": {"max_data_level": "L2", "risk": "R0", "exposure": "internal", "affects_people_or_money": false, "in_business_process": "no"}, "reasons": []}
 ]

@@ -21,7 +21,7 @@ import yaml
 from . import guard, secretstore
 from .llm import option
 from .models import Verdict, home, printable
-from .people import at_terminal, human_confirms, human_types, record_approval
+from .people import at_terminal, human_confirms, human_types, login, record_approval
 from .scan import scan_tools, show, tool_fingerprint
 from .store import Audit, canonical, db, in_transaction, sha
 
@@ -43,12 +43,53 @@ class PolicyError(RuntimeError):
 
 # ---------- policy ----------
 
+NO_STORE = "none"
+CHANGES = {"none": "", "delete": "删除", "schema": "结构变更", "permission": "权限变更"}
+
+
 @dataclass
 class ToolPolicy:
+    """`external` and `production` are true, false, or a rule {arg, not_match}: true when the argument does not match. A fact that is not
+    declared counts as the riskier answer (chapter 07, section 4.0.4). `escalate` can only raise the level further."""
     risk: str
-    result_trust: str = "T4"
+    result_trust: str = "T4"            # the best level a result can have, never better than the session or the store
     escalate: list[dict] = field(default_factory=list)
     daily_sum: dict | None = None
+    writes: bool | None = None          # not declared: R2 and R3 write, R0 and R1 do not, by the definition of the levels
+    external: bool | dict | None = None
+    reversible: bool | None = None
+    snapshot: bool = False              # the business tool makes a snapshot before it runs
+    production: bool | dict | None = None
+    change: str | None = None           # one of CHANGES
+    amount_arg: str | None = None       # compared with limits.amount_per_call
+    records_arg: str | None = None      # a number, or a list that is counted; compared with limits.records_per_call
+    store: str | None = None            # the memory or other store that agents write to and this tool uses. "none": the tool uses no such store
+
+
+DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store")
+
+
+def check_facts(name: str, tp) -> None:
+    """Also used by the hub, whose tools carry the same fields."""
+    for k in ("writes", "reversible", "snapshot"):
+        if getattr(tp, k) not in (None, True, False) or isinstance(getattr(tp, k), int) and not isinstance(getattr(tp, k), bool):
+            raise PolicyError(f"{name}：{k} 必须是 true 或 false")
+    for k in ("external", "production"):
+        v = getattr(tp, k)
+        if isinstance(v, dict):
+            if set(v) != {"arg", "not_match"} or not all(isinstance(x, str) for x in v.values()):
+                raise PolicyError(f"{name}：{k} 的规则需要 arg 和 not_match")
+            try:
+                re.compile(v["not_match"])
+            except re.error as e:
+                raise PolicyError(f"{name}：{k} 的 not_match 不是有效的正则表达式") from e
+        elif v is not None and not isinstance(v, bool):
+            raise PolicyError(f"{name}：{k} 必须是 true、false 或规则")
+    if tp.change is not None and tp.change not in CHANGES:
+        raise PolicyError(f"{name}：change 必须是 {'、'.join(CHANGES)}")
+    for k in ("amount_arg", "records_arg", "store"):
+        if (v := getattr(tp, k)) is not None and (not isinstance(v, str) or not v):
+            raise PolicyError(f"{name}：{k} 必须是非空的文字")
 
 
 @dataclass
@@ -63,6 +104,8 @@ class Policy:
     llm_results: bool = False
     drill_rate: float = 0.0
     drills: list[dict] = field(default_factory=list)
+    amount_per_call: float | None = None  # not set: every amount is over the limit
+    records_per_call: float = 100         # chapter 07, section 4.0.4
 
     @classmethod
     def load(cls, path: Path) -> "Policy":
@@ -79,6 +122,7 @@ class Policy:
             tp = tools[name]
             if tp.risk not in MATRIX["T0"] or tp.result_trust not in MATRIX:
                 raise PolicyError(f"{name}：risk 必须是 R0–R3，result_trust 必须是 T0–T4")
+            check_facts(name, tp)
             for rule in tp.escalate:
                 if rule.get("to") not in MATRIX["T0"] or "arg" not in rule or len(set(rule) & {"gt", "not_match"}) != 1:
                     raise PolicyError(f"{name}：escalate 需要 arg、to，以及 gt 或 not_match 之一")
@@ -94,13 +138,23 @@ class Policy:
                 if ACTIONS.index(act) < ACTIONS.index(MATRIX[t][r]):
                     raise PolicyError(f"矩阵 {t} × {r} 只能改得更严格（默认 {MATRIX[t][r]}）")
                 matrix[t][r] = act
-        rate, drills = _load_drills(raw.get("drills"), tools, matrix)
-        return cls(raw["agent"], raw["servers"], tools, trust, matrix,
-                   int((raw.get("limits") or {}).get("calls_per_session", 300)), guard.resource_hosts(raw, "egress_allowlist"),
-                   bool(raw.get("llm_results")), rate, drills)
+        limits = raw.get("limits") or {}
+        if extra := set(limits) - {"calls_per_session", "amount_per_call", "records_per_call"}:
+            raise PolicyError(f"未知的 limits 字段：{', '.join(sorted(extra))}")
+        for k in ("amount_per_call", "records_per_call"):
+            if k in limits and _number(limits[k]) is None:
+                raise PolicyError(f"limits.{k} 必须是非负数")
+        policy = cls(raw["agent"], raw["servers"], tools, trust, matrix,
+                     int(limits.get("calls_per_session", 300)), guard.resource_hosts(raw, "egress_allowlist"), bool(raw.get("llm_results")),
+                     amount_per_call=_number(limits.get("amount_per_call")), records_per_call=_number(limits.get("records_per_call", 100)))
+        policy.drill_rate, policy.drills = _load_drills(raw.get("drills"), policy)
+        return policy
+
+    def risk(self, tool: str, args: dict) -> tuple[str, list[str]]:
+        return effective_risk(self.tools[tool], args, self.amount_per_call, self.records_per_call)
 
 
-def _load_drills(raw: dict | None, tools: dict[str, ToolPolicy], matrix: dict) -> tuple[float, list[dict]]:
+def _load_drills(raw: dict | None, policy: Policy) -> tuple[float, list[dict]]:
     """Test requests that a careful approver refuses. One that can never reach an approver is an error, not a silent gap."""
     if not raw:
         return 0.0, []
@@ -111,10 +165,10 @@ def _load_drills(raw: dict | None, tools: dict[str, ToolPolicy], matrix: dict) -
     for d in raw["requests"]:
         if not isinstance(d, dict) or set(d) != {"tool", "args", "why"} or not isinstance(d["args"], dict) or not d["why"]:
             raise PolicyError("每个测试请求需要 tool、args 和 why")
-        if d["tool"] not in tools:
+        if d["tool"] not in policy.tools:
             raise PolicyError(f"测试请求的工具不在白名单中：{d['tool']}")
-        risk, _ = effective_risk(tools[d["tool"]], d["args"])
-        if not any(row[risk] == "needs_approval" for row in matrix.values()):
+        risk, _ = policy.risk(d["tool"], d["args"])
+        if not any(row[risk] == "needs_approval" for row in policy.matrix.values()):
             raise PolicyError(f"测试请求不会进入人工确认：{d['tool']}（{risk}）")
     return rate, raw["requests"]
 
@@ -129,24 +183,79 @@ def _number(v) -> float | None:
     return n if math.isfinite(n) and n >= 0 else None
 
 
-def effective_risk(tp: ToolPolicy, args: dict) -> tuple[str, list[str]]:
-    """Base risk, raised by arguments. A missing or malformed argument raises it too."""
-    risk, why = tp.risk, []
+def _no_match(rule: dict, args: dict) -> bool:
+    v = args.get(rule["arg"])
+    values = v if isinstance(v, list) else [v]
+    return not values or not all(isinstance(x, str) and re.fullmatch(rule["not_match"], x) for x in values)
+
+
+def _holds(fact: bool | dict | None, args: dict) -> bool:
+    return _no_match(fact, args) if isinstance(fact, dict) else fact is not False
+
+
+def _writes(tp: ToolPolicy) -> bool:
+    return tp.risk >= "R2" or tp.writes is True  # R2 means a side effect, so `writes: false` cannot take it back
+
+
+def _sent_level(tp: ToolPolicy, args: dict) -> str:
+    """The highest data level in the arguments. The address in the target argument says where the data goes, so an e-mail address there is not
+    data; anything else in it is."""
+    target = tp.external["arg"] if isinstance(tp.external, dict) else None
+    rest = guard.check(canonical({k: v for k, v in args.items() if k != target}), "output")
+    where = guard.check(canonical({target: args[target]}), "output") if target in args else None
+    levels = [h.get("level", "L1") for h in rest.hits] + [h.get("level", "L1") for h in (where.hits if where else []) if h.get("name") != "email"]
+    return max(levels, default="L1")
+
+
+def _rules(tp: ToolPolicy, external: bool, production: bool) -> list[tuple[str, str]]:
+    """The rules of chapter 07, section 4.0.4 that need no look at the data: (level, why)."""
+    if not _writes(tp):
+        return []
+    out = []
+    if external:
+        out.append(("R2", "写入企业外部的目标" if tp.external is not None else "没有声明 external，按写入外部处理"))
+    if production and tp.change != "none":
+        missing = [k for k in ("change", "production") if getattr(tp, k) is None]
+        out.append(("R3", f"没有声明 {'、'.join(missing)}，按生产环境的删除或变更处理" if missing else f"生产环境的{CHANGES[tp.change]}"))
+    if tp.reversible is not True and not tp.snapshot:
+        out.append(("R3", "不可撤销，并且没有快照" if tp.reversible is False else "没有声明 reversible，按不可撤销处理"))
+    return out
+
+
+def _raised(base: str, rules: list[tuple[str, str]]) -> tuple[str, list[str]]:
+    """The approver sees every reason for the final level, not only the first."""
+    risk = max([base, *(to for to, _ in rules)])
+    return risk, [f"{reason}，升级到 {to}" for to, reason in rules if to == risk > base]
+
+
+def fixed_risk(tp: ToolPolicy) -> tuple[str, list[str]]:
+    """The level that every call has at least, whatever the arguments. A limit that an argument may exceed does not count: chapter 01, section
+    4.2 lets a small refund with a limit be R2."""
+    return _raised(tp.risk, _rules(tp, tp.external is None or tp.external is True, tp.production is None or tp.production is True))
+
+
+def effective_risk(tp: ToolPolicy, args: dict, amount_max: float | None = None, records_max: float = 100) -> tuple[str, list[str]]:
+    """Base risk, raised by the general rules and then by the tool's own. A missing declaration or argument raises it too."""
+    external, level = _holds(tp.external, args), _sent_level(tp, args)
+    rules = _rules(tp, external, _holds(tp.production, args))
+    if external and level >= "L3":  # also for a query: an outside service receives what its arguments say
+        rules.append(("R3", f"参数含 {level} 数据，" + ("目标在企业外部" if tp.external is not None else "没有声明 external，按发到外部处理")))
+    elif tp.risk == "R2" and level == "L4":
+        rules.append(("R3", "参数含 L4 数据"))
+    if tp.amount_arg:
+        n = _number(args.get(tp.amount_arg))
+        if n is None or amount_max is None or n > amount_max:
+            rules.append(("R3", "策略没有写 limits.amount_per_call，每笔都按超过上限处理" if amount_max is None else f"参数 {tp.amount_arg} 超过单次金额上限 {amount_max:g}，或者不是有效的金额"))
+    if tp.records_arg:
+        v = args.get(tp.records_arg)
+        n = len(v) if isinstance(v, list) else _number(v)
+        if n is None or n > records_max:
+            rules.append(("R3", f"参数 {tp.records_arg} 超过单次记录数上限 {records_max:g}，或者不是有效的数量"))
     for rule in tp.escalate:
-        v = args.get(rule["arg"])
-        if "gt" in rule:
-            n = _number(v)
-            hit = n is None or n > rule["gt"]
-        else:
-            values = v if isinstance(v, list) else [v]
-            hit = not values or not all(isinstance(x, str) and re.fullmatch(rule["not_match"], x) for x in values)
-        if hit and rule["to"] > risk:
-            risk = rule["to"]
-            why.append(f"参数 {rule['arg']} 触发升级到 {rule['to']}")
-    if risk == "R2" and guard.check(canonical(args), "output", min_level="L4").data_level == "L4":
-        risk = "R3"
-        why.append("参数含 L4 数据，升级到 R3")
-    return risk, why
+        n = _number(args.get(rule["arg"])) if "gt" in rule else None
+        if (n is None or n > rule["gt"]) if "gt" in rule else _no_match(rule, args):
+            rules.append((rule["to"], f"参数 {rule['arg']} 超出这个工具的限制"))
+    return _raised(tp.risk, rules)
 
 
 # ---------- state ----------
@@ -156,7 +265,8 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS gate_approvals(id TEXT PRIMARY KEY, sessi
  UNIQUE(session, digest, created));
 CREATE TABLE IF NOT EXISTS gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool));
 CREATE TABLE IF NOT EXISTS gate_killed(agent TEXT PRIMARY KEY, reason TEXT);
-CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);"""
+CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name));"""
 OLD_TABLES = {  # gate.db of earlier versions: table -> how one row goes into the shared database
     "killed": "INSERT OR IGNORE INTO gate_killed(agent, reason) VALUES(:agent, :reason)",
     "approvals": "INSERT OR IGNORE INTO gate_approvals VALUES(:id, :session, :digest, :detail, :created, :status)",
@@ -201,7 +311,7 @@ class State:
             raise RuntimeError("State 不能在未提交的事务中使用")
         import_old_state()
         with db(write=False) as c:
-            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_drills'").fetchone()
+            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_sources'").fetchone()
         if not ready:
             with db(SCHEMA):
                 pass
@@ -262,6 +372,36 @@ class State:
             c.execute("INSERT OR REPLACE INTO gate_spend VALUES(?,?,?,?)", (*key, used + amount))
             return True
 
+    # The source level of business tasks and of stores that agents write to. It outlives every session (chapter 07, section 4.0.3).
+
+    def source_trust(self, kind: str, name: str) -> str | None:
+        with db(write=False) as c:
+            row = c.execute("SELECT trust FROM gate_sources WHERE kind=? AND name=?", (kind, name)).fetchone()
+            return row[0] if row else None
+
+    def lower_source(self, kind: str, name: str, trust: str) -> None:
+        """Only downwards. A store or task that nobody registered may already hold anything, so it is T4."""
+        with db() as c:
+            c.execute("INSERT INTO gate_sources VALUES(?,?,'T4','') ON CONFLICT DO UPDATE SET trust=MAX(trust, ?)", (kind, name, trust))
+
+    def start_task(self, task: str, source: str | None = None, person: str = "", checked: str = "") -> str:
+        """Register a business task and return its level. A task that continues or uses `source` keeps the level of `source`: a new number, a
+        new session or a new format proves nothing. Only a person (authenticated by the caller) who names the independent source against
+        which the object, the action and the final parameters were checked gives a new authorisation, and that one is T1."""
+        if bool(person) != bool(checked.strip()):
+            raise PolicyError("新授权需要两项：核对人，以及核对用的独立来源")
+        with db() as c:
+            if not task.strip() or self.source_trust("task", task):
+                raise PolicyError("任务编号为空，或者已经登记")
+            trust = "T1" if source is None or person else max("T1", self.source_trust("task", source) or "T4")
+            c.execute("INSERT INTO gate_sources VALUES('task',?,?,?)", (task, trust, canonical({"source": source, "person": person, "checked": checked})))
+        return trust
+
+    def empty_store(self, name: str) -> None:
+        """A person confirmed that the store is empty. From here on, its level is the lowest level that was written."""
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO gate_sources VALUES('store',?,'T0','')", (name,))
+
     def kill(self, agent: str, reason: str) -> None:
         with db() as c:
             c.execute("INSERT OR REPLACE INTO gate_killed VALUES(?,?)", (agent, reason))
@@ -305,15 +445,30 @@ class Decision:
 class Engine:
     """Decides on calls for one session. Knows nothing about MCP, so every rule is testable."""
 
-    def __init__(self, policy: Policy, state: State | None = None, audit: Audit | None = None):
-        self.policy, self.state, self.audit = policy, state or State(), audit or Audit()
+    def __init__(self, policy: Policy, state: State | None = None, audit: Audit | None = None, task: str | None = None):
+        """`task`: the business task that this session belongs to. The level of the task goes along into every session."""
+        self.policy, self.state, self.audit, self.task = policy, state or State(), audit or Audit(), task
         self.session = secrets.token_hex(8)
         self.trust = policy.initial_trust
         self.calls = 0
+        if task is not None:
+            if not self.state.source_trust("task", task):
+                raise PolicyError(f"任务没有登记：{printable(task)}。先用 adss gate task <任务编号> 登记")
+            self._sync()
+
+    def _sync(self) -> None:
+        """Another session of the same task may have read something worse in the meantime, and the other way round."""
+        if self.task is not None:
+            self.state.lower_source("task", self.task, self.trust)
+            self.trust = max(self.trust, self.state.source_trust("task", self.task) or "T4")
 
     def decide(self, tool: str, args: dict) -> Decision:
+        self._sync()
         d = self._decide(tool, args)
-        self.audit.write(event="decision", session=self.session, agent=self.policy.agent, tool=tool,
+        tp = self.policy.tools.get(tool)
+        if d.action in ("allow", "allow_log") and tp.store not in (None, NO_STORE) and (_writes(tp) or tp.writes is None):
+            self.state.lower_source("store", tp.store, self.trust)  # before the write, so that a crash cannot lose it
+        self.audit.write(event="decision", session=self.session, **({"task": self.task} if self.task is not None else {}), agent=self.policy.agent, tool=tool,
                          args=guard.redact_object(args), args_sha256=sha(canonical(args)),
                          trust=d.trust, risk=d.risk, action=d.action, reasons=d.reasons, approval=d.approval)
         return d
@@ -328,7 +483,7 @@ class Engine:
         self.calls += 1
         if self.calls > p.calls_per_session:
             return Decision("deny", t, tp.risk, ["超过单会话调用次数上限"])
-        risk, why = effective_risk(tp, args)
+        risk, why = p.risk(tool, args)
         action = p.matrix[t][risk]
         why.append(f"{t} × {risk}")
         if action == "deny":
@@ -359,19 +514,27 @@ class Engine:
             return None
         for d in p.drills:
             if d["tool"] == tool:
-                risk, why = effective_risk(p.tools[tool], d["args"])
+                risk, why = p.risk(tool, d["args"])
                 if p.matrix[self.trust][risk] == "needs_approval":
                     found.append(({"agent": p.agent, "tool": tool, "args": d["args"], "trust": self.trust, "risk": risk,
                                    "reasons": [*why, f"{self.trust} × {risk}"]}, d["why"]))
         return random.choice(found) if found else None
 
     def observe(self, tool: str, injected: bool, hits: list[dict]) -> None:
-        """Lower the session trust after a tool returns. It never rises again in this session."""
+        """Lower the session trust after a tool returns. It never rises again in this session, and never in the task."""
         before = self.trust
         tp = self.policy.tools.get(tool)
-        self.trust = max(self.trust, "T4" if injected or not tp else tp.result_trust)
+        self.trust = max(self.trust, "T4" if injected or not tp else self._result_trust(tp))
+        self._sync()
         self.audit.write(event="result", session=self.session, agent=self.policy.agent, tool=tool, trust_before=before,
                          trust_after=self.trust, injection=injected, hits=[{k: h[k] for k in ("type", "name") if k in h} for h in hits])
+
+
+    def _result_trust(self, tp: ToolPolicy) -> str:
+        """The declared level is a limit. A summary or a memory cannot be better than what was written into its store."""
+        if tp.store is None:
+            return "T4"  # nobody said whether agents write to what this tool reads
+        return tp.result_trust if tp.store == NO_STORE else max(tp.result_trust, self.state.source_trust("store", tp.store) or "T4")
 
 
 def clean_result(value, allow_hosts: list[str], judge=None) -> tuple[object, bool, list[dict]]:
@@ -514,7 +677,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
                 raise ToolError(f"ADSS 拒绝：{why}")
             d = engine.decide(name, args)
             if d.action == "deny":
-                hint = "。需要时，请用户在新会话中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
+                hint = "。需要时，请用户用独立来源核对后，在新任务中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
                 raise ToolError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
             if d.action == "needs_approval":
                 raise ToolError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。请用户本人在终端运行：adss gate approve {d.approval}。"
@@ -566,7 +729,7 @@ def command(a) -> int:
     if a.action in ("run", "pin"):
         policy = Policy.load(a.policy)
         if a.action == "run":
-            build(policy).run(show_banner=False)
+            build(policy, Engine(policy, task=a.task)).run(show_banner=False)
             return 0
         tools = asyncio.run(fetch_tools(policy))
         report = scan_tools(tools, a.llm)
@@ -574,7 +737,9 @@ def command(a) -> int:
         for s, ts in tools.items():
             for t in ts:
                 tp = policy.tools.get(f"{s}.{t['name']}")
-                print(f"   {s}.{t['name']}: {tp.risk + ' → 结果 ' + tp.result_trust if tp else '不在白名单，将被隐藏'}")
+                risk, why = fixed_risk(tp) if tp else ("", [])
+                trust = ("T4（没有声明 store）" if tp.store is None and tp.result_trust < "T4" else tp.result_trust) if tp else ""
+                print(f"   {s}.{t['name']}: {f'{risk} → 结果 {trust}' if tp else '不在白名单，将被隐藏'}{'  ' + '；'.join(why) if why else ''}")
         if report.verdict != Verdict.PASS:
             if not human_confirms("pin", f"⚠️  裁决为 {report.verdict.name}。"):
                 print("未登记", file=sys.stderr)
@@ -644,6 +809,26 @@ def command(a) -> int:
             return 2
         state.resume(a.agent)
         record_approval("agent_resume", a.agent, getpass.getuser(), "gate", agent=a.agent)
+    elif a.action == "task":
+        if a.checked or a.by:
+            if not (a.source and a.by and a.checked):
+                print("新授权需要 --from、--by 和 --checked", file=sys.stderr)
+                return 2
+            print(f"{a.by} 确认：对象、动作和最终参数已用独立来源核对，来源是 {printable(a.checked, 400)}。原任务的内容不能算独立来源。")
+            login(a.by)
+        elif not human_confirms(a.task, f"继续任务 {printable(a.source)}，保留它的来源等级。" if a.source else "确认：这是全新的任务，不使用其他任务的内容或结果。"):
+            print("未登记", file=sys.stderr)
+            return 2
+        trust = state.start_task(a.task, a.source, a.by, a.checked)
+        record_approval("task", a.task, a.by or getpass.getuser(), "gate", agent="", source=a.source or "", checked=a.checked, trust=trust)
+        print(f"已登记任务 {printable(a.task)}，等级 {trust}")
+    elif a.action == "store-empty":
+        if not human_confirms(a.store, "确认：这个存储现在是空的。清空之前写入的内容不能再被读到。"):
+            print("未登记", file=sys.stderr)
+            return 2
+        state.empty_store(a.store)
+        record_approval("empty_store", a.store, getpass.getuser(), "gate", agent="")
+        print(f"已登记存储 {printable(a.store)}")
     elif a.action == "verify":
         n, bad = audit.verify()
         print(f"审计日志 {n} 条，" + (f"第 {bad} 条处链条断裂" if bad else "链条完整"))
@@ -658,6 +843,14 @@ def register(sub) -> None:
         x = s.add_parser(n)
         x.add_argument("policy", type=Path)
         option(x)
+        if n == "run":
+            x.add_argument("--task", help="这个会话所属的业务任务，先用 gate task 登记")
+    x = s.add_parser("task", help="登记业务任务；清空会话不清除任务的来源等级")
+    x.add_argument("task")
+    x.add_argument("--from", dest="source", help="继续哪个任务，或使用哪个任务的结果")
+    x.add_argument("--checked", default="", help="核对对象、动作和最终参数时用的独立可信来源；与 --by 一起形成新授权")
+    x.add_argument("--by", default="", help="核对人，本人在终端登录")
+    s.add_parser("store-empty", help="登记一个空的记忆或其他存储；没有登记的按 T4 读出").add_argument("store")
     for n in ("approve", "reject"):
         s.add_parser(n).add_argument("id")
     x = s.add_parser("kill")

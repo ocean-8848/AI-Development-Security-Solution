@@ -46,7 +46,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **1 人员** | 谁在用 AI，谁会被 AI 骗？ | 6 类 | 33 条 | 33 条中 17 条有产品，3 条完全做到 | [04](04-employee-ai-assistants.md)、[16](16-people-awareness.md) |
 | **2 业务** | AI 的结论影响谁？ | 5 类 | 17 条 | 17 条中 14 条有产品，5 条完全做到 | [08](08-ai-business-decisions.md) |
 | **3 应用** | 应用读了什么，又说出什么？ | 7 类 | 30 条 | 30 条中 19 条有产品，2 条完全做到 | [06](06-ai-applications-rag.md)、[12](12-ai-output-security.md) |
-| **4 Agent** | AI 能动手做什么？ | 9 类 | 29 条 | 29 条中 23 条有产品，3 条完全做到 | [07](07-agent-automation.md)、[21](21-cloud-deployment-external-ai.md) |
+| **4 Agent** | AI 能动手做什么？ | 9 类 | 29 条 | 29 条中 24 条有产品，3 条完全做到 | [07](07-agent-automation.md)、[21](21-cloud-deployment-external-ai.md) |
 | **5 模型** | 模型从哪来，会不会变？ | 6 类 | 18 条 | 18 条中 13 条有产品，6 条完全做到 | [09](09-model-security.md) |
 | **6 数据** | 什么数据进了 AI，能不能删掉？ | 7 类 | 21 条 | 21 条中 8 条有产品 | [10](10-data-security-privacy.md) |
 | **7 运行环境** | AI 跑在哪里，能连到哪里？ | 4 类 | 20 条 | 20 条中 18 条有产品，5 条完全做到 | [21](21-cloud-deployment-external-ai.md) |
@@ -55,7 +55,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **10 供应链** | 装了谁做的东西？ | 9 类 | 26 条 | 26 条中 21 条有产品，1 条完全做到 | [11](11-ai-supply-chain.md)、[21](21-cloud-deployment-external-ai.md) |
 | **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 29 条有产品，1 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
 | **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 40 条 | 40 条中 27 条有产品，9 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
-| **合计** | — | **80 类** | **323 条** | **323 条中 223 条有产品，43 条完全做到** | — |
+| **合计** | — | **80 类** | **323 条** | **323 条中 224 条有产品，43 条完全做到** | — |
 
 ### 2.2 每一层的风险和方案
 
@@ -107,7 +107,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 注入变成动作 | 所有工具调用经过策略网关；按信任 × 风险矩阵决定；会话带污点标记 | 都有产品，1 条完全做到：[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">10 份</span> | AGT-07、AGT-08、AGT-09 |
 | 越权和不可逆操作 | 工具白名单并定级；先模拟后执行；执行前备份；一键停止 | 7 条中 5 条有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[红队与评估流水线](../products/P03-supply-chain.md#k05)、[策略网关](../products/P04-runtime.md#k07)、[工作流编排审计](../products/P05-posture.md#k27) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-01、AGT-02、AGT-03、AGT-06、AGT-15、AGT-16、AGT-23 |
 | 审批疲劳 | 审批界面写全信息；禁止批量批准不可逆操作；减少不必要的确认 | 都有产品：[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、NIST AI 600-1、微软">3 份</span> | AGT-12、AGT-13、AGT-14 |
-| 工具描述投毒和 MCP 缺陷 | 只装审查过的 MCP；远程要认证，本地要隔离；检查描述中的指令 | 4 条中 3 条有产品：[AI 组件准入扫描器](../products/P03-supply-chain.md#k03)、[内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04)、[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、OWASP MCP、OWASP Skill、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-04、AGT-05、AGT-18、SCM-13 |
+| 工具描述投毒和 MCP 缺陷 | 只装审查过的 MCP；远程要认证，本地要隔离；检查描述中的指令 | 都有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[AI 组件准入扫描器](../products/P03-supply-chain.md#k03)、[内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04)、[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、OWASP MCP、OWASP Skill、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-04、AGT-05、AGT-18、SCM-13 |
 | 多 Agent 之间错误传递 | 其他 Agent 的消息按外部内容处理 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP Agent、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">7 份</span> | AGT-17 |
 | 记忆和上下文被污染 | 控制谁能写入长期记忆；能按来源下线内容 | 都有产品，1 条完全做到：[RAG 安全层](../products/P04-runtime.md#k09)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="OWASP Agent、CoSAI、微软、TC260 框架、TC260 智能体">5 份</span> | APP-14、APP-17 |
 | 失控循环和异常行为 | 设预算和影响上限；检测异常；定期复核工具和等级 | 4 条中 2 条有产品：[策略网关](../products/P04-runtime.md#k07)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">7 份</span> | AGT-11、AGT-21、AGT-22、AGT-25 |
@@ -552,7 +552,7 @@ flowchart TB
 ### 4.1 三条设计原则
 
 1. **不信任模型的判断**。模型可以被说服。凡是 R2 及以上的操作，都必须由模型之外的组件（策略网关、权限系统、人工）做最终决定。
-2. **按来源定信任，按动作定风险**。用输入来源信任等级（T0–T4）和操作风险等级（R0–R3）两个维度决定处理方式。见 [07 Agent 与自动化](07-agent-automation.md) 和[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)。
+2. **按来源定信任，按动作定风险**。用输入来源信任等级（T0–T4）和操作风险等级（R0–R3）两个维度决定处理方式。来源等级跟着内容走，换会话、换格式都不提高。这条规则成立的前提见 [07 Agent 与自动化](07-agent-automation.md) 第 1 节，用法见[信任 × 风险决策矩阵](../interactive/trust-risk-matrix.html)。
 3. **默认可审计**。每次模型调用、工具调用和人工确认都必须留下可关联的日志。没有日志的控制无法证明有效。
 
 这三条原则分别针对 3.4 节的根因 1、根因 1 和 3、根因 7。其余根因的办法见 3.4 节。
@@ -563,7 +563,7 @@ flowchart TB
 
 全书使用同一套分级。编号在每一章中含义相同。
 
-**输入来源信任等级（T0–T4）。** 回答"谁写了这段内容"。按内容作者定级，不按存储位置定级：
+**输入来源信任等级（T0–T4）。** 回答"谁写了这段内容"。按内容作者定级，不按存储位置定级。摘要、翻译、抽取的字段和写入的记忆，保留来源中最低的等级（见第 07 章 4.0.3）：
 
 | 等级 | 来源 | 典型例子 | 处理原则 |
 |---|---|---|---|
@@ -581,6 +581,8 @@ flowchart TB
 | R1 | 读取机密数据，或在隔离环境中写入 | 查询客户记录、在沙箱中运行代码 |
 | R2 | 产生外部副作用，但可以撤销 | 发送邮件、提交代码、创建工单、调用写接口 |
 | R3 | 不可逆或高影响 | 付款、删除生产数据、修改权限、批量导出数据、部署到生产 |
+
+R0 只包括 L1 和 L2 数据。读取 L3 及以上数据，至少是 R1。所以"读取内部 Wiki"是 R0，读取 Wiki 中的机密页面是 R1。
 
 小额、可以追回的退款可以定为 R2，但必须设金额上限，超过上限升为 R3（见第 07 章 4.0.4）。操作等级降低不改变场景等级：影响资金的场景仍是 S3。
 
@@ -606,7 +608,13 @@ flowchart TB
 
 ## 5. 使用场景定级
 
-每个 AI 使用场景在准入时定级。定级决定必须实施哪些控制。
+每个 AI 使用场景在准入时定级。必须实施的控制由三部分合成：
+
+1. **基线。** 第 18 章 2.2 节中适用的基线控制，每个场景都要做到。
+2. **技术事实触发的必须控制。** 场景用了某种技术，控制这种技术的"必须"条目就要实施，与 S 等级无关。例如：使用本地 stdio MCP Server 时，S1 场景也要隔离它（AGT-18）；自建应用读取 T4 内容时，要做上下文隔离（APP-07）。哪个事实对应哪些控制，以[使用场景定级与控制选取](../interactive/scenario-scoping.html)工具的"控制适用条件"为准。
+3. **场景等级追加的控制。** S2 追加全部适用的"必须"控制，S3 再追加"应该"控制。
+
+S 等级还决定审批强度、评估深度和复审频率。
 
 ```mermaid
 flowchart LR
@@ -614,7 +622,7 @@ flowchart LR
     Q1 -->|"任一为是"| S3["S3 高风险<br/>全部'必须'和'应该'控制<br/>上线前安全评审 + 红队测试"]
     Q1 -->|"全部为否"| Q2{"S2 判定<br/>L3 数据？R2 操作？<br/>输出进入业务流程？"}
     Q2 -->|"任一为是"| S2["S2 中风险<br/>全部'必须'控制<br/>上线前安全评审<br/>自建应用和 Agent 另做红队测试"]
-    Q2 -->|"全部为否"| S1["S1 低风险<br/>基线控制（第 18 章 2.2）<br/>登记即可使用"]
+    Q2 -->|"全部为否"| S1["S1 低风险<br/>基线控制（第 18 章 2.2）<br/>+ 技术事实触发的必须控制<br/>登记即可使用"]
     classDef hi fill:#fae1e5,stroke:#c93246
     classDef mid fill:#f8edcc,stroke:#b38300
     classDef lo fill:#dcf2e7,stroke:#0e8f63
@@ -626,6 +634,8 @@ flowchart LR
 读图要点：
 
 - 定级按最高风险项决定。一个场景只要满足一条 S3 条件，就是 S3。
+- R 等级取工具清单的最大值，不取申报值。申报的比工具低时，按工具定级。
+- "是否面向公众""是否影响资金、法律权益或人身安全""是否进入业务流程"三项，答"否"时各写一句依据。没有依据按"是"处理。批准人在批准前看到这三项和依据。
 - 场景发生变化（例如新增一个写接口）时，必须重新定级。
 - 用[使用场景定级与控制选取](../interactive/scenario-scoping.html)工具可以得到定级结果和候选控制清单。评审人按第 17 章第 3 节确认范围。
 

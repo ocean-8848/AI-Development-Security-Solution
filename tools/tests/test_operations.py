@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 import pytest
+from conftest import REASONS
 
 from adss import assets, console, decision, gate, identity, label, people, phish, playbook, secretstore, siem
 from adss.store import Audit, db, emit
@@ -129,7 +130,7 @@ def test_otel_names():
 # ---------- K17 ----------
 
 def test_containment_and_undo(staff):
-    aid = assets.add({"name": "bot", "type": "agent", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R1", "public": False, "affects_people_or_money": False,
+    aid = assets.add({"name": "bot", "type": "agent", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R1", "public": False, "reasons": REASONS, "affects_people_or_money": False, "local_mcp": False,
                       "in_business_process": False, "reads_t4": True, "kill_switch": True})
     assets.approve(aid, "bob")
     tok = identity.issue("bot", identity.create("bot", aid, "ann", {"crm": ["read"]}, mode="service"), "crm", ["read"])

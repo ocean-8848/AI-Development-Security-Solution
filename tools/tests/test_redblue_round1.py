@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from conftest import REASONS
 
 from adss import assets, gate, hook, identity, modelfile, modelgw, people, rag, secretstore
 
@@ -97,7 +98,7 @@ def test_normal_writes_are_not_touched(tmp_path):
 def l1gw(monkeypatch):
     people.add("sec", "sec", "security", "1", PW)
     people.add("dev", "dev", "employee", "1", PW)
-    base = {"owners": {"business": "x", "technical": "y"}, "public": False, "affects_people_or_money": False, "in_business_process": True,
+    base = {"owners": {"business": "x", "technical": "y"}, "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True,
             "max_operation_level": "R0"}
     assets.approve(assets.add({**base, "type": "app", "name": "qa", "max_data_level": "L1", "reads_t4": True, "kill_switch": "x"}), "sec")
     assets.approve(assets.add({**base, "type": "model", "name": "ext-m-2026-01-01", "max_data_level": "L1"}), "sec")

@@ -11,6 +11,8 @@ import yaml
 from test_data import DOC, gw  # noqa: F401 - fixture
 from test_governance import CARD
 
+from conftest import REASONS, KNOWN
+
 from adss import assets, console, design, dlp, gate, identity, modelgw, people, playbook, registry, siem, triage
 from adss.store import Audit, db, emit
 
@@ -214,17 +216,18 @@ def test_the_demo_stops_the_gateway_that_uses_the_policy():
 
 @pytest.mark.parametrize("sample", json.loads((Path(__file__).parent / "scoping_samples.json").read_text("utf-8")), ids=lambda s: s["name"])
 def test_the_design_review_and_the_inventory_give_one_level(sample):
-    f = dict(sample["facts"])
+    f = dict(sample["facts"]) | {f"{k}_quote": "q" for k in sample["reasons"]}
     facts = design.Facts(uses_ai=True, summary="助手", inputs=[], covered=[], actions=[{"name": "回答", "risk": f.pop("risk"), "human_confirms": False, "quote": "q"}], **f)
     r = design.review("q", lambda *a, **k: (facts, "m"))
     card = yaml.safe_load(yaml.safe_dump(r["card"], allow_unicode=True))  # as `--card` writes it
     assert r["level"] == assets.grade(card)[0] == sample["level"]
-    assert ("待确认" in str(card)) == ("unknown" in f.values()) == any(x.rule == "Q021" for x in r["findings"])
+    assert ("待确认" in str(card)) == ("unknown" in f.values())
+    assert sum(x.rule == "Q021" for x in r["findings"]) == len(assets.unconfirmed(card))
 
 
 @pytest.mark.parametrize("answer", [None, "待确认", ""])
 def test_an_empty_answer_is_the_worst_answer(answer):
-    low = {"max_data_level": "L2", "max_operation_level": "R0", "exposure": "internal", "affects_people_or_money": False, "in_business_process": False}
+    low = {"max_data_level": "L2", "max_operation_level": "R0", "exposure": "internal", "affects_people_or_money": False, "in_business_process": False, "reasons": REASONS}
     assert assets.grade(low)[0] == "S1" and assets.grade({**low, "in_business_process": answer})[0] == "S2"
     assert assets.grade({**low, "affects_people_or_money": answer})[0] == assets.grade({**low, "exposure": answer})[0] == "S3"
 
@@ -240,7 +243,7 @@ def test_the_gateway_follows_chapter_07_for_every_combination():
         for r in range(4):
             for tainted in (False, True):
                 for over in (False, True):
-                    tools = {"x.do": gate.ToolPolicy(f"R{r}", escalate=[{"arg": "amount", "gt": 200, "to": "R3"}]), "x.web": gate.ToolPolicy("R0", "T4")}
+                    tools = {"x.do": gate.ToolPolicy(f"R{r}", **KNOWN, escalate=[{"arg": "amount", "gt": 200, "to": "R3"}]), "x.web": gate.ToolPolicy("R0", "T4")}
                     e = gate.Engine(gate.Policy("a", {"x": {}}, tools, f"T{t}"))
                     if tainted:
                         e.observe("x.web", False, [])
@@ -249,7 +252,7 @@ def test_the_gateway_follows_chapter_07_for_every_combination():
 
 
 def test_a_used_up_budget_is_denied_and_never_asks():
-    tools = {"x.pay": gate.ToolPolicy("R2", daily_sum={"arg": "amount", "max": 100}), "x.see": gate.ToolPolicy("R0")}
+    tools = {"x.pay": gate.ToolPolicy("R2", **KNOWN, daily_sum={"arg": "amount", "max": 100}), "x.see": gate.ToolPolicy("R0")}
     e = gate.Engine(gate.Policy("a", {"x": {}}, tools, "T1", calls_per_session=3))
     assert [e.decide("x.pay", {"amount": 80}).action for _ in range(2)] == ["allow_log", "deny"]
     assert [e.decide("x.see", {}).action for _ in range(2)] == ["allow", "deny"]

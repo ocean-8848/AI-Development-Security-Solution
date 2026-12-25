@@ -93,7 +93,7 @@ q = {"model": "general", "max_tokens": 600, "messages": [{"role": "user", "conte
 refused("调用没有登记的模型", modelgw.handle, cfg, token, q)
 if LLM:
     for t in cfg.models["general"]:
-        m = assets.add({"name": t.id, "type": "model", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R0", "public": False, "affects_people_or_money": False, "in_business_process": False, "reads_t4": False, "kill_switch": True})
+        m = assets.add({"name": t.id, "type": "model", "owners": {"business": "own", "technical": "ann"}, "max_data_level": "L2", "max_operation_level": "R0", "public": False, "affects_people_or_money": False, "in_business_process": False, "reasons": {k: "示例：只用于本机演示" for k, _ in assets.FACTS}, "reads_t4": False, "kill_switch": True})
         for p in ("sec",):
             assets.approve(m, p)
     out, used = modelgw.handle(cfg, token, q)
