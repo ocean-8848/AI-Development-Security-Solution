@@ -38,14 +38,17 @@ class ToolPolicy:
     amount_arg: str | None = None       # compared with limits.amount_per_call
     records_arg: str | None = None      # a number, or a list that is counted; compared with limits.records_per_call
     store: str | None = None            # the memory or other store that agents write to and this tool uses. "none": the tool uses no such store
+    repeatable: bool = False            # the same call once more has no new effect: an idempotency key, or an environment made for one run
 
 
-DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store")
+DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store", "repeatable")
+REPEAT_MINUTES, REPEAT_USES = 10, 2          # AGT-14: how long, and how many times, one approval also covers exactly the same call
+REPEAT_MAX = 60, 5
 
 
 def check_facts(name: str, tp) -> None:
     """Also used by the hub, whose tools carry the same fields. Facts that contradict each other are refused: nobody can say which one is wrong."""
-    for k in ("writes", "reversible", "snapshot"):
+    for k in ("writes", "reversible", "snapshot", "repeatable"):
         if getattr(tp, k) not in (None, True, False) or isinstance(getattr(tp, k), int) and not isinstance(getattr(tp, k), bool):
             raise PolicyError(f"{name}：{k} 必须是 true 或 false")
     for k in ("external", "production"):
@@ -69,6 +72,20 @@ def check_facts(name: str, tp) -> None:
         raise PolicyError(f"{name}：声明互相矛盾：writes 是 false，但 {'、'.join(against)} 说明它会写入")
     if tp.risk == "R0" and said:
         raise PolicyError(f"{name}：声明互相矛盾：R0 只能读取，但 {'、'.join(said)} 说明它会写入")
+    again = [text for yes, text in ((tp.risk == "R3", "risk: R3"), (tp.change not in (None, "none"), f"change: {tp.change}"), (tp.reversible is False, "reversible: false"),
+                                    (tp.amount_arg, "amount_arg"), (getattr(tp, "daily_sum", None), "daily_sum")) if yes]
+    if tp.repeatable and again:
+        raise PolicyError(f"{name}：声明互相矛盾：repeatable 说明重复执行没有新的影响，但 {'、'.join(again)} 说明每次都有影响")
+
+
+def repeat_limits(limits: dict) -> tuple[float, int]:
+    """(minutes, uses) of AGT-14. 0 uses: every call is confirmed."""
+    m, n = number(limits.get("repeat_minutes", REPEAT_MINUTES)), number(limits.get("repeat_uses", REPEAT_USES))
+    if m is None or m > REPEAT_MAX[0]:
+        raise PolicyError(f"limits.repeat_minutes 必须是 0 至 {REPEAT_MAX[0]}")
+    if n is None or n > REPEAT_MAX[1] or n != int(n):
+        raise PolicyError(f"limits.repeat_uses 必须是 0 至 {REPEAT_MAX[1]} 的整数")
+    return m, int(n)
 
 
 @dataclass
@@ -85,6 +102,8 @@ class Policy:
     drills: list[dict] = field(default_factory=list)
     amount_per_call: float | None = None  # not set: every amount is over the limit
     records_per_call: float = 100         # chapter 07, section 4.0.4
+    repeat_minutes: float = REPEAT_MINUTES
+    repeat_uses: int = REPEAT_USES
 
     @classmethod
     def load(cls, path: Path) -> "Policy":
@@ -118,14 +137,16 @@ class Policy:
                     raise PolicyError(f"矩阵 {t} × {r} 只能改得更严格（默认 {MATRIX[t][r]}）")
                 matrix[t][r] = act
         limits = raw.get("limits") or {}
-        if extra := set(limits) - {"calls_per_session", "amount_per_call", "records_per_call"}:
+        if extra := set(limits) - {"calls_per_session", "amount_per_call", "records_per_call", "repeat_minutes", "repeat_uses"}:
             raise PolicyError(f"未知的 limits 字段：{', '.join(sorted(extra))}")
         for k in ("amount_per_call", "records_per_call"):
             if k in limits and number(limits[k]) is None:
                 raise PolicyError(f"limits.{k} 必须是非负数")
+        minutes, uses = repeat_limits(limits)
         policy = cls(raw["agent"], raw["servers"], tools, trust, matrix,
                      int(limits.get("calls_per_session", 300)), content_inspection.resource_hosts(raw, "egress_allowlist"), bool(raw.get("llm_results")),
-                     amount_per_call=number(limits.get("amount_per_call")), records_per_call=number(limits.get("records_per_call", 100)))
+                     amount_per_call=number(limits.get("amount_per_call")), records_per_call=number(limits.get("records_per_call", 100)),
+                     repeat_minutes=minutes, repeat_uses=uses)
         policy.drill_rate, policy.drills = _load_drills(raw.get("drills"), policy)
         return policy
 

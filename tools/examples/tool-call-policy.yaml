@@ -11,6 +11,7 @@ tools:                       # 白名单。未列出的工具不可见，也不�
   # 下面几个字段说明工具做什么。没有写的按较高风险处理，见第 07 章 4.0.4
   #   external 是否写到企业外部；reversible 能不能撤销；change 是否删除、改结构或改权限；production 是否生产环境
   #   store 工具读写哪个 Agent 能写入的存储（例如长期记忆），none 表示没有。没有写时，返回内容按 T4
+  #   repeatable 完全相同的操作再执行一次，没有新的影响（有幂等键，或者每次用一次性环境）。写 true 时，一次批准在短时间内也覆盖相同的重复。R3 每次都确认
   mail.send:
     risk: R2
     result_trust: T2
@@ -31,7 +32,7 @@ tools:                       # 白名单。未列出的工具不可见，也不�
     amount_arg: amount       # 与 limits.amount_per_call 比较
     daily_sum: {arg: amount, max: 5000}
 
-limits: {calls_per_session: 100, amount_per_call: 200}   # records_per_call 没有写时是 100，工具用 records_arg 指明参数
+limits: {calls_per_session: 100, amount_per_call: 200, repeat_minutes: 10, repeat_uses: 2}   # records_per_call 没有写时是 100，工具用 records_arg 指明参数
 resource_hosts: [example.com]   # 返回内容中，这些域名的图片可以保留。不控制网络出站
 llm_results: false           # true：工具返回内容再由大模型检测注入（更慢，会产生费用）
 

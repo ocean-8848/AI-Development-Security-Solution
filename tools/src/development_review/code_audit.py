@@ -176,9 +176,12 @@ def _completion(c, aid: str) -> dict:
         {"open": ["这次审计没有记录完成情况，请重新运行"], "accepted_by": None, "accepted_note": None}  # from an earlier release
 
 
+GAP_ROLES = ("security", "business", "admin")
+
+
 def accept_gaps(aid: str, person: str, note: str) -> list[str]:
     """Somebody answers for what an incomplete audit did not check. The report stays incomplete, and another person signs it (AUD-09)."""
-    if people().get(person)["role"] not in ("security", "business", "admin"):
+    if people().get(person)["role"] not in GAP_ROLES:
         raise ValueError("只有安全、业务或管理员角色可以接受审计缺口（AUD-09）")
     if not note.strip():
         raise ValueError("接受缺口要写说明：为什么可以接受，或者怎样人工补审（AUD-09）")
@@ -204,7 +207,7 @@ def sign(aid: str, person: str) -> None:
         if not c.execute("SELECT 1 FROM audits WHERE id=?", (aid,)).fetchone():
             raise ValueError("审计不存在或已签字")
         state = _completion(c, aid)
-        if state["open"] and not people().active(state["accepted_by"]):  # nobody answers for the gaps, or the person who did has left
+        if state["open"] and not people().holds(state["accepted_by"], *GAP_ROLES):  # nobody answers for the gaps, or the person who did has left or has another role
             raise ValueError(f"审计不完整：{'；'.join(state['open'])}。重新运行，或由另一个人用 audit accept-gaps 接受缺口（AUD-09）")
         if state["accepted_by"] == person:
             raise ValueError("接受缺口的人不能是签字人（AUD-09）")

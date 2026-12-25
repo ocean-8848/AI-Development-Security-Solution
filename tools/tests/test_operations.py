@@ -69,6 +69,8 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-22": [{"event": "knowledge_shift", "time": at(1), "scenario": "refund", "doc": "refund-rule", "version": "b", "psi": 0.9}],
         "UC-23": [{"event": "insight_case", "component": "insight", "time": at(1), "case": "CASE-1", "level": "high"}],
         "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
+        "UC-25": [{"event": "human_approval", "time": at(60 * 12 * i), "approver": "sec", "kind": "document_release"} for i in range(10, 0, -1)],
+        "UC-26": [{"event": "emergency_release", "component": "external", "time": at(60 * 24 * d), "team": f"t{d}", "reason": f"r{d}", "missing_check": "red-team"} for d in (80, 40, 1)],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():
@@ -161,10 +163,12 @@ def test_containment_and_undo(staff):
         agent_identities.check(tok, "crm", "read")
     with pytest.raises(ValueError):
         credential_vault.lease("crm/key", "bot")
-    assert len(containment.undo(case, "sec")) == 2 and not call_gateway.State().killed("bot") and containment.show(case)["state"] == "undone"
+    said = containment.undo(case, "sec")
+    assert len(said) == 3 and not call_gateway.State().killed("bot") and containment.show(case)["state"] == "undone"
     assert credential_vault.lease("crm/key", "bot")[1] == "value-of-the-key"
-    with pytest.raises(ValueError):  # the identity stays revoked until somebody issues a new secret
+    with pytest.raises(ValueError):  # what was handed out before the stop stays invalid. Only the new secret works
         agent_identities.check(tok, "crm", "read")
+    assert agent_identities.issue("bot", next(x for x in said if "只显示一次" in x).rpartition("：")[2], "crm", ["read"])
 
 
 def test_containment_goes_on_after_a_failed_step(staff):

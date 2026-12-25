@@ -69,9 +69,11 @@ MVP 能做到：
 - 检查命令的结果可以记到资产上。最近一次检查有高危发现，或者卡片要求的检查（`required_checks`）没有结果时，不能批准。复测通过，或签齐风险接受后才能继续。
 - 每次批准对应签字时的卡片、检查结果和用到的风险接受。需要几个人批准时，其中一项变化，先前的签字失效，这些人重新批准。
 - 风险接受写明控制编号、理由、补偿措施和到期日，并按等级签字：S1 由业务责任人签，S2 由业务和安全两人签，S3 由管理员角色签。签齐才生效，准入批准不能代替。等级升高后，要按新等级补签。签字只覆盖当时的卡片或检查结果。换了模型，或者有了新的检查结果，要对新的内容再签一次。
+- 同一次 CI 运行的同一份报告重复上报时，只记一次，签字继续有效。JSON 结果中有本次运行的编号，也可以用 `--build` 写明构建编号。编号不同，就是新的检查结果。报告中没有编号，也没有写 `--build` 时，内容相同就按同一次处理。
 - 签字人被停用后，他的签字不再计入，风险接受随即失效，直到同一职责的在职人员重新签。没有批准齐的准入也只计入在职人员的批准。
+- 调岗时按新角色判断。新角色仍然有权签的，签字继续有效；无权签的，签字立即不再计入。
 - 两名责任人都要写。登记和变更时，空白的名字都不接受。
-- 模型、工具、数据或开放范围变化后，资产回到评审状态。
+- 重复同步没有变化的卡片，不改变批准。只有 `description`、`notes`、`tags` 和 `links` 变化时，更新内容，批准继续有效。其他任何字段变化，资产都回到评审状态，包括模型、工具、数据、开放范围、责任人、供应商、止损手段和 `reasons`。卡片指向的策略文件内容变化，也算变化。事件写明变化了哪些字段。
 - 用同一个判断回答"现在的批准还有效吗"，并给出原因：没有登记、没有批准、复审到期，或这次批准依赖的风险接受已到期。历史记录保留。缺口已经修复时，旧的风险接受到期不影响资产。
 - 其他产品只承认批准仍然有效的资产：无效时不能创建身份（K12），也不能调用模型（K06）。`ai-asset-registry show …`、`ai-asset-registry list` 和控制台显示同一个结果。
 - 卡片可以写供应商评估允许的最高数据等级（`vendor_max_data_level`，抄自 T03）。资产处理的数据高于它时不能批准，风险接受也不能覆盖。要处理更高等级，先重新评估供应商，再更新卡片；或者降低实际处理的数据等级。网关按两者中较低的等级放行。
@@ -80,9 +82,10 @@ MVP 能做到：
 uv run reviewer-directory add adm1 --name 管理员 --role admin --phone 13800000001                                          # 目录为空时，第一个人必须是 admin
 uv run reviewer-directory add sec1 --name 安全评审人 --role security --phone 13800000000 --by adm1                         # 之后增加和停用人员都要管理员登录
 uv run reviewer-directory add biz1 --name 业务部门负责人 --role business --phone 13800000002 --by adm1
+uv run reviewer-directory change-role <人员> --role <新角色> --by adm1                                                      # 调岗。新角色无权批准的事项立即失效
 uv run ai-asset-registry add examples/agent-card.yaml                                                                      # 登记，显示等级、理由和缺口。加 --by <申报人> 时本人登录
 uv run configuration-checks deployment samples/deploy/good --format json > deploy.json                                     # 另外三项必需检查用同样的方法
-uv run ai-asset-registry record-check <编号> deployment deploy.json                                                        # 没有通过时不能批准
+uv run ai-asset-registry record-check <编号> deployment deploy.json                                                        # 没有通过时不能批准。CI 中加 --build <构建编号>
 uv run ai-asset-registry approve <编号> --by sec1                                                                          # 本人在终端输入口令
 uv run ai-asset-registry accept-risk <编号> --control AGT-07 --text <理由> --compensating <补偿控制> --days 30 --by biz1   # 写一条风险接受，签第一个名字
 uv run ai-asset-registry sign-risk <风险接受编号> --by sec1                                                                # 第二个人看到内容后签字；内容变化后，用同一条命令重签
@@ -94,10 +97,10 @@ uv run ai-asset-registry due                                                    
 | 完整产品的能力 | 资产清单、S 等级定级、准入评审单（T01）、例外与风险接受、风险登记册、复审提醒 |
 | 怎样起作用 | 记录、检查。前提：由 K06 和 K12 拒绝未批准的资产 |
 | 完全做到的控制 | [GOV-01](../chapters/02-ai-governance.md)、[GOV-02](../chapters/02-ai-governance.md)、[GOV-03](../chapters/02-ai-governance.md)、[GOV-07](../chapters/02-ai-governance.md)、[APP-01](../chapters/06-ai-applications-rag.md) |
-| 部分做到的控制 | [GOV-06](../chapters/02-ai-governance.md)：风险接受按等级签字，缺签不生效；准入按等级要求批准人。目录只有角色，分不出负责人和普通成员，也不核对业务部门；S1 准入任何在册人员都能批准，不核对技术责任人；不管理委员会和章程<br>[GOV-08](../chapters/02-ai-governance.md)：风险接受写明补偿措施和到期日，到期失效，拒绝免除 S3 的 R3 人工确认；没有紧急上线的登记和补审期限<br>[GOV-11](../chapters/02-ai-governance.md)：按等级计算复审日期，到期后批准失效；不记录上线，不统计紧急上线的比例和重复次数<br>[GOV-04](../chapters/02-ai-governance.md)：登记并批准模型和 SaaS；没有供应商清单，自己不阻断清单外的服务<br>[GOV-12](../chapters/02-ai-governance.md)：变更后重新定级并退回评审；没有命令，不跟踪 10 天期限和事故<br>[DAT-11](../chapters/10-data-security-privacy.md)：派生资产的数据等级不能低于来源；降级要写明理由和来源的业务责任人，模型还要附提取测试；能列出来源和下游。批准人只写在卡片上，不单独签字；不记录处理步骤，不检查使用者能否查看全部训练数据<br>[USE-01](../chapters/04-employee-ai-assistants.md)：列出工具和批准状态；列表没有最高数据等级，也不向员工发布<br>[DEV-01](../chapters/05-ai-assisted-development.md)：登记和批准研发工具；不限制工具接入代码库，不跟踪安全更新，不核实访问仓库的设备<br>[AGT-01](../chapters/07-agent-automation.md)：登记 Agent、责任人和等级，最高操作等级不低于卡片工具清单和策略文件中的最高 R 等级；不要求用途、工具清单和身份，两者都没有时只能用申报值，并在卡片上写明<br>[AGT-18](../chapters/07-agent-automation.md)：没有写明隔离方式时不批准；不检查隔离是否真的生效<br>[BIZ-01](../chapters/08-ai-business-decisions.md)：卡片可以写自主等级；不要求填写，也不按流程确定，不登记对外承诺（K18 的场景可以登记）<br>[BIZ-02](../chapters/08-ai-business-decisions.md)：要求业务责任人；没有单独的决策责任人<br>[BIZ-06](../chapters/08-ai-business-decisions.md)：拒绝批准 S3 不可逆的 A3；不填自主等级或接受风险就能通过<br>[MDL-01](../chapters/09-model-security.md)：登记模型名称和责任人；不要求提供方、版本、部署方式和场景<br>[MDL-03](../chapters/09-model-security.md)：卡片记录资产处理的最高数据等级和供应商允许的最高数据等级，K06 按较低的执行；供应商等级由人从 T03 抄写，不填时不检查，程序不读取问卷，也不核实重新评估是否真的做过<br>[DET-02](../chapters/15-monitoring-detection-response.md)：没有填写止损手段就不批准；不验证三种手段是否可用，不登记备份人员和他们的操作记录<br>[PDL-01](../chapters/20-product-lifecycle.md)：登记资产和最高数据等级；没有产研阶段和产出去向 |
+| 部分做到的控制 | [GOV-06](../chapters/02-ai-governance.md)：风险接受按等级签字，缺签不生效；准入按等级要求批准人。目录只有角色，分不出负责人和普通成员，也不核对业务部门；S1 准入任何在册人员都能批准，不核对技术责任人；不管理委员会和章程<br>[GOV-08](../chapters/02-ai-governance.md)：风险接受写明补偿措施和到期日，到期失效，拒绝免除 S3 的 R3 人工确认；没有紧急上线的登记和补审期限<br>[GOV-11](../chapters/02-ai-governance.md)：按等级计算复审日期，到期后批准失效；不记录上线，不统计紧急上线的比例；重复次数由 K16 的 UC-26 从导入的事件中统计<br>[GOV-04](../chapters/02-ai-governance.md)：登记并批准模型和 SaaS；没有供应商清单，自己不阻断清单外的服务<br>[GOV-12](../chapters/02-ai-governance.md)：变更后重新定级并退回评审；没有命令，不跟踪 10 天期限和事故<br>[DAT-11](../chapters/10-data-security-privacy.md)：派生资产的数据等级不能低于来源；降级要写明理由和来源的业务责任人，模型还要附提取测试；能列出来源和下游。批准人只写在卡片上，不单独签字；不记录处理步骤，不检查使用者能否查看全部训练数据<br>[USE-01](../chapters/04-employee-ai-assistants.md)：列出工具和批准状态；列表没有最高数据等级，也不向员工发布<br>[DEV-01](../chapters/05-ai-assisted-development.md)：登记和批准研发工具；不限制工具接入代码库，不跟踪安全更新，不核实访问仓库的设备<br>[AGT-01](../chapters/07-agent-automation.md)：登记 Agent、责任人和等级，最高操作等级不低于卡片工具清单和策略文件中的最高 R 等级；不要求用途、工具清单和身份，两者都没有时只能用申报值，并在卡片上写明<br>[AGT-18](../chapters/07-agent-automation.md)：没有写明隔离方式时不批准；不检查隔离是否真的生效<br>[BIZ-01](../chapters/08-ai-business-decisions.md)：卡片可以写自主等级；不要求填写，也不按流程确定，不登记对外承诺（K18 的场景可以登记）<br>[BIZ-02](../chapters/08-ai-business-decisions.md)：要求业务责任人；没有单独的决策责任人<br>[BIZ-06](../chapters/08-ai-business-decisions.md)：拒绝批准 S3 不可逆的 A3；不填自主等级或接受风险就能通过<br>[MDL-01](../chapters/09-model-security.md)：登记模型名称和责任人；不要求提供方、版本、部署方式和场景<br>[MDL-03](../chapters/09-model-security.md)：卡片记录资产处理的最高数据等级和供应商允许的最高数据等级，K06 按较低的执行；供应商等级由人从 T03 抄写，不填时不检查，程序不读取问卷，也不核实重新评估是否真的做过<br>[DET-02](../chapters/15-monitoring-detection-response.md)：没有填写止损手段就不批准；不验证三种手段是否可用，不登记备份人员和他们的操作记录<br>[PDL-01](../chapters/20-product-lifecycle.md)：登记资产和最高数据等级；没有产研阶段和产出去向 |
 | 设计参考 | AI 治理平台的生命周期状态 |
 | 验证 | 自动化测试 |
-| 局限 | 没有审批界面；人员目录在本机，不对接企业通讯录；依据是否属实由批准人判断；没有用 `--by` 登记时，申报人只是操作系统账号；日期都按 UTC 计算，北京时间早上 8 点换日；策略文件只在登记和变更时读取，之后修改文件要重新运行变更；技术事实触发的控制中，准入只检查 AGT-07、AGT-08 和 AGT-18；检查结果来自文件，程序不核实它是不是用这个版本的代码运行的，也不核实记录人；升级之前的签字没有记录签的是什么内容，只对已经批准的资产继续有效，再次批准时要重签；其余由[定级工具](../interactive/scenario-scoping.html)列出，人来核对；不区分正常上线和紧急上线，紧急通道成为常态时看不出来 |
+| 局限 | 没有审批界面；人员目录在本机，不对接企业通讯录；依据是否属实由批准人判断；没有用 `--by` 登记时，申报人只是操作系统账号；日期都按 UTC 计算，北京时间早上 8 点换日，提示中同时写到期的 UTC 时间和剩余小时数；没有编号的外部报告，重复上报和内容相同的新一次检查分不出来；调回原来的角色后，没有到期的签字重新计入；用较早的版本批准、卡片写了策略文件的资产，升级后第一次同步时要重新评审一次；策略文件只在登记和变更时读取，之后修改文件要重新运行变更；技术事实触发的控制中，准入只检查 AGT-07、AGT-08 和 AGT-18；检查结果来自文件，程序不核实它是不是用这个版本的代码运行的，也不核实记录人；升级之前的签字没有记录签的是什么内容，只对已经批准的资产继续有效，再次批准时要重签；其余由[定级工具](../interactive/scenario-scoping.html)列出，人来核对；不区分正常上线和紧急上线，要由发布平台导出紧急上线的事件，UC-26 才能发现同一原因反复使用 |
 | 引入的风险 | **清单成为攻击地图；登记变成走形式。** 清单写明每个 AI 的权限和缺口，泄露后就是攻击地图。审批太慢时，员工会绕过登记，影子 AI 反而增加。 |
 | 实现难点 | **清单很快过期。** 资产变化比登记快：换模型、加工具都不经过登记表。SaaS 悄悄加入 AI 功能时，没有人会来登记。 |
 | 降低方法 | 清单按 L3 管理。低风险资产自动通过。用 K02 的日志和 K12 的身份反查没有登记的资产 |

@@ -208,11 +208,14 @@ def status(rid: str) -> dict:
     with db(SCHEMA) as c:
         r = _load(c, rid)
     open_at = r["created"] + KINDS[r["kind"]]["cooling_h"] * 3600
-    # Until the release, the call and the approvals count only while the people who gave them are here
+    # Until the release, the call and the approvals count only while the people who gave them are here, and may still give them
+    may = [p for p in r["approvers"] if people().holds(p, *KINDS[r["kind"]]["roles"])]
     called = r["callback"] == "confirmed" and people().active(r["callback_by"])
     r["missing"] = ([] if called else ["回拨核验" + ("（做核验的人已离开，由另一人重做）" if r["callback"] == "confirmed" else "")]) \
-        + ([f"还需 {n} 人批准"] if (n := needed(r) - sum(map(people().active, r["approvers"]))) > 0 else []) \
+        + ([f"还需 {n} 人批准"] if (n := needed(r) - len(may)) > 0 else []) \
         + ([f"冷静期还剩 {(open_at - time.time()) / 3600:.1f} 小时"] if open_at > time.time() else [])
+    # Who called back or approved, and does not count any more
+    r["lapsed"] = [p for p in r["approvers"] if p not in may] + ([r["callback_by"]] if r["callback_by"] and not people().active(r["callback_by"]) else [])
     return r
 
 

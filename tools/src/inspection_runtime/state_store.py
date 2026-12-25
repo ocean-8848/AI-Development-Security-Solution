@@ -38,6 +38,13 @@ def timestamp(text: str) -> float:
     return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
 
 
+def day_ends(day: str) -> str:
+    """For people: when something that is valid through this date ends. Alone, the date does not say which day it means in another time zone."""
+    end = timestamp(day) + 86400
+    left = (end - time.time()) / 3600
+    return f"{today(end)} 00:00 UTC 到期，" + (f"还剩 {left:.1f} 小时" if left > 0 else "已经到期")
+
+
 def new_id(prefix: str) -> str:
     return f"{prefix}-{secrets.token_hex(4)}"
 

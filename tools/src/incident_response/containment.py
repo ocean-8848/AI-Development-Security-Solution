@@ -43,17 +43,26 @@ def _kill_agent(case: str, agent: str):
 
 
 def _resume_agent(case: str, agent: str):
-    return _again(f" {agent}", tool_gateway().State().resume(agent, case)), None
+    return _again(f"{agent} 的停止命令", tool_gateway().State().resume(agent, case)), None
 
 
 def _again(what: str, left: list[str]) -> str:
     """Another case, or a person, may still have a reason to stop the same thing."""
-    return f"本次处置不再停止{what}，但它仍因其他原因停止：{'、'.join(printable(x) for x in left)}" if left else f"已恢复{what}"
+    return f"{what}：本次处置的原因已撤销，但它仍因其他原因停止：{'、'.join(printable(x) for x in left)}" if left else f"{what}：已解除"
 
 
 def _revoke_identity(case: str, agent: str):
-    identities().revoke_agent(agent, case)
-    return "已停用身份，已签发的令牌立即失效", None  # restore issues a new secret, so it is a step of its own (nonhuman-identity agent restore …)
+    identities().revoke_agent(agent, case, case)
+    return "已停用身份，已签发的令牌立即失效", ["restore_identity", {"agent": agent}]
+
+
+def _restore_identity(case: str, agent: str, by: str):
+    left, secret = identities().end_revocation(agent, case, by)
+    if left:
+        return _again(f"身份 {agent}", left), None
+    if not secret:
+        return f"身份 {agent}：已经由人恢复，没有改动", None
+    return f"身份 {agent}：已恢复，旧的令牌和凭证仍然无效。新的客户端凭证（只显示一次）：{secret}", None
 
 
 def _secrets_of(case: str, agent: str):
@@ -71,7 +80,7 @@ def _disable_secret(case: str, name: str):
 def _enable_secrets(case: str, names: list):
     left = {n: vault().enable(n, case) for n in names}
     done = [n for n in names if not left[n]]
-    return "；".join([f"已恢复密钥：{'、'.join(done)}"] * bool(done) + [_again(f"密钥 {n}", why) for n, why in left.items() if why]), None
+    return "；".join([f"密钥 {'、'.join(done)}：已恢复"] * bool(done) + [_again(f"密钥 {n}", why) for n, why in left.items() if why]), None
 
 
 def _disable_model(case: str, model: str):
@@ -104,7 +113,7 @@ def _snapshot(case: str, **_):
     return f"已保存 {len(ev)} 条相关记录", None
 
 
-ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity,
+ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity, "restore_identity": _restore_identity,
            "disable_secrets_of": _secrets_of, "disable_secret": _disable_secret, "enable_secrets": _enable_secrets,
            "disable_model": _disable_model, "enable_model": _enable_model, "take_down": _take_down, "revoke_component": _revoke_component}
 
@@ -297,7 +306,7 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
                 x.execute("INSERT OR IGNORE INTO case_effects VALUES(?,?,?,NULL)", (case, n, now))
             x.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (now, case, n))
             x.execute("INSERT OR REPLACE INTO case_receipts VALUES(?,?,?,?)", (case, n, by, now))
-    emit("playbook_step", "playbook", case=case, step=step.get("do", "manual"), status=status, by_hand=True, user=by, note=note, against=against)
+    emit("playbook_step", "playbook", case=case, step=step.get("do", "manual"), status=status, by_hand=True, user=by, approver=by, note=note, against=against)
     _settle(case, by, first=False)
     return show(case)
 
@@ -310,20 +319,55 @@ def respond(alert_id: str, by: str) -> str:
 
 
 def undo(case: str, by: str) -> list[str]:
-    """Undo the steps in reverse order, after the investigation."""
+    """Undo the steps in reverse order, after the investigation. One that fails stays as it is, and this can be called again. The lines are for the
+    person at the terminal: one may hold a new client secret, so they go into no record."""
     if people().get(by)["role"] not in ROLES:
         raise ValueError("只有安全人员可以恢复")
-    out = []
+    out, open_ = [], 0
     for s in reversed(show(case)["steps"]):
         if s["status"] in ("done", "issued") and s["undo"]:
             action, args = json.loads(s["undo"])
-            out.append(ACTIONS[action](case, **args)[0])
+            try:
+                out.append(ACTIONS[action](case, **args, **({"by": by} if action == "restore_identity" else {}))[0])
+            except Exception as e:  # noqa: BLE001 - the other steps are undone all the same
+                out.append(f"没有撤销第 {s['n']} 步（{action}）：{type(e).__name__}: {printable(str(e))}。处理后再运行一次 undo")
+                open_ += 1
+                emit("playbook_undo", "playbook", case=case, step=action, user=by, failed=True)
+                continue
             with db(SCHEMA) as c:
                 c.execute("UPDATE case_steps SET status='undone' WHERE case_id=? AND n=?", (case, s["n"]))
             emit("playbook_undo", "playbook", case=case, step=action, user=by)
-    if out:
+    if out and not open_:
         with db(SCHEMA) as c:
             c.execute("UPDATE cases SET state='undone' WHERE id=?", (case,))
+    return out
+
+
+def still_stopped(case: str) -> list[str]:
+    """For people, after undo: what this case switched off and what does not work now, whoever stopped it, with the next step. Read now."""
+    out = []
+    for s in show(case)["steps"]:
+        step = json.loads(s["step"])
+        do, args = step.get("do"), step.get("with") or {}
+        if s["status"] == "failed" or do not in CHECKS:
+            continue
+        if do == "kill_agent" and (why := tool_gateway().State().killed(args["agent"])):
+            out.append(f"{args['agent']} 仍被停止命令拒绝：{printable(why)}。下一步：撤销那个处置单，或者由人运行 tool-gateway policy resume {args['agent']}")
+        elif do == "revoke_identity":
+            try:
+                identities().usable(args["agent"])
+            except identities().IdentityError as e:
+                out.append(f"身份 {args['agent']} 不能使用：{printable(str(e))}。下一步：nonhuman-identity agent restore {args['agent']} --by <人员>")
+        elif do in ("disable_secrets_of", "disable_secret"):
+            off = [x["name"] for x in vault().listing() if x["state"] != "active" and (args.get("agent") in x["allow"] or x["name"] == args.get("name"))]
+            out += [f"密钥 {n} 仍然停用。下一步：撤销另一个处置单，或者用 credential-management put {n} --agent <Agent> 存入新的值" for n in off]
+        elif do == "disable_model" and args["model"] in model_gateway().disabled_models():
+            out.append(f"模型 {args['model']} 仍然停用。下一步：撤销另一个处置单，或者由人启用")
+        elif do == "take_down":
+            out.append(f"{args['target']} 的文档不会自动上线。下一步：数据源下线时先运行 content-protection retrieval release {args['target']} --by <人员>，"
+                       "重新导入文档，再用 content-protection retrieval release-batch <数据源> --by <人员> 看清单后按批放行")
+        elif do == "revoke_component":
+            out.append(f"组件 {args['name']} 仍然撤销。下一步：由另一人评审后，用 component-trust registry submit <目录> --version <新版本> --by <提交人> 提交新版本")
     return out
 
 
@@ -362,7 +406,7 @@ def arguments(p) -> None:
     x.add_argument("--note", required=True, help="做了什么，怎样确认已经生效")
     x = s.add_parser("verify", help="再核实一次：已下达的步骤是否已经生效")
     x.add_argument("case"), x.add_argument("--by", required=True)
-    x = s.add_parser("undo")
+    x = s.add_parser("undo", help="撤销处置：恢复它停掉的 Agent、身份、密钥和模型，并列出还剩哪些停止原因")
     x.add_argument("case"), x.add_argument("--by", required=True)
     s.add_parser("show").add_argument("case")
     s.add_parser("list")
@@ -409,7 +453,11 @@ def arguments(p) -> None:
             return steps(a.case)
         elif a.action == "undo":
             people().login(a.by)
-            print("\n".join(undo(a.case, a.by)))
+            print("\n".join(undo(a.case, a.by) or ["没有可以自动撤销的步骤"]))
+            left = still_stopped(a.case)
+            print("\n".join(["还不能使用：", *(f"  - {x}" for x in left)] if left else ["程序没有看到剩下的停止原因"]))
+            print("停止措施已撤销，不等于业务已经恢复。请业务负责人验证一次真实的操作")
+            return 1 if left or show(a.case)["state"] != "undone" else 0
         elif a.action == "show":
             steps(a.case)
         else:

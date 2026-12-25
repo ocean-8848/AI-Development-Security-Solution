@@ -53,7 +53,7 @@ async def gateway():
         print("  会话信任等级：", engine.trust)
         await call(c, "pay_refund", order_id="1001", amount=50)
 
-    title("2c. 工具描述在登记后被改动（Rug Pull）")
+    title("2c. 一个工具的描述在登记后被改动（Rug Pull）：只有它不能使用")
     policy.servers["mail"]["args"].append("--rug-pull")
     async with Client(tool_gateway.build(policy, tool_gateway.Engine(policy), pins)) as c:
         print("可见工具：", [t.name for t in await c.list_tools()])

@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from .data_types import SKIP_DIRS, Finding, Severity, printable
-from .state_store import emit
+from .state_store import emit, new_id
 
 LOW, MED, HIGH, CRIT = Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL
 SKIP = SKIP_DIRS | {"venv", "vendor", ".terraform"}
@@ -56,9 +56,10 @@ def conclude(findings: list[Finding], component: str, target: str, fmt: str = "t
     """Exit code: 0 clean, 1 needs a person, 2 stop."""
     findings = sorted(findings, key=lambda f: (-f.severity, f.file, f.line))
     code = 2 if any(f.severity >= HIGH for f in findings) else 1 if any(f.severity == MED for f in findings) else 0
-    emit("check", component, target=printable(target), result=["pass", "review", "reject"][code], rules=sorted({f.rule for f in findings}))
+    run_id = new_id("RUN")  # a second run is a second result, also when it finds the same
+    emit("check", component, run=run_id, target=printable(target), result=["pass", "review", "reject"][code], rules=sorted({f.rule for f in findings}))
     if fmt == "json":
-        print(json.dumps({"target": target, "result": ["pass", "review", "reject"][code], "findings": [f.to_dict() for f in findings],
+        print(json.dumps({"run": run_id, "target": target, "result": ["pass", "review", "reject"][code], "findings": [f.to_dict() for f in findings],
                           "notes": list(notes)}, ensure_ascii=False, indent=2))
         return code
     print(f"{['✅ 通过', '🟡 需要人工评审', '⛔ 不通过'][code]}  {printable(target)}  （{len(findings)} 条发现）")

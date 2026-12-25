@@ -69,11 +69,14 @@ def _item(kind: str, item: str) -> dict:
 
 
 def _grants(person: str) -> list[dict]:
-    """What still rests on this person. The entry goes when somebody else confirmed it, or when it ended."""
-    return [{"kind": k, "id": i} for k, ids in (
-        ("exception", [f"{x['kind']}:{x['item']}" for x in people().exceptions_by(person)]), ("risk", [r["id"] for r in assets().signed_by(person) if r["missing"] or people().active(person)]),
-        ("review", decisions().in_review(person)), ("request", [r["id"] for r in verification().in_progress(person) if r["missing"] or people().active(person)]),
-        ("triage", incidents().allowed_by(person))) for i in ids]
+    """What still rests on this person. The entry goes when somebody else confirmed it, or when it ended. `counts`: the person is here, in a role that
+    may give this approval."""
+    exceptions, triage = people().holds(person, *people().EXCEPTION_ROLES), people().holds(person, *incidents().ALLOWING_ROLES)
+    signed = lambda found: [(r["id"], person not in r["lapsed"]) for r in found if r["missing"] or person not in r["lapsed"]]
+    return [{"kind": k, "id": i, "counts": counts} for k, found in (
+        ("exception", [(f"{x['kind']}:{x['item']}", exceptions) for x in people().exceptions_by(person)]), ("risk", signed(assets().signed_by(person))),
+        ("review", [(i, people().active(person)) for i in decisions().in_review(person)]), ("request", signed(verification().in_progress(person))),
+        ("triage", [(i, triage) for i in incidents().allowed_by(person)])) for i, counts in found]
 
 
 def items(person: str) -> list[dict]:
@@ -87,7 +90,7 @@ def items(person: str) -> list[dict]:
     with db(SCHEMA) as c:
         moved = {(r["kind"], r["item"]) for r in c.execute("SELECT kind, item FROM handovers WHERE from_person=?", (person,))}
     out += [{**x, "state": "已移交", "until": None} for x in now if (x["kind"], x["id"]) in moved and x["owner"] != person]
-    out += [{**x, "owner": person, "on": True, "state": "在用" if person in here else OPEN, "until": None} for x in _grants(person)]
+    out += [{**x, "owner": person, "on": True, "state": "在用" if x["counts"] else OPEN, "until": None} for x in _grants(person)]
     return sorted(out, key=lambda x: (x["kind"], x["id"]))
 
 
@@ -98,6 +101,11 @@ def unsettled(person: str) -> list[dict]:
 def deactivate(person: str) -> list[dict]:
     """The person leaves. Returns the items that still need a result."""
     return people().deactivate(person, unsettled)
+
+
+def change_role(person: str, role: str, by: str) -> list[dict]:
+    """The person gets another job. Returns what they approved and may not approve any more: somebody else confirms or ends each of them."""
+    return people().change_role(person, role, by, unsettled)
 
 
 def transfer(kind: str, item: str, to: str, by: str) -> str:

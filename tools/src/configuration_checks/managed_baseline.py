@@ -36,8 +36,11 @@ def load(path: Path) -> dict:
     for p in d.get("plugins") or []:
         if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
             raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
-    if d.get("coding_standard"):
-        d["coding_standard"] = development().core(development().load(path.parent / d["coding_standard"]))
+    if name := d.get("coding_standard"):
+        own = None if name == "default" else path.parent / str(name)  # default: the standard that comes with the tool, wherever this file is
+        if own and not own.is_file():
+            raise ValueError(f"coding_standard 找不到文件：{own}。相对路径从基线文件所在的目录算起。写 default 时，使用工具自带的规范")
+        d["coding_standard"] = development().core(development().load(own))
     return d
 
 

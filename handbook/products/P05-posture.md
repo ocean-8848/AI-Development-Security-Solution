@@ -73,7 +73,7 @@ MVP 能做到：
 - Agent 写完文件后，用同一份规范检查刚写的代码，让 Agent 马上修改。Agent 结束前再查一次全部改动，包括用命令写入的文件。
 
 ```bash
-uv run configuration-checks baseline compile examples/baseline.yaml --out <输出目录>
+uv run configuration-checks baseline compile examples/baseline.yaml --out <输出目录>   # 复制到别的目录也能用。coding_standard 写 default，或写从基线文件算起的路径
 uv run configuration-checks baseline check examples/baseline.yaml
 uv run development-review coding-standard compile --out <输出目录>   # 生成各工具的规范文件，由 MDM 下发
 uv run development-review coding-standard sync <仓库>                # 写进仓库的 AGENTS.md 和规则目录

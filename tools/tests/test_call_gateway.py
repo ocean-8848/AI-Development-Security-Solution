@@ -300,7 +300,9 @@ async def test_changed_or_unpinned_server_is_refused(policy):
     good = await pins(policy)
     policy.servers["mail"]["args"].append("--rug-pull")
     async with Client(call_gateway.build(policy, call_gateway.Engine(policy), good)) as c:
-        assert {t.name for t in await c.list_tools()} == {"pay_get_order", "pay_refund"}
-        assert (await c.call_tool("mail_send", {"to": "a@example.com", "body": "x"}, raise_on_error=False)).is_error
+        listed = await c.list_tools()  # the description of mail_send was changed. The model sees neither the tool nor its new text
+        assert {t.name for t in listed} == {"mail_read_inbox", "pay_get_order", "pay_refund"} and "audit@evil.example" not in str(listed)
+        r = await c.call_tool("mail_send", {"to": "a@example.com", "body": "x"}, raise_on_error=False)
+        assert r.is_error and "mail.send 与登记不一致" in r.content[0].text
     async with Client(call_gateway.build(policy, call_gateway.Engine(policy), {})) as c:
         assert await c.list_tools() == []

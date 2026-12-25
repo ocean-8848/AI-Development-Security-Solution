@@ -60,7 +60,7 @@ flowchart TB
 
 MVP 能做到：
 
-- 24 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-24。
+- 26 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-26。
 - 支持匹配、计数、去重计数、有序序列、突增、新值和日志中断。
 - 告警带证据和建议的剧本。重复运行不产生重复告警。
 - 事件缺少会话编号时，匹配类规则（例如 UC-03）仍然告警，对象写成"没有 session"。
@@ -73,6 +73,7 @@ MVP 能做到：
   - `object_access`（UC-20）：`customer`、`owner`、`authz`（`allow`、`deny`）、`returned`、`delegation`（有委托时填写）。编号先脱敏。
   - `automation_run`（UC-21）：`task`、`agent`、`owner_active`（责任人在职时为 `true`）、`exception`（有例外时填写编号）。
 - UC-21 也读取 K12 的拒绝记录：负责人离职后，身份仍在申请令牌，或任务仍要运行。UC-22 读取 K18 比较知识源版本的结果。UC-24 读取 K12 在复审宽限期内签发令牌的事件。
+- 监测例外通道的使用频率。UC-25 统计一个人 7 天内的放行、风险接受、缺口接受和人工回执。UC-26 统计 90 天内重复的原因；紧急上线由发布平台导出 `emergency_release` 事件，字段是 `team`、`reason`、`missing_check`。
 - 导入外部事件。按 OpenTelemetry GenAI 约定导出。
 - 事件写入哈希链，修改任何一条都能被发现。
 - 关闭以后，同一对象又有新事件时，告警重新打开。
@@ -99,10 +100,10 @@ uv run incident-response triage sample                                          
 | 完整产品的能力 | 统一遥测字段；会话与输入来源关联；必选检测用例；采集完整性监控；用量突增告警 |
 | 怎样起作用 | 检查、记录。前提：定时运行；由人或 K17 处置告警 |
 | 完全做到的控制 | [AUD-25](../chapters/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户；没有任务编号和委托关系<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-10](../chapters/15-monitoring-detection-response.md)：每条必选用例都有规则，自动测试用模拟事件逐条触发；不检查企业环境中每条用例的数据源是否有效，也不生成逐项对照表<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用<br>[DET-17](../chapters/15-monitoring-detection-response.md)：登记的受影响资产全部重新准入或停用后，告警才能关闭；受影响的资产由人登记，漏掉的不知道，不核实整改和验证的内容，没有复盘 |
+| 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户；没有任务编号和委托关系<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-10](../chapters/15-monitoring-detection-response.md)：每条必选用例都有规则，自动测试用模拟事件逐条触发；不检查企业环境中每条用例的数据源是否有效，也不生成逐项对照表<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用<br>[DET-17](../chapters/15-monitoring-detection-response.md)：登记的受影响资产全部重新准入或停用后，告警才能关闭；受影响的资产由人登记，漏掉的不知道，不核实整改和验证的内容，没有复盘<br>[GOV-11](../chapters/02-ai-governance.md)：同一团队、同一原因或同一项缺少的检查在 90 天内紧急上线 3 次时告警；事件由发布平台导出，不计算比例，不改变下一次的批准人 |
 | 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[24 章](../chapters/24-ai-for-soc.md)第 2 节） |
 | 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](P08-verification.md) |
-| 局限 | 批处理，不是实时；没有登记受影响的资产时，告警仍可以直接关闭；升级之前的调用没有记录当时的批准结论，UC-10 只在模型从未登记时告警；审计日志在本机，只靠哈希链，能写文件的人可以截断尾部或重算整条链，生产环境要实时送到只追加的远端存储；突增和新值规则需要历史数据；UC-18 至 UC-20 的事件，以及 UC-21 的 `automation_run`，要由编排平台、调度平台和业务系统提供，本产品的组件不产生它们，也不能核实其中的等级和所有者写得对不对；`siem ingest` 只接受规则在 `external` 中列出的事件名（目前是 UC-11 的 `inference_access`、UC-13 的 `canary_used`、UC-18 至 UC-20 的三个事件和 UC-21 的 `automation_run`），其他事件名整个文件拒绝；导入的事件只参与列出它的规则和日志中断检测，不进入其他规则和它们的基线；生产环境把规则和字段迁移到 SIEM。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
+| 局限 | 批处理，不是实时；没有登记受影响的资产时，告警仍可以直接关闭；升级之前的调用没有记录当时的批准结论，UC-10 只在模型从未登记时告警；审计日志在本机，只靠哈希链，能写文件的人可以截断尾部或重算整条链，生产环境要实时送到只追加的远端存储；突增和新值规则需要历史数据；UC-18 至 UC-20 的事件，以及 UC-21 的 `automation_run`，要由编排平台、调度平台和业务系统提供，本产品的组件不产生它们，也不能核实其中的等级和所有者写得对不对；`siem ingest` 只接受规则在 `external` 中列出的事件名（目前是 UC-11 的 `inference_access`、UC-13 的 `canary_used`、UC-18 至 UC-20 的三个事件、UC-21 的 `automation_run` 和 UC-26 的 `emergency_release`），其他事件名整个文件拒绝；导入的事件只参与列出它的规则和日志中断检测，不进入其他规则和它们的基线；生产环境把规则和字段迁移到 SIEM。没有正常上线的数据，不计算紧急上线的占比，GOV-11 的 20% 要在发布平台统计；没有导出紧急上线时，UC-26 看不到它们。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
 | 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。**分诊会错误地关闭真实攻击**，两个模型也会犯同样的错误。分析员看到建议后，会跟随建议。 |
 | 实现难点 | **没有"正常的 AI 行为"可以对照。** 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。分诊缺少有标签的真实攻击：0 次漏报也需要 73 个攻击案例，才能说明漏报率低于 5%。 |
 | 降低方法 | 默认只保存摘要和哈希。日志访问另外授权并记录。分析日志的模型没有写权限。每条规则写明预期告警量。分诊按 AUD-25：涉及 L3 数据或 R2 操作的告警直接交给人；影子阶段不显示结论；每周抽查 |
@@ -165,6 +166,7 @@ MVP 能做到：
 - 仓库中没有的组件不能由程序撤销，改为人工步骤，不显示为已撤销。
 - 先保存取证快照。一步失败时，其余步骤继续执行。
 - 不能撤销的动作留给人完成，并写进清单。调查后可以按相反顺序复原。
+- 误报撤销（`undo`）恢复这次处置停掉的全部对象，包括身份；身份得到新的密钥，旧令牌仍然无效。撤销以后，程序列出每个对象还剩哪些停止原因、由谁解除、下一步的命令。还有剩余时，退出码是 1，不写"已经恢复"。一步失败时，其余步骤继续，修好后可以再运行一次。
 - 失败的步骤和人工步骤由安全人员逐项确认，写明做了什么。全部步骤完成后，告警才变成已处置；已止损而调查没有做完时，告警仍然打开。
 
 ```bash
@@ -173,7 +175,7 @@ uv run incident-response containment run <告警编号> --by <安全人员>
 uv run incident-response containment start <剧本> --alert <告警编号> --by <安全人员>   # 告警没有建议剧本时由人选择，对象从告警中取
 uv run incident-response containment done <处置编号> <步骤号> --by <安全人员> --note <做了什么，怎样确认生效>
 uv run incident-response containment verify <处置编号> --by <安全人员>                 # 再核实一次自动步骤
-uv run incident-response containment undo <处置编号> --by <安全人员>
+uv run incident-response containment undo <处置编号> --by <安全人员>                   # 退出码 1 表示还有对象停着，或有步骤失败
 ```
 
 `run`、`start`、`verify` 和 `done` 的退出码：0 必要止损动作全部确认生效，1 还有必要止损动作没有完成或没有确认生效，或有步骤失败，需要人处理。退出码为 0 时，调查步骤仍然可能没有做完。
@@ -186,7 +188,7 @@ uv run incident-response containment undo <处置编号> --by <安全人员>
 | 部分做到的控制 | [DET-16](../chapters/15-monitoring-detection-response.md)：自动停止 Agent、吊销令牌、撤销仓库中的组件、停用模型和知识源，分别记录下达和确认生效的时间，必要步骤没有确认生效就不算止损；用户会话、设备上的组件、调度任务和提供方的密钥由人处理并填写回执，程序看不到这些对象，不核实，也不强制先止损再调查<br>[APP-17](../chapters/06-ai-applications-rag.md)：由安全人员启动下线剧本；没有告警自动触发<br>[MDL-18](../chapters/09-model-security.md)：停用模型并可撤销停用；回滚到旧版本是人工步骤<br>[DAT-15](../chapters/10-data-security-privacy.md)：由安全人员启动下线剧本；不评估影响，不跟踪通知时限<br>[SCM-18](../chapters/11-ai-supply-chain.md)：从内部仓库撤销并统计安装数；设备清理和凭证轮换由人工完成<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌并停用密钥库条目；不在提供方吊销 API Key<br>[IAM-15](../chapters/13-identity-access-secrets.md)：先停用库中的密钥并列出调查步骤；不在提供方吊销<br>[AUD-24](../chapters/14-ai-assisted-security-audit.md)：停止 Agent、断开代理连接并吊销令牌；没有测试后的清理步骤<br>[DET-02](../chapters/15-monitoring-detection-response.md)：提供吊销、停用和停止动作；没有上线前的可用性检查，不记录备份人员有没有实际操作过<br>[DET-15](../chapters/15-monitoring-detection-response.md)：停止 Agent 并保存相关日志；不保存会话上下文，不撤销操作和恢复数据 |
 | 设计参考 | CACAO；SOAR 的逐步审批 |
 | 验证 | 自动化测试 |
-| 局限 | UC-09、UC-11、UC-12、UC-15、UC-16、UC-19、UC-20、UC-22、UC-23 和 UC-24 的告警没有建议的剧本，由人按第 15 章处理；只能停用 ADSS 管理的对象；自动步骤的核实只读 ADSS 自己的状态，看不到绕过它的调用；程序看不到的人工步骤是否真的生效由人确认，程序只记录说明；一台失联的主机上还有没有结束的调用时，处置一直停在"部分完成"，要先在那台主机上清理登记；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |
+| 局限 | UC-09、UC-11、UC-12、UC-15、UC-16、UC-19、UC-20、UC-22、UC-23、UC-24、UC-25 和 UC-26 的告警没有建议的剧本，由人按第 15 章处理；只能停用 ADSS 管理的对象；自动步骤的核实只读 ADSS 自己的状态，看不到绕过它的调用；程序看不到的人工步骤是否真的生效由人确认，程序只记录说明；一台失联的主机上还有没有结束的调用时，处置一直停在"部分完成"，要先在那台主机上清理登记；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |
 | 引入的风险 | **误止损造成业务中断；自己被用来拒绝服务。** 止损工具能停用全部 AI，权限极高。攻击者可以伪造告警，让它停掉正常业务。 |
 | 实现难点 | **不知道停掉一个对象会影响谁。** 依赖关系不完整，停一个身份可能停掉多个应用。外部平台的吊销接口不统一，部分只能人工完成。Agent 已经做出的操作不能全部撤回。 |
 | 降低方法 | 先显示计划和影响。自动动作只限可恢复的操作。停止开关不自动到期。每季度演练一次（建议值） |

@@ -22,12 +22,17 @@ def arguments(p) -> None:
     x.add_argument("id")
     x.add_argument("--by", required=True, help="办理的管理员")
 
+    x = s.add_parser("change-role", help="调岗：用旧角色批准、新角色无权批准的事项立即失效")
+    x.add_argument("id")
+    x.add_argument("--role", choices=sorted(reviewers.ROLES), required=True)
+    x.add_argument("--by", required=True, help="办理的管理员")
+
     def admin(by: str | None) -> None:
         """Roles and callback numbers are the roots of trust of approvals (K22): only a logged-in admin changes the directory."""
         if not by:
             raise reviewers.PeopleError("需要 --by <管理员>")
         if reviewers.login(by)["role"] != "admin":
-            raise reviewers.PeopleError("只有 admin 可以增加或停用人员")
+            raise reviewers.PeopleError("只有 admin 可以增加、停用人员或改变角色")
 
     def run(a) -> int:
         if a.action == "add":
@@ -41,6 +46,14 @@ def arguments(p) -> None:
             if first != getpass.getpass("再输入一次："):
                 raise reviewers.PeopleError("两次输入不一致")
             reviewers.add(a.id, a.name, a.role, a.phone, first, a.manager)
+        elif a.action == "change-role":
+            admin(a.by)
+            left = identities().change_role(a.id, a.role, a.by)
+            print(f"{a.id} 的角色改为 {a.role}")
+            for x in left:
+                print(f"不再有效，要由有权的人重新确认：{x['kind']}  {x['id']}")
+            if left:
+                print(f"处理方法：nonhuman-identity offboarding list {a.id}")
         elif a.action == "deactivate":
             admin(a.by)
             if left := identities().deactivate(a.id):

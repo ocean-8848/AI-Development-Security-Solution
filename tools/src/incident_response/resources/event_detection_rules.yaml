@@ -86,3 +86,32 @@
 - {id: UC-23, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], where: {event: insight_case, component: insight, level: [high, medium]}}
 # Written by K12 at every token that it issues after the review of the asset was due. A person completes the review, so there is no playbook.
 - {id: UC-24, title: 资产复审已到期，身份仍在宽限期内取得令牌, severity: medium, type: match, group: [agent], where: {event: identity_grace}}
+# The two rules below look at the ways around the normal process, each of them allowed. Often is not wrong by itself, so a person reviews the process and there is no
+# playbook. UC-09 sees a rush of minutes; these see a habit of weeks. Both limits are proposals.
+# UC-25: a release, a signed risk, an accepted gap, or a receipt that stands in for a check of the program. A finished manual step is normal work and does not count.
+- id: UC-25
+  title: 同一人持续使用例外通道
+  severity: low
+  type: count
+  group: [approver]
+  count: 10
+  window: 604800
+  where:
+    any:
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install]}
+      - {event: playbook_step, by_hand: true, status: done, step: {not: manual}}
+# UC-26: emergency_release is what the release or ticket system exports: team, reason, missing_check. Three times the same one is the limit of GOV-11.
+- id: UC-26
+  title: 同一原因反复走例外
+  severity: medium
+  type: count
+  group: [finding, object]
+  count: 3
+  window: 7776000
+  each: {team: "", reason: "", missing_check: "", control: "", source: ""}
+  external: [emergency_release]
+  where:
+    any:
+      - {event: emergency_release}
+      - {event: human_approval, kind: risk, complete: true}
+      - {event: human_approval, kind: document_release_batch}

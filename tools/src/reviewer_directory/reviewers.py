@@ -17,6 +17,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, ro
 CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item));"""
 EXCEPTION_DAYS = 30
+EXCEPTION_ROLES = ("security", "admin")
 
 
 class PeopleError(ValueError):
@@ -55,6 +56,13 @@ def active(pid: str | None) -> bool:
         return bool(c.execute("SELECT 1 FROM people WHERE id=? AND active=1", (pid,)).fetchone())
 
 
+def holds(pid: str | None, *roles: str) -> bool:
+    """Whether this person is here and has one of these roles now. What somebody approved in a role counts only as long as they have it."""
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT role FROM people WHERE id=? AND active=1", (pid,)).fetchone()
+    return bool(r) and r["role"] in roles
+
+
 def listing() -> list[dict]:
     with db(SCHEMA) as c:
         return rows(c.execute("SELECT id,name,role,phone,manager,active FROM people ORDER BY id"))
@@ -69,11 +77,28 @@ def deactivate(pid: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
     return left
 
 
+def change_role(pid: str, role: str, by: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
+    """The person stays, with another job. What rests on their yes in the old role stops to count at once, unless the new role may give it too.
+    Nothing that they signed before gets more weight. `unsettled` as in deactivate(). Use offboarding.change_role()."""
+    if role not in ROLES:
+        raise PeopleError(f"角色必须是：{'、'.join(sorted(ROLES))}")
+    old = get(pid)["role"]
+    if role == old:
+        raise PeopleError(f"{pid} 的角色已经是 {role}")
+    with db(SCHEMA) as c:
+        if old == "admin" and not c.execute("SELECT 1 FROM people WHERE active=1 AND role='admin' AND id<>?", (pid,)).fetchone():
+            raise PeopleError("这是最后一名 admin。先增加另一名")
+        c.execute("UPDATE people SET role=? WHERE id=?", (role, pid))
+    left = unsettled(pid)
+    emit("person_role_changed", "people", user=pid, role_before=old, role=role, by=by, unsettled=[f"{x['kind']}:{x['id']}" for x in left])
+    return left
+
+
 def exception_until(kind: str, item: str, owner: str) -> float | None:
-    """End of an approved exception that is still valid. It counts for this owner only, and only while the person who approved it is here."""
+    """End of an approved exception that is still valid. It counts for this owner only, and only while the person who approved it is here and may approve it."""
     with db(SCHEMA) as c:
         r = c.execute("SELECT until FROM owner_exceptions WHERE kind=? AND item=? AND owner=? AND until>? "
-                      "AND by IN (SELECT id FROM people WHERE active=1)", (kind, item, owner, time.time())).fetchone()
+                      f"AND by IN (SELECT id FROM people WHERE active=1 AND role IN ({','.join('?' * len(EXCEPTION_ROLES))}))", (kind, item, owner, time.time(), *EXCEPTION_ROLES)).fetchone()
     return r and r["until"]
 
 
@@ -97,7 +122,7 @@ def accountable(kind: str, item: str, owner: str) -> bool:
 
 
 def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, reason: str) -> None:
-    if get(by)["role"] not in ("security", "admin") or by == owner:
+    if get(by)["role"] not in EXCEPTION_ROLES or by == owner:
         raise PeopleError("例外要由负责人以外的安全角色批准")
     if not 1 <= days <= EXCEPTION_DAYS or not reason.strip():
         raise PeopleError(f"例外要写理由，期限为 1–{EXCEPTION_DAYS} 天")

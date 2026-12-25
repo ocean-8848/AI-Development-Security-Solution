@@ -53,7 +53,7 @@
 
 | 命令 | 做什么 | 模块（在 `src/` 中） |
 |---|---|---|
-| `reviewer-directory` | 登记批准人和评审人的身份与口令 | `reviewer_directory/reviewer_command.py` |
+| `reviewer-directory` | 登记批准人和评审人的身份与口令，处理离职和调岗 | `reviewer_directory/reviewer_command.py` |
 | `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 | `coding_agent_hooks/client_events.py` |
 | `security-dashboard` | 在本机网页中查看全部产品的状态，只读 | `security_dashboard/read_only_console.py` |
 <!-- /sync -->

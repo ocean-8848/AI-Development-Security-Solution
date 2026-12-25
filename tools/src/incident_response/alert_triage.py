@@ -288,13 +288,16 @@ def replay_problem(rule: str, cfg: dict, key: str) -> str:
     return ""
 
 
+ALLOWING_ROLES = ("security",)
+
+
 def level_of(rule: str, key: str) -> str:
     with db(SCHEMA) as c:
         r = c.execute("SELECT * FROM triage_levels WHERE rule=?", (rule,)).fetchone()
     if not r or r["key"] != key:
         return "shadow"
-    # Somebody allowed the program to close alerts alone. When that person has left, nobody answers for it: it only suggests, until another one allows it
-    return "suggest" if r["level"] == "auto" and not people().active(r["person"]) else r["level"]
+    # Somebody allowed the program to close alerts alone. When that person has left or has another job, nobody answers for it: it only suggests, until another one allows it
+    return "suggest" if r["level"] == "auto" and not people().holds(r["person"], *ALLOWING_ROLES) else r["level"]
 
 
 def allowed_by(person: str) -> list[str]:
@@ -314,7 +317,7 @@ def lower(rule: str, reason: str) -> None:
 def set_level(rule: str, level: str, person: str, cfg: dict | None = None) -> None:
     """One step up at a time. Going down needs nothing."""
     cfg = cfg or load()
-    if people().get(person)["role"] != "security":
+    if people().get(person)["role"] not in ALLOWING_ROLES:
         raise ValueError("只有安全人员可以改变自主级别")
     if rule not in cfg["guides"]:
         raise ValueError("这类告警没有处理指南")

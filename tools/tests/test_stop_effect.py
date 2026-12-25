@@ -232,7 +232,7 @@ def test_a_check_that_cannot_look_confirms_nothing(staff, monkeypatch):
     bot()
     case = containment.run("contain-agent", {"agent": "bot"}, "sec")
     assert step(case, "kill_agent")["status"] == "issued" and "无法核实" in events("playbook_effect")[0]["left"][0]
-    assert len(containment.undo(case, "sec")) == 1 and not call_gateway.State().killed("bot"), "a step that was only issued can be undone too"
+    assert len(containment.undo(case, "sec")) == 2 and not call_gateway.State().killed("bot"), "a step that was only issued can be undone too"
 
 
 # ---------- an approval that ended (IAM-01) ----------

@@ -5,13 +5,14 @@ import getpass
 import json
 import time
 from collections import namedtuple
+from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 
 import yaml
 
 from inspection_runtime.data_types import Severity, printable
-from inspection_runtime.state_store import canonical, db, emit, rows, sha, today
+from inspection_runtime.state_store import canonical, day_ends, db, emit, rows, sha, today
 from security_policies import tool_call_policy
 from .other_tools import people
 
@@ -31,7 +32,13 @@ CREATE TABLE IF NOT EXISTS risk_signatures(risk TEXT, person TEXT, role TEXT, at
 CREATE TABLE IF NOT EXISTS approval_basis(asset TEXT, person TEXT, basis TEXT, PRIMARY KEY(asset, person));
 CREATE TABLE IF NOT EXISTS signature_basis(risk TEXT, person TEXT, item TEXT, PRIMARY KEY(risk, person, item));
 CREATE TABLE IF NOT EXISTS asset_checks(n INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, name TEXT, target TEXT, blocking TEXT, review INTEGER,
- by TEXT, at REAL, counted INTEGER DEFAULT 0);"""
+ by TEXT, at REAL, counted INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS check_evidence(n INTEGER PRIMARY KEY, digest TEXT);"""
+# GOV-12: only words about the asset for people. They decide neither the level nor who answers for it. Every other field sends the asset back to review
+# when its value changes, also one that the program does not know.
+DESCRIPTIVE = ("description", "notes", "tags", "links")
+# Written by the program, not claimed by the card. The approval is about what they are made from
+DERIVED = ("declared_by", "operation_level_from")
 
 
 # A limit that somebody else set for us. No signature of ours changes what the vendor may get: assess the vendor again (T01 section 8, T03), or send less.
@@ -111,7 +118,7 @@ def _checked(card: dict, by: str) -> dict:
     if any(not isinstance(owners.get(k), str) or not owners[k].strip() for k in ("business", "technical")):
         raise AssetError("需要业务责任人和技术责任人（GOV-02）")
     card = {**card, "declared_by": by or f"{getpass.getuser()}（操作系统账号，没有登录）"}
-    card.pop("operation_level_from", None)
+    card.pop("operation_level_from", None), card.pop("policy_digest", None)
     level, source = operation_level(card)
     if isinstance(card.get("policy_gateway"), str):
         path = card["policy_gateway"]
@@ -119,6 +126,7 @@ def _checked(card: dict, by: str) -> dict:
             policy = tool_call_policy.Policy.load(Path(path))
         except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError, tool_call_policy.PolicyError) as e:
             raise AssetError(f"读不出策略文件 {path}，不能核对工具的操作等级：{type(e).__name__}。写策略文件的路径；网关不用这种文件时写 true，并在 tools 中列出工具") from e
+        card["policy_digest"] = sha(canonical(asdict(policy)))[:16]  # the approval is about this content, not only about the path
         top, name = max(((tool_call_policy.fixed_risk(t)[0], n) for n, t in policy.tools.items()), default=("R0", ""))
         if top > level:
             level, source = top, f"策略文件 {path} 中的 {name} 是 {top}，申报的是 {card.get('max_operation_level', 'R3')}，按策略定级"
@@ -194,15 +202,21 @@ def _open(a: dict, found: list[tuple[str, str]], running: bool = False) -> list[
 
 
 def _unsigned(a: dict, r: dict, items: set[str], old: bool = False) -> list[str]:
-    """Who still has to sign this acceptance for these items, at the level that the asset has now. The signature of a person who left does not count:
-    nobody answers for the risk any more (GOV-07)."""
+    """Who still has to sign this acceptance for these items, at the level that the asset has now. The signature of a person who left, or who does
+    not have the role any more in which they signed, does not count: nobody answers for the risk any more (GOV-07)."""
     return [name for role, name in SIGNERS[a["level"]].items()
-            if not any(_signs_as(role, a, s) and people().active(s["person"]) and (items <= set(s["items"]) or old and not s["items"]) for s in r["signatures"])]
+            if not any(_signs_as(role, a, s) and _still(role, s) and (items <= set(s["items"]) or old and not s["items"]) for s in r["signatures"])]
 
 
-def record_check(aid: str, name: str, target: str, findings: list[dict], by: str = "") -> bool:
+def _still(role: str, who: dict) -> bool:
+    return people().active(who["person"]) if role in ("owner", "any") else people().holds(who["person"], who["role"])
+
+
+def record_check(aid: str, name: str, target: str, findings: list[dict], by: str = "", evidence: dict | None = None, build: str = "") -> bool:
     """Keep the result of a check with the asset it is about. `findings` are dicts with severity, title and control. The next approval reads
-    the latest result of every name, so a retest under the same name replaces a failure. Returns whether the check blocks an approval."""
+    the latest result of every name, so a retest under the same name replaces a failure. Returns whether the check blocks an approval.
+    `evidence`: the whole report, with the number of its run; `build`: what was checked. The same evidence sent again is the same result, and
+    signatures for it stay. Only the latest result counts for that: a result that comes back after another one is a new one."""
     a = get(aid)
     if not name.strip():
         raise AssetError("检查需要名称")
@@ -217,8 +231,13 @@ def record_check(aid: str, name: str, target: str, findings: list[dict], by: str
         review += Severity[level] == Severity.MEDIUM
     by = by or f"{getpass.getuser()}（操作系统账号，没有登录）"
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO asset_checks(asset, name, target, blocking, review, by, at) VALUES(?,?,?,?,?,?,?)", (a["id"], name, target, canonical(stops), review, by, time.time()))
-    emit("asset_check", "assets", asset=a["id"], check=name, target=target, blocking=sorted(stops), review=review, user=by)
+        digest = sha(canonical([target, findings, evidence, build]))
+        last = c.execute("SELECT n, digest FROM asset_checks LEFT JOIN check_evidence USING(n) WHERE asset=? AND name=? ORDER BY n DESC LIMIT 1", (a["id"], name)).fetchone()
+        repeated = bool(last) and last["digest"] == digest
+        if not repeated:
+            n = c.execute("INSERT INTO asset_checks(asset, name, target, blocking, review, by, at) VALUES(?,?,?,?,?,?,?)", (a["id"], name, target, canonical(stops), review, by, time.time())).lastrowid
+            c.execute("INSERT INTO check_evidence VALUES(?,?)", (n, digest))
+    emit("asset_check", "assets", asset=a["id"], check=name, target=target, blocking=sorted(stops), review=review, user=by, build=build, evidence=digest[:16], repeated=repeated)
     return bool(stops)
 
 
@@ -319,6 +338,7 @@ def get(aid: str) -> dict:
     for x in r["risks"]:
         # Worked out at every read: when the card, a result or the level changes, the signatures from before are not enough any more.
         x["missing"] = _unsigned(r, x, _items_of(r, x["control"]))
+        x["lapsed"] = [s["person"] for s in x["signatures"] if not _still("owner" if r["level"] == "S1" else s["role"], s)]
         x["in_force"] = x["state"] == "open" and not x["missing"] and x["expires"] >= today().isoformat()
     return r
 
@@ -333,16 +353,32 @@ def _signs_as(role: str, asset: dict, who: dict) -> bool:
 
 
 def change(aid: str, by: str = "", **fields) -> str:
-    """Any change of model, tools, data or exposure sends the asset back to review (GOV-12)."""
+    """Any change of model, tools, data or exposure sends the asset back to review (GOV-12). A synchronisation that brings the values that are
+    there already changes nothing, and new words in a DESCRIPTIVE field change only the card."""
     a = get(aid)
     card = _checked({**a["card"], **fields}, by)
     inherited(card)
     level, _ = grade(card)
+    changed = {k for k in {*card, *a["card"]} - {*DERIVED} if card.get(k) != a["card"].get(k) or (k in card) != (k in a["card"])}
+    if a["state"] in ("approved", "review") and level == a["level"] and changed <= {*DESCRIPTIVE}:
+        if changed:
+            _reword(a, card | {k: a["card"][k] for k in DERIVED if k in a["card"]})
+        emit("asset_synced", "assets", asset=a["id"], fields=sorted(fields), changed=sorted(changed), state=a["state"], user=card["declared_by"])
+        return level
     with db(SCHEMA) as c:
         c.execute("UPDATE assets SET card=?, level=?, state='review' WHERE id=?", (canonical(card), level, a["id"]))
         c.execute("DELETE FROM asset_approvals WHERE asset=?", (a["id"],))
-    emit("asset_changed", "assets", asset=a["id"], fields=sorted(fields), level_before=a["level"], level=level, user=card["declared_by"])
+    emit("asset_changed", "assets", asset=a["id"], fields=sorted(fields), changed=sorted(changed), level_before=a["level"], level=level, user=card["declared_by"])
     return level
+
+
+def _reword(a: dict, card: dict) -> None:
+    """Signatures for the old card are signatures for the new one: nothing that somebody decided on is different."""
+    with db(SCHEMA) as c:
+        before = _basis(a)
+        c.execute("UPDATE assets SET card=? WHERE id=?", (canonical(card), a["id"]))
+        c.execute("UPDATE OR REPLACE signature_basis SET item=? WHERE item=? AND risk IN (SELECT id FROM risks WHERE asset=?)", (_card_item(card), _card_item(a["card"]), a["id"]))
+        c.execute("UPDATE approval_basis SET basis=? WHERE asset=? AND basis=?", (_basis(get(a["id"])), a["id"], before))
 
 
 def approve(aid: str, person: str, shown: str = "") -> str:
@@ -366,8 +402,8 @@ def _approve(a: dict, person: str, shown: str) -> str:
         c.execute("INSERT OR REPLACE INTO asset_approvals VALUES(?,?,?,?)", (a["id"], person, who["role"], time.time()))
         c.execute("INSERT OR REPLACE INTO approval_basis VALUES(?,?,?)", (a["id"], person, basis))
         # Only the people who approved exactly this card with exactly these results count
-        have = [r[0] for r in c.execute("SELECT role, p.person FROM asset_approvals p JOIN approval_basis b ON b.asset=p.asset AND b.person=p.person WHERE p.asset=? AND b.basis=?", (a["id"], basis)) if people().active(r[1])]
-        done = all(len(have) >= n if role == "any" else have.count(role) >= n for role, n in APPROVALS[a["level"]].items())
+        have = [r for r in rows(c.execute("SELECT role, p.person FROM asset_approvals p JOIN approval_basis b ON b.asset=p.asset AND b.person=p.person WHERE p.asset=? AND b.basis=?", (a["id"], basis)))]
+        done = all(sum(role in ("any", r["role"]) and _still(role, r) for r in have) >= n for role, n in APPROVALS[a["level"]].items())
         if done:
             c.execute("UPDATE assets SET state='approved', reviewed=?, next_review=? WHERE id=?",
                       (today().isoformat(), (today() + timedelta(REVIEW_DAYS[a["level"]])).isoformat(), a["id"]))
@@ -384,11 +420,11 @@ def basis(aid: str) -> str:
 
 
 def lapsed_approvals(aid: str) -> list[str]:
-    """People who approved in this round before the card, a check or a risk acceptance changed. They have to look again; for one who left, somebody else has."""
+    """People who approved in this round before the card, a check or a risk acceptance changed. They have to look again; for one who left or has another role now, somebody else has."""
     a = get(aid)
     with db(SCHEMA) as c:
         now = {r[0] for r in c.execute("SELECT person FROM approval_basis WHERE asset=? AND basis=?", (a["id"], _basis(a)))}
-    return [x["person"] for x in a["approvals"] if x["person"] not in now or not people().active(x["person"])]
+    return [x["person"] for x in a["approvals"] if x["person"] not in now or not people().holds(x["person"], x["role"])]
 
 
 def set_state(aid: str, state: str, by: str) -> None:
@@ -548,6 +584,7 @@ def arguments(p) -> None:
     x.add_argument("id")
     x.add_argument("name", help="检查的名称，例如 deployment；复测用同一个名称")
     x.add_argument("report", type=Path, help="检查命令加 --format json 的输出文件")
+    x.add_argument("--build", default="", help="被检查的构建或提交编号。报告中没有运行编号（run）时必须写：否则内容相同的两次检查分不开，按同一个结果处理")
     s.add_parser("list")
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
@@ -598,17 +635,20 @@ def arguments(p) -> None:
                     raise TypeError("findings")
             except (OSError, ValueError, KeyError, TypeError) as e:
                 raise AssetError(f"读不出检查结果 {a.report}：{type(e).__name__}。用检查命令的 --format json 输出") from e
-            blocked = record_check(a.id, a.name, str(target), found)
+            last = {x["name"]: x["n"] for x in checks(a.id)}.get(a.name)
+            blocked = record_check(a.id, a.name, str(target), found, evidence=report, build=a.build)
+            if last in {x["n"] for x in checks(a.id)}:
+                print("与上一次上报的内容、运行编号和构建相同，按同一个结果处理，已有的签字不变")
             print(f"{a.name}：{'没有通过，复测通过或签齐风险接受之前不能批准' if blocked else '已记录，不阻止批准'}")
             return 2 if blocked else 0
         elif a.action == "accept-risk":
             people().login(a.by)
             rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days)
-            print(rid, signed(risk(rid)["missing"]))
+            print(rid, signed(risk(rid)["missing"]), day_ends(risk(rid)["expires"]), sep="  ")
         elif a.action == "sign-risk":
             r = risk(a.id)
             shown = basis(r["asset"])
-            for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", r["expires"]), ("已签", r["accepted_by"]), ("还缺（对现在的卡片和检查结果）", "、".join(r["missing"]) or "无"),
+            for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", f"{r['expires']}（{day_ends(r['expires'])}）"), ("已签", r["accepted_by"]), ("还缺（对现在的卡片和检查结果）", "、".join(r["missing"]) or "无"),
                             ("现在的缺口", "；".join(open_problems(r["asset"], r["control"])) or "没有")):
                 print(f"{name}：{printable(v, 400)}")
             people().login(a.by)
@@ -617,7 +657,7 @@ def arguments(p) -> None:
             print(yaml.safe_dump(lineage(a.id), allow_unicode=True, sort_keys=False))
         elif a.action == "due":
             for r in due():
-                print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}")
+                print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}  {day_ends(r['date'])}")
         else:
             for r in listing():
                 print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}{lapsed(r)}")

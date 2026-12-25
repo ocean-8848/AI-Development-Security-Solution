@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS alert_assets(alert TEXT, asset TEXT, since REAL, stat
 SETTLED = ("已销账", "已停用")
 # What a person still has to work on. "partial": a containment step failed. "waiting": a manual step is not done. The other states are
 # "handled" (every step of the playbook is done), "closed" and "auto_closed" (somebody wrote a conclusion).
+HISTORY = 30 * 86400
 UNRESOLVED = ("open", "partial", "waiting")
 _RANK = ["low", "medium", "high", "critical"]
 TYPES = {"match", "count", "distinct", "sum", "sequence", "spike", "new_value", "unregistered_model", "silence"}
@@ -206,8 +207,9 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
     """Evaluate all rules. Returns the new alerts. Running twice gives no duplicates."""
     audit = Audit()
     now = now or time.time()
-    events = [e for e in (audit.read() if events is None else events) if "time" in e and now - _ts(e) < 30 * 86400]
-    found = [(r, g, ev) for r in load(rule_file) for g, ev in evaluate(r, events, now)]
+    events = [(e, now - _ts(e)) for e in (audit.read() if events is None else events) if "time" in e]
+    # A rule that counts over a quarter needs the events of a quarter
+    found = [(r, g, ev) for r in load(rule_file) for keep in [max(HISTORY, r.get("window", 0))] for g, ev in evaluate(r, [e for e, age in events if age < keep], now)]
     n, bad = audit.verify()
     if bad:
         found.append(({"id": "UC-00", "title": "审计日志被修改", "severity": "critical"}, f"第 {bad} 条", [{"line": bad}]))

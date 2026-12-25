@@ -14,6 +14,7 @@ from datetime import date, timedelta
 
 import jwt
 
+from inspection_runtime import stop_reasons
 from inspection_runtime.data_types import printable
 from inspection_runtime.local_keys import public_key, signing_key
 from inspection_runtime.state_store import canonical, db, emit, new_id, rows, sha, today
@@ -198,13 +199,15 @@ def check(token: str, audience: str, scope: str | None = None) -> dict:
     return t
 
 
-def revoke_agent(agent: str, reason: str) -> None:
-    """All tokens, the client secret and open elevations end now (IAM-14)."""
+def revoke_agent(agent: str, reason: str, case: str = "") -> None:
+    """All tokens, the client secret and open elevations end now (IAM-14). `case`: the containment case that orders it; without one, a person does."""
     with db(SCHEMA) as c:
-        n = c.execute("UPDATE agents SET state='revoked', epoch=epoch+1, secret_hash='' WHERE id=?", (agent,)).rowcount
+        old = c.execute("SELECT state FROM agents WHERE id=?", (agent,)).fetchone()
+        if not old:
+            raise IdentityError("Agent 身份不存在")
+        stop_reasons.add("identity", agent, reason, case, before="早先吊销，没有记录原因" if old["state"] == "revoked" else None)
+        c.execute("UPDATE agents SET state='revoked', epoch=epoch+1, secret_hash='' WHERE id=?", (agent,))
         c.execute("UPDATE jit SET state='cancelled' WHERE agent=? AND state IN ('pending','approved')", (agent,))
-    if not n:
-        raise IdentityError("Agent 身份不存在")
     emit("identity_revoked", "identity", agent=agent, reason=reason)
 
 
@@ -217,9 +220,28 @@ def restore(agent: str, by: str) -> str:
         if not r:
             raise IdentityError("Agent 身份不存在")
         _has_owner(r)
+        stop_reasons.clear("identity", agent)  # this person decides about all of them
         c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent))
     people().record_approval("identity_restore", agent, by, "identity", agent=agent)
     return secret
+
+
+def end_revocation(agent: str, case: str, by: str) -> tuple[list[str], str]:
+    """A containment case is undone, so its reason ends. Returns (the reasons that are left, the new client secret). The identity works again only
+    when no reason is left, and only with a new secret: nobody can say who saw the old one. "" when there is nothing to restore."""
+    people().get(by)
+    secret = secrets.token_urlsafe(32)
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT id, owner, state FROM agents WHERE id=?", (agent,)).fetchone()
+        if not r:
+            raise IdentityError("Agent 身份不存在")
+        left = stop_reasons.lift("identity", agent, case)
+        if left or r["state"] == "active":
+            return left, ""
+        _has_owner(r)  # raises, and the reason stays: hand the identity over, then undo again
+        c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent))
+    people().record_approval("identity_restore", agent, by, "identity", agent=agent, case=case)
+    return [], secret
 
 
 def change_owner(agent: str, owner: str) -> str:

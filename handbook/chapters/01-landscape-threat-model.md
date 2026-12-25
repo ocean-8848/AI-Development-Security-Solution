@@ -159,7 +159,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
 | 资产不清，没有责任人 | 登记全部 AI 资产，每项写明业务和技术责任人 | 完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01) | <span class="tip" data-tip="OWASP MCP、OWASP Skill、OWASP 数据、CoSAI、微软">5 份</span> | GOV-01、GOV-02 |
-| 定级缺失或过时 | 上线前定级；变更后 10 个工作日内重新定级；定期复审 | 都有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[设计评审助手](../products/P02-development.md#k24) | <span class="tip" data-tip="OWASP Skill、微软">2 份</span> | GOV-03、GOV-11、GOV-12 |
+| 定级缺失或过时 | 上线前定级；变更后 10 个工作日内重新定级；定期复审 | 都有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[设计评审助手](../products/P02-development.md#k24)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP Skill、微软">2 份</span> | GOV-03、GOV-11、GOV-12 |
 | 制度只在纸上 | 委员会和书面审批权限；例外和风险接受都有到期日；每年做差距评估 | 6 条中 3 条有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01) | <span class="tip" data-tip="OWASP Skill、微软">2 份</span> | CMP-09、GOV-05、GOV-06、GOV-07、GOV-08、GOV-09 |
 | 法规义务遗漏 | 维护法规清单；把义务对应到控制和责任人；确认备案；跟踪修订 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP 数据、NIST AI 600-1、CSA MAESTRO、TC260 框架、GB/T 45654">5 份</span> | CMP-01、CMP-02、CMP-04、CMP-07、CMP-11 |
 | 生成内容没有标识 | 按标识办法和国家标准加显式和隐式标识 | 都有产品：[内容标识](../products/P01-governance-people.md#k19) | <span class="tip" data-tip="OWASP 数据、NIST AI 600-1、CSA MAESTRO、TC260 框架、GB/T 45654">5 份</span> | CMP-05 |

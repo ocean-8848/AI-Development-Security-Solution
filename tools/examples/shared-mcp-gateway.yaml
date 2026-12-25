@@ -14,12 +14,17 @@ servers:
     url: https://bi-mcp.corp.example/mcp
     auth: service
     token: bi-service-account
-tools:                              # a fact that is missing counts as the riskier answer: chapter 07, section 4.0.4
+# A fact that is missing counts as the riskier answer: chapter 07, section 4.0.4. result_trust is T4 where it is not written: people outside
+# may have written tickets and reports. The release system returns only what it made itself (numbers, states), so its results are T2. Write that
+# only after you have checked that no free text of a person, such as a commit message, is in the answer.
+tools:
   jira.search_issues: {server: jira, risk: R0, external: false, description: 按 JQL 搜索本人有权查看的问题}
   jira.add_comment:   {server: jira, risk: R2, external: false, reversible: true, change: none, description: 在问题下发表评论}
-  release.list:       {server: release, risk: R0, scope: "release:read", description: 查看发版记录}
-  release.deploy_test: {server: release, risk: R2, external: false, reversible: true, change: none, production: false, scope: "release:deploy-test", roles: [employee], description: 发布到测试环境}
+  release.list:       {server: release, risk: R0, external: false, result_trust: T2, store: none, scope: "release:read", description: 查看发版记录}
+  release.deploy_test: {server: release, risk: R2, external: false, reversible: true, change: none, production: false, repeatable: true, result_trust: T2, store: none, scope: "release:deploy-test", roles: [employee], description: 发布到测试环境}
   release.deploy_prod: {server: release, risk: R3, scope: "release:deploy-prod", roles: [employee], description: 发布到生产环境，需要临时权限}
   analytics.query:    {server: analytics, risk: R1, external: false, roles: [business, finance], description: 查询本人有权查看的报表}
 limits:
   calls_per_session: 200
+  repeat_minutes: 10                # repeatable: the same deployment again within 10 minutes, at most 2 times, uses the first confirmation
+  repeat_uses: 2
