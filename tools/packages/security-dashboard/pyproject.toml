@@ -1,0 +1,31 @@
+[project]
+name = "security-dashboard"
+version = "0.2.0"
+description = "本地只读控制台"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "inspection-runtime",
+]
+
+[project.optional-dependencies]
+all = ["ai-asset-registry", "component-trust", "credential-management", "decision-review", "endpoint-inventory", "incident-response", "nonhuman-identity", "tool-gateway"]
+
+[project.scripts]
+security-dashboard = "security_dashboard.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "把已安装工具的状态放在一个本地页面上"
+steps = [
+  { run = ["--help"], says = "--port" },
+]
+
+[tool.tool-map.optional]
+all = "每个工具在页面上是一栏；没有安装的写“没有安装”"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/security_dashboard"]

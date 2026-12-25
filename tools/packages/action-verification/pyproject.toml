@@ -1,0 +1,35 @@
+[project]
+name = "action-verification"
+version = "0.2.0"
+description = "关键操作执行前，用另一条渠道核实"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+]
+
+[project.optional-dependencies]
+budget = ["nonhuman-identity"]
+
+[project.scripts]
+action-verification = "action_verification.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "登记一个高风险请求，核对以后才能执行"
+people = true  # the check registers the people of the examples first
+steps = [
+  { run = ["request", "payment", "--by", "dev", "--channel", "chat", "--subject", '{"payee":"A","account":"1","amount":100}'], passphrase = 1, says = "OOB-" },
+  { run = ["list"], says = "payment" },
+]
+
+[tool.tool-map.optional]
+budget = "budget reserve 和 submit：核对 Agent 的令牌"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/action_verification"]

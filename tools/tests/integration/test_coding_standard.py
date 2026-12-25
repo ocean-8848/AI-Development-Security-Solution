@@ -1,0 +1,32 @@
+"""K13 secure coding standard: what agents read, whether it is still there, and the same rules on code."""
+import json
+
+import pytest
+
+from configuration_checks import managed_baseline
+from development_review import coding_standard
+from security_policies import coding_rules
+from tool_testing.places import TOOLS
+
+ROOT = TOOLS
+STD = coding_rules.load()
+
+
+def test_host_check(tmp_path):
+    managed, home = tmp_path / "m", tmp_path / "h"
+    managed.mkdir(), (home / ".codex").mkdir(parents=True)
+    assert [x.rule for x in coding_standard.check_host(STD, home, managed)[0]] == ["H030", "H030"]
+    d = managed_baseline.load(ROOT / "examples/baseline.yaml")
+    (managed / "managed-settings.json").write_text(json.dumps(managed_baseline.claude(d)))
+    (home / ".codex/AGENTS.md").write_text("mine\n" + coding_standard.block(STD))
+    assert coding_standard.check_host(STD, home, managed)[0] == []
+    (home / ".codex/AGENTS.override.md").write_text("x")
+    assert [x.rule for x in coding_standard.check_host(STD, home, managed)[0]] == ["H032"]
+
+
+# ---------- hooks ----------
+
+@pytest.mark.parametrize("name", ["hooks.json", "codex.json"])
+def test_plugin_registers_the_checks(name):
+    h = json.loads((ROOT / "hooks" / name).read_text())["hooks"]
+    assert {"PreToolUse", "SessionStart", "PostToolUse", "Stop"} == set(h)

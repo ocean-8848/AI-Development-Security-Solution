@@ -1,0 +1,28 @@
+[project]
+name = "phishing-response"
+version = "0.2.0"
+description = "分析可疑邮件、管理上报、生成钓鱼演练"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+    "pydantic>=2",
+]
+
+[project.scripts]
+phishing-response = "phishing_response.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "检查一封邮件"
+steps = [
+  { run = ["check", "{tools}/samples/mail/fraud.eml", "--config", "{tools}/examples/phish.yaml", "--llm", "off"], exit = 2, says = "F002" },
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/phishing_response"]

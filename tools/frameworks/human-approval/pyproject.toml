@@ -1,0 +1,16 @@
+[project]
+name = "human-approval"
+version = "0.2.0"
+description = "谁可以批准：人员、终端登录和批准记录"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "inspection-runtime",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/human_approval"]

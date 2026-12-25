@@ -1,0 +1,14 @@
+"""Command `component-trust`."""
+from inspection_runtime import cli_support
+
+COMMANDS = {
+    "scan": ("component_scan", "K03 扫描 Skill、MCP 配置、规则文件、插件或整个仓库"),
+    "install": ("quarantined_install", "K04 先扫描，再安装扫描过的副本"),
+    "check-installed-skills": ("installed_components", "K04 比对已安装的 Skill 与登记记录"),
+    "scan-model": ("model_file_scan", "K03 模型文件检查（pickle、safetensors、Keras、GGUF）"),
+    "registry": ("artifact_registry", "K04 内部组件仓库（Skill 市场）"),
+}
+
+
+def main() -> None:
+    cli_support.run("component_trust", "扫描、登记和安装 Skill、MCP 与模型文件", COMMANDS)

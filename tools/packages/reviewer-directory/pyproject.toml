@@ -1,0 +1,33 @@
+[project]
+name = "reviewer-directory"
+version = "0.2.0"
+description = "评审人员：登记、角色和停用"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "human-approval",
+    "inspection-runtime",
+]
+
+[project.optional-dependencies]
+offboarding = ["nonhuman-identity"]
+
+[project.scripts]
+reviewer-directory = "reviewer_directory.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "登记可以批准的人员"
+steps = [
+  { run = ["add", "boss", "--name", "管理员", "--role", "admin", "--phone", "010-1"], passphrase = 2 },
+  { run = ["list"], says = "boss" },
+]
+
+[tool.tool-map.optional]
+offboarding = "deactivate 和 change-role：查找此人名下的身份和批准；没有它时，写明没有核对"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reviewer_directory"]

@@ -32,7 +32,7 @@ ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console \
 
 ```bash
 ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
-  --model-config Demo=examples/model-config.toml --policy examples/model-policy.json
+  --model-config Demo=examples/endpoint-model-config.toml --policy examples/endpoint-model-policy.json
 ```
 
 打开「模型服务」，筛选「禁止」，点击 relay.example 反查设备。每次盘点都传相同范围的 --model-config 和 --policy，可重复指定不同客户端的配置。对照「批次变化」查看新增和不再出现的端点。

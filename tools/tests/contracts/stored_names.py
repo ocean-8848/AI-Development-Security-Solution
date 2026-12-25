@@ -9,23 +9,24 @@ import ast
 import json
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
-SRC, FILE = Path(__file__).resolve().parents[2] / "src", Path(__file__).with_name("stored_names.json")
+from tool_testing.places import source_files
+
+FILE = Path(__file__).with_name("stored_names.json")
 CREATE = re.compile(r"CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s*\(([^;]*)", re.I)
-# Not data: text for people, the start of an import of the old package (`adss.` + name), and the pattern that recognises the commands of the gateway
-NOT_DATA = re.compile(r"[\u4e00-\u9fff]|\badss [a-z]|^adss\.$|store-empty")
+# Not data: text for people, and the pattern that recognises the commands of the gateway
+NOT_DATA = re.compile(r"[\u4e00-\u9fff]|\badss [a-z]|store-empty")
 
 
 def _constants(n) -> list[str]:
     return [x.value for x in ast.walk(n) if isinstance(x, ast.Constant) and isinstance(x.value, str)]
 
 
-def read(src: Path) -> dict[str, list]:
+def read(files: Iterable[Path]) -> dict[str, list]:
     tables, events, sources, variables, marks, headers = set(), set(), set(), set(), set(), set()
-    for f in sorted(src.rglob("*.py")):
-        if f.parent.name == "command_compat":
-            continue
+    for f in files:
         tree = ast.parse(f.read_text("utf-8"))
         docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)}
         for n in ast.walk(tree):
@@ -48,4 +49,4 @@ def read(src: Path) -> dict[str, list]:
 
 
 if __name__ == "__main__":
-    FILE.write_text(json.dumps(read(Path(sys.argv[1]) if sys.argv[1:] else SRC), ensure_ascii=False, indent=1) + "\n", "utf-8")
+    FILE.write_text(json.dumps(read(sorted(Path(sys.argv[1]).rglob("*.py")) if sys.argv[1:] else [f for _, f in source_files()]), ensure_ascii=False, indent=1) + "\n", "utf-8")

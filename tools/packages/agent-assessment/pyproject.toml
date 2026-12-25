@@ -1,0 +1,38 @@
+[project]
+name = "agent-assessment"
+version = "0.2.0"
+description = "评估外部 Agent、扫描器的准确度和模型的安全"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "inspection-runtime",
+    "security-policies",
+    "httpx2>=2",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+scanner = ["component-trust"]
+sandbox = ["execution-isolation"]
+gateway = ["tool-gateway"]
+
+[project.scripts]
+agent-assessment = "agent_assessment.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "按卡片检查外部 AI Agent，给出准入结论"
+steps = [
+  { run = ["admission", "{tools}/examples/external-agent.yaml"], exit = 2, says = "建议：拒绝" },
+]
+
+[tool.tool-map.optional]
+scanner = "scanner-accuracy：被测的扫描器"
+sandbox = "admission：在沙箱中试运行候选 Agent"
+gateway = "safety-regression：带网关的对照组"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_assessment"]

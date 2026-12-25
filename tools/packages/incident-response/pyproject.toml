@@ -1,0 +1,47 @@
+[project]
+name = "incident-response"
+version = "0.2.0"
+description = "检测、分诊和处置安全事件"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "conversation-records",
+    "execution-control",
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+    "pydantic>=2",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+registry = ["ai-asset-registry"]
+scanner = ["component-trust"]
+content = ["content-protection"]
+vault = ["credential-management"]
+models = ["model-gateway"]
+identity = ["nonhuman-identity"]
+
+[project.scripts]
+incident-response = "incident_response.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "对审计日志运行检测规则"
+steps = [
+  { run = ["detection", "run"], says = "0 条新告警" },
+]
+
+[tool.tool-map.optional]
+registry = "detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对"
+scanner = "处置步骤 revoke_component；没有它时转为人工步骤"
+content = "处置步骤 take_down"
+vault = "处置步骤 disable_secret 和 disable_secrets_of"
+models = "处置步骤 disable_model"
+identity = "处置步骤 revoke_identity"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/incident_response"]

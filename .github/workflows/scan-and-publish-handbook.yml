@@ -29,6 +29,10 @@ jobs:
       - name: Test
         working-directory: tools
         run: uv run --frozen pytest -q
+      # Each of the 20 tools in an environment that has only this tool and what it requires
+      - name: Install, run and test every tool alone
+        working-directory: tools
+        run: uv run --frozen python ci/check_isolation.py
       - name: Scan agent components in this repository
         run: |
           LLM=$([ -n "$ANTHROPIC_API_KEY" ] && echo on || echo off)

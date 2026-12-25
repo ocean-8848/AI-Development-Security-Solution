@@ -120,7 +120,7 @@ uv run component-trust registry transfer <名称> --to <新负责人> --by <负�
 uv run component-trust registry renew <名称> --by <评审人>
 uv run component-trust registry bom
 uv run component-trust install skill <来源> --client claude       # 没有市场时：先扫描，再安装扫描过的副本
-uv run component-trust installed                                  # 比对已安装的 Skill 和登记记录
+uv run component-trust check-installed-skills                                  # 比对已安装的 Skill 和登记记录
 ```
 
 | 项目 | 内容 |

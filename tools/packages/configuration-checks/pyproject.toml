@@ -1,0 +1,35 @@
+[project]
+name = "configuration-checks"
+version = "0.2.0"
+description = "检查终端、云端、部署、工作流和网关的配置"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "inspection-runtime",
+    "security-policies",
+    "httpx2>=2",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+sandbox = ["execution-isolation"]
+
+[project.scripts]
+configuration-checks = "configuration_checks.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "检查部署文件，生成编码 Agent 的托管基线"
+steps = [
+  { run = ["deployment", "{tools}/samples/deploy/bad"], exit = 2, says = "B014" },
+  { run = ["baseline", "compile", "{tools}/examples/baseline.yaml", "--out", "baseline"] },
+]
+
+[tool.tool-map.optional]
+sandbox = "runtime：在沙箱中探测隔离是否有效"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/configuration_checks"]

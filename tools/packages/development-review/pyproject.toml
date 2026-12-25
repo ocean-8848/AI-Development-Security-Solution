@@ -1,0 +1,41 @@
+[project]
+name = "development-review"
+version = "0.2.0"
+description = "需求、设计、代码变更和合并请求的安全评审"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+    "httpx2>=2",
+    "pydantic>=2",
+    "pyyaml>=6",
+    "starlette>=1",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+registry = ["ai-asset-registry"]
+content = ["content-protection"]
+
+[project.scripts]
+development-review = "development_review.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "不使用模型，检查原型和 AI 生成的应用"
+steps = [
+  { run = ["prototype", "{tools}/samples/proto/bad"], exit = 2, says = "V010" },
+  { run = ["prototype", "{tools}/samples/proto/good"] },
+]
+
+[tool.tool-map.optional]
+registry = "design：定级；code 和 merge-request 的 --registered-only"
+content = "design、code 和 merge-request：代码和文档送给模型之前的数据分级"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/development_review"]

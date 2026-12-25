@@ -1,0 +1,36 @@
+[project]
+name = "credential-management"
+version = "0.2.0"
+description = "保管、轮换和审计密钥"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "execution-control",
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+    "cryptography>=44",
+]
+
+[project.optional-dependencies]
+registry = ["ai-asset-registry"]
+
+[project.scripts]
+credential-management = "credential_management.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "扫描代码中的密钥"
+steps = [
+  { run = ["scan", "{tools}/samples/benign/changelog"], says = "发现 0 处" },
+  { run = ["pending-revocations"] },
+]
+
+[tool.tool-map.optional]
+registry = "audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/credential_management"]

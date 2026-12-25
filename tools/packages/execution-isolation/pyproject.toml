@@ -1,0 +1,27 @@
+[project]
+name = "execution-isolation"
+version = "0.2.0"
+description = "在隔离环境中运行程序，并限制出站"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "execution-control",
+    "inspection-runtime",
+    "security-policies",
+]
+
+[project.scripts]
+execution-isolation = "execution_isolation.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "检查出站策略"
+steps = [
+  { run = ["egress", "--help"], says = "egress" },
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/execution_isolation"]

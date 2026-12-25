@@ -124,7 +124,7 @@ flowchart TB
 | K01 | [AI 资产与准入平台](P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | 治理 | `ai-asset-registry` |
 | K02 | [影子 AI 发现](P01-governance-people.md#k02) | 从日志中找出未批准的 AI 服务和使用者 | 治理、观测 | `endpoint-inventory` |
 | K18 | [决策记录与质检平台](P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | 约束、观测 | `decision-review` |
-| K19 | [内容标识](P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `content-provenance` |
+| K19 | [内容标识](P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `content-labeling` |
 | K21 | [反钓鱼与上报](P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | 观测、响应 | `phishing-response` |
 | K22 | [关键操作带外核验](P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | 约束 | `action-verification` |
 
@@ -146,7 +146,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model` |
-| K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust install`、`component-trust installed` |
+| K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` |
 | K28 | [外部 Agent 准入](P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
 | K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` |
 
@@ -157,7 +157,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K06 | [模型网关](P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `model-gateway` |
-| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway policy`、`tool-gateway shared-mcp` |
+| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp` |
 | K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent` |
 | K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
 | K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |

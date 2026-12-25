@@ -4,7 +4,7 @@ What cannot be read from the text (a module, a member or a table whose name is p
 Nothing is imported or run. Owners are not listed by hand: a table belongs to the module that has its CREATE TABLE, a private member belongs to the module that defines it.
 Every function takes {module name: source text}, so that a test can ask the same questions about a wrong example.
 
-A tool reaches another tool in one way: a function in its other_tools.py that loads the api.py of that tool, `people().login(…)`. Both are followed to the module
+A tool reaches another tool in one way: a function in its other_tools.py that loads the api.py of that tool, `vault().get(…)`. Both are followed to the module
 that defines the member, so neither hides a cycle, a private member or a table. The table COMMANDS of a cli.py counts as imports of the modules that it names."""
 from __future__ import annotations
 
@@ -12,16 +12,18 @@ import ast
 import re
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[2] / "src"
+TOOLS = Path(__file__).resolve().parents[2]
+FOLDERS = ("frameworks", "packages")
 
 
 def sources() -> dict[str, str]:
-    """{"tool_gateway.call_gateway": text}. A package is named after its folder."""
+    """{"tool_gateway.call_gateway": text} of the shared parts and of all tools. A package is named after its folder. The support for tests is not part of a product."""
     out = {}
-    for f in sorted(SRC.rglob("*.py")):
-        parts = f.relative_to(SRC).with_suffix("").parts
-        out[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = f.read_text(encoding="utf-8")
-    return out
+    for src in sorted(p for d in FOLDERS for p in (TOOLS / d).glob("*/src") if p.parent.name != "tool-testing"):
+        for f in sorted(src.rglob("*.py")):
+            parts = f.relative_to(src).with_suffix("").parts
+            out[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = f.read_text(encoding="utf-8")
+    return dict(sorted(out.items()))
 
 
 def _private(name: str) -> bool:
@@ -130,17 +132,32 @@ def _command_modules(tree) -> list[str]:
     return [v.elts[0].value for v in table.values if isinstance(v, ast.Tuple) and isinstance(v.elts[0], ast.Constant)] if isinstance(table, ast.Dict) else []
 
 
-OTHER, API = ".other_tools", ".api"
+OTHER = ".other_tools"
+INTERFACE = re.compile(r"\w+\.(?:\w+_)?api")  # what a tool offers to other tools: api.py, or offboarding_api.py for one part of it
+
+
+def accessor(f) -> tuple[str, str | None] | None:
+    """(interface module, name of the tool when it may be missing) for a function of an other_tools.py. There are exactly two forms:
+
+    def vault():                                         def vault():
+        from credential_management import api                with optional("credential-management"):
+        return api                                               from credential_management import api
+                                                             return api"""
+    if not isinstance(f, ast.FunctionDef) or len(f.body) != 2 or not isinstance(r := f.body[1], ast.Return) or not isinstance(r.value, ast.Name):
+        return None
+    first, tool = f.body[0], None
+    if isinstance(first, ast.With) and len(first.items) == 1 and len(first.body) == 1 and isinstance(call := first.items[0].context_expr, ast.Call) \
+            and isinstance(call.func, ast.Name) and call.func.id == "optional" and len(call.args) == 1 and isinstance(call.args[0], ast.Constant):
+        first, tool = first.body[0], str(call.args[0].value)
+    if not isinstance(first, ast.ImportFrom) or first.level or [(a.name, a.asname) for a in first.names] != [(r.value.id, None)]:
+        return None
+    module = f"{first.module}.{r.value.id}"
+    return (module, tool) if INTERFACE.fullmatch(module) and tool in (None, first.module.replace("_", "-")) else None
 
 
 def accessors(m: Module) -> dict[str, str]:
-    """The functions of an other_tools.py: name → api module. Exactly `def people(): from reviewer_directory import api; return api`."""
-    out = {}
-    for f in m.tree.body:
-        if isinstance(f, ast.FunctionDef) and len(f.body) == 2 and isinstance(i := f.body[0], ast.ImportFrom) and isinstance(r := f.body[1], ast.Return) \
-                and [(a.name, a.asname) for a in i.names] == [("api", None)] and isinstance(r.value, ast.Name) and r.value.id == "api" and not i.level:
-            out[f.name] = f"{i.module}.api"
-    return out
+    """The functions of an other_tools.py: name → interface module."""
+    return {f.name: found[0] for f in m.tree.body if (found := accessor(f))}
 
 
 def read(src: dict[str, str]) -> dict[str, Module]:

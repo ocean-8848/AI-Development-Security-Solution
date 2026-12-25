@@ -1,6 +1,6 @@
 # ADSS 工具 MVP
 
-《AI研发安全方案与产品》全部 33 个组件的可运行版本。每个工具有自己的命令，名称说明它的用途；旧命令 `adss` 只转发，见[从旧命令迁移](#从旧命令迁移)。演示级别，不用于生产。
+《AI研发安全方案与产品》全部 33 个组件的可运行版本，分成 20 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。旧命令 `adss` 已经去掉，见[从旧命令迁移](#从旧命令迁移)。
 
 - 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
 - 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
@@ -8,20 +8,111 @@
 - 参考产品：[调研资料](../docs/research/README.md)
 - 每个目录放什么：[仓库地图](../README.md#目录)
 
+## 五分钟试一次
+
+需要 [uv](https://docs.astral.sh/uv/)。在 `tools/` 目录运行。不联网判定，不改本机的配置；记录写在当前目录的 `demo-state` 中。
+
+<!-- five-minutes -->
+```bash
+export ADSS_HOME=$PWD/demo-state
+uv sync                                                                                   # 装齐 20 个工具
+uv run component-trust scan samples/malicious/hidden-unicode --llm off                    # 有隐藏字符的 Skill：拒绝，退出码 2
+uv run ai-asset-registry add examples/agent-card.yaml                                     # 登记一个 Agent，得到编号 AI-AGT-0001 和还缺的检查
+uv run component-trust scan samples/benign/changelog --llm off --format json > demo-state/scan.json
+uv run ai-asset-registry record-check AI-AGT-0001 scan demo-state/scan.json               # 把检查结果记到这个 Agent 上
+uv run ai-asset-registry show AI-AGT-0001                                                 # 卡片、定级和检查结果
+```
+
+看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多。
+
+## 安装
+
+| 需要 | 在 `tools/` 目录运行 |
+|---|---|
+| 全部工具 | `uv sync`，再用 `uv run <工具> …` |
+| 一个工具 | `uv venv`，再运行 `uv pip install ./packages/component-trust`。它需要的公共部分和必需的工具一起安装 |
+| 一个工具和它可选的工具 | `uv pip install "./packages/component-trust[registry]"`。方括号中的名称见这个工具的 `pyproject.toml` |
+| 看已安装的工具 | `uv run python -m inspection_runtime.installed_tools` |
+
+少了可选的工具时，只有用到它的子命令停下来，写明缺哪一个和怎样安装。其余的子命令照常工作。
+
+## 工具和它们的关系
+
+由 `handbook/tools/sync.mjs` 从每个工具的 `packages/<工具>/pyproject.toml` 生成。测试把它与代码中的导入比较。`ci/check_isolation.py` 在只有这个工具和必需部分的环境中，逐个运行核心任务和它自己的测试。
+
+<!-- sync:tools -->
+| 工具 | 用途 | 核心任务 | 必需的工具 | 可选的工具 |
+|---|---|---|---|---|
+| `action-verification` | 关键操作执行前，用另一条渠道核实 | 登记一个高风险请求，核对以后才能执行 | — | `nonhuman-identity`：budget reserve 和 submit：核对 Agent 的令牌 |
+| `agent-assessment` | 评估外部 Agent、扫描器的准确度和模型的安全 | 按卡片检查外部 AI Agent，给出准入结论 | — | `component-trust`：scanner-accuracy：被测的扫描器<br>`execution-isolation`：admission：在沙箱中试运行候选 Agent<br>`tool-gateway`：safety-regression：带网关的对照组 |
+| `ai-asset-registry` | AI 资产的登记、定级和准入批准 | 登记资产并定级 | — | — |
+| `coding-agent-hooks` | 供 Claude Code 和 Codex 的 Hook 调用 | 检查编码 Agent 将要执行的命令，再按编码规范检查它写的代码 | — | `component-trust`：扫描将要安装、写入或使用的 Skill 和 MCP；没有它时，这些操作被阻断 |
+| `component-trust` | 扫描、登记和安装 Skill、MCP 与模型文件 | 扫描 Skill，给出裁决 | — | `ai-asset-registry`：registry bom：列出已批准的模型<br>`execution-isolation`：registry submit：动态测试；没有它时，报告写明没有测试 |
+| `configuration-checks` | 检查终端、云端、部署、工作流和网关的配置 | 检查部署文件，生成编码 Agent 的托管基线 | — | `execution-isolation`：runtime：在沙箱中探测隔离是否有效 |
+| `content-labeling` | 为 AI 生成的内容加标识，并检查标识 | 为文件加 AI 生成标识，再检查它 | — | — |
+| `content-protection` | 检查进出模型的内容，控制检索范围，识别敏感数据 | 检查一段文字，拦截密钥和注入 | — | — |
+| `credential-management` | 保管、轮换和审计密钥 | 扫描代码中的密钥 | — | `ai-asset-registry`：audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对 |
+| `decision-review` | 记录 AI 参与的决定，并安排人工复核 | 定义一类需要人工复核的决定 | — | — |
+| `development-review` | 需求、设计、代码变更和合并请求的安全评审 | 不使用模型，检查原型和 AI 生成的应用 | — | `ai-asset-registry`：design：定级；code 和 merge-request 的 --registered-only<br>`content-protection`：design、code 和 merge-request：代码和文档送给模型之前的数据分级 |
+| `endpoint-inventory` | 盘点办公终端和日志中的 AI 服务、组件和模型入口 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：components 和 local：扫描发现的 Skill 和 MCP |
+| `execution-isolation` | 在隔离环境中运行程序，并限制出站 | 检查出站策略 | — | — |
+| `incident-response` | 检测、分诊和处置安全事件 | 对审计日志运行检测规则 | — | `ai-asset-registry`：detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对<br>`component-trust`：处置步骤 revoke_component；没有它时转为人工步骤<br>`content-protection`：处置步骤 take_down<br>`credential-management`：处置步骤 disable_secret 和 disable_secrets_of<br>`model-gateway`：处置步骤 disable_model<br>`nonhuman-identity`：处置步骤 revoke_identity |
+| `model-gateway` | 所有模型调用的入口：认证、白名单、脱敏、额度和日志 | 检查网关配置中会一起失效的备用模型 | `ai-asset-registry`：每次调用都核对模型是否批准<br>`content-protection`：每次调用都给内容分级并检查<br>`credential-management`：提供方的密钥只在密钥库中<br>`nonhuman-identity`：每次调用都核对调用者的令牌 | — |
+| `nonhuman-identity` | Agent 的身份、短期令牌和负责人离职后的核销 | 列出 Agent 身份 | `ai-asset-registry`：每个身份属于一项已登记的资产 | `action-verification`、`credential-management`、`decision-review`、`incident-response`：offboarding：查找离职人员名下的核验、密钥、复核和授权；没有装的工具逐项列出，并返回未完成 |
+| `phishing-response` | 分析可疑邮件、管理上报、生成钓鱼演练 | 检查一封邮件 | — | — |
+| `reviewer-directory` | 评审人员：登记、角色和停用 | 登记可以批准的人员 | — | `nonhuman-identity`：deactivate 和 change-role：查找此人名下的身份和批准；没有它时，写明没有核对 |
+| `security-dashboard` | 本地只读控制台 | 把已安装工具的状态放在一个本地页面上 | — | `ai-asset-registry`、`component-trust`、`credential-management`、`decision-review`、`endpoint-inventory`、`incident-response`、`nonhuman-identity`、`tool-gateway`：每个工具在页面上是一栏；没有安装的写“没有安装” |
+| `tool-gateway` | 决定 Agent 的每次工具调用能不能执行 | 核对调用日志的完整性，查看等待批准的调用 | `component-trust`：登记工具清单之前必须扫描<br>`credential-management`：下游的密钥只在密钥库中 | `nonhuman-identity`：shared-mcp：核对公司登录和换取令牌 |
+<!-- /sync -->
+
+`frameworks/` 中是公共部分，没有命令：`inspection-runtime`（命令行、状态库、报告格式）、`security-policies`（规则和策略）、`execution-control`（停止状态）、`human-approval`（人员、登录和批准）、`conversation-records`（会话和日志接入）、`tool-testing`（只用于测试）。
+
+各工具使用同一个状态目录。一个工具只建自己的表。
+
+## 退出码和报错
+
+全部命令相同：
+
+| 退出码 | 意思 |
+|---|---|
+| 0 | 做完了，没有需要处理的内容 |
+| 1 | 需要人判断，或检查不完整 |
+| 2 | 拒绝，或必须修复 |
+| 3 | 没有做完：参数不对、文件读不出、缺少工具或没有权限 |
+
+- 唯一的例外是 `coding-agent-hooks`：没有做完时也是 2。客户端只在 2 时阻断，返回 3 等于放行。
+- 报错写到标准错误，写明文件；YAML 语法错误还写明行和列。
+- 0.2.0 以前，参数不对时是 2，与"拒绝"分不开。
+
+## 检查结果的 JSON
+
+检查类命令加 `--format json` 后，最外层都有这些字段：
+
+| 字段 | 内容 |
+|---|---|
+| `report_version` | 格式的版本，现在是 1 |
+| `run` | 这次运行的编号 |
+| `target` | 检查的对象 |
+| `result` | `pass`、`review` 或 `reject`，对应退出码 0、1、2 |
+| `findings` | 发现的列表。每条有 `rule`、`severity`、`title`、`file`、`line`、`evidence` 和 `control` |
+| `notes` | 说明，包括没有检查的部分 |
+
+`component-trust scan` 另有 `reports`，分开列出每个目标。输出不用改写，直接交给 `ai-asset-registry record-check <编号> <检查名称> <文件>`。`endpoint-inventory` 的 JSON 是盘点结果，不是检查结果，不使用这个格式。
+
 ### 组件、命令和模块
 
 由 `handbook/tools/sync.mjs` 生成。命令来自 P00 第 3 节，那里按用途分组；模块来自每个模块第一行的编号。
 
 <!-- sync:modules -->
-| 组件 | 名称 | 命令 | 模块（在 `src/` 中） |
+| 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_intake.py` |
 | K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
 | K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`security_policies/instruction_files.py` |
-| K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust installed` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
+| K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
-| K06 | 模型网关 | `model-gateway` | `model_gateway/__init__.py`、`model_gateway/conversation_sessions.py`、`model_gateway/gateway_log_import.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
-| K07 | 策略网关 | `tool-gateway policy`、`tool-gateway shared-mcp` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/call_gateway.py`、`tool_gateway/shared_mcp_gateway.py` |
+| K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
+| K07 | 策略网关 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/call_gateway.py`、`tool_gateway/mcp_service.py`、`tool_gateway/shared_mcp_gateway.py` |
 | K08 | 护栏 | `content-protection guard`、`content-protection intent` | `content_protection/__init__.py`、`content_protection/content_guard.py`、`content_protection/intent_command.py`、`security_policies/content_inspection.py`、`security_policies/redaction.py`、`security_policies/tool_call_intent.py` |
 | K09 | RAG 安全层 | `content-protection retrieval` | `content_protection/retrieval_access.py` |
 | K10 | DLP 与敏感数据识别 | `content-protection sensitive-data` | `content_protection/data_classification.py` |
@@ -33,7 +124,7 @@
 | K16 | AI 遥测与 SIEM 检测 | `incident-response detection`、`incident-response triage` | `incident_response/__init__.py`、`incident_response/alert_triage.py`、`incident_response/event_detection.py` |
 | K17 | 止损编排 | `incident-response containment` | `incident_response/containment.py` |
 | K18 | 决策记录与质检平台 | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
-| K19 | 内容标识 | `content-provenance` | `content_provenance/__init__.py`、`content_provenance/content_labeling.py` |
+| K19 | 内容标识 | `content-labeling` | `content_labeling/__init__.py`、`content_labeling/labels.py` |
 | K20 | AI 审计工作台 | `development-review code`、`development-review merge-request` | `development_review/code_audit.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py` |
 | K21 | 反钓鱼与上报 | `phishing-response` | `phishing_response/__init__.py`、`phishing_response/mail_reports.py` |
 | K22 | 关键操作带外核验 | `action-verification` | `action_verification/__init__.py`、`action_verification/budget_ledger.py`、`action_verification/out_of_band.py`、`action_verification/verification_command.py` |
@@ -51,19 +142,18 @@
 
 公共入口不属于单个组件：
 
-| 命令 | 做什么 | 模块（在 `src/` 中） |
+| 命令 | 做什么 | 模块（在各包的 `src/` 中） |
 |---|---|---|
 | `reviewer-directory` | 登记批准人和评审人的身份与口令，处理离职和调岗 | `reviewer_directory/reviewer_command.py` |
 | `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 | `coding_agent_hooks/client_events.py` |
 | `security-dashboard` | 在本机网页中查看全部产品的状态，只读 | `security_dashboard/read_only_console.py` |
 <!-- /sync -->
 
-## 快速开始
+## 更多演示
 
-需要 [uv](https://docs.astral.sh/uv/)。以下命令在 `tools/` 目录运行。
+以下命令在 `tools/` 目录运行。
 
 ```bash
-uv sync
 uv run python examples/lifecycle.py --llm off   # 从需求到事件处置；结束时显示状态目录
 uv run python examples/demo.py --llm off        # 扫描器、网关和护栏的演示
 uv run pytest -q                                # 自动化测试，不联网；只有第一次构建安装包时，uv 可能下载构建工具
@@ -108,10 +198,10 @@ API 凭证：运行 `ant auth login`，或设置 `ANTHROPIC_API_KEY`。大模型
 uv run component-trust scan <Skill 目录 | MCP 配置 | 规则文件 | 仓库>
 uv run component-trust install skill https://github.com/org/repo#v1.0:skills/name --client claude
 uv run component-trust install mcp files --client codex -- npx -y @modelcontextprotocol/server-filesystem@2025.8.21 .
-uv run component-trust installed
+uv run component-trust check-installed-skills
 ```
 
-退出码：0 通过，1 转人工，2 拒绝，3 参数错误。`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。
+`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。
 
 ## Claude Code 插件
 
@@ -138,7 +228,7 @@ Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告
 
 ## 安全编码规范
 
-来源是 `src/development_review/resources/secure_coding_standard.yaml`。企业复制一份再修改，用 `--standard <文件>` 或变量 `ADSS_STANDARD` 指定。例外也写在这个文件中。
+来源是 `frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml`。企业复制一份再修改，用 `--standard <文件>` 或变量 `ADSS_STANDARD` 指定。例外也写在这个文件中。
 
 ```bash
 uv run development-review coding-standard compile --out <输出目录>   # 各工具的规范文件
@@ -201,7 +291,7 @@ GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通�
 
 ```bash
 uv run tool-gateway policy pin examples/tool-call-policy.yaml   # 扫描并登记工具清单
-claude mcp add adss-gate -- uv run --project "$PWD" --directory "$PWD" tool-gateway policy run examples/tool-call-policy.yaml
+claude mcp add adss-gate -- uv run --project "$PWD" --directory "$PWD" tool-gateway mcp serve examples/tool-call-policy.yaml
 uv run tool-gateway policy pending                              # 查看等待确认的请求
 uv run tool-gateway policy approve <编号>                       # 只能由本人在终端中批准
 uv run tool-gateway policy drills                               # 审批人拦住了多少测试请求
@@ -239,9 +329,16 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 
 ## 从旧命令迁移
 
-工具现在用功能命名。旧命令 `adss` 只把调用转给新命令，参数、输出和退出码不变。新的配置和文档写新命令。
+0.2.0 起，旧命令 `adss` 没有了，也不再转发。除了"需要重新登记的内容"中列出的变化，参数、输出和退出码不变。
 
-下表由 `handbook/tools/sync.mjs` 从 `src/command_compat/legacy_entry.py` 生成。
+升级：
+
+1. 停止正在运行的网关和出站代理。
+2. 在 `tools/` 目录运行 `uv sync`。用 `uv tool` 或 `pip` 装过旧包 `adss-tools` 时，先卸载它：名称不同，新包不会替换它。
+3. 按下面的表改脚本、流水线和客户端配置中的命令。
+4. 检查自己的配置文件中的路径，见"需要重新登记的内容"。
+
+下表由 `handbook/tools/sync.mjs` 从 `migration.json` 生成。
 
 <!-- sync:moved -->
 | 旧命令 | 新命令 |
@@ -249,7 +346,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss scan` | `component-trust scan` |
 | `adss model-scan` | `component-trust scan-model` |
 | `adss install` | `component-trust install` |
-| `adss status` | `component-trust installed` |
+| `adss status` | `component-trust check-installed-skills` |
 | `adss registry` | `component-trust registry` |
 | `adss gate` | `tool-gateway policy` |
 | `adss mcphub` | `tool-gateway shared-mcp` |
@@ -290,21 +387,28 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss audit` | `development-review code` |
 | `adss mr-audit` | `development-review merge-request` |
 | `adss decision` | `decision-review` |
-| `adss label` | `content-provenance` |
+| `adss label` | `content-labeling` |
 | `adss phish` | `phishing-response` |
 | `adss console` | `security-dashboard` |
+| `adss gate run` | `tool-gateway mcp serve <策略文件>` |
+| `adss secrets retired` | `credential-management pending-revocations` |
+| `adss secrets revoked` | `credential-management confirm-revocation <编号>` |
 <!-- /sync -->
 
 **需要重新登记的内容**
 
 | 位置 | 旧的写法还能用吗 | 怎样改 |
 |---|---|---|
-| 客户端中登记的策略网关 | 能，经过 `adss` 转发。使用旧的配置文件名时不能 | 删除旧登记，按[MCP 策略网关](#mcp-策略网关)重新登记，配置文件写 `examples/tool-call-policy.yaml` |
+| 基线文件的 `coding_standard: ../src/…` | 不能，编译时写明新的写法 | 使用自带的规范时，改为 `coding_standard: default`。公司自己的文件不变 |
+| 变量 `ADSS_STANDARD` 指向旧位置 | 不能，运行时写明 | 使用自带的规范时，去掉这个变量 |
+| 读取 `component-trust scan <路径> --format json` 的脚本 | 不能，最外层从列表变为对象 | 原来的列表在 `reports` 中 |
+| 判断退出码的脚本 | 参数不对时从 2 变为 3 | 见[退出码和报错](#退出码和报错) |
+| 客户端中登记的策略网关 | 不能 | 删除旧登记，按[MCP 策略网关](#mcp-策略网关)重新登记，配置文件写 `examples/tool-call-policy.yaml` |
 | 插件的 Hook | 重新加载插件后使用新命令 | 更新插件。Codex 中在 `/hooks` 里重新审阅并信任 |
-| 自己写在客户端配置中的 Hook | 能 | 把命令换成 `coding-agent-hooks` |
+| 自己写在客户端配置中的 Hook | 不能 | 把命令换成 `coding-agent-hooks` |
 | Skill | 不能，名称变了 | 用 `component-scan` 代替 `adss-scan` |
 | LiteLLM 插件 | 不能，文件改了名 | 复制 `examples/litellm_tool_call_check.py`，并改 LiteLLM 配置中的模块名 |
-| 审计服务的镜像 | 能 | 重新构建。Compose 的服务名和环境变量不变 |
+| 审计服务的镜像 | 旧镜像能，新镜像中没有 `adss` | 重新构建，并改启动命令。Compose 的服务名和环境变量不变 |
 | 记到资产上的检查名称 | 能，名称由你自己定 | 已登记的资产继续用原来的名称，例如 `deploy-check`。换名称时，同时改资产卡片的 `required_checks`，并重新记录结果 |
 | 导入 Python 模块的脚本 | 不能，没有旧的包 | 按下面的表改导入 |
 
@@ -312,110 +416,110 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 
 **模块和文件**
 
-相对 `tools/` 目录。
+相对 `tools/` 目录，同样由 `migration.json` 生成。
 
-<!-- moved-files -->
+<!-- sync:moved-files -->
 | 旧位置 | 新位置 |
 |---|---|
-| `src/adss/models.py` | `src/inspection_runtime/data_types.py` |
-| `src/adss/store.py` | `src/inspection_runtime/state_store.py` |
-| `src/adss/keys.py` | `src/inspection_runtime/local_keys.py` |
-| `src/adss/checks.py` | `src/inspection_runtime/finding_output.py` |
-| `src/adss/model_client.py` | `src/inspection_runtime/model_client.py` |
-| `src/adss/archive_paths.py` | `src/inspection_runtime/archive_paths.py` |
-| `src/adss/package_download.py` | `src/inspection_runtime/bounded_download.py` |
-| `src/adss/shell_syntax.py` | `src/inspection_runtime/shell_syntax.py` |
-| `src/adss/holds.py` | `src/inspection_runtime/stop_reasons.py` |
-| `src/adss/textrules.py` | `src/security_policies/text_security.py` |
-| `src/adss/redaction.py` | `src/security_policies/redaction.py` |
-| `src/adss/llm.py` | `src/security_policies/model_review.py` |
-| `src/adss/instruction_files.py` | `src/security_policies/instruction_files.py` |
-| `src/adss/intent.py` | `src/security_policies/tool_call_intent.py` |
-| `src/adss/people.py` | `src/reviewer_directory/reviewers.py` |
-| `src/adss/people_command.py` | `src/reviewer_directory/reviewer_command.py` |
-| `src/adss/assets.py` | `src/ai_asset_registry/asset_intake.py` |
-| `src/adss/shadow.py` | `src/endpoint_inventory/service_discovery.py` |
-| `src/adss/shadow_command.py` | `src/endpoint_inventory/inventory_command.py` |
-| `src/adss/fleet.py` | `src/endpoint_inventory/snapshot_inventory.py` |
-| `src/adss/fleet_components.py` | `src/endpoint_inventory/component_inventory.py` |
-| `src/adss/fleet_console.py` | `src/endpoint_inventory/investigation_view.py` |
-| `src/adss/fleet_endpoints.py` | `src/endpoint_inventory/model_endpoints.py` |
-| `src/adss/fleet_history.py` | `src/endpoint_inventory/snapshot_history.py` |
-| `src/adss/fleet_local.py` | `src/endpoint_inventory/macos_collection.py` |
-| `src/adss/fleet_risk.py` | `src/endpoint_inventory/risk_trends.py` |
-| `src/adss/client_catalog.py` | `src/endpoint_inventory/client_catalog.py` |
-| `src/adss/decision.py` | `src/decision_review/decision_records.py` |
-| `src/adss/phish.py` | `src/phishing_response/mail_reports.py` |
-| `src/adss/verify.py` | `src/action_verification/out_of_band.py` |
-| `src/adss/spend.py` | `src/action_verification/budget_ledger.py` |
-| `src/adss/verify_command.py` | `src/action_verification/verification_command.py` |
-| `src/adss/auditai.py` | `src/development_review/code_audit.py` |
-| `src/adss/mraudit.py` | `src/development_review/merge_request_audit.py` |
-| `src/adss/gitlab.py` | `src/development_review/gitlab_adapter.py` |
-| `src/adss/mr_audit_command.py` | `src/development_review/merge_request_command.py` |
-| `src/adss/prgate.py` | `src/development_review/change_checks.py` |
-| `src/adss/codestd.py` | `src/development_review/coding_standard.py` |
-| `src/adss/design.py` | `src/development_review/design_review.py` |
-| `src/adss/proto.py` | `src/development_review/prototype_checks.py` |
-| `src/adss/repository_history.py` | `src/development_review/repository_history.py` |
-| `src/adss/scan.py` | `src/component_trust/component_scan.py` |
-| `src/adss/modelfile.py` | `src/component_trust/model_file_scan.py` |
-| `src/adss/install.py` | `src/component_trust/quarantined_install.py` |
-| `src/adss/registry.py` | `src/component_trust/artifact_registry.py` |
-| `src/adss/packages.py` | `src/component_trust/package_fetch.py` |
-| `src/adss/admission.py` | `src/agent_assessment/external_agent_review.py` |
-| `src/adss/evaluate.py` | `src/agent_assessment/scanner_accuracy.py` |
-| `src/adss/redteam.py` | `src/agent_assessment/safety_regression.py` |
-| `src/adss/modelgw.py` | `src/model_gateway/model_routing.py` |
-| `src/adss/session.py` | `src/model_gateway/conversation_sessions.py` |
-| `src/adss/gwlog.py` | `src/model_gateway/gateway_log_import.py` |
-| `src/adss/gate.py` | `src/tool_gateway/call_gateway.py` |
-| `src/adss/mcphub.py` | `src/tool_gateway/shared_mcp_gateway.py` |
-| `src/adss/guard.py` | `src/content_protection/content_guard.py` |
-| `src/adss/rag.py` | `src/content_protection/retrieval_access.py` |
-| `src/adss/dlp.py` | `src/content_protection/data_classification.py` |
-| `src/adss/intent_command.py` | `src/content_protection/intent_command.py` |
-| `src/adss/secretstore.py` | `src/credential_management/credential_vault.py` |
-| `src/adss/appsecrets.py` | `src/credential_management/application_key_audit.py` |
-| `src/adss/secrets_command.py` | `src/credential_management/credential_command.py` |
-| `src/adss/identity.py` | `src/nonhuman_identity/agent_identities.py` |
-| `src/adss/offboarding.py` | `src/nonhuman_identity/offboarding.py` |
-| `src/adss/sandbox.py` | `src/execution_isolation/disposable_sandbox.py` |
-| `src/adss/egress.py` | `src/execution_isolation/network_egress.py` |
-| `src/adss/baseline.py` | `src/configuration_checks/managed_baseline.py` |
-| `src/adss/aiclient.py` | `src/configuration_checks/client_access.py` |
-| `src/adss/cloudenv.py` | `src/configuration_checks/cloud_development.py` |
-| `src/adss/deploy.py` | `src/configuration_checks/deployment_boundary.py` |
-| `src/adss/workflow.py` | `src/configuration_checks/workflow_review.py` |
-| `src/adss/gwaudit.py` | `src/configuration_checks/gateway_configuration.py` |
-| `src/adss/runtime.py` | `src/configuration_checks/runtime_assessment.py` |
-| `src/adss/runtime_probe.py` | `src/configuration_checks/environment_probe.py` |
-| `src/adss/compose_config.py` | `src/configuration_checks/compose_environment.py` |
-| `src/adss/siem.py` | `src/incident_response/event_detection.py` |
-| `src/adss/triage.py` | `src/incident_response/alert_triage.py` |
-| `src/adss/playbook.py` | `src/incident_response/containment.py` |
-| `src/adss/insight.py` | `src/incident_response/violation_cases.py` |
-| `src/adss/hook.py` | `src/coding_agent_hooks/client_events.py` |
-| `src/adss/console.py` | `src/security_dashboard/read_only_console.py` |
-| `src/adss/label.py` | `src/content_provenance/content_labeling.py` |
-| `src/adss/cli.py` | `src/command_compat/legacy_entry.py` |
-| `src/adss/__init__.py` | `src/inspection_runtime/version.py` |
-| `src/adss/rules.yaml` | `src/security_policies/resources/text_security_rules.yaml` |
-| `src/adss/instruction_files.json` | `src/security_policies/resources/instruction_files.json` |
-| `src/adss/ai_services.yaml` | `src/security_policies/resources/ai_service_catalog.yaml` |
-| `src/adss/coding_standard.yaml` | `src/development_review/resources/secure_coding_standard.yaml` |
-| `src/adss/detections.yaml` | `src/incident_response/resources/event_detection_rules.yaml` |
-| `src/adss/playbooks.yaml` | `src/incident_response/resources/containment_playbooks.yaml` |
-| `src/adss/triage.yaml` | `src/incident_response/resources/alert_triage_policy.yaml` |
-| `src/adss/probes.yaml` | `src/agent_assessment/resources/safety_regression_cases.yaml` |
+| `src/adss/models.py` | `frameworks/inspection-runtime/src/inspection_runtime/data_types.py` |
+| `src/adss/store.py` | `frameworks/inspection-runtime/src/inspection_runtime/state_store.py` |
+| `src/adss/keys.py` | `frameworks/inspection-runtime/src/inspection_runtime/local_keys.py` |
+| `src/adss/checks.py` | `frameworks/inspection-runtime/src/inspection_runtime/finding_output.py` |
+| `src/adss/model_client.py` | `frameworks/inspection-runtime/src/inspection_runtime/model_client.py` |
+| `src/adss/archive_paths.py` | `packages/component-trust/src/component_trust/archive_paths.py` |
+| `src/adss/package_download.py` | `frameworks/inspection-runtime/src/inspection_runtime/bounded_download.py` |
+| `src/adss/shell_syntax.py` | `frameworks/inspection-runtime/src/inspection_runtime/shell_syntax.py` |
+| `src/adss/holds.py` | `frameworks/execution-control/src/execution_control/stop_reasons.py` |
+| `src/adss/textrules.py` | `frameworks/security-policies/src/security_policies/text_security.py` |
+| `src/adss/redaction.py` | `frameworks/security-policies/src/security_policies/redaction.py` |
+| `src/adss/llm.py` | `frameworks/security-policies/src/security_policies/model_review.py` |
+| `src/adss/instruction_files.py` | `frameworks/security-policies/src/security_policies/instruction_files.py` |
+| `src/adss/intent.py` | `frameworks/security-policies/src/security_policies/tool_call_intent.py` |
+| `src/adss/people.py` | `frameworks/human-approval/src/human_approval/reviewers.py` |
+| `src/adss/people_command.py` | `packages/reviewer-directory/src/reviewer_directory/reviewer_command.py` |
+| `src/adss/assets.py` | `packages/ai-asset-registry/src/ai_asset_registry/asset_intake.py` |
+| `src/adss/shadow.py` | `packages/endpoint-inventory/src/endpoint_inventory/service_discovery.py` |
+| `src/adss/shadow_command.py` | `packages/endpoint-inventory/src/endpoint_inventory/inventory_command.py` |
+| `src/adss/fleet.py` | `packages/endpoint-inventory/src/endpoint_inventory/snapshot_inventory.py` |
+| `src/adss/fleet_components.py` | `packages/endpoint-inventory/src/endpoint_inventory/component_inventory.py` |
+| `src/adss/fleet_console.py` | `packages/endpoint-inventory/src/endpoint_inventory/investigation_view.py` |
+| `src/adss/fleet_endpoints.py` | `packages/endpoint-inventory/src/endpoint_inventory/model_endpoints.py` |
+| `src/adss/fleet_history.py` | `packages/endpoint-inventory/src/endpoint_inventory/snapshot_history.py` |
+| `src/adss/fleet_local.py` | `packages/endpoint-inventory/src/endpoint_inventory/macos_collection.py` |
+| `src/adss/fleet_risk.py` | `packages/endpoint-inventory/src/endpoint_inventory/risk_trends.py` |
+| `src/adss/client_catalog.py` | `packages/endpoint-inventory/src/endpoint_inventory/client_catalog.py` |
+| `src/adss/decision.py` | `packages/decision-review/src/decision_review/decision_records.py` |
+| `src/adss/phish.py` | `packages/phishing-response/src/phishing_response/mail_reports.py` |
+| `src/adss/verify.py` | `packages/action-verification/src/action_verification/out_of_band.py` |
+| `src/adss/spend.py` | `packages/action-verification/src/action_verification/budget_ledger.py` |
+| `src/adss/verify_command.py` | `packages/action-verification/src/action_verification/verification_command.py` |
+| `src/adss/auditai.py` | `packages/development-review/src/development_review/code_audit.py` |
+| `src/adss/mraudit.py` | `packages/development-review/src/development_review/merge_request_audit.py` |
+| `src/adss/gitlab.py` | `packages/development-review/src/development_review/gitlab_adapter.py` |
+| `src/adss/mr_audit_command.py` | `packages/development-review/src/development_review/merge_request_command.py` |
+| `src/adss/prgate.py` | `packages/development-review/src/development_review/change_checks.py` |
+| `src/adss/codestd.py` | `packages/development-review/src/development_review/coding_standard.py` |
+| `src/adss/design.py` | `packages/development-review/src/development_review/design_review.py` |
+| `src/adss/proto.py` | `packages/development-review/src/development_review/prototype_checks.py` |
+| `src/adss/repository_history.py` | `packages/development-review/src/development_review/repository_history.py` |
+| `src/adss/scan.py` | `packages/component-trust/src/component_trust/component_scan.py` |
+| `src/adss/modelfile.py` | `packages/component-trust/src/component_trust/model_file_scan.py` |
+| `src/adss/install.py` | `packages/component-trust/src/component_trust/quarantined_install.py` |
+| `src/adss/registry.py` | `packages/component-trust/src/component_trust/artifact_registry.py` |
+| `src/adss/packages.py` | `packages/component-trust/src/component_trust/package_fetch.py` |
+| `src/adss/admission.py` | `packages/agent-assessment/src/agent_assessment/external_agent_review.py` |
+| `src/adss/evaluate.py` | `packages/agent-assessment/src/agent_assessment/scanner_accuracy.py` |
+| `src/adss/redteam.py` | `packages/agent-assessment/src/agent_assessment/safety_regression.py` |
+| `src/adss/modelgw.py` | `packages/model-gateway/src/model_gateway/model_routing.py` |
+| `src/adss/session.py` | `frameworks/conversation-records/src/conversation_records/conversation_sessions.py` |
+| `src/adss/gwlog.py` | `frameworks/conversation-records/src/conversation_records/gateway_log_import.py` |
+| `src/adss/gate.py` | `packages/tool-gateway/src/tool_gateway/call_gateway.py` |
+| `src/adss/mcphub.py` | `packages/tool-gateway/src/tool_gateway/shared_mcp_gateway.py` |
+| `src/adss/guard.py` | `packages/content-protection/src/content_protection/content_guard.py` |
+| `src/adss/rag.py` | `packages/content-protection/src/content_protection/retrieval_access.py` |
+| `src/adss/dlp.py` | `packages/content-protection/src/content_protection/data_classification.py` |
+| `src/adss/intent_command.py` | `packages/content-protection/src/content_protection/intent_command.py` |
+| `src/adss/secretstore.py` | `packages/credential-management/src/credential_management/credential_vault.py` |
+| `src/adss/appsecrets.py` | `packages/credential-management/src/credential_management/application_key_audit.py` |
+| `src/adss/secrets_command.py` | `packages/credential-management/src/credential_management/credential_command.py` |
+| `src/adss/identity.py` | `packages/nonhuman-identity/src/nonhuman_identity/agent_identities.py` |
+| `src/adss/offboarding.py` | `packages/nonhuman-identity/src/nonhuman_identity/offboarding.py` |
+| `src/adss/sandbox.py` | `packages/execution-isolation/src/execution_isolation/disposable_sandbox.py` |
+| `src/adss/egress.py` | `packages/execution-isolation/src/execution_isolation/network_egress.py` |
+| `src/adss/baseline.py` | `packages/configuration-checks/src/configuration_checks/managed_baseline.py` |
+| `src/adss/aiclient.py` | `packages/configuration-checks/src/configuration_checks/client_access.py` |
+| `src/adss/cloudenv.py` | `packages/configuration-checks/src/configuration_checks/cloud_development.py` |
+| `src/adss/deploy.py` | `packages/configuration-checks/src/configuration_checks/deployment_boundary.py` |
+| `src/adss/workflow.py` | `packages/configuration-checks/src/configuration_checks/workflow_review.py` |
+| `src/adss/gwaudit.py` | `packages/configuration-checks/src/configuration_checks/gateway_configuration.py` |
+| `src/adss/runtime.py` | `packages/configuration-checks/src/configuration_checks/runtime_assessment.py` |
+| `src/adss/runtime_probe.py` | `packages/configuration-checks/src/configuration_checks/environment_probe.py` |
+| `src/adss/compose_config.py` | `packages/configuration-checks/src/configuration_checks/compose_environment.py` |
+| `src/adss/siem.py` | `packages/incident-response/src/incident_response/event_detection.py` |
+| `src/adss/triage.py` | `packages/incident-response/src/incident_response/alert_triage.py` |
+| `src/adss/playbook.py` | `packages/incident-response/src/incident_response/containment.py` |
+| `src/adss/insight.py` | `packages/incident-response/src/incident_response/violation_cases.py` |
+| `src/adss/hook.py` | `packages/coding-agent-hooks/src/coding_agent_hooks/client_events.py` |
+| `src/adss/console.py` | `packages/security-dashboard/src/security_dashboard/read_only_console.py` |
+| `src/adss/label.py` | `packages/content-labeling/src/content_labeling/labels.py` |
+| `src/adss/cli.py` | `frameworks/inspection-runtime/src/inspection_runtime/cli_support.py` |
+| `src/adss/__init__.py` | `pyproject.toml` |
+| `src/adss/rules.yaml` | `frameworks/security-policies/src/security_policies/resources/text_security_rules.yaml` |
+| `src/adss/instruction_files.json` | `frameworks/security-policies/src/security_policies/resources/instruction_files.json` |
+| `src/adss/ai_services.yaml` | `frameworks/security-policies/src/security_policies/resources/ai_service_catalog.yaml` |
+| `src/adss/coding_standard.yaml` | `frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml` |
+| `src/adss/detections.yaml` | `packages/incident-response/src/incident_response/resources/event_detection_rules.yaml` |
+| `src/adss/playbooks.yaml` | `packages/incident-response/src/incident_response/resources/containment_playbooks.yaml` |
+| `src/adss/triage.yaml` | `packages/incident-response/src/incident_response/resources/alert_triage_policy.yaml` |
+| `src/adss/probes.yaml` | `packages/agent-assessment/src/agent_assessment/resources/safety_regression_cases.yaml` |
 | `examples/modelgw.yaml` | `examples/model-gateway.yaml` |
 | `examples/mcphub.yaml` | `examples/shared-mcp-gateway.yaml` |
 | `examples/gateway.yaml` | `examples/tool-call-policy.yaml` |
 | `examples/litellm_adss.py` | `examples/litellm_tool_call_check.py` |
 | `skills/adss-scan/` | `skills/component-scan/` |
-<!-- /moved-files -->
+<!-- /sync -->
 
-从 `src/adss/gate.py` 拆出 `src/security_policies/trust_risk_matrix.py`、`src/security_policies/tool_call_policy.py` 和 `src/inspection_runtime/statistics.py`；从 `src/adss/guard.py` 拆出 `src/security_policies/content_inspection.py`；从 `src/adss/secretstore.py` 拆出 `src/security_policies/secret_detection.py`；从 `src/adss/proto.py` 拆出 `src/security_policies/application_source_rules.py`；从 `src/adss/modelgw.py` 拆出 `src/security_policies/model_pinning.py`；从 `src/adss/aiclient.py` 拆出 `src/security_policies/provider_catalog.py`；从 `src/adss/shadow.py` 拆出 `src/security_policies/service_catalog.py`；从 `src/adss/install.py` 拆出 `src/component_trust/installed_components.py`；从 `src/adss/deploy.py` 拆出 `src/configuration_checks/behaviour_drift.py`。仓库的 CI 工作流 adss.yml 改名为 `.github/workflows/scan-and-publish-handbook.yml`。
+从 `src/adss/gate.py` 拆出 `frameworks/security-policies/src/security_policies/trust_risk_matrix.py`、`frameworks/security-policies/src/security_policies/tool_call_policy.py` 和 `frameworks/inspection-runtime/src/inspection_runtime/statistics.py`；从 `src/adss/guard.py` 拆出 `frameworks/security-policies/src/security_policies/content_inspection.py`；从 `src/adss/secretstore.py` 拆出 `frameworks/security-policies/src/security_policies/secret_detection.py`；从 `src/adss/proto.py` 拆出 `frameworks/security-policies/src/security_policies/application_source_rules.py`；从 `src/adss/modelgw.py` 拆出 `frameworks/security-policies/src/security_policies/model_pinning.py`；从 `src/adss/aiclient.py` 拆出 `frameworks/security-policies/src/security_policies/provider_catalog.py`；从 `src/adss/shadow.py` 拆出 `frameworks/security-policies/src/security_policies/service_catalog.py`；从 `src/adss/install.py` 拆出 `packages/component-trust/src/component_trust/installed_components.py`；从 `src/adss/deploy.py` 拆出 `packages/configuration-checks/src/configuration_checks/behaviour_drift.py`。仓库的 CI 工作流 adss.yml 改名为 `.github/workflows/scan-and-publish-handbook.yml`。
 
 ## 样本
 

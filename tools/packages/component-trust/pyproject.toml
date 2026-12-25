@@ -1,0 +1,39 @@
+[project]
+name = "component-trust"
+version = "0.2.0"
+description = "扫描、登记和安装 Skill、MCP 与模型文件"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+    "cryptography>=44",
+    "jinja2>=3.1",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+registry = ["ai-asset-registry"]
+sandbox = ["execution-isolation"]
+
+[project.scripts]
+component-trust = "component_trust.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "扫描 Skill，给出裁决"
+steps = [
+  { run = ["scan", "{tools}/samples/benign/changelog", "--llm", "off"], says = "PASS" },
+  { run = ["scan", "{tools}/samples/malicious/env-exfil", "--llm", "off"], exit = 2, says = "REJECT" },
+]
+
+[tool.tool-map.optional]
+registry = "registry bom：列出已批准的模型"
+sandbox = "registry submit：动态测试；没有它时，报告写明没有测试"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/component_trust"]

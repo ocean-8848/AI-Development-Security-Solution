@@ -7,8 +7,10 @@ COPY --from=uv /uv /usr/local/bin/uv
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable --no-cache && useradd -u 10001 -M adss && install -d -o adss /data
+COPY frameworks ./frameworks
+COPY packages ./packages
+# 只装合并请求审计、它必需的部分，以及 --registered-only 和数据分级要用的两个工具
+RUN uv sync --frozen --no-dev --no-editable --no-cache --all-extras --package=development-review && useradd -u 10001 -M adss && install -d -o adss /data
 ENV PATH=/app/.venv/bin:$PATH ADSS_HOME=/data PYTHONDONTWRITEBYTECODE=1
 USER 10001
 # 没有 ENTRYPOINT：流水线任务要用镜像中的 shell

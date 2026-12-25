@@ -371,7 +371,7 @@ flowchart TB
 4. 能用程序判断的规则写上检查。不能判断的规则，例如"数据归属"，交给合并前的 AI 审计和人。
 5. 例外写在规范的来源中，写明批准人和到期日（GOV-08）。不接受写在代码注释中的豁免，因为 Agent 也会写注释。
 
-以下为**示例**，完整文件是仓库的 `tools/src/development_review/resources/secure_coding_standard.yaml`：
+以下为**示例**，完整文件是仓库的 `tools/frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml`：
 
 ```yaml
 # 示例：规范中的一条规则

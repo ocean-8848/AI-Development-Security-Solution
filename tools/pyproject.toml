@@ -1,80 +1,72 @@
+# The workspace: `uv sync` here installs all tools. Each folder in packages/ is also a tool of its own, see README.md.
 [project]
-name = "adss-tools"
-version = "0.1.0"
-description = "ADSS MVP: runnable versions of the 33 security components in the handbook, one command for each tool"
-requires-python = ">=3.11"
+name = "agent-security-toolset"
+version = "0.2.0"
+description = "All tools together. One command for each tool; the shared parts are in frameworks/"
+requires-python = ">=3.12"
 dependencies = [
-    "fastmcp>=4.2,<5",
- "anthropic>=2.17,<3",
- "pyyaml>=6",
- "httpx2>=2",
- "pyjwt>=2.10",
- "cryptography>=44",
- "starlette>=1",
- "uvicorn>=0.30",
- "pydantic>=2",
- "pillow>=11",
- "jinja2>=3.1",  # K03: parse chat templates into a syntax tree instead of matching text
+    "action-verification",
+    "agent-assessment",
+    "ai-asset-registry",
+    "coding-agent-hooks",
+    "component-trust",
+    "configuration-checks",
+    "content-labeling",
+    "content-protection",
+    "credential-management",
+    "decision-review",
+    "development-review",
+    "endpoint-inventory",
+    "execution-isolation",
+    "incident-response",
+    "model-gateway",
+    "nonhuman-identity",
+    "phishing-response",
+    "reviewer-directory",
+    "security-dashboard",
+    "tool-gateway",
 ]
-
-[project.scripts]
-adss = "command_compat.legacy_entry:main"  # the old name: only passes a call on
-action-verification = "action_verification.cli:main"
-agent-assessment = "agent_assessment.cli:main"
-ai-asset-registry = "ai_asset_registry.cli:main"
-coding-agent-hooks = "coding_agent_hooks.cli:main"
-component-trust = "component_trust.cli:main"
-configuration-checks = "configuration_checks.cli:main"
-content-protection = "content_protection.cli:main"
-content-provenance = "content_provenance.cli:main"
-credential-management = "credential_management.cli:main"
-decision-review = "decision_review.cli:main"
-development-review = "development_review.cli:main"
-endpoint-inventory = "endpoint_inventory.cli:main"
-execution-isolation = "execution_isolation.cli:main"
-incident-response = "incident_response.cli:main"
-model-gateway = "model_gateway.cli:main"
-nonhuman-identity = "nonhuman_identity.cli:main"
-phishing-response = "phishing_response.cli:main"
-reviewer-directory = "reviewer_directory.cli:main"
-security-dashboard = "security_dashboard.cli:main"
-tool-gateway = "tool_gateway.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "tool-testing"]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+[tool.uv]
+package = false
 
-[tool.hatch.build.targets.wheel]
-packages = [
-    "src/action_verification",
-    "src/agent_assessment",
-    "src/ai_asset_registry",
-    "src/coding_agent_hooks",
-    "src/command_compat",
-    "src/component_trust",
-    "src/configuration_checks",
-    "src/content_protection",
-    "src/content_provenance",
-    "src/credential_management",
-    "src/decision_review",
-    "src/development_review",
-    "src/endpoint_inventory",
-    "src/execution_isolation",
-    "src/incident_response",
-    "src/inspection_runtime",
-    "src/model_gateway",
-    "src/nonhuman_identity",
-    "src/phishing_response",
-    "src/reviewer_directory",
-    "src/security_dashboard",
-    "src/security_policies",
-    "src/tool_gateway",
-]
+[tool.uv.workspace]
+members = ["frameworks/*", "packages/*"]
+
+[tool.uv.sources]  # from this folder, never from an index
+inspection-runtime = { workspace = true }
+security-policies = { workspace = true }
+execution-control = { workspace = true }
+human-approval = { workspace = true }
+conversation-records = { workspace = true }
+tool-testing = { workspace = true }
+action-verification = { workspace = true }
+agent-assessment = { workspace = true }
+ai-asset-registry = { workspace = true }
+coding-agent-hooks = { workspace = true }
+component-trust = { workspace = true }
+configuration-checks = { workspace = true }
+content-labeling = { workspace = true }
+content-protection = { workspace = true }
+credential-management = { workspace = true }
+decision-review = { workspace = true }
+development-review = { workspace = true }
+endpoint-inventory = { workspace = true }
+execution-isolation = { workspace = true }
+incident-response = { workspace = true }
+model-gateway = { workspace = true }
+nonhuman-identity = { workspace = true }
+phishing-response = { workspace = true }
+reviewer-directory = { workspace = true }
+security-dashboard = { workspace = true }
+tool-gateway = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
+testpaths = ["tests", "frameworks", "packages"]
+addopts = "--import-mode=importlib"  # the same file name may stand in several tools
+pythonpath = ["tests/architecture", "tests/contracts"]

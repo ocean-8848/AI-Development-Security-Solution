@@ -195,8 +195,8 @@ MVP 能做到：
 - 批量检查文件的标识是否存在、是否有效。
 
 ```bash
-uv run content-provenance mark 原文.md 发布.md --producer <公司名称>
-uv run content-provenance check 发布.md
+uv run content-labeling mark 原文.md 发布.md --producer <公司名称>
+uv run content-labeling check 发布.md
 ```
 
 | 项目 | 内容 |

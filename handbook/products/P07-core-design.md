@@ -10,8 +10,8 @@
 
 | 工具 | 组件 | 回答的问题 | 命令 |
 |---|---|---|---|
-| 组件准入扫描器 | K03，含 K04 的登记部分 | 这个 Skill 或 MCP 能不能安装？ | `component-trust scan`、`component-trust install`、`component-trust installed` |
-| MCP 策略网关 | K07 最小版 | 这次工具调用能不能执行？ | `tool-gateway policy` |
+| 组件准入扫描器 | K03，含 K04 的登记部分 | 这个 Skill 或 MCP 能不能安装？ | `component-trust scan`、`component-trust install`、`component-trust check-installed-skills` |
+| MCP 策略网关 | K07 最小版 | 这次工具调用能不能执行？ | `tool-gateway mcp`、`tool-gateway policy` |
 | 护栏 | K08、K10 最小版 | 这段文本能不能进入模型，或交给用户？ | `content-protection guard` |
 
 > ⚠️ 警告：MVP 是演示级别，不能直接用于生产。第 7 节列出它不能检测和不能阻断的内容。测试结果见 [P08 测试结果与生产化](P08-verification.md)。
@@ -82,7 +82,7 @@ flowchart TB
 
 Cisco skill-scanner 的 README 公布了一组数据：只用规则时，HIGH 级别只检出 7.7% 的恶意 Skill。加入大模型判定后，66.7% 达到 MEDIUM 及以上，误报率为 15.4%。结论：规则必须和语义判定组合，两者合起来仍有漏报。
 
-技术栈：Python ≥ 3.11、uv、FastMCP、Anthropic SDK、SQLite。判定模型默认为 `claude-opus-5-5`，可以更换。
+技术栈：Python ≥ 3.12、uv、FastMCP、Anthropic SDK、SQLite。判定模型默认为 `claude-opus-5-5`，可以更换。
 
 ## 4. 组件准入扫描器
 
@@ -120,7 +120,7 @@ Cisco skill-scanner 的 README 公布了一组数据：只用规则时，HIGH �
 4. 安装扫描过的那一份副本，不重新下载。
 5. 把来源、哈希和裁决写入 `lock.json`。
 
-`component-trust installed` 比对已安装的 Skill 与登记哈希，列出未登记和被改动的 Skill。
+`component-trust check-installed-skills` 比对已安装的 Skill 与登记哈希，列出未登记和被改动的 Skill。
 
 ### 4.4 接入位置
 
@@ -227,7 +227,7 @@ resource_hosts: [example.com]
 | 扫描器 | `component-trust scan` 不运行组件 | `component-trust registry` 上架时在 K14 沙箱中做动态测试 |
 | 扫描器 | 不扫描包的间接依赖和远程 MCP Server 的代码 | SCA 工具；网关核对工具清单 |
 | 扫描器 | `component-trust scan` 不扫描模型文件 | `component-trust scan-model`，或 modelscan 等专用工具 |
-| Hook | 命令解析是尽力而为；改写命令可以绕过 | 托管配置；`component-trust installed` 定期核对 |
+| Hook | 命令解析是尽力而为；改写命令可以绕过 | 托管配置；`component-trust check-installed-skills` 定期核对 |
 | Hook | 用户直接输入 `/skill` 时，可能不经过加载前检查 | 会话启动检查；从内部仓库安装 |
 | Hook | 按 Codex 文档，Hook 出错或超时的时候，工具可能继续运行 | CI 扫描；托管配置 |
 | 网关 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过 | 删除直连配置；沙箱和出站白名单（AGT-18、CLD-10） |

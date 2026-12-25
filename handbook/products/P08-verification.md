@@ -133,7 +133,7 @@
 6. 处置后，Kill Switch 生效，旧令牌和密钥都不能使用。
 7. 复原后，密钥恢复，身份得到新的客户端密钥。旧令牌仍然不能使用。
 
-局限：修正由演示脚本完成，用的是另一组样本文件。检查和准入之间的连接有测试：去掉它，`tools/tests/test_admission_checks.py` 就不通过。
+局限：修正由演示脚本完成，用的是另一组样本文件。检查和准入之间的连接有测试：去掉它，`tools/packages/ai-asset-registry/tests/test_admission_checks.py` 就不通过。
 
 ### 2.9 违规部署的识别和拦截（K06、K08、K33）
 

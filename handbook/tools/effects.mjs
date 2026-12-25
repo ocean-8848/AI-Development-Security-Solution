@@ -1,15 +1,15 @@
 // What a control in ROOTS (layers.mjs) really changes. One control may have several effects, each with its object and its condition.
-//   消除条件  the consequence cannot happen while the premise holds. Needs the consequence, the premise and a counterexample test in tools/tests.
+//   消除条件  the consequence cannot happen while the premise holds. Needs the consequence, the premise and a counterexample test in tools/.
 //   限制影响  it still happens, but the damage is bounded.   降低概率  it happens less often; nothing is guaranteed.   发现与恢复  somebody sees it, or it can be undone.
 // layers.mjs decides which list a control is in: a control that only lowers a probability is never 根本的办法, and one that removes a condition is never 只能减轻.
 export const KINDS = ['消除条件', '限制影响', '降低概率', '发现与恢复'];
-const T = 'tools/tests/';
+const T = 'tools/';
 const gone = (consequence, premise, test) => ['消除条件', { consequence, premise, test: T + test }];
 const cap = what => ['限制影响', what], less = what => ['降低概率', what], see = what => ['发现与恢复', what];
 
 export const EFFECTS = {
   'AGT-07': [cap('模型被骗后，只能提出动作，由网关决定。条件：没有绕过网关的路径和凭证')],
-  'AGT-08': [gone('读过不可信内容（T4）的会话，自动执行 R2 及以上的操作', '全部工具调用经过网关；来源和操作等级登记正确', 'test_handoffs.py::test_the_gateway_follows_chapter_07_for_every_combination')],
+  'AGT-08': [gone('读过不可信内容（T4）的会话，自动执行 R2 及以上的操作', '全部工具调用经过网关；来源和操作等级登记正确', 'packages/tool-gateway/tests/test_handoffs.py::test_the_gateway_follows_chapter_07_for_every_combination')],
   'AGT-09': [cap('不可信内容经过摘要或翻译后，仍按最低等级决定动作。条件：派生的内容带着来源标记')],
   'APP-07': [less('模型把数据当作指令的机会。模型仍然可能照做')],
   'APP-08': [cap('模型编造的价格和承诺不成为业务结果。条件：业务系统重新计算，输出前校验')],
@@ -20,22 +20,22 @@ export const EFFECTS = {
   'DEV-05': [less('恶意指令文件被加载的机会')],
   'SCM-13': [less('恶意的工具描述被加载的机会')],
   'MDL-05': [less('选用容易被越狱的模型的机会')],
-  'BIZ-06': [gone('S3 且不可逆的决定没有人看过就生效', '决定都提交到决策平台；等级和是否可逆填写属实', 'test_operations.py::test_decision_routing')],
+  'BIZ-06': [gone('S3 且不可逆的决定没有人看过就生效', '决定都提交到决策平台；等级和是否可逆填写属实', 'packages/decision-review/tests/test_operations.py::test_decision_routing')],
   'BIZ-08': [cap('超出规则的承诺不发出。条件：承诺的类型已写成规则')],
   'OUT-02': [cap('模式以外的字段和取值不进入程序。模式内的错误值仍会通过')],
   'OUT-04': [cap('模型的文字不成为 SQL、命令或代码。条件：每个使用输出的位置都参数化')],
   'OUT-08': [see('编译、类型检查和测试发现编造的函数和接口')],
   'SCM-10': [less('安装编造或仿冒的包的机会')],
-  'PDL-10': [gone('发起人一个人批准并合并自己的 AI 变更', '代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记', 'test_redblue_round2.py::test_author_cannot_approve_under_another_spelling'), less('评审人因变更太大而看漏')],
+  'PDL-10': [gone('发起人一个人批准并合并自己的 AI 变更', '代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记', 'packages/development-review/tests/test_redblue_round2.py::test_author_cannot_approve_under_another_spelling'), less('评审人因变更太大而看漏')],
   'AUD-07': [cap('没有人工验证的发现不进入报告。条件：验证人自己复现，不照抄 AI 的结论')],
   'AUD-25': [cap('AI 自己不能关闭告警，由代码按条件决定'), see('每周抽查发现错误的关闭')],
   'BIZ-04': [less('准确率不够的系统上线的机会')],
   'AUD-10': [less('单个模型漏报和误报的机会')],
   'BIZ-12': [see('已经生效的错误决定')],
-  'APP-05': [gone('检索结果中出现提问者无权看的文档', '身份来自登录会话；文档权限与源系统已同步', 'test_data.py::test_rag_permission_and_tenant'), cap('工具调用不超过发起人的权限')],
+  'APP-05': [gone('检索结果中出现提问者无权看的文档', '身份来自登录会话；文档权限与源系统已同步', 'packages/content-protection/tests/test_data.py::test_rag_permission_and_tenant'), cap('工具调用不超过发起人的权限')],
   'IAM-05': [cap('凭证泄露后可用的时间')],
-  'IAM-06': [gone('签发给一个资源的令牌被另一个资源接受', '每个资源都校验受众；网关不透传令牌', 'test_governance.py::test_token_exchange')],
-  'AGT-02': [gone('Agent 调用白名单以外的工具', '全部工具调用经过网关', 'test_call_gateway.py::test_budget_kill_whitelist_and_call_limit')],
+  'IAM-06': [gone('签发给一个资源的令牌被另一个资源接受', '每个资源都校验受众；网关不透传令牌', 'packages/nonhuman-identity/tests/test_governance.py::test_token_exchange')],
+  'AGT-02': [gone('Agent 调用白名单以外的工具', '全部工具调用经过网关', 'packages/tool-gateway/tests/test_call_gateway.py::test_budget_kill_whitelist_and_call_limit')],
   'AGT-11': [cap('一次、一天和一个会话的金额、记录数和次数')],
   'CLD-10': [cap('数据只能发到白名单中的地址。白名单中的服务仍可能被用来外传')],
   'CLD-14': [cap('被骗的 Agent 只能碰到隔离环境中的文件。条件：环境中没有日常凭证')],
@@ -61,12 +61,12 @@ export const EFFECTS = {
   'GOV-04': [cap('L3 及以上数据只交给评估过的供应商。条件：网络和网关按清单执行')],
   'SCM-03': [less('恶意组件上架的机会。人工审查会漏')],
   'SCM-05': [cap('可以安装的来源只有内部仓库。条件：终端策略不能被使用者关闭')],
-  'SCM-06': [gone('批准之后被替换的内容仍能安装', '只用校验哈希和签名的安装入口；签名密钥没有泄露', 'test_posture.py::test_registry_rejects_and_detects_tampering')],
+  'SCM-06': [gone('批准之后被替换的内容仍能安装', '只用校验哈希和签名的安装入口；签名密钥没有泄露', 'packages/component-trust/tests/test_posture.py::test_registry_rejects_and_detects_tampering')],
   'SCM-07': [cap('加载模型文件时，恶意代码碰不到网络和凭证')],
   'SCM-11': [cap('恶意插件能读到的文件、凭证和能到达的地址')],
   'SCM-12': [less('恶意更新进入内部仓库的机会')],
   'SCM-14': [cap('安装依赖时不运行包中的脚本。导入以后仍会运行')],
-  'SCM-21': [gone('不在适用范围内的人从内部市场装上组件', '只能从内部市场安装；安装人的身份属实', 'test_posture.py::test_registry_audience_limits_who_installs')],
+  'SCM-21': [gone('不在适用范围内的人从内部市场装上组件', '只能从内部市场安装；安装人的身份属实', 'packages/component-trust/tests/test_posture.py::test_registry_audience_limits_who_installs')],
   'SCM-01': [see('出事时查到受影响的系统')],
   'SCM-18': [see('下架组件，并撤销已安装的副本')],
   'SCM-15': [see('准入以后才暴露的恶意组件')],
@@ -85,7 +85,7 @@ export const EFFECTS = {
   'DAT-12': [see('知识库更新造成的退步')],
   'GOV-01': [see('查到有哪些 AI、影响到谁')],
   'GOV-02': [see('出事时找到可以决定的人')],
-  'GOV-03': [gone('没有批准的资产取得运行身份', '身份只由登记平台签发，没有别的凭证', 'test_governance.py::test_wildcard_and_unapproved')],
+  'GOV-03': [gone('没有批准的资产取得运行身份', '身份只由登记平台签发，没有别的凭证', 'packages/nonhuman-identity/tests/test_governance.py::test_wildcard_and_unapproved')],
   'DET-01': [see('上线后的活动有记录可查')],
   'DET-05': [see('把一次攻击的各步关联起来')],
   'AGT-20': [see('还原每次工具调用')],
@@ -96,9 +96,9 @@ export const EFFECTS = {
   'USE-12': [see('没有登记的 AI 和使用者')],
   'DET-11': [see('日志中断')],
   'GOV-11': [see('过时的定级和风险记录')],
-  'PPL-04': [gone('只凭一条来信，就完成付款、改账户或重置凭证', '执行系统只接受核验过的请求；登记的号码正确', 'test_out_of_band_verification.py::test_callback_rules')],
-  'PPL-05': [gone('一个人就完成付款或收款账户变更', '付款系统强制核对两个批准人；两人不共用账号', 'test_out_of_band_verification.py::test_approvals')],
-  'AGT-13': [gone('一次批准被用于第二个或参数不同的 R3 操作', '批准只在网关中记录和使用', 'test_call_gateway.py::test_approval_is_single_use_and_bound_to_arguments')],
+  'PPL-04': [gone('只凭一条来信，就完成付款、改账户或重置凭证', '执行系统只接受核验过的请求；登记的号码正确', 'packages/action-verification/tests/test_out_of_band_verification.py::test_callback_rules')],
+  'PPL-05': [gone('一个人就完成付款或收款账户变更', '付款系统强制核对两个批准人；两人不共用账号', 'packages/action-verification/tests/test_out_of_band_verification.py::test_approvals')],
+  'AGT-13': [gone('一次批准被用于第二个或参数不同的 R3 操作', '批准只在网关中记录和使用', 'packages/tool-gateway/tests/test_call_gateway.py::test_approval_is_single_use_and_bound_to_arguments')],
   'BIZ-09': [less('复核人照抄 AI 结论的机会'), see('驳回理由可以分析')],
   'AGT-12': [less('审批人没有看清就批准的机会')],
   'CMP-05': [less('读者把生成内容当作真实记录的机会')],

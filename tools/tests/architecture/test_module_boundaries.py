@@ -9,7 +9,6 @@ SRC = c.sources()
 ARGS, FIELDS = "the names are keys of a table in the same module, the object holds the arguments of the command line", "the names are declared fields, the object is a record and not a module"
 UNREADABLE = {
     "inspection_runtime.cli_support importlib": "it loads the one module that the table of a tool names for the command; code_map counts every name in such a table as an import of the cli.py",
-    "command_compat.legacy_entry importlib": "it loads the cli.py that the table MOVED names for the old command, and calls nothing else",
     "configuration_checks.client_access.run getattr(a, k)": ARGS, "configuration_checks.managed_baseline.run getattr(a, c)": ARGS, "credential_management.credential_command.run getattr(a, k)": ARGS,
     "development_review.design_review.extract getattr(facts, f'{k}_quote')": FIELDS, "development_review.design_review.extract setattr(facts, f'{k}_quote')": FIELDS, "development_review.design_review.grading getattr(x, f'{k}_quote')": FIELDS,
     "security_policies.tool_call_policy._rules getattr(tp, k)": FIELDS, "security_policies.tool_call_policy.check_facts getattr(tp, k)": FIELDS, "incident_response.violation_cases.judge getattr(op, k)": FIELDS, "tool_gateway.shared_mcp_gateway.policy getattr(self, k)": FIELDS,
@@ -51,8 +50,8 @@ def test_every_table_has_one_owner():
 
 
 def test_only_the_command_line_loads_modules_by_name():
-    """A name in a text is an import that nobody sees. Only the two entries need it: the shared command line and the old command."""
-    assert [n for n, m in c.read(SRC).items() if m.dynamic] == ["command_compat.legacy_entry", "inspection_runtime.cli_support"]
+    """A name in a text is an import that nobody sees. Only the shared command line needs it."""
+    assert [n for n, m in c.read(SRC).items() if m.dynamic] == ["inspection_runtime.cli_support"]
 
 
 def test_what_cannot_be_read_is_forbidden():
@@ -62,7 +61,7 @@ def test_what_cannot_be_read_is_forbidden():
 
 
 def test_the_command_line_is_imported_by_nobody():
-    assert not [n for n, to in c.imports(SRC).items() if any(x.endswith(".cli") or x.startswith("command_compat") for x in to)]
+    assert not [n for n, to in c.imports(SRC).items() if any(x.endswith(".cli") for x in to)]
 
 
 # ---------- the rules fail when they should ----------

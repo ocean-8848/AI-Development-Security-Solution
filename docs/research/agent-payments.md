@@ -45,4 +45,4 @@
 
 ## 离线复现
 
-在 tools 执行 `uv run python examples/payment_drill.py`。配套测试见 [test_payment_drill.py](../../tools/tests/test_payment_drill.py)。仅演示单进程、整数额度、共享预占、重复请求、到期和撤销。假设对账结果可信。未做持久化、验签、分布式一致性或真实扣款。参见[第 08 章](../../handbook/chapters/08-ai-business-decisions.md) 6.5–6.6 节。
+在 tools 执行 `uv run python examples/payment_drill.py`。配套测试见 [test_payment_drill.py](../../tools/tests/integration/test_payment_drill.py)。仅演示单进程、整数额度、共享预占、重复请求、到期和撤销。假设对账结果可信。未做持久化、验签、分布式一致性或真实扣款。参见[第 08 章](../../handbook/chapters/08-ai-business-decisions.md) 6.5–6.6 节。

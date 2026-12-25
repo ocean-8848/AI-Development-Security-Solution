@@ -1,0 +1,22 @@
+[project]
+name = "inspection-runtime"
+version = "0.2.0"
+description = "公共运行层：状态库、日志、命令行、检查结果的格式、模型连接"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "anthropic>=2.17,<3",
+    "cryptography>=44",
+    "httpx2>=2",
+    "pydantic>=2",
+    "pyyaml>=6",
+    "starlette>=1",
+    "uvicorn>=0.30",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/inspection_runtime"]

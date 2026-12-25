@@ -117,7 +117,7 @@ MVP 能做到：
 - 核对工具清单。Server 改变一个工具的描述或参数时，只停用这个工具，其他工具照常使用。变化的描述不会交给模型。新出现的工具在登记之前不能使用。
 - 有人看过变化并重新登记后，已经运行的网关在下一次调用时采用新登记，不用重启。这个工具以前的批准同时失效。因为立即生效，修改已有的登记要由本人在终端确认。
 - 跟踪会话信任等级。读过 T4 内容后，等级降低，并且不再升高。`result_trust` 只是上限；没有声明 `store` 的工具，返回内容按 T4。
-- 按业务任务记录来源等级。`tool-gateway policy run --task …` 把会话归入任务，清空会话后等级仍在。用旧任务的结果开始新任务时，等级一起带过去；旧任务之后又读到更低等级的内容，新任务也跟着降低。只有本人登录并写明独立来源，新任务才从 T1 开始。
+- 按业务任务记录来源等级。`tool-gateway mcp serve --task …` 把会话归入任务，清空会话后等级仍在。用旧任务的结果开始新任务时，等级一起带过去；旧任务之后又读到更低等级的内容，新任务也跟着降低。只有本人登录并写明独立来源，新任务才从 T1 开始。
 - 记忆类工具写入时保存会话等级，读出时恢复。没有登记过的存储按 T4。
 - 按 T × R 矩阵放行、记录、请求人工确认或拒绝。参数可以提高风险等级。
 - 对全部工具统一升级风险等级：写到外部并带 L3–L4 数据、超过单次金额或记录数、在生产环境删除或变更、不能撤销又没有快照。没有声明的按较高风险处理。声明互相矛盾时不加载策略，例如写明会变更、删除或只能部分撤销，又写 `writes: false` 或 R0。写了变更而没有写 `writes` 时，按写入处理。
@@ -134,8 +134,8 @@ MVP 能做到：
 
 ```bash
 uv run tool-gateway policy pin examples/tool-call-policy.yaml                                 # 扫描并登记工具清单
-uv run tool-gateway policy run examples/tool-call-policy.yaml                                 # 作为 MCP Server 接入客户端
-uv run tool-gateway policy task <任务编号>                                                    # 登记业务任务，再用 gate run --task 归入会话
+uv run tool-gateway mcp serve examples/tool-call-policy.yaml                                 # 作为 MCP Server 接入客户端
+uv run tool-gateway policy task <任务编号>                                                    # 登记业务任务，再用 tool-gateway mcp serve <策略文件> --task <任务编号> 归入会话
 uv run tool-gateway policy task <新任务> --from <旧任务> --by <核对人> --checked <独立来源>   # 核对后形成新授权；不写后两项时保留旧任务的等级
 uv run tool-gateway policy store-empty <存储>                                                 # 登记一个空的记忆存储
 uv run tool-gateway policy pending                                                            # 等待确认的请求

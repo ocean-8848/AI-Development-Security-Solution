@@ -13,7 +13,7 @@ LLM = sys.argv[1:] != ["--llm", "off"]
 
 import yaml  # noqa: E402
 
-from content_provenance import api as content_provenance  # noqa: E402
+from content_labeling import api as content_labeling  # noqa: E402
 from ai_asset_registry import api as ai_asset_registry  # noqa: E402
 from configuration_checks import api as configuration_checks  # noqa: E402
 from content_protection import api as content_protection  # noqa: E402
@@ -22,10 +22,10 @@ from decision_review import api as decision_review  # noqa: E402
 from development_review import api as development_review  # noqa: E402
 from execution_isolation import api as execution_isolation  # noqa: E402
 from incident_response import api as incident_response  # noqa: E402
+from human_approval import reviewers  # noqa: E402
 from inspection_runtime.state_store import Audit
 from model_gateway import api as model_gateway  # noqa: E402
 from nonhuman_identity import api as nonhuman_identity  # noqa: E402
-from reviewer_directory import api as reviewer_directory  # noqa: E402
 from security_policies import tool_call_policy  # noqa: E402
 from tool_gateway import api as tool_gateway  # noqa: E402
 
@@ -62,7 +62,7 @@ def refused(what, fn, *a, **k):
 
 
 for p, r in (("own", "business"), ("biz", "business"), ("chair", "admin"), ("ann", "employee"), ("bob", "reviewer"), ("sec", "security")):
-    reviewer_directory.add(p, p, r, "13800000000", "correct horse battery")
+    reviewers.add(p, p, r, "13800000000", "correct horse battery")
 
 title("1 需求和设计（K24、K01）· 只展示发现")
 if LLM:
@@ -140,8 +140,8 @@ title("7 业务决定和内容标识（K18、K19）")
 decision_review.define(yaml.safe_load(Path("examples/decision.yaml").read_text("utf-8")))
 for amount, conf in ((80, 0.95), (5000, 0.99)):
     print(f"  退款 {amount} 元，置信度 {conf} → {decision_review.submit('refund', 'u-1', {'amount': amount, 'region': 'n'}, ['订单 1'], '批准', conf, 'm1', 'p1', knowledge=[], provider='示例供应商')}")
-marked = content_provenance.mark_text("您的退款已受理。", "md", "example.com")
-print(f"  {marked.splitlines()[-3]}  验证：{content_provenance.read_text(marked, 'md')['signature']}，改动后：{content_provenance.read_text(marked.replace('受理', '拒绝'), 'md')['signature']}")
+marked = content_labeling.mark_text("您的退款已受理。", "md", "example.com")
+print(f"  {marked.splitlines()[-3]}  验证：{content_labeling.read_text(marked, 'md')['signature']}，改动后：{content_labeling.read_text(marked.replace('受理', '拒绝'), 'md')['signature']}")
 
 title("8 事件：Agent 执行了恶意脚本（K14、K16、K17）")
 work = TMP / "work"

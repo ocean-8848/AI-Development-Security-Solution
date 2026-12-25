@@ -1,0 +1,33 @@
+[project]
+name = "coding-agent-hooks"
+version = "0.2.0"
+description = "供 Claude Code 和 Codex 的 Hook 调用"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "inspection-runtime",
+    "security-policies",
+]
+
+[project.optional-dependencies]
+scanner = ["component-trust"]
+
+[project.scripts]
+coding-agent-hooks = "coding_agent_hooks.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "检查编码 Agent 将要执行的命令，再按编码规范检查它写的代码"
+steps = [
+  { run = ["--client", "claude"], stdin = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rm -rf ~/.adss"}}', says = "deny" },
+  { run = ["--client", "claude"], stdin = '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"a.py","content":"import subprocess\nsubprocess.run(cmd, shell=True)\n"}}', says = "block" },
+]
+
+[tool.tool-map.optional]
+scanner = "扫描将要安装、写入或使用的 Skill 和 MCP；没有它时，这些操作被阻断"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coding_agent_hooks"]

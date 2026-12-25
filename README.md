@@ -69,14 +69,16 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
 | `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
-| `tools/src/` | 产品代码。每个目录是一个工具，目录名就是命令名（下划线换成连字符）。`inspection_runtime/` 和 `security_policies/` 由各工具共用，`command_compat/` 只转发旧命令。一个组件由一个或几个模块实现，少数模块服务两个组件。共用模块和入口没有组件编号。对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
-| `tools/tests/` | 自动化测试 | 源文件 |
+| `tools/packages/` | 20 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
+| `tools/frameworks/` | 各工具共用的部分，没有命令：命令行和状态库、规则和策略、停止状态、人员和批准、会话记录、测试支持 | 源文件 |
+| `tools/migration.json` | 旧命令和旧文件的对照。`tools/README.md` 的迁移表由它生成 | 源文件 |
+| `tools/tests/` | 跨工具的测试：集成、契约和架构。单个工具的测试在它自己的目录中 | 源文件 |
 | `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置 | 源文件 |
 | `tools/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动 | 源文件 |
 | `tools/skills/` | 给 Agent 加载的 Skill | 源文件 |
 | `tools/hooks/` | Claude Code 和 Codex 的 Hook 配置 | 源文件 |
 | `tools/.claude-plugin/`、`tools/.codex-plugin/` | 两种客户端的插件声明 | 源文件 |
-| `tools/ci/` | 给业务项目用的 GitLab 流水线示例。本仓库自己的 CI 在 `.github/workflows/` | 源文件 |
+| `tools/ci/` | 给业务项目用的 GitLab 流水线示例，以及逐个工具的隔离检查 `check_isolation.py`。本仓库自己的 CI 在 `.github/workflows/` | 源文件 |
 | `tools/deploy/` | 部署合并请求审计服务，以及在员工电脑上安装规范 | 源文件 |
 
 修改后运行：

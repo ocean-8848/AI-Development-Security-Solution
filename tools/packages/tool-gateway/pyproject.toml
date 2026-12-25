@@ -1,0 +1,43 @@
+[project]
+name = "tool-gateway"
+version = "0.2.0"
+description = "决定 Agent 的每次工具调用能不能执行"
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
+dependencies = [
+    "execution-control",
+    "human-approval",
+    "inspection-runtime",
+    "security-policies",
+    "component-trust",
+    "credential-management",
+    "fastmcp>=4.2,<5",
+    "pyjwt>=2.10",
+]
+
+[project.optional-dependencies]
+identity = ["nonhuman-identity"]
+
+[project.scripts]
+tool-gateway = "tool_gateway.cli:main"
+
+[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+core-task = "核对调用日志的完整性，查看等待批准的调用"
+steps = [
+  { run = ["policy", "verify"], says = "链条完整" },
+  { run = ["policy", "pending"] },
+]
+
+[tool.tool-map.required]
+component-trust = "登记工具清单之前必须扫描"
+credential-management = "下游的密钥只在密钥库中"
+
+[tool.tool-map.optional]
+identity = "shared-mcp：核对公司登录和换取令牌"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tool_gateway"]

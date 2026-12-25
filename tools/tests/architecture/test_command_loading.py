@@ -9,7 +9,7 @@ from pathlib import Path
 import code_map
 import pytest
 
-from tool_commands import PROGRAMS, SCRIPTS, full_names, table
+from tool_testing.commands import PROGRAMS, SCRIPTS, full_names, table
 
 SRC = code_map.sources()
 SAMPLES = Path(__file__).parents[2] / "samples"

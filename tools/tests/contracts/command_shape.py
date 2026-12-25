@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from tool_commands import PROGRAMS, parser, subcommands, table  # noqa: E402
+from tool_testing.commands import PROGRAMS, parser, subcommands, table  # noqa: E402
 
 FILE = Path(__file__).with_name("commands.json")
 READ_FROM = ("CI_SERVER_URL",)  # variables that a default is read from
