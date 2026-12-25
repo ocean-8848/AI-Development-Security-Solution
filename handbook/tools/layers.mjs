@@ -200,7 +200,7 @@ export const items = FRAMEWORKS.flatMap(f => f.items.map(([id, name, keys]) => {
 export function audit(controls, risks) {
   const bad = [], once = (all, pick, what) => {
     const n = {}; for (const t of topics) for (const x of pick(t)) (n[x] ??= []).push(t.id);
-    for (const x of all) if (!n[x]) bad.push(`分层：${what} ${x} 没有归入任何主题（tools/layers.mjs）`);
+    for (const x of all) if (!n[x]) bad.push(`分层：${what} ${x} 没有归入任何主题（handbook/tools/layers.mjs）`);
     for (const [x, ts] of Object.entries(n)) { if (ts.length > 1) bad.push(`分层：${what} ${x} 同时在主题 ${ts.join('、')}`); if (![...all].includes(x)) bad.push(`分层：主题 ${ts} 引用不存在的${what} ${x}`); }
   };
   for (const l of LAYERS) { const r = REFS[l.n] ?? []; if (r.length < 3) bad.push(`分层：第 ${l.n} 层 ${l.name} 的参考产品少于 3 个`); for (const x of r) if (x.length !== 4 || !x.every(Boolean) || !x[2].startsWith('https://')) bad.push(`分层：第 ${l.n} 层的参考 ${x[1]} 缺少名称、链接或说明`); }

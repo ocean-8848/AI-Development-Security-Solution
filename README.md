@@ -44,18 +44,42 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 
 ## 目录
 
-| 位置 | 内容 |
-|---|---|
-| `handbook/chapters/` | 方案正文。控制要求只在这里定义 |
-| `handbook/products/` | 产品说明：解决什么、做到什么、局限 |
-| `handbook/templates/`、`handbook/interactive/` | 模板和交互工具 |
-| `handbook/radar/` | 研究动态的条目，网页的研究动态页由它生成 |
-| `handbook/dist/` | 程序生成的单页版，不要手工修改 |
-| `tools/src/adss/` | 产品代码，一个模块对应一个组件 |
-| `docs/research/` | 调研报告和检索笔记。不是方案的一部分，用来追溯来源 |
+这是唯一的仓库地图，其他页面不重复。`check.mjs` 检查一级和二级目录是否都在表中。
+
+生成物都要提交，CI 和网页发布会用到它们。不手工修改生成物：改来源，再运行脚本。"有生成的部分"指文件由人写，其中的派生表格由 `handbook/tools/sync.mjs` 填写。
+
+| 位置 | 放什么 | 源文件还是生成物 |
+|---|---|---|
+| `CLAUDE.md` | 修改规则：每个事实在哪里改、怎样检查 | 源文件 |
+| `.github/`、`.github/workflows/` | CI 检查和网页发布 | 源文件 |
+| `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
+| [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
+| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`adss shadow`）的需求、用法和验收步骤，当前使用。"目标架构"一节没有实现 | 源文件 |
+| [`docs/research/`](docs/research/README.md) | 调研报告和检索笔记，用来追溯来源 | 源文件 |
+| `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
+| `handbook/chapters/` | 方案正文。控制要求只在这里定义 | 源文件，有生成的部分 |
+| `handbook/products/` | 产品说明：解决什么、做到什么、局限 | 源文件，有生成的部分 |
+| `handbook/industries/` | 行业专项方案 | 源文件 |
+| `handbook/templates/` | 可以直接填写的模板 | 源文件，有生成的部分 |
+| `handbook/interactive/` | 在浏览器中打开的交互工具 | 源文件，有生成的部分 |
+| `handbook/radar/` | 研究动态的条目。网页的研究动态页由它生成 | 源文件 |
+| `handbook/docs/` | 只放 `handbook/` 的编写规范：怎样写作和画图。需求和调研放 `docs/` | 源文件 |
+| `handbook/tools/` | 画图、同步、构建和检查的脚本。不是安全产品 | 源文件，有生成的部分 |
+| `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
+| `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
+| `tools/` | 安全产品的最小版本 | 见下面各行 |
+| `tools/src/` | 产品代码，都在 `tools/src/adss/`。一个组件由一个或几个模块实现，少数模块服务两个组件。共用模块和入口没有组件编号。对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
+| `tools/tests/` | 自动化测试 | 源文件 |
+| `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置 | 源文件 |
+| `tools/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动 | 源文件 |
+| `tools/skills/` | 给 Agent 加载的 Skill | 源文件 |
+| `tools/hooks/` | Claude Code 和 Codex 的 Hook 配置 | 源文件 |
+| `tools/.claude-plugin/`、`tools/.codex-plugin/` | 两种客户端的插件声明 | 源文件 |
+| `tools/ci/` | 给业务项目用的 GitLab 流水线示例。本仓库自己的 CI 在 `.github/workflows/` | 源文件 |
+| `tools/deploy/` | 部署合并请求审计服务，以及在员工电脑上安装规范 | 源文件 |
 
 修改后运行：
 
 ```bash
-cd handbook/tools && npm ci && node sync.mjs && node build.mjs && node check.mjs
+cd handbook/tools && npm ci && node figures.mjs && node sync.mjs && node build.mjs && node check.mjs
 ```

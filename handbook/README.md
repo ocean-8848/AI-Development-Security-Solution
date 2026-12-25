@@ -118,6 +118,7 @@ flowchart TB
         T01["T01 准入评审单"]
         T02["T02 事件响应手册"]
         T03["T03 供应商问卷"]
+        T04["T04 金融专项验收<br/>及对账单"]
     end
     P1 ==>|"分级体系和控制模型适用于每个场景"| P2
     P2 ==>|"场景章节引用安全域的控制编号"| P3
@@ -125,7 +126,7 @@ flowchart TB
     P4 ==>|"同一套控制编号"| P5
     P5 ==>|"同样的约束用于安全工作自身"| P6
     P2 --> I01["行业专项 I01 · 金融与交易 Agent 安全"]
-    I01 --> T04["T04 专项验收及对账单"]
+    I01 -->|"验收时填写 T04"| TP
     P6 ==>|"每章列出落实控制的产品"| PR
     PR -.->|"评审、响应、采购时使用"| TP
     classDef gov fill:#fffefb,stroke:#b38300
@@ -135,7 +136,7 @@ flowchart TB
     class C01,C02,C03 gov
     class C04,C05,C06,C07,C08 use
     class C09,C10,C11,C12,C13,C14,C15,C16 dom
-    class C17,C18,C19,C20,C21,D0,D1,D2,D3,T01,T02,T03 imp
+    class C17,C18,C19,C20,C21,D0,D1,D2,D3,T01,T02,T03,T04 imp
     style P1 fill:#f8edcc,stroke:#b38300
     style P2 fill:#e3ebf9,stroke:#2f66c9
     style P3 fill:#ece6f8,stroke:#6b4fbb
@@ -158,7 +159,7 @@ flowchart TB
 
 ## 3. 章节目录
 
-第一部分 · 安全方案包括第一篇到第六篇和行业专项。第二部分 · 安全产品包括 P00 到 P10。
+第一部分 · 安全方案包括第一篇到第六篇和行业专项。第二部分 · 安全产品包括 P00 到 P10。仓库中每个目录放什么，见仓库根目录 `README.md` 的"目录"。
 
 ### 第一篇 · 全景与治理
 

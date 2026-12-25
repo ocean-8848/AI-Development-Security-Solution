@@ -6,6 +6,7 @@
 - 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
 - 测试结果和公共局限：[P08](../handbook/products/P08-verification.md)
 - 参考产品：[调研报告](../docs/research/README.md)
+- 每个目录放什么：[仓库地图](../README.md#目录)
 
 | 用途 | 命令 |
 |---|---|

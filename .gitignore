@@ -12,6 +12,8 @@
 .env.*
 *.pem
 *.key
+# Scanner input with made-up values. This exception is only for the samples
+!tools/samples/**/.env
 
 # Claude local settings
 .claude/settings.local.json

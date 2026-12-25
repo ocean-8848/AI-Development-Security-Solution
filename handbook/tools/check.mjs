@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { sourcesHash } from './sources.mjs';
 import { readTerms } from './terms.mjs';
 import { stale } from './sync.mjs';
@@ -249,6 +250,54 @@ for (const p of [join(HB, 'README.md'), ...chapters, ...products, ...templates])
     for (const m of s.matchAll(new RegExp(`(?<![A-Za-z-])(?:${prefixes})-\\d{2}、\\d{2}(?!\\d)`, 'g'))) expect(false, `${rel(p)} 写了"${m[0]}"：编号要写全，页面才能给每个编号加链接和说明`);
     for (const m of s.matchAll(/(?<![\w-])(?:[A-Z]{2,3}-)+R(?:S-)?\d{1,2}(?![\w-])/g)) expect(T[m[0]], `${rel(p)} 引用的风险 ${m[0]} 没有出现在任何风险表中`);
   }
+}
+
+// 15. The repository describes itself correctly. Git decides what exists, so that a local file outside Git gives the same result here and in CI
+{
+  const git = (...a) => execFileSync('git', ['ls-files', '-z', ...a], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const dirsOf = fs => new Set(fs.flatMap(f => f.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))));
+  const tracked = git(), present = [...tracked, ...git('-o', '--exclude-standard')].filter(f => existsSync(join(ROOT, f))), known = new Set([...present, ...dirsOf(present)]);
+  // Samples are test input, dist is generated
+  const docs = present.filter(f => f.endsWith('.md') && !/^(tools\/samples|handbook\/dist)\//.test(f));
+  const prose = f => read(join(ROOT, f)).replace(/^[ \t]*(`{3,})[\s\S]*?^[ \t]*\1/gm, '');
+
+  // 15.1 A repository path in backticks exists. Patterns and placeholders (* < > { } …) are not paths
+  const NOT_HERE = new Set([
+    'handbook/products/P01',  // CLAUDE.md: short for the pages P01 to P06
+    'docs/safety.md',         // docs/research/notes-products-pentest.md: a file of another project
+  ]);
+  const paths = s => [...s.matchAll(/`([^`\n]+)`/g)].flatMap(m => m[1].split(/\s+/)).filter(t => /^(\.\/)?(handbook|tools|docs)\//.test(t) && !/[*<>{}…]/.test(t))
+    .map(t => t.replace(/^\.\//, '').replace(/[#:].*$/, '').replace(/[/.,;，。；]+$/, ''));
+  for (const f of docs) for (const t of paths(prose(f))) expect(known.has(t) || NOT_HERE.has(t), `${f} 写了不存在的路径 ${t}`);
+
+  // 15.2 The map in the root README names every directory of the first and second level
+  const map = read(join(ROOT, 'README.md')).match(/^## 目录\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0] ?? '';
+  const mapped = new Set([...map.matchAll(/^\| ([^|]+) \|/gm)].flatMap(m => [...m[1].matchAll(/`([^`]+)\/`/g)].map(x => x[1])));
+  for (const d of dirsOf(tracked)) if (d.split('/').length <= 2) expect(mapped.has(d), `README.md 的"目录"没有说明 ${d}/`);
+
+  // 15.3 Chapters, product pages, templates and industry pages: files, the structure diagram and the tables of handbook/README.md
+  const home = read(join(HB, 'README.md')), diagram = home.match(/^## 2\. [\s\S]*?^```mermaid\n([\s\S]*?)^```/m)?.[1] ?? '';
+  const labels = s => [...s.matchAll(/\["([^"]+)"\]/g)].map(m => m[1].replace(/P(\d\d) – P(\d\d)/g, (_, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `P${String(+a + i).padStart(2, '0')}`).join(' ')));
+  const grouped = labels((diagram.match(/^ {4}subgraph [\s\S]*?^ {4}end$/gm) ?? []).join('\n'));  // a template outside its group is easy to miss
+  const table = [...home.matchAll(/^\| ([PTI]?\d\d) \| \[/gm)].map(m => m[1]);
+  for (const [what, dir, id, drawn] of [
+    ['章节', 'chapters', /^\d\d/, grouped.flatMap(l => l.match(/^\d\d(?= )/g) ?? [])],
+    ['产品页', 'products', /^P\d\d/, grouped.flatMap(l => l.match(/P\d\d/g) ?? [])],
+    ['模板', 'templates', /^T\d\d/, grouped.flatMap(l => l.match(/T\d\d/g) ?? [])],
+    ['行业专项', 'industries', /^I\d\d/, labels(diagram).flatMap(l => l.match(/I\d\d/g) ?? [])],
+  ]) {
+    const files = readdirSync(join(HB, dir)).map(f => f.match(id)?.[0]).filter(Boolean);
+    same(files, drawn, `${what}文件与 handbook/README.md 结构图的分组`);
+    same(files, table.filter(x => id.test(x)), `${what}文件与 handbook/README.md 的目录表`);
+  }
+
+  // 15.4 No tracked file is ignored, and files that usually hold secrets are only in the samples
+  for (const f of git('-ci', '--exclude-standard')) expect(false, `${f} 已提交，但被 .gitignore 忽略`);
+  for (const f of tracked) if (!f.startsWith('tools/samples/')) expect(!/(^|\/)\.env(\.[^/]*)?$|\.(pem|key)$/.test(f), `${f} 是密钥类文件，只能放在 tools/samples/`);
+
+  // 15.5 Another page mentions every page in docs/, by link or by path
+  const cited = new Set(docs.flatMap(f => [...paths(prose(f)), ...[...prose(f).matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g)].map(m => rel(resolve(ROOT, dirname(f), decodeURIComponent(m[1]))))].filter(t => t !== f)));
+  for (const f of docs) if (f.startsWith('docs/')) expect(cited.has(f), `${f} 没有被任何文档引用`);
 }
 
 // 13. dist was built from these sources

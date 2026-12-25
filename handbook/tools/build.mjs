@@ -1,5 +1,5 @@
 // Build the published solution: dist/index.html and dist/interactive/. Both are complete pages.
-// Usage: node tools/build.mjs   (run from anywhere; needs `npm i` in tools/ once)
+// Usage: node handbook/tools/build.mjs   (run from anywhere; needs `npm ci` in handbook/tools once)
 import { iconSheet } from './objects.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
