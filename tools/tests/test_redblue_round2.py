@@ -10,6 +10,7 @@ import zipfile
 
 import jwt
 import pytest
+from conftest import REASONS
 
 from adss import assets, egress, gate, guard, identity, modelfile, people, prgate
 
@@ -301,7 +302,7 @@ def test_kill_switch_error_counts_as_killed(monkeypatch):
 # ---------- 4. K12 identity and JIT ----------
 
 CARD = {"type": "agent", "name": "ag1", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
-        "public": False, "affects_people_or_money": False, "in_business_process": True, "reads_t4": True, "policy_gateway": True, "kill_switch": "adss gate kill"}
+        "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "adss gate kill"}
 
 
 @pytest.fixture

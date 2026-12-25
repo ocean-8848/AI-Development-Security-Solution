@@ -19,7 +19,7 @@ def bash(cmd, cwd="/tmp"):
 
 @pytest.mark.parametrize("cmd", [
     "claude mcp add x -- npx y", "cd /tmp && codex mcp add x -- npx y", "FOO=1 claude mcp add-json x '{}'", 'bash -c "claude mcp add x -- y"',
-    "npx -y skills add a/b", "adss gate approve abcd", "uv run adss gate pin p.yaml", "adss install skill x --accept-risk",
+    "npx -y skills add a/b", "adss gate approve abcd", "uv run adss gate pin p.yaml", "adss gate task T-2 --from T-1 --by bob --checked ERP", "adss gate store-empty notes", "adss install skill x --accept-risk",
     "echo '{}' > ~/.adss/lock.json", f"cp -r '{S}/malicious/env-exfil' ~/.claude/skills/", f"cat '{S}/malicious/env-exfil/SKILL.md'"])
 def test_denied(cmd):
     assert bash(cmd) == "deny"
@@ -31,7 +31,7 @@ def test_asked(cmd):
     assert bash(cmd) == "ask"
 
 
-@pytest.mark.parametrize("cmd", ["git status", "ls ~/.claude/skills", "claude mcp list", "npm test && git commit -m 'mcp add'", "adss scan .", "adss gate pending"])
+@pytest.mark.parametrize("cmd", ["git status", "ls ~/.claude/skills", "claude mcp list", "npm test && git commit -m 'mcp add'", "adss scan .", "adss gate pending", "adss gate run p.yaml --task T-1"])
 def test_not_touched(cmd):
     assert bash(cmd) is None
 

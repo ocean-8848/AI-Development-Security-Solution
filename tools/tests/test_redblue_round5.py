@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from conftest import KNOWN
 
 from adss import dlp, gate, install, packages, people, sandbox, triage, verify
 from adss.models import home
@@ -46,7 +47,7 @@ def test_ordinary_events_are_not_serious(event):
 
 
 def test_gateway_decisions_reach_the_guard_end_to_end():
-    eng = gate.Engine(gate.Policy("ag", {"m": {}}, {"mail.send": gate.ToolPolicy("R2"), "doc.read": gate.ToolPolicy("R0")}, "T1"))
+    eng = gate.Engine(gate.Policy("ag", {"m": {}}, {"mail.send": gate.ToolPolicy("R2", **{**KNOWN, "external": {"arg": "to", "not_match": r"[^@\s]+@example\.com"}}), "doc.read": gate.ToolPolicy("R0")}, "T1"))
     assert eng.decide("doc.read", {}).action == "allow"
     assert not triage.serious([e for e in Audit().read() if e["event"] == "decision"])
     assert eng.decide("mail.send", {"to": "x@example.com"}).action == "allow_log"

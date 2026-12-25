@@ -167,7 +167,7 @@ flowchart TB
 
 图中要点：
 
-- 会话信任等级只降不升。会话读过 T4 内容后，R2 和 R3 操作一律拒绝，直到用户开启新会话。
+- 会话信任等级只降不升。会话读过 T4 内容后，R2 和 R3 操作一律拒绝，换一个会话也一样，只要它属于同一个登记的任务。用独立来源核对并重新授权后，才从 T1 开始。
 - 人工确认只在矩阵要求时出现。矩阵为拒绝时，人工也不能放行。
 - 每次裁决都写审计日志，包括被拒绝的调用。
 
@@ -176,9 +176,9 @@ flowchart TB
 | 功能 | 实现 | 控制编号 |
 |---|---|---|
 | 工具白名单 | 未列出的工具不可见，也不能调用 | AGT-02 |
-| 风险定级 | 每个工具有基础 R 等级；参数缺失或异常时按升级处理 | AGT-03 |
+| 风险定级 | 每个工具有基础 R 等级；参数缺失或异常、没有声明的事实，都按升级处理 | AGT-03 |
 | T × R 矩阵 | 默认使用第 07 章的矩阵；策略文件只能改得更严格 | AGT-08 |
-| 污点跟踪 | 按返回内容的等级降低会话等级；检测到注入时降到 T4 | AGT-09 |
+| 污点跟踪 | 按返回内容的等级降低会话等级；检测到注入时降到 T4；等级随登记的任务和存储保留 | AGT-09 |
 | 上限 | 单次参数超过上限时按 R3 裁决；单会话调用次数或单工具当日累计金额用完后直接拒绝 | AGT-11 |
 | 人工确认 | 展示完整参数和理由；绑定会话与参数；30 分钟内一次有效 | AGT-12、AGT-13 |
 | 测试请求 | 按策略的 `drills.rate` 随机出现，与真请求同一工具、同一界面；存在单独的表中，裁决时从不读取；没有终端时不显示；记录不写审批人 | AGT-14 |
@@ -195,15 +195,18 @@ tools:
   mail.read_inbox: {risk: R0, result_trust: T4}   # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
   pay.refund:
     risk: R2
-    result_trust: T2
-    escalate:
-      - {arg: amount, gt: 200, to: R3}            # 示例值
+    result_trust: T2                              # 上限，不会高于会话和存储的等级
+    external: false                               # 以下四项没有写时，按较高的风险处理
+    reversible: true
+    change: none
+    store: none
+    amount_arg: amount                            # 与 amount_per_call 比较，超过时升为 R3
     daily_sum: {arg: amount, max: 5000}           # 示例值
-limits: {calls_per_session: 100}
+limits: {calls_per_session: 100, amount_per_call: 200}   # 示例值
 resource_hosts: [example.com]
 ```
 
-完整示例见 `tools/examples/gateway.yaml`。没有写 `result_trust` 的工具按 T4 处理。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 CLD-10 的白名单控制。
+完整示例见 `tools/examples/gateway.yaml`。没有写 `result_trust` 或 `store` 的工具，返回内容按 T4 处理。`store` 写工具使用的记忆或其他存储的名称，`none` 表示不使用 Agent 能写入的存储。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 CLD-10 的白名单控制。
 
 ## 6. 护栏
 

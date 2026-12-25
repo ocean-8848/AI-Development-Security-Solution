@@ -42,6 +42,19 @@ class HubTool:
     description: str = ""
     params: dict = field(default_factory=lambda: {"type": "object", "properties": {}})
     result_trust: str = "T4"              # tickets and reports carry text that anyone could have written
+    # The facts of gate.ToolPolicy. What is not declared counts as the riskier answer
+    writes: bool | None = None
+    external: bool | dict | None = None
+    reversible: bool | None = None
+    snapshot: bool = False
+    production: bool | dict | None = None
+    change: str | None = None
+    amount_arg: str | None = None
+    records_arg: str | None = None
+    store: str | None = None
+
+    def policy(self) -> gate.ToolPolicy:
+        return gate.ToolPolicy(self.risk, self.result_trust, **{k: getattr(self, k) for k in gate.DECLARED})
 
 
 @dataclass
@@ -75,6 +88,10 @@ class Catalog:
                 tp = HubTool(**t)
             except TypeError as e:
                 raise HubError(f"{name}：{e}") from e
+            try:
+                gate.check_facts(name, tp)
+            except gate.PolicyError as e:
+                raise HubError(str(e)) from e
             srv = servers.get(tp.server)
             if not srv:
                 raise HubError(f"{name}：没有对应的 Server")
@@ -144,7 +161,7 @@ class Hub:
         if key not in self.engines:
             names = self.cat.visible(person["role"])
             pol = gate.Policy(f"{self.cat.agent}:{person['id']}", {s: {} for s in self.cat.servers},
-                              {n: gate.ToolPolicy(self.cat.tools[n].risk, self.cat.tools[n].result_trust) for n in names},
+                              {n: self.cat.tools[n].policy() for n in names},
                               "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
             self.engines[key] = gate.Engine(pol, self.state)
         return self.engines[key]

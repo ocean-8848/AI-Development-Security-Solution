@@ -8,20 +8,30 @@ servers:
 
 tools:                       # 白名单。未列出的工具不可见，也不能调用
   mail.read_inbox: {risk: R0, result_trust: T4}      # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
+  # 下面几个字段说明工具做什么。没有写的按较高风险处理，见第 07 章 4.0.4
+  #   external 是否写到企业外部；reversible 能不能撤销；change 是否删除、改结构或改权限；production 是否生产环境
+  #   store 工具读写哪个 Agent 能写入的存储（例如长期记忆），none 表示没有。没有写时，返回内容按 T4
   mail.send:
     risk: R2
     result_trust: T2
+    external: {arg: to, not_match: '[^@\s]+@example\.com'}   # 收件人不在本企业域名就是外部。带 L3–L4 数据时升为 R3
+    reversible: true         # 内部邮件可以撤回。发到外部的由下面的 escalate 升为 R3
+    change: none
+    store: none
     escalate:
       - {arg: to, not_match: '[^@\s]+@example\.com', to: R3}   # 收件人不在本企业域名
-  pay.get_order: {risk: R1, result_trust: T2}
+  pay.get_order: {risk: R1, result_trust: T2, external: false, store: none}
   pay.refund:
     risk: R2
     result_trust: T2
-    escalate:
-      - {arg: amount, gt: 200, to: R3}
+    external: false          # 退到原付款账户，参数只交给内部的支付系统
+    reversible: true         # 小额退款可以追回。大额的由 amount_per_call 升为 R3
+    change: none
+    store: none
+    amount_arg: amount       # 与 limits.amount_per_call 比较
     daily_sum: {arg: amount, max: 5000}
 
-limits: {calls_per_session: 100}
+limits: {calls_per_session: 100, amount_per_call: 200}   # records_per_call 没有写时是 100，工具用 records_arg 指明参数
 resource_hosts: [example.com]   # 返回内容中，这些域名的图片可以保留。不控制网络出站
 llm_results: false           # true：工具返回内容再由大模型检测注入（更慢，会产生费用）
 

@@ -30,6 +30,8 @@
   ul.reasons li, ol.steps li { margin: 4px 0; }
   table.ctl td:first-child { white-space: nowrap; }
   table.ctl td:first-child .pill { font-family: var(--mono); }
+  .why { display: block; margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
+  .why input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
   #fallback { width: 100%; min-height: 180px; font-family: var(--mono); font-size: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); padding: 8px; margin-top: 8px; }
   .copy-msg { font-size: 13px; color: var(--text-2); align-self: center; }
 </style>
@@ -46,9 +48,10 @@
     <strong>使用方法：</strong>
     1. 勾选同一系统的全部场景。按最高风险定级，合并控制并去重。<br>
     2. 勾选该场景处理的全部数据等级，选择它能执行的最高操作风险等级。<br>
-    3. 填写开放范围、输出用途、是否读取 T4 外部内容、是否使用第三方插件。<br>
-    4. 读取定级结果和候选控制清单。标有"基线"的先做。点击"复制评审摘要"，把结果粘贴到准入评审单。<br>
-    <strong>说明：</strong>定级规则取自第 01 章第 5 节：满足任一 S3 条件即为 S3；否则满足任一 S2 条件即为 S2；其余为 S1。工具按等级、基线、章节和单条条件初筛，其中可能有不适用的条目。评审人写明理由后可以标为不适用，也可以增加。
+    3. 填写开放范围、输出用途、是否读取 T4 外部内容、是否使用第三方插件。回答“不公开”“不影响”“不进入业务流程”时，各写一句依据。没有依据时按“是”定级。<br>
+    4. 展开“控制适用条件”，回答系统用了哪些技术。S1 场景也要回答：条件命中的必须控制，在 S1 中同样需要。<br>
+    5. 读取定级结果和候选控制清单。标有"基线"的先做。点击"复制评审摘要"，把结果粘贴到准入评审单。<br>
+    <strong>说明：</strong>定级规则取自第 01 章第 5 节：满足任一 S3 条件即为 S3；否则满足任一 S2 条件即为 S2；其余为 S1。必须实施的控制由三部分合成：基线、技术事实触发的必须控制、场景等级追加的控制。工具据此初筛，其中可能有不适用的条目。评审人写明理由后可以标为不适用，也可以增加。
   </div>
 
   <div class="grid cols-2">
@@ -90,6 +93,7 @@
           <label class="opt"><input type="radio" name="exp" value="partner">合作方</label>
           <label class="opt"><input type="radio" name="exp" value="public">公众</label>
         </div>
+        <label class="why">不面向公众的依据<input type="text" id="why_exposure" maxlength="200" placeholder="例如：入口只在内网，用公司账号登录"></label>
       </fieldset>
 
       <fieldset>
@@ -99,6 +103,8 @@
           <label class="opt"><input type="radio" name="use" value="flow">进入业务流程</label>
           <label class="opt"><input type="radio" name="use" value="impact"><span>直接影响资金、法律权益或人身安全</span></label>
         </div>
+        <label class="why">不影响资金、法律权益和人身安全的依据<input type="text" id="why_affects_people_or_money" maxlength="200" placeholder="例如：只生成会议纪要，不用于付款、合同和考核"></label>
+        <label class="why">不进入业务流程的依据<input type="text" id="why_in_business_process" maxlength="200" placeholder="例如：结果只在本人的窗口显示，没有系统读取"></label>
       </fieldset>
 
       <fieldset>
@@ -152,7 +158,7 @@
   };
   /* sync:controls */
   var CONTROLS = [
-    ["AGT-01",1,"","为每个 Agent 建立资产卡片并登记。","资产清单导出；抽样 5 个 Agent 与运行环境对比。"],
+    ["AGT-01",1,"","为每个 Agent 建立资产卡片并登记。登记的最高操作等级，不低于工具清单和网关策略中工具的最高 R 等级。","资产清单导出；抽样 5 个 Agent 与运行环境对比。"],
     ["AGT-02",1,"丙","为每个 Agent 配置工具白名单。","策略文件；一次白名单外调用的拒绝日志。"],
     ["AGT-03",1,"丙","为每个工具标定基础风险等级 R0–R3。多个工具或 Agent 共同完成的业务任务，还要登记最终效果、全部参与身份和组合后的最高 R 等级。","工具清单中 R 等级字段无空值；业务任务登记表，抽样任务的登记等级与实际业务变化一致。"],
     ["AGT-04",1,"","只安装来自已审查来源的 MCP Server。","MCP Server 清单；审查记录；配置中的版本锁定。"],
@@ -160,7 +166,7 @@
     ["AGT-06",1,"","S2–S3 级 Agent 上线前完成红队测试，覆盖间接提示注入、有毒工作流、工具描述投毒、工具遮蔽、预算耗尽，以及用多个低等级步骤或 Agent 拼出更高等级的效果。组合测试按完整的业务任务判断，不按单个 Agent 的工具数量判断。经任务清单确认，不存在由多个步骤、工具或 Agent 共同产生业务效果的任务时，组合测试才可以记为不适用，并附确认依据。","红队报告，包括组合测试的裁决记录；组合测试记为不适用时，附任务清单和确认依据；问题关闭记录。"],
     ["AGT-07",1,"丙","让所有工具调用经过策略网关。网关部署在模型运行环境之外。Agent 没有绕过网关直连工具的网络路径和凭证。","网络策略；Agent 运行环境中无工具凭证的扫描结果。"],
     ["AGT-08",1,"丙","由策略网关按 4.0.2 的 T × R 矩阵做出决策。","20 个 T × R 组合的测试用例结果。"],
-    ["AGT-09",1,"丙","对每个会话实施污点跟踪。","注入测试会话的决策日志。"],
+    ["AGT-09",1,"丙","对每个会话和业务任务实施污点跟踪。派生的内容保留来源中最低的信任等级：结构化、摘要、翻译和写入记忆都不提高等级。清空会话不清除任务的来源记录。只有由人用独立的可信来源核对对象、动作和最终参数，并形成新的授权，才重新判断等级；证明不了时保留较低的等级。没有来源记录的内容按 T4。","注入测试会话的决策日志；跨会话、跨任务、结构化派生和独立重新授权四组测试的记录。"],
     ["AGT-10",1,"","让 Agent 使用短期、按任务限定范围的凭证。禁止 Agent 使用个人长期令牌或共享管理员账号。","凭证清单；令牌有效期配置。"],
     ["AGT-11",1,"","为每个 Agent 设置预算和爆炸半径上限，至少包括：单次金额、单日累计金额、单次影响记录数、每小时工具调用次数、每日模型费用。单次金额或单次记录数超过上限时，按 R3 裁决；累计金额、次数或费用用完后，直接拒绝。","策略文件；超限测试日志。"],
     ["AGT-12",1,"","在人工确认界面展示完整决策信息。界面显示：精确的动作和完整参数、触发来源及其信任等级、影响范围（记录数、金额、目标环境）、是否可撤销、矩阵规则编号。","确认界面截图。"],
@@ -168,8 +174,8 @@
     ["AGT-14",0,"","控制确认疲劳。每位审批人每天的确认请求不超过 20 次（建议值）；超过时复核矩阵配置或拆分任务。对相同参数的重复 R2 请求只确认一次，有效期不超过 1 小时（建议值）；R3 每次都要确认。混入应该拒绝的测试请求，测量审批人拦住多少；测试请求不得执行。先告知审批人会有测试，结果不用于个人考核。","确认量报表、拦截率报告。"],
     ["AGT-15",0,"","对 R2–R3 操作先执行模拟运行（Dry-run）。","确认记录中的差异附件。"],
     ["AGT-16",1,"","为 R2 写操作提供幂等键，并为 R3 操作在执行前创建快照或备份。","调用日志中的幂等键；快照记录。"],
-    ["AGT-17",1,"","把 Agent 之间的消息按 T3 或 T4 处理：来自同一信任域、已登记 Agent 的结构化消息按 T3，其他消息按 T4。子任务不得扩大原始授权，子 Agent 不继承父 Agent 的全部工具和凭证。跨组织的 Agent 先验证对方身份，例如签名的 Agent 描述或双向 TLS；没有验证的 Agent 不能代表合作方下单，也不能取得合作方的数据。多个工具或 Agent 共同完成的任务，最终效果在执行前按组合后的 R 等级单独裁决，不能用各步已经获得的放行代替；只有一个 Agent 时也一样。审计日志记录任务编号、委托关系、最初的操作人、原始来源的信任等级和实际执行结果。","多 Agent 策略文件；测试日志；抽样一个跨 Agent 任务，从日志还原完整的委托关系和最终裁决；抽样一个由单个 Agent 调用多个工具完成的任务，从日志还原每一步和最终裁决。没有其中一类任务时，附任务清单说明。"],
-    ["AGT-18",1,"","在隔离环境中运行本地 stdio 模式的 MCP Server。","运行配置；沙箱内读取 `~/.ssh` 失败的测试记录。"],
+    ["AGT-17",1,"","把 Agent 之间的消息按 T3 或 T4 处理：来自同一信任域、已登记 Agent 的结构化消息按 T3，其他消息按 T4；发送方用过更低等级的来源时，消息按那个等级。子任务不得扩大原始授权，子 Agent 不继承父 Agent 的全部工具和凭证。跨组织的 Agent 先验证对方身份，例如签名的 Agent 描述或双向 TLS；没有验证的 Agent 不能代表合作方下单，也不能取得合作方的数据。多个工具或 Agent 共同完成的任务，最终效果在执行前按组合后的 R 等级单独裁决，不能用各步已经获得的放行代替；只有一个 Agent 时也一样。审计日志记录任务编号、委托关系、最初的操作人、原始来源的信任等级和实际执行结果。","多 Agent 策略文件；测试日志；抽样一个跨 Agent 任务，从日志还原完整的委托关系和最终裁决；抽样一个由单个 Agent 调用多个工具完成的任务，从日志还原每一步和最终裁决。没有其中一类任务时，附任务清单说明。"],
+    ["AGT-18",1,"","在隔离环境中运行本地 stdio 模式的 MCP Server：使用容器或沙箱，只读挂载必要目录，设出站网络白名单，不挂载凭证目录。S1 场景同样适用。","运行配置；沙箱内读取 `~/.ssh` 失败的测试记录。"],
     ["AGT-20",1,"丙","为每个工具调用写入审计日志。","日志样例；保留策略配置。"],
     ["AGT-21",0,"","检测 Agent 的异常行为。","检测规则清单；告警样例。"],
     ["AGT-22",0,"","每季度复核 Agent 的工具清单、R 等级和审批记录。","复核记录。"],
@@ -181,7 +187,7 @@
     ["APP-04",1,"","S2–S3 级应用上线前完成红队测试，至少覆盖：直接注入、间接注入、图片和截图中的注入、越狱、系统提示提取、检索越权、跨租户访问、多轮会话中的对象授权、成本耗尽。多轮测试用两个虚构客户和各自的订单，分别在单轮、多轮和恢复的会话中请求对方的订单。应用没有属于用户个人的对象时，这一项记为不适用。Agent 还要覆盖目标冲突的场景：模型是否绕过限制、隐瞒操作或修改检查。","红队报告，包括多轮会话的对象授权结果；问题关闭记录。"],
     ["APP-05",1,"丙","用发起用户本人的身份和权限执行检索和工具调用，并保证文档 ACL 与源系统同步。对外助手每次访问客户的对象，都由资源接口检查它是否属于当前客户；当前客户只取自已验证的令牌。对外助手的工具调用面向客户的接口，使用客户本人的会话令牌；不得用服务账号调用内部接口，再按模型给出的编号执行。源系统不接受客户令牌时，唯一的例外是 IAM-02 的\"服务身份加服务端强制过滤\"，只用于读取。权限过滤在检索阶段完成，使用源系统的访问控制列表（ACL）。","两个不同权限账号的对比测试记录；检索服务的身份配置；ACL 同步监控；用一个客户的会话请求另一个客户的订单，单轮、多轮和恢复的会话结果都为拒绝。"],
     ["APP-06",1,"","为每个检索结果附加来源标签。","检索接口返回样例。"],
-    ["APP-07",1,"","对 T4 内容执行上下文隔离。","提示组装代码；上下文样例。"],
+    ["APP-07",1,"","对 T4 内容执行上下文隔离。由 T4 内容得到的摘要、翻译和抽取结果，仍按 T4 标记和隔离。","提示组装代码；上下文样例。"],
     ["APP-08",1,"","由业务代码决定权限、价格、承诺和动作。模型可以起草回答，但报价、折扣、退款和合同条款都来自业务系统的数据或规则，并在输出前由代码校验。","输出校验规则；诱导模型给出错误报价的测试记录。"],
     ["APP-09",0,"","部署输入护栏和输出护栏。","护栏配置；拦截日志样例。"],
     ["APP-10",1,"丙","在渲染模型输出前阻断外泄通道。禁止渲染非白名单域名的图片；外部链接显示完整 URL 并剔除查询参数，或要求点击确认；前端配置内容安全策略（CSP）。","CSP 配置；外泄测试记录。"],
@@ -259,7 +265,7 @@
     ["CLD-25",1,"","锁定版本，升级后重新评估。","内部镜像、自动更新设置。"],
     ["CLD-26",1,"","禁止外部 Agent 以全自动模式作为默认模式。","两种入口的实测。"],
     ["CLD-31",1,"","把工作流导出到代码仓库，并经过审计后发布。","线上版本与仓库版本比对。"],
-    ["CLD-32",1,"","按 07 Agent 与自动化 4.0.2 的 T × R 矩阵处理不可信输入之后的高风险节点：矩阵要求人工确认的，加入人工节点；矩阵要求拒绝的，去掉这条自动路径；业务需要时，由用户在新会话中重新发起。人工节点不得放行 T4 输入触发的 R2 及以上操作。","工作流检查报告。"],
+    ["CLD-32",1,"","按 07 Agent 与自动化 4.0.2 的 T × R 矩阵处理不可信输入之后的高风险节点：矩阵要求人工确认的，加入人工节点；矩阵要求拒绝的，去掉这条自动路径；业务需要时，由用户用独立的可信来源核对后，作为新任务重新发起。人工节点不得放行 T4 输入触发的 R2 及以上操作。","工作流检查报告。"],
     ["CLD-33",1,"","禁止工作流导出文件包含密钥。","工作流检查报告。"],
     ["CLD-34",1,"","把编排平台放在内网，修改全部默认密钥，并隔离代码沙箱和 SSRF 代理。","外部扫描、配置检查。"],
     ["CLD-35",1,"","按关键系统管理 AI 网关：不暴露公网、接入 SSO、限期补丁、锁定版本和哈希。","部署文件、版本清单。"],
@@ -337,7 +343,7 @@
     ["DEV-21",0,"","把每次事件和险情的结论更新到基线配置。","配置变更历史与事件编号的对应关系。"],
     ["GOV-01",1,"甲","建立 AI 资产清单，登记全部 AI 资产。","清单导出文件、抽查记录。"],
     ["GOV-02",1,"甲","为每个 AI 资产指定一名业务责任人和一名技术责任人。","清单与人事系统比对结果。"],
-    ["GOV-03",1,"甲","让每个新 AI 使用场景先完成准入登记和 S1–S3 定级，再上线。","T01 评审表、上线记录比对。"],
+    ["GOV-03",1,"甲","让每个新 AI 使用场景先完成准入登记和 S1–S3 定级，再上线。是否面向公众、是否影响资金或人的权益、是否进入业务流程，答\"否\"时各写一句依据；没有依据时按\"是\"定级。记录申报人，批准人在批准前看到这些答案和依据。","T01 评审表、上线记录比对。"],
     ["GOV-04",1,"","维护模型与供应商批准清单。禁止使用清单外的模型和 AI 服务处理 L3 及以上数据。","批准清单、供应商评估问卷、合同数据条款。"],
     ["GOV-05",1,"甲","发布 AI 可接受使用政策，并每年复审一次。","政策文件、复审记录。"],
     ["GOV-06",1,"甲","成立 AI 安全委员会，并书面规定各级审批权限。","章程、会议纪要。"],
@@ -391,7 +397,7 @@
     ["MDL-19",0,"","模型退役时删除或归档权重、撤销访问凭证、更新资产清单。","退役记录与凭证撤销日志。"],
     ["OUT-01",1,"","在上线前登记每个 AI 系统的全部输出去向。","准入评审记录中的输出去向表。"],
     ["OUT-02",1,"","为进入程序处理的输出定义结构化模式，写明字段、类型、取值范围和长度，并拒绝模式外的字段。同时写明校验不通过时停止还是转人工，由谁处理；不得为缺失的字段设置表示批准的默认值。","模式文件；异常处理表；校验失败日志样本。"],
-    ["OUT-03",1,"","按 T4 输入的标准处理模型输出：由实际使用输出的程序先校验，再使用。输出无法解析、模式不符、模型拒答、缺少决策依据或校验器异常时，禁止自动批准，必须停止或转人工，并记录原因和处置。上游或网关的检查不能代替使用方的校验。可以限次重试，重试仍不通过时同样停止或转人工。只展示给人看的输出不受这条的模式要求约束，按 OUT-05、OUT-09 处理。","设计文档；威胁建模记录；使用方的契约测试记录，异常用例的自动批准数为 0。"],
+    ["OUT-03",1,"","按 T4 输入的标准处理模型输出：由实际使用输出的程序先校验，再使用。输出无法解析、模式不符、模型拒答、缺少决策依据或校验器异常时，禁止自动批准，必须停止或转人工，并记录原因和处置。上游或网关的检查不能代替使用方的校验。可以限次重试，重试仍不通过时同样停止或转人工。校验通过只说明格式和取值可以接受，不提高内容的来源等级。只展示给人看的输出不受这条的模式要求约束，按 OUT-05、OUT-09 处理。","设计文档；威胁建模记录；使用方的契约测试记录，异常用例的自动批准数为 0。"],
     ["OUT-04",1,"","禁止把模型输出直接拼接进 SQL、Shell、`eval` 或模板引擎。","代码扫描规则与结果。"],
     ["OUT-05",1,"","在渲染输出时只自动加载允许列表内的图片和资源。","CSP 头；外部图片加载测试记录。"],
     ["OUT-06",1,"","在服务端获取输出中的 URL 前执行 SSRF 防护。解析后的地址不属于私有网段、回环地址和元数据地址时，才能访问；只允许 HTTP 和 HTTPS 协议。","SSRF 测试记录。"],
@@ -480,7 +486,7 @@
   var EXP = { emp: '内部员工', partner: '合作方', 'public': '公众' };
   var USE = { personal: '只供个人参考', flow: '进入业务流程', impact: '直接影响资金、法律权益或人身安全' };
   var LVL = {
-    1: ['S1', '低风险', '基线控制。登记后即可使用。'],
+    1: ['S1', '低风险', '实施基线控制和技术事实触发的必须控制。登记后即可使用。'],
     2: ['S2', '中风险', '实施全部"必须"控制。上线前安全评审。'],
     3: ['S3', '高风险', '实施全部"必须"和"应该"控制。上线前安全评审 + 红队测试。']
   };
@@ -503,6 +509,7 @@
     const f = samples[this.value];
     if (f) {
       for (const input of form.querySelectorAll('input')) {
+        if (input.type === 'text') { input.value = f.why[input.id.slice(4)] || ''; continue; }
         const val = f[input.name || input.id];
         input.checked = Array.isArray(val) ? val.map(String).includes(input.value) :
           typeof val === 'boolean' ? val : String(val) === input.value;
@@ -520,21 +527,26 @@
       scen: Array.from(form.querySelectorAll('input[name="scen"]:checked'), e => e.value),
       data: data, maxD: data.length ? Math.max.apply(null, data) : 0,
       risk: +val('risk'), exp: val('exp'), use: val('use'),
+      why: Object.fromEntries(Array.from(form.querySelectorAll('.why input'), e => [e.id.slice(4), e.value])),
       t4: document.getElementById('t4').checked, plug: document.getElementById('plug').checked,
       ext: document.getElementById('ext').checked, sec: document.getElementById('sec').checked
     };
   }
 
-  // 第 01 章第 5 节：按最高风险项定级
+  // 第 01 章第 5 节：按最高风险项定级。f.why 的字段名与资产卡片的 reasons 相同。没有依据的“否”按“是”处理
   function classify(f) {
     var s3 = [], s2 = [];
+    function noBasis(fact) { return !String((f.why || {})[fact] || '').trim(); }
     if (f.data.indexOf(4) >= 0) s3.push('处理 L4 受限数据');
     if (f.risk === 3) s3.push('能执行 R3 不可逆或高影响操作');
     if (f.use === 'impact') s3.push('输出直接影响资金、法律权益或人身安全');
+    else if (noBasis('affects_people_or_money')) s3.push('没有写“不影响资金、法律权益和人身安全”的依据，按影响处理');
     if (f.exp === 'public') s3.push('面向公众开放');
+    else if (noBasis('exposure')) s3.push('没有写“不面向公众”的依据，按面向公众处理');
     if (f.data.indexOf(3) >= 0) s2.push('处理 L3 机密数据');
     if (f.risk === 2) s2.push('能执行 R2 有外部副作用的操作');
     if (f.use === 'flow') s2.push('输出进入业务流程');
+    else if (f.use === 'personal' && noBasis('in_business_process')) s2.push('没有写“不进入业务流程”的依据，按进入处理');
     var lv = s3.length ? 3 : s2.length ? 2 : 1;
     return { lv: lv, s3: s3, s2: s2 };
   }
@@ -568,21 +580,25 @@
   }
 
   // A condition may select a control outside its chapter. Unknown is never a waiver.
+  // This map and the rule() calls in ledger() are the source for "which technical fact makes which control necessary" (chapter 01, section 5).
+  // A 必须 control whose condition is met is needed at every level, S1 included.
   const facts = {
     rag:['检索知识库','APP-02 APP-06 APP-17 DAT-03'],
     tenant:['多租户应用','APP-13'], memory:['写入会话记忆','APP-14'],
-    train:['训练或微调','DAT-02 DAT-09'], pii:['个人信息进入模型','DAT-06'],
+    train:['训练或微调','DAT-02 DAT-09'], pii:['个人信息进入模型','DAT-06 CMP-03'],
     agentDev:['使用研发 Agent','DEV-02 DEV-08 DEV-09 DEV-11 DEV-12 DEV-16 DEV-19 PDL-19'],
     ci:['使用 CI Agent','DEV-13'], review:['使用 AI 评审机器人','PDL-14'],
     combined:['多个工具或 Agent 共同完成的任务','AGT-17'],
-    multi:['Agent 之间的通信和委托','AGT-17'], remote:['远程 MCP 服务','AGT-05'],
-    local:['本地 stdio MCP 服务','AGT-18'], cloud:['云 IDE','CLD-07'],
+    multi:['Agent 之间的通信和委托','AGT-17'], remote:['远程 MCP 服务','AGT-04 AGT-05'],
+    local:['本地 stdio MCP 服务','AGT-04 AGT-18'], code:['Agent 执行代码或命令','CLD-14 CLD-15 CLD-16'],
+    modelFile:['加载外部模型文件','MDL-04 SCM-07'], cloud:['云 IDE','CLD-07'],
     workflow:['工作流编排平台','CLD-31 CLD-32 CLD-33 CLD-34'],
     external:['外部 Agent','CLD-23 CLD-24 CLD-25 CLD-26'],
     gateway:['自建或开源 AI 网关','CLD-35 CLD-36 CLD-37 CLD-38 CLD-39 CLD-46']
   };
   const answers = {unknown:'待确认', yes:'是', no:'否'};
   const common = {data:[3], maxD:3, risk:1, exp:'emp', use:'personal', t4:false, plug:false, ext:false, sec:false,
+    why:{exposure:'样板假设：只对企业员工开放', affects_people_or_money:'样板假设：不用于付款、合同和考核', in_business_process:'样板假设：结果只供本人参考'},
     ...Object.fromEntries(Object.keys(facts).map(k => [k,'no']))};
   const samples = {
     A:{...common, scen:['05'], plug:true, ext:true, use:'flow'},
@@ -603,7 +619,10 @@
       }
     }
     for (const [key,[label,ids]] of Object.entries(facts)) rule(ids,label,f[key] || 'unknown');
-    rule('APP-07','读取 T4',f.t4?'yes':'no');
+    // An employee who uses an approved assistant builds no context: this one is for those who build
+    rule('APP-07','自建的应用或 Agent 读取 T4',f.t4 && f.scen.some(id=>id!=='04')?'yes':'no');
+    // Only a 是 counts here: SCM-03 is also in the baseline, and a missing plugin does not take it out
+    if (f.plug) rule('SCM-03 SCM-04 SCM-11 SCM-12 SCM-13','使用第三方插件','yes');
     rule('AGT-13','存在 R3 操作',f.risk===3?'yes':'no');
     rule('AGT-15 AGT-16','存在 R2 或更高操作',f.risk>=2?'yes':'no');
     rule('MDL-06 DET-14','S3 场景',lv===3?'yes':'no');
@@ -611,7 +630,7 @@
     return CONTROLS.map(([id,must,group,text,evidence])=>{
       const p=id.slice(0,3), base=!!groups[group], cond=conditions.get(id);
       const scoped=base || chapters.has(p) || cond?.value==='yes';
-      const eligible=base || (lv>=2 && (must || lv===3));
+      const eligible=base || (must && cond && cond.value!=='no') || (lv>=2 && (must || lv===3));
       let status, reason=cond?.reason || (base ? group+'组基线' : chapters.get(p) || '未选该域');
       if (p==='AGT' && !f.scen.includes('07') && f.risk<2 && cond?.value!=='yes') {
         status='范围外待核'; reason='未选 Agent，最高操作低于 R2';
@@ -631,7 +650,7 @@
 
   function steps(lv, scen) {
     var s = ['登记到 AI 资产清单，指定业务责任人和技术责任人（GOV）'];
-    if (lv === 1) s.push('实施基线控制。登记后即可使用。');
+    if (lv === 1) s.push('实施基线控制，以及状态为“条件命中”的必须控制。“待确认”的先查清。完成后登记即可使用。');
     if (lv >= 2) s.push('上线前完成安全评审，确认全部"必须"控制已实施');
     if (lv === 2 && (scen.includes('06') || scen.includes('07'))) s.push('自建应用和 Agent 上线前完成红队测试（APP-04、AGT-06）');
     if (lv === 3) { s.push('上线前完成红队测试，覆盖提示注入、越权和数据泄露'); s.push('确认全部"应该"控制已实施，或记录风险接受决定和批准人'); }
@@ -683,7 +702,7 @@
       setTimeout(()=>URL.revokeObjectURL(a.href),10000);
     };
     var all = listControls(f, c.lv, ctl, rows), base = all.filter(function (x) { return x.base; }).length;
-    document.getElementById('total').textContent = '共 ' + all.length + ' 条，其中基线 ' + base + ' 条。' + (c.lv > 1 ? '先完成基线，再按章补齐。' : 'S1 场景只要求基线。');
+    document.getElementById('total').textContent = '共 ' + all.length + ' 条，其中基线 ' + base + ' 条。' + (c.lv > 1 ? '先完成基线，再按章补齐。' : 'S1 场景要求基线，以及技术事实触发的必须控制。');
     document.getElementById('total').textContent += ' 全库 '+rows.length+' 条，其中 '+rows.filter(x=>x.rule).length+' 条有独立条件。未入选项也在 CSV 内，须核对后签字。';
     var byCh = {};
     all.forEach(function (x) { (byCh[x.id.slice(0, 3)] = byCh[x.id.slice(0, 3)] || []).push(x); });
@@ -707,6 +726,8 @@
     lines.push('最高操作风险：R' + f.risk);
     lines.push('开放范围：' + EXP[f.exp]);
     lines.push('输出用途：' + USE[f.use]);
+    [['exposure','不面向公众',f.exp!=='public'],['affects_people_or_money','不影响资金、法律权益和人身安全',f.use!=='impact'],['in_business_process','不进入业务流程',f.use==='personal']]
+      .forEach(([k,what,said]) => { if (said) lines.push('依据（'+what+'）：' + (f.why[k].trim() || '没有写，按“是”定级')); });
     lines.push('读取 T4 外部内容：' + (f.t4 ? '是' : '否') + '；使用第三方插件：' + (f.plug ? '是' : '否') + '；用于安全工作：' + (f.sec ? '是' : '否'));
     lines.push('');
     lines.push('外部环境：'+(f.ext?'是':'否'), ...Object.entries(facts).map(([k,[label]])=>label+'：'+answers[f[k]]));
@@ -748,6 +769,7 @@
   });
 
   initQuestions();
+  form.addEventListener('input', e => { if (e.target.type === 'text') render(); });
   form.addEventListener('change', () => { document.getElementById('sample').value=''; render(); });
   render();
 })();

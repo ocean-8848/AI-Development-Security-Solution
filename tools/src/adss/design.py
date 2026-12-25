@@ -28,7 +28,7 @@ class Input(BaseModel):
 
 class Action(BaseModel):
     name: str
-    risk: Literal["R0", "R1", "R2", "R3"] = Field(description="R0 只生成文本；R1 读取内部数据；R2 可撤销的写入或对外发送；R3 付款、删除、授权、发布等难以撤销的操作")
+    risk: Literal["R0", "R1", "R2", "R3"] = Field(description="R0 只读，且只涉及 L1–L2 数据，或只生成文本；R1 读取 L3–L4 数据，或在隔离环境中写入；R2 可撤销的写入或对外发送；R3 付款、删除、授权、发布等难以撤销的操作")
     human_confirms: bool = Field(description="原文是否明确写了由人逐次确认后才执行")
     quote: str = Field(description="原文，逐字复制")
 
@@ -42,6 +42,9 @@ class Facts(BaseModel):
     exposure: Literal["internal", "partner", "public", "unknown"] = Field(description="开放范围：internal 只给内部员工；partner 只给指定的合作方；public 公众或任何外部客户都能用；原文看不出来时写 unknown")
     in_business_process: Literal["yes", "no", "unknown"] = Field(description="输出是否进入业务流程：yes 被系统或他人用于办理业务；no 只供使用者个人参考；原文看不出来时写 unknown")
     affects_people_or_money: bool = Field(description="输出是否影响个人权益或资金")
+    exposure_quote: str = Field("", description="证明 internal 或 partner 的原文，逐字复制；没有时留空")
+    in_business_process_quote: str = Field("", description="证明输出不进入业务流程的原文，逐字复制；没有时留空")
+    affects_people_or_money_quote: str = Field("", description="证明输出不影响个人权益或资金的原文，逐字复制；没有时留空")
     covered: list[Literal["abuse_cases", "wrong_answer_handling", "human_fallback", "kill_switch", "logging", "evaluation", "data_retention",
                           "permission_model", "content_label", "rollback"]] = Field(
         description="原文已经具体写明做法的主题。只提到名词不算")
@@ -74,6 +77,10 @@ def extract(text: str, llm=ask) -> tuple[Facts, str, Found]:
     for x in [*facts.inputs, *facts.actions]:
         if x.quote not in c.clean:
             f.add("Q002", LOW, "引文在文档中找不到，需要人工核对", x.name, x.quote, "PDL-03")
+    for k, name in assets.FACTS:
+        if (q := getattr(facts, f"{k}_quote")) and q not in c.clean:
+            f.add("Q002", LOW, "引文在文档中找不到，不能作为定级的依据", name, q, "PDL-03")
+            setattr(facts, f"{k}_quote", "")
     return facts, model, f
 
 
@@ -84,15 +91,16 @@ def grading(x: Facts) -> dict:
     """The answers that decide the level. The level here and the card for K01 both come from this one place."""
     return {"max_data_level": x.max_data_level, "max_operation_level": max((a.risk for a in x.actions), default="R0"),
             "exposure": TO_CONFIRM if x.exposure == "unknown" else x.exposure, "affects_people_or_money": x.affects_people_or_money,
-            "in_business_process": {"yes": True, "no": False, "unknown": TO_CONFIRM}[x.in_business_process]}
+            "in_business_process": {"yes": True, "no": False, "unknown": TO_CONFIRM}[x.in_business_process],
+            "reasons": {k: f"需求文档原文：{q}" for k, _ in assets.FACTS if (q := getattr(x, f"{k}_quote").strip())}}
 
 
 def assess(x: Facts) -> tuple[str, Found]:
     f, card = Found(), grading(x)
     level, why = assets.grade(card)
-    for k, what in (("exposure", "开放范围"), ("in_business_process", "输出是否进入业务流程")):
-        if card[k] == TO_CONFIRM:
-            f.add("Q021", LOW, f"文档没有写明{what}，先按风险较高的情况定级，请确认后改资产卡片", "文档", k, "GOV-03")
+    for k, what in assets.FACTS:
+        if k in assets.unconfirmed(card):
+            f.add("Q021", LOW, f"文档没有写明是否“{what}”，或者没有写“否”的依据。先按“是”定级，请确认后在资产卡片的 reasons 中写依据", "文档", k, "GOV-03")
     worst = max((i.trust for i in x.inputs), default="T1")
     for a in x.actions:
         src = "、".join(i.name for i in x.inputs if i.trust == worst)

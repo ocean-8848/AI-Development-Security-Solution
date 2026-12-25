@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import REASONS
 
 from adss import appsecrets, assets, people, playbook, secretstore, siem
 from adss.store import Audit, db, emit
@@ -75,7 +76,7 @@ def test_customer_keys_stay_with_the_customer():
 def test_inventory_audit():
     people.add("ann", "ann", "employee", "1", "correct horse battery")
     people.add("sec", "sec", "security", "1", "correct horse battery")
-    assets.approve(assets.add({"type": "app", "name": "qa", "owners": {"business": "x", "technical": "y"}, "public": False, "affects_people_or_money": False, "in_business_process": False,
+    assets.approve(assets.add({"type": "app", "name": "qa", "owners": {"business": "x", "technical": "y"}, "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": False,
                                "max_operation_level": "R0", "max_data_level": "L2", "reads_t4": False, "kill_switch": "x"}), "sec")
     good = {"asset": "qa", "owner": "ann", "provider": "x", "revoke": "https://console.invalid", "cap": "100"}
     secretstore.put("qa/prod", "value-prod", [GW], env="prod", **good)

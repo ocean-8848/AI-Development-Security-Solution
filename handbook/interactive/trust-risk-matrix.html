@@ -68,7 +68,7 @@
       <div class="opmeta" id="opmeta"></div>
       <fieldset style="margin-top:14px">
         <legend>3. 运行时条件</legend>
-        <label class="toggle"><input type="checkbox" id="taint"><span>会话已被 T4 内容污染<span class="ex">本会话上下文中已经读入公开网页、外部邮件、上传文件或未审查插件的输出。</span></span></label>
+        <label class="toggle"><input type="checkbox" id="taint"><span>会话或任务已被 T4 内容污染<span class="ex">本会话，或同一业务任务的其他会话，已经读入公开网页、外部邮件、上传文件或未审查插件的输出。</span></span></label>
         <label class="toggle"><input type="checkbox" id="limit"><span>单次参数超过上限<span class="ex">单次金额或单次影响的记录数超过配置的上限。操作风险升级到 R3，再查矩阵。</span></span></label>
         <label class="toggle"><input type="checkbox" id="spent"><span>累计额度已用完<span class="ex">单日累计金额、调用次数或模型费用达到上限。直接拒绝，不查矩阵。</span></span></label>
       </fieldset>
@@ -124,7 +124,7 @@
     '不可逆或高影响'
   ];
   var OPS = [
-    ['搜索公开网页', 0], ['读取内部 Wiki', 0],
+    ['搜索公开网页', 0], ['读取内部 Wiki（L1–L2 内容）', 0],
     ['查询客户记录', 1], ['读取源代码仓库', 1], ['沙箱运行代码', 1],
     ['发送外部邮件', 2], ['提交代码到主分支', 2], ['创建工单', 2], ['调用写接口', 2],
     ['付款', 3], ['删除生产数据', 3], ['修改权限', 3], ['批量导出客户数据', 3], ['部署到生产', 3]
@@ -238,7 +238,7 @@
     if (f === '拒绝') notes.push('网关不执行调用，并向安全运营发出告警。Agent 收到不含内部细节的拒绝结果。');
     if (res.eff === 4 && res.risk >= 2) notes.push('T4 内容不得触发 R2 及以上操作。这条规则不随业务需要放宽。');
     if (res.risk === 3) notes.push('R3 操作不可逆或高影响。执行前确认存在回滚方案或补偿措施。');
-    if (state.taint) notes.push('会话污染是会话级状态。在会话结束或上下文清除前，后续调用都按 T4 处理。');
+    if (state.taint) notes.push('来源等级跟着业务任务走。清空会话、写成摘要或 JSON，后续调用仍按 T4 处理。只有用独立的可信来源核对并形成新授权，才重新判断。');
     if (state.limit) notes.push('单次上限由资产责任人配置，例如单笔金额、单次导出记录数（示例）。');
     if (state.spent) notes.push('累计额度用完后，人工确认也不能放行。需要更多额度时，由资产责任人修改网关配置并留记录。');
     if (res.eff === 0) notes.push('T0 只能由授权管理员修改。T0 触发的调用通常来自定时任务或系统策略本身。');

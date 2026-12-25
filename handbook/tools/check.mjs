@@ -248,14 +248,15 @@ const select = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scopin
   const classify = runInNewContext(scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function pickControls(')) + '\nclassify');
   const samples = JSON.parse(read(join(ROOT, 'tools/tests/scoping_samples.json')));
   same(['S1', 'S2', 'S3'], samples.map(s => s.level), '定级样本的等级');
-  // The page has no "unknown": the reader is told to take the riskier answer
-  for (const { name, level, facts: x } of samples) {
-    const lv = 'S' + classify({ data: [+x.max_data_level[1]], risk: +x.risk[1], exp: { internal: 'emp', partner: 'partner' }[x.exposure] ?? 'public', use: x.affects_people_or_money ? 'impact' : x.in_business_process === 'no' ? 'personal' : 'flow' }).lv;
+  // The page has no "unknown": the reader is told to take the riskier answer. `reasons` names the facts whose no has a reason
+  for (const { name, level, facts: x, reasons } of samples) {
+    const lv = 'S' + classify({ data: [+x.max_data_level[1]], risk: +x.risk[1], exp: { internal: 'emp', partner: 'partner' }[x.exposure] ?? 'public', use: x.affects_people_or_money ? 'impact' : x.in_business_process === 'no' ? 'personal' : 'flow', why: Object.fromEntries(reasons.map(k => [k, 'q'])) }).lv;
     expect(lv === level, `定级工具把样本"${name}"定为 ${lv}，K24 和 K01 是 ${level}`);
   }
 }
+const why = { exposure: 'q', affects_people_or_money: 'q', in_business_process: 'q' };
 function candidates(scen, d, t4 = false) {
-  return select({scen, data:[d], maxD:d, risk:0, exp:'emp', use:'personal', t4});
+  return select({scen, data:[d], maxD:d, risk:0, exp:'emp', use:'personal', t4, why});
 }
 for (const d of [2, 3, 4]) {
   const rag = candidates(['06'], d, true);
@@ -284,6 +285,21 @@ for (const value of ['yes','no','unknown']) {
 for (const [name, combined, multi, want] of [['单工具的独立任务','no','no',false],['单 Agent 多工具的组合任务','yes','no',true],['多 Agent 协作','no','yes',true],['是否有组合任务待确认','unknown','no',true]]) {
   const row = inspectScope('C', { combined, multi }).find(x => x.id === 'AGT-17');
   expect(row.active === want, `定级工具：${name}${want ? '没有选出' : '误选了'} AGT-17（${row.reason}）`);
+}
+// A technical fact makes its 必须 controls necessary in S1 too (chapter 01, section 5): the reason for them is not the business impact
+{
+  const s1 = { scen: ['07'], data: [2], maxD: 2, risk: 0, exp: 'emp', use: 'personal', t4: false, plug: false, ext: false, gateway: 'no', combined: 'no', pii: 'no', why };
+  const active = changes => inspectScope('B', { ...s1, rag: 'no', ...changes }).filter(x => x.active);
+  expect(active({}).length > 0 && active({}).every(x => x.base), '定级工具：没有特殊技术的 S1 场景，应该只有基线控制');
+  for (const [name, changes, id] of [['本地 stdio MCP', { local: 'yes' }, 'AGT-18'], ['本地 stdio MCP', { local: 'yes' }, 'AGT-04'], ['远程 MCP', { remote: 'yes' }, 'AGT-05'], ['读取 T4 的自建 Agent', { t4: true }, 'APP-07'],
+    ['写入会话记忆', { scen: ['06'], memory: 'yes' }, 'APP-14'], ['第三方插件', { plug: true }, 'SCM-11'], ['执行代码', { code: 'yes' }, 'CLD-14'], ['是否使用本地 MCP 待确认', { local: 'unknown' }, 'AGT-18']])
+    expect(active(changes).some(x => x.id === id), `定级工具：S1 + ${name}没有选出 ${id}`);
+  expect(!active({ scen: ['04'], t4: true }).some(x => x.id === 'APP-07'), '定级工具：员工用批准的助手读网页，误选了 APP-07');
+  const { facts, asked } = runInNewContext(scoping.slice(scoping.indexOf('const facts ='), scoping.indexOf('const answers =')) + '\n({ facts, asked: Object.values(facts).map(([label]) => label) })');
+  for (const [label, ids] of Object.values(facts)) for (const id of ids.split(' ')) expect(defs.has(id), `定级工具的条件"${label}"引用了不存在的控制 ${id}`);
+  // T01 asks for the same facts, by the same names
+  const form = templates.map(read).find(s => s.startsWith('# T01'))?.match(/\*\*技术事实触发的必须控制[\s\S]*?(?=\n\*\*)/)?.[0] ?? '';
+  same([...asked, '使用第三方插件', '自建的应用或 Agent 读取 T4'], [...form.matchAll(/- \[ \] ([^\n　]+)/g)].map(m => m[1].trim()), '定级工具的控制适用条件与 T01 第 14 部分');
 }
 for (const id of baseline) {
   expect(defs.get(id) === '必须', `基线控制 ${id} 不是"必须"`);
@@ -600,6 +616,12 @@ for (const p of chapters) for (const l of read(p).split('\n')) {
   const m = l.match(/^(?:- )?\*\*([A-Z]{3}-\d\d)\*\*（(?:必须|应该)）.*?理由：(.*?)证据：/), words = m?.[2].match(/必须|不得|不能|只能|不计入|禁止|不允许|不应|不准|应当|应该|务必/g);
   expect(!words, `${m?.[1]} 的理由中有规范用语"${[...new Set(words)].join('、')}"：把要求移到"理由"之前或"证据"中，或者改成说明原因的句子`);
 }
+
+// 25. The level of a source follows the task (chapter 07, section 4.0.3) and S1 needs more than the baseline (chapter 01, section 5). These are the old sentences
+for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), ...readdirSync(join(HB, 'interactive')).filter(f => f.endsWith('.html')).map(f => join(HB, 'interactive', f))]) for (const [re, why] of [
+  [/(新|干净的|未被污染的)会话[^。；\n]{0,14}重新发起/g, '换会话不提高来源等级。写成"用独立的可信来源核对后，作为新任务重新发起"'],
+  [/结构化(结果|消息|输出)[^。；\n]{0,8}降为 T3|不跨会话传播|直到会话重置/g, '来源等级随派生的数据和业务任务保留'],
+  [/S1 场景(只要求|只需要|只做)基线/g, 'S1 场景还要实施技术事实触发的必须控制']]) for (const m of read(p).matchAll(re)) expect(false, `${rel(p)} 写了"${m[0]}"：${why}`);
 
 // 24. Every local link in a published tool leads to a page that is published too (collected in section 13, from the pages built there)
 errors.push(...deadLinks);

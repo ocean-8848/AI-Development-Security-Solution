@@ -3,7 +3,7 @@ import getpass
 import json
 
 import pytest
-from conftest import approvals
+from conftest import KNOWN, approvals
 
 from adss import gate
 from adss.store import canonical, sha
@@ -13,7 +13,7 @@ REAL = {"order_id": "1", "amount": 300}
 
 
 def engine(rate=1.0, trust="T1", drills=(BAD,)):
-    tp = gate.ToolPolicy("R2", escalate=[{"arg": "amount", "gt": 200, "to": "R3"}])
+    tp = gate.ToolPolicy("R2", **KNOWN, escalate=[{"arg": "amount", "gt": 200, "to": "R3"}])
     return gate.Engine(gate.Policy("a", {"pay": {}}, {"pay.refund": tp, "pay.other": gate.ToolPolicy("R3")}, trust, drill_rate=rate, drills=list(drills)))
 
 

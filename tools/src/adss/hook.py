@@ -18,7 +18,7 @@ _STATE = r"(?:^|/)\.adss(?:/|$)"
 # Case-insensitive: macOS and Windows file systems are, so .ADSS/lock.json is the same file as .adss/lock.json.
 PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]), re.I)
 _MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention, also inside interpreter code
-_GATE_SELF_APPROVE = re.compile(r"\badss\b[\s\S]{0,120}?(?:\bgate\b[\s\S]{0,80}?\b(?:approve|pin|resume)\b|--accept-risk)", re.I)
+_GATE_SELF_APPROVE = re.compile(r"\badss\b[\s\S]{0,120}?(?:\bgate\b[\s\S]{0,80}?\b(?:approve|pin|resume|store-empty|(?<!-)task)\b|--accept-risk)", re.I)
 _DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
 _MENTIONS_CONFIG = re.compile(r"\.claude/settings(?:\.local)?\.json|\.claude\.json|\.mcp\.json|\.codex/(?:config\.toml|hooks\.json)|"
                               r"\.(?:claude|agents|codex)/(?:skills|rules|commands|agents)\b|(?<![\w-])(?:claude|agents)\.md\b", re.I)
