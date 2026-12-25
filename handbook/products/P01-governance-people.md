@@ -141,7 +141,7 @@ MVP 能做到：
 - 按模型或提示版本找出全部决定。申诉由没有参与第一次复核的人处理。熔断后全部转人工。
 
 ```bash
-uv run adss decision define examples/decision.yaml      # 定义场景。负责人先用 adss people add 登记
+uv run adss decision define examples/decision.yaml      # 定义场景。负责人先用 adss people add … 登记
 uv run adss decision pending                            # 等待复核的决定
 uv run adss decision monitor <场景>                      # 漂移和分组差异
 uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断

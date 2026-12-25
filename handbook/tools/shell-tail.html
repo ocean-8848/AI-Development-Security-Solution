@@ -2,7 +2,7 @@
 const { docs, nav, labs, mdMap } = DATA;
 const order = nav.flatMap(g => g.items);
 const groupName = Object.fromEntries(nav.map(g => [g.key, g.full || g.name]));
-const codeOf = id => id === 'home' ? '·' : id === 'radar' ? '动态' : id === 'guide' ? '规范' : id === 'examples' ? 'SOL' : (docs[id] && /^([A-Z]?\d\d[a-z]?)\s/.test(docs[id].title)) ? docs[id].title.split(/\s/)[0] : /^[atrb]\d\d$/.test(id) ? id.toUpperCase() : /^k\d\d$/.test(id) ? 'C' + id.slice(1) : id.replace(/^[cs]/, '');
+const codeOf = id => id === 'home' ? '·' : id === 'radar' ? '动态' : id === 'guide' ? '规范' : (docs[id] && /^([A-Z]?\d\d[a-z]?)\s/.test(docs[id].title)) ? docs[id].title.split(/\s/)[0] : /^[atrb]\d\d$/.test(id) ? id.toUpperCase() : /^k\d\d$/.test(id) ? 'C' + id.slice(1) : id.replace(/^[cs]/, '');
 const shortTitle = t => t.replace(/^[A-Z]?\d\d[a-z]?\s+/, '').replace(/^AI研发安全方案与产品.*$/, '方案总览');
 
 // ---------- sidebar ----------
@@ -447,26 +447,34 @@ function enhanceCode(root) {
   });
 }
 
-// Checklists (过关标准, 检查项): interactive, saved per chapter in this browser.
+// Checklists (过关标准, 检查项): interactive, saved per document in this browser. The functions that read and write the saved state:
+/* checklist.mjs */
 function initChecks(id) {
-  const key = 'adss-ck:' + id;
-  let st = {}; try { st = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { st = {}; }
-  const boxes = [...view.querySelectorAll('li > input[type=checkbox]')];
+  const key = 'adss-ck:' + id, boxes = [...view.querySelectorAll('li > input[type=checkbox]')];
   if (!boxes.length) return;
-  const save = () => { try { localStorage.setItem(key, JSON.stringify(st)); } catch (e) {} };
+  let raw = null; try { raw = localStorage.getItem(key); } catch (e) {}
+  const items = checkItems(boxes.map(b => b.parentElement.textContent)), { marks, states, gone, lost } = loadChecks(raw, items);
+  const save = () => { try { localStorage.setItem(key, saveChecks(marks)); } catch (e) {} };
   const lists = [...new Set(boxes.map(b => b.closest('ul, ol')))];
   const prog = lists.map(l => { const p = document.createElement('div'); p.className = 'ck-prog'; l.before(p); return p; });
+  const named = gone.filter(k => k[0] !== '#'), notes = [
+    lost && `这个浏览器中有旧格式的 ${lost} 项勾选。旧格式只记录位置，控制增删后会对应到别的控制，所以没有套用。请重新核对并勾选。`,
+    gone.length && `以前勾选的 ${gone.length} 项已经修改或删除${named.length ? `（${named.join('、')}）` : ''}，请重新核对。`].filter(Boolean);
+  if (notes.length) { const p = document.createElement('p'); p.className = 'ck-note'; p.setAttribute('role', 'status'); p.textContent = notes.join(''); prog[0].before(p); }
   const upd = () => lists.forEach((l, i) => {
-    const bs = [...l.querySelectorAll(':scope > li > input[type=checkbox]')], n = bs.filter(b => b.checked).length;
-    prog[i].innerHTML = `<span>已勾选 ${n} / ${bs.length}</span><i style="--p:${bs.length ? n / bs.length * 100 : 0}%"></i>${n ? '<button type="button" class="ck-reset">清空</button>' : ''}`;
+    const bs = [...l.querySelectorAll(':scope > li > input[type=checkbox]')], n = bs.filter(b => b.checked).length, r = l.querySelectorAll(':scope > li.review').length;
+    prog[i].innerHTML = `<span>已勾选 ${n} / ${bs.length}${r ? `，待复核 ${r}` : ''}</span><i style="--p:${bs.length ? n / bs.length * 100 : 0}%"></i>${n + r ? '<button type="button" class="ck-reset">清空</button>' : ''}`;
     l.classList.toggle('ck-done', bs.length > 0 && n === bs.length);
   });
   boxes.forEach((b, k) => {
     b.disabled = false; b.removeAttribute('disabled');
-    if (k in st) b.checked = !!st[k];
-    const li = b.parentElement; li.classList.add('ck-item'); li.classList.toggle('checked', b.checked);
-    b.setAttribute('aria-label', li.textContent.trim().slice(0, 60));
-    b.addEventListener('change', () => { st[k] = b.checked; li.classList.toggle('checked', b.checked); save(); upd(); });
+    b.checked = states[k] === 'checked';
+    const li = b.parentElement; li.classList.add('ck-item'); li.classList.toggle('checked', b.checked); li.classList.toggle('review', states[k] === 'review');
+    b.setAttribute('aria-label', (states[k] === 'review' ? '内容已变化，待复核：' : '') + li.textContent.trim().slice(0, 60));
+    b.addEventListener('change', () => {
+      if (b.checked) marks[items[k].key] = items[k].print; else delete marks[items[k].key];
+      li.classList.toggle('checked', b.checked); li.classList.remove('review'); b.setAttribute('aria-label', li.textContent.trim().slice(0, 60)); save(); upd();
+    });
     li.addEventListener('click', e => { if (e.target === b || e.target.closest('a, button, input, summary')) return; b.checked = !b.checked; b.dispatchEvent(new Event('change')); });
   });
   upd();
@@ -475,7 +483,7 @@ function initChecks(id) {
 view.addEventListener('click', e => {
   const r = e.target.closest('.ck-reset'); if (!r) return;
   const l = r.parentElement.nextElementSibling;
-  l && l.querySelectorAll(':scope > li > input[type=checkbox]').forEach(b => { if (b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } });
+  l && l.querySelectorAll(':scope > li > input[type=checkbox]').forEach(b => { if (b.checked || b.parentElement.classList.contains('review')) { b.checked = false; b.dispatchEvent(new Event('change')); } });
 });
 function showLabs() {
   curDocId = 'labs';
@@ -526,9 +534,12 @@ function showLab(id) {
   view.innerHTML = `<div class="labhead"><h1>${l.title}</h1><span class="muted">交互工具 · 页面内的链接会带你回到对应章节</span></div>
     <iframe class="labframe" src="interactive/${l.file}" title="${l.title}"></iframe>`;
 }
+// A path such as ../chapters/01-….md#5 → the place in this page
+const placeOfMd = md => { const [p, frag] = md.split('#'), id = mdMap['../' + p.replace(/^(\.\.\/)+/, '')]; return id && (frag ? `${id}/${frag}` : id); };
 function route() {
   viewer.close();
   const raw = (location.hash || '#home').slice(1);
+  if (raw.startsWith('md:')) return location.replace('#' + (placeOfMd(raw.slice(3)) || 'home'));  // from a tool that is open on its own
   const slash = raw.indexOf('/');
   let id = slash >= 0 ? raw.slice(0, slash) : raw;
   const sec = slash >= 0 ? decodeURIComponent(raw.slice(slash + 1)) : '';
@@ -549,11 +560,7 @@ window.addEventListener('hashchange', route);
 window.addEventListener('message', e => {
   const m = e.data || {};
   if (m.cexNav) go(m.cexNav);
-  else if (m.cexNavMd) {
-    const [p, frag] = m.cexNavMd.split('#');
-    const id = mdMap['../' + p.replace(/^(\.\.\/)+/, '')];
-    if (id) go(frag ? `${id}/${frag}` : id);
-  }
+  else if (m.cexNavMd) { const to = placeOfMd(m.cexNavMd); if (to) go(to); }
 });
 // ---------- what a code means ----------
 // A code (APP-12, USE-R9, K06, T4, SEV2), a bare chapter number or a counted list shows its meaning.

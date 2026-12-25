@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .models import Severity
 from .textrules import host_matches, normalise, scan_text
 
-# (name, data level, pattern). Level follows handbook 4.5: L4 restricted, L3 confidential.
+# (name, data level, pattern). Level follows handbook chapter 01, section 4.2: L4 restricted, L3 confidential.
 SECRETS = [
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),

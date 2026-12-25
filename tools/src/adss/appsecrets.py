@@ -76,7 +76,7 @@ def check(path: Path) -> tuple[Found, list[str]]:
             continue
         n += 1
         f += source(read(p, 20_000_000), p.relative_to(root).as_posix())
-    return f, [f"检查了 {n} 个文件", "这个检查看代码，不看运行环境。运行环境用 adss runtime，部署文件用 adss deploy-check，Git 历史用 adss secrets scan --history"]
+    return f, [f"检查了 {n} 个文件", "这个检查看代码，不看运行环境。运行环境用 adss runtime，部署文件用 adss deploy-check，Git 历史用 adss secrets scan <仓库目录> --history"]
 
 
 def audit(now: float | None = None) -> Found:

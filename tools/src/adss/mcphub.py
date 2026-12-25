@@ -165,10 +165,10 @@ class Hub:
         except identity.IdentityError as e:
             if t.risk == "R3":
                 raise HubError(f"{e}。R3 操作要先申请临时权限：adss id request-jit {self.cat.agent} --audience {s['audience']} "
-                               f"--scope {t.scope} --for {uid}，由安全人员批准") from e
+                               f"--scope {t.scope} --for {uid} --reason <理由>，由安全人员批准") from e
             raise HubError(str(e)) from e
         except secretstore.SecretError as e:
-            hint = f"。请先在网关登记你的个人令牌：adss mcphub token-put {t.server} --by {uid}" if s["auth"] == "personal" else ""
+            hint = f"。请先在网关登记你的个人令牌：adss mcphub token-put {t.server} --catalog <目录文件> --by {uid}" if s["auth"] == "personal" else ""
             raise HubError(f"{e}{hint}") from e
 
     async def call(self, token: str | None, client: str, tool: str, args: dict) -> dict:

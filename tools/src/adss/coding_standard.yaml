@@ -1,4 +1,4 @@
-# 公司安全编码规范的唯一来源。`adss code-standard` 从这里生成各个 AI 编码工具读取的文件，Hook 和 MR 审计用同一份规则检查代码。
+# 公司安全编码规范的唯一来源。`adss code-standard compile …` 从这里生成各个 AI 编码工具读取的文件，Hook 和 MR 审计用同一份规则检查代码。
 # 复制后改成自己的内容，再用 --standard 指定，或设置 ADSS_STANDARD。
 #
 # core: true 的规则进入每次会话的上下文，所以要少、要具体、能检查。其余规则按语言加载。

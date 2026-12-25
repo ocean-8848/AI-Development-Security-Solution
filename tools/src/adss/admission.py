@@ -136,7 +136,7 @@ def decide(findings: Found) -> str:
 
 
 def register(sub) -> None:
-    p = sub.add_parser("agent-admit", help="K28 外部 AI Agent 准入：adss agent-admit 卡片.yaml [--package 目录] [-- 试运行命令]")
+    p = sub.add_parser("agent-admit", help="K28 外部 AI Agent 准入：adss agent-admit <卡片.yaml> [--package <目录>] [-- <试运行命令>]")
     p.add_argument("card", type=Path)
     p.add_argument("--package", type=Path, help="解包后的程序目录")
     p.add_argument("--timeout", type=float, default=90)

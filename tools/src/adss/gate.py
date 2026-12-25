@@ -443,7 +443,7 @@ def check_pins(server: str, tools: list[dict], pins: dict) -> str | None:
     """Return the reason to refuse the server, or None."""
     want = pins.get(server)
     if want is None:
-        return "Server 未登记，先运行 adss gate pin"
+        return "Server 未登记，先运行 adss gate pin <策略文件>"
     have = {t["name"]: tool_fingerprint(t) for t in tools}
     if have == want:
         return None

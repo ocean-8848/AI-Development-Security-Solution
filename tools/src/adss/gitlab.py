@@ -138,7 +138,9 @@ def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True, ga
 # ---------- switch it on for many projects ----------
 
 CHECKS = {"only_allow_merge_if_pipeline_succeeds": True, "allow_merge_on_skipped_pipeline": False, "only_allow_merge_if_all_discussions_are_resolved": True}
+# before: {"changed": {field: value before we changed it}}. A record of an older version is {field: value} for every field, and does not say which ones we changed
 BEFORE = "CREATE TABLE IF NOT EXISTS mr_setup(project TEXT PRIMARY KEY, before TEXT)"
+ASK = "需要人工确认"
 
 
 def in_groups(gl: GitLab, groups: list[str]) -> list[str]:
@@ -155,8 +157,23 @@ def alive(hook: str) -> bool:
         return False
 
 
+def _record(p: str) -> dict | None:
+    with db(BEFORE) as c:
+        got = c.execute("SELECT before FROM mr_setup WHERE project=?", (p,)).fetchone()
+    return json.loads(got[0]) if got else None
+
+
+def _remember(p: str, old: dict) -> None:
+    """The project is ours to undo, and so are these fields. The first value of a field wins: a second run must not record our own setting as the old one."""
+    with db(BEFORE) as c:
+        got = c.execute("SELECT before FROM mr_setup WHERE project=?", (p,)).fetchone()
+        rec = json.loads(got[0]) if got else {"changed": {}}
+        if "changed" in rec:
+            c.execute("INSERT INTO mr_setup VALUES(?,?) ON CONFLICT(project) DO UPDATE SET before=excluded.before", (p, json.dumps({"changed": old | rec["changed"]})))
+
+
 def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, gate: bool = True) -> list[str]:
-    """Webhook, and with `gate` the merge checks. The old settings are kept, so that `undo` can put them back."""
+    """Webhook, and with `gate` the merge checks. Only the old values of the settings that this changes are kept, so that `undo` puts back nothing else."""
     if not hook.startswith("https://") or not hook.endswith("/gitlab/webhook"):
         raise ValueError("Webhook 地址要用 https，并以 /gitlab/webhook 结尾")
     if len(secret) < 16:
@@ -173,35 +190,49 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, 
         out.append(f"{p} {printable(now['path_with_namespace'])}：Webhook {'更新' if mine else '新建'}；合并检查{'不修改（旁路提醒）' if not gate else '修改 ' + '、'.join(todo) if todo else '已经打开'}")
         if not apply:
             continue
-        with db(BEFORE) as c:  # the first state wins: a second run must not record our own settings as the old ones
-            c.execute("INSERT INTO mr_setup VALUES(?,?) ON CONFLICT DO NOTHING", (p, json.dumps(old)))
+        _remember(p, {})
         body = {"url": hook, "merge_requests_events": True, "push_events": False, "enable_ssl_verification": True, kind: secret}
         got = gl.call("PUT", f"{path}/hooks/{mine['id']}", body) if mine else gl.call("POST", f"{path}/hooks", body)
         if kind == "signing_token" and not got.get("signing_token_present"):  # an older GitLab drops the field without an error
             raise GitLabError("这个 GitLab 不支持签名令牌（需要 19.0）。换成普通的密钥令牌，再运行一次")
         if todo:
-            gl.call("PUT", path, CHECKS)
+            _remember(p, {k: old[k] for k in todo})
+            gl.call("PUT", path, {k: CHECKS[k] for k in todo})
         emit("mr_audit_setup", "mraudit", project=p, changed=todo)
     return out
 
 
-def undo(gl: GitLab, projects: list[str], hook: str) -> list[str]:
+def _show(v) -> str:
+    return "开" if v else "关"
+
+
+def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False) -> list[str]:
+    """Put back the merge checks that we changed, and delete the webhook. A check that someone changed after us stays as it is.
+
+    A record of an older version does not say what we changed. Then a person decides, and `keep_checks` finishes the work without touching the checks."""
     out = []
     for p in projects:
         path = f"/projects/{quote(p, safe='')}"
-        with db(BEFORE) as c:
-            got = c.execute("SELECT before FROM mr_setup WHERE project=?", (p,)).fetchone()
-        if not got:
+        if (rec := _record(p)) is None:
             out.append(f"{p}：没有记录，不修改")
             continue
-        gl.call("PUT", path, {k: v for k, v in json.loads(got[0]).items() if v is not None})
+        now = gl.call("GET", path)
+        if "changed" not in rec and not keep_checks and (diff := [k for k in CHECKS if bool(rec.get(k)) != bool(now.get(k))]):
+            out.append(f"{p}：{ASK}，没有修改。旧版本的记录没有写明哪些设置由本工具修改。与安装前不同的设置："
+                       + "；".join(f"{k} 安装前{_show(rec.get(k))}，现在{_show(now.get(k))}" for k in diff) + "。先在 GitLab 中逐项决定并修改，再加 --keep-checks 运行一次")
+            continue
+        changed = {} if keep_checks else rec.get("changed", {})
+        back = {k: bool(v) for k, v in changed.items() if bool(now.get(k)) == CHECKS[k]}  # null: nobody has set it, which is the same as off
+        if back:
+            gl.call("PUT", path, back)
         for h in gl.pages(f"{path}/hooks"):
             if h["url"] == hook:
                 gl.call("DELETE", f"{path}/hooks/{h['id']}")
         with db(BEFORE) as c:
             c.execute("DELETE FROM mr_setup WHERE project=?", (p,))
-        emit("mr_audit_undo", "mraudit", project=p)
-        out.append(f"{p}：已恢复原来的合并检查，已删除 Webhook")
+        left = [k for k in changed if k not in back]
+        emit("mr_audit_undo", "mraudit", project=p, restored=list(back), left=left)
+        out.append(f"{p}：{'已恢复 ' + '、'.join(back) if back else '没有修改合并检查'}{'；安装后有人改过 ' + '、'.join(left) + '，保留现在的值' if left else ''}；已删除 Webhook")
     return out
 
 

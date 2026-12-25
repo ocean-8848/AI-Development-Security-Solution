@@ -41,7 +41,7 @@ def _resume_agent(case: str, agent: str):
 def _revoke_identity(case: str, agent: str):
     from . import identity
     identity.revoke_agent(agent, case)
-    return "已停用身份，已签发的令牌立即失效", None  # restore issues a new secret, so it is a step of its own (adss id restore)
+    return "已停用身份，已签发的令牌立即失效", None  # restore issues a new secret, so it is a step of its own (adss id restore …)
 
 
 def _secrets_of(case: str, agent: str):
@@ -79,7 +79,7 @@ def _enable_model(case: str, model: str):
 
 def _take_down(case: str, target: str):
     from . import rag
-    return f"已下线 {rag.take_down(target, case)} 篇文档", None  # each document needs a review before release (adss rag release)
+    return f"已下线 {rag.take_down(target, case)} 篇文档", None  # each document needs a review before release (adss rag release …)
 
 
 def _revoke_component(case: str, name: str):
@@ -177,7 +177,7 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
         raise ValueError("必须写明做了什么，以及怎样确认已经生效")
     c = show(case)
     if c["state"] == "undone":
-        raise ValueError("这次处置已经复原。用 adss siem close 写结论")
+        raise ValueError("这次处置已经复原。用 adss siem close <告警编号> --by <人员> --note <结论> 写结论")
     s = next((x for x in c["steps"] if x["n"] == n), None)
     if not s or s["status"] not in ("todo", "failed"):
         raise ValueError(f"{case} 的第 {n} 步不存在，或者已经完成")

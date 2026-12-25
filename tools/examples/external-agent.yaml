@@ -1,4 +1,4 @@
-# K28 外部 Agent 准入卡片。adss agent-admit examples/external-agent.yaml --package 解包目录 -- 程序 参数
+# K28 外部 Agent 准入卡片。adss agent-admit examples/external-agent.yaml --package <解包目录> -- <程序> <参数>
 # 每个问题回答 true 并给出证据。没有回答的问题按不满足处理。
 name: example-coding-agent
 version: 1.4.2

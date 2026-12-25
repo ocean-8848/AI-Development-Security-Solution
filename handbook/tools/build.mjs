@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { convert, titleOf } from './md2data.mjs';
 import { sourcesHash } from './sources.mjs';
 import { readTerms, annotate, targets } from './terms.mjs';
+import { LABS, cards } from './labs.mjs';
+import * as checklist from './checklist.mjs';
 import { load as loadRadar, page as radarPage, chapterSection, FILE as RADAR_FILE } from './radar.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,17 +34,6 @@ const NAV = [
 ];
 const NAV_PARTS = { sol: '第一部分 · 安全方案', prod: '第二部分 · 安全产品', app: '附录' };
 const partOf = key => key === 'start' ? null : key === 'tpl' ? 'app' : key[0] === 'd' ? 'prod' : 'sol';
-
-// Interactive tools: [file stem, title]. Missing files are skipped.
-const LABS = [
-  ['governance-map', '分层治理地图'],
-  ['defense-architecture', '防御架构探索器'],
-  ['attack-path-simulator', '攻击路径模拟器'],
-  ['trust-risk-matrix', '信任 × 风险决策矩阵'],
-  ['maturity-assessment', '成熟度自评'],
-  ['financial-review', '金融 Agent 安全评估中心'],
-  ['scenario-scoping', '使用场景定级与控制选取'],
-].filter(([f]) => fs.existsSync(path.join(ROOT, 'interactive', f + '.html')));
 
 const idOf = file => {
   if (file === 'README.md') return 'home';
@@ -104,44 +95,26 @@ for (const [file, group] of order) {
 docs.radar = { id: 'radar', file: RADAR_FILE, title: '研究动态', group: 'start',
   html: annotate(linkProducts(convert(radarPage(radar, chapterFile), 'radar/README.md', mdMap, { pictures })), 'radar', TERMS) };
 
-// Tool cards: read groups, numbers, descriptions and tags from interactive/index.html.
-const LAB_META = new Map();
-{
-  const idxPath = path.join(ROOT, 'interactive/index.html');
-  if (fs.existsSync(idxPath)) {
-    const html = fs.readFileSync(idxPath, 'utf8');
-    const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-    for (const sm of html.matchAll(/<section class="layer">([\s\S]*?)<\/section>/g)) {
-      const sec = sm[1];
-      const hm = sec.match(/<h2>([\s\S]*?)<\/h2>/);
-      const subM = hm && hm[1].match(/<small>([\s\S]*?)<\/small>/);
-      const group = hm ? strip(hm[1].replace(/<small>[\s\S]*?<\/small>/, '')) : '其他工具';
-      const groupSub = subM ? strip(subM[1]) : '';
-      for (const cm of sec.matchAll(/<a class="card lab" href="([^"]+\.html)">([\s\S]*?)<\/a>/g)) {
-        const key = cm[1].replace(/\.html$/, '');
-        const body = cm[2];
-        const num = (body.match(/<span class="num">([\s\S]*?)<\/span>/) || [])[1];
-        const desc = (body.match(/<span class="d">([\s\S]*?)<\/span>/) || [])[1];
-        const tags = [...body.matchAll(/<span class="pill[^"]*">([\s\S]*?)<\/span>/g)].map(m => strip(m[1]));
-        LAB_META.set(key, { group, groupSub, num: num ? strip(num) : '', desc: desc ? strip(desc) : '', tags });
-      }
-    }
-  }
-}
+// Tool cards: group, chapter, description and tags come from interactive/index.html. A tool without a card would be published without them.
+const labCards = new Map(cards(rd('interactive/index.html')).map(({ name, title, ...meta }) => [name, meta]));
+const labs = LABS.map(([f, title]) => {
+  if (!labCards.get(f)?.desc) throw new Error(`interactive/index.html 没有 ${f} 的卡片，或者卡片没有描述`);
+  return { id: 'lab-' + f, file: f + '.html', title, ...labCards.get(f) };
+});
 const terms = targets(docs, TERMS);
 const DATA = {
   parts: NAV_PARTS, docs, nav, terms,
-  labs: LABS.map(([f, title]) => ({ id: 'lab-' + f, file: f + '.html', title, ...(LAB_META.get(f) || { group: '其他工具', groupSub: '', num: '', desc: '', tags: [] }) })),
+  labs,
   mdMap: Object.fromEntries(Object.entries(mdMap).map(([k, v]) => ['../' + k, v])),
 };
 const json = JSON.stringify(DATA).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-const page = rd('tools/shell-head.html').replace('<!--ICONS-->', () => iconSheet()) + 'const DATA = ' + json + rd('tools/shell-tail.html');
+const page = rd('tools/shell-head.html').replace('<!--ICONS-->', () => iconSheet()) + 'const DATA = ' + json + rd('tools/shell-tail.html').replace('/* checklist.mjs */', () => Object.entries(checklist).map(([k, f]) => `const ${k} = ${f};`).join('\n'));
 if (OUT === DIST) fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, 'interactive'), { recursive: true });
-// Tool pages are published as standalone files: inline the shared stylesheet so each page is self-contained.
-const commonCss = fs.existsSync(path.join(ROOT, 'interactive/assets/common.css')) ? rd('interactive/assets/common.css') : '';
-for (const [f] of LABS) fs.writeFileSync(path.join(OUT, 'interactive', f + '.html'),
-  rd('interactive/' + f + '.html').replace('<link rel="stylesheet" href="assets/common.css">', () => '<style>\n' + commonCss + '\n</style>'));
+// Tool pages are published as standalone files: put the shared style and script into each page, so that it needs no other file.
+const inline = html => html.replace('<link rel="stylesheet" href="assets/common.css">', () => `<style>\n${rd('interactive/assets/common.css')}\n</style>`)
+  .replace('<script src="assets/chapter-links.js"></script>', () => `<script>\n${rd('interactive/assets/chapter-links.js')}</script>`);
+for (const [f] of LABS) fs.writeFileSync(path.join(OUT, 'interactive', f + '.html'), inline(rd(`interactive/${f}.html`)));
 const skel = '<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n';
 fs.writeFileSync(path.join(OUT, 'index.html'), skel + page);
 fs.writeFileSync(path.join(OUT, 'sources.sha256'), sourcesHash(path.resolve(ROOT)) + '\n');

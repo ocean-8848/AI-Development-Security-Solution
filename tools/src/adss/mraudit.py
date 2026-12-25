@@ -320,9 +320,10 @@ def register(sub) -> None:
     z.add_argument("--project", action="append", default=[], help="允许的项目 ID，可以写多次")
     z.add_argument("--host", default="127.0.0.1"), z.add_argument("--port", type=int, default=8795)
     z.add_argument("--sweep", type=int, default=300, help="每隔多少秒补查遗漏的合并请求；0 表示不补查")
-    w = s.add_parser("setup", help="为项目添加 Webhook 并打开合并检查；不加 --apply 时只显示要改什么")
+    w = s.add_parser("setup", help="为项目添加 Webhook；只有 --mode gate 才修改合并检查。不加 --apply 时只显示要改什么")
     w.add_argument("--project", action="append", default=[], help="项目 ID，可以写多次"), w.add_argument("--hook", required=True, help="https://<代理>/gitlab/webhook")
-    w.add_argument("--apply", action="store_true", help="执行修改"), w.add_argument("--undo", action="store_true", help="恢复原来的设置并删除 Webhook")
+    w.add_argument("--apply", action="store_true", help="执行修改"), w.add_argument("--undo", action="store_true", help="恢复本工具改过的合并检查，并删除 Webhook")
+    w.add_argument("--keep-checks", action="store_true", help="与 --undo 一起用：只删除 Webhook，不改合并检查")
     for q in (y, z, w):
         q.add_argument("--mode", choices=("advise", "gate"), default="advise", help="advise（默认）：只提醒，不影响合并；gate：高危问题阻断合并")
     for q in (z, w):
@@ -347,8 +348,12 @@ def register(sub) -> None:
             todo = list(dict.fromkeys(a.project + gitlab.in_groups(gl, a.group)))
             if not todo:
                 raise ValueError("没有项目：写 --project 或 --group")
-            print("\n".join(gitlab.undo(gl, todo, a.hook) if a.undo else gitlab.setup(gl, todo, a.hook, secret, a.apply, a.mode == "gate")))
-            if not a.apply and not a.undo:
+            if a.undo:
+                said = gitlab.undo(gl, todo, a.hook, a.keep_checks)
+                print("\n".join(said))
+                return 1 if any(gitlab.ASK in line for line in said) else 0
+            print("\n".join(gitlab.setup(gl, todo, a.hook, secret, a.apply, a.mode == "gate")))
+            if not a.apply:
                 print("只显示，没有修改。确认后加 --apply")
             return 0
         if a.action == "publish":

@@ -160,12 +160,6 @@ def _values(x) -> list[tuple[str, str]]:
     return out
 
 
-def _strings(x) -> list[str]:
-    out: list[str] = []
-    _walk(x, lambda t: out.append(t) or t)
-    return out
-
-
 def _texts(content) -> list[str]:
     """The text of a message content: the string, or its text parts in order."""
     if isinstance(content, str):

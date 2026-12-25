@@ -1,5 +1,5 @@
 <title>AI研发安全方案与产品</title>
-<meta name="claude:search" content="AI研发安全方案与产品（ADSS）：企业引入、开发和运营 AI 的安全手册。第一部分是安全方案：治理、五个使用场景、八个安全域、审计清单、路线图、产研全流程和云端部署，共 323 条控制要求。第二部分是安全产品：32 个组件（K01–K32）按六类介绍，含命令、支持的控制、测试结果、局限和业界产品对照。附准入评审、事件响应和供应商问卷模板，以及 6 个交互工具。">
+<meta name="claude:search" content="AI研发安全方案与产品（ADSS）：企业引入、开发和运营 AI 的安全手册。第一部分是安全方案：治理、五个使用场景、八个安全域、审计清单、路线图、产研全流程和云端部署，共 323 条控制要求。第二部分是安全产品：32 个组件（K01–K32）按六类介绍，含命令、支持的控制、测试结果、局限和业界产品对照。附准入评审、事件响应和供应商问卷模板，以及 7 个交互工具。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;800&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -253,6 +253,9 @@ details.predict, .doc details { margin: 14px 0; border: 1px solid var(--rule); b
 .doc li.ck-item:hover { background: var(--tint); }
 .doc li.ck-item > input[type=checkbox] { width: 17px; height: 17px; margin: 0 8px 0 0; vertical-align: -3px; accent-color: var(--gold); cursor: pointer; }
 .doc li.ck-item.checked { color: var(--ink-2); }
+.doc li.ck-item.review { background: var(--warn-soft); }
+.doc li.ck-item.review::after { content: "内容已变化，待复核"; margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--warn); }
+.doc .ck-note { margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); font-size: 14px; }
 .doc li.ck-item.checked > input + * , .doc li.ck-item.checked { text-decoration-color: var(--ink-2); }
 .ck-prog { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; font-size: 13px; color: var(--ink-2); }
 .ck-prog i { flex: 1; max-width: 220px; height: 6px; border-radius: 3px; background: var(--tint); position: relative; overflow: hidden; }

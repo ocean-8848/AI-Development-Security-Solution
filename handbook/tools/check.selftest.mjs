@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { checkItems, loadChecks, saveChecks } from './checklist.mjs';
 
 const TOOLS = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(TOOLS, '../..');
 const TOP = mkdtempSync(join(tmpdir(), 'handbook-selftest-')), REPO = join(TOP, 'repo'), PERSONAL = join(TOP, 'personal.gitconfig');
@@ -29,6 +31,7 @@ const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsW
 const build = () => run(process.execPath, ['handbook/tools/build.mjs']);
 
 const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/products/P00-overview.md', DIST = 'handbook/dist/interactive/', CLI = 'tools/src/adss/';
+const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
 
@@ -100,6 +103,25 @@ const CASES = [
   ['07 P00 写了没有的命令', () => swap(P00, '`gate`、`mcphub`', '`gate`、`mcphub`、`gone`'), /写了命令 gone，但代码没有注册/, { sync: true }],
   ['07 名称不是字面量的注册', () => swap(CLI + 'people.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    n = "newcmd"\n    sub.add_parser(n)\n'), /读不出注册的命令：people\.py/],
   ['07 tools/README.md 的命令表过期', () => swap(P00, '`gate`、`mcphub`', '`gate`'), /tools\/README\.md 的派生内容过期/],
+
+  ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],
+  ['17 labs.mjs 写了没有的工具', () => drop(LAB + 'trust-risk-matrix.html'), /trust-risk-matrix/, { build: /ENOENT/ }],
+  ['17 工具没有卡片', () => swap(CARDS, card('financial-review'), ''), /卡片: financial-review 只在左侧/, { build: /没有 financial-review 的卡片/ }],
+  ['17 卡片在注释中', () => { const c = card('financial-review'); swap(CARDS, c, `<!-- ${c.trim()} -->\n`); }, /卡片: financial-review 只在左侧/, { build: /没有 financial-review 的卡片/ }],
+  ['17 卡片没有描述', () => { const c = card('financial-review'); swap(CARDS, c, c.replace(/<span class="d">.*?<\/span>/, '<span class="d"> </span>')); }, /financial-review 的卡片没有描述/, { build: /没有描述/ }],
+  ['17 重复的卡片', () => { const c = card('financial-review'); swap(CARDS, c, c + c); }, /有重复的卡片/],
+  ['17 卡片的名称不同', () => swap(CARDS, '<span class="t">成熟度自评</span>', '<span class="t">自评</span>'), /maturity-assessment 的名称不同/],
+  ['17 工具数量过期', () => swap(HOME, '7 个交互工具', '6 个交互工具'), /handbook\/README\.md 的派生内容过期/],
+  ['17 网页元数据的工具数量过期', () => swap('handbook/tools/shell-head.html', '7 个交互工具', '6 个交互工具'), /shell-head\.html 的派生内容过期/],
+  ['17 工具自己写导航代码', () => swap(LAB + 'trust-risk-matrix.html', LINKS, `${LINKS}<script>window.parent.postMessage({cexNavMd:'x'},'*')</script>`), /trust-risk-matrix\.html 自己写了打开章节的代码/],
+  ['17 工具有章节链接但没有共用代码', () => swap(LAB + 'trust-risk-matrix.html', LINKS, ''), /trust-risk-matrix\.html 有章节链接，但没有/],
+
+  ['18 没有写是哪一章', () => add(CLI + 'guard.py', '\n# follows handbook 4.5\n'), /guard\.py 写了"handbook 4\.5"，没有说明是哪一章/],
+  ['18 没有的节', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.9\n'), /第 01 章没有第 4\.9 节/],
+  ['18 没有的节（中文）', () => add('tools/examples/gateway.yaml', '\n# 见第 07 章 6.9 节\n'), /gateway\.yaml 写了"第 07 章 6\.9 节"，但第 07 章没有/],
+  ['18 没有的节（倒写）', () => add('handbook/tools/terms.mjs', '\n// section 9.9 of chapter 15\n'), /第 15 章没有第 9\.9 节/],
+  ['18 没有的章', () => add(CLI + 'guard.py', '\n# handbook 77\n'), /不存在的第 77 章/],
+  ['18 正确的引用', () => add(CLI + 'guard.py', '\n# handbook chapter 01, section 4.2. 第 01 章第 5 节。handbook 14 (AUD-25)\n'), null],
 ];
 
 /** Every local module that Node really loads for a build changes the fingerprint. V8 lists the modules, so this does not repeat the search in sources.mjs. */
@@ -112,6 +134,59 @@ function fingerprint() {
   const before = hash(), missed = loaded.filter(f => { const s = text(f); add(f, '\n// changed\n'); const same = hash() === before; writeFileSync(at(f), s); return same; });
   if (loaded.length < 3 || !loaded.includes('handbook/tools/build.mjs')) return `没有读到构建加载的模块：${loaded}`;
   return missed.length ? `改了这些模块，指纹没有变：${missed.join('、')}` : '';
+}
+
+/** The text of every checkbox in chapter 17 of the built page, as the browser gives it. */
+const checklist17 = () => {
+  const { docs } = runInNewContext(`(${text('handbook/dist/index.html').match(/const DATA = (.*);$/m)[1]})`);
+  return [...docs.c17.html.matchAll(/<li><input [^>]*type="checkbox"[^>]*>([\s\S]*?)<\/li>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
+};
+
+/** Ticks stay with their control when the list changes. The texts come from pages that are really built. */
+function ticks() {
+  const F = 'handbook/chapters/17-audit-checklist-maturity.md', row = id => line(F, `- [ ] **${id}**`), at = (items, k) => items.findIndex(i => i.key === k);
+  must(build());
+  const before = checkItems(checklist17()), n = text(F).match(/^- \[ \] \*\*[A-Z]{3}-\d\d\*\*/gm).length;
+  if (before.length !== n || !before.every(i => /^[A-Z]{3}-\d\d$/.test(i.key))) return `第 17 章有 ${n} 条控制，网页中读到 ${before.length} 条，其中有编号的 ${before.filter(i => /^[A-Z]{3}-\d\d$/.test(i.key)).length} 条`;
+  const stored = saveChecks(Object.fromEntries(before.filter(i => ['SCM-11', 'SCM-12', 'DEV-02'].includes(i.key)).map(i => [i.key, i.print])));
+  const scm = row('SCM-11'), gone = row('SCM-12'), dev = row('DEV-02');
+  swap(F, scm, scm.replace('SCM-11', 'SCM-98') + scm); swap(F, gone, ''); swap(F, dev, dev.replace('证据：', '证据：另加一项；'));
+  must(build());
+  const after = checkItems(checklist17()), got = loadChecks(stored, after), state = k => got.states[at(after, k)], old = loadChecks(JSON.stringify({ 0: true, 158: true, 159: false }), after);
+  return [
+    [at(after, 'SCM-98') === at(before, 'SCM-11') && at(after, 'SCM-11') === at(before, 'SCM-11') + 1, '样例没有在 SCM-11 前面插入一条'],
+    [state('SCM-11') === 'checked', 'SCM-11 应该仍然勾选'], [state('SCM-98') === '', '新插入的条目不应该勾选'], [state('DEV-02') === 'review', '内容变化的 DEV-02 应该待复核'],
+    [got.states.filter(Boolean).length === 2, '其他条目不应该有状态'], [got.gone.join() === 'SCM-12' && !('SCM-12' in got.marks), '应该报告已删除的 SCM-12'],
+    [old.lost === 2 && old.states.every(s => s === '') && !Object.keys(old.marks).length, '旧的位置记录应该只提示，不套用'],
+    [['x', '[]', '3', 'null', null, '{"v":2}', '{"v":2,"items":{"SCM-11":1}}'].every(r => loadChecks(r, after).states.every(s => s === '')), '无法读取的记录应该当作没有'],
+    [new Set(checkItems(['是', '是', 'DEV-02 甲', 'DEV-02 乙']).map(i => i.key)).size === 4, '相同的文字或编号应该有不同的键'],
+  ].filter(([ok]) => !ok).map(([, why]) => why).join('；');
+}
+
+/** The published tools: inside the handbook a chapter link goes to the page around it, alone it leads to a page that exists. */
+function links() {
+  must(build());
+  const click = (html, href, { alone, protocol = 'https:' }) => {
+    const sent = [], a = { href, getAttribute: () => a.href }, handlers = [], window = { location: { protocol } };
+    window.parent = alone ? window : { postMessage: m => sent.push(m.cexNavMd) };
+    let stopped = 0;
+    for (const [, js] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if (js.includes('cexNavMd')) runInNewContext(js, { window, document: { addEventListener: (_, f) => handlers.push(f) } });
+    for (const f of handlers) f({ target: { closest: () => a }, preventDefault: () => stopped++ });
+    return `${handlers.length} 个处理程序，阻止 ${stopped} 次，发送"${sent}"，打开 ${a.href}`;
+  };
+  const md = '../chapters/01-landscape-threat-model.md#5', web = 'https://example.com/a.md', wrong = [], says = (stopped, sent, href) => `1 个处理程序，阻止 ${stopped} 次，发送"${sent}"，打开 ${href}`;
+  for (const f of ['attack-path-simulator', 'defense-architecture', 'governance-map', 'maturity-assessment', 'scenario-scoping', 'trust-risk-matrix']) {
+    const html = text(`${DIST}${f}.html`);
+    for (const [what, href, how, want] of [
+      ['在总页面中', md, { alone: false }, says(1, md, md)], ['在服务器上独立打开', md, { alone: true }, says(0, '', `../index.html#md:${md}`)],
+      ['从磁盘独立打开', md, { alone: true, protocol: 'file:' }, says(0, '', `https://ocean-8848.github.io/AI-Development-Security-Solution/index.html#md:${md}`)],
+      ['外部链接', web, { alone: false }, says(0, '', web)], ['页内链接', '#x', { alone: true }, says(0, '', '#x')]]) {
+      const got = click(html, href, how);
+      if (got !== want) wrong.push(`${f} ${what}：应该是 ${want}；实际是 ${got}`);
+    }
+    if (/(src|href)="assets\//.test(html)) wrong.push(`${f} 还需要 assets/ 中的文件`);
+  }
+  return wrong.join('\n      ');
 }
 
 function reset() {
@@ -141,12 +216,14 @@ symlinkSync(join(TOOLS, 'node_modules'), join(TOP, 'node_modules'));  // above t
 must(run('git', ['init', '-q', '--template=']));
 git('add', '-A', '-f'); git('commit', '-qm', 'base'); git('tag', 'base');
 
+// These return what is wrong, and do not run check.mjs
+const OWN = [['指纹包括构建加载的全部模块', fingerprint], ['勾选状态跟随控制编号', ticks], ['工具中的章节链接', links]];
 let failed = 0, ran = 0;
 const only = process.argv[2] ?? '';
-for (const c of [...CASES, ['指纹包括构建加载的全部模块', fingerprint]].filter(c => c[0].includes(only))) {
+for (const c of [...CASES, ...OWN].filter(c => c[0].includes(only))) {
   reset(); ran++;
   let why;
-  try { why = c[1] === fingerprint ? fingerprint() : trial(c); } catch (e) { why = `用例无法运行：${e.message}`; }
+  try { why = OWN.includes(c) ? c[1]() : trial(c); } catch (e) { why = `用例无法运行：${e.message}`; }
   if (why) { failed++; console.error(`失败  ${c[0]}\n      ${why}`); } else console.log(`通过  ${c[0]}`);
 }
 if (!ran) { console.error(`没有名称包含"${only}"的用例`); process.exit(1); }

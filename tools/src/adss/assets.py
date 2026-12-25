@@ -32,7 +32,7 @@ class AssetError(ValueError):
 
 
 def grade(card: dict) -> tuple[str, list[str]]:
-    """Handbook 4.6. Returns (level, reasons). A missing answer counts as the worst answer."""
+    """Handbook chapter 01, section 5. Returns (level, reasons). A missing answer counts as the worst answer."""
     d, r = card.get("max_data_level", "L4"), card.get("max_operation_level", "R3")
     if d not in DATA or r not in OPS:
         raise AssetError("max_data_level 必须是 L1–L4，max_operation_level 必须是 R0–R3")

@@ -104,14 +104,14 @@
   $('stats').innerHTML = [['治理的层', MAP.layers.length], ['风险', topics.length + ' 类'], ['控制', cs.length + ' 条'], ['外部清单', MAP.lists.length + ' 份'], ['清单条目已归入', (all.length - outs) + ' / ' + all.length]].map(function (x) { return '<div class="card stat"><span class="k">' + x[0] + '</span><span class="v">' + x[1] + '</span></div>'; }).join('');
   $('list').innerHTML = '<option value="">按外部清单检查：选择一份</option>' + MAP.lists.map(function (f) { return '<option value="' + f.key + '">' + f.name + '（' + f.items.length + ' 条）</option>'; }).join('');
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('.lay'), g = e.target.closest('.goto'), a = e.target.closest('a[href]');
+    var b = e.target.closest('.lay'), g = e.target.closest('.goto');
     if (b) { show(+b.dataset.n); if (innerWidth < 821) $('detail').scrollIntoView({ behavior: 'smooth' }); }
     if (g) { show(+g.dataset.t.split('-')[0], g.dataset.t); var d = document.querySelector('details[open]'); if (d) d.scrollIntoView({ block: 'center' }); }
-    if (a && /\.md(#|$)/.test(a.getAttribute('href')) && window.parent !== window) { e.preventDefault(); window.parent.postMessage({ cexNavMd: a.getAttribute('href') }, '*'); }
   });
   $('list').addEventListener('change', function () { $('q').value = ''; draw(); }); $('q').addEventListener('input', draw);
   draw();
 })();
 </script>
+<script src="assets/chapter-links.js"></script>
 </body>
 </html>

@@ -531,9 +531,86 @@ def test_advise_setup_leaves_the_merge_checks(monkeypatch):
     assert json.dumps(gl.set) == before and len(gl.hooks["1"]) == 1
 
 
+PIPELINE, SKIPPED, THREADS = gitlab.CHECKS
+
+
+@pytest.fixture
+def admin(monkeypatch):
+    monkeypatch.setattr(gitlab, "alive", lambda h: True)
+    return Admin()
+
+
+def test_advise_undo_preserves_later_admin_changes(admin):
+    gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True, gate=False)
+    admin.set["1"][PIPELINE] = True
+    gitlab.undo(admin, ["1"], HOOK)
+    assert admin.set["1"][PIPELINE] is True and admin.hooks["1"] == []
+
+
+def test_gate_undo_restores_only_what_setup_changed(admin):
+    admin.set["1"].update({SKIPPED: True, THREADS: True})  # THREADS is already what the gate wants, so it is not ours
+    gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True), gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True)
+    assert all(admin.set["1"][k] == v for k, v in gitlab.CHECKS.items())
+    admin.set["1"][THREADS] = False  # an administrator changes a setting that is not ours, and then one that is
+    admin.set["1"][SKIPPED] = True
+    said = gitlab.undo(admin, ["1"], HOOK)[0]
+    assert (admin.set["1"][PIPELINE], admin.set["1"][SKIPPED], admin.set["1"][THREADS]) == (False, True, False)
+    assert f"已恢复 {PIPELINE}；" in said and f"改过 {SKIPPED}，保留" in said and THREADS not in said
+
+
+def test_undo_does_not_write_a_setting_that_someone_changed_after_us(admin):
+    admin.set["1"][SKIPPED] = True
+    gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True)
+    admin.set["1"][PIPELINE] = False
+    calls, call = [], admin.call
+    admin.call = lambda m, p, b=None: (calls.append((m, b)), call(m, p, b))[1]
+    gitlab.undo(admin, ["1"], HOOK)
+    assert [b for m, b in calls if m == "PUT"] == [{SKIPPED: True, THREADS: False}]
+
+
+def test_advise_then_gate_keeps_the_values_from_just_before_the_gate(admin):
+    gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True, gate=False)
+    admin.set["1"][THREADS] = True  # during the trial
+    gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True)
+    gitlab.undo(admin, ["1"], HOOK)
+    assert admin.set["1"][PIPELINE] is False and admin.set["1"][THREADS] is True and admin.hooks["1"] == []
+
+
+def _old_record(gl, project):
+    with gitlab.db(gitlab.BEFORE) as c:
+        c.execute("INSERT INTO mr_setup VALUES(?,?)", (project, json.dumps({k: gl.set[project][k] for k in gitlab.CHECKS})))
+    gl.hooks[project].append({"id": 5, "url": HOOK})
+
+
+def test_undo_with_a_record_of_an_older_version_asks_a_person(admin):
+    _old_record(admin, "1"), _old_record(admin, "2")
+    admin.set["1"][PIPELINE] = True  # by the old setup or by a person: nobody can tell
+    gitlab.setup(admin, ["1"], HOOK, SECRET, apply=True, gate=False)  # a new run does not turn it into a record that looks complete
+    writes = admin.writes
+    said = gitlab.undo(admin, ["1"], HOOK)[0]
+    assert gitlab.ASK in said and f"{PIPELINE} 安装前关，现在开" in said and THREADS not in said and "--keep-checks" in said
+    assert admin.writes == writes and len(admin.hooks["1"]) == 1, "nothing is changed before a person has decided"
+    assert "已删除 Webhook" in gitlab.undo(admin, ["1"], HOOK, keep_checks=True)[0]
+    assert admin.set["1"][PIPELINE] is True and admin.hooks["1"] == []
+    assert "已删除 Webhook" in gitlab.undo(admin, ["2"], HOOK)[0] and admin.hooks["2"] == [], "no difference, nothing to ask"
+
+
+def test_undo_that_needs_a_person_is_not_a_success(admin, monkeypatch, person):
+    _old_record(admin, "1")
+    admin.set["1"][PIPELINE] = True
+    monkeypatch.setattr(gitlab, "GitLab", lambda *a: admin)
+    run = ["mr-audit", "setup", "--project", "1", "--hook", HOOK, "--undo"]
+    code, out = person(*run)
+    assert code == 1 and gitlab.ASK in out and len(admin.hooks["1"]) == 1
+    assert person(*run, "--keep-checks")[0] == 0 and admin.hooks["1"] == []
+
+
 def test_mode_is_advise_unless_asked():
     import argparse
     p = argparse.ArgumentParser()
     mraudit.register(p.add_subparsers())
+    group = next(a for a in p._actions[-1].choices["mr-audit"]._actions if a.dest == "action")
+    said = next(c.help for c in group._choices_actions if c.dest == "setup")
+    assert "并打开合并检查" not in said and "只有 --mode gate" in said
     for cmd in (["serve"], ["setup", "--hook", HOOK], ["publish", "r.json", "--project", "1", "--mr", "1"]):
         assert p.parse_args(["mr-audit", *cmd]).mode == "advise"

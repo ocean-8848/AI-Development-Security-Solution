@@ -122,7 +122,7 @@ Hook 在 Agent 安装、写入或加载 Skill、MCP 配置和规则文件之前�
 
 Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告诉 Agent，让它修改。Agent 结束前再检查一次全部改动，同一条发现只提醒一次。这两步出错时不阻断，因为合并请求还会检查。
 
-企业统一安装：把 `.claude-plugin/marketplace.json` 放进公司的 Git 仓库，在 `examples/baseline.yaml` 的 `plugins` 中填写地址，再运行 `adss baseline compile`。生成的托管设置会登记市场并强制启用插件。
+企业统一安装：把 `.claude-plugin/marketplace.json` 放进公司的 Git 仓库，在 `examples/baseline.yaml` 的 `plugins` 中填写地址，再运行 `adss baseline compile <基线文件> --out <输出目录>`。生成的托管设置会登记市场并强制启用插件。
 
 | Skill | 用途 |
 |---|---|
@@ -176,14 +176,14 @@ uv run adss mr-audit run main --repo <仓库> --out <报告目录>   # 本机；
    ```
 
 5. 确认后加 `--apply`。默认是旁路提醒：只给每个项目添加 Webhook，不改合并检查。服务没有响应时，它不做修改。完成后撤销这个令牌。
-6. 要退回时，用同一个状态目录运行，把 `--apply` 换成 `--undo`。
+6. 要退回时，用同一个状态目录运行，把 `--apply` 换成 `--undo`。它只恢复自己改过的合并检查；安装后有人改过的设置保留现在的值。旧版本留下的记录没有写明改过什么，这时它不修改，列出差异，退出码为 1。在 GitLab 中逐项处理后，再加 `--keep-checks` 运行一次。
 
 | 模式 | 写到 GitLab 的内容 | 影响合并吗 |
 |---|---|---|
 | `advise`（默认） | 一条报告；高危问题另开讨论。项目已经要求解决全部讨论时，只写报告。不写提交状态 | 不影响，服务停止时也不影响 |
 | `gate` | 报告、讨论和提交状态 | 高危问题和没有完成的审计阻断合并 |
 
-**改成门禁**：先把 `mr-audit.env` 中的 `AUDIT_MODE` 改为 `gate` 并重启服务，再运行 `setup --mode gate --apply`。后者打开 Pipelines must succeed 和 All threads must be resolved。
+**改成门禁**：先把 `mr-audit.env` 中的 `AUDIT_MODE` 改为 `gate` 并重启服务，再运行第 4 步的命令，加上 `--mode gate --apply`。后者打开 Pipelines must succeed 和 All threads must be resolved。
 
 GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通的密钥令牌。群组中新增的项目由服务自动补查；再运行一次 `setup --apply`，才会给它添加 Webhook。
 

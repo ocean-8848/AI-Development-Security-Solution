@@ -1,6 +1,6 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
-// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 13 and 15.
+// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 13, 15, 17 and 18.
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -12,6 +12,7 @@ import { sourcesHash } from './sources.mjs';
 import { readTerms } from './terms.mjs';
 import { stale } from './sync.mjs';
 import { declared, registered } from './commands.mjs';
+import { LABS, cards } from './labs.mjs';
 import { draw } from './figures.mjs';
 import { audit as layers, ROOTS } from './layers.mjs';
 import { load as loadRadar, validate as validateRadar } from './radar.mjs';
@@ -436,6 +437,38 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
     }
     for (const [k, what] of [['none', '没有结论'], ['many', '有多个结论'], ['worse', '不如更低的分数或更多的 0 分'], ['key', '有关键问题 0 分却是"接受"']])
       expect(!bad[k].length, `T03 决策表 ${row[0]}：${bad[k].length} 种组合${what}，例如 ${bad[k][0]}`);
+  }
+}
+
+// 17. Interactive tools: the pages, the list in labs.mjs and the cards of index.html are the same. Only assets/chapter-links.js opens a chapter
+{
+  const dir = 'handbook/interactive/', pages = present.filter(f => f.startsWith(dir) && f.endsWith('.html')).map(f => f.slice(dir.length, -5)), shown = cards(read(join(ROOT, dir, 'index.html'))), title = new Map(LABS);
+  same(pages.filter(p => p !== 'index'), title.keys(), `${dir} 的页面与 labs.mjs`);
+  same(title.keys(), shown.map(c => c.name), `labs.mjs 与 ${dir}index.html 的卡片`);
+  expect(shown.length === new Set(shown.map(c => c.name)).size, `${dir}index.html 有重复的卡片`);
+  for (const c of shown) {
+    for (const [k, what] of [['desc', '描述'], ['num', '对应的章节'], ['group', '分组']]) expect(c[k], `${dir}index.html 中 ${c.name} 的卡片没有${what}`);
+    expect(!title.has(c.name) || c.title === title.get(c.name), `${c.name} 的名称不同：卡片写"${c.title}"，labs.mjs 写"${title.get(c.name)}"`);
+  }
+  const script = '<script src="assets/chapter-links.js"></script>';
+  for (const p of pages) {
+    const s = read(join(ROOT, dir, p + '.html')).replace(/<!--[\s\S]*?-->/g, '');
+    expect(!/cexNav|\.postMessage\(/.test(s), `${dir}${p}.html 自己写了打开章节的代码，请改用 assets/chapter-links.js`);
+    expect(!/\.\.\/(chapters|products|templates|industries|README\.md)/.test(s) || s.includes(script), `${dir}${p}.html 有章节链接，但没有 ${script}`);
+  }
+}
+
+// 18. The code names a chapter and a section that exist. Only text on one line is read. "handbook 4.5" does not say which chapter, so it is refused
+for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/tools\/|handbook\/interactive\/).*\.(py|ya?ml|sh|mjs|js|html)$/.test(f) && f !== 'handbook/tools/check.selftest.mjs')) {
+  const s = read(join(ROOT, f)), refs = [];  // [text, chapter, section]
+  for (const m of s.matchAll(/\bhandbook \d+(?:\.\d+)+/gi)) if (f !== 'handbook/tools/check.mjs') expect(false, `${f} 写了"${m[0]}"，没有说明是哪一章。写成 handbook chapter NN, section N.N`);
+  for (const m of s.matchAll(/第 ?(\d\d) ?章(?: ?(?:第 ?)?(\d+(?:\.\d+)*) ?节)?/g)) refs.push([m[0], m[1], m[2]]);
+  for (const m of s.matchAll(/\b(?:handbook|chapter) (\d\d)(?!\d|\.\d)(?:,? sections? (\d+(?:\.\d+)*))?/gi)) refs.push([m[0], m[1], m[2]]);
+  for (const m of s.matchAll(/\bsections? (\d+(?:\.\d+)*)(?:[–-][\d.]+)? of chapter (\d\d)/gi)) refs.push([m[0], m[2], m[1]]);
+  for (const [said, nn, sec] of refs) {
+    const t = chapters.find(q => q.includes(`/${nn}-`));
+    expect(t, `${f} 引用不存在的第 ${nn} 章：${said}`);
+    if (t && sec) expect(heads(read(t)).has(sec), `${f} 写了"${said}"，但第 ${nn} 章没有第 ${sec} 节`);
   }
 }
 

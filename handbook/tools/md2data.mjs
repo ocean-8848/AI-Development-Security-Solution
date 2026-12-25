@@ -2,10 +2,9 @@
 import { Marked } from 'marked';
 import path from 'node:path';
 
-export const EXT_LINKS = {};
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-export function convert(md, mdPath, mdMap, { bookDir = 'handbook', pictures = {} } = {}) {
+export function convert(md, mdPath, mdMap, { pictures = {} } = {}) {
   const base = path.posix.dirname(mdPath);
   const marked = new Marked({ gfm: true, breaks: true });
   marked.use({
@@ -41,8 +40,6 @@ export function convert(md, mdPath, mdMap, { bookDir = 'handbook', pictures = {}
     const [p, frag] = raw.split('#');
     // 从手册以外链回手册时写 ../handbook/…，这里还原成手册内的路径
     const norm = (p ? path.posix.normalize(path.posix.join(base, p)) : mdPath).replace(/^(\.\.\/)?handbook\//, '');
-    const fromParent = path.posix.normalize(path.posix.join(bookDir, norm));
-    for (const [k, url] of Object.entries(EXT_LINKS)) if (!k.startsWith(bookDir + '/') && (fromParent === k || '../' + k === norm)) return `<a href="${url}${frag ? '#' + frag : ''}" target="_blank" rel="noopener"${rest}>`;
     if (norm.startsWith('interactive/') && norm.endsWith('.html')) {
       const name = path.posix.basename(norm, '.html');
       const id = name === 'index' ? 'labs' : 'lab-' + name;

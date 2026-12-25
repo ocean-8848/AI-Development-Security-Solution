@@ -4,7 +4,7 @@
 //           the component number in the first line of each module in tools/src/adss
 //           layers.mjs (layer → risk → control) and frameworks.mjs (external risk lists)
 //   Derived: sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
-//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the module table in tools/README.md
+//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { LAYERS, REFS, ROOTS, TRACKS, items, topics } from './layers.mjs';
 import { FRAMEWORKS, OUTSIDE } from './frameworks.mjs';
 import { declared, registered } from './commands.mjs';
+import { LABS } from './labs.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -108,7 +109,7 @@ export function derive() {
     '- 归入一类风险，只说明有对应的控制，不说明控制足够。控制是否有效，要用第 17 章的证据检查。', ''].join('\n');
   for (const [h, body, next] of [['2.1 十二层一览', s21, '### 2.2 '], ['2.2 每一层的风险和方案', s22, '### 2.3 '], ['2.3 有没有遗漏', s23, '### 2.4 ']])
     out.set(one, swap(get(one), new RegExp(`(?<=^### ${h.replace('.', '\\.')}\\n\\n)[\\s\\S]*?(?=^${next.replace('.', '\\.')})`, 'm'), body + '\n', `第 01 章 ${h}`));
-  const tname = id => topics.find(t => t.id === id).name, sup = cs => tally(cs).join(' / ');
+  const tname = id => topics.find(t => t.id === id).name;
   out.set(one, swap(get(one), /(?<=<!-- sync:roots -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 根本原因 | 风险 | 根本的办法 | 其中基线 | 根本的办法有没有产品 | 只能减轻 |', '|---|---|---|---|---|---|',
     ...ROOTS.map(r => `| ${r.n} ${r.name} | ${r.topics.length} 类 | ${r.cuts.length} 条 | ${r.cuts.filter(c => group[c]).length} 条 | ${says(r.cuts)} | ${r.eases.length} 条 |`), '',
     ...ROOTS.flatMap(r => [`**根因 ${r.n}：${r.name}**`, '', `- 为什么：${r.why}。`, `- 评审时先问：${r.ask}`, `- 根本的办法：${r.cut}（${ids(r.cuts)}）。`, `- 只能减轻：${r.ease}（${ids(r.eases)}）。不能代替根本的办法。`, `- 边界：${r.limit}。`, `- 包括的风险：${r.topics.map(tname).join('；')}。`, ''])].join('\n') + '\n', '第 01 章的根本原因'));
@@ -160,6 +161,7 @@ export function derive() {
   out.set(t02, get(t02).replace(/^(\| (SEV\d) [^|]+ \|) [^|]+ \| [^|]+ \|/gm, (m, h, k) => `${h} ${sev.get(k)} |`));
 
   for (const p of [find('01'), join(HB, 'tools/shell-head.html')]) out.set(p, get(p).replace(/\d{3}(?= 条控制)/g, strength.size));
+  for (const p of [hr, join(HB, 'tools/shell-head.html')]) out.set(p, swap(get(p), /\d+ 个交互工具/, `${LABS.length} 个交互工具`, `${basename(p)} 的交互工具数量`));
   return out;
 }
 

@@ -24,7 +24,7 @@ def render(params):
     except (LookupError, ValueError, OverflowError):
         return '<meta charset="utf-8">批次不存在。<a href="/fleet">返回最新批次</a>'
     if not d['batch']:
-        return '<meta charset="utf-8"><h1>资产分析中心</h1>尚未导入。请用 adss shadow fleet --observed 保存首批盘点。'
+        return '<meta charset="utf-8"><h1>资产分析中心</h1>尚未导入。请用 adss shadow fleet &lt;盘点文件&gt; --observed &lt;采集时间&gt; 保存首批盘点。'
     view = params.get('view', 'assets')
     if view not in VIEWS:
         view = 'assets'
