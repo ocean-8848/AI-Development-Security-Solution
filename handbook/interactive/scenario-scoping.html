@@ -51,12 +51,13 @@
     3. 填写开放范围、输出用途、是否读取 T4 外部内容、是否使用第三方插件。回答“不公开”“不影响”“不进入业务流程”时，各写一句依据。没有依据时按“是”定级。<br>
     4. 展开“控制适用条件”，回答系统用了哪些技术。S1 场景也要回答：条件命中的必须控制，在 S1 中同样需要。<br>
     5. 读取定级结果和候选控制清单。标有"基线"的先做。点击"复制评审摘要"，把结果粘贴到准入评审单。<br>
+    6. 导出三份表。申请人只处理任务单。企业已经统一做过的基线，在“共用基线引用”中填记录编号和有效期。全量审计底稿保留全部控制，由安全团队复核。<br>
     <strong>说明：</strong>定级规则取自第 01 章第 5 节：满足任一 S3 条件即为 S3；否则满足任一 S2 条件即为 S2；其余为 S1。必须实施的控制由三部分合成：基线、技术事实触发的必须控制、场景等级追加的控制。工具据此初筛，其中可能有不适用的条目。评审人写明理由后可以标为不适用，也可以增加。
   </div>
 
   <div class="grid cols-2">
     <div><label>载入第 19 章样板（将替换当前答案）
-      <select id="sample"><option value="">自定义 / 恢复默认</option><option value="A">A · 研发补全</option><option value="B">B · 合同问答</option><option value="C">C · 客服原方案（拒绝）</option></select></label>
+      <select id="sample"><option value="">自定义 / 恢复默认</option><option value="A">A · 研发补全</option><option value="B">B · 合同问答</option><option value="C">C · 客服原方案（拒绝）</option><option value="S1">S1 · 员工内部使用</option></select></label>
     <form class="card" id="form" onsubmit="return false">
       <fieldset><legend>场景类型（可多选）</legend><div class="opts">
         <label class="opt"><input type="checkbox" name="scen" value="04">04 员工使用 AI</label>
@@ -116,6 +117,11 @@
           <label class="opt"><input type="checkbox" id="sec"><span>用于安全工作 <span class="ex">代码审计、渗透测试、告警分析</span></span></label>
         </div>
       </fieldset>
+      <fieldset>
+        <legend>合规触发条件（五项都要回答，与 S 等级无关）</legend>
+        <p class="note">任一为“是”或“待确认”，法务与合规都要参与义务判定。答案和依据写入准入评审单第 4.1 部分。</p>
+        <div id="duties"></div>
+      </fieldset>
       <details><summary>控制适用条件 · 展开核对</summary><p class="note">样板预填假设。未知项保留待核。确认不存在才选“否”。</p><div id="facts"></div></details>
     </form></div>
 
@@ -131,10 +137,13 @@
       <div class="card" style="margin-top:16px">
         <h3>候选控制（需人工复核）</h3>
         <p class="note" id="total"></p>
+        <p class="note" id="split"></p>
         <div class="table-wrap"><table class="ctl" id="ctl"></table></div>
         <div class="btn-row" style="margin-top:12px">
           <button type="button" class="primary" id="copy">复制评审摘要</button>
-          <button type="button" id="csv">导出全量验收台账 CSV</button>
+          <button type="button" id="taskCsv">导出申请人任务单 CSV</button>
+          <button type="button" id="sharedCsv">导出企业共用基线引用 CSV</button>
+          <button type="button" id="csv">导出全量审计底稿 CSV</button>
           <span class="copy-msg" id="copyMsg" role="status"></span>
         </div>
         <textarea id="fallback" readonly hidden aria-label="评审摘要文本"></textarea>
@@ -493,10 +502,10 @@
 
   var form = document.getElementById('form');
   function initQuestions() {
-  const questions = document.getElementById('facts');
-  for (const [k,[label]] of Object.entries(facts)) {
+  for (const [k,[label,,more]] of Object.entries({...facts, ...duties})) {
+    const questions = document.getElementById(k in duties ? 'duties' : 'facts');
     const field = document.createElement('label');
-    field.textContent = label;
+    field.textContent = more ? label + '：' + more : label;
     const select = document.createElement('select');
     select.name = k;
     for (const [value,title] of Object.entries(answers)) select.add(new Option(title,value));
@@ -505,7 +514,7 @@
   }
   document.getElementById('sample').onchange = function () {
     form.reset();
-    for (const k in facts) form.elements[k].value = 'unknown';
+    for (const k in {...facts, ...duties}) form.elements[k].value = 'unknown';
     const f = samples[this.value];
     if (f) {
       for (const input of form.querySelectorAll('input')) {
@@ -514,7 +523,7 @@
         input.checked = Array.isArray(val) ? val.map(String).includes(input.value) :
           typeof val === 'boolean' ? val : String(val) === input.value;
       }
-      for (const k in facts) form.elements[k].value = f[k];
+      for (const k in {...facts, ...duties}) form.elements[k].value = f[k];
     }
     render();
   };
@@ -523,7 +532,7 @@
   function read() {
     var data = Array.prototype.map.call(form.querySelectorAll('input[name="data"]:checked'), function (e) { return +e.value; });
     return {
-      ...Object.fromEntries(Object.keys(facts).map(k=>[k,form.elements[k].value])),
+      ...Object.fromEntries(Object.keys({...facts, ...duties}).map(k=>[k,form.elements[k].value])),
       scen: Array.from(form.querySelectorAll('input[name="scen"]:checked'), e => e.value),
       data: data, maxD: data.length ? Math.max.apply(null, data) : 0,
       risk: +val('risk'), exp: val('exp'), use: val('use'),
@@ -558,7 +567,8 @@
     f.scen.forEach(id => add(SCEN[id][0], '场景 ' + id));
     if (lv >= 2) add('MDL', '核对模型版本评估及其他适用要求');
     if (f.t4) { add('APP', '读取 T4 内容：间接提示注入防护、来源标记'); }
-    if (f.pii==='yes') add('CMP','涉及个人信息，核对适用义务');
+    // Not answered is not a no: the compliance team takes part until somebody has the answer
+    openDuties(f).forEach(k => add('CMP', duties[k][0] + '：' + answers[f[k] || 'unknown']));
     if (f.sec) { add('AUD', '用于安全工作：人工验证、覆盖说明；渗透测试 Agent 按 AUD-18 至 AUD-24'); add('DET', '用于安全工作：分析日志的模型只读，日志脱敏'); }
     if (f.scen.includes('04') || f.exp === 'emp') add('PPL', '员工使用：分角色培训和上报渠道');
     if (f.scen.includes('07')) add('IAM', 'Agent：独立身份，记录操作人或触发来源（IAM-23）');
@@ -596,22 +606,32 @@
     external:['外部 Agent','CLD-23 CLD-24 CLD-25 CLD-26'],
     gateway:['自建或开源 AI 网关','CLD-35 CLD-36 CLD-37 CLD-38 CLD-39 CLD-46']
   };
+  // The five questions of chapter 03, section 6.1. T01 part 4.1 asks them by the same names. They decide who takes part, whatever the S level is.
+  const duties = {
+    personal:['处理个人信息','CMP-03','收集、存储、输入模型或写入日志'],
+    cnPublic:['境内公众服务','CMP-04','向境内公众提供生成式 AI 服务'],
+    generated:['对外生成内容','CMP-05','AI 生成或合成的内容提供给企业外部'],
+    crossBorder:['数据出境','CMP-06','包括调用境外模型 API'],
+    eu:['欧盟市场','CMP-07','投放欧盟市场，或输出在欧盟使用']
+  };
+  function openDuties(f) { return Object.keys(duties).filter(k => f[k] !== 'no'); }
   const answers = {unknown:'待确认', yes:'是', no:'否'};
   const common = {data:[3], maxD:3, risk:1, exp:'emp', use:'personal', t4:false, plug:false, ext:false, sec:false,
     why:{exposure:'样板假设：只对企业员工开放', affects_people_or_money:'样板假设：不用于付款、合同和考核', in_business_process:'样板假设：结果只供本人参考'},
-    ...Object.fromEntries(Object.keys(facts).map(k => [k,'no']))};
+    ...Object.fromEntries(Object.keys({...facts, ...duties}).map(k => [k,'no']))};
   const samples = {
     A:{...common, scen:['05'], plug:true, ext:true, use:'flow'},
     B:{...common, scen:['06'], rag:'yes', gateway:'yes'},
-    C:{...common, scen:['06','07'], risk:2, exp:'public', use:'flow', t4:true, pii:'yes', combined:'yes', gateway:'yes'}
+    C:{...common, scen:['06','07'], risk:2, exp:'public', use:'flow', t4:true, pii:'yes', combined:'yes', gateway:'yes', personal:'yes', cnPublic:'yes', generated:'yes'},
+    S1:{...common, scen:['04'], data:[2], maxD:2}
   };
   function ledger(f, lv, picked) {
     const groups = {甲:true, 乙:f.scen.includes('05'), 丙:f.scen.some(id=>['06','07'].includes(id))};
     const chapters = new Map(picked.map(x=>[x.p,x.why.join('；')]));
     const conditions = new Map();
-    function rule(ids,label,value) {
+    function rule(ids,label,value,text) {
       // Two facts may name the same control: one 是 is enough, and only 否 for both takes it out
-      const rank = {no:0, unknown:1, yes:2}, reason = label+'：'+answers[value];
+      const rank = {no:0, unknown:1, yes:2}, reason = text || label+'：'+answers[value];
       for (const id of ids.split(' ')) {
         const old = conditions.get(id);
         if (!old || rank[value] > rank[old.value]) conditions.set(id,{value, reason});
@@ -619,6 +639,10 @@
       }
     }
     for (const [key,[label,ids]] of Object.entries(facts)) rule(ids,label,f[key] || 'unknown');
+    for (const [key,[label,ids]] of Object.entries(duties)) rule(ids,label,f[key] || 'unknown');
+    const open = openDuties(f);
+    rule('CMP-02','适用义务判定',open.length || lv>=2?'yes':'no',
+      open.length ? '合规五项中有“是”或“待确认”：'+open.map(k=>duties[k][0]+' '+answers[f[k] || 'unknown']).join('、') : '合规五项都答“否”：保留答案和依据作为判定记录，不要求专项证明');
     // An employee who uses an approved assistant builds no context: this one is for those who build
     rule('APP-07','自建的应用或 Agent 读取 T4',f.t4 && f.scen.some(id=>id!=='04')?'yes':'no');
     // Only a 是 counts here: SCM-03 is also in the baseline, and a missing plugin does not take it out
@@ -641,15 +665,35 @@
       else if (cond?.value==='yes') status='条件命中';
       else status=cond ? '待确认' : '按范围候选';
       const active=['条件命中','待确认','按范围候选'].includes(status);
-      return {id,must,base,text,evidence,active,status,reason,rule:!!cond};
+      return {id,must,base,group,text,evidence,active,status,reason,rule:!!cond};
     });
+  }
+
+  // Three hand-overs from one ledger. The ledger keeps every control for the audit. The applicant gets only what this scenario still needs.
+  // 甲组 is done once for the company, so a scenario cites the record. These three also ask for something in every scenario.
+  const PER_SCENARIO = {'GOV-01':['把本场景的 AI 资产登记到清单','资产登记号'], 'GOV-02':['指定一名业务责任人和一名技术责任人','两个人的姓名，本人已确认'], 'GOV-03':['完成准入登记和定级','定级结果、申报人，以及答“否”的依据']};
+  function sharedBaseline(rows) { return rows.filter(x => x.group==='甲' && !PER_SCENARIO[x.id]); }
+  function taskSheet(f, rows) {
+    const out = [], why = f.why || {};
+    for (const [k,what,said] of [['exposure','不面向公众',f.exp!=='public'],['affects_people_or_money','不影响资金、法律权益和人身安全',f.use!=='impact'],['in_business_process','不进入业务流程',f.use==='personal']])
+      if (said && !String(why[k] || '').trim()) out.push({kind:'补依据', id:'GOV-03', what:'写明“'+what+'”的依据', need:'一句依据。没有依据时按“是”定级'});
+    // An open question is one line, whatever number of controls depends on it. It is never dropped: unknown is not a no
+    for (const [k,[label,ids]] of Object.entries({...duties, ...facts}))
+      if ((f[k] || 'unknown')==='unknown') out.push({kind:'待确认', id:ids.split(' ').join('、'), what:'确认：'+label, need:'答“是”或“否”，写明依据。没有答案时，左边的控制不能标为不适用'});
+    const shared = sharedBaseline(rows);
+    for (const x of rows) if (x.active && x.status!=='待确认' && !shared.includes(x)) {
+      const own = PER_SCENARIO[x.id] || [x.text, x.evidence];
+      out.push({kind:'补证据', id:x.id, what:own[0], need:own[1]});
+    }
+    return out;
   }
   function listControls(f,lv,picked,rows=ledger(f,lv,picked)) {
     return rows.filter(x=>x.active).sort((a,b)=>Number(b.base)-Number(a.base));
   }
 
-  function steps(lv, scen) {
+  function steps(lv, scen, open) {
     var s = ['登记到 AI 资产清单，指定业务责任人和技术责任人（GOV）'];
+    if (open.length) s.push('法务与合规参与义务判定（CMP-02）：' + open.map(k => duties[k][0]).join('、') + '。判定完成前不能批准' + (open.includes('personal') ? '。数据保护官一起参加' : ''));
     if (lv === 1) s.push('实施基线控制，以及状态为“条件命中”的必须控制。“待确认”的先查清。完成后登记即可使用。');
     if (lv >= 2) s.push('上线前完成安全评审，确认全部"必须"控制已实施');
     if (lv === 2 && (scen.includes('06') || scen.includes('07'))) s.push('自建应用和 Agent 上线前完成红队测试（APP-04、AGT-06）');
@@ -662,11 +706,11 @@
   function render() {
     var f = read();
     const incomplete = !f.scen.length || !f.data.length;
-    document.getElementById('csv').disabled = document.getElementById('copy').disabled = incomplete;
+    ['csv','taskCsv','sharedCsv','copy'].forEach(id => document.getElementById(id).disabled = incomplete);
     document.getElementById('copyMsg').textContent = '';
     if (incomplete) {
       last = '';
-      ['reasons','steps','total','ctl'].forEach(id => document.getElementById(id).textContent = '');
+      ['reasons','steps','total','split','ctl'].forEach(id => document.getElementById(id).textContent = '');
       document.getElementById('fallback').hidden = true;
       document.getElementById('level').textContent = '请至少选择一种场景和一个数据等级。';
       return;
@@ -686,24 +730,32 @@
     if (f.t4 && f.risk >= 2) rs.push('<span class="pill info">提示</span> 读取 T4 内容且能执行 R' + f.risk + ' 操作：必须部署策略网关，T4 污染的会话不得触发 R2 及以上操作。');
     document.getElementById('reasons').innerHTML = rs.map(function (r) { return '<li>' + r + '</li>'; }).join('');
 
-    var st = steps(c.lv, f.scen);
+    var st = steps(c.lv, f.scen, openDuties(f));
     document.getElementById('steps').innerHTML = st.map(function (s) { return '<li>' + s + '</li>'; }).join('');
 
     var ctl = pickControls(f, c.lv);
     const rows = ledger(f, c.lv, ctl);
-    document.getElementById('csv').onclick = () => {
-      const header = ['场景','等级','编号','强度','基线','要求','所需证据','初筛','理由','人工适用结论','依据或不适用理由','责任人','样本与版本','证据位置','实测','审计结论','整改与期限','复测日期及结果','复核人'];
-      const table = [header,...rows.map(x=>['场景 '+f.scen.join('+'),L[0],x.id,x.must?'必须':'应该',x.base?'是':'',x.text,x.evidence,x.status,x.reason,...Array(header.length-9).fill('')])];
+    const tasks = taskSheet(f, rows), shared = sharedBaseline(rows), scene = '场景 '+f.scen.join('+');
+    function download(name, table) {
       const csv = table.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
       const a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
-      a.download='ADSS-'+f.scen.join('-')+'-'+L[0]+'.csv';
+      a.download=name;
       a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    }
+    document.getElementById('taskCsv').onclick = () => download('任务单-'+f.scen.join('-')+'-'+L[0]+'.csv',
+      [['场景','等级','事项','控制编号','要做什么','需要的答案或证据','责任人','证据位置','完成日期','复核人'], ...tasks.map(x=>[scene,L[0],x.kind,x.id,x.what,x.need,'','','',''])]);
+    document.getElementById('sharedCsv').onclick = () => download('共用基线引用-'+f.scen.join('-')+'-'+L[0]+'.csv',
+      [['场景','等级','控制编号','要求','企业级记录的编号和版本','有效期至','记录的责任人','本场景在记录的范围内吗'], ...shared.map(x=>[scene,L[0],x.id,x.text,'','','',''])]);
+    document.getElementById('split').textContent = '申请人任务单 '+tasks.length+' 行，其中待确认 '+tasks.filter(x=>x.kind==='待确认').length+' 行。引用企业共用基线 '+shared.length+' 条；没有有效记录的，不能当作已完成。';
+    document.getElementById('csv').onclick = () => {
+      const header = ['场景','等级','编号','强度','基线','要求','所需证据','初筛','理由','人工适用结论','依据或不适用理由','责任人','样本与版本','证据位置','实测','审计结论','整改与期限','复测日期及结果','复核人'];
+      download('ADSS-'+f.scen.join('-')+'-'+L[0]+'.csv', [header,...rows.map(x=>['场景 '+f.scen.join('+'),L[0],x.id,x.must?'必须':'应该',x.base?'是':'',x.text,x.evidence,x.status,x.reason,...Array(header.length-9).fill('')])]);
     };
     var all = listControls(f, c.lv, ctl, rows), base = all.filter(function (x) { return x.base; }).length;
     document.getElementById('total').textContent = '共 ' + all.length + ' 条，其中基线 ' + base + ' 条。' + (c.lv > 1 ? '先完成基线，再按章补齐。' : 'S1 场景要求基线，以及技术事实触发的必须控制。');
-    document.getElementById('total').textContent += ' 全库 '+rows.length+' 条，其中 '+rows.filter(x=>x.rule).length+' 条有独立条件。未入选项也在 CSV 内，须核对后签字。';
+    document.getElementById('total').textContent += ' 全库 '+rows.length+' 条，其中 '+rows.filter(x=>x.rule).length+' 条有独立条件。未入选项保留在全量审计底稿中，由安全团队核对后签字。';
     var byCh = {};
     all.forEach(function (x) { (byCh[x.id.slice(0, 3)] = byCh[x.id.slice(0, 3)] || []).push(x); });
     var why = {};
@@ -730,6 +782,8 @@
       .forEach(([k,what,said]) => { if (said) lines.push('依据（'+what+'）：' + (f.why[k].trim() || '没有写，按“是”定级')); });
     lines.push('读取 T4 外部内容：' + (f.t4 ? '是' : '否') + '；使用第三方插件：' + (f.plug ? '是' : '否') + '；用于安全工作：' + (f.sec ? '是' : '否'));
     lines.push('');
+    lines.push('合规触发条件：' + Object.entries(duties).map(([k,[label]])=>label+' '+answers[f[k]]).join('；'));
+    lines.push('参与义务判定：' + (openDuties(f).length ? '法务与合规' + (f.personal!=='no' ? '、数据保护官' : '') : '五项都答“否”，保留答案和依据'));
     lines.push('外部环境：'+(f.ext?'是':'否'), ...Object.entries(facts).map(([k,[label]])=>label+'：'+answers[f[k]]));
     lines.push('定级结果：' + L[0] + ' ' + L[1] + '（' + L[2] + '）');
     lines.push('触发原因：');

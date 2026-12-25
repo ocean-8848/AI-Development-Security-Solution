@@ -3,6 +3,8 @@
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module in tools/src/adss
 //           layers.mjs (layer → risk → control) and frameworks.mjs (external risk lists)
+//           effects.mjs (what a measure against a root cause changes) and paths.mjs (how far a risk path is controlled)
+//           the table of controls without a product in P00, section 1.2 (its counts are derived); the cases of chapter 19 and the scoping page (the numbers in P08, section 2.9)
 //   Derived: sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
 //            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
@@ -13,6 +15,10 @@ import { LAYERS, REFS, ROOTS, TRACKS, items, topics } from './layers.mjs';
 import { FRAMEWORKS, OUTSIDE } from './frameworks.mjs';
 import { declared, registered } from './commands.mjs';
 import { LABS } from './labs.mjs';
+import { EFFECTS, KINDS } from './effects.mjs';
+import { PATHS } from './paths.mjs';
+import { loadScoping } from './scoping.mjs';
+import { measure } from './cases.mjs';
 
 const HB = resolve(dirname(fileURLToPath(import.meta.url)), '..'), ROOT = resolve(HB, '..');
 const read = p => readFileSync(p, 'utf8');
@@ -35,6 +41,10 @@ export function readProducts() {
   }
   return out;
 }
+
+/** The table of controls without a product in P00: class → who → control numbers. Written by hand; check.mjs compares it with the product pages. */
+export const uncovered = p00 => [...(p00.match(/^### 1\.2 [^\n]+\n[\s\S]*?(?=^##)/m)?.[0] ?? '').matchAll(/^\| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/gm)].slice(1)
+  .filter(m => !/^-+$/.test(m[1])).map(m => ({ kind: m[1].trim(), controls: m[4].match(/[A-Z]{3}-\d\d/g) ?? [] }));
 
 export function derive() {
   const out = new Map(), get = p => out.get(p) ?? read(p), P = readProducts();
@@ -62,6 +72,20 @@ export function derive() {
 
   const full = new Set(P.flatMap(x => x.full)), part = new Set(P.flatMap(x => x.part).filter(c => !full.has(c)));
   out.set(p00, swap(get(p00), /^MVP 覆盖控制的程度：.+?。/m, `MVP 覆盖控制的程度：${strength.size} 条控制中，${full.size} 条至少有一个产品完全做到，${part.size} 条只做到一部分，${strength.size - full.size - part.size} 条没有产品。`, 'P00 的覆盖程度'));
+  const split = uncovered(get(p00)), kinds = `没有产品的 ${split.reduce((n, x) => n + x.controls.length, 0)} 条控制分成四类：${split.map(x => `${x.kind} ${x.controls.length} 条`).join('，')}。`;
+  out.set(p00, swap(get(p00), /^没有产品的 .+?。/m, kinds, 'P00 的四类统计'));
+  // P00: the risk paths. How far each control goes comes from the product pages
+  const far = c => full.has(c) ? '完全' : part.has(c) ? '部分' : '没有产品';
+  out.set(p00, swap(get(p00), /(?<=<!-- sync:paths -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 风险路径 | 必要控制（MVP 做到的程度） | 必要的部署前提 | 已验证 | 没有验证 | 正常业务 | 结论 |', '|---|---|---|---|---|---|---|',
+    ...PATHS.map(p => `| **${p.name}**（${p.cases}） | ${p.controls.map(c => `${c}（${far(c)}）`).join('、')} | ${p.premises.map(x => `${x.text}（${x.proof ? '已验证' : '没有验证'}）`).join('；')} | ${p.tested.map(x => x[0]).join('；')} | ${p.untested.join('；')} | ${p.normal} | ${p.verdict} |`), '',
+    `${PATHS.length} 条路径中，结论是"已验证"的有 ${PATHS.filter(p => p.verdict === '已验证').length} 条。`, ''].join('\n') + '\n', 'P00 的风险路径'));
+  // P08: numbers about this repository
+  const p08 = list('products').find(p => p.includes('P08-')), n8 = measure(read(find('19')), P, loadScoping(read(join(HB, 'interactive/scenario-scoping.html')))), pct = (a, b) => `${a} / ${b}（${(100 * a / b).toFixed(1)}%）`;
+  out.set(p08, swap(get(p08), /(?<=<!-- sync:metrics -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 指标 | 怎样算 | 现在 |', '|---|---|---|',
+    `| 业务验收样板覆盖率 | 第 19 章的样板中，有独立业务验收结果的数量 | ${pct(n8.tested.length, n8.cases)}。有附件的 ${n8.attached.length} 个；结论：${n8.results.join('，')} |`,
+    `| 场景验收控制的完整实现比例 | 样板的安全验收附件直接引用的控制中，至少有一个产品完全做到的数量 | ${pct(n8.done.length, n8.cited.length)}。完全做到：${n8.done.join('、') || '没有'}；其余：${n8.cited.filter(c => !n8.done.includes(c)).join('、')} |`,
+    `| S1 申请的非候选核对负担 | S1 样本的全量审计底稿中，非候选的行数 | ${pct(n8.idle, n8.rows)}。申请人的任务单是 ${n8.tasks} 行，另外引用 ${n8.shared} 条企业共用基线 |`, ''].join('\n') + '\n', 'P08 的三个指标'));
+  out.set(p08, swap(get(p08), /^没有产品的 .+?。/m, kinds, 'P08 的四类统计'));
 
   // Chapter 17: the text up to 理由 of each definition, and its 证据. A reference to a section gets the number of its chapter.
   const a = find('17'), text = new Map(), evidence = m => m.input.slice(m.index, m.input.indexOf('\n', m.index)).match(/证据：.+$/)?.[0] ?? (() => { throw new Error(`${m[1]} 没有写证据`); })();
@@ -112,7 +136,10 @@ export function derive() {
   const tname = id => topics.find(t => t.id === id).name;
   out.set(one, swap(get(one), /(?<=<!-- sync:roots -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 根本原因 | 风险 | 根本的办法 | 其中基线 | 根本的办法有没有产品 | 只能减轻 |', '|---|---|---|---|---|---|',
     ...ROOTS.map(r => `| ${r.n} ${r.name} | ${r.topics.length} 类 | ${r.cuts.length} 条 | ${r.cuts.filter(c => group[c]).length} 条 | ${says(r.cuts)} | ${r.eases.length} 条 |`), '',
-    ...ROOTS.flatMap(r => [`**根因 ${r.n}：${r.name}**`, '', `- 为什么：${r.why}。`, `- 评审时先问：${r.ask}`, `- 根本的办法：${r.cut}（${ids(r.cuts)}）。`, `- 只能减轻：${r.ease}（${ids(r.eases)}）。不能代替根本的办法。`, `- 边界：${r.limit}。`, `- 包括的风险：${r.topics.map(tname).join('；')}。`, ''])].join('\n') + '\n', '第 01 章的根本原因'));
+    '**能消除的条件。** 下面的后果只在前提成立时不会发生。反例测试只检查 MVP 的机制，不检查企业部署的前提。', '',
+    ...Object.entries(EFFECTS).flatMap(([c, l]) => l.filter(x => x[0] === KINDS[0]).map(([, x]) => `- ${c}：不会发生"${x.consequence}"。前提：${x.premise}。反例测试：\`${x.test}\`。`)).sort(), '',
+    ...ROOTS.flatMap(r => [`**根因 ${r.n}：${r.name}**`, '', `- 为什么：${r.why}。`, `- 评审时先问：${r.ask}`, `- 根本的办法：${r.cut}（${ids(r.cuts)}）。`, `- 只能减轻：${r.ease}（${ids(r.eases)}）。不能代替根本的办法。`,
+      ...KINDS.map(k => [k, [...r.cuts, ...r.eases].sort().flatMap(c => (EFFECTS[c] ?? []).filter(x => x[0] === k).map(([, x]) => typeof x === 'string' ? `${c} ${x.replace(/。(?=条件)/, '，').replace(/。/g, '，')}` : c))]).filter(([, x]) => x.length).map(([k, x]) => `- 效果 · ${k}：${x.join('；')}。`), `- 边界：${r.limit}。`, `- 包括的风险：${r.topics.map(tname).join('；')}。`, ''])].join('\n') + '\n', '第 01 章的根本原因'));
   const tracked = topics.filter(t => TRACKS[t.id]);
   out.set(one, swap(get(one), /(?<=<!-- sync:tracks -->\n)[\s\S]*?(?=<!-- \/sync -->)/, [`${topics.length} 类风险中，${tracked.length} 类有明显的存量，适合拆成三条线：`, '', '| 层和场景 | ① 卡新增和更新 | ② 清存量 | ③ 定期巡查 | 看哪个数字 |', '|---|---|---|---|---|', ...tracked.map(t => `| **${head(t.layer)}**<br>${t.name} | ${TRACKS[t.id].join(' | ')} |`), ''].join('\n') + '\n', '第 01 章的三条线'));
   // Chapter 22: the products taken apart in section 4 of chapters 23–29
