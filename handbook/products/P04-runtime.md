@@ -76,10 +76,11 @@ MVP 能做到：
 - 按数据等级选择模型。超过模型上限的内容不发送。
 - 发送前脱敏，返回前检查输出。
 - 可还原替换：调用方配置 `pseudonymize: true` 后，手机号、邮箱、身份证号和银行卡号换成 `[手机_1]` 这样的占位符。同一个值在一次请求中用同一个占位符。回答和工具调用参数中的占位符在输出检查之后换回原值。对照表只在这次请求的内存中，不写日志，审计只记录替换的个数。密钥不替换，仍按原规则删除或拦截。
+- 两种协议：OpenAI 兼容的 `/v1/chat/completions`，以及 Anthropic 的 `/v1/messages` 和 `/v1/messages/count_tokens`，供 Claude Code 等客户端使用。Anthropic 请求在认证之后转换成同一种内部请求，所以认证、Kill Switch、DLP、可还原替换、按数据等级路由、额度、输出检查和日志都只有一份。系统提示、工具定义、工具调用和工具结果都经过检查。工具结果中的图片和文件拒绝。思考块、缓存标记和服务端工具（例如网页搜索）没有内部形式，不转发，日志记下去掉了什么。令牌可以放在 `x-api-key` 或 `Authorization` 中。Claude Code 接入：托管配置中写 `ANTHROPIC_BASE_URL`（网关地址）和 `ANTHROPIC_MODEL`（网关的别名），用 `apiKeyHelper` 取 K12 的短期令牌。
 - 应用和用户两级额度：每分钟请求数和每天令牌数。前一个模型失败时使用备用模型。
 
 ```bash
-uv run adss modelgw serve examples/modelgw.yaml    # OpenAI 兼容接口
+uv run adss modelgw serve examples/modelgw.yaml    # OpenAI 兼容接口和 Anthropic Messages 接口
 uv run adss modelgw disable <模型> --reason <原因>   # 立即停用一个模型
 ```
 
@@ -91,7 +92,7 @@ uv run adss modelgw disable <模型> --reason <原因>   # 立即停用一个模
 | 部分做到的控制 | [USE-07](../chapters/04-employee-ai-assistants.md)：检查提示并脱敏；文件默认拒绝，获准后不检查内容<br>[USE-09](../chapters/04-employee-ai-assistants.md)：自动脱敏，或可还原替换后在回答中换回原值；只识别有固定格式的字段，不识别姓名、地址和金额<br>[DAT-06](../chapters/10-data-security-privacy.md)：个人信息发送前删除或假名化；不删除不需要的字段，由调用方决定发送什么<br>[APP-12](../chapters/06-ai-applications-rag.md)：按应用和用户限次数、令牌和输出；没有租户、IP、费用和告警，不单独限制推理预算，不识别 Agent 流量<br>[MDL-12](../chapters/09-model-security.md)：拒绝名称中没有日期或版本编号的模型，例外必须写明固定依据；只看名称，不向提供方核对<br>[DAT-01](../chapters/10-data-security-privacy.md)：按模型的数据上限路由；没有部署类型，不核对矩阵<br>[OUT-12](../chapters/12-ai-output-security.md)：按应用和用户限长度、次数和令牌；没有会话级上限<br>[IAM-04](../chapters/13-identity-access-secrets.md)：每个上游可配不同密钥；不强制按应用和环境分离，不限单个密钥<br>[IAM-17](../chapters/13-identity-access-secrets.md)：密钥留在网关，校验令牌并按用户限额；不签发直连临时令牌<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按身份记录令牌用量；没有费用，突增告警由 K16 完成<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：只连配置中的上游，调用方不能更改；不校验上游域名白名单 |
 | 设计参考 | LiteLLM、Envoy 类网关 |
 | 验证 | 自动化测试；真实模型 |
-| 局限 | 只有 OpenAI 兼容的 `/v1/chat/completions`，没有 Anthropic 的 `/v1/messages`，Claude Code 不能直接接入；流式请求先完整检查再返回，首字延迟高；令牌用量先估算，后校正；不能按客户选择自带密钥；可还原替换不识别姓名、地址等没有固定格式的内容，模型改写了占位符（例如写成"手机 1"）时不能换回 |
+| 局限 | 上游只能是 OpenAI 兼容接口：Anthropic 请求中的思考、提示缓存、服务端工具和文件块不能转发，用这些功能的任务效果会变差；`count_tokens` 只是估算；`/v1/models` 只有 OpenAI 格式；Claude Code 的系统提示带有 `<system-reminder>` 标签，护栏每次都会记一条注入命中（只记录，不拦截）；流式请求先完整检查再返回，首字延迟高；令牌用量先估算，后校正；不能按客户选择自带密钥；可还原替换不识别姓名、地址等没有固定格式的内容，模型改写了占位符（例如写成"手机 1"）时不能换回 |
 | 引入的风险 | **集中全部密钥和对话；故障影响全部应用。** 网关失守等于全部上游密钥和全部对话失守。网关停止时，全部 AI 应用停止。缓存配置错误会把一个人的回答给另一个人。 |
 | 实现难点 | **兼容性、延迟和可用性。** 提供商的接口变化快，流式输出与内容检查互相矛盾。令牌计数不一致，额度难以精确。员工和应用可以直连提供商，绕过网关。 |
 | 降低方法 | 按最关键的系统管理（CLD-35 至 CLD-39）。多实例运行，并规定故障时的行为（CLD-46）。在提供商处只允许网关的地址 |
