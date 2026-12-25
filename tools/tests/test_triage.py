@@ -338,3 +338,55 @@ def test_commands(person, monkeypatch, capsys):
     assert person("triage", "level", "UC-08", "suggest", "--by", "sec")[0] == 0
     assert "建议关闭" in person("triage", "run")[1]
     assert '"triaged": 2' in person("triage", "stats")[1]
+
+
+@pytest.mark.parametrize("state", ["closed", "partial", "waiting", "handled"])
+def test_a_worse_event_after_the_conclusion_raises_the_level(state):
+    """The alert opens again; the stored level must follow, because the console and triage read it from there."""
+    case = lambda level: emit("insight_case", "insight", case="CASE-1", action="deploy", level=level)
+    case("medium")
+    aid = siem.run()[0]["id"]
+    with db(siem.SCHEMA) as c:
+        c.execute("UPDATE alerts SET state=?, last=? WHERE id=?", (state, "2020-01-01T00:00:00+00:00", aid))
+    case("high")
+    assert [(a["id"], a["severity"], a["reopened"]) for a in siem.run()] == [(aid, "high", True)]
+    a = siem.get(aid)
+    assert (a["state"], a["severity"]) == ("open", "high")
+    with db(siem.SCHEMA) as c:
+        c.execute("UPDATE alerts SET state=?, last=? WHERE id=?", (state, "2020-01-01T00:00:00+00:00", aid))
+    case("medium")
+    siem.run()
+    assert siem.get(aid)["severity"] == "high", "a smaller event does not lower it"
+
+
+# ---------- the alert (siem) and the record of triage change together or not at all ----------
+
+def test_a_failed_review_changes_neither_side(monkeypatch):
+    ready()
+    aid = alert()
+    triage.run(aid, llm=answers())
+
+    def full(*a):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr(siem, "reopen", full)  # the last change to the alert
+        with pytest.raises(OSError):
+            triage.review(aid, "bob", "malicious", "参数来自外部网页")
+    assert siem.get(aid)["state"] == "auto_closed" and aid not in siem.verdicts()
+    assert triage.review(aid, "bob", "malicious", "参数来自外部网页"), "it can be reviewed again"
+    assert siem.get(aid)["state"] == "open" and siem.verdicts()[aid] == "malicious"
+
+
+def test_a_failed_closing_leaves_no_record_of_triage(monkeypatch):
+    ready()
+    aid = alert()
+
+    def full(*a, **k):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr(siem, "close", full)
+        with pytest.raises(OSError):
+            triage.run(aid, llm=answers())
+    assert siem.get(aid)["state"] == "open"
+    with pytest.raises(ValueError, match="没有分诊"):
+        triage.show(aid)

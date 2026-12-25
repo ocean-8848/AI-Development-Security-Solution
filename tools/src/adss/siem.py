@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from .models import printable
-from .store import Audit, canonical, db, emit, rows, sha
+from .store import Audit, canonical, db, emit, joined, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);"""
@@ -219,8 +219,9 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
                     continue
                 else:
                     # The conclusion was about the events before it. It says nothing about these.
-                    c.execute("UPDATE alerts SET state='open', note=?, evidence=? WHERE id=?",
-                              (f"{old['note']}（{old['state']}之后又有 {len(later)} 条新事件，重新打开）", canonical(_short(later)), a["id"]))
+                    c.execute("UPDATE alerts SET state='open', severity=?, note=?, evidence=? WHERE id=?",
+                              (max(old["severity"], a["severity"], key=_RANK.index), f"{old['note']}（{old['state']}之后又有 {len(later)} 条新事件，重新打开）",
+                               canonical(_short(later)), a["id"]))
             new.append({"id": a["id"], "rule": a["rule"], "title": a["title"], "severity": a["severity"], "group": g, "count": a["count"], "reopened": bool(old)})
     for a in new:
         emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"], reopened=a["reopened"])
@@ -264,8 +265,39 @@ def close(aid: str, by: str, note: str, state: str = "closed", verdict: str = ""
     with db(SCHEMA) as c:
         c.execute("UPDATE alerts SET state=?, note=? WHERE id=?", (state, note, aid))
         if verdict:
-            c.execute("INSERT OR REPLACE INTO alert_verdicts VALUES(?,?,?,?)", (aid, verdict, by, time.time()))
+            record_verdict(aid, verdict, by)
     emit("alert_closed", "siem", id=aid, user=by, note=note, state=state, verdict=verdict)
+
+
+# What triage (K16) asks and changes. The changes and revision() join the transaction in which triage keeps its own record.
+
+def recent_decisions(rule: str, skip: str, limit: int = 200) -> list[dict]:
+    """The alerts of a rule on which a person wrote a verdict, newest verdict first, without the alert `skip`."""
+    with db(SCHEMA) as c:
+        rs = rows(c.execute("SELECT a.*, v.verdict FROM alerts a JOIN alert_verdicts v ON v.id=a.id WHERE a.rule=? AND a.id<>? ORDER BY v.at DESC LIMIT ?", (rule, skip, limit)))
+    return [{**r, "evidence": json.loads(r["evidence"])} for r in rs]
+
+
+def verdicts() -> dict[str, str]:
+    """What people found, by alert."""
+    with db(SCHEMA) as c:
+        return {r["id"]: r["verdict"] for r in c.execute("SELECT id, verdict FROM alert_verdicts")}
+
+
+def revision(aid: str) -> tuple[str, str, int]:
+    """(state, time of the last event, number of events). When it differs from before, somebody or something changed the alert."""
+    with joined(SCHEMA) as c:
+        return tuple(c.execute("SELECT state, last, count FROM alerts WHERE id=?", (aid,)).fetchone())
+
+
+def record_verdict(aid: str, verdict: str, person: str) -> None:
+    with joined(SCHEMA) as c:
+        c.execute("INSERT OR REPLACE INTO alert_verdicts VALUES(?,?,?,?)", (aid, verdict, person, time.time()))
+
+
+def reopen(aid: str, note: str) -> None:
+    with joined(SCHEMA) as c:
+        c.execute("UPDATE alerts SET state='open', note=? WHERE id=?", (note, aid))
 
 
 def responded(aid: str, case: str, by: str, failed: int, todo: int, first: bool = True) -> str:

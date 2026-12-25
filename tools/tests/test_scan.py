@@ -7,7 +7,8 @@ from adss import llm, scan
 from adss.evaluate import scan_sample
 from adss.llm import JudgeFinding, Judgement
 from adss.models import Verdict
-from adss.packages import PackageError, _get, _unpack
+from adss.package_download import PackageError, download
+from adss.packages import _unpack
 
 S = Path(__file__).parent.parent / "samples"
 
@@ -91,7 +92,7 @@ def test_archive_traversal_and_host(tmp_path):
     with pytest.raises(PackageError):
         _unpack(b.getvalue(), "x.tgz", tmp_path)
     with pytest.raises(PackageError):
-        _get("https://evil.example/x", 10)
+        download("https://evil.example/x", 10)
 
 
 def test_sarif():

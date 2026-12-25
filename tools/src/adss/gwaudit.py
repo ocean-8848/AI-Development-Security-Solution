@@ -9,8 +9,8 @@ from pathlib import Path
 import yaml
 
 from .checks import CRIT, HIGH, LOW, MED, Found, conclude, files, line_of, read
+from .compose_config import environment
 from . import modelgw
-from .deploy import _env
 
 # As of 2026-12-07, from the advisories of the project. Update this table with the advisories, not from memory.
 LITELLM_BAD = {(1, 82, 7), (1, 82, 8), (1, 107, 0)}          # malicious releases
@@ -124,7 +124,7 @@ def check(path: Path, approved: list[str]) -> tuple[Found, list[str]]:
         for name, svc in (d.get("services") or {}).items():
             img = str((svc or {}).get("image", "")).lower()
             if re.search(r"litellm|one-api|new-api", img):
-                f += image(img, _env(svc), rel, name, line_of(text, f"{name}:"))
+                f += image(img, environment(svc), rel, name, line_of(text, f"{name}:"))
                 n += 1
     if not n:
         raise ValueError("没有找到 LiteLLM、One API 或 New API 的配置")

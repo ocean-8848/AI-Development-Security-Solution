@@ -1,6 +1,4 @@
 """K02 Offline inventory for one authorised, pseudonymous snapshot batch."""
-import json
-import sys
 from collections import defaultdict
 from typing import Annotated, Literal
 
@@ -76,24 +74,3 @@ def inventory(raw: dict) -> dict:
     return dict(devices=devices, observations=rows,
                 impact={k: sorted(v) for k, v in index.items()},
                 unknown=[d for d, state in devices.items() if state != 'complete'])
-
-
-def run(args) -> int:
-    try:
-        with args.batch.open('rb') as stream:
-            raw = stream.read(8_388_609)
-        if len(raw) > 8_388_608:
-            raise ValueError('oversize')
-        data = json.loads(raw)
-        if args.check_result:
-            from .fleet_risk import attach
-            attach(data, args.check_result)
-        result = inventory(data)
-        if args.observed:
-            from .fleet_history import save
-            result["batch"] = save(data, args.observed)
-    except (OSError, ValueError, OverflowError, RecursionError, KeyError, TypeError, AttributeError):
-        print('批次无效：请检查文件大小、字段、设备范围和策略冲突。', file=sys.stderr)
-        return 3
-    print(json.dumps(result, indent=2))
-    return int(bool(result['unknown']) or any(needs_review(r) for r in result['observations']))

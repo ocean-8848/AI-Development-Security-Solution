@@ -12,49 +12,16 @@ import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
+from .archive_paths import stays_inside
 from .models import Finding, Severity
+from .package_download import PackageError, download
 
 MAX_DOWNLOAD = 50_000_000
 MAX_UNPACKED = 200_000_000
 NEW_DAYS = 30
-_HOSTS = {"registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
 
-
-class PackageError(RuntimeError):
-    pass
-
-
-def _check(url: str) -> None:
-    u = urllib.parse.urlsplit(url)
-    if u.scheme != "https" or u.hostname not in _HOSTS:
-        raise PackageError(f"不允许的下载地址：{u.hostname}")
-
-
-class _Redirects(urllib.request.HTTPRedirectHandler):
-    """A redirect is a new request: every hop must again be https to an allowed registry host."""
-    max_redirections = 5
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _check(urllib.parse.urljoin(req.full_url, newurl))
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def _get(url: str, limit: int) -> bytes:
-    _check(url)
-    opener = urllib.request.build_opener(_Redirects)
-    with opener.open(urllib.request.Request(url, headers={"User-Agent": "adss-scan"}), timeout=20) as r:
-        _check(r.geturl())
-        data = r.read(limit + 1)
-    if len(data) > limit:
-        raise PackageError("下载内容过大")
-    return data
-
-
-def _safe(name: str) -> bool:
-    p = PurePosixPath(name)
-    return not p.is_absolute() and ".." not in p.parts
 
 
 def _unpack(data: bytes, filename: str, dest: Path) -> None:
@@ -63,14 +30,14 @@ def _unpack(data: bytes, filename: str, dest: Path) -> None:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for i in z.infolist():
                 total += i.file_size
-                if total > MAX_UNPACKED or not _safe(i.filename):
+                if total > MAX_UNPACKED or not stays_inside(i.filename):
                     raise PackageError("压缩包异常")
             z.extractall(dest)
     else:
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             for m in t:
                 total += m.size
-                if total > MAX_UNPACKED or not _safe(m.name):
+                if total > MAX_UNPACKED or not stays_inside(m.name):
                     raise PackageError("压缩包异常")
                 t.extract(m, dest, filter="data")
 
@@ -82,14 +49,14 @@ def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, st
     ref = f"{eco}:{name}"
     try:
         if eco == "npm":
-            meta = json.loads(_get(f"https://registry.npmjs.org/{name.replace('/', '%2F')}", 80_000_000))
+            meta = json.loads(download(f"https://registry.npmjs.org/{name.replace('/', '%2F')}", 80_000_000))
             version = version or meta["dist-tags"]["latest"]
             dist = meta["versions"][version]["dist"]
             url, created = dist["tarball"], meta["time"]["created"]
             algo, want = dist["integrity"].split()[0].split("-", 1)
             check = lambda d: base64.b64encode(hashlib.new(algo, d).digest()).decode() == want
         else:
-            meta = json.loads(_get(f"https://pypi.org/pypi/{name}/json", 80_000_000))
+            meta = json.loads(download(f"https://pypi.org/pypi/{name}/json", 80_000_000))
             version = version or meta["info"]["version"]
             files = meta["releases"][version]
             pick = next((f for f in files if f["packagetype"] == "sdist"), files[0])
@@ -107,7 +74,7 @@ def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, st
     if age < NEW_DAYS:
         out.append(Finding("P003", Severity.MEDIUM, f"包首次发布不足 {NEW_DAYS} 天", ref, 1, f"{age} 天", "SCM-10"))
     try:
-        data = _get(url, MAX_DOWNLOAD)
+        data = download(url, MAX_DOWNLOAD)
         if not check(data):
             raise PackageError("哈希与仓库声明不一致")
         _unpack(data, url, dest)

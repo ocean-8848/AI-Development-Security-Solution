@@ -18,8 +18,7 @@ from .intent import Norms, clean
 from .llm import JudgeUnavailable, ask, models
 from .store import canonical, db, emit, new_id, now_iso, rows
 
-SCHEMA = session.SCHEMA + """;
-CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)"""
+SCHEMA = """CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)"""
 DAY, WINDOW, NEAR = 86400, 30, 7
 ROWS = 40  # events shown to a model
 CUES = {
@@ -57,7 +56,7 @@ _OBJECT = f"""另一位分析员认为下面的行为正常。逐条检查记录
 
 
 def pseudonym(user: str) -> str:
-    return "员工-" + session._mac("person", user)[:6]
+    return "员工-" + session.person_tag(user)[:6]
 
 
 def cues(events: list[dict]) -> list[str]:
@@ -137,8 +136,8 @@ def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None)
     now = now or time.time()
     session.purge()
     by: dict[tuple, list[dict]] = defaultdict(list)
-    with db(SCHEMA) as c:
-        for e in rows(c.execute("SELECT * FROM intents WHERE action<>'' AND at>=? AND at<=? ORDER BY at, rowid", (now - WINDOW * DAY, now))):
+    with db(SCHEMA) as c:  # the calls and the earlier cases are from one moment
+        for e in session.actions(now - WINDOW * DAY, now):
             by[(e["user"], e["action"])].append(e)
         old = {(r["user"], r["action"]): r for r in rows(c.execute("SELECT * FROM cases WHERE last>=? ORDER BY last", (now - WINDOW * DAY,)))}
     todo = []
@@ -183,9 +182,7 @@ def get(cid: str) -> dict:
 
 
 def trail(case: dict) -> list[dict]:
-    with db(SCHEMA) as c:
-        return rows(c.execute("SELECT * FROM intents WHERE user=? AND action=? AND at BETWEEN ? AND ? ORDER BY at, rowid",
-                              (case["user"], case["action"], case["first"] - NEAR * DAY, case["last"])))
+    return session.actions(case["first"] - NEAR * DAY, case["last"], case["user"], case["action"])
 
 
 def reveal(cid: str, viewer: str, approver: str, reason: str) -> dict:

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from conftest import approvals
 
-from adss import auditai, decision, modelgw, people, redteam, verify
+from adss import auditai, decision, modelgw, offboarding, people, redteam, verify
 from adss.llm import JudgeUnavailable
 from adss.store import Audit, db
 
@@ -206,7 +206,7 @@ def test_iam08_every_approval_needs_a_new_login_and_an_active_person(staff, monk
     assert person("verify", "approve", rid, "--by", "fin1")[0] == 0
     assert person("verify", "approve", rid, "--by", "fin1")[0] == 0
     assert asked == ["fin1", "fin1"]
-    people.deactivate("fin2")
+    offboarding.deactivate("fin2")
     with pytest.raises(people.PeopleError):
         verify.approve(rid, "fin2")
     assert verify.status(rid)["approvers"] == ["fin1"]

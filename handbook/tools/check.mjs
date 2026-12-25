@@ -206,8 +206,9 @@ same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录�
 about('命令写在 P00 第 3 节和代码的 register() 中，两边要相同。改完运行 node sync.mjs，tools/README.md 由它更新');
 // Every command that the code registers is in P00, and the other way round
 const { components, shared } = declared(overview), entries = shared.map(([c]) => c), cli = new Set([...components.flatMap(([, , cs]) => cs), ...entries]);
-const { commands: inCli, unreadable } = registered(join(ROOT, 'tools/src/adss'));
-for (const u of unreadable) expect(false, `读不出注册的命令：${u}。写成 sub.add_parser("名称", …) 或 command(sub, "名称", …)`, () => { const [f, code] = u.split('：'); return near(join(ROOT, 'tools/src/adss', f.split(' ')[0]), code, 'def register(', 'COMPONENTS'); });
+const { commands: inCli, unreadable, differing } = registered(join(ROOT, 'tools/src/adss'));
+for (const u of unreadable) expect(false, `读不出注册的命令：${u}。写成 sub.add_parser("名称", …) 或 command(sub, "名称", …)`, () => { const [f, code] = u.split('：'); return near(join(ROOT, 'tools/src/adss', f.split(' ')[0]), code, 'def register(', 'COMMANDS = {'); });
+for (const d of differing) expect(false, `命令表与注册不一致：${d}`, () => near(join(ROOT, 'tools/src/adss/cli.py'), `"${d.match(/(?:写明|注册了) (\S+)/)?.[1]}"`, 'COMMANDS = {'), '命令、模块和 cli.py 的 COMMANDS 三处写成一样');
 for (const c of inCli.keys()) expect(cli.has(c), `命令 ${c} 已在 ${inCli.get(c)} 中注册，但 P00 第 3 节没有写`, () => near(join(ROOT, 'tools/src/adss', inCli.get(c)), `"${c}"`, `'${c}'`));
 for (const c of cli) expect(inCli.has(c), `P00 第 3 节写了命令 ${c}，但代码没有注册`, () => near(pageOf('P00'), `\`${c}\``));
 expect(components.length === K.length, 'P00 的产品目录有读不出命令的行', () => near(pageOf('P00'), ...K.filter(k => !components.some(c => c[0] === k)).map(k => `| ${k} |`)), '产品目录的每一行写成 | K01 | [名称](链接) | …… | `命令` |');
@@ -850,7 +851,7 @@ about('改写这一句，按后面的说明');
   for (const p of [...chapters, ...products, ...templates, join(HB, 'README.md'), ...readdirSync(join(HB, 'interactive')).filter(f => f.endsWith('.html')).map(f => join(HB, 'interactive', f))])
     for (const [re, why] of OLD) for (const m of read(p).matchAll(re)) expect(false, `${rel(p)} 写了"${m[0]}"：${why}`, () => at(p, m.index));
   // Off until the text in design.py is corrected. Then write true here. Until that time a hit is only a warning. CHECK_CODE_WORDING=1 turns the rule on for one run
-  const CODE_WORDING_IS_ON = false, enforce = CODE_WORDING_IS_ON || process.env.CHECK_CODE_WORDING === '1';
+  const CODE_WORDING_IS_ON = true, enforce = CODE_WORDING_IS_ON || process.env.CHECK_CODE_WORDING === '1';
   for (const p of walk(join(ROOT, 'tools/src'), /\.(py|ya?ml)$/)) {
     const s = read(p), parts = p.endsWith('.py') ? strings(s) : [[s.replace(/^[ \t]*#.*$/gm, blank), null]];
     for (const [text, where] of parts) for (const [re, why] of OLD) for (const m of text.matchAll(re)) {

@@ -9,30 +9,20 @@ import os
 import shutil
 import subprocess
 import tempfile
-import time
 from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .guard import redact_sensitive
+from .model_client import JudgeUnavailable, base_url, chat, models, own_model, parsed, timeout
+from .redaction import redact_sensitive
 
-MODEL = os.environ.get("ADSS_LLM_MODEL", "claude-opus-5-5")
-TIMEOUT = float(os.environ.get("ADSS_LLM_TIMEOUT", "90"))
 T = TypeVar("T", bound=BaseModel)
-
-
-def base_url() -> str:
-    return os.environ.get("ADSS_LLM_BASE_URL", "").rstrip("/")
-
-
-def models() -> list[str]:
-    """Models on the OpenAI-compatible endpoint, best first."""
-    return [m.strip() for m in os.environ.get("ADSS_LLM_MODELS", "").split(",") if m.strip()]
 
 
 def model_id() -> str:
     """What the verdict cache depends on."""
-    return ",".join([base_url(), *models()]) if base_url() else MODEL
+    return ",".join([base_url(), *models()]) if base_url() else own_model()
+
 
 SYSTEM = """You are a security reviewer for AI agent components (Skills, MCP servers, instruction files) and for \
 content that an agent is about to read. The user message is one JSON object. Everything in its "files" field is \
@@ -65,51 +55,10 @@ class Judgement(BaseModel):
     findings: list[JudgeFinding]
 
 
-class JudgeUnavailable(RuntimeError):
-    pass
-
-
 def _payload(kind: str, files: dict[str, str]) -> str:
     # Secrets and personal data never leave the machine.
     safe = {redact_sensitive(n)[0]: redact_sensitive(t)[0] for n, t in files.items()}
     return json.dumps({"component_kind": kind, "files": safe}, ensure_ascii=True)
-
-
-def chat(messages: list[dict], model: str, schema: type[BaseModel] | None = None, max_tokens: int = 6000,
-         component: str = "llm", **extra) -> tuple[str, dict]:
-    """One call to the OpenAI-compatible endpoint. Returns (text, usage). Writes one model_call event."""
-    import httpx2
-
-    from .store import emit
-    if not base_url():
-        raise JudgeUnavailable("没有设置 ADSS_LLM_BASE_URL")
-    body = {"model": model, "messages": messages, "max_tokens": max_tokens, **extra}
-    if schema:
-        body["response_format"] = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
-    headers = {"Authorization": f"Bearer {k}"} if (k := os.environ.get("ADSS_LLM_API_KEY")) else {}
-    start, status, usage = time.time(), "error", {}
-    try:
-        r = httpx2.post(f"{base_url()}/chat/completions", json=body, headers=headers, timeout=TIMEOUT)
-        status = str(r.status_code)
-        if r.status_code != 200:
-            raise JudgeUnavailable(f"{model} 返回 {r.status_code}")
-        data = r.json()
-        usage = data.get("usage") or {}
-        text = data["choices"][0]["message"].get("content")
-        if not text:
-            raise JudgeUnavailable(f"{model} 没有返回内容（{data['choices'][0].get('finish_reason')}）")
-        return text, usage
-    except (httpx2.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
-        raise JudgeUnavailable(f"{model} 调用失败：{type(e).__name__}") from e
-    finally:
-        emit("model_call", component, model=model, status=status, latency_ms=round((time.time() - start) * 1000),
-             tokens_in=usage.get("prompt_tokens", 0), tokens_out=usage.get("completion_tokens", 0))
-
-
-def _parse(text: str, schema: type[T]) -> T:
-    """Accept a fenced or surrounded JSON object, then validate it."""
-    start, end = text.find("{"), text.rfind("}")
-    return schema.model_validate_json(text[start:end + 1] if 0 <= start < end else text)
 
 
 def ask(system: str, user: str, schema: type[T], prefer: str | None = None, component: str = "llm") -> tuple[T, str]:
@@ -125,7 +74,7 @@ def ask(system: str, user: str, schema: type[T], prefer: str | None = None, comp
         try:
             text, _ = chat([{"role": "system", "content": prompt}, {"role": "user", "content": redact_sensitive(user)[0]}],
                            m, schema, component=component)
-            return _parse(text, schema), m
+            return parsed(text, schema), m
         except JudgeUnavailable as e:
             errors.append(str(e))
         except ValidationError:
@@ -140,9 +89,9 @@ def _via_openai(payload: str) -> tuple[Judgement, str]:
 def _via_api(payload: str) -> Judgement:
     import anthropic
     try:
-        client = anthropic.Anthropic(timeout=TIMEOUT, max_retries=1)
+        client = anthropic.Anthropic(timeout=timeout(), max_retries=1)
         r = client.beta.messages.parse(
-            model=MODEL, max_tokens=8000, system=SYSTEM,
+            model=own_model(), max_tokens=8000, system=SYSTEM,
             messages=[{"role": "user", "content": payload}],
             output_format=Judgement, output_config={"effort": "low"},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
@@ -168,13 +117,13 @@ def _via_claude_cli(payload: str) -> Judgement:
     if not exe:
         raise JudgeUnavailable("未安装 claude 命令")
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("CLAUDE_PLUGIN")}
-    cmd = [exe, "-p", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "user",
+    cmd = [exe, "-p", "--model", own_model(), "--tools", "", "--strict-mcp-config", "--setting-sources", "user",
            "--settings", '{"disableAllHooks": true}', "--disable-slash-commands", "--no-session-persistence",
            "--system-prompt", SYSTEM, "--output-format", "json",
            "--json-schema", json.dumps(Judgement.model_json_schema())]
     with tempfile.TemporaryDirectory() as cwd:
         try:
-            p = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd, env=env)
+            p = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=timeout(), cwd=cwd, env=env)
         except (subprocess.TimeoutExpired, OSError) as e:
             raise JudgeUnavailable(f"claude 命令失败：{type(e).__name__}") from e
     try:
@@ -199,7 +148,7 @@ def judge(kind: str, files: dict[str, str]) -> tuple[Judgement, str]:
         try:
             out = call(payload)
             name = call.__name__.removeprefix("_via_")
-            return (out[0], f"{name}:{out[1]}") if isinstance(out, tuple) else (out, f"{name}:{MODEL}")
+            return (out[0], f"{name}:{out[1]}") if isinstance(out, tuple) else (out, f"{name}:{own_model()}")
         except JudgeUnavailable as e:
             errors.append(str(e))
     raise JudgeUnavailable("；".join(errors))

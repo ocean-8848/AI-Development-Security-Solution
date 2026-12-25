@@ -124,7 +124,7 @@ def analyse(raw: bytes, cfg: dict, llm: str = "off") -> tuple[Found, dict]:
 def _llm(f: Found, text: str, name: str, addr: str) -> None:
     from pydantic import BaseModel, Field
 
-    from .guard import redact_sensitive
+    from .redaction import redact_sensitive
     from .llm import JudgeUnavailable, ask
 
     class Mail(BaseModel):

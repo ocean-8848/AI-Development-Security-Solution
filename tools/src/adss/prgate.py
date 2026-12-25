@@ -4,13 +4,13 @@ from __future__ import annotations
 import ast
 import json
 import re
-import subprocess
 import tomllib
 import unicodedata
 from pathlib import Path
 
 from . import instruction_files
 from .checks import CRIT, HIGH, LOW, MED, Found, conclude
+from .repository_history import run_git
 from .secretstore import scan_lines
 from .textrules import scan_text
 
@@ -76,13 +76,6 @@ def identities(who: str) -> set[str]:
     return {x for x in out if x}
 
 
-def _git(repo: Path, *a: str) -> str:
-    r = subprocess.run(["git", "-C", str(repo), "-c", "core.quotepath=off", *a], capture_output=True, text=True, errors="replace", timeout=120)
-    if r.returncode:
-        raise ValueError(f"git {a[0]} 失败：{r.stderr.strip()[:200]}")
-    return r.stdout
-
-
 def parse_diff(text: str) -> dict[str, dict]:
     """{path: {added: [(line, text)], removed: [text], status}} from a unified diff."""
     out, cur, n = {}, None, 0
@@ -129,14 +122,14 @@ def _lookup(dep: str) -> tuple[str, str] | None:
     import urllib.error
     from datetime import datetime, timezone
 
-    from . import packages
+    from .package_download import PackageError, download
     eco, _, name = dep.partition(":")
     url = f"https://registry.npmjs.org/{name.replace('/', '%2F')}" if eco == "npm" else f"https://pypi.org/pypi/{name}/json"
     try:
-        d = json.loads(packages._get(url, 50_000_000))
+        d = json.loads(download(url, 50_000_000))
     except urllib.error.HTTPError as e:
         return ("missing", "公共仓库中不存在，可能是模型编造的名称") if e.code == 404 else ("unknown", f"查询失败 {e.code}")
-    except (OSError, ValueError, packages.PackageError) as e:
+    except (OSError, ValueError, PackageError) as e:
         return "unknown", f"查询失败 {type(e).__name__}"
     first = d["time"]["created"] if eco == "npm" else min((f["upload_time_iso_8601"] for r in d["releases"].values() for f in r), default=None)
     if not first:
@@ -192,8 +185,8 @@ def _new_dependencies(f: Found, repo: Path, base: str, head: str, path: str, sta
     name = Path(path).name
     if name not in ("package.json", "pyproject.toml") and not re.fullmatch(r"requirements.*\.txt", name):
         return
-    show = lambda rev: _git(repo, "show", f"{rev}:{path}")
-    old = dependencies(name, show(_git(repo, "merge-base", base, head).strip()) if status == "M" else "")
+    show = lambda rev: run_git(repo, "show", f"{rev}:{path}")
+    old = dependencies(name, show(run_git(repo, "merge-base", base, head).strip()) if status == "M" else "")
     new = dependencies(name, show(head) if status != "D" else "")
     for dep in sorted(set(new) - set(old)):
         hit = _lookup(dep) if online else None
@@ -206,8 +199,8 @@ def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approv
         if r.startswith("-"):
             raise ValueError("提交范围无效")
     f = Found()
-    log = [x.split("\x1f", 3) for x in _git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}").split("\x1e") if x.strip()]
-    diff = parse_diff(_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", f"{base}...{head}"))
+    log = [x.split("\x1f", 3) for x in run_git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}").split("\x1e") if x.strip()]
+    diff = parse_diff(run_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", f"{base}...{head}"))
     ai = _people(f, log, requester, approver)
     gone = added = 0
     for path, d in diff.items():

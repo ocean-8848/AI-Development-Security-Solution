@@ -11,7 +11,7 @@ import unicodedata
 
 from . import people
 from .keys import derive
-from .store import canonical, db, emit, new_id, rows, sha
+from .store import canonical, db, emit, joined, new_id, rows, sha
 
 # Required checks by kind of request (handbook PPL-04, PPL-05). All numbers are example values.
 KINDS = {
@@ -54,6 +54,11 @@ def payee_key(name) -> str:
 def _frozen(c, payee: str):
     key = payee_key(payee)
     return next((r for r in c.execute("SELECT payee, reason FROM oob_frozen") if payee_key(r[0]) == key), None)
+
+
+def frozen(payee: str) -> bool:
+    with db(SCHEMA) as c:
+        return _frozen(c, payee) is not None
 
 
 def _load(c, rid: str) -> dict:
@@ -238,6 +243,24 @@ def redeem(ticket: str, subject: dict) -> str:
     return _redeem(ticket, subject)
 
 
+def redeem_for_budget(ticket: str, subject: dict) -> str:
+    """Only for the budget ledger (spend.py): use the ticket of a budget order, in the transaction in which the ledger marks the order.
+    Every other ticket goes through redeem()."""
+    if not subject.get("grant"):
+        raise VerifyError("不是预算订单")
+    with joined():
+        return _redeem(ticket, subject)
+
+
+def cancel_for_budget(ids: list[str]) -> None:
+    """Only for the budget ledger: the grant is revoked, so the requests of its open orders end in the same transaction."""
+    with joined(SCHEMA) as c:
+        for rid in ids:
+            if not _load(c, rid)["subject"].get("grant"):
+                raise VerifyError("不是预算订单")
+            c.execute("UPDATE oob SET state='cancelled' WHERE id=?", (rid,))
+
+
 def _redeem(ticket: str, subject: dict) -> str:
     import hmac
     rid, _, mac = ticket.partition(".")
@@ -283,66 +306,3 @@ def listing() -> list[dict]:
     with db(SCHEMA) as c:
         ids = [x[0] for x in c.execute("SELECT id FROM oob ORDER BY created DESC LIMIT 200")]
     return [status(i) for i in ids]
-
-
-def register(sub) -> None:
-    p = sub.add_parser("verify", help="K22 关键操作带外核验")
-    s = p.add_subparsers(dest="action", required=True)
-    x = s.add_parser("request")
-    x.add_argument("kind", choices=sorted(KINDS))
-    x.add_argument("--by", required=True)
-    x.add_argument("--channel", choices=sorted(CHANNELS), required=True, help="收到请求的渠道")
-    x.add_argument("--subject", type=json.loads, required=True, help='JSON，例如 {"payee":"A","account":"…","amount":100}')
-    x = s.add_parser("contact", help="提出收款方回拨号码的登记或变更，需要另一人确认")
-    x.add_argument("payee")
-    x.add_argument("--phone", required=True)
-    x.add_argument("--by", required=True)
-    x = s.add_parser("confirm-contact", help="确认另一人提出的号码；变更在冷静期后生效")
-    x.add_argument("id")
-    x.add_argument("--by", required=True)
-    for n in ("callback", "approve", "release", "freeze", "show"):
-        x = s.add_parser(n)
-        x.add_argument("id")
-        if n in ("callback", "approve", "release", "freeze"):
-            x.add_argument("--by", required=True)
-        if n == "callback":
-            x.add_argument("--channel", default="phone")
-            x.add_argument("--result", choices=["confirmed", "denied", "unreachable"], required=True)
-        if n == "freeze":
-            x.add_argument("--reason", required=True)
-    s.add_parser("list")
-    from . import spend
-    spend.register(s)
-
-    def run(a) -> int:
-        if a.action == 'budget':
-            return spend.run(a)
-        if a.action == "request":
-            people.login(a.by)
-            rid = request(a.kind, a.by, a.channel, a.subject)
-            print(rid, "→ 回拨：", canonical(contact_for(rid)))
-        elif a.action == "contact":
-            people.login(a.by)
-            print(set_contact(a.payee, a.phone, a.by), "→ 需要另一人运行 verify confirm-contact")
-        elif a.action == "confirm-contact":
-            people.login(a.by)
-            print("生效时间：", time.strftime("%Y-%m-%d %H:%M", time.localtime(confirm_contact(a.id, a.by))))
-        elif a.action == "callback":
-            people.login(a.by)
-            print(callback(a.id, a.by, a.channel, a.result))
-        elif a.action == "approve":
-            r = status(a.id)
-            print(f"{r['kind']}  请求人 {r['requester']}  内容 {canonical(r['subject'])}")
-            people.login(a.by)
-            print("还缺：", "；".join(approve(a.id, a.by)["missing"]) or "无，可以放行")
-        elif a.action == "release":
-            people.login(a.by)
-            print(release(a.id, a.by))
-        elif a.action == "freeze":
-            people.login(a.by)
-            print("已冻结：", "、".join(freeze(a.id, a.by, a.reason)) or "没有未执行的请求；收款方已加入冻结名单")
-        else:
-            for r in [status(a.id)] if a.action == "show" else listing():
-                print(f"{r['id']}  {r['state']:<9}{r['kind']:<17}{canonical(r['subject'])}  {'；'.join(r['missing']) if r['state'] == 'waiting' else ''}")
-        return 0
-    p.set_defaults(fn=run)

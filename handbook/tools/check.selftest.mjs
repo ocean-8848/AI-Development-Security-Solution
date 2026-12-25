@@ -113,10 +113,13 @@ const CASES = [
   ...['agent-payments.md', 'axivow.md'].map(f => [`06 调研目录漏了 ${f}`, () => swap('docs/research/README.md', line('docs/research/README.md', `| [${f}]`), ''), `没有列出 docs/research/${f}`]),
 
   ...[['mcphub', '`gate`、`mcphub`', '`gate`'], ['aiclient', '`baseline`、`aiclient`', '`baseline`']].map(([c, a, b]) => [`07 P00 漏了 ${c}`, () => swap(P00, a, b), `命令 ${c} 已在 ${c}.py 中注册，但 P00 第 3 节没有写`, { sync: true }]),
-  ['07 P00 漏了公共入口 people', () => swap(P00, line(P00, '| `people` |'), ''), /命令 people 已在 people\.py 中注册/, { sync: true }],
-  ['07 代码增加了命令', () => swap(CLI + 'people.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    sub.add_parser("newcmd")\n'), /命令 newcmd 已在 people\.py 中注册/],
+  ['07 P00 漏了公共入口 people', () => swap(P00, line(P00, '| `people` |'), ''), /命令 people 已在 people_command\.py 中注册/, { sync: true }],
+  ['07 代码增加了命令', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    sub.add_parser("newcmd")\n'), /命令 newcmd 已在 people_command\.py 中注册/],
   ['07 P00 写了没有的命令', () => swap(P00, '`gate`、`mcphub`', '`gate`、`mcphub`、`gone`'), /写了命令 gone，但代码没有注册/, { sync: true }],
-  ['07 名称不是字面量的注册', () => swap(CLI + 'people.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    n = "newcmd"\n    sub.add_parser(n)\n'), /读不出注册的命令：people\.py/],
+  ['07 名称不是字面量的注册', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    n = "newcmd"\n    sub.add_parser(n)\n'), /读不出注册的命令：people_command\.py/],
+  ['07 模块注册了命令表没有的命令', () => swap(CLI + 'people_command.py', 'def register(sub) -> None:\n', 'def register(sub) -> None:\n    sub.add_parser("newcmd")\n'), /命令表与注册不一致：people_command\.py 注册了 newcmd/],
+  ['07 命令表写错了模块', () => swap(CLI + 'cli.py', '"shadow": ("shadow_command"', '"shadow": ("offboarding"'), /命令表与注册不一致：cli\.py 的 COMMANDS 写明 shadow 在 offboarding\.py 中/],
+  ['07 命令表有读不出的一行', () => swap(CLI + 'cli.py', '"shadow": ("shadow_command", "K02 影子 AI 发现")', '"shadow": SHADOW'), /读不出注册的命令：cli\.py 的 COMMANDS："shadow": SHADOW/],
   ['07 tools/README.md 的命令表过期', () => swap(P00, '`gate`、`mcphub`', '`gate`'), /tools\/README\.md 的派生内容过期/],
 
   ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],

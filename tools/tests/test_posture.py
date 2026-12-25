@@ -10,7 +10,7 @@ import pytest
 from conftest import approvals
 import yaml
 
-from adss import admission, baseline, cloudenv, deploy, gwaudit, modelfile, people, registry, runtime, runtime_probe, workflow
+from adss import admission, baseline, cloudenv, deploy, gwaudit, modelfile, offboarding, people, registry, runtime, runtime_probe, workflow
 from adss.checks import HIGH, MED
 from adss.models import Severity
 from adss.store import emit
@@ -449,7 +449,7 @@ def test_registry_owner_review_date_and_rollback(tmp_path, staff, monkeypatch):
         registry.renew("notes", "dev")
     registry.renew("notes", "rev")
     assert registry.install("notes", None, "claude", tmp_path / "q").is_dir()
-    people.deactivate("dev")
+    offboarding.deactivate("dev")
     assert registry.due()[0]["why"] == ["负责人 dev 已停用"]
     with pytest.raises(registry.RegistryError, match="负责人本人"):
         registry.transfer("notes", "eve", "eve")

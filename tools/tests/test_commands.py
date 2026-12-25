@@ -1,7 +1,9 @@
 """The commands that people read are the commands that the code has. This uses the parser that `adss` really starts; handbook/tools/check.mjs only reads the source text.
 
 1. P00 and the code name the same commands.
-2. Every `adss …` example in the handbook, the other Markdown pages, the YAML files, the hooks and the messages of the code can be parsed. Nothing is run.
+2. Every `adss …` example in the handbook, the other Markdown pages, the YAML and JSON files, the shell scripts, the image and the messages of the code can be parsed.
+   A command written as a list of words (["adss", "gate", …]) is an example too. Nothing is run.
+3. A file of a kind that this test does not read may not hold a command.
 
 How to write an example, so that this test can read it:
   <…>      a value that the reader fills in. "$VAR" is the same
@@ -22,6 +24,7 @@ import tokenize
 from pathlib import Path
 
 import pytest
+import yaml
 
 from adss import cli
 
@@ -30,18 +33,10 @@ P00 = ROOT / "handbook/products/P00-overview.md"
 VALUE = "1"  # stands for <…>, and is a valid text, path and number
 
 
-class Stop(Exception):
-    pass
-
-
 @pytest.fixture(scope="module")
 def parser():
-    """The real parser. It raises instead of ending the process, and accepts VALUE where only some words are allowed."""
-    seen, check = [], argparse.ArgumentParser._check_value
-
-    def grab(self, *_, **__):
-        seen.append(self)
-        raise Stop
+    """The parser of `adss`, with every module loaded. It raises instead of ending the process, and accepts VALUE where only some words are allowed."""
+    check = argparse.ArgumentParser._check_value
 
     def error(self, message):
         raise ValueError(f"{self.prog}: {message}")
@@ -51,13 +46,9 @@ def parser():
             check(self, action, v)
 
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(argparse.ArgumentParser, "parse_args", grab)
-        with pytest.raises(Stop):
-            cli.main()
-    with pytest.MonkeyPatch.context() as m:
         m.setattr(argparse.ArgumentParser, "error", error)
         m.setattr(argparse.ArgumentParser, "_check_value", value)
-        yield seen[0]
+        yield cli.parser(cli.COMMANDS)
 
 
 def _subs(p) -> dict:
@@ -151,23 +142,86 @@ def in_dockerfile(text: str):
         yield from in_sentence(m[0])
     for line in re.sub(r"\\\n\s*", " ", note.sub("", text)).split("\n"):
         if re.match(r"\s*FROM\s", line, re.I):  # a new stage starts without a command
-            yield from in_words(start)
+            yield from in_words(start.get("ENTRYPOINT", []) + start.get("CMD", []))
             start = {}
         m = re.match(r"\s*(CMD|ENTRYPOINT)\s+(\[.*\])\s*$", line, re.I)
         if m:
             start[m[1].upper()] = json.loads(m[2])
         else:
             yield from in_sentence(line)
-    yield from in_words(start)
+    yield from in_words(start.get("ENTRYPOINT", []) + start.get("CMD", []))
 
 
-def in_words(start: dict):
-    words = start.get("ENTRYPOINT", []) + start.get("CMD", [])
-    if words and Path(words[0]).name == "adss":
-        yield shlex.join(words[1:])
+STARTER = re.compile(r"uvx?|env|python[\d.]*")  # programs that start the program named after them
+
+
+def argv(words: list) -> str | None:
+    """The example in a command that is written as a list of words. None when the list starts another program."""
+    words = [w if isinstance(w, str) else VALUE for w in words]
+    for i, w in enumerate(words):
+        if w == "adss.cli" and words[i - 1:i] == ["-m"] or Path(w).name == "adss" and (i == 0 or STARTER.fullmatch(Path(words[0]).name) and words[i - 1] != "--project"):
+            return shlex.join(words[i + 1:])
+    return None
+
+
+def in_words(words: list):
+    if (e := argv(words)) is not None:
+        yield e
     else:
         for w in words:
-            yield from in_sentence(w)
+            yield from in_sentence(str(w))
+
+
+def in_data(x):
+    """Lists of words in parsed YAML or JSON. An entrypoint and a command, or a command and its arguments, are one command."""
+    if isinstance(x, dict):
+        rest = dict(x)
+        for first, then in (("entrypoint", "command"), ("command", "args")):
+            a, b = (([v] if isinstance(v := x.get(k), str) and " " not in v else v) for k in (first, then))
+            if isinstance(a, list) and a and all(isinstance(w, (str, int, float)) for w in a):
+                more = b if isinstance(b, list) else []
+                if (e := argv([*a, *more])) is not None:
+                    yield e
+                    rest.pop(first), rest.pop(then, None)
+                    break
+        for v in rest.values():
+            yield from in_data(v)
+    elif isinstance(x, list):
+        if (e := argv([w if isinstance(w, str) else None for w in x])) is not None:
+            yield e
+        else:
+            for v in x:
+                yield from in_data(v)
+
+
+class AnyTag(yaml.SafeLoader):
+    """GitLab has its own tags, such as !reference. Their content is read like other content."""
+
+
+AnyTag.add_multi_constructor("", lambda load, tag, node: load.construct_mapping(node, True) if isinstance(node, yaml.MappingNode) else load.construct_sequence(node, True) if isinstance(node, yaml.SequenceNode) else node.value)
+
+
+def in_script(text: str):
+    """A shell script or a YAML file as text. A line that ends in a backslash goes on in the next one."""
+    yield from in_sentence(re.sub(r"\s*\\\n\s*", " ", text))
+
+
+def in_yaml(text: str):
+    yield from in_script(text)
+    for doc in yaml.load_all(text, AnyTag):
+        yield from in_data(doc)
+
+
+def in_json(text: str):
+    def strings(x):
+        if isinstance(x, (dict, list)):
+            for v in x.values() if isinstance(x, dict) else x:
+                yield from strings(v)
+        elif isinstance(x, str):
+            yield from in_script(x)
+    data = json.loads(text)
+    yield from strings(data)
+    yield from in_data(data)
 
 
 def in_python(text: str):
@@ -179,31 +233,49 @@ def in_python(text: str):
             yield from in_sentence("".join(v.value if isinstance(v, ast.Constant) else "<value>" for v in n.values))
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs | parts:
             yield from in_sentence(n.value)
+        elif isinstance(n, (ast.List, ast.Tuple)) and len(n.elts) > 1 and (e := argv([v.value if isinstance(v, ast.Constant) else None for v in n.elts])) is not None:
+            yield e
     for t in tokenize.generate_tokens(io.StringIO(text).readline):
         if t.type == tokenize.COMMENT:
             yield from in_sentence(t.string)
 
 
-def examples():
-    """(file, example, is a bare name accepted)"""
-    # What a commit holds or could hold. Samples are test input, dist is generated, and the research notes tell about other projects and earlier versions
+def reader(rel: str):
+    """(how to read this file, is a bare name accepted), or None for a file that holds no example."""
+    f = Path(rel)
+    if f.suffix == ".md":
+        return in_markdown, True
+    if f.suffix == ".py":
+        return (in_python, True) if rel.startswith(("tools/src/", "tools/examples/")) else None
+    if f.name == "Dockerfile" or f.suffix == ".Dockerfile":
+        return in_dockerfile, False
+    return {".yaml": (in_yaml, False), ".yml": (in_yaml, False), ".sh": (in_script, False), ".json": (in_json, True)}.get(f.suffix)
+
+
+def files():
+    """What a commit holds or could hold. Samples are test input, dist is generated, and the research notes tell about other projects and earlier versions."""
     out = subprocess.run(["git", "ls-files", "-z", "-c", "-o", "--exclude-per-directory=.gitignore"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     for rel in sorted(set(filter(None, out.split("\0")))):
-        f = ROOT / rel
-        if rel.startswith(("tools/samples/", "handbook/dist/", "docs/research/", ".claude/")) or not f.is_file():
-            continue
-        if f.suffix == ".md":
-            found, names = in_markdown, True
-        elif f.suffix == ".py" and rel.startswith(("tools/src/", "tools/examples/")):
-            found, names = in_python, True
-        elif f.name == "Dockerfile" or f.suffix == ".Dockerfile":
-            found, names = in_dockerfile, False
-        elif f.suffix in (".yaml", ".yml", ".sh") or rel.startswith("tools/hooks/"):
-            found, names = in_sentence, False
-        else:
-            continue
-        for e in found(f.read_text(encoding="utf-8")):
-            yield rel, e, names
+        if not rel.startswith(("tools/samples/", "handbook/dist/", "docs/research/", ".claude/", "tools/tests/")) and (ROOT / rel).is_file():
+            yield rel
+
+
+def examples():
+    """(file, example, is a bare name accepted)"""
+    for rel in files():
+        if how := reader(rel):
+            for e in how[0]((ROOT / rel).read_text(encoding="utf-8")):
+                yield rel, e, how[1]
+
+
+# These files start `adss` themselves. An example that is not found there is a command that nobody checks
+STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, ".github/workflows/adss.yml": 1}
+
+
+def unread(text: str) -> str:
+    """A command in a file of a kind that has no reader."""
+    m = re.search(rf"(?<![\w./-])adss[\"',\s]+(?:{'|'.join(cli.COMMANDS)})(?![\w-])", text)
+    return m[0] if m else ""
 
 
 def test_every_example_can_be_parsed(parser):
@@ -211,7 +283,13 @@ def test_every_example_can_be_parsed(parser):
     bad = [f"{f}：adss {e}\n    {why}" for f, e, names in found if (why := problem(parser, e, names))]
     assert not bad, "\n" + "\n".join(bad)
     assert {Path(f).suffix for f, *_ in found} >= {".md", ".py", ".yaml", ".yml", ".json"} and len(found) > 200, "the examples are not found any more"
+    assert {f: n for f, least in STARTS.items() if (n := sum(f == g for g, *_ in found)) < least} == {}, "a file that starts adss is not checked"
     assert [e for f, e, _ in found if f == "tools/deploy/Dockerfile"] == ["mr-audit serve --help"], "the command of the image is not checked"
+
+
+def test_no_command_in_a_file_that_is_not_read():
+    text = lambda f: (ROOT / f).read_bytes().decode("utf-8", "replace")
+    assert {f: x for f in files() if not reader(f) and (x := unread(text(f)))} == {}
 
 
 # ---------- the check fails when it should ----------
@@ -254,3 +332,33 @@ def test_the_command_of_an_image_is_found(text, want):
 
 def test_a_wrong_command_of_an_image_fails(parser):
     assert "invalid choice" in problem(parser, next(in_dockerfile('CMD ["adss", "mr-audit", "gone"]')), names=False)
+
+
+@pytest.mark.parametrize("read,text", [
+    (in_yaml, "command: [adss, gone, --x]"), (in_yaml, "a:\n  - command:\n      - /app/bin/adss\n      - gone\n      - --x\n"), (in_yaml, "entrypoint: [adss]\ncommand: [gone, --x]"),
+    (in_yaml, "containers: [{command: [adss], args: [gone, --x]}]"), (in_yaml, "command: adss\nargs: [gone, --x]"), (in_yaml, "x: !reference [a, b]\nscript:\n  - adss gone --x\n"),
+    (in_yaml, "run: |\n  adss gone \\\n    --x\n"), (in_yaml, "command: [uv, run, --frozen, adss, gone, --x]"), (in_script, "exec adss gone \\\n  --x\n"),
+    (in_json, '{"mcpServers": {"a": {"command": "adss", "args": ["gone", "--x"]}}}'), (in_json, '{"hooks": [{"command": "X=\\"a\\" uv run adss gone --x"}]}'), (in_json, '{"run": ["adss", "gone", "--x"]}'),
+    (in_python, "run(['adss', 'gone', '--x'])"), (in_python, "run([sys.executable, '-m', 'adss.cli', 'gone', '--x'])"), (in_python, "run(('uv', 'run', 'adss', 'gone', '--x'))")])
+def test_a_command_is_found_however_it_is_written(parser, read, text):
+    found = list(read(text))
+    assert found == ["gone --x"]
+    assert "invalid choice" in problem(parser, found[0], names=False)
+
+
+def test_a_value_that_the_code_puts_in_is_a_value():
+    assert list(in_python("run(['adss', 'scan', str(path), '--llm', 'off'])")) == ["scan 1 --llm off"]
+
+
+def test_a_list_for_another_program_is_not_ours():
+    assert list(in_yaml("command: [grep, adss, file]\nstages: [adss-audit]\nargs: [--project, adss]")) == []
+
+
+@pytest.mark.parametrize("text", ['run = "adss gate run x"', '["adss", "gate"]', "$ adss   mr-audit serve"])
+def test_a_command_in_an_unknown_kind_of_file_is_seen(text):
+    assert unread(text)
+
+
+@pytest.mark.parametrize("text", ['name = "adss-tools"', "src/adss/gate.py", "adss.cli:main", "adss gateway"])
+def test_other_uses_of_the_name_are_not_commands(text):
+    assert not unread(text)

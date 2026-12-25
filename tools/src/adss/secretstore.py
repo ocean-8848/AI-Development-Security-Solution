@@ -1,7 +1,6 @@
 """K11 secrets: an encrypted vault with leases, a broker that injects at call time, and a scanner for every AI carrier."""
 from __future__ import annotations
 
-import getpass
 import hmac
 import json
 import math
@@ -9,7 +8,6 @@ import os
 import re
 import secrets
 import subprocess
-import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -17,9 +15,9 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .guard import SECRETS
 from .keys import derive
-from .models import SKIP_DIRS, Finding, Severity, printable
+from .models import SKIP_DIRS, Finding, Severity
+from .redaction import SECRETS
 from .store import db, emit, new_id, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT);
@@ -276,73 +274,3 @@ def scan_history(repo: Path, limit: int = 2000) -> list[tuple[Finding, str]]:
                     known.add((fp, name))
                     out.append((f, fp))
     return out
-
-
-def register(sub) -> None:
-    from . import appsecrets
-    p = sub.add_parser("secrets", help="K11 密钥库、轮换、清单审计、用量对账和密钥扫描")
-    s = p.add_subparsers(dest="action", required=True)
-    x = s.add_parser("put", help="保存或轮换。值从终端或标准输入读取，不作为参数")
-    x.add_argument("name")
-    x.add_argument("--agent", action="append", required=True)
-    x.add_argument("--max-age", type=int, default=90, help="轮换周期（天）")
-    x.add_argument("--grace", type=int, default=24, help="轮换后旧值可以恢复的时间（小时）")
-    x.add_argument("--tenant", default="", help="客户自带的密钥：客户编号")
-    for k, h in (("asset", "AI 应用"), ("env", "环境：dev、test、prod"), ("owner", "负责人"), ("provider", "提供方"), ("upstream", "提供方控制台中的密钥编号，不是值"),
-                 ("revoke", "吊销地址或步骤"), ("cap", "提供方设置的月消费上限")):
-        x.add_argument(f"--{k}", help=h)
-    x = s.add_parser("disable")
-    x.add_argument("name")
-    x.add_argument("--reason", required=True)
-    s.add_parser("rollback", help="新值不可用时恢复旧值").add_argument("name")
-    s.add_parser("retired", help="等待在提供方吊销的旧值")
-    s.add_parser("revoked", help="确认旧值已在提供方吊销").add_argument("id")
-    s.add_parser("purge-tenant", help="删除一个客户的全部密钥").add_argument("tenant")
-    s.add_parser("overdue")
-    x = s.add_parser("scan")
-    x.add_argument("path", type=Path)
-    x.add_argument("--history", action="store_true", help="同时扫描 Git 历史")
-    x.add_argument("--baseline", type=Path, help="已处理发现的指纹文件")
-    x.add_argument("--write-baseline", action="store_true")
-    appsecrets.add_actions(s)
-
-    def run(a) -> int:
-        if a.action in appsecrets.ACTIONS:
-            return appsecrets.ACTIONS[a.action](a)
-        if a.action == "put":
-            put(a.name, getpass.getpass("密钥的值：") if sys.stdin.isatty() else sys.stdin.read().strip(), a.agent, a.max_age, a.tenant, a.grace * 3600,
-                **{k: getattr(a, k) for k in META if getattr(a, k)})
-        elif a.action == "disable":
-            print("已停用。24 小时内使用过它的 Agent：", "、".join(disable(a.name, a.reason)) or "无")
-            print("还要在提供方吊销。停用保险库中的条目不会让已泄露的值失效")
-        elif a.action == "rollback":
-            rollback(a.name)
-            print("已恢复旧值。失败的新值仍要在提供方吊销")
-        elif a.action == "retired":
-            for r in retired():
-                print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'failed': '不可用'})[r['state']]}  提供方编号 {r['upstream'] or '未登记'}")
-        elif a.action == "revoked":
-            confirm_revoked(a.id)
-        elif a.action == "purge-tenant":
-            print(f"已删除 {purge_tenant(a.tenant)} 个密钥。提醒客户在提供方吊销")
-        elif a.action == "overdue":
-            for r in overdue():
-                print(f"{r['name']}  {(time.time() - r['rotated']) / 86400:.0f} 天未轮换")
-        else:
-            skipped = []
-            found = scan_tree(a.path, skipped) + (scan_history(a.path) if a.history else [])
-            known = set(json.loads(a.baseline.read_text())) if a.baseline and a.baseline.exists() else set()
-            if a.write_baseline and a.baseline:
-                a.baseline.write_text(json.dumps(sorted(known | {fp for _, fp in found}), indent=1))
-                print(f"基线已写入 {len(found)} 条")
-                return 0
-            new = [(f, fp) for f, fp in found if fp not in known]
-            for f, fp in new:
-                print(f"[{f.severity.name}] {f.rule}  {f.file}:{f.line}  {f.evidence}  指纹 {fp}")
-            print(f"发现 {len(new)} 处" + (f"，基线忽略 {len(found) - len(new)} 处" if known else ""))
-            if skipped:
-                print(f"没有扫描 {len(skipped)} 个文件（大于 2 MB、二进制或无法读取），例如 {'、'.join(map(printable, skipped[:3]))}")
-            emit("secret_scan", "secrets", found=len(new), skipped=len(skipped), history=a.history)
-            return 2 if new else 0
-        return 0
-    p.set_defaults(fn=run)

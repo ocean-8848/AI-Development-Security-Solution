@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from adss import codestd, gitlab, mraudit
+from adss import codestd, gitlab, mr_audit_command, mraudit
 from adss.llm import JudgeUnavailable
 from adss.store import Audit
 
@@ -666,7 +666,7 @@ def test_a_receipt_is_printed_as_soon_as_a_project_is_done(broken):
 def test_mode_is_advise_unless_asked():
     import argparse
     p = argparse.ArgumentParser()
-    mraudit.register(p.add_subparsers())
+    mr_audit_command.register(p.add_subparsers())
     group = next(a for a in p._actions[-1].choices["mr-audit"]._actions if a.dest == "action")
     said = next(c.help for c in group._choices_actions if c.dest == "setup")
     assert "并打开合并检查" not in said and "只有 --mode gate" in said

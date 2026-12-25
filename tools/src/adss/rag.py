@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from . import dlp, guard, people
+from .redaction import redact_sensitive
 from .store import canonical, db, emit, new_id, rows, sha
 from .textrules import normalise
 
@@ -161,7 +162,7 @@ def build_prompt(hits: list[dict]) -> tuple[str, str]:
     body = []
     for h in hits:
         # The title is document content too: redacted again (rows stored before titles were checked) and marked the same way.
-        title = guard.redact_sensitive(normalise(h["title"]))[0][:80]
+        title = redact_sensitive(normalise(h["title"]))[0][:80]
         text = h["text"]
         if h["trust"] >= "T3":
             text, title = re.sub(r"\s+", mark, text.strip()), re.sub(r"\s+", mark, title.strip())
@@ -259,7 +260,7 @@ def remember(person: str, text: str, session_trust: str) -> str:
         raise RagError("内容含指令性文字")
     mid = new_id("MEM")
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO rag_memory VALUES(?,?,?,?)", (mid, person, guard.redact_sensitive(text)[0], time.time()))
+        c.execute("INSERT INTO rag_memory VALUES(?,?,?,?)", (mid, person, redact_sensitive(text)[0], time.time()))
         c.execute("INSERT INTO rag_memory_trust VALUES(?,?)", (mid, session_trust))
     return mid
 

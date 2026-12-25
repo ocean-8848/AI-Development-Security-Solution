@@ -80,6 +80,11 @@ def unsettled(person: str) -> list[dict]:
     return [x for x in items(person) if x["state"] == OPEN]
 
 
+def deactivate(person: str) -> list[dict]:
+    """The person leaves. Returns the items that still need a result."""
+    return people.deactivate(person, unsettled)
+
+
 def transfer(kind: str, item: str, to: str, by: str) -> str:
     """Hand an item over. An identity in use gets a new client secret, which is returned: the old owner may know the old one."""
     x = _item(kind, item)

@@ -16,12 +16,16 @@ export function declared(p00) {
   };
 }
 
-/** From the code: command → module, for every module that cli.py loads. Every use of the parser in register() must be one of the two known forms with a literal name. */
+/** From the code: command → module, for every module in the table COMMANDS of cli.py. Every use of the parser in register() must be one of the two known forms with a literal name.
+ *  `differing`: what the table and the modules do not say in the same way. cli.py loads a module only because the table names it. */
 export function registered(src) {
-  const commands = new Map(), unreadable = [];
-  const modules = [...(readFileSync(join(src, 'cli.py'), 'utf8').match(/^COMPONENTS = \[([\s\S]*?)\]/m)?.[1] ?? '').matchAll(/"(\w+)"/g)].map(m => m[1]);
-  if (!modules.length) unreadable.push('cli.py 的 COMPONENTS');
-  for (const name of modules) {
+  const commands = new Map(), unreadable = [], differing = [], table = new Map();
+  for (const l of (readFileSync(join(src, 'cli.py'), 'utf8').match(/^COMMANDS = \{\n([\s\S]*?)^\}/m)?.[1] ?? '').split('\n').filter(l => l.trim() && !/^\s*#/.test(l))) {
+    const m = l.match(/^\s*"([a-z][a-z-]*)": \("(\w+)", ".*"\),$/);
+    if (m) table.set(m[1], `${m[2]}.py`); else unreadable.push(`cli.py 的 COMMANDS：${l.trim()}`);
+  }
+  if (!table.size) unreadable.push('cli.py 的 COMMANDS');
+  for (const name of new Set([...table.values()].map(f => f.slice(0, -3)))) {
     const file = `${name}.py`, code = existsSync(join(src, file)) ? readFileSync(join(src, file), 'utf8').replace(/^[ \t]*#.*$/gm, '') : '';
     const [, arg, body] = code.match(/^def register\((\w+)[^)]*\)[^\n]*:\n((?:[ \t].*\n|\n)*)/m) ?? [];
     const uses = arg ? [...body.matchAll(new RegExp(`(?<![\\w.])${arg}(?!\\w)`, 'g'))] : [];
@@ -32,5 +36,7 @@ export function registered(src) {
       if (c) commands.set(c, file); else unreadable.push(`${file}：${body.slice(u.index, body.indexOf('\n', u.index)).trim()}`);
     }
   }
-  return { commands, unreadable };
+  for (const [c, f] of table) if (commands.get(c) !== f) differing.push(`cli.py 的 COMMANDS 写明 ${c} 在 ${f} 中，但 ${f} 没有注册它`);
+  for (const [c, f] of commands) if (!table.has(c)) differing.push(`${f} 注册了 ${c}，但 cli.py 的 COMMANDS 没有写`);
+  return { commands, unreadable, differing };
 }

@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import intent
 from .keys import derive
-from .guard import redact_sensitive
+from .redaction import redact_sensitive
 from .store import canonical, db, emit, new_id, now_iso, rows
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS sess(id TEXT PRIMARY KEY, user TEXT, agent TEXT, given TEXT, inferred INTEGER, segment INTEGER, turns INTEGER, first REAL, last REAL);
@@ -45,6 +45,21 @@ def _key(home: str, master: str) -> bytes:  # one read of the file for each stat
 def _mac(*parts: str) -> str:
     """Keyed, so a short message such as 好的 cannot be found by hashing guesses."""
     return hmac.digest(_key(os.environ.get("ADSS_HOME", ""), os.environ.get("ADSS_MASTER_KEY", "")), canonical(parts).encode("utf-8", "surrogatepass"), "sha256")[:16].hex()
+
+
+def person_tag(user: str) -> str:
+    """The same person always gets the same tag. Nobody can find the name from it."""
+    return _mac("person", user)
+
+
+def actions(since: float, until: float, user: str | None = None, action: str | None = None) -> list[dict]:
+    """The stored calls that a norm speaks about, oldest first; of everybody, or of one person and one action."""
+    sql, args = "SELECT * FROM intents WHERE action<>'' AND at BETWEEN ? AND ?", [since, until]
+    for name, value in (("user", user), ("action", action)):
+        if value is not None:
+            sql, args = f"{sql} AND {name}=?", [*args, value]
+    with db(SCHEMA) as c:
+        return rows(c.execute(f"{sql} ORDER BY at, rowid", args))
 
 
 def _text(content) -> str:

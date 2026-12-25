@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 
 from .checks import CRIT, HIGH, LOW, MED, Found, command, files, line_of, read, yaml_docs
+from .compose_config import environment
 from .secretstore import scan_lines
 from .store import Audit
 from .textrules import host_matches
@@ -68,11 +69,6 @@ def dockerfile(text: str, file: str) -> Found:
     return f
 
 
-def _env(svc: dict) -> dict[str, str]:
-    e = svc.get("environment") or {}
-    return {str(k): "" if v is None else str(v) for k, v in (e.items() if isinstance(e, dict) else (x.partition("=")[::2] for x in map(str, e)))}
-
-
 def compose(text: str, file: str) -> Found:
     f = Found()
     data = yaml.safe_load(text) or {}
@@ -100,7 +96,7 @@ def compose(text: str, file: str) -> Found:
             spec = f"{port.get('host_ip', '')}:{port.get('published', '')}:{port.get('target', '')}" if isinstance(port, dict) else str(port)
             if ai and not re.match(r"(127\.0\.0\.1|localhost|\[::1\]):", spec):
                 add("B014", HIGH, f"{ai[0]} 的端口对所有网卡开放", spec, "CLD-09")
-        for k, v in _env(svc).items():
+        for k, v in environment(svc).items():
             if re.search(r"(?i)(secret|token|password|api_?key|master_key|salt)", k) and len(v) >= 4 and not v.startswith("$") and not re.search(r"_FILE$", k):
                 add("B015", HIGH, "部署文件中有明文密钥或默认口令", k, "CLD-02")
             elif m := re.search(r"\$\{\w+:-([^}]{4,})\}", v):
@@ -108,7 +104,7 @@ def compose(text: str, file: str) -> Found:
                     add("B016", HIGH, "密钥带公开的默认值：没有配置时就用默认值", f"{k} 默认 {m[1][:3]}…", "CLD-34")
         if ai and not ({*(svc.get("networks") or [])} & nets) and svc.get("network_mode") != "none":
             add("B017", MED, "没有接入 internal 网络，容器可以访问任意外部地址", f"networks: {list(svc.get('networks') or ['default'])}", "CLD-10")
-        if re.search(r"trust[-_]remote[-_]code|OLLAMA_ORIGINS=\*", f"{svc.get('command', '')} {' '.join(f'{k}={v}' for k, v in _env(svc).items())}"):
+        if re.search(r"trust[-_]remote[-_]code|OLLAMA_ORIGINS=\*", f"{svc.get('command', '')} {' '.join(f'{k}={v}' for k, v in environment(svc).items())}"):
             add("B005", HIGH, "加载远程代码或放开跨域来源", svc.get("command") or "OLLAMA_ORIGINS=*", "MDL-04")
     return f
 

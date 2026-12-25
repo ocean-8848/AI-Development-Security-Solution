@@ -4,13 +4,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import sys
 import unicodedata
 from pathlib import Path
 
 from . import instruction_files
 from .llm import option
+from .shell_syntax import SHELLS, inline_code, segments, strip_wrappers
 
 _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
 _CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$"
@@ -22,43 +22,13 @@ _GATE_SELF_APPROVE = re.compile(r"\badss\b[\s\S]{0,120}?(?:\bgate\b[\s\S]{0,80}?
 _DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
 _MENTIONS_CONFIG = re.compile(r"\.claude/settings(?:\.local)?\.json|\.claude\.json|\.mcp\.json|\.codex/(?:config\.toml|hooks\.json)|"
                               r"\.(?:claude|agents|codex)/(?:skills|rules|commands|agents)\b|(?<![\w-])(?:claude|agents)\.md\b", re.I)
-_SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "fish")
 # Programs that run code given as an argument. A command that hands them protected paths is not checked token by
 # token: the code can build any path. Same-user hooks cannot stop that in general (see handbook P03, K03 limits).
 _INTERPRETERS = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl[\d.]*|ruby|php[\d.]*|lua|osascript|sqlite3|awk|gawk|jq|"
                            r"pwsh|powershell|uv|uvx|pipx)$", re.I)
 _MAX_COMMAND = 100_000
 _MAX_DEPTH = 4
-_SEPARATORS = {";", "&&", "||", "|", "&", "\n", "(", ")", "|&"}
 _REMOTE_HELP = "请改用安全安装命令，它会先隔离扫描，再安装扫描过的副本：adss install "
-
-
-def _segments(command: str) -> list[list[str]]:
-    lex = shlex.shlex(command.replace("\\\n", " ").replace("\n", " ; "), posix=True, punctuation_chars=";&|()<>")
-    lex.whitespace_split = True
-    out: list[list[str]] = [[]]
-    for tok in lex:
-        if tok in _SEPARATORS or tok and not tok.strip(";&|()"):  # shlex joins neighbours: ");" and "&&(" are one token
-            out.append([])
-        else:
-            out[-1].append(tok)
-    return [s for s in out if s]
-
-
-# options of a wrapper that take a value; the other options stand alone
-_WRAPPER_VALUES = {"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T"}, "doas": {"-u", "-C"}, "timeout": {"-s", "-k"}, "gtimeout": {"-s", "-k"}, "nice": {"-n"},
-                   "stdbuf": {"-i", "-o", "-e"}, "env": {"-u", "-C", "-S"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-s", "-E"}}
-
-
-def _strip(seg: list[str]) -> list[str]:
-    while seg and (re.match(r"\w+=", seg[0]) or seg[0] in ("sudo", "doas", "command", "builtin", "env", "exec", "nohup", "time",
-                                                           "nice", "stdbuf", "xargs", "caffeinate", "timeout", "gtimeout")):
-        wrapper, seg = seg[0], seg[1:]
-        while wrapper in _WRAPPER_VALUES and seg and seg[0].startswith("-"):  # sudo -u deploy vercel
-            seg = seg[2:] if seg[0] in _WRAPPER_VALUES[wrapper] else seg[1:]
-        if wrapper in ("timeout", "gtimeout"):
-            seg = seg[1:]  # the duration
-    return seg
 
 
 def _fold(text: str) -> str:
@@ -100,17 +70,6 @@ def _resolve(p: str, cwd: Path) -> Path:
     return (cwd / Path(p).expanduser())
 
 
-def _inline_code(args: list[str]) -> str | None:
-    """The command string of `sh -c CMD`, also with merged short options such as -lc, -ec or -xc."""
-    for i, a in enumerate(args):
-        if a == "--":
-            return None
-        if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a) and not a.startswith("--"):
-            rest = [x for x in args[i + 1:] if not x.startswith("-") or x == "-"]
-            return rest[0] if rest else ""
-    return None
-
-
 def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
     """Return actions: ('deny', reason) | ('ask', reason) | ('scan', path, component).
 
@@ -128,7 +87,7 @@ def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
     if _DISABLE_GUARDS.search(folded):
         actions.append(("ask", "命令包含关闭 Hook 或权限确认的配置"))
     try:
-        segs = [_strip(s) for s in _segments(command)]
+        segs = [strip_wrappers(s) for s in segments(command)]
     except ValueError:
         if PROTECTED.search(folded) or re.search(r"\.claude|\.codex|\.agents|\.mcp\.json", folded):
             actions.append(("ask", "无法解析命令，且命令涉及 Agent 配置或 Skill 目录"))
@@ -144,7 +103,7 @@ def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
             continue
         if _is_state(str(cwd), cwd):
             actions.append(("deny", "Agent 不能在 adss 的状态目录中执行命令"))
-        if exe in _SHELLS and (code := _inline_code(args)) is not None:
+        if exe in SHELLS and (code := inline_code(args)) is not None:
             actions += check_bash(code, cwd, depth + 1)
             continue
         if exe == "eval" and args:

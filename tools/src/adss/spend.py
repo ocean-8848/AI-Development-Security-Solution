@@ -8,8 +8,7 @@ from . import identity, people, verify
 from .gate import MATRIX
 from .store import db, emit, new_id, rows
 
-SCHEMA = verify.SCHEMA + '''
-CREATE TABLE IF NOT EXISTS spend_grants(id TEXT PRIMARY KEY, agent TEXT, payee TEXT, account TEXT,
+SCHEMA = '''CREATE TABLE IF NOT EXISTS spend_grants(id TEXT PRIMARY KEY, agent TEXT, payee TEXT, account TEXT,
  unit TEXT, ceiling INTEGER, per_order INTEGER, expires INTEGER, revoked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS spend_orders(id TEXT PRIMARY KEY, gid TEXT, ref TEXT, amount INTEGER,
  trust TEXT, requester TEXT, state TEXT, settlement TEXT UNIQUE, delivery TEXT UNIQUE, UNIQUE(gid,ref));
@@ -49,7 +48,7 @@ def _check(c, gid, token, requester):
     claims = identity.check(token, 'adss-spend', 'spend:request')
     if claims['act']['sub'] != g['agent'] or claims.get('sub') not in (g['agent'], requester):
         raise ValueError('代理或委托人不匹配')
-    if g['revoked'] or time.time() >= g['expires'] or verify._frozen(c, g['payee']):
+    if g['revoked'] or time.time() >= g['expires'] or verify.frozen(g['payee']):
         raise ValueError('已撤销、已过期或商户被冻结')
     return g
 
@@ -91,7 +90,7 @@ def submit(rid, ticket, token):
         people.get(order['requester'])
         subject = dict(grant=g['id'],ref=order['ref'],agent=g['agent'],payee=g['payee'],account=g['account'],
                        amount=order['amount'],unit=g['unit'],trust=order['trust'])
-        verify._redeem(ticket, subject)
+        verify.redeem_for_budget(ticket, subject)
         c.execute("UPDATE spend_orders SET state='pending' WHERE id=?", (rid,))
         emit('spend_pending', 'verify', order=rid, grant=g['id'])
 
@@ -101,7 +100,7 @@ def revoke(gid, by):
     with db(SCHEMA) as c:
         _get(c,gid)
         c.execute('UPDATE spend_grants SET revoked=1 WHERE id=?',(gid,))
-        c.execute("UPDATE oob SET state='cancelled' WHERE id IN (SELECT id FROM spend_orders WHERE gid=? AND state='reserved')", (gid,))
+        verify.cancel_for_budget([r['id'] for r in c.execute("SELECT id FROM spend_orders WHERE gid=? AND state='reserved'", (gid,))])
         c.execute("UPDATE spend_orders SET state='cancelled' WHERE gid=? AND state='reserved'",(gid,))
         emit('spend_revoked','verify',grant=gid,user=by)
 

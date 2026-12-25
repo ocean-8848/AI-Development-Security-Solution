@@ -10,8 +10,8 @@ from pathlib import Path
 import yaml
 
 from .checks import HIGH, LOW, MED, Found, command, files, read
-from .guard import SECRETS
 from .models import printable
+from .redaction import SECRETS
 
 _HUMAN = re.compile(r"human[-_]?input|approval|sendandwait", re.I)
 _HEADER_KEY = re.compile(r"(?i)\bbearer\s+[a-z0-9._~+/-]{16,}|\b(x-)?api-key\b[\"\s:,]*(\"value\":\s*\")?[a-z0-9._-]{16,}")

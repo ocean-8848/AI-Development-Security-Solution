@@ -24,6 +24,7 @@ from . import guard, secretstore
 from .llm import option
 from .models import Verdict, home, printable
 from .people import at_terminal, human_confirms, human_types, login, record_approval
+from .redaction import redact_object
 from .scan import scan_tools, show, tool_fingerprint
 from .store import Audit, canonical, db, in_transaction, rows, sha
 
@@ -552,7 +553,7 @@ class Engine:
         if d.action in ("allow", "allow_log") and tp.store not in (None, NO_STORE) and (_writes(tp) or tp.writes is None):
             self.state.lower_source("store", tp.store, self.trust)  # before the write, so that a crash cannot lose it
         self.audit.write(event="decision", session=self.session, **({"task": self.task} if self.task is not None else {}), agent=self.policy.agent, tool=tool,
-                         args=guard.redact_object(args), args_sha256=sha(canonical(args)),
+                         args=redact_object(args), args_sha256=sha(canonical(args)),
                          trust=d.trust, risk=d.risk, action=d.action, reasons=d.reasons, approval=d.approval)
         return d
 

@@ -2,7 +2,7 @@ import json
 import plistlib
 from argparse import ArgumentParser
 
-from adss import fleet_history, fleet_local, shadow
+from adss import fleet_history, fleet_local, shadow_command
 from adss.fleet import inventory
 
 
@@ -37,7 +37,7 @@ def test_metadata_and_policy(tmp_path, monkeypatch):
     raw = fleet_local.collect(tmp_path, [tmp_path], str(tmp_path))
     monkeypatch.setattr(fleet_local,'current',lambda:raw.copy())
     p = ArgumentParser()
-    shadow.register(p.add_subparsers())
+    shadow_command.register(p.add_subparsers())
     policy = tmp_path/'rules.json'
     args = p.parse_args(['shadow','local','--policy',str(policy)])
     policy.write_text('{"approved":["client:Codex-cli@2.1","client:ChatGPT-desktop@unknown"]}')

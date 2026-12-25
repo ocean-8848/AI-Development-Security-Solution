@@ -154,7 +154,7 @@ class _Recorder(egress.Proxy):
         super().__init__(cfg)
         self.log = log
 
-    async def _client(self, r, w, rec=None):
+    async def serve_client(self, r, w, rec=None):
         head, rec = b"", {}
         real = r.readuntil
 
@@ -164,7 +164,7 @@ class _Recorder(egress.Proxy):
             return head
         r.readuntil = tee
         try:
-            await super()._client(r, w, rec)
+            await super().serve_client(r, w, rec)
         finally:
             first = head.decode("latin-1").split("\r\n")[0]
             body = bytes(getattr(r, "_buffer", b""))[:65536]

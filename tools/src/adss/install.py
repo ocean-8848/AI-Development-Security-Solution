@@ -16,7 +16,7 @@ from . import packages
 from .llm import option
 from .models import Report, Verdict, home, printable
 from .people import human_confirms, record_approval
-from .scan import _llm, package_of, redact_config, scan_mcp_servers, scan_path, show, tree_digest
+from .scan import package_of, redact_config, review_component, scan_mcp_servers, scan_path, show, tree_digest
 from .store import canonical, emit, sha
 
 SKILL_DIRS = {"claude": ".claude/skills", "codex": ".agents/skills"}
@@ -157,7 +157,7 @@ def scan_mcp(name: str, server: dict, llm: str) -> tuple[Report, dict]:
         info = {"url": server["url"]}
     else:
         r.gaps.append("不是 npm / PyPI 包，未审查启动程序的代码")
-    _llm(r, files, llm)
+    review_component(r, files, llm)
     return r, info
 
 

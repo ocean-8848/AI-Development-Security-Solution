@@ -42,6 +42,24 @@ def save(raw, observed):
         return batch
 
 
+def newest():
+    """The number of the last batch, or None."""
+    with db(SCHEMA, write=False) as con:
+        return con.execute('SELECT max(id) FROM fleet_batches').fetchone()[0]
+
+
+def batches(last):
+    """(number, report) of every batch up to this one, oldest first. Read it inside one db(write=False) with the other questions, so that all answers are from one moment."""
+    with db(SCHEMA, write=False) as con:
+        for batch, payload in con.execute('SELECT id,payload FROM fleet_batches WHERE id<=? ORDER BY id', (last,)):
+            yield batch, json.loads(payload)
+
+
+def open_tickets():
+    with db(SCHEMA, write=False) as con:
+        return rows(con.execute('SELECT * FROM fleet_tickets WHERE closed IS NULL'))
+
+
 def assign(device, key, owner, due):
     TypeAdapter(Label).validate_python(owner)
     deadline = date.fromisoformat(due).isoformat()

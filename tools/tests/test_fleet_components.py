@@ -1,13 +1,13 @@
 import json
 from argparse import ArgumentParser
 
-from adss import shadow, fleet_history, fleet_console, fleet_local
+from adss import fleet_console, fleet_history, fleet_local, shadow_command
 
 
 def run(monkeypatch, *args):
     monkeypatch.setattr(fleet_local, 'current', lambda: {'expected':['Mac-local'], 'snapshots':[dict(device='Mac-local', coverage='partial', assets=[])]})
     parser = ArgumentParser()
-    shadow.register(parser.add_subparsers())
+    shadow_command.register(parser.add_subparsers())
     a = parser.parse_args(['shadow', 'local', *args])
     return a.fn(a)
 
