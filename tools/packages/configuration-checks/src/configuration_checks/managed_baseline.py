@@ -5,22 +5,26 @@ The tool writes files and compares them. It does not install anything: an admini
 from __future__ import annotations
 
 import json
+import plistlib
 import re
 import sys
 import tomllib
 from pathlib import Path
-
+from urllib.parse import urlsplit
 
 from inspection_runtime import config_files
 from inspection_runtime.data_types import existing
 from inspection_runtime.finding_output import HIGH, LOW, MED, Found, conclude
 from inspection_runtime.state_store import emit
-from security_policies import coding_rules
+from security_policies import client_settings, coding_rules
+from security_policies.service_catalog import catalogue, service
 
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
         "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
-FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins"}
+CODEX_DEFAULTS = "/etc/codex/managed_config.toml"  # the same place on macOS and Linux
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins", "packages"}
+PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
 
 
 @config_files.named
@@ -35,6 +39,15 @@ def load(path: Path) -> dict:
                 raise ValueError(f"login.{k} 需要 UUID：{u}")
     if not any(login.get(k) for k in ("claude_org", "chatgpt_workspace", "bedrock", "gateway")):
         raise ValueError("login 至少写一种公司采购的方式：claude_org、chatgpt_workspace、bedrock 或 gateway（USE-06）")
+    if bad := sorted(set((d.get("browser") or {}).get("allowed_services") or []) - {s["app"] for s in catalogue()}):
+        raise ValueError(f"browser.allowed_services 中有目录里没有的服务：{'、'.join(bad)}。名称见 endpoint-inventory services")
+    if (pk := d.get("packages")) is not None:
+        if not isinstance(pk, dict) or (bad := set(pk) - PACKAGE_URLS - {"min_age_days"}):
+            raise ValueError(f"packages 只能写 {'、'.join(sorted(PACKAGE_URLS | {'min_age_days'}))}")
+        if bad := [k for k in PACKAGE_URLS & set(pk) if not re.fullmatch(r"https://[\w.:/-]+", str(pk[k]))]:
+            raise ValueError(f"packages 的地址要用 https，且不含空白：{'、'.join(bad)}")
+        if type(pk.get("min_age_days", 7)) is not int or not 1 <= pk.get("min_age_days", 7) <= 90:
+            raise ValueError("packages.min_age_days 是 1 到 90 的整数，单位是天")
     for p in d.get("plugins") or []:
         if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
             raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
@@ -102,6 +115,76 @@ def codex(d: dict) -> str:
     return text
 
 
+def codex_defaults(d: dict) -> str | None:
+    """managed_config.toml: Codex starts with the company gateway as its provider. The documentation puts this file above the user's config.toml.
+    需要核实: it names no key of requirements.toml that locks the address, so treat this as a default, and let the network block the other addresses."""
+    login, q = d["login"], json.dumps
+    if not login.get("gateway"):
+        return None
+    base = login["gateway"].rstrip("/")
+    text = "\n".join(["# 由 configuration-checks baseline 生成。不要手工修改。", 'model_provider = "company-gateway"', "", "[model_providers.company-gateway]", 'name = "公司 AI 网关"',
+                      f"base_url = {q(login.get('codex_gateway') or (base if base.endswith('/v1') else base + '/v1'))}",
+                      f"env_key = {q(login.get('codex_token_env') or 'COMPANY_AI_GATEWAY_TOKEN')}"]) + "\n"
+    tomllib.loads(text)
+    return text
+
+
+BOUGHT = {"claude_org": ["Claude"], "chatgpt_workspace": ["ChatGPT"], "google_domains": ["Gemini"], "microsoft": ["Microsoft Copilot"]}
+URL_LIMIT = 1000  # Chrome reads this many entries
+
+
+def blocked_urls(d: dict) -> list[str]:
+    """The company's own list, and every AI service of the catalogue that nobody bought and nobody allowed."""
+    b, login = d.get("browser") or {}, d["login"]
+    urls = set(b.get("blocked_urls") or [])
+    if b.get("block_ai_services", True):
+        ok = _allowed_apps(d)
+        ok |= {"Gemini"} if b.get("allow_gemini") else set()
+        ok |= {"Microsoft Copilot"} if b.get("allow_copilot") else set()
+        gateway = urlsplit(login["gateway"]).hostname if login.get("gateway") else None
+        ours = service(gateway) if gateway else None
+        urls |= {x for s in catalogue() if s["app"] not in ok and s is not ours for x in s["domains"]}
+    if len(urls) > URL_LIMIT:
+        raise ValueError(f"浏览器黑名单有 {len(urls)} 条，超过 Chrome 能读取的 {URL_LIMIT} 条。减少 browser.blocked_urls")
+    return sorted(urls)
+
+
+def packages(d: dict) -> dict[str, str]:
+    """Settings of npm, pip and Homebrew for the whole computer: the mirror of the company, a waiting time for new versions, no code at installation.
+    A person or a project can override npm and pip. What holds is the mirror, together with a network that does not reach the public registries."""
+    p = d.get("packages")
+    if p is None:
+        return {}
+    head, days = "由 configuration-checks baseline 生成。不要手工修改。", p.get("min_age_days", 7)
+    npm = [f"# {head}", *([f"registry={p['npm_registry']}"] if p.get("npm_registry") else []), "ignore-scripts=true", f"min-release-age={days}"]
+    # A source distribution runs its own code when it is built, so pip takes wheels only. The time needs an index that says when a file was uploaded
+    pip = [f"# {head}", "[global]", *([f"index-url = {p['pypi_index']}"] if p.get("pypi_index") else []), f"uploaded-prior-to = P{days}D", "only-binary = :all:"]
+    brew = [f"# {head}", "# Homebrew 没有冷静期的设置，只能指定来源", "HOMEBREW_SYSTEM_ENV_TAKES_PRIORITY=1", "HOMEBREW_NO_INSECURE_REDIRECT=1",
+            *([f"HOMEBREW_BOTTLE_DOMAIN={p['brew_bottles']}"] if p.get("brew_bottles") else []), *([f"HOMEBREW_API_DOMAIN={p['brew_api']}"] if p.get("brew_api") else [])]
+    return {"npmrc": "\n".join(npm) + "\n", "pip.conf": "\n".join(pip) + "\n", "brew.env": "\n".join(brew) + "\n"}
+
+
+def _allowed_apps(d: dict) -> set[str]:
+    b, login = d.get("browser") or {}, d["login"]
+    return set(b.get("allowed_services") or []) | {a for k, apps in BOUGHT.items() if login.get(k) for a in apps}
+
+
+def egress(d: dict) -> str:
+    """The proxy lets through what is named and refuses the rest. The AI services are refused by name too, so that the log says what it was."""
+    ok = _allowed_apps(d)
+    names = {f".{x.removeprefix('*.').lstrip('.')}" for x in [*(d.get("network_allow") or []), *(x for s in catalogue() if s["app"] in ok for x in s["domains"])]}
+    names = {x for x in names if not any(x != y and x.endswith(y) for y in names)}  # Squid refuses a name together with its parent
+    for g in filter(None, [d["login"].get("gateway"), *(v for k, v in sorted((d.get("packages") or {}).items()) if k in PACKAGE_URLS)]):
+        host = urlsplit(g).hostname or ""
+        names |= set() if any(f".{host}".endswith(y) for y in names) else {host}
+    ai = {f".{x}" for s in catalogue() if s["app"] not in ok for x in s["domains"]}
+    ai = {x for x in ai if not any(x != y and x.endswith(y) for y in ai)}
+    lines = ["# 由 configuration-checks baseline 生成的示例：默认拒绝出网。先只记录、不拒绝，用一周的日志补全 network_allow，再启用。",
+             "# 只对经过这台代理的流量有效。终端防火墙要同时拒绝不经过代理的 443 端口，离开公司网络时用常开 VPN 或终端代理。"]
+    lines += [f"acl company_ok dstdomain {x}" for x in sorted(names)] + [f"acl ai_services dstdomain {x}" for x in sorted(ai)]
+    return "\n".join(lines + (["http_access allow company_ok"] if names else []) + ["http_access deny ai_services", "http_access deny all"]) + "\n"
+
+
 def chrome(d: dict) -> dict:
     b = d.get("browser") or {}
     hosts = b.get("sensitive_hosts") or []
@@ -111,7 +194,7 @@ def chrome(d: dict) -> dict:
                   "runtime_blocked_hosts": hosts} for e in b.get("extensions") or []}}
     return {"ExtensionSettings": ext, "ExtensionDeveloperModeSettings": 1, "GeminiSettings": 0 if b.get("allow_gemini") else 1,
             "GeminiActOnWebSettings": 1, "SearchContentSharingSettings": 1, "ThirdPartyAiChatSettings": 1,
-            "GenAiDefaultSettings": 1 if b.get("allow_gemini") else 2, "URLBlocklist": sorted(b.get("blocked_urls") or [])}
+            "GenAiDefaultSettings": 1 if b.get("allow_gemini") else 2, "URLBlocklist": blocked_urls(d)}
 
 
 def edge(d: dict) -> dict:
@@ -176,10 +259,16 @@ def aws(d: dict) -> dict[str, dict]:
     return out
 
 
+def profiles(d: dict) -> dict[str, str]:
+    """The same settings as property lists. The name of each file is the preference domain of a configuration profile in MDM (Jamf Pro: Application & Custom Settings)."""
+    return {f"{domain}.plist": plistlib.dumps(x).decode() for domain, x in (("com.anthropic.claudecode", claude(d)), ("com.google.Chrome", chrome(d)), ("com.microsoft.Edge", edge(d)))}
+
+
 def build(d: dict) -> dict[str, str]:
     js = lambda x: json.dumps(x, ensure_ascii=False, indent=2) + "\n"
-    return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), "chrome-policy.json": js(chrome(d)),
-            "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), **{k: js(v) for k, v in aws(d).items()}}
+    defaults = {"codex-managed_config.toml": t} if (t := codex_defaults(d)) else {}
+    return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), **defaults, "chrome-policy.json": js(chrome(d)),
+            "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), "squid-egress.conf": egress(d), **packages(d), **profiles(d), **{k: js(v) for k, v in aws(d).items()}}
 
 
 def _covers(want, have, path: str = "") -> list[str]:
@@ -196,6 +285,12 @@ def _covers(want, have, path: str = "") -> list[str]:
     return [] if want == have else [f"{path} 应为 {json.dumps(want, ensure_ascii=False)}，实际为 {json.dumps(have, ensure_ascii=False)}"]
 
 
+def live_path(client: str, plat: str) -> Path:
+    """The file that counts on this computer: Claude Code puts a configuration profile above its managed file."""
+    profile = Path(client_settings.PROFILE)
+    return profile if client == "claude" and plat == "darwin" and profile.is_file() else Path(LIVE[client][plat])
+
+
 def drift(d: dict, live: dict[str, Path]) -> Found:
     f = Found()
     for client, p in live.items():
@@ -203,8 +298,8 @@ def drift(d: dict, live: dict[str, Path]) -> Found:
             f.add("H001", HIGH, "没有下发基线", str(p), client, "DEV-02")
             continue
         try:
-            text = p.read_text("utf-8")
-            want, have = (claude(d), json.loads(text)) if client == "claude" else (tomllib.loads(codex(d)), tomllib.loads(text))
+            text = p.read_text("utf-8") if p.suffix != ".plist" else ""
+            want, have = (claude(d), client_settings.parse(p)) if client == "claude" else (tomllib.loads(codex_defaults(d) if client == "codex_defaults" else codex(d)), tomllib.loads(text))
         except (ValueError, PermissionError) as e:
             f.add("H002", HIGH, "无法读取或解析", str(p), e, "DEV-02")
             continue
@@ -220,7 +315,6 @@ def accounts(text: str, company: list[str]) -> tuple[Found, list[str]]:
     import csv
     import io
 
-    from security_policies.service_catalog import service
     f, seen, unknown = Found(), {}, 0
     rows = csv.DictReader(io.StringIO(text))
     if not {"user", "host", "account"} <= set(rows.fieldnames or []):
@@ -281,6 +375,7 @@ def arguments(p) -> None:
     x.add_argument("policy", type=Path), x.add_argument("--out", type=Path, required=True)
     x = s.add_parser("check", help="只读比对本机的托管配置")
     x.add_argument("policy", type=Path), x.add_argument("--claude", type=Path), x.add_argument("--codex", type=Path)
+    x.add_argument("--codex-defaults", type=Path, help="Codex managed_config.toml 的路径。基线写了 login.gateway 时才检查")
     x.add_argument('--format', choices=['text','json'], default='text')
     x = s.add_parser("accounts", help="从代理日志找出个人账号")
     x.add_argument("log", type=Path), x.add_argument("--company", action="append", required=True, metavar="域名或组织 ID")
@@ -297,8 +392,13 @@ def arguments(p) -> None:
             return 0
         if a.action == "check":
             plat = "darwin" if sys.platform == "darwin" else "linux"
-            live = {c: getattr(a, c) or Path(LIVE[c][plat]) for c in LIVE}
-            return conclude(drift(load(a.policy), live), "baseline", "本机托管配置", a.format)
+            live = {c: getattr(a, c) or live_path(c, plat) for c in LIVE}
+            d = load(a.policy)
+            if d["login"].get("gateway"):
+                live["codex_defaults"] = a.codex_defaults or Path(CODEX_DEFAULTS)
+            elif a.codex_defaults:
+                raise ValueError("基线没有写 login.gateway，没有内容可以和 --codex-defaults 比较")
+            return conclude(drift(d, live), "baseline", "本机托管配置", a.format)
         if a.action == "accounts":
             f, notes = accounts(a.log.read_text("utf-8", "replace"), a.company)
             return conclude(f, "accounts", str(a.log), notes=notes)

@@ -116,8 +116,8 @@
       - {event: emergency_release}
       - {event: human_approval, kind: risk, complete: true}
       - {event: human_approval, kind: document_release_batch}
-# UC-40 and UC-41 see what UC-25 misses when several people share the releases. approver_team is whom the approver reports to.
-- id: UC-40
+# UC-31 and UC-32 see what UC-25 misses when several people share the releases. approver_team is whom the approver reports to.
+- id: UC-31
   title: 一个团队或同一来源集中使用例外通道
   severity: low
   type: count
@@ -129,7 +129,7 @@
     any:
       - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, empty_store]}
       - {event: human_approval, kind: task, source: {nonempty: true}}
-- id: UC-41
+- id: UC-32
   title: 同一对象反复被放行
   severity: medium
   type: count
@@ -142,10 +142,16 @@
       - {event: human_approval, kind: [document_release, document_release_batch, source_release, absent_owner, audit_gaps, install, empty_store]}
       - {event: human_approval, kind: task, source: {nonempty: true}}
 # The keys that people use at a gateway: our own (model_call) and LiteLLM through its log (gateway_use). `network` is a /24 or /48.
-- {id: UC-36, title: 网关密钥从没有见过的网络使用, severity: medium, type: new_value, group: [subject], field: network, history: 20, playbook: leaked-gateway-key,
+- {id: UC-27, title: 网关密钥从没有见过的网络使用, severity: medium, type: new_value, group: [subject], field: network, history: 20, playbook: leaked-gateway-key,
    where: {event: [model_call, gateway_use], network: {nonempty: true}}}
-- {id: UC-37, title: 一个人的网关用量突增, severity: medium, type: spike, group: [subject], field: tokens, factor: 5, floor: 200000, playbook: leaked-gateway-key,
+- {id: UC-28, title: 一个人的网关用量突增, severity: medium, type: spike, group: [subject], field: tokens, factor: 5, floor: 200000, playbook: leaked-gateway-key,
    where: {event: [model_call, gateway_use]}}
-- {id: UC-38, title: 网关密钥在允许的来源之外使用, severity: high, type: match, group: [subject], playbook: leaked-gateway-key, where: {event: model_call, outside: true}}
+- {id: UC-29, title: 网关密钥在允许的来源之外使用, severity: high, type: match, group: [subject], playbook: leaked-gateway-key, where: {event: model_call, outside: true}}
 # What a model wrote. Text that explains an attack does not count, only a tool call.
-- {id: UC-39, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, group: [agent, session], where: {event: generated_code, kinds: {contains: code}, where: {contains: call}}}
+- {id: UC-30, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, group: [agent, session], where: {event: generated_code, kinds: {contains: code}, where: {contains: call}}}
+# UC-33 to UC-35 come from the inventory when something begins on a computer, not again on every day on which it goes on.
+# asset is kind:name@version. The playbook removes it from the computers; a component of our own registry is also revoked there (UC-05).
+- {id: UC-33, title: 终端上有高风险或被禁用的组件, severity: high, type: match, group: [device, object], each: {asset: remove-component}, where: {event: endpoint_risk, component: shadow}}
+# B001 another address, B002 a key of a provider, B003 a coding agent and no use of the gateway. For B003 a person asks first, so there is no playbook.
+- {id: UC-34, title: 终端绕过公司 AI 网关, severity: medium, severity_from: severity, type: match, group: [device, rule, subject], where: {event: gateway_bypass, component: shadow}}
+- {id: UC-35, title: 终端停止上报盘点, severity: medium, type: match, group: [device], where: {event: endpoint_silent, component: shadow}}

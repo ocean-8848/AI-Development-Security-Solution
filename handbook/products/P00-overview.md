@@ -91,7 +91,7 @@ flowchart TB
     end
     subgraph D["④ 观测与响应"]
         direction TB
-        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-26、UC-36 至 UC-41"]
+        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-35"]
         d2["✋ 处置 K17<br/>停用 ② 中的对象"]
         d3["只读控制台"]
     end
@@ -122,7 +122,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K01 | [AI 资产与准入平台](P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | 治理 | `ai-asset-registry` |
-| K02 | [影子 AI 发现](P01-governance-people.md#k02) | 从日志中找出未批准的 AI 服务和使用者 | 治理、观测 | `endpoint-inventory` |
+| K02 | [影子 AI 发现](P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | 治理、观测 | `endpoint-inventory` |
 | K18 | [决策记录与质检平台](P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | 约束、观测 | `decision-review` |
 | K19 | [内容标识](P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `content-labeling` |
 | K21 | [反钓鱼与上报](P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | 观测、响应 | `phishing-response` |
@@ -145,7 +145,7 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model` |
+| K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model`、`component-trust package` |
 | K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` |
 | K28 | [外部 Agent 准入](P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
 | K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` |

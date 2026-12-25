@@ -1,31 +1,88 @@
-# Catalogue of AI services for discovery (K02) and for the egress proxy (K15). Example data, not complete.
+# Catalogue of AI services for discovery (K02), for the browser policy (K30) and for the egress proxy (K15). A sample, not complete: a list can only name what
+# somebody knows. The network has to refuse what is not in any category, and `endpoint-inventory report` lists the hosts that nobody knows.
 # risk: 1 low … 5 high, from three public facts: training on input by default, personal accounts, place of processing.
-- {app: ChatGPT, category: assistant, risk: 4, domains: [chatgpt.com, chat.openai.com, oaiusercontent.com]}
-- {app: OpenAI API, category: model_api, risk: 3, domains: [api.openai.com]}
-- {app: Claude, category: assistant, risk: 3, domains: [claude.ai]}
-- {app: Anthropic API, category: model_api, risk: 3, domains: [api.anthropic.com]}
-- {app: Gemini, category: assistant, risk: 4, domains: [gemini.google.com, aistudio.google.com, generativelanguage.googleapis.com]}
-- {app: Microsoft Copilot, category: assistant, risk: 3, domains: [copilot.microsoft.com]}
-- {app: Perplexity, category: assistant, risk: 4, domains: [perplexity.ai]}
-- {app: DeepSeek, category: assistant, risk: 4, domains: [chat.deepseek.com, api.deepseek.com]}
-- {app: 豆包, category: assistant, risk: 4, domains: [doubao.com]}
-- {app: Kimi, category: assistant, risk: 4, domains: [kimi.com, kimi.moonshot.cn, api.moonshot.cn]}
-- {app: 通义千问, category: assistant, risk: 4, domains: [tongyi.aliyun.com, qianwen.com, chat.qwen.ai, dashscope.aliyuncs.com]}
-- {app: 智谱 Z.ai, category: assistant, risk: 4, domains: [z.ai, chatglm.cn, bigmodel.cn]}
-- {app: 腾讯元宝, category: assistant, risk: 4, domains: [yuanbao.tencent.com]}
-- {app: Cursor, category: coding, risk: 4, domains: [cursor.com, cursor.sh]}
-- {app: GitHub Copilot, category: coding, risk: 3, domains: [githubcopilot.com, copilot-proxy.githubusercontent.com]}
-- {app: Windsurf, category: coding, risk: 4, domains: [windsurf.com, codeium.com]}
-- {app: Trae, category: coding, risk: 4, domains: [trae.ai, trae.cn]}
-- {app: CodeBuddy, category: coding, risk: 4, domains: [codebuddy.ai, codebuddy.cn, copilot.tencent.com]}
-- {app: OpenRouter, category: model_api, risk: 4, domains: [openrouter.ai]}
-- {app: Hugging Face, category: model_hub, risk: 3, domains: [huggingface.co, hf.co]}
-- {app: Replit, category: cloud_build, risk: 5, domains: [replit.com, replit.app, replit.dev]}
-- {app: Lovable, category: cloud_build, risk: 5, domains: [lovable.dev, lovable.app]}
-- {app: v0, category: cloud_build, risk: 4, domains: [v0.dev, v0.app]}
-- {app: Bolt, category: cloud_build, risk: 5, domains: [bolt.new]}
-- {app: Dify Cloud, category: workflow, risk: 4, domains: [cloud.dify.ai, api.dify.ai, udify.app]}
-- {app: Coze, category: workflow, risk: 4, domains: [coze.com, coze.cn]}
-- {app: Otter, category: meeting, risk: 5, domains: [otter.ai]}
-- {app: Fireflies, category: meeting, risk: 5, domains: [fireflies.ai]}
-- {app: Grammarly, category: extension, risk: 4, domains: [grammarly.com, grammarly.io]}
+# source: public = the public address of the service, collected in 2026-12 without opening each one. log = found in the company's own proxy log.
+#   Write the address of the page and the date when you have checked an entry.
+# To update: every month run `endpoint-inventory report <proxy log>`, look at the hosts that are not in the catalogue, sorted by upload, and add the AI services
+#   among them here. An entry names the narrowest domain that belongs to the service only: a wide one also stops normal work.
+- {app: ChatGPT, category: assistant, risk: 4, domains: [chatgpt.com, chat.openai.com, oaiusercontent.com, sora.com], source: public}
+- {app: OpenAI API, category: model_api, risk: 3, domains: [api.openai.com, platform.openai.com], source: public}
+- {app: Claude, category: assistant, risk: 3, domains: [claude.ai, claude.com, claudeusercontent.com], source: public}
+- {app: Anthropic API, category: model_api, risk: 3, domains: [api.anthropic.com, console.anthropic.com, platform.claude.com], source: public}
+- {app: Gemini, category: assistant, risk: 4, domains: [gemini.google.com, aistudio.google.com, generativelanguage.googleapis.com], source: public}
+- {app: Microsoft Copilot, category: assistant, risk: 3, domains: [copilot.microsoft.com], source: public}
+- {app: Perplexity, category: assistant, risk: 4, domains: [perplexity.ai], source: public}
+- {app: DeepSeek, category: assistant, risk: 4, domains: [chat.deepseek.com, api.deepseek.com, platform.deepseek.com], source: public}
+- {app: 豆包, category: assistant, risk: 4, domains: [doubao.com], source: public}
+- {app: Kimi, category: assistant, risk: 4, domains: [kimi.com, kimi.ai, kimi.moonshot.cn, api.moonshot.cn, api.moonshot.ai, platform.moonshot.cn], source: public}
+- {app: 通义千问, category: assistant, risk: 4, domains: [tongyi.aliyun.com, tongyi.com, qianwen.com, chat.qwen.ai, dashscope.aliyuncs.com, dashscope-intl.aliyuncs.com], source: public}
+- {app: 智谱 Z.ai, category: assistant, risk: 4, domains: [z.ai, chatglm.cn, bigmodel.cn], source: public}
+- {app: 腾讯元宝, category: assistant, risk: 4, domains: [yuanbao.tencent.com, hunyuan.tencent.com, hunyuan.tencentcloudapi.com], source: public}
+- {app: Cursor, category: coding, risk: 4, domains: [cursor.com, cursor.sh], source: public}
+- {app: GitHub Copilot, category: coding, risk: 3, domains: [githubcopilot.com, copilot-proxy.githubusercontent.com], source: public}
+- {app: Windsurf, category: coding, risk: 4, domains: [windsurf.com, codeium.com], source: public}
+- {app: Trae, category: coding, risk: 4, domains: [trae.ai, trae.cn], source: public}
+- {app: CodeBuddy, category: coding, risk: 4, domains: [codebuddy.ai, codebuddy.cn, copilot.tencent.com], source: public}
+- {app: OpenRouter, category: model_api, risk: 4, domains: [openrouter.ai], source: public}
+- {app: Hugging Face, category: model_hub, risk: 3, domains: [huggingface.co, hf.co], source: public}
+- {app: Replit, category: cloud_build, risk: 5, domains: [replit.com, replit.app, replit.dev], source: public}
+- {app: Lovable, category: cloud_build, risk: 5, domains: [lovable.dev, lovable.app], source: public}
+- {app: v0, category: cloud_build, risk: 4, domains: [v0.dev, v0.app], source: public}
+- {app: Bolt, category: cloud_build, risk: 5, domains: [bolt.new], source: public}
+- {app: Dify Cloud, category: workflow, risk: 4, domains: [cloud.dify.ai, api.dify.ai, udify.app], source: public}
+- {app: Coze, category: workflow, risk: 4, domains: [coze.com, coze.cn], source: public}
+- {app: Otter, category: meeting, risk: 5, domains: [otter.ai], source: public}
+- {app: Fireflies, category: meeting, risk: 5, domains: [fireflies.ai], source: public}
+- {app: Grammarly, category: extension, risk: 4, domains: [grammarly.com, grammarly.io], source: public}
+- {app: Grok, category: assistant, risk: 4, domains: [grok.com, x.ai], source: public}
+- {app: Poe, category: assistant, risk: 4, domains: [poe.com], source: public}
+- {app: Mistral, category: assistant, risk: 4, domains: [chat.mistral.ai, api.mistral.ai, console.mistral.ai], source: public}
+- {app: Meta AI, category: assistant, risk: 4, domains: [meta.ai], source: public}
+- {app: Character.AI, category: assistant, risk: 4, domains: [character.ai], source: public}
+- {app: You.com, category: assistant, risk: 4, domains: [you.com], source: public}
+- {app: Phind, category: assistant, risk: 4, domains: [phind.com], source: public}
+- {app: Genspark, category: assistant, risk: 4, domains: [genspark.ai], source: public}
+- {app: Manus, category: assistant, risk: 4, domains: [manus.im], source: public}
+- {app: LMArena, category: assistant, risk: 4, domains: [lmarena.ai], source: public}
+- {app: NotebookLM, category: assistant, risk: 3, domains: [notebooklm.google.com], source: public}
+- {app: 文心一言, category: assistant, risk: 4, domains: [yiyan.baidu.com, ernie.baidu.com, chat.baidu.com], source: public}
+- {app: 讯飞星火, category: assistant, risk: 4, domains: [xinghuo.xfyun.cn, spark-api.xf-yun.com, spark-api-open.xf-yun.com], source: public}
+- {app: MiniMax, category: assistant, risk: 4, domains: [minimaxi.com, minimax.io, minimax.chat, hailuoai.com, hailuoai.video], source: public}
+- {app: 阶跃星辰, category: assistant, risk: 4, domains: [stepfun.com, yuewen.cn], source: public}
+- {app: 百川, category: assistant, risk: 4, domains: [baichuan-ai.com], source: public}
+- {app: 天工, category: assistant, risk: 4, domains: [tiangong.cn], source: public}
+- {app: 秘塔 AI 搜索, category: assistant, risk: 4, domains: [metaso.cn], source: public}
+- {app: Felo, category: assistant, risk: 4, domains: [felo.ai], source: public}
+- {app: 百度千帆, category: model_api, risk: 4, domains: [qianfan.baidubce.com, aip.baidubce.com], source: public}
+- {app: 火山方舟, category: model_api, risk: 4, domains: [ark.cn-beijing.volces.com], source: public}
+- {app: 硅基流动, category: model_api, risk: 4, domains: [siliconflow.cn, siliconflow.com], source: public}
+- {app: Groq, category: model_api, risk: 4, domains: [api.groq.com, console.groq.com], source: public}
+- {app: Together AI, category: model_api, risk: 4, domains: [together.ai, together.xyz], source: public}
+- {app: Fireworks AI, category: model_api, risk: 4, domains: [fireworks.ai], source: public}
+- {app: DeepInfra, category: model_api, risk: 4, domains: [deepinfra.com], source: public}
+- {app: Novita AI, category: model_api, risk: 4, domains: [novita.ai], source: public}
+- {app: Cohere, category: model_api, risk: 4, domains: [api.cohere.com, api.cohere.ai, dashboard.cohere.com], source: public}
+- {app: Replicate, category: model_api, risk: 4, domains: [replicate.com], source: public}
+- {app: AiHubMix, category: model_api, risk: 5, domains: [aihubmix.com], source: public}
+- {app: "302.AI", category: model_api, risk: 5, domains: [302.ai], source: public}
+- {app: CloseAI, category: model_api, risk: 5, domains: [closeai-asia.com], source: public}
+- {app: ModelScope, category: model_hub, risk: 3, domains: [modelscope.cn, modelscope.ai], source: public}
+- {app: Devin, category: coding, risk: 4, domains: [devin.ai], source: public}
+- {app: Augment Code, category: coding, risk: 4, domains: [augmentcode.com], source: public}
+- {app: Tabnine, category: coding, risk: 4, domains: [tabnine.com], source: public}
+- {app: Kiro, category: coding, risk: 4, domains: [kiro.dev], source: public}
+- {app: Qoder, category: coding, risk: 4, domains: [qoder.com], source: public}
+- {app: 通义灵码, category: coding, risk: 4, domains: [lingma.aliyun.com, lingma.aliyuncs.com], source: public}
+- {app: OpenCode, category: coding, risk: 4, domains: [opencode.ai], source: public}
+- {app: Jules, category: coding, risk: 4, domains: [jules.google.com, jules.google], source: public}
+- {app: QuillBot, category: writing, risk: 4, domains: [quillbot.com], source: public}
+- {app: Gamma, category: writing, risk: 4, domains: [gamma.app], source: public}
+- {app: Midjourney, category: image_video, risk: 4, domains: [midjourney.com], source: public}
+- {app: 即梦, category: image_video, risk: 4, domains: [jimeng.jianying.com], source: public}
+- {app: 可灵, category: image_video, risk: 4, domains: [klingai.com], source: public}
+- {app: Runway, category: image_video, risk: 4, domains: [runwayml.com], source: public}
+- {app: ElevenLabs, category: audio, risk: 4, domains: [elevenlabs.io], source: public}
+- {app: Suno, category: audio, risk: 4, domains: [suno.com], source: public}
+- {app: Read AI, category: meeting, risk: 5, domains: [read.ai], source: public}
+- {app: "tl;dv", category: meeting, risk: 5, domains: [tldv.io], source: public}
+- {app: Fathom, category: meeting, risk: 5, domains: [fathom.video], source: public}

@@ -52,9 +52,9 @@ def test_the_same_reason_again_and_again():
 def test_people_who_share_the_exceptions_are_seen_as_a_team_and_by_the_object():
     one = {"event": "human_approval", "kind": "document_release", "approver_team": "boss", "source": "wiki"}
     shared = [{**e, "approver": f"p{i % 4}", "subject": f"d{i}"} for i, e in enumerate(often(20, days=0.3, **one))]
-    assert fired(shared) == {("UC-40", "approver_team|boss"), ("UC-40", "source|wiki")} and fired(shared[:19]) == set()
+    assert fired(shared) == {("UC-31", "approver_team|boss"), ("UC-31", "source|wiki")} and fired(shared[:19]) == set()
     again = [{**e, "approver": f"p{i}", "subject": "D-1"} for i, e in enumerate(often(3, days=20, event="human_approval", kind="document_release"))]
-    assert fired(again) == {("UC-41", "subject|D-1")} and fired(again[:2]) == set()
+    assert fired(again) == {("UC-32", "subject|D-1")} and fired(again[:2]) == set()
 
 
 def test_a_task_counts_only_when_somebody_vouched_for_its_source():

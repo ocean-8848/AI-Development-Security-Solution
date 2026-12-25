@@ -9,6 +9,8 @@ dependencies = [
     "security-policies",
     "jinja2>=3.1",
     "pydantic>=2",
+    "starlette>=1",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -26,7 +28,7 @@ steps = [
 
 [tool.tool-map.optional]
 registry = "核对资产是否批准；没有它时，全部按未批准处理"
-scanner = "components 和 local：扫描发现的 Skill 和 MCP"
+scanner = "local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝"
 
 [build-system]
 requires = ["hatchling"]

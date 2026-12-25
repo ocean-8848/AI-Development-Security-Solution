@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS 的定时任务：每 6 小时盘点并上报一次。install-collector.sh 把 @PYTHON@ 换成实际的路径。没有在真实的 MDM 上验证 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.endpoint-collector</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@PYTHON@</string>
+    <string>-I</string>
+    <string>-S</string>
+    <string>/Library/Application Support/EndpointInventory/endpoint-collector.pyz</string>
+    <string>--config</string>
+    <string>/Library/Application Support/EndpointInventory/device.json</string>
+    <string>--status</string>
+    <string>/Library/Application Support/EndpointInventory/status.json</string>
+    <string>--send</string>
+  </array>
+  <key>StartInterval</key><integer>21600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/var/log/endpoint-collector.log</string>
+  <key>StandardErrorPath</key><string>/var/log/endpoint-collector.log</string>
+</dict>
+</plist>

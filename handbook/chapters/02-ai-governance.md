@@ -140,7 +140,7 @@ AI 安全治理（AI Security Governance）：企业用来回答三个问题的�
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | GOV-01、GOV-02、GOV-03、GOV-07 | GOV-04、GOV-06、GOV-08、GOV-11、GOV-12 |
-| [K02 影子 AI 发现](../products/P01-governance-people.md#k02) | 从日志中找出未批准的 AI 服务和使用者 | — | GOV-10 |
+| [K02 影子 AI 发现](../products/P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | — | GOV-10 |
 | [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | GOV-11 |
 | [K24 设计评审助手](../products/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | GOV-03 |
 

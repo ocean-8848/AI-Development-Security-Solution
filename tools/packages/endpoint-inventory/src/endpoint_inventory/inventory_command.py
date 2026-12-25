@@ -6,7 +6,11 @@ import sys
 from pathlib import Path
 
 from inspection_runtime.state_store import emit
-from . import macos_collection, risk_trends, service_discovery, snapshot_history, snapshot_inventory
+from security_policies import service_catalog
+from . import endpoint_commands, macos_collection, risk_trends, service_discovery, snapshot_history, snapshot_inventory
+
+
+SHOWN = 30  # unknown hosts in the text output
 
 
 def _import_batch(args) -> int:
@@ -21,6 +25,9 @@ def _import_batch(args) -> int:
         result = snapshot_inventory.inventory(data)
         if args.observed:
             result["batch"] = snapshot_history.save(data, args.observed)
+    except snapshot_history.BatchRefused as e:
+        print(f'错误：{args.batch}：{e}', file=sys.stderr)
+        return 3
     except (OSError, ValueError, OverflowError, RecursionError, KeyError, TypeError, AttributeError):
         print(f'错误：{args.batch}：批次无效。请检查文件大小、字段、设备范围和策略冲突。', file=sys.stderr)
         return 3
@@ -33,6 +40,8 @@ def arguments(p) -> None:
     x = s.add_parser("report", help="分析 Squid、dnsmasq 或 CSV 日志；不给文件时分析出站代理的记录")
     x.add_argument("log", type=Path, nargs="?")
     x.add_argument("--format", choices=["text", "json"], default="text")
+    x.add_argument("--known", type=Path, metavar="FILE", help="公司已知的域名，每行一个，包括它的子域名；不再列为未知")
+    x.add_argument("--upload-limit", type=float, default=5, metavar="MB", help="一个未知域名的上传达到这个量时返回 1（默认 5，建议值）")
     local = s.add_parser('local', help='macOS 本机只读盘点并保存快照')
     local.add_argument('--skill-dir', action='append', default=[], metavar='CLIENT=DIR', help='只读检查指定目录的一级子目录 SKILL.md')
     local.add_argument('--mcp-config', action='append', default=[], metavar='CLIENT=FILE', help='只读检查指定 JSON/TOML MCP 配置')
@@ -54,7 +63,9 @@ def arguments(p) -> None:
     verify.add_argument("ticket", type=int)
     verify.add_argument("reviewer")
     s.add_parser("blocklist", help="输出未批准服务的域名")
+    s.add_parser("services", help="列出 AI 服务目录：名称、类别、风险、域名和来源")
     s.add_parser("host", help="列出本机安装过的 AI 工具")
+    endpoint_commands.arguments(s)
 
     def run(a) -> int:
         if a.action == 'risks':
@@ -69,13 +80,18 @@ def arguments(p) -> None:
             print(note, file=sys.stderr)
         if a.action == "blocklist":
             print("\n".join(service_discovery.blocklist()))
+        elif a.action == "services":
+            for x in service_catalog.catalogue():
+                print(x["app"], x["category"], f"风险 {x['risk']}", " ".join(x["domains"]), f"来源 {x['source']}", sep="\t")
         elif a.action == "host":
             for t in service_discovery.local_tools(Path.home()):
                 print("✅ 已批准" if t["approved"] else "🟡 未登记", t["tool"], t["path"])
         else:
-            r = service_discovery.report(service_discovery.parse(a.log.read_text("utf-8", "replace")) if a.log else service_discovery.egress_records())
+            r = service_discovery.report(service_discovery.parse(a.log.read_text("utf-8", "replace")) if a.log else service_discovery.egress_records(),
+                                         service_discovery.known_domains(a.known))
+            large = [x["host"] for x in r["unlisted"] if x["bytes_up"] >= a.upload_limit * 1e6]
             bad = [x for x in r["apps"] if not x["approved"]]
-            emit("shadow_report", "shadow", events=r["events"], unapproved=[x["app"] for x in bad], unknown=len(r["unknown"]))
+            emit("shadow_report", "shadow", events=r["events"], unapproved=[x["app"] for x in bad], unknown=len(r["unknown"]), unlisted=len(r["unlisted"]), large_uploads=large[:50])
             if a.format == "json":
                 print(json.dumps(r, ensure_ascii=False, indent=2))
             else:
@@ -83,6 +99,12 @@ def arguments(p) -> None:
                     print(f"{'✅' if x['approved'] else '⛔'} {x['app']:<18}{x['category']:<12}风险 {x['risk']}  用户 {len(x['users'])}  请求 {x['requests']}  上传 {x['bytes_up'] / 1e6:.1f} MB")
                 for h, u in r["unknown"].items():
                     print(f"❓ {h}  用户 {len(u)}（不在目录中，名称像 AI 服务）")
-            return 1 if bad or r["unknown"] else 0
+                if r["unlisted"]:
+                    print(f"\n目录中没有的域名 {len(r['unlisted'])} 个，按上传量排序。中转站的名字不像 AI 服务，先看上传多的：")
+                for x in r["unlisted"][:SHOWN]:
+                    print(f"{'⛔' if x['host'] in large else '❓'} {x['host']}  用户 {len(x['users'])}  请求 {x['requests']}  上传 {x['bytes_up'] / 1e6:.1f} MB")
+                if (left := len(r["unlisted"]) - SHOWN) > 0:
+                    print(f"还有 {left} 个没有显示，用 --format json 查看全部")
+            return 1 if bad or r["unknown"] or large else 0
         return 0
     p.set_defaults(fn=run)

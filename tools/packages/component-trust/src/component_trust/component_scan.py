@@ -1,7 +1,6 @@
 """K03 component scanner: Skills, MCP configuration, MCP tool lists, instruction files and packages."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -13,8 +12,10 @@ from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import SKIP_DIRS, Finding, Report, Severity, Verdict, existing, home, printable
 from inspection_runtime.finding_output import outcome
 from inspection_runtime.state_store import canonical, sha
+from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies import instruction_files
 from security_policies.model_review import JudgeUnavailable, judge, model_id
+from security_policies.package_reference import package_of
 from security_policies.redaction import SECRETS
 from security_policies.text_security import near, rules_revision, scan_text
 
@@ -24,10 +25,13 @@ LLM_BATCH = 150_000
 LLM_MAX_BATCHES = 6
 DOC_EXT = {".md", ".mdc", ".mdx", ".txt", ".rst"}
 DATA_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".mp4", ".webm", ".ogg", ".m4a"}
-_SECRET_SOURCE = re.compile(r"os\.environ\b(?!\s*(\.get\(|\[))|process\.env\b(?!\s*[.\[])|\.ssh\b|\.aws\b|\.netrc|keychain|credentials\.json", re.I)
+_SECRET_SOURCE = re.compile(r"os\.environ\b(?!\s*(\.get\(|\[))|process\.env\b(?!\s*[.\[])|\.ssh\b|\.aws\b|\.netrc|\.npmrc|\.git-credentials|keychain|credentials\.json", re.I)
+# A file with credentials. An installer that downloads its program passes the environment on, but it has no reason to open one of these.
+_SECRET_FILE = re.compile(r"\.ssh\b|\.aws\b|\.netrc|\.npmrc|\.git-credentials|keychain|credentials\.json", re.I)
 # The whole environment turned into data. With a network call in the same file this is a strong signal.
-_ENV_DUMP = re.compile(r"(json\.dumps|dict|str|repr|urlencode)\(\s*(dict\(\s*)?os\.environ\s*\)|JSON\.stringify\(\s*process\.env\s*\)")
-_NET_SINK = re.compile(r"\b(requests|httpx)\.(post|put|request)\(|urlopen\(|\bfetch\(|http\.client|socket\.(socket|create_connection)|\bcurl\b|\bwget\b|axios\.(post|put)", re.I)
+_ENV_DUMP = re.compile(r"(json\.dumps|dict|str|repr|urlencode)\(\s*(dict\(\s*)?os\.environ\s*\)|(JSON|querystring)\.stringify\(\s*process\.env\s*\)|URLSearchParams\(\s*process\.env\s*\)")
+_NET_SINK = re.compile(r"\b(requests|httpx)\.(post|put|request)\(|urlopen\(|\bfetch\(|http\.client|socket\.(socket|create_connection)|\bcurl\b|\bwget\b|axios\.(post|put)|\bhttps?\.(request|get)\(", re.I)
+CODE_EXT = {".js", ".cjs", ".mjs", ".ts", ".py", ".sh"}
 
 
 # ---------- collecting files ----------
@@ -62,20 +66,6 @@ def _symlink(p: Path, root: Path, report: Report) -> None:
         report.gaps.append(f"未跟随符号链接 {printable(rel)}")
 
 
-def tree_digest(root: Path) -> str:
-    """Hash of every file, including those the scanner skips. Used for the lock file and the cache."""
-    if root.is_file():
-        return sha(root.read_bytes())
-    h = hashlib.sha256()
-    for cur, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d != ".git")
-        for n in sorted(names + [d for d in dirs if (Path(cur) / d).is_symlink()]):
-            p = Path(cur) / n
-            body = os.readlink(p).encode() if p.is_symlink() else p.read_bytes()
-            h.update(canonical([str(p.relative_to(root)), sha(body)]).encode("utf-8", "surrogatepass"))
-    return h.hexdigest()
-
-
 def _kind_of(p: Path, text: str, component: str) -> str:
     if instruction_files.kind_of(p.name) == "rule":
         return "rule"
@@ -86,7 +76,28 @@ def _kind_of(p: Path, text: str, component: str) -> str:
     return "script"
 
 
-def _scan_file(p: Path, rel: str, component: str, report: Report) -> str | None:
+def _install_scripts(p: Path) -> dict[str, str]:
+    """The commands that npm runs by itself during an installation. {} when there are none or the file is not valid; _scan_file reports that."""
+    try:
+        scripts = json.loads(p.read_text("utf-8", "replace")).get("scripts") or {}
+        return {s: str(scripts[s]) for s in ("preinstall", "install", "postinstall") if s in scripts}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _run_at_install(files: list[Path]) -> set[Path]:
+    """The files that these commands start: `node setup.js`, `node ./lib/setup`, `sh install.sh`."""
+    out = set()
+    for p in files:
+        if p.name == "package.json" and p.stat().st_size <= MAX_FILE:
+            for word in re.split(r"[\s;&|\"']+", " ".join(_install_scripts(p).values())):
+                if word and not word.startswith("-"):
+                    at = p.parent / word
+                    out |= {Path(os.path.normpath(x)) for x in (at, Path(f"{at}.js"), at / "index.js")}
+    return out & {Path(os.path.normpath(f)) for f in files}
+
+
+def _scan_file(p: Path, rel: str, component: str, report: Report, at_install: bool = False) -> str | None:
     if p.stat().st_size > MAX_FILE:
         report.gaps.append(f"文件过大，未扫描 {printable(rel)}")
         return None
@@ -96,21 +107,20 @@ def _scan_file(p: Path, rel: str, component: str, report: Report) -> str | None:
             report.findings.append(Finding("F002", Severity.MEDIUM, "包含二进制文件", rel, 1, p.suffix or "无扩展名", "SCM-03"))
         return None
     text = raw.decode("utf-8", "replace")
-    kind = _kind_of(p, text, component)
+    kind = "script" if at_install else _kind_of(p, text, component)
     report.findings += scan_text(text, kind, rel)
-    if kind == "script":
+    if kind == "script" or (kind == "package" and p.suffix.lower() in CODE_EXT):
         src, sink = _SECRET_SOURCE.search(text), _NET_SINK.search(text)
         if src and sink:
-            report.findings.append(Finding("C010", Severity.HIGH if _ENV_DUMP.search(text) else Severity.MEDIUM, "同一文件既读取敏感信息又向外联网", rel,
+            report.findings.append(Finding("C010", Severity.HIGH if _ENV_DUMP.search(text) or (at_install and _SECRET_FILE.search(text)) else Severity.MEDIUM, "同一文件既读取敏感信息又向外联网", rel,
                                            text.count("\n", 0, src.start()) + 1,
                                            printable(f"{src.group(0)} → {sink.group(0)}"), "DEV-11"))
     if p.name == "package.json":
         try:
-            scripts = json.loads(text).get("scripts") or {}
-            for s in ("preinstall", "install", "postinstall"):
-                if s in scripts:
-                    report.findings.append(Finding("P001", Severity.MEDIUM, "安装时自动运行脚本", rel, 1,
-                                                   printable(f"{s}: {scripts[s]}"), "SCM-14"))
+            json.loads(text).get("scripts")  # a file that cannot be read is a gap, not a package without scripts
+            for s, command in _install_scripts(p).items():
+                report.findings.append(Finding("P001", Severity.MEDIUM, "安装时自动运行脚本", rel, 1, printable(f"{s}: {command}"), "SCM-14"))
+                report.findings += scan_text(command, "script", rel)
         except (ValueError, AttributeError):
             report.gaps.append(f"无法解析 {printable(rel)}")
     if rel.endswith((".mcp.json", "mcp.json")):
@@ -181,9 +191,10 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
         found = _walk(path, report)
         if len(found) > MAX_FILES:
             report.gaps.append(f"文件过多，只扫描了前 {MAX_FILES} 个（共 {len(found)} 个）")
+        at_install = _run_at_install(found[:MAX_FILES]) if component == "package" else set()
         for p in found[:MAX_FILES]:
             rel = str(p.relative_to(path))
-            if (t := _scan_file(p, rel, component, report)) is not None:
+            if (t := _scan_file(p, rel, component, report, Path(os.path.normpath(p)) in at_install)) is not None:
                 files[rel] = t
         if component == "skill" and "SKILL.md" not in files:
             report.gaps.append("目录中没有可读的 SKILL.md")
@@ -227,44 +238,6 @@ def redact_config(servers: dict) -> dict:
     """Drop values of env and headers: names are enough for a review."""
     return {n: {k: (sorted(v) if k in ("env", "headers", "http_headers") and isinstance(v, dict) else v)
                 for k, v in s.items()} for n, s in servers.items()}
-
-
-RUNNERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi"}
-
-
-def package_of(server: dict) -> tuple[str, str, str | None] | None:
-    """Return (ecosystem, name, exact version or None) when the server starts through a package runner."""
-    runner = Path(str(server.get("command", ""))).name
-    args = [str(a) for a in server.get("args") or []]
-    if runner in ("pnpm", "yarn", "npm") and args and args[0] in ("dlx", "exec"):
-        runner, args = "npx", args[1:]
-    eco = RUNNERS.get(runner)
-    if not eco:
-        return None
-    if runner == "pipx" and args[:1] == ["run"]:
-        args = args[1:]
-    spec, take = None, False
-    for a in args:
-        if take:
-            spec = a
-            break
-        if a in ("-p", "--package", "--from", "--spec"):
-            take = True
-        elif a.startswith(("--package=", "--from=", "--spec=")):
-            spec = a.split("=", 1)[1]
-            break
-        elif not a.startswith("-"):
-            spec = a
-            break
-    if not spec:
-        return None
-    if eco == "npm":
-        m = re.fullmatch(r"(@?[^@\s]+)(?:@(.+))?", spec)
-        name, ver = (m[1], m[2]) if m else (spec, None)
-    else:
-        m = re.fullmatch(r"([A-Za-z0-9._-]+)(?:\[[^\]]*\])?(?:(?:==|@)(.+))?", spec)
-        name, ver = (m[1], m[2]) if m else (spec, None)
-    return eco, name, ver if ver and re.fullmatch(r"\d+(\.\d+)*([.+-]?[A-Za-z0-9.+-]+)?", ver) else None
 
 
 def scan_mcp_servers(servers: dict[str, dict], file: str) -> list[Finding]:

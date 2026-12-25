@@ -25,7 +25,7 @@ def test_the_playbook_blocks_the_keys_and_undo_gives_them_back(norms):
     play(norms, DEPLOY, user="ann")
     emit("model_call", "modelgw", subject=conversation_sessions.pseudonym("ann"), outside=True, decision="deny")
     a, = event_detection.run()
-    assert a["rule"] == "UC-38"
+    assert a["rule"] == "UC-29"
     case = containment.respond(a["id"], "sec")
     assert gateway_keys.blocked("ann") and "ann" not in str(events("playbook_step") + events("gateway_keys_blocked"))
     step = next(s for s in containment.show(case)["steps"] if "block_keys" in s["step"])

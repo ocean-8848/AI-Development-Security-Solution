@@ -54,7 +54,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | `credential-management` | 保管、轮换和审计密钥 | 扫描代码中的密钥 | — | `ai-asset-registry`：audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对 |
 | `decision-review` | 记录 AI 参与的决定，并安排人工复核 | 定义一类需要人工复核的决定 | — | — |
 | `development-review` | 需求、设计、代码变更和合并请求的安全评审 | 不使用模型，检查原型和 AI 生成的应用 | — | `ai-asset-registry`：design：定级；code 和 merge-request 的 --registered-only<br>`content-protection`：design、code 和 merge-request：代码和文档送给模型之前的数据分级 |
-| `endpoint-inventory` | 盘点办公终端和日志中的 AI 服务、组件和模型入口 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：components 和 local：扫描发现的 Skill 和 MCP |
+| `endpoint-inventory` | 盘点办公终端和日志中的 AI 服务、组件和模型入口 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝 |
 | `execution-isolation` | 在隔离环境中运行程序，并限制出站 | 检查出站策略 | — | — |
 | `incident-response` | 检测、分诊和处置安全事件 | 对审计日志运行检测规则 | — | `ai-asset-registry`：detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对<br>`component-trust`：处置步骤 revoke_component；没有它时转为人工步骤<br>`content-protection`：处置步骤 take_down<br>`credential-management`：处置步骤 disable_secret 和 disable_secrets_of<br>`model-gateway`：处置步骤 disable_model<br>`nonhuman-identity`：处置步骤 revoke_identity |
 | `model-gateway` | 所有模型调用的入口：认证、白名单、脱敏、额度和日志 | 检查网关配置中会一起失效的备用模型 | `ai-asset-registry`：每次调用都核对模型是否批准<br>`content-protection`：每次调用都给内容分级并检查<br>`credential-management`：提供方的密钥只在密钥库中<br>`nonhuman-identity`：每次调用都核对调用者的令牌 | — |
@@ -107,8 +107,8 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_intake.py` |
-| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
-| K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`security_policies/instruction_files.py` |
+| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
+| K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`component_trust/package_check.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
 | K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/gateway_keys.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
@@ -135,7 +135,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | K27 | 工作流编排审计 | `configuration-checks workflow` | `configuration_checks/workflow_review.py` |
 | K28 | 外部 Agent 准入 | `agent-assessment admission` | `agent_assessment/external_agent_review.py` |
 | K29 | AI 网关配置审计 | `configuration-checks model-gateway` | `configuration_checks/gateway_configuration.py`、`security_policies/model_pinning.py` |
-| K30 | AI 账号与浏览器管控 | `configuration-checks baseline`、`configuration-checks client-access` | `configuration_checks/client_access.py`、`configuration_checks/managed_baseline.py`、`security_policies/provider_catalog.py` |
+| K30 | AI 账号与浏览器管控 | `configuration-checks baseline`、`configuration-checks client-access` | `configuration_checks/client_access.py`、`configuration_checks/managed_baseline.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/provider_catalog.py` |
 | K31 | Agent 运行环境体检 | `configuration-checks runtime` | `configuration_checks/environment_probe.py`、`configuration_checks/runtime_assessment.py` |
 | K32 | 云端研发环境检查 | `configuration-checks cloud-development` | `configuration_checks/cloud_development.py` |
 | K33 | 违规意图识别 | `incident-response violation-cases` | `incident_response/violation_cases.py` |
@@ -241,6 +241,31 @@ uv run development-review coding-standard scan <代码目录>            # 用�
 ```
 
 做法见[第 05 章](../handbook/chapters/05-ai-assisted-development.md) 6.6 节。
+
+## 终端盘点
+
+```bash
+uv run endpoint-inventory collector-package --out endpoint-collector.pyz                    # 采集器，一个文件
+uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>
+sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>            # 在员工的 Mac 上，由 MDM 运行
+uv run endpoint-inventory serve                                                             # 中心服务，默认只监听本机
+uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 谁装了它，还在不在，哪些设备不知道
+uv run endpoint-inventory coverage
+uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
+```
+
+步骤和状态的意思见 [`docs/agent-security.md`](../docs/agent-security.md)。没有在真实的 MDM 上验证。Jamf Pro 的策略脚本和扩展属性在 `deploy/jamf/`。
+
+`configuration-checks baseline compile <基线> --out <目录>` 另外生成 `npmrc`、`pip.conf`、`brew.env`、`codex-managed_config.toml`、`squid-egress.conf` 和三个 `.plist`：
+
+| 文件 | 放在员工电脑的哪里 |
+|---|---|
+| `npmrc` | npm 的全局配置，位置用 `npm config get globalconfig` 查看 |
+| `pip.conf` | macOS：`/Library/Application Support/pip/pip.conf`；Linux：`/etc/pip.conf` |
+| `brew.env` | `/etc/homebrew/brew.env` |
+| `codex-managed_config.toml` | `/etc/codex/managed_config.toml` |
+| `com.anthropic.claudecode.plist`、`com.google.Chrome.plist`、`com.microsoft.Edge.plist` | 不直接放置。在 MDM 中作为配置描述文件的自定义设置上传 |
+| `squid-egress.conf` | 公司的出站代理，不放在员工电脑上 |
 
 ## 合并请求审计
 

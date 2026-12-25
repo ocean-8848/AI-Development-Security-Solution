@@ -23,9 +23,10 @@ from .archive_paths import stays_inside
 from inspection_runtime.data_types import Severity, Verdict, existing, home
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows, sha, today
 from inspection_runtime.tool_links import MissingTool
+from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.redaction import redact_sensitive
 from security_policies.text_security import near
-from .component_scan import scan_path, tree_digest
+from .component_scan import scan_path
 from .other_tools import assets, isolation
 from .quarantined_install import SKILL_DIRS, lock_load, lock_put
 

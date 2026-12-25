@@ -76,6 +76,6 @@ def test_an_import_of_old_calls_is_no_spike():
     at = lambda days: datetime.fromtimestamp(now - days * 86400, timezone.utc).isoformat()
     use = lambda days: {"event": "gateway_use", "component": "gwlog", "time": at(0), "called_at": at(days), "subject": "员工-1", "agent": "k", "tokens_in": 300_000, "tokens_out": 0, "network": "198.51.100.0/24"}
     assert event_detection.run(events=[use(d) for d in (6, 5, 4, 3)]) == []
-    assert {a["rule"] for a in event_detection.run(events=[use(0)])} == {"UC-37"}
+    assert {a["rule"] for a in event_detection.run(events=[use(0)])} == {"UC-28"}
     home = [use(d / 10) for d in range(60, 35, -1)]
-    assert {a["rule"] for a in event_detection.run(events=[*home, use(3) | {"network": "203.0.113.0/24"}])} == {"UC-36"}
+    assert {a["rule"] for a in event_detection.run(events=[*home, use(3) | {"network": "203.0.113.0/24"}])} == {"UC-27"}

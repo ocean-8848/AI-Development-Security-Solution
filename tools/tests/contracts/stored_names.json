@@ -18,6 +18,7 @@
   "cases(id TEXT PRIMARY KEY, playbook TEXT, alert TEXT, params TEXT, by_ TEXT, opened REAL, contained REAL, state TEXT)",
   "check_evidence(n INTEGER PRIMARY KEY, digest TEXT)",
   "check_runs(run TEXT PRIMARY KEY, digest TEXT, at REAL)",
+  "component_spans(id INTEGER PRIMARY KEY, device TEXT, account TEXT, client TEXT, kind TEXT, name TEXT, version TEXT, digest TEXT, place TEXT, scope TEXT, source TEXT,\n config TEXT, origin TEXT, installed TEXT, installed_basis TEXT, modified TEXT, problem TEXT, first REAL, last REAL, gone REAL)",
   "decision_basis(decision TEXT PRIMARY KEY, provider TEXT, thresholds TEXT, effective REAL)",
   "decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version))",
   "decisions(id TEXT PRIMARY KEY, scenario TEXT, at REAL, subject TEXT, input TEXT, input_sha TEXT, evidence TEXT, model TEXT, prompt TEXT, ai_result TEXT, confidence REAL, route TEXT, reasons TEXT,\n final TEXT, state TEXT, seeded TEXT, seen REAL)",
@@ -25,6 +26,7 @@
   "drills(id TEXT PRIMARY KEY, template TEXT, at REAL)",
   "edm(hash BLOB, dataset TEXT, field TEXT, row INTEGER, level TEXT, PRIMARY KEY(hash, dataset, field, row)) WITHOUT ROWID",
   "egress_hour(agent TEXT, hour INTEGER, bytes INTEGER, PRIMARY KEY(agent, hour))",
+  "endpoint_flags(rule TEXT, device TEXT, subject TEXT, since REAL, PRIMARY KEY(rule, device, subject))",
   "evidence(id TEXT PRIMARY KEY, until REAL, box BLOB)",
   "fleet_batches(id INTEGER PRIMARY KEY, observed TEXT UNIQUE, payload TEXT, digest TEXT)",
   "fleet_tickets(id INTEGER PRIMARY KEY, device TEXT, asset TEXT, owner TEXT, due TEXT,\n opened INTEGER, closed INTEGER, result TEXT, reviewer TEXT, checked INTEGER)",
@@ -51,6 +53,11 @@
   "intent_exceptions(user TEXT, action TEXT, target TEXT, until REAL, person TEXT, reason TEXT, PRIMARY KEY(user, action, target))",
   "intent_reviews(case_id TEXT PRIMARY KEY, verdict TEXT, events TEXT, person TEXT, note TEXT, at REAL)",
   "intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,\n asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL)",
+  "inventory_devices(device TEXT PRIMARY KEY, person TEXT, generation INTEGER, enrolled REAL, revoked REAL, platform TEXT, last REAL, received REAL, digest TEXT)",
+  "inventory_expected(device TEXT PRIMARY KEY, person TEXT, imported REAL)",
+  "inventory_readers(name TEXT PRIMARY KEY, token TEXT, created REAL, expires REAL, revoked REAL)",
+  "inventory_sources(device TEXT, account TEXT, source TEXT, state TEXT, reason TEXT, at REAL, PRIMARY KEY(device, account, source))",
+  "inventory_standard(device TEXT, account TEXT, client TEXT, state TEXT, digest TEXT, version TEXT, at REAL, PRIMARY KEY(device, account, client))",
   "jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,\n approver TEXT, until REAL)",
   "killed(moved_to_adss_db TEXT)",
   "knowledge_shifts(scenario TEXT, doc TEXT, version TEXT, PRIMARY KEY(scenario, doc, version))",
@@ -65,6 +72,8 @@
   "oob_contacts(payee TEXT PRIMARY KEY, phone TEXT, verified_by TEXT, at REAL)",
   "oob_frozen(payee TEXT PRIMARY KEY, reason TEXT, at REAL)",
   "owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item))",
+  "package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version))",
+  "package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version))",
   "payment_addresses(address TEXT PRIMARY KEY, note TEXT, by TEXT, at REAL)",
   "people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,\n active INTEGER DEFAULT 1)",
   "phish_reports(id TEXT PRIMARY KEY, reporter TEXT, sender TEXT, subject TEXT, digest TEXT, verdict TEXT, rules TEXT, state TEXT, at REAL, closed REAL, campaign TEXT)",
@@ -102,6 +111,7 @@
   "spend_grants(id TEXT PRIMARY KEY, agent TEXT, payee TEXT, account TEXT,\n unit TEXT, ceiling INTEGER, per_order INTEGER, expires INTEGER, revoked INTEGER DEFAULT 0)",
   "spend_orders(id TEXT PRIMARY KEY, gid TEXT, ref TEXT, amount INTEGER,\n trust TEXT, requester TEXT, state TEXT, settlement TEXT UNIQUE, delivery TEXT UNIQUE, UNIQUE(gid,ref))",
   "stop_reasons(kind TEXT, item TEXT, case_id TEXT, reason TEXT, PRIMARY KEY(kind, item, case_id, reason))",
+  "telemetry_inbox(id INTEGER PRIMARY KEY, device TEXT, source TEXT, event TEXT, session TEXT, tool TEXT, decision TEXT, component TEXT, digest TEXT, at REAL, received REAL,\n UNIQUE(device, source, event, session, tool, component, digest, at))",
   "triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,\n reason TEXT, objection TEXT, why TEXT, evidence TEXT, sampled INTEGER DEFAULT 0, reviewed TEXT)",
   "triage_levels(rule TEXT PRIMARY KEY, level TEXT, key TEXT, person TEXT, at REAL)",
   "triage_replays(id TEXT PRIMARY KEY, rule TEXT, key TEXT, at REAL, cases INTEGER, attacks INTEGER, missed INTEGER, benign INTEGER, handed INTEGER)",
@@ -223,6 +233,34 @@
    "egress"
   ],
   [
+   "endpoint_enroll",
+   "shadow"
+  ],
+  [
+   "endpoint_expected",
+   "shadow"
+  ],
+  [
+   "endpoint_refused",
+   "shadow"
+  ],
+  [
+   "endpoint_report",
+   "shadow"
+  ],
+  [
+   "endpoint_revoke",
+   "shadow"
+  ],
+  [
+   "endpoint_risk",
+   "shadow"
+  ],
+  [
+   "endpoint_silent",
+   "shadow"
+  ],
+  [
    "event",
    "external"
   ],
@@ -245,6 +283,10 @@
   [
    "gate_open",
    "gwlog"
+  ],
+  [
+   "gateway_bypass",
+   "shadow"
   ],
   [
    "gateway_import",
@@ -331,6 +373,18 @@
    "(from a variable)"
   ],
   [
+   "inventory_read",
+   ""
+  ],
+  [
+   "inventory_read",
+   "shadow"
+  ],
+  [
+   "inventory_reader",
+   "shadow"
+  ],
+  [
    "jit_requested",
    "identity"
   ],
@@ -413,6 +467,14 @@
   [
    "oob_requested",
    "verify"
+  ],
+  [
+   "package_checked",
+   "registry"
+  ],
+  [
+   "package_refused",
+   "registry"
   ],
   [
    "payee_contact_confirmed",
@@ -599,6 +661,10 @@
    "modelgw"
   ],
   [
+   "shadow",
+   ""
+  ],
+  [
    "shadow_report",
    "shadow"
   ],
@@ -720,6 +786,7 @@
   "<!-- adss-finding:([0-9a-f]{20}) -->",
   "<!-- adss-mr-audit -->",
   "<!-- adss:code-standard begin -->",
+  "<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->",
   "<!-- adss:code-standard end -->",
   "Bearer adss-invalid",
   "CREATE TABLE killed(moved_to_adss_db TEXT)",

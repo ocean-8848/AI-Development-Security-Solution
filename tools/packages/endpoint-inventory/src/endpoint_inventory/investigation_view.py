@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from jinja2 import Environment
 
 from .snapshot_history import dashboard
-from .snapshot_inventory import needs_review
+from .snapshot_inventory import CODE, needs_review
 
 VIEWS = {'assets': '资产明细', 'risks': '风险中心', 'components': '组件检查', 'models': '模型服务', 'devices': '终端覆盖', 'changes': '批次变化', 'tickets': '整改工单', 'history': '盘点趋势'}
 STATUS = {'denied': '禁止', 'review': '待核实', 'approved': '已批准'}
@@ -72,7 +72,7 @@ def render(params, console=False):
         heads = ['组件与指纹前 12 位', '设备', '客户端', '企业策略', '静态检查', '规则编号']
         for a in assets:
             key = a['key']
-            if key.startswith(('mcp:', 'skill:')):
+            if key.split(':')[0] in CODE:
                 name, version = key.rsplit('@', 1)
                 add([name + '@' + version[:12], a['device'], a['client'], STATUS[a['status']],
                      a.get('scan','UNSCANNED'), ', '.join(a.get('rules', [])) or '—'], url(asset=key, batch=selected))

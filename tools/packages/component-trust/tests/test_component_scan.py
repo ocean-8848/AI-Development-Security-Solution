@@ -5,6 +5,7 @@ import pytest
 from component_trust import component_scan
 from component_trust.package_fetch import _unpack
 from inspection_runtime.bounded_download import PackageError, download
+from inspection_runtime import tree_fingerprint
 from inspection_runtime.data_types import Verdict
 from security_policies.model_review import JudgeFinding, Judgement
 from tool_testing.places import TOOLS
@@ -49,9 +50,9 @@ def test_symlink_out_and_skipped_content(tmp_path):
 def test_digest_covers_skipped_files(tmp_path):
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules/x.js").write_text("1")
-    a = component_scan.tree_digest(tmp_path)
+    a = tree_fingerprint.tree_digest(tmp_path)
     (tmp_path / "node_modules/x.js").write_text("2")
-    assert a != component_scan.tree_digest(tmp_path)
+    assert a != tree_fingerprint.tree_digest(tmp_path)
 
 
 def test_mcp_config_findings(tmp_path):

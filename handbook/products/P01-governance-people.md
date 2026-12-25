@@ -108,7 +108,7 @@ uv run ai-asset-registry due                                                    
 
 ### <a id="k02"></a>K02 影子 AI 发现
 
-**从日志中找出未批准的 AI 服务和使用者。**
+**从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备。**
 
 员工会自己选择 AI 工具。安全团队看不到这些工具时，数据已经离开企业。
 
@@ -117,11 +117,27 @@ MVP 能做到：
 - 分析 Squid、dnsmasq 或 CSV 日志，统计 AI 服务、用户数和上传量。
 - 把发现的服务与资产清单（K01）比对，分为已批准、未批准和未知。
 - 输出未批准服务的域名清单，供网关阻断。
+- 把目录不认识的域名单独列出，按上传量排序。公司自己的域名用 `--known` 排除。
+- 在员工电脑上定时采集：插件、Skill、MCP、npm 全局包、Homebrew 包和浏览器扩展。每项写明名称、版本、安装时间和依据。目录类组件另有内容指纹。
+- 同时采集模型请求地址、有没有提供商密钥、公司编码规范有没有安装。密钥只记变量名，项目目录只记哈希。
+- 中心服务接收上报并保存历史，已经卸载的也能查到。每台设备用自己的凭证签名，重放和过期的报告被拒绝。
+- 给出包名和版本，或者内容指纹，列出人、设备、安装时间、是否还在。没有上报的设备单独列为"未知"。结果可以输出为 JSON 或 CSV，交给工单系统。
+- 从 Jamf Pro 的 API 或 CSV 读取设备总数，计算覆盖率，列出多久没有上报。
+- 给出 Jamf Pro 的下发示例：定时策略、扩展属性和 LaunchDaemon，见 仓库的 `docs/agent-security.md`。
+- 把设备上的配置与网关的使用记录对账。结果进入检测规则 UC-33 至 UC-35。
+- 预留 `/v1/telemetry` 接口，接收编码 Agent 的遥测和 Hook 事件。现在只存储，没有查询。
 - 检查本机是否有 AI 工具的配置目录。它只看目录是否存在，不打开文件。
 
 ```bash
 uv run endpoint-inventory report <代理日志>                             # 不给文件时，分析出站代理（K15）的记录
 uv run endpoint-inventory blocklist                                     # 输出要阻断的域名
+uv run endpoint-inventory collector-package --out endpoint-collector.pyz       # 生成采集器，由 MDM 下发
+uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>
+uv run endpoint-inventory serve --host 0.0.0.0 --tls-cert <证书> --tls-key <私钥>
+uv run endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com   # 其他 MDM：导出 CSV，写文件名
+uv run endpoint-inventory affected npm:postmark-mcp@1.0.16 --format csv > 处置清单.csv
+uv run endpoint-inventory coverage --alert                              # 多久没有上报、覆盖率
+uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com --alert
 uv run endpoint-inventory host                                          # 只查配置痕迹
 ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console   # macOS：保存盘点并启动本地控制台
 ```
@@ -131,11 +147,11 @@ ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console   # macOS�
 | 完整产品的能力 | 识别 AI 服务流量；与资产清单比对；按网址类别阻断；阻断页引导到批准工具 |
 | 怎样起作用 | 检查、生成。前提：由代理或 DNS 提供日志，由网关执行阻断 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；不读取费用报销记录，不盘点终端上的本地模型<br>[GOV-10](../chapters/02-ai-governance.md)：从代理、DNS、CSV 和出站日志中发现影子 AI，并与资产清单比对；由人运行命令，没有每月自动运行，也不检查某个月有没有做 |
+| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；盘点终端上的本地模型运行工具；不读取费用报销记录，不找模型文件<br>[GOV-10](../chapters/02-ai-governance.md)：从代理、DNS、CSV 和出站日志中发现影子 AI，并与资产清单比对；由人运行命令，没有每月自动运行，也不检查某个月有没有做<br>[SCM-18](../chapters/11-ai-supply-chain.md)：按终端上报查出装有某个组件的人、设备和安装时间，列出不能确定的设备；不移除组件，不推送撤销，不定位服务器，不轮换凭证 |
 | 设计参考 | CASB 的应用目录和日志导入 |
 | 验证 | 自动化测试 |
-| 局限 | 依赖代理日志；看不到手机和个人电脑；目录只有常见的 AI 服务 |
-| 引入的风险 | **记录员工的上网行为，涉及隐私。** 产品集中保存"谁在什么时间访问了什么"。超出安全用途时，它会变成员工监控。误判会让正常使用者被追责。 |
+| 局限 | 日志部分依赖代理；看不到手机和个人电脑。目录约 80 个常见服务，来自公开资料，没有逐条核实，要每月更新。采集器只支持 macOS，需要 Python 3.11；没有在真实的 Jamf 和 root 权限下验证。怎样把每台设备的凭证安全地送到设备，还没有自动的办法。浏览器扩展和 npm、Homebrew 包没有内容指纹；不采集项目的依赖锁文件和 `.env`；每个用户最多看 200 个项目。Qwen、Windsurf 等客户端的配置位置需要核实。安装时间多数取自文件时间，可以被改写。设备的管理员能停用或伪造自己设备的上报。历史没有自动清理 |
+| 引入的风险 | **记录员工的上网行为，涉及隐私。** 产品集中保存"谁在什么时间访问了什么"和"谁的电脑上装了什么"。超出安全用途时，它会变成员工监控。误判会让正常使用者被追责。 |
 | 实现难点 | **加密流量和个人设备看不到。** 新服务每天出现，目录总是落后。SaaS 内嵌的 AI 与原服务同一个域名。手机热点和个人电脑不经过公司网络。 |
 | 降低方法 | 启用前告知员工（USE-17）。报告默认只显示部门和服务，需要时再查个人。把发现当作需求信号，不当作处罚依据 |
 | 生产选择 | 采购 + 配置。示例：CASB / SWG 的 AI 应用目录（例如 Netskope、Zscaler、Microsoft Defender for Cloud Apps） |

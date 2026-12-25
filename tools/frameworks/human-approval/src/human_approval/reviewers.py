@@ -201,7 +201,7 @@ def human_confirms(phrase: str, prompt: str) -> bool:
 
 
 def record_approval(kind: str, subject: str, person: str, component: str, **fields) -> None:
-    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule. `team`: whom the person reports to, so that UC-40 sees people who share."""
+    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule. `team`: whom the person reports to, so that UC-31 sees people who share."""
     with db(SCHEMA) as c:
         r = c.execute("SELECT manager FROM people WHERE id=?", (person,)).fetchone()
     emit("human_approval", component, kind=kind, subject=subject, approver=person, approver_team=(r["manager"] or "") if r else "", **fields)

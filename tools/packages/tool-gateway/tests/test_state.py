@@ -100,5 +100,5 @@ def test_reading_does_not_wait_for_a_writer():
     s = call_gateway.State()
     with db("CREATE TABLE x(a)"):
         p = child("from tool_gateway import call_gateway; print(call_gateway.State().killed('bot'))")
-        assert p.communicate(timeout=8)[0].strip() == "None"
+        assert p.communicate(timeout=120)[0].strip() == "None"  # the lock is held until the answer is here: a reader that waits for it gives up with an error, however slow the machine is
     assert s.killed("bot") is None
