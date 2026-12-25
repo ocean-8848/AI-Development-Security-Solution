@@ -159,7 +159,7 @@ uv run adss agent-admit examples/external-agent.yaml --package <解包目录> --
 | 完整产品的能力 | 准入问卷；程序包检查；沙箱试运行；实际出站与声明比对 |
 | 怎样起作用 | 检查。前提：由采购和终端管理按结论放行，升级时重新运行 |
 | 完全做到的控制 | [CLD-23](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [USE-03](../chapters/04-employee-ai-assistants.md)：用 12 个问题检查外部 Agent；没有模型 API 和 SaaS 供应商问卷<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：询问鉴权和远程控制，查找监听所有网卡的代码；不实测鉴权<br>[CLD-20](../chapters/21-cloud-deployment-external-ai.md)：试运行记录域名和上传量；不看加密内容，不比较隐私开关的效果<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：用诱饵仓库试运行并比对出站；不比对文件访问与声明<br>[CLD-25](../chapters/21-cloud-deployment-external-ai.md)：询问版本是否锁定；不核对安装的版本，升级后不触发重新评估<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：询问默认模式，查找跳过权限的代码；不分别检查界面和命令行 |
+| 部分做到的控制 | [USE-03](../chapters/04-employee-ai-assistants.md)：用 12 个问题检查外部 Agent；没有模型 API 和 SaaS 供应商问卷，不要求关键结论有独立取得的证据<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：询问鉴权和远程控制，查找监听所有网卡的代码；不实测鉴权<br>[CLD-20](../chapters/21-cloud-deployment-external-ai.md)：试运行记录域名和上传量；不看加密内容，不比较隐私开关的效果<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：用诱饵仓库试运行并比对出站；不比对文件访问与声明<br>[CLD-25](../chapters/21-cloud-deployment-external-ai.md)：询问版本是否锁定；不核对安装的版本，升级后不触发重新评估<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：询问默认模式，查找跳过权限的代码；不分别检查界面和命令行 |
 | 设计参考 | 公开事件中的抓包方法 |
 | 验证 | 自动化测试 |
 | 局限 | 试运行时间短；遇到登录页就停止；不解密流量；上线后要持续监控上传量 |

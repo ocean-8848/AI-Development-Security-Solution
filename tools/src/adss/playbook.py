@@ -16,7 +16,8 @@ from .models import home, printable
 from .store import Audit, canonical, db, emit, new_id, now_iso, rows
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, playbook TEXT, alert TEXT, params TEXT, by_ TEXT, opened REAL, contained REAL, state TEXT);
-CREATE TABLE IF NOT EXISTS case_steps(case_id TEXT, n INTEGER, step TEXT, status TEXT, result TEXT, undo TEXT, at TEXT, PRIMARY KEY(case_id, n));"""
+CREATE TABLE IF NOT EXISTS case_steps(case_id TEXT, n INTEGER, step TEXT, status TEXT, result TEXT, undo TEXT, at TEXT, PRIMARY KEY(case_id, n));
+CREATE TABLE IF NOT EXISTS case_effects(case_id TEXT, n INTEGER, issued REAL, verified REAL, PRIMARY KEY(case_id, n));"""
 ROLES = ("security", "admin")
 
 
@@ -37,7 +38,7 @@ def load(path: Path | None = None) -> dict:
 def _kill_agent(case: str, agent: str):
     from .gate import State
     State().kill(agent, case)
-    return f"已停止 {agent}：工具网关、模型网关和出站代理都会拒绝它", ["resume_agent", {"agent": agent}]
+    return f"已对 {agent} 下达停止命令：工具网关、模型网关和出站代理都会拒绝它", ["resume_agent", {"agent": agent}]
 
 
 def _resume_agent(case: str, agent: str):
@@ -113,6 +114,53 @@ ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _re
            "disable_model": _disable_model, "enable_model": _enable_model, "take_down": _take_down, "revoke_component": _revoke_component}
 
 
+# ---------- checks: did the action take effect? Each reads the state that the gateways and services use, and returns what is still open ----------
+# An action that ran is "issued". Only after its check found nothing open is it "done" (AGT-23, DET-16). snapshot stops nothing and has no check.
+
+def _agent_stopped(agent: str, wait: float | None = None) -> list[str]:
+    from .gate import State
+    return State().confirm_stop(agent, wait)["left"]
+
+
+def _identity_ended(agent: str) -> list[str]:
+    from . import identity
+    try:
+        identity.usable(agent)  # the same test that every token passes at a resource
+    except identity.IdentityError:
+        return []
+    return [f"{agent} 的令牌仍然可用"]
+
+
+def _secrets_ended(agent: str) -> list[str]:
+    from . import secretstore
+    return [f"密钥 {s['name']} 仍然可以取用" for s in secretstore.listing() if agent in s["allow"] and s["state"] == "active"] + \
+           [f"{agent} 在 24 小时内取走过 {n} 的值，停用条目不会让它失效。在提供方吊销后确认" for n in secretstore.delivered(agent)]
+
+
+def _secret_ended(name: str) -> list[str]:
+    from . import secretstore
+    return [f"密钥 {name} 仍然可以取用" for s in secretstore.listing() if s["name"] == name and s["state"] == "active"]
+
+
+def _model_off(model: str) -> list[str]:
+    from . import modelgw
+    return [] if model in modelgw.disabled_models() else [f"模型 {model} 仍然可以调用"]
+
+
+def _offline(target: str) -> list[str]:
+    from . import rag
+    return [f"文档 {d} 仍然可以检索" for d in rag.online(target)]
+
+
+def _component_revoked(name: str) -> list[str]:
+    from . import registry
+    return [f"{name} {r['version']} 仍然可以安装" for r in registry.listing() if r["name"] == name and r["state"] == "published"]
+
+
+CHECKS = {"kill_agent": _agent_stopped, "revoke_identity": _identity_ended, "disable_secrets_of": _secrets_ended, "disable_secret": _secret_ended,
+          "disable_model": _model_off, "take_down": _offline, "revoke_component": _component_revoked}
+
+
 def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
@@ -157,22 +205,63 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
             status, result = "todo", s["manual"]
         else:
             try:
-                (result, undo), status = ACTIONS[s["do"]](case, **s["with"]), "done"
+                (result, undo), status = ACTIONS[s["do"]](case, **s["with"]), "issued" if s["do"] in CHECKS else "done"
             except Exception as e:  # noqa: BLE001 - any failure is a result that the operator must see
                 status, result = "failed", f"{type(e).__name__}: {printable(str(e))}"
         with db(SCHEMA) as c:
             c.execute("INSERT INTO case_steps VALUES(?,?,?,?,?,?,?)", (case, n, canonical(s), status, result, canonical(undo) if undo else "", now_iso()))
+            if status == "issued":
+                c.execute("INSERT INTO case_effects VALUES(?,?,?,NULL)", (case, n, time.time()))
         emit("playbook_step", "playbook", case=case, step=s.get("do", "manual"), status=status, user=by)
+    _check_effects(case, by)  # after all commands are out: waiting for one confirmation must not delay the next command
     _settle(case, by, first=True)
     return case
 
 
+def _check_effects(case: str, by: str) -> None:
+    """Look at every step that was issued but is not confirmed yet. A check that fails confirms nothing."""
+    for s in show(case)["steps"]:
+        if s["status"] != "issued":
+            continue
+        step = json.loads(s["step"])
+        try:
+            left = CHECKS[step["do"]](**step["with"])
+        except Exception as e:  # noqa: BLE001 - not able to look is not the same as nothing left
+            left = [f"无法核实：{type(e).__name__}: {printable(str(e))}"]
+        if not left:
+            with db(SCHEMA) as c:
+                c.execute("UPDATE case_steps SET status='done', at=? WHERE case_id=? AND n=?", (now_iso(), case, s["n"]))
+                c.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (time.time(), case, s["n"]))
+        emit("playbook_effect", "playbook", case=case, step=step["do"], confirmed=not left, left=left, user=by)
+
+
+def verify(case: str, by: str) -> dict:
+    """Check again whether the commands of this case have taken effect. The caller has authenticated `by`."""
+    if people.get(by)["role"] not in ROLES:
+        raise ValueError("只有安全人员可以核实处置")
+    if show(case)["state"] == "undone":
+        raise ValueError("这次处置已经复原")
+    _check_effects(case, by)
+    _settle(case, by, first=False)
+    return show(case)
+
+
+def open_effects(s: dict) -> list[str]:
+    """For people: what is still open for an issued step, read now."""
+    step = json.loads(s["step"])
+    try:
+        return CHECKS[step["do"]](**step["with"], **({"wait": 0} if step["do"] == "kill_agent" else {})) or ["核实已经通过，运行 respond verify 记录"]
+    except Exception as e:  # noqa: BLE001
+        return [f"无法核实：{type(e).__name__}"]
+
+
 def _settle(case: str, by: str, first: bool) -> None:
     """The state of the case and of its alert follow from the steps. A case is contained, and gets its time, only when every step
-    marked `containment` is done, by the program or by a person who wrote how it was verified. The other steps keep only the alert open."""
+    marked `containment` is done: the program confirmed its effect, or a person wrote how it was verified. A command that was only issued
+    does not count. The other steps keep only the alert open."""
     c = show(case)
     failed = sum(s["status"] == "failed" for s in c["steps"])
-    todo = sum(s["status"] == "todo" for s in c["steps"])
+    todo = sum(s["status"] in ("todo", "issued") for s in c["steps"])
     must = [s["status"] == "done" for s in c["steps"] if json.loads(s["step"]).get("containment")]
     state = c["state"] if not must else "contained" if all(must) else "partial"  # a case written before the mark existed keeps its state
     if state != c["state"]:
@@ -192,10 +281,11 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
     if c["state"] == "undone":
         raise ValueError("这次处置已经复原。用 adss siem close <告警编号> --by <人员> --note <结论> 写结论")
     s = next((x for x in c["steps"] if x["n"] == n), None)
-    if not s or s["status"] not in ("todo", "failed"):
+    if not s or s["status"] not in ("todo", "failed", "issued"):
         raise ValueError(f"{case} 的第 {n} 步不存在，或者已经完成")
     with db(SCHEMA) as x:
         x.execute("UPDATE case_steps SET status='done', result=?, at=? WHERE case_id=? AND n=?", (f"{s['result']} → {by}：{printable(note, 400)}", now_iso(), case, n))
+        x.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (time.time(), case, n))
     emit("playbook_step", "playbook", case=case, step=json.loads(s["step"]).get("do", "manual"), status="done", by_hand=True, user=by, note=note)
     _settle(case, by, first=False)
     return show(case)
@@ -214,7 +304,7 @@ def undo(case: str, by: str) -> list[str]:
         raise ValueError("只有安全人员可以恢复")
     out = []
     for s in reversed(show(case)["steps"]):
-        if s["status"] == "done" and s["undo"]:
+        if s["status"] in ("done", "issued") and s["undo"]:
             action, args = json.loads(s["undo"])
             out.append(ACTIONS[action](case, **args)[0])
             with db(SCHEMA) as c:
@@ -231,11 +321,12 @@ def show(case: str) -> dict:
         r = c.execute("SELECT * FROM cases WHERE id=?", (case,)).fetchone()
         if not r:
             raise ValueError(f"没有这个事件：{case}")
-        return {**dict(r), "steps": rows(c.execute("SELECT * FROM case_steps WHERE case_id=? ORDER BY n", (case,)))}
+        return {**dict(r), "steps": rows(c.execute(
+            "SELECT s.*, e.issued, e.verified FROM case_steps s LEFT JOIN case_effects e ON e.case_id=s.case_id AND e.n=s.n WHERE s.case_id=? ORDER BY s.n", (case,)))}
 
 
 def containment_time(c: dict) -> str:
-    """For people. Cases of an older version have a time in the state "partial" too, so the state decides."""
+    """For people: from the start of the case to the last confirmed containment step. Cases of an older version have a time in the state "partial" too, so the state decides."""
     return f"{c['contained'] - c['opened']:.1f} 秒" if c["contained"] and c["state"] in ("contained", "undone") else "止损没有完成"
 
 
@@ -257,6 +348,8 @@ def register(sub) -> None:
     x = s.add_parser("done", help="人工步骤已经做完，或失败的步骤已由人补做")
     x.add_argument("case"), x.add_argument("step", type=int), x.add_argument("--by", required=True)
     x.add_argument("--note", required=True, help="做了什么，怎样确认已经生效")
+    x = s.add_parser("verify", help="再核实一次：已下达的步骤是否已经生效")
+    x.add_argument("case"), x.add_argument("--by", required=True)
     x = s.add_parser("undo")
     x.add_argument("case"), x.add_argument("--by", required=True)
     s.add_parser("show").add_argument("case")
@@ -266,8 +359,12 @@ def register(sub) -> None:
         """Exit code: 0 contained, 1 needs a person because a step failed or a necessary containment step is not done."""
         c = show(case)
         print(f"{case}  {c['state']}  止损用时：{containment_time(c)}")
+        mark = {"done": "✅", "issued": "⏳", "todo": "✋", "undone": "↩️"}
         for x in c["steps"]:
-            print(f"  {x['n']}. {'✅' if x['status'] == 'done' else '✋' if x['status'] == 'todo' else '↩️' if x['status'] == 'undone' else '⛔'} {'【必要止损】' if json.loads(x['step']).get('containment') else ''}{x['result']}")
+            when = "" if not x["issued"] else f"（下达 +{x['issued'] - c['opened']:.1f} 秒，" + (f"确认生效 +{x['verified'] - c['opened']:.1f} 秒）" if x["verified"] else "尚未确认生效）")
+            print(f"  {x['n']}. {mark.get(x['status'], '⛔')} {'【必要止损】' if json.loads(x['step']).get('containment') else ''}{x['result']}{when}")
+            if x["status"] == "issued":
+                print("".join(f"       待验证：{t}\n" for t in open_effects(x)), end="")
         if c["alert"]:
             print(f"告警 {c['alert']}：{siem.get(c['alert'])['state']}")
         return 1 if c["state"] in ("open", "partial") or any(x["status"] == "failed" for x in c["steps"]) else 0
@@ -288,6 +385,10 @@ def register(sub) -> None:
         elif a.action == "done":
             people.login(a.by)
             finish(a.case, a.step, a.by, a.note)
+            return steps(a.case)
+        elif a.action == "verify":
+            people.login(a.by)
+            verify(a.case, a.by)
             return steps(a.case)
         elif a.action == "undo":
             people.login(a.by)

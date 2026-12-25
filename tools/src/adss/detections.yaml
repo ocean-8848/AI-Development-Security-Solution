@@ -83,3 +83,5 @@
       - {event: automation_run, owner_active: {not: true}, exception: {nonempty: false}}
 # Written by `adss decision monitor <场景>`. A correct new policy also moves the results, so a person compares them and there is no playbook.
 - {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, group: [scenario, doc], where: {event: knowledge_shift}}
+# Written by K12 at every token that it issues after the review of the asset was due. A person completes the review, so there is no playbook.
+- {id: UC-23, title: 资产复审已到期，身份仍在宽限期内取得令牌, severity: medium, type: match, group: [agent], where: {event: identity_grace}}

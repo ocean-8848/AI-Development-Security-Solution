@@ -347,10 +347,10 @@ def validity(name_or_id: str, kind: str | None = None) -> Validity:
         return Validity(False, "wrong_type", f"{a['id']} 的类型是 {a['type']}，不是 {kind}")
     if a["state"] != "approved":
         return Validity(False, "not_approved", f"{a['id']} 尚未批准（{a['state']}）")
+    if open_gaps := gaps(a):  # before the review date: a late review may get days of grace, an exception that ended gets none
+        return Validity(False, "exception_ended", f"{a['id']} 依赖的例外已失效：{'；'.join(open_gaps)}")
     if (a["next_review"] or "") < date.today().isoformat():
         return Validity(False, "review_due", f"{a['id']} 的复审已到期（{a['next_review']}）")
-    if open_gaps := gaps(a):
-        return Validity(False, "exception_ended", f"{a['id']} 依赖的例外已失效：{'；'.join(open_gaps)}")
     return Validity(True, "valid", "有效")
 
 

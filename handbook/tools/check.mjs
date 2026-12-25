@@ -153,6 +153,25 @@ const items = [...mat.matchAll(/^\s*\['([A-Z]{2}-\d{2})', '([A-Z]{2})', [234], '
 for (const m of mat.matchAll(/(\d+) 个可验证的检查项/g)) expect(+m[1] === items.length, `自评工具写 ${m[1]} 项，实际 ${items.length}`);
 for (const m of mat.matchAll(/在 (\d+) 个域/g)) expect(+m[1] === new Set(items.map(x => x[2])).size, '自评工具的域数量不一致');
 
+// Key controls (chapter 17, section 4.3): one missing key control keeps the level at ML1, and no other score can make up for it. The page's own functions are run
+{
+  const m = runInNewContext(mat.slice(mat.indexOf('var DOMAINS ='), mat.indexOf('</script>', mat.indexOf('var DOMAINS ='))) + '\n({ ITEMS, KEYS, levelOf, topGaps, summaryText, sampleAnswers })');
+  const all = v => Object.fromEntries(m.ITEMS.map(i => [i.id, v])), itemOf = c => m.ITEMS.filter(i => i.pre === c), key = m.KEYS.map(([c]) => c);
+  expect(key.includes('GOV-01') && key.length >= 3 && key.length <= 10, `关键项应该是少数几条，并且包括资产清单（GOV-01）：${key.join('、') || '没有'}`);
+  expect(m.levelOf(all(1)).level === 4, '成熟度自评：全部已实施时应该是 ML4');
+  for (const [c, group] of m.KEYS) {
+    const [it, ...more] = itemOf(c);
+    if (!it || more.length || it.lv !== 2) { expect(false, `成熟度自评：关键项 ${c} 要有一个 ML2 的检查项，第四栏写 ${c}`); continue; }
+    for (const v of [0, 0.5, undefined]) { const r = m.levelOf({ ...all(1), [it.id]: v }); expect(r.level === 1, `成熟度自评：缺少关键项 ${c}（${it.id}），其他全部已实施，得到 ML${r.level}，应该不高于 ML1`); }
+    const skip = m.levelOf({ ...all(1), [it.id]: 'na' }).level;
+    expect(group === '甲' ? skip === 1 : skip === 4, `成熟度自评：关键项 ${c} 选"不适用"时得到 ML${skip}`);
+    expect(m.topGaps({ ...all(0), ...Object.fromEntries(key.filter(k => k !== c).flatMap(itemOf).map(i => [i.id, 1])) }, 1)[0]?.it.id === it.id, `成熟度自评：没有做到的关键项 ${c} 没有排在优先缺口的第一位`);
+  }
+  const plain = m.ITEMS.find(i => !key.includes(i.pre)), one = { ...all(1), [plain.id]: 0 };
+  expect(m.levelOf(one).level === 4 && m.levelOf({ ...one, [plain.id]: 'na' }).level === 4, `成熟度自评：普通项 ${plain.id} 没有做到时，不应该封顶`);
+  expect(m.levelOf(m.sampleAnswers()).level === 2, '成熟度自评：示例是"典型 ML2 企业"，但算出的等级不是 ML2');
+}
+
 // 8. Relative links
 for (const p of sources.concat(join(ROOT, 'README.md')).filter(p => p.endsWith('.md'))) {
   const s = read(p).replace(/^(`{3,})[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
@@ -179,6 +198,14 @@ const word = { 放行: 'allow', 记录后放行: 'allow_log', 人工确认: 'nee
 const matrix = [...ch('07').matchAll(/^\| \*\*(T\d)\*\* [^|]+\|(.+)\|$/gm)].map(m => m[2].split('|').map(c => word[c.replace(/\*/g, '').trim()]));
 const inCode = read(join(ROOT, 'tools/src/adss/gate.py')).match(/^MATRIX[\s\S]*?^[}\])]/m)?.[0] ?? '', words = s => [...s.matchAll(/\b(allow_log|allow|needs_approval|deny)\b/gi)].map(m => m[1].toLowerCase());
 expect(matrix.length === 5 && matrix.flat().every(Boolean), '第 07 章的决策矩阵无法读取');
+// The smallest configuration (section 6.1) opens fewer operations. It never decides less strictly than the matrix, and an open cell is the same
+{
+  const min = [...(ch('07').match(/^### 6\.1 [\s\S]*?(?=^### )/m)?.[0] ?? '').matchAll(/^\| (T[0-4]) \| ([^|]+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/gm)].map(m => m.slice(1).map(x => x.trim()));
+  same(['T0', 'T1', 'T2', 'T3', 'T4'], min.map(r => r[0]), '第 07 章最小配置表的触发来源');
+  const CN = { allow: '放行', allow_log: '记录后放行', needs_approval: '人工确认', deny: '拒绝' }, full = (t, r) => CN[matrix[+t[1]]?.[r]];
+  for (const [t, ...row] of min) row.forEach((x, r) => expect(x === '不开放' || x === full(t, r), `第 07 章 6.1 节的最小配置：${t} × R${r} 写"${x}"，4.0.2 节的矩阵是"${full(t, r)}"。只能与矩阵相同，或者写"不开放"`));
+  for (const p of chapters) for (const m of read(p).matchAll(/两条硬规则/g)) expect(false, `${rel(p)} 写了"${m[0]}"：T2、T3 触发的 R2 和 T4 触发的 R1 也要人工确认。缩小开放的操作，不缩小规则（第 07 章 6.1 节）`);
+}
 expect(words(inCode).join() === matrix.flat().join(), `gate.py 的矩阵与第 07 章不同：${words(inCode)}`);
 const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));
 const inTool = [...(tool.match(/var MATRIX = \[[\s\S]*?\];/)?.[0] ?? '').matchAll(/'([^']+)'/g)].map(m => word[m[1]]);
@@ -477,6 +504,17 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
     if (!listedIn.has(index)) listedIn.set(index, new Set(tracked.includes(index) ? links(index) : []));
     expect(listedIn.get(index).has(f), `${index} 没有列出 ${f}`);
   }
+  // A page in docs/research is either kept up to date or a snapshot of one day, never both. A snapshot says its date at the top, and the list repeats it
+  {
+    const dir = 'docs/research/', part = t => (read(join(ROOT, dir + 'README.md')).split(/^## /m).find(s => s.startsWith(t)) ?? '').replace(/<!--[\s\S]*?-->|^```[\s\S]*?^```/gm, '');
+    const kept = new Set([...part('目录（持续维护）').matchAll(/^\| \[([^\]]+\.md)\]/gm)].map(m => m[1])), old = new Map([...part('调研快照').matchAll(/^\| \[([^\]]+\.md)\]\([^)]+\) \| ([^|]*?) \|/gm)].map(m => [m[1], m[2]]));
+    for (const f of docs.filter(f => f.startsWith(dir) && f !== dir + 'README.md').map(f => f.slice(dir.length))) {
+      const date = read(join(ROOT, dir + f)).match(/^# .+\n\n> 调研快照，截至 (\d{4}-\d\d-\d\d)，不再更新。$/m)?.[1];
+      expect(kept.has(f) !== old.has(f), `${dir}README.md 要把 ${f} 写进"目录（持续维护）"或"调研快照"中的一个`);
+      if (old.has(f)) expect(date && date === old.get(f), `${dir}${f} 是调研快照：标题下面要写"> 调研快照，截至 YYYY-MM-DD，不再更新。"，日期与 README.md 相同（文件写 ${date ?? '没有'}，README.md 写 ${old.get(f)}）`);
+      if (kept.has(f)) expect(!date, `${dir}${f} 写了快照的截止日期，却列在"目录（持续维护）"中`);
+    }
+  }
 }
 
 // 16. The decision table of T03 gives exactly one conclusion for every level, score and number of key questions with 0 points
@@ -511,6 +549,15 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
     for (const [k, what] of [['none', '没有结论'], ['many', '有多个结论'], ['worse', '不如更低的分数或更多的 0 分'], ['key', '有关键问题 0 分却是"接受"']])
       expect(!bad[k].length, `T03 决策表 ${row[0]}：${bad[k].length} 种组合${what}，例如 ${bad[k][0]}`);
   }
+}
+
+// The four conclusions that an assessor has to prove without the vendor (USE-03) are in T03, and "接受" depends on them
+{
+  const t03 = read(templates.find(p => p.includes('/T03-'))), own = t03.match(/^### Q\.1 关键结论的独立取证\n[\s\S]*?(?=^## )/m)?.[0] ?? '', rows = [...own.matchAll(/^\| ([^|]+) \| ((?:[A-P]-\d\d(?:、|(?= )))+) \| ([^|]+) \|.*只有自报材料/gm)];
+  same(['数据不用于训练', '数据驻留', '子处理者', '认证有效性'], rows.map(r => r[1]), 'T03 独立取证的关键结论');
+  for (const [, name, ids, source] of rows) { expect(source.trim(), `T03 的"${name}"没有写独立来源`); for (const q of ids.split('、')) expect(t03.includes(`\n| ${q} `), `T03 的"${name}"引用了不存在的问题 ${q}`); }
+  expect(/^3\. 接受：.*独立取证/m.test(t03.match(/^## R\. [\s\S]*?(?=^## )/m)?.[0] ?? ''), 'T03 第 R 部分的"接受"没有要求独立取证：只有自报材料时不能无条件接受');
+  expect(/^\| 关键结论的独立取证/m.test(t03.match(/^## S\. [\s\S]*?(?=^## )/m)?.[0] ?? ''), 'T03 第 S 部分没有记录独立取证的结果');
 }
 
 // 17. Interactive tools: the pages, the list in labs.mjs and the cards of index.html are the same. Only assets/chapter-links.js opens a chapter
@@ -615,6 +662,13 @@ for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/tools\/|ha
 for (const p of chapters) for (const l of read(p).split('\n')) {
   const m = l.match(/^(?:- )?\*\*([A-Z]{3}-\d\d)\*\*（(?:必须|应该)）.*?理由：(.*?)证据：/), words = m?.[2].match(/必须|不得|不能|只能|不计入|禁止|不允许|不应|不准|应当|应该|务必/g);
   expect(!words, `${m?.[1]} 的理由中有规范用语"${[...new Set(words)].join('、')}"：把要求移到"理由"之前或"证据"中，或者改成说明原因的句子`);
+}
+
+// The same for a requirement that uses none of those words: a limit, a list of what has to be in it, or a period. "至少有三起事件" and "一天内被利用" are facts and may stay
+for (const p of chapters) for (const l of read(p).split('\n')) {
+  const m = l.match(/^(?:- )?\*\*([A-Z]{3}-\d\d)\*\*（(?:必须|应该)）.*?理由：(.*?)证据：/);
+  const hit = m?.[2].match(/[≤≥] ?\d[\d,.]*|（建议值）|至少(?:包括|包含|覆盖|记录|保留|检查|抽查|满足|写明|每)|(?:要求|规则|步骤)：|(?:内容|范围|字段|信号|事项)(?:包括|包含|覆盖)?：|方法(?:包括|包含|覆盖)：|每(?:天|周|月|季度|半年|年)[^，。；]{0,6}(?:演练|复核|比较|核对|检查|抽查|测试|更新|轮换)|\d+ (?:天|小时|分钟|个工作日)内(?:完成|补|报告|处理|修复|轮换|停用|通知)/g);
+  expect(!hit, `${m?.[1]} 的理由中有具体要求"${[...new Set(hit)].join('、')}"：把它移到"理由"之前或"证据"中`);
 }
 
 // 25. The level of a source follows the task (chapter 07, section 4.0.3) and S1 needs more than the baseline (chapter 01, section 5). These are the old sentences

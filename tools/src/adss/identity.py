@@ -5,10 +5,12 @@ Claims follow RFC 8693: `sub` is the user (or the agent itself), `act.sub` the a
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import time
 import unicodedata
+from datetime import date, timedelta
 
 import jwt
 
@@ -20,6 +22,7 @@ from .store import canonical, db, emit, new_id, rows, sha
 ISSUER = "adss-identity"
 MAX_TTL = 3600
 JIT_TTL = 900
+REVIEW_GRACE_DAYS = 7  # a proposal: how long tokens go on after the review of the asset was due (IAM-01). ADSS_REVIEW_GRACE_DAYS changes it, 0 means none
 SCHEMA = """CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, asset TEXT, owner TEXT, mode TEXT, grants TEXT, secret_hash TEXT,
  state TEXT, last_used REAL, epoch INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,
@@ -75,6 +78,27 @@ def _has_owner(r) -> None:
         raise IdentityError(f"{r['id']} 的负责人已离开，先移交、停用或批准例外（USE-16）")
 
 
+def review_grace_days() -> int:
+    v = os.environ.get("ADSS_REVIEW_GRACE_DAYS", "").strip()
+    if v and not (v.isascii() and v.isdigit() and int(v) <= 90):
+        raise IdentityError("ADSS_REVIEW_GRACE_DAYS 必须是 0 至 90 的整数")
+    return int(v) if v else REVIEW_GRACE_DAYS
+
+
+def _asset_valid(agent: str, asset: str) -> dict | None:
+    """An approval counts only as long as its conditions hold, so it is judged again at every token (IAM-01). Only a late review gets days of
+    grace: nobody decided against the asset. Returns the fields of the event that each token in the grace period writes."""
+    v = assets.validity(asset)
+    if v.ok:
+        return None
+    days = review_grace_days() if v.reason == "review_due" else 0
+    due = assets.get(asset)["next_review"] if days else None
+    if not due or (until := date.fromisoformat(due) + timedelta(days)) < date.today():
+        emit("token_denied", "identity", agent=agent, asset=asset, reason=v.reason)
+        raise IdentityError(f"不能签发令牌：{v.text}" + (f"，{days} 天宽限期已过" if due else "") + "（IAM-01）")
+    return {"asset": asset, "review_due": due, "grace_until": until.isoformat(), "days_left": (until - date.today()).days}
+
+
 def _agent(c, agent: str) -> dict:
     r = c.execute("SELECT * FROM agents WHERE id=?", (agent,)).fetchone()
     if not r or r["state"] != "active":
@@ -112,6 +136,7 @@ def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_tok
         if not secrets.compare_digest(a["secret_hash"], sha(secret)):
             emit("token_denied", "identity", agent=agent, reason="secret")
             raise IdentityError("客户端凭证错误")
+        grace = _asset_valid(agent, a["asset"])
         user = None
         if subject_token:
             try:
@@ -143,6 +168,8 @@ def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_tok
         claims = {"iss": ISSUER, "sub": user or agent, "act": {"sub": agent}, "aud": audience, "scope": " ".join(sorted(scopes)),
                   "iat": int(now), "exp": exp, "jti": secrets.token_hex(12), "epoch": a["epoch"], "typ": "agent"}
     emit("token_issued", "identity", agent=agent, user=user or "", audience=audience, scopes=sorted(scopes), jti=claims["jti"], exp=claims["exp"])
+    if grace:
+        emit("identity_grace", "identity", agent=agent, user=user or "", jti=claims["jti"], **grace)
     return jwt.encode(claims, signing_key(), "EdDSA")
 
 

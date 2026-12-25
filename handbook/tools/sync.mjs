@@ -4,7 +4,7 @@
 //           the component number in the first line of each module in tools/src/adss
 //           layers.mjs (layer → risk → control) and frameworks.mjs (external risk lists)
 //   Derived: sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
-//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table in tools/README.md
+//            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the key controls in section 4.3 of chapter 17 and in maturity-assessment.html (source: the mark 关键项 in the baseline tables of chapter 18), the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table in tools/README.md
 // Usage: node sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
@@ -70,8 +70,15 @@ export function derive() {
   out.set(a, get(a).replace(/^(- \[ \] \*\*([A-Z]{3}-\d\d)\*\*).*$/gm, (m, h, c) => text.has(c) ? h + text.get(c) : m));
   // Chapter 18: the text of each baseline control. The rows are chosen by hand.
   const b = find('18'), short = c => text.get(c).replace(/^（..）/, '').replace(/ ?证据：.*$/, ''), group = {};
-  out.set(b, get(b).replace(/^\| ([A-Z]{3}-\d\d) \|[^|\n]*\|$/gm, (m, c) => text.has(c) ? `| ${c} | ${short(c)} |` : m));
+  // The mark **关键项** in a row is set by hand: its criteria are in section 4.3 of chapter 17. It is kept here, and the lists of these controls come from it.
+  const KEY = '**关键项**。', keys = [];
+  out.set(b, get(b).replace(/^\| ([A-Z]{3}-\d\d) \|([^|\n]*)\|$/gm, (m, c, old) => { if (!text.has(c)) return m; const k = old.trim().startsWith(KEY); if (k) keys.push(c); return `| ${c} | ${k ? KEY : ''}${short(c)} |`; }));
   for (const m of get(b).matchAll(/^\*\*([甲乙丙])组：[^\n]+\n\n((?:\|.*\n)+)/gm)) for (const c of m[2].matchAll(/^\| ([A-Z]{3}-\d\d) /gm)) group[c[1]] = m[1];
+  const reason = c => chapters.filter(p => !basename(p).startsWith('17-')).map(p => read(p).match(new RegExp(`^(?:- )?\\*\\*${c}\\*\\*（.*?理由：(.*?)证据：`, 'm'))?.[1]).find(Boolean).trim();
+  const first = t => t.match(/^.*?。/)[0];
+  out.set(a, swap(get(a), /(?<=<!-- sync:keys -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 关键项 | 组 | 要求（第一句） | 为什么（第一句） |', '|---|---|---|---|', ...keys.map(c => `| ${c} | ${group[c]} | ${first(short(c))} | ${first(reason(c))} |`), ''].join('\n') + '\n', '第 17 章的关键项'));
+  const mt = join(HB, 'interactive/maturity-assessment.html');
+  out.set(mt, swap(get(mt), /(?<=\/\* sync:keys \*\/\n)[\s\S]*?(?=\n\/\* \/sync \*\/)/, `var KEYS = ${JSON.stringify(keys.map(c => [c, group[c]]))};`, '成熟度自评的关键项'));
   const hr = join(HB, 'README.md');
   out.set(hr, swap(get(hr), /\d+ 条基线控制/, `${Object.keys(group).length} 条基线控制`, '基线控制的数量'));
   // The scoping tool lists the controls themselves: [number, 必须 = 1, baseline group, text, evidence]

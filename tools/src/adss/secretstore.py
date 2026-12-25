@@ -162,6 +162,12 @@ def disable(name: str, reason: str) -> list[str]:
     return users
 
 
+def delivered(agent: str) -> list[str]:
+    """Secrets whose value this agent received in the last 24 hours. Disabling the entry does not end a value that was already handed out."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT DISTINCT name FROM leases WHERE agent=? AND until>? ORDER BY name", (agent, time.time() - 86400))]
+
+
 def enable(name: str) -> None:
     """Only after a false alarm. A value that did leak must be replaced with put()."""
     with db(SCHEMA) as c:

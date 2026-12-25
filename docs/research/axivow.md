@@ -1,5 +1,7 @@
 # Axivow 源码对照与复用决策
 
+> 调研快照，截至 2026-12-15，不再更新。
+
 2026-12-15。根据[厂商文章](https://mp.weixin.qq.com/s/7a3hLGMHv9hgkcOgHIJE5Q)，从[官网](https://axivow.io)定位 UzJu/Axivow。浅克隆提交 6e0324a4b5f323dff24a2932f9e71321fadb1b3e，git ls-files 统计 3727 个跟踪文件，含测试和生成物。[根许可]( https://github.com/UzJu/Axivow/blob/6e0324a4b5f323dff24a2932f9e71321fadb1b3e/LICENSE )为 MIT。只静态抽查资产链路，未复制代码，未安装终端服务或实测产品。
 
 ## 哪些设计值得采用

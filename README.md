@@ -55,7 +55,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
 | [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`adss shadow`）的需求、用法和验收步骤，当前使用。"目标架构"一节没有实现 | 源文件 |
-| [`docs/research/`](docs/research/README.md) | 调研报告和检索笔记，用来追溯来源 | 源文件 |
+| [`docs/research/`](docs/research/README.md) | 组件调研（持续维护）和调研快照（写明截止日期，不再更新），用来追溯来源 | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
 | `handbook/chapters/` | 方案正文。控制要求只在这里定义 | 源文件，有生成的部分 |
 | `handbook/products/` | 产品说明：解决什么、做到什么、局限 | 源文件，有生成的部分 |
