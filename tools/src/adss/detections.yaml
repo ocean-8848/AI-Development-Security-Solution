@@ -83,3 +83,4 @@
       - {event: automation_run, owner_active: {not: true}, exception: {nonempty: false}}
 # Written by `adss decision monitor <场景>`. A correct new policy also moves the results, so a person compares them and there is no playbook.
 - {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, group: [scenario, doc], where: {event: knowledge_shift}}
+- {id: UC-23, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], where: {event: insight_case, component: insight, level: [high, medium]}}

@@ -38,17 +38,26 @@ def _segments(command: str) -> list[list[str]]:
     lex.whitespace_split = True
     out: list[list[str]] = [[]]
     for tok in lex:
-        if tok in _SEPARATORS:
+        if tok in _SEPARATORS or tok and not tok.strip(";&|()"):  # shlex joins neighbours: ");" and "&&(" are one token
             out.append([])
         else:
             out[-1].append(tok)
     return [s for s in out if s]
 
 
+# options of a wrapper that take a value; the other options stand alone
+_WRAPPER_VALUES = {"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T"}, "doas": {"-u", "-C"}, "timeout": {"-s", "-k"}, "gtimeout": {"-s", "-k"}, "nice": {"-n"},
+                   "stdbuf": {"-i", "-o", "-e"}, "env": {"-u", "-C", "-S"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-s", "-E"}}
+
+
 def _strip(seg: list[str]) -> list[str]:
     while seg and (re.match(r"\w+=", seg[0]) or seg[0] in ("sudo", "doas", "command", "builtin", "env", "exec", "nohup", "time",
-                                                           "nice", "stdbuf", "xargs", "caffeinate")):
-        seg = seg[1:]
+                                                           "nice", "stdbuf", "xargs", "caffeinate", "timeout", "gtimeout")):
+        wrapper, seg = seg[0], seg[1:]
+        while wrapper in _WRAPPER_VALUES and seg and seg[0].startswith("-"):  # sudo -u deploy vercel
+            seg = seg[2:] if seg[0] in _WRAPPER_VALUES[wrapper] else seg[1:]
+        if wrapper in ("timeout", "gtimeout"):
+            seg = seg[1:]  # the duration
     return seg
 
 

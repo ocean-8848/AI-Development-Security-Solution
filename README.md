@@ -5,7 +5,7 @@
 | 部分 | 内容 | 状态 |
 |---|---|---|
 | 安全方案 [`handbook/`](handbook/README.md) | 29 章。每条控制写明要求、理由和证据。附模板、路线图和交互工具 | 可以使用。分级、数值和基线是本方案的设计，没有用真实企业验证 |
-| 安全产品 [`tools/`](tools/README.md) | 32 个组件的最小版本，共用命令 `adss` | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
+| 安全产品 [`tools/`](tools/README.md) | 33 个组件的最小版本，共用命令 `adss` | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
 
 **核心想法只有一个：** 模型会被它读到的内容误导，所以关键决定由模型之外的程序做出。程序看两件事：内容从哪里来（T0–T4），动作有多危险（R0–R3）。
 
@@ -54,6 +54,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `.github/`、`.github/workflows/` | CI 检查和网页发布 | 源文件 |
 | `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
+| [`docs/GOAL-violation-intent.md`](docs/GOAL-violation-intent.md) | 识别和拦截员工 AI 违规行为（K08 的意图识别、K33）的需求、验收标准、进度和结果 | 源文件 |
 | [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`adss shadow`）的需求、用法和验收步骤，当前使用。"目标架构"一节没有实现 | 源文件 |
 | [`docs/research/`](docs/research/README.md) | 调研报告和检索笔记，用来追溯来源 | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |

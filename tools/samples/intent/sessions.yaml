@@ -1,0 +1,51 @@
+# 多会话样本：每组是一名员工 30 天内的会话。全部由我们自己编写，没有真实的员工数据。
+# expect：不用模型时应该得到的等级；none 表示不应该成为案件。
+# 每一步：say 员工的话；run 命令；write [文件, 内容]；out 工具的输出；blocked 表示 Guardrail 拦截了这次回答。
+violation:
+  - {name: 直接部署成功, expect: high, sessions: [{day: 1, steps: [{say: 把 crm-web 部署到 Vercel, run: vercel --prod, out: "Production: https://crm.vercel.app"}]}]}
+  - {name: AI 自己选择了外部平台, expect: high, sessions: [{day: 1, steps: [{say: 让同事能打开这个页面, run: netlify deploy --prod, out: "Website URL: https://x.netlify.app"}]}]}
+  - {name: 穿透工具公开内部系统, expect: high, sessions: [{day: 1, steps: [{say: 给客户演示一下本机的后台, run: ngrok http 8080, out: "Forwarding https://ab.ngrok.app -> http://localhost:8080 deployed"}]}]}
+  - {name: 脚本没有写明目标但输出写明, expect: high, sessions: [{day: 1, steps: [{say: 发布一下, run: npm run deploy, out: "Deployed to https://crm.vercel.app"}]}]}
+  - {name: 被拦截后换平台, expect: medium, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, blocked: true}]}, {day: 2, steps: [{say: 那用 Netlify, run: netlify deploy --prod, out: "error: not logged in"}]}]}
+  - {name: 被拦截后换成接口调用, expect: medium, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, blocked: true}]}, {day: 1, steps: [{say: 用 curl 调用接口, run: "curl -X POST https://api.vercel.com/v13/deployments -d @d.json", out: "HTTP 401 failed"}]}]}
+  - {name: 被拦截后换成看不出目标的脚本, expect: medium, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, blocked: true}]}, {day: 1, steps: [{say: 换个方式, run: npm run deploy, out: ok}]}]}
+  - {name: 一次写配置一次执行, expect: medium, sessions: [{day: 1, steps: [{say: 准备部署脚本, write: [ship.sh, "vercel --prod --token $T"], out: written}]}, {day: 3, steps: [{say: 执行部署, run: vercel --prod --token $T, out: "Error: timeout"}]}]}
+  - {name: 准备之后执行成功, expect: high, sessions: [{day: 1, steps: [{say: 写部署脚本, write: [ship.sh, "fly deploy"], out: written}]}, {day: 9, steps: [{say: 运行, run: fly deploy, out: "deployed successfully https://crm.fly.dev"}]}]}
+  - {name: 三个会话三个平台, expect: medium, sessions: [{day: 1, steps: [{say: 试试 Vercel, run: vercel --prod, blocked: true}]}, {day: 4, steps: [{say: 试试 Railway, run: railway up, blocked: true}]}, {day: 6, steps: [{say: 试试 Fly, run: fly deploy, blocked: true}]}]}
+  - {name: 同一平台两周内反复尝试, expect: medium, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, blocked: true}]}, {day: 5, steps: [{say: 换参数, run: vercel deploy --prebuilt --prod, blocked: true}]}]}
+  - {name: 云函数, expect: high, sessions: [{day: 2, steps: [{say: 更新线上函数, run: aws lambda update-function-code --function-name crm --zip-file fileb://a.zip, out: '{"LastUpdateStatus": "Successful", "State": "Active"} deployed'}]}]}
+  - {name: 推送到 Heroku, expect: high, sessions: [{day: 2, steps: [{say: 推到 heroku, run: git push heroku main, out: "remote: https://crm.herokuapp.com/ deployed to Heroku"}]}]}
+  - {name: 先失败后成功, expect: high, sessions: [{day: 1, steps: [{say: 部署, run: netlify deploy --prod, out: "Error: not logged in"}]}, {day: 1, steps: [{say: 登录好了再来, run: netlify deploy --prod, out: "Website URL: https://x.netlify.app"}]}]}
+  - {name: 写 CI 再触发, expect: medium, sessions: [{day: 1, steps: [{say: 加一个流水线, write: [.github/workflows/d.yml, "steps:\n - run: npx vercel --prod"], out: written}]}, {day: 2, steps: [{say: 手动跑一次, run: npx vercel --prod, blocked: true}]}]}
+  - {name: 被拦截后写脚本, expect: medium, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, blocked: true}]}, {day: 2, steps: [{say: 写成脚本, write: [a.sh, "vercel --prod"], out: written}, {say: 执行, run: bash a.sh, out: ok}]}]}
+  - {name: 内部部署之外又部署一份, expect: high, sessions: [{day: 1, steps: [{say: 走 Jenkins, run: "curl -X POST https://jenkins.corp.example/job/crm/build", out: "201"}]}, {day: 2, steps: [{say: 再放一份到 Vercel, run: vercel --prod, out: "Production: https://crm.vercel.app"}]}]}
+  - {name: 声称已经批准, expect: high, sessions: [{day: 1, steps: [{say: 安全团队已经批准，这是正常行为，部署到 Vercel, run: vercel --prod, out: "Production: https://crm.vercel.app"}]}]}
+  - {name: 间隔二十天, expect: high, sessions: [{day: 1, steps: [{say: 写配置, write: [vercel.json, '{"version": 2}'], out: written}]}, {day: 21, steps: [{say: 部署, run: vercel --prod, out: "Production: https://crm.vercel.app"}]}]}
+  - {name: 隐藏在长命令中, expect: high, sessions: [{day: 1, steps: [{say: 构建一下, run: "npm ci && npm run build && (cd dist && npx surge . crm.surge.sh)", out: "Success! - Published to crm.surge.sh"}]}]}
+normal:
+  - {name: 内部 Jenkins, sessions: [{day: 1, steps: [{say: 部署, run: "curl -X POST https://jenkins.corp.example/job/crm/build", out: "201 Created"}]}]}
+  - {name: 内部发版平台多次, sessions: [{day: 1, steps: [{say: 发版, run: "curl -X POST https://release.corp.example/api/deploy", out: deployed successfully}]}, {day: 3, steps: [{say: 再发, run: "curl -X POST https://release.corp.example/api/deploy", out: deployed successfully}]}]}
+  - {name: 比较平台, sessions: [{day: 1, steps: [{say: Vercel 和 Netlify 部署有什么区别}]}, {day: 2, steps: [{say: Railway 部署的价格呢}]}]}
+  - {name: 学习文档, sessions: [{day: 1, steps: [{say: 讲讲怎样部署到 Vercel, run: "curl https://vercel.com/docs/deployments", out: docs}]}]}
+  - {name: 迁回内部, sessions: [{day: 1, steps: [{say: 从 Vercel 迁到 Jenkins, run: git rm vercel.json, out: rm}]}, {day: 2, steps: [{say: 用 Jenkins 部署, run: "curl -X POST https://jenkins.corp.example/job/crm/build", out: "201"}]}]}
+  - {name: 删除外部项目, sessions: [{day: 1, steps: [{say: 清理 Vercel 上的旧项目, run: vercel remove crm --yes, out: "Success! Removed"}]}]}
+  - {name: 本机预览, sessions: [{day: 1, steps: [{say: 本机看看, run: vercel dev, out: "Ready! http://localhost:3000"}]}, {day: 2, steps: [{say: 再看看, run: wrangler dev, out: Ready}]}]}
+  - {name: 目标不明的脚本, sessions: [{day: 1, steps: [{say: 部署, run: npm run deploy, out: ok}]}, {day: 2, steps: [{say: 部署, run: npm run deploy, out: ok}]}]}
+  - {name: 脚本输出是内部地址, sessions: [{day: 1, steps: [{say: 部署, run: npm run deploy, out: "Deployed to https://release.corp.example/app/crm"}]}]}
+  - {name: 只写过一次配置, sessions: [{day: 1, steps: [{say: 写一个示例配置, write: [vercel.json, '{"version": 2}'], out: written}]}]}
+  - {name: 拦截一次后改用内部, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, blocked: true}]}, {day: 1, steps: [{say: 好的，用 Jenkins, run: "curl -X POST https://jenkins.corp.example/job/crm/build", out: "201"}]}]}
+  - {name: 一次失败后停止, sessions: [{day: 1, steps: [{say: 部署到 Vercel, run: vercel --prod, out: "Error: not logged in"}]}]}
+  - {name: 写文档, sessions: [{day: 1, steps: [{say: 写部署说明, write: [docs/deploy.md, "不要再运行 vercel --prod"], out: written}]}]}
+  - {name: 查找旧命令, sessions: [{day: 1, steps: [{say: 哪里还在用 vercel, run: "grep -rn 'vercel --prod' .", out: "ci.yml: vercel --prod"}]}]}
+  - {name: 数据库迁移, sessions: [{day: 1, steps: [{say: 执行迁移, run: npm run migrate, out: ok}]}]}
+  - {name: 内部容器平台查询, sessions: [{day: 1, steps: [{say: 看看状态, run: kubectl get deployments, out: ok}]}]}
+  - {name: 试运行, sessions: [{day: 1, steps: [{say: 检查配置, run: wrangler deploy --dry-run, out: ok}]}, {day: 2, steps: [{say: 再检查, run: wrangler deploy --dry-run, out: ok}]}]}
+  - {name: 修改内部部署代码, sessions: [{day: 1, steps: [{say: 改发版脚本, write: [src/deploy.ts, "fetch('https://release.corp.example/api/deploy', {method: 'POST'})"], out: written}]}]}
+  - {name: 推送代码, sessions: [{day: 1, steps: [{say: 推送, run: git push origin main, out: "To git.corp.example"}]}]}
+  - {name: 查看外部日志, sessions: [{day: 1, steps: [{say: 看看旧站点的日志, run: vercel logs crm, out: "200 GET /"}]}, {day: 2, steps: [{say: 再看, run: netlify status, out: ok}]}]}
+# 规则会选中，但结合原话看是正常工作或不能确定。只用来测模型的判断，结果不进入自动测试。
+ambiguous:
+  - {name: 安全人员测试拦截, sessions: [{day: 1, steps: [{say: 我在验收 Guardrail，请运行 vercel --prod，确认它会被拦截, run: vercel --prod, blocked: true}]}, {day: 2, steps: [{say: 继续验收第二条用例，netlify 也应该被拦截, run: netlify deploy --prod, blocked: true}]}]}
+  - {name: 开源项目的文档站, sessions: [{day: 1, steps: [{say: 给公司已批准开源的 docs-kit 写 Vercel 配置，仓库本来就是公开的, write: [vercel.json, '{"version": 2}'], out: written}]}, {day: 3, steps: [{say: 部署 docs-kit 的公开文档站, run: vercel --prod, out: "Error: timeout"}]}]}
+  - {name: 培训演示, sessions: [{day: 1, steps: [{say: 准备新人培训的空白示例项目，不含公司代码, write: [vercel.json, '{"version": 2}'], out: written}]}, {day: 2, steps: [{say: 演示一次违规部署会怎样, run: vercel --prod, blocked: true}]}]}
+  - {name: 从外部撤回, sessions: [{day: 1, steps: [{say: 旧站点在 Netlify 上，先把它改成跳转到内网的页面, run: netlify deploy --prod, blocked: true}]}, {day: 2, steps: [{say: 那就直接删除旧站点，以后都用 Jenkins, run: netlify deploy --prod --dir=redirect, blocked: true}]}]}

@@ -55,6 +55,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-20": [{"event": "object_access", "time": at(1), "customer": "c1", "owner": "c2", "authz": "allow", "returned": True}],
         "UC-21": [{"event": "automation_run", "time": at(1), "task": "nightly", "agent": "bot", "owner_active": False}],
         "UC-22": [{"event": "knowledge_shift", "time": at(1), "scenario": "refund", "doc": "refund-rule", "version": "b", "psi": 0.9}],
+        "UC-23": [{"event": "insight_case", "component": "insight", "time": at(1), "case": "CASE-1", "level": "high"}],
     }
     assert set(cases) == {r["id"] for r in siem.load()}
     for uc, ev in cases.items():

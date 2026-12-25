@@ -1,4 +1,4 @@
-"""K06 model gateway: OpenAI-compatible. Identity, approved and pinned models, data level routing, limits, guardrail, one log.
+"""K06 model gateway: OpenAI-compatible, and the Anthropic Messages API for Claude Code. Identity, approved and pinned models, data level routing, limits, guardrail, one log.
 
 The caller presents a K12 token for the audience `adss-model-gateway`. Provider keys stay in the vault (K11).
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from . import assets, dlp, guard, identity, secretstore
+from . import assets, dlp, guard, identity, intent, secretstore
 from .models import printable
 from .store import db, emit, new_id
 
@@ -73,11 +73,13 @@ class Config:
     resource_hosts: list[str] = field(default_factory=list)
     require_registered: bool = True
     timeout: float = 120
+    norms: intent.Norms | None = None  # set: write one intent event per tool call
+    norms_mode: str = "observe"        # observe: record only. enforce: withhold an answer with a call that a norm blocks
 
     @classmethod
     def load(cls, path: Path) -> "Config":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -86,13 +88,17 @@ class Config:
                     raise ValueError(f"{t.id} 不是固定版本：用带日期或编号的版本，或者在 pinned_by 写明它为什么固定（MDL-12）")
                 if t.max_data_level not in ("L1", "L2", "L3", "L4") or (t.api_key and not t.api_key.startswith("vault://")):
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
+        if raw.get("norms_mode", "observe") not in ("observe", "enforce") or "norms_mode" in raw and not raw.get("norms"):
+            raise ValueError("norms_mode 必须是 observe 或 enforce，并且需要 norms")
         for name, c in raw["callers"].items():
             if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection",
                                  "min_trust", "pseudonymize"}:
                 raise ValueError(f"{name}：未知字段 {bad}")
             if c.get("min_trust", "T1") not in TRUST:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
-        return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120))
+        return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
+                   intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None,
+                   raw.get("norms_mode", "observe"))
 
 
 def disable_model(model: str, reason: str) -> None:
@@ -350,8 +356,9 @@ def _data_limit(t: Target) -> str:
         return t.max_data_level
 
 
-def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "") -> tuple[dict, str]:
-    """One chat completion. Returns (OpenAI response, upstream model)."""
+def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "", translate=None) -> tuple[dict, str]:
+    """One chat completion. Returns (OpenAI response, upstream model). `translate` turns another protocol's request into this one,
+    after the caller is known, so a refused request of any protocol is in the log."""
     import httpx2
 
     from .gate import State
@@ -368,6 +375,9 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         log |= {"agent": agent, "user": claims["sub"]}
         if reason := State().killed(agent):
             raise Refused(403, f"Kill Switch 已启用：{reason}")
+        if translate is not None:
+            log["protocol"] = "anthropic"
+            body, log["dropped"] = translate(body)
         caller = cfg.callers.get(agent)
         alias = body.get("model")
         if caller is None or alias not in caller.get("models", []) or alias not in cfg.models:
@@ -442,12 +452,157 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
                  "choices": [{"index": 0, "finish_reason": data["choices"][0].get("finish_reason"),
                               "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
+        if cfg.norms:
+            from . import session as sessions
+            try:  # the original messages: the client sends the same ones again, not the redacted copy
+                seen = sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before, enforce=cfg.norms_mode == "enforce")
+            except Exception as e:  # recording must not take an answer away from the user; the gap itself is visible
+                emit("intent_error", "modelgw", id=rid, session=session, user=claims["sub"], agent=agent, error=type(e).__name__)
+                seen = intent.check_calls(cfg.norms, msg.get("tool_calls"))  # the rules need no database, so a broken one does not open the gate
+            if cfg.norms_mode == "enforce" and any(x["verdict"] == "block" for x in seen):
+                log["decision"] = "withheld"
+                clean["choices"] = [{"index": 0, "finish_reason": "stop", "message": intent.refusal(seen)}]
         return clean, log["model"]
     except Refused as e:
         log |= {"decision": "deny", "reason": str(e), "status": e.status}
         raise
     finally:
         emit("model_call", "modelgw", **log, latency_ms=round((time.time() - start) * 1000))
+
+
+# ---------- Anthropic Messages API (/v1/messages) ----------
+# Claude Code and other Anthropic clients speak this protocol. The request is translated to the internal (OpenAI) form, so every check in
+# handle() runs on it: identity, kill switch, DLP and replacement, data level routing, limits, output check and the log.
+
+ANTHROPIC_PASS = {"temperature", "top_p"}
+STOP = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use", "function_call": "tool_use", "content_filter": "refusal"}
+ERROR_TYPES = {400: "invalid_request_error", 401: "authentication_error", 403: "permission_error", 404: "not_found_error",
+               413: "request_too_large", 429: "rate_limit_error"}
+
+
+def _text_of(content) -> str:
+    """A tool_result's content: a string, or text blocks. Anything else cannot be checked."""
+    if isinstance(content, str):
+        return content
+    out = []
+    for b in content or []:
+        if not isinstance(b, dict) or b.get("type") != "text":
+            raise Refused(400, "工具结果中只能有文本：图片和文件无法检查")
+        out.append(str(b.get("text", "")))
+    return "\n".join(out)
+
+
+def _image(b: dict) -> dict:
+    src = b.get("source") or {}
+    if src.get("type") == "base64":
+        return {"type": "image_url", "image_url": {"url": f"data:{src.get('media_type')};base64,{src.get('data', '')}"}}
+    if src.get("type") == "url":
+        return {"type": "image_url", "image_url": {"url": src.get("url", "")}}
+    raise Refused(400, "不支持的图片来源")
+
+
+def from_anthropic(body: dict) -> tuple[dict, list[str]]:
+    """Anthropic request -> internal request, and what was left out. Thinking blocks, cache marks and server tools have no internal form."""
+    dropped: set[str] = set()
+    if not isinstance(body.get("messages"), list) or not body["messages"]:
+        raise Refused(400, "需要 messages")
+    if not isinstance(body.get("max_tokens"), int) or body["max_tokens"] < 1:
+        raise Refused(400, "需要 max_tokens")
+    msgs = []
+    system = body.get("system")
+    if system:
+        msgs.append({"role": "system", "content": system if isinstance(system, str) else _text_of(system)})
+    for m in body["messages"]:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant", "system"):
+            raise Refused(400, "消息格式无效")
+        content = m.get("content")
+        if isinstance(content, str):
+            msgs.append({"role": m["role"], "content": content})
+            continue
+        if not isinstance(content, list):
+            raise Refused(400, "消息格式无效")
+        parts, calls, results = [], [], []
+        for b in content:
+            kind = b.get("type") if isinstance(b, dict) else None
+            if kind == "text":
+                parts.append({"type": "text", "text": str(b.get("text", ""))})
+            elif kind == "image":
+                parts.append(_image(b))
+            elif kind == "tool_use" and m["role"] == "assistant":
+                calls.append({"id": str(b.get("id", "")), "type": "function",
+                              "function": {"name": str(b.get("name", "")), "arguments": json.dumps(b.get("input") or {}, ensure_ascii=False)}})
+            elif kind == "tool_result" and m["role"] == "user":
+                text = _text_of(b.get("content"))
+                results.append({"role": "tool", "tool_call_id": str(b.get("tool_use_id", "")),
+                                "content": ("[工具报错] " if b.get("is_error") else "") + text})
+            elif kind in ("thinking", "redacted_thinking"):
+                dropped.add("thinking")
+            else:
+                raise Refused(400, f"不支持的内容块：{kind}。文件和服务端工具的结果无法检查")
+        msgs += results  # tool results must follow the assistant message that called the tools
+        if parts or calls:
+            msg = {"role": m["role"], "content": parts if any(p["type"] != "text" for p in parts) else "\n".join(p["text"] for p in parts)}
+            if calls:
+                msg["tool_calls"] = calls
+            msgs.append(msg)
+    out = {"model": body.get("model"), "messages": msgs, "max_tokens": body["max_tokens"]} | {k: body[k] for k in ANTHROPIC_PASS if k in body}
+    if body.get("stop_sequences"):
+        out["stop"] = body["stop_sequences"]
+    tools = []
+    for t in body.get("tools") or []:
+        if isinstance(t, dict) and "input_schema" in t and t.get("type") in (None, "custom"):
+            tools.append({"type": "function", "function": {"name": t.get("name"), "description": t.get("description", ""), "parameters": t["input_schema"]}})
+        else:
+            dropped.add(f"tool:{t.get('type') if isinstance(t, dict) else t}")  # runs at the provider, outside the company's egress control
+    if tools:
+        out["tools"] = tools
+    choice = body.get("tool_choice") or {}
+    if tools and choice.get("type") in ("auto", "any", "tool", "none"):
+        out["tool_choice"] = {"auto": "auto", "any": "required", "none": "none"}.get(choice["type"]) or \
+            {"type": "function", "function": {"name": choice.get("name")}}
+    dropped |= {k for k in ("thinking", "top_k", "cache_control", "metadata", "output_config", "service_tier") if k in body}
+    return out, sorted(dropped)
+
+
+def to_anthropic(out: dict) -> dict:
+    ch = out["choices"][0]
+    msg, blocks = ch["message"], []
+    if isinstance(msg.get("content"), str) and msg["content"]:
+        blocks.append({"type": "text", "text": msg["content"]})
+    for t in msg.get("tool_calls") or []:
+        try:
+            args = json.loads(t["function"].get("arguments") or "{}")
+        except ValueError as e:
+            raise Refused(502, "上游返回的工具参数不是 JSON") from e
+        blocks.append({"type": "tool_use", "id": t.get("id") or new_id("toolu"), "name": t["function"]["name"], "input": args})
+    usage = out.get("usage") or {}
+    stop = STOP.get(ch.get("finish_reason"), "end_turn")
+    if stop == "end_turn" and any(b["type"] == "tool_use" for b in blocks):
+        stop = "tool_use"
+    return {"id": "msg_" + out["id"], "type": "message", "role": "assistant", "model": out["model"], "content": blocks,
+            "stop_reason": stop, "stop_sequence": None,
+            "usage": {"input_tokens": usage.get("prompt_tokens", 0), "output_tokens": usage.get("completion_tokens", 0)}}
+
+
+def anthropic_events(m: dict) -> str:
+    """The whole answer as one stream: the output check needs the complete text before anything is sent."""
+    ev = [("message_start", {"message": m | {"content": [], "stop_reason": None, "usage": {"input_tokens": m["usage"]["input_tokens"], "output_tokens": 0}}})]
+    for i, b in enumerate(m["content"]):
+        if b["type"] == "text":
+            ev += [("content_block_start", {"index": i, "content_block": {"type": "text", "text": ""}}),
+                   ("content_block_delta", {"index": i, "delta": {"type": "text_delta", "text": b["text"]}})]
+        else:
+            ev += [("content_block_start", {"index": i, "content_block": b | {"input": {}}}),
+                   ("content_block_delta", {"index": i, "delta": {"type": "input_json_delta", "partial_json": json.dumps(b["input"], ensure_ascii=False)}})]
+        ev.append(("content_block_stop", {"index": i}))
+    ev += [("message_delta", {"delta": {"stop_reason": m["stop_reason"], "stop_sequence": None}, "usage": {"output_tokens": m["usage"]["output_tokens"]}}),
+           ("message_stop", {})]
+    return "".join(f"event: {t}\ndata: {json.dumps({'type': t} | d, ensure_ascii=False)}\n\n" for t, d in ev)
+
+
+def anthropic_token(headers) -> str:
+    """Claude Code sends ANTHROPIC_API_KEY as x-api-key and ANTHROPIC_AUTH_TOKEN as a bearer token. Both carry a K12 token here."""
+    return (headers.get("x-api-key") or headers.get("authorization", "").removeprefix("Bearer ")).strip()
 
 
 def app(cfg: Config, port: int | None = None):
@@ -457,23 +612,68 @@ def app(cfg: Config, port: int | None = None):
     from starlette.routing import Route
 
     error = lambda status, text: JSONResponse({"error": {"message": f"ADSS：{text}", "type": "adss_policy"}}, status)
+    a_error = lambda status, text: JSONResponse({"type": "error", "error": {"type": ERROR_TYPES.get(status, "api_error"), "message": f"ADSS：{text}"}}, status)
 
     from .guard import local_hosts
     hosts = local_hosts(port)
+    bad_host = lambda request: hosts is not None and request.headers.get("host") not in hosts
 
-    async def chat(request):
-        if hosts is not None and request.headers.get("host") not in hosts:
-            return error(421, "Host 无效")
+    async def read(request):
         body = b""
         async for chunk in request.stream():
             body += chunk
             if len(body) > MAX_BODY:
-                return error(413, "内容过大")
+                raise Refused(413, "内容过大")
         try:
             data = json.loads(body)
-            assert isinstance(data, dict)
-        except (ValueError, AssertionError):
-            return error(400, "不是有效的 JSON 对象")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise Refused(400, "不是有效的 JSON 对象")
+        return data
+
+    async def messages(request):
+        if bad_host(request):
+            return a_error(421, "Host 无效")
+        try:
+            data = await read(request)
+            out, _ = await run_in_threadpool(handle, cfg, anthropic_token(request.headers), data, request.headers.get("x-adss-trust", "T1"),
+                                             request.headers.get("x-adss-session", "")[:64], from_anthropic)
+            m = to_anthropic(out)
+        except Refused as e:
+            return a_error(e.status, str(e))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return a_error(400, "请求格式无效")
+        if data.get("stream"):
+            return Response(anthropic_events(m), media_type="text/event-stream")
+        return JSONResponse(m)
+
+    async def count_tokens(request):
+        """An estimate, the same one the limits use. Nothing is sent upstream."""
+        if bad_host(request):
+            return a_error(421, "Host 无效")
+        try:
+            data = await read(request)
+            identity.check(anthropic_token(request.headers), AUDIENCE, "model:invoke")
+        except Refused as e:
+            return a_error(e.status, str(e))
+        except (identity.IdentityError, ValueError) as e:
+            return a_error(401, str(e))
+        try:
+            body, _ = from_anthropic(data | {"max_tokens": 1})
+        except Refused as e:
+            return a_error(e.status, str(e))
+        except (TypeError, KeyError, AttributeError):
+            return a_error(400, "请求格式无效")
+        return JSONResponse({"input_tokens": len(json.dumps(body["messages"] + body.get("tools", []), ensure_ascii=False)) // 2})
+
+    async def chat(request):
+        if bad_host(request):
+            return error(421, "Host 无效")
+        try:
+            data = await read(request)
+        except Refused as e:
+            return error(e.status, str(e))
         token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         try:
             out, _ = await run_in_threadpool(handle, cfg, token, data, request.headers.get("x-adss-trust", "T1"),
@@ -503,7 +703,8 @@ def app(cfg: Config, port: int | None = None):
             return error(401, str(e))
         return JSONResponse({"object": "list", "data": [{"id": m, "object": "model"} for m in cfg.callers.get(c["act"]["sub"], {}).get("models", [])]})
 
-    return Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"]), Route("/v1/models", models)])
+    return Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"]), Route("/v1/messages", messages, methods=["POST"]),
+                             Route("/v1/messages/count_tokens", count_tokens, methods=["POST"]), Route("/v1/models", models)])
 
 
 def register(sub) -> None:

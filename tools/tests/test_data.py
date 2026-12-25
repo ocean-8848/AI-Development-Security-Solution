@@ -1,3 +1,4 @@
+import json
 import zipfile
 
 import httpx2
@@ -109,7 +110,7 @@ def gw(monkeypatch):
     c = TestClient(modelgw.app(cfg))
     ask = lambda text="hi", tok=token, role="user", **kw: c.post("/v1/chat/completions", headers={"Authorization": f"Bearer {tok}"},
                                                                 json={"model": "general", "messages": [{"role": role, "content": text}], **kw})
-    ask.calls, ask.state, ask.secret, ask.cfg = calls, state, secret, cfg
+    ask.calls, ask.state, ask.secret, ask.cfg, ask.client, ask.token = calls, state, secret, cfg, c, token
     return ask
 
 
@@ -188,6 +189,103 @@ def test_gateway_replaces_personal_data_and_puts_it_back(gw):
     log = Audit().path.read_text("utf-8")
     calls = [e for e in Audit().read() if e["event"] == "model_call"]
     assert "13800138000" not in log and [e.get("pseudonyms") for e in calls[-4:]] == [None, 3, 3, 0]
+
+
+def _messages(gw, body=None, key=None, bearer=None, path="/v1/messages", **kw):
+    headers = {"authorization": f"Bearer {bearer}"} if bearer else {"x-api-key": key or gw.token}
+    body = body or {"model": "general", "max_tokens": 100, "messages": [{"role": "user", "content": "hi"}]}
+    return gw.client.post(path, headers=headers | {"anthropic-version": "2023-06-01"}, json=body | kw)
+
+
+def test_anthropic_messages_basic(gw):
+    """Claude Code speaks the Anthropic Messages API. The same checks run on it."""
+    r = _messages(gw, {"model": "general", "max_tokens": 100, "system": [{"type": "text", "text": "你是助手", "cache_control": {"type": "ephemeral"}}],
+                       "messages": [{"role": "user", "content": [{"type": "text", "text": "密钥 AKIAIOSFODNN7EXAMPLE"}]}], "thinking": {"type": "adaptive"}})
+    m = r.json()
+    assert r.status_code == 200 and m["type"] == "message" and m["role"] == "assistant" and m["model"] == "general"
+    assert m["content"] == [{"type": "text", "text": "好的"}] and m["stop_reason"] == "end_turn" and m["usage"] == {"input_tokens": 5, "output_tokens": 5}
+    sent = gw.calls[-1][0]
+    assert sent["messages"][0] == {"role": "system", "content": "你是助手"} and "AKIA" not in json.dumps(sent) and "thinking" not in sent
+    assert _messages(gw, bearer=gw.token).status_code == 200  # ANTHROPIC_AUTH_TOKEN
+    bad = _messages(gw, key="x")
+    assert bad.status_code == 401 and bad.json()["type"] == "error" and bad.json()["error"]["type"] == "authentication_error"
+    e = [e for e in Audit().read() if e["event"] == "model_call"][0]
+    assert e["protocol"] == "anthropic" and e["dropped"] == ["thinking"]
+
+
+def test_anthropic_tools_round_trip(gw):
+    gw.state["tools"] = [{"id": "call_9", "type": "function", "function": {"name": "read_file", "arguments": '{"path": "a.py"}'}}]
+    r = _messages(gw, {"model": "general", "max_tokens": 100,
+                       "tools": [{"name": "read_file", "description": "读文件", "input_schema": {"type": "object"}},
+                                 {"type": "web_search_20260318", "name": "web_search"}],
+                       "tool_choice": {"type": "any"},
+                       "messages": [{"role": "user", "content": "看看配置"},
+                                    {"role": "assistant", "content": [{"type": "thinking", "thinking": "", "signature": "s"},
+                                                                      {"type": "tool_use", "id": "toolu_1", "name": "read_file", "input": {"path": ".env"}}]},
+                                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1",
+                                                                  "content": [{"type": "text", "text": "KEY=AKIAIOSFODNN7EXAMPLE"}]},
+                                                                 {"type": "text", "text": "继续"}]}]})
+    m = r.json()
+    assert r.status_code == 200 and m["stop_reason"] == "tool_use"
+    assert m["content"][-1] == {"type": "tool_use", "id": "call_9", "name": "read_file", "input": {"path": "a.py"}}
+    sent = gw.calls[-1][0]
+    assert sent["tools"] == [{"type": "function", "function": {"name": "read_file", "description": "读文件", "parameters": {"type": "object"}}}]
+    assert sent["tool_choice"] == "required"
+    roles = [x["role"] for x in sent["messages"]]
+    assert roles == ["user", "assistant", "tool", "user"]  # the tool result directly follows the call
+    assert sent["messages"][1]["tool_calls"][0]["id"] == "toolu_1" and json.loads(sent["messages"][1]["tool_calls"][0]["function"]["arguments"]) == {"path": ".env"}
+    assert sent["messages"][2]["tool_call_id"] == "toolu_1" and "AKIA" not in sent["messages"][2]["content"]
+    e = [e for e in Audit().read() if e["event"] == "model_call"][-1]
+    assert e["dropped"] == ["thinking", "tool:web_search_20260318"]
+
+
+def test_anthropic_stream_and_output_check(gw):
+    gw.state["text"] = "key AKIAIOSFODNN7EXAMPLE"
+    gw.state["tools"] = [{"id": "c1", "type": "function", "function": {"name": "run", "arguments": '{"cmd": "ls"}'}}]
+    r = _messages(gw, stream=True)
+    assert r.headers["content-type"].startswith("text/event-stream") and "AKIA" not in r.text
+    ev = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+    assert [e["type"] for e in ev] == ["message_start", "content_block_start", "content_block_delta", "content_block_stop",
+                                       "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"]
+    assert [l for l in r.text.splitlines() if l.startswith("event: ")][0] == "event: message_start"
+    assert ev[4]["content_block"] == {"type": "tool_use", "id": "c1", "name": "run", "input": {}}
+    assert json.loads(ev[5]["delta"]["partial_json"]) == {"cmd": "ls"} and ev[7]["delta"]["stop_reason"] == "tool_use"
+
+
+def test_anthropic_refusals_are_logged(gw):
+    img = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBOR"}}
+    cases = [({"model": "general", "messages": [{"role": "user", "content": "hi"}]}, 400),                      # no max_tokens
+             ({"model": "general", "max_tokens": 9, "messages": [{"role": "user", "content": [img]}]}, 400),     # images not allowed
+             ({"model": "general", "max_tokens": 9, "messages": [{"role": "user", "content": [{"type": "document", "source": {}}, {"type": "text", "text": "总结"}]}]}, 400),
+             ({"model": "general", "max_tokens": 9, "messages": [{"role": "user", "content": [
+                 {"type": "tool_result", "tool_use_id": "t", "content": [img]}]}]}, 400),                         # image hidden in a tool result
+             ({"model": "cloud/a-1", "max_tokens": 9, "messages": [{"role": "user", "content": "hi"}]}, 403)]
+    n = len(gw.calls)
+    for body, status in cases:
+        r = _messages(gw, body)
+        assert r.status_code == status and r.json()["error"]["type"] == {400: "invalid_request_error", 403: "permission_error"}[status], body
+    assert len(gw.calls) == n
+    denied = [e for e in Audit().read() if e["event"] == "model_call" and e["decision"] == "deny"]
+    assert len(denied) == len(cases) and all(e["agent"] == "qa" and e["protocol"] == "anthropic" for e in denied)
+    gw.cfg.callers["qa"]["images"] = True
+    assert _messages(gw, {"model": "general", "max_tokens": 9, "messages": [{"role": "user", "content": [img]}]}).status_code == 200
+    assert gw.calls[-1][0]["messages"][0]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,")
+    gate.State().kill("qa", "incident")
+    assert _messages(gw).json()["error"]["type"] == "permission_error"
+
+
+def test_anthropic_replacement_and_count_tokens(gw):
+    gw.cfg.callers["qa"]["pseudonymize"] = True
+    gw.state["tools"] = [{"id": "c1", "type": "function", "function": {"name": "sms", "arguments": '{"to": "[手机_1]"}'}}]
+    m = _messages(gw, {"model": "general", "max_tokens": 50, "messages": [{"role": "user", "content": "给 13800138000 发短信"}]}).json()
+    assert "13800138000" not in json.dumps(gw.calls[-1][0], ensure_ascii=False) and m["content"][-1]["input"] == {"to": "13800138000"}
+    gw.state["tools"] = [{"id": "c2", "type": "function", "function": {"name": "sms", "arguments": "{to: 1"}}]
+    r = _messages(gw)
+    assert r.status_code == 502 and r.json()["error"]["type"] == "api_error"  # a broken call is not run with a guessed input
+    n = len(gw.calls)
+    r = _messages(gw, path="/v1/messages/count_tokens")
+    assert r.status_code == 200 and r.json()["input_tokens"] > 0 and len(gw.calls) == n
+    assert _messages(gw, key="x", path="/v1/messages/count_tokens").status_code == 401
 
 
 def test_gateway_fallback_kill_registration(gw):
