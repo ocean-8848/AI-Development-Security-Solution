@@ -138,8 +138,9 @@ for (const p of [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'RE
   for (const m of read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`);
 // Every command that the code registers is in P00, and the other way round
 const { components, shared } = declared(overview), entries = shared.map(([c]) => c), cli = new Set([...components.flatMap(([, , cs]) => cs), ...entries]);
-const { commands: inCli, unreadable } = registered(join(ROOT, 'tools/src/adss'));
+const { commands: inCli, unreadable, differing } = registered(join(ROOT, 'tools/src/adss'));
 for (const u of unreadable) expect(false, `读不出注册的命令：${u}。写成 sub.add_parser("名称", …) 或 command(sub, "名称", …)`);
+for (const d of differing) expect(false, `命令表与注册不一致：${d}`);
 for (const c of inCli.keys()) expect(cli.has(c), `命令 ${c} 已在 ${inCli.get(c)} 中注册，但 P00 第 3 节没有写`);
 for (const c of cli) expect(inCli.has(c), `P00 第 3 节写了命令 ${c}，但代码没有注册`);
 expect(components.length === K.length, 'P00 的产品目录有读不出命令的行');

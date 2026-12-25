@@ -4,8 +4,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from . import fleet_history
 from .fleet_components import read_text, unique_object
-from .fleet_history import SCHEMA
 from .store import db
 
 PRIORITY = {'CRITICAL':'P0', 'HIGH':'P1', 'MEDIUM':'P2', 'LOW':'P3'}
@@ -51,13 +51,12 @@ def signals(row):
 
 def report(selected=None):
     active, seen = {}, set()
-    with db(SCHEMA, write=False) as con:
-        latest = con.execute('SELECT max(id) FROM fleet_batches').fetchone()[0]
+    with db(write=False):  # one moment for all three questions
+        latest = fleet_history.newest()
         target = latest if selected is None else selected
         if not target or not latest or not 1 <= target <= latest:
             raise ValueError('没有该批次')
-        for batch, payload in con.execute('SELECT id,payload FROM fleet_batches WHERE id<=? ORDER BY id', (target,)):
-            data = json.loads(payload)
+        for batch, data in fleet_history.batches(target):
             observed, current = {}, {}
             for row in data['observations']:
                 ref = row['device'], row['client'], row['key']
@@ -84,7 +83,7 @@ def report(selected=None):
                     current[identity] = dict(item, trend='待补查')
             active = current
             seen.update(active)
-        tickets = {(r['device'],r['asset']):r for r in con.execute('SELECT * FROM fleet_tickets WHERE closed IS NULL')}
+        tickets = {(r['device'],r['asset']):r for r in fleet_history.open_tickets()}
     items = sorted([*active.values(), *gone], key=lambda x:(x['trend']=='本次消失',x['priority'],x['device'],x['client'],x['asset'],x['source'],x['rule']))
     for item in items:
         ticket = tickets.get((item['device'], item['asset']))

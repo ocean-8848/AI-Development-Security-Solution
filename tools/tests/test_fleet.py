@@ -38,7 +38,7 @@ def test_reject_ambiguous_input(changes):
 
 
 def test_cli(tmp_path, capsys):
-    from adss.shadow import register
+    from adss.shadow_command import register
     from argparse import ArgumentParser
     parser = ArgumentParser()
     register(parser.add_subparsers())

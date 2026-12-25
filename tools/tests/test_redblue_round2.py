@@ -12,7 +12,7 @@ import jwt
 import pytest
 from conftest import REASONS
 
-from adss import assets, egress, gate, guard, identity, modelfile, people, prgate
+from adss import assets, egress, gate, guard, identity, modelfile, offboarding, people, prgate
 
 PW = "correct horse battery"
 rules = lambda f: {x.rule for x in f}
@@ -321,20 +321,30 @@ def test_jit_request_is_checked(ag1, audience, scope):
 
 
 def test_jit_token_ends_with_the_approval(ag1, monkeypatch):
-    jid = identity.request_jit("ag1", "crm", "orders:write", "bob", "refund batch")
-    identity.approve_jit(jid, "sec1")
     from adss.store import db
+    first, second = (identity.request_jit("ag1", "crm", scope, "bob", "refund batch") for scope in ("orders:write", "orders:close"))
+    for jid in (first, second):
+        identity.approve_jit(jid, "sec1")
+    user = identity.user_token("bob")
+    whole = int(time.time())
+    clock = [whole + 0.9]  # the test sets the clock: a real one can pass a full second between two lines
+    monkeypatch.setattr(identity.time, "time", lambda: clock[0])
     with db(identity.SCHEMA) as c:
-        c.execute("UPDATE jit SET until=? WHERE id=?", (time.time() + 1, jid))
-    t = identity.issue("ag1", ag1, "crm", ["orders:write"], identity.user_token("bob"), ttl=900)
-    claims = jwt.decode(t, options={"verify_signature": False})
-    assert claims["exp"] <= time.time() + 1.5
+        c.execute("UPDATE jit SET until=?", (clock[0] + 60,))
+    t = identity.issue("ag1", ag1, "crm", ["orders:write"], user, ttl=900)
+    assert jwt.decode(t, options={"verify_signature": False})["exp"] == whole + 60
+    clock[0] += 59.5  # the approval still counts, but less than a full second is left
+    with pytest.raises(identity.IdentityError, match="即将到期"):
+        identity.issue("ag1", ag1, "crm", ["orders:close"], user, ttl=900)
+    clock[0] += 1
+    with pytest.raises(identity.IdentityError, match="范围超出授权"):
+        identity.issue("ag1", ag1, "crm", ["orders:close"], user, ttl=900)
 
 
 def test_token_of_a_person_who_left_stops_working(ag1):
     t = identity.issue("ag1", ag1, "crm", ["read"], identity.user_token("bob"))
     assert identity.check(t, "crm", "read")["sub"] == "bob"
-    people.deactivate("bob")
+    offboarding.deactivate("bob")
     with pytest.raises(identity.IdentityError):
         identity.check(t, "crm", "read")
 

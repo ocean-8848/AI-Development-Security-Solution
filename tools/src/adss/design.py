@@ -106,7 +106,7 @@ def assess(x: Facts) -> tuple[str, Found]:
         src = "、".join(i.name for i in x.inputs if i.trust == worst)
         decision = MATRIX[worst][a.risk]
         if decision == "deny":  # a person who confirms does not help: the attacker writes what that person reads
-            f.add("Q010", HIGH, f"{worst} 输入可以触发 {a.risk} 操作。矩阵要求拒绝，人工确认也不能放行；由用户在新会话中重新发起", "设计", f"{src} → {a.name}", "AGT-08")
+            f.add("Q010", HIGH, f"{worst} 输入可以触发 {a.risk} 操作。矩阵要求拒绝，人工确认也不能放行；由用户用独立的可信来源核对对象、操作和最终参数后，作为新任务重新发起", "设计", f"{src} → {a.name}", "AGT-08")
         elif decision == "needs_approval" and not a.human_confirms:
             f.add("Q011", HIGH if a.risk >= "R2" else MED, f"{worst} 输入触发 {a.risk} 操作，没有人工确认", "设计", f"{src} → {a.name}", "AGT-08")
     if worst == "T4" and x.max_data_level >= "L3":

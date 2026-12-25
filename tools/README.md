@@ -16,16 +16,16 @@
 | 组件 | 名称 | 命令 | 模块（`src/adss/`） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `asset` | `assets.py` |
-| K02 | 影子 AI 发现 | `shadow` | `fleet.py`、`fleet_components.py`、`fleet_console.py`、`fleet_endpoints.py`、`fleet_history.py`、`fleet_local.py`、`fleet_risk.py`、`shadow.py` |
+| K02 | 影子 AI 发现 | `shadow` | `client_catalog.py`、`fleet.py`、`fleet_components.py`、`fleet_console.py`、`fleet_endpoints.py`、`fleet_history.py`、`fleet_local.py`、`fleet_risk.py`、`shadow.py`、`shadow_command.py` |
 | K03 | AI 组件准入扫描器 | `scan`、`model-scan` | `instruction_files.py`、`modelfile.py`、`scan.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `gwlog.py`、`modelgw.py`、`session.py` |
 | K07 | 策略网关 | `gate`、`mcphub` | `gate.py`、`mcphub.py` |
-| K08 | 护栏 | `guard`、`intent` | `guard.py`、`intent.py` |
+| K08 | 护栏 | `guard`、`intent` | `guard.py`、`intent.py`、`intent_command.py`、`redaction.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
-| K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
+| K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secrets_command.py`、`secretstore.py` |
 | K12 | 身份与短期凭证 | `id`、`offboard` | `identity.py`、`offboarding.py` |
 | K13 | 研发 Agent 基线管理 | `baseline`、`code-standard` | `baseline.py`、`codestd.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
@@ -34,9 +34,9 @@
 | K17 | 止损编排 | `respond` | `playbook.py` |
 | K18 | 决策记录与质检平台 | `decision` | `decision.py` |
 | K19 | 内容标识 | `label` | `label.py` |
-| K20 | AI 审计工作台 | `audit`、`mr-audit` | `auditai.py`、`gitlab.py`、`mraudit.py` |
+| K20 | AI 审计工作台 | `audit`、`mr-audit` | `auditai.py`、`gitlab.py`、`mr_audit_command.py`、`mraudit.py` |
 | K21 | 反钓鱼与上报 | `phish` | `phish.py` |
-| K22 | 关键操作带外核验 | `verify` | `spend.py`、`verify.py` |
+| K22 | 关键操作带外核验 | `verify` | `spend.py`、`verify.py`、`verify_command.py` |
 | K23 | AI 变更闸门 | `pr-gate` | `instruction_files.py`、`prgate.py` |
 | K24 | 设计评审助手 | `design-review` | `design.py` |
 | K25 | 原型与生成应用检查 | `proto-check` | `proto.py` |
@@ -53,7 +53,7 @@
 
 | 命令 | 做什么 | 模块（`src/adss/`） |
 |---|---|---|
-| `people` | 登记批准人和评审人的身份与口令 | `people.py` |
+| `people` | 登记批准人和评审人的身份与口令 | `people_command.py` |
 | `hook` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 | `hook.py` |
 | `console` | 在本机网页中查看全部产品的状态，只读 | `console.py` |
 <!-- /sync -->

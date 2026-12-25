@@ -6,7 +6,7 @@ import jwt
 import pytest
 from fastmcp import Client
 
-from adss import assets, gate, identity, mcphub, people, secretstore
+from adss import assets, gate, identity, mcphub, offboarding, people, secretstore
 from test_governance import CARD
 
 EXAMPLE = Path(__file__).parent.parent / "examples/mcphub.yaml"
@@ -64,7 +64,7 @@ async def test_login_is_required_and_ends_when_a_person_leaves(hub):
             hub.tools(token)
     tok = login("dev")
     await hub.call(tok, "claude-code", "release.list", {})
-    people.deactivate("dev")
+    offboarding.deactivate("dev")
     with pytest.raises(mcphub.HubError, match="停用"):
         await hub.call(tok, "claude-code", "release.list", {})
 

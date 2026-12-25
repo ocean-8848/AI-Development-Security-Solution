@@ -74,6 +74,15 @@ def db(schema: str = "", write: bool = True):
         con.close()
 
 
+@contextmanager
+def joined(schema: str = ""):
+    """The open transaction of the caller, for a step whose result must be kept or undone together with what the caller writes."""
+    if not in_transaction():
+        raise RuntimeError("这一步只能在调用方已经打开的事务中执行")
+    with db(schema) as con:
+        yield con
+
+
 def in_transaction() -> bool:
     return getattr(_local, "con", None) is not None
 

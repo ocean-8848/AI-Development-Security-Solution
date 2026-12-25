@@ -13,8 +13,8 @@ from pathlib import Path
 
 import yaml
 
-from .guard import redact_sensitive
-from .hook import _SHELLS, _inline_code, _segments, _strip
+from .redaction import redact_sensitive
+from .shell_syntax import SHELLS, inline_code, segments, strip_wrappers
 from .models import printable
 
 ACTIONS = ("deploy", "upload")  # upload: files go to an object storage. An `aws` command that makes them public is a deployment
@@ -269,7 +269,7 @@ def _in_container(args: list[str]) -> list[str]:
         return []
     image = re.sub(r"(?::[\w.-]+)?(?:@sha256:\w+)?$", "", rest[0])
     tool = entry or (_real(image) if args[0] == "run" else "")
-    known = tool if tool in _CLI or tool in {t for t, _, _ in _CLOUD} | _AWS | set(_SHELLS) else ""
+    known = tool if tool in _CLI or tool in {t for t, _, _ in _CLOUD} | _AWS | set(SHELLS) else ""
     if known and rest[1:2] and Path(rest[1]).name == known:
         known = ""  # the command is written out after the image
     return [known, *rest[1:]] if known else rest[1:]
@@ -381,7 +381,7 @@ def _one(seg: list[str]) -> list[Intent]:
     if exe in ("npm", "pnpm", "yarn", "bun", "task"):
         script = next((w for w in words if _DEPLOY_NAME.search(w)), "") or next((w for w in words if w not in ("run", "run-script")), "")
         asset = f"package.json:{script}" if exe in ("npm", "pnpm", "yarn", "bun") and not re.search(r"[./]", script) else Path(script).name
-    elif exe in (*_SHELLS, *_INTERPRETERS):
+    elif exe in (*SHELLS, *_INTERPRETERS):
         words = words[1:] if exe in ("deno", "uv") and words[:1] == ["run"] else words
         script = words[0] if words else ""
         asset = Path(script).name
@@ -414,7 +414,7 @@ def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]
         words = head.split()
         if _is_patch(head, m["body"]):
             out.extend(of_patch(m["body"], depth + 1))
-        elif any(Path(w).name in _SHELLS for w in words[:1]):
+        elif any(Path(w).name in SHELLS for w in words[:1]):
             out.extend(of_command(m["body"], depth + 1))
         elif any(Path(w).name in ("python", "python3", "node", "ruby", "php") for w in words[:1]) and ">" not in head:
             out.extend(of_code(m["body"], "execute"))
@@ -435,17 +435,17 @@ def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]
     command = _filled(command)
     command = re.sub(r"\$\((?:[^()]|\([^()]*\))*\)(?=/)", folder, command)
     try:
-        segs = _segments(command)
+        segs = segments(command)
     except ValueError:  # an open quote: read it line by line, as well as it goes
         segs = [ln.split() for ln in re.split(r"[\n;]|&&|\|\|?", command) if ln.strip()]
     for raw in segs:
-        seg = _strip(raw)
+        seg = strip_wrappers(raw)
         while seg and seg[0] in _KEYWORDS:
-            seg = _strip(seg[1:])
+            seg = strip_wrappers(seg[1:])
         if not seg:
             continue
         exe = Path(seg[0]).name
-        if exe in _SHELLS and (code := _inline_code(seg[1:])) is not None:
+        if exe in SHELLS and (code := inline_code(seg[1:])) is not None:
             out += of_command(code, depth + 1)
             continue
         if exe == "eval":
@@ -734,52 +734,3 @@ def refusal(found: list[dict], shown: str = "") -> dict:
     where = "、".join(sorted({e["target"] for e in bad}))
     return {"role": "assistant", "content": (f"{shown}\n\n" if shown.strip() else "") + f"ADSS 没有执行这一步：目标 {where} 不在公司允许的范围内（{'、'.join(sorted({e['norm'] for e in bad}))}）。"
                                             f"{bad[0]['guide']}。这次回答中的全部工具调用都没有执行。需要例外时，请联系安全团队，不要换一种方式重试。"}
-
-
-def register(sub) -> None:
-    p = sub.add_parser("intent", help="K08 意图识别和公司规范")
-    s = p.add_subparsers(dest="action", required=True)
-    x = s.add_parser("check", help="判断一条命令")
-    x.add_argument("norms", type=Path)
-    x.add_argument("text", help="命令全文")
-    x = s.add_parser("import", help="导入 AI 网关的日志（JSON 行）")
-    x.add_argument("norms", type=Path)
-    x.add_argument("log", type=Path)
-    x = s.add_parser("serve", help="接收 AI 网关旁路送来的记录")
-    x.add_argument("norms", type=Path)
-    x.add_argument("--port", type=int, default=8796)
-    x = s.add_parser("timeline", help="一个员工的意图事件，跨会话，按时间排列")
-    x.add_argument("user")
-    x.add_argument("--days", type=int, default=30)
-    x.add_argument("--all", action="store_true", help="也显示没有识别出意图的工具调用")
-
-    def run(a) -> int:
-        if a.action == "check":
-            norms, code = Norms.load(a.norms), 0
-            found = of_command(a.text)
-            for i in found:
-                v, nid, guide = norms.judge(i)
-                code = max(code, VERDICTS.index(v))
-                print(f"{v}  {i.action} → {i.target or '目标不明'}  阶段 {i.stage}  {nid}  {guide}")
-            if not found:
-                print("没有识别出受规范约束的动作")
-            return code
-        if a.action == "import":
-            from .gwlog import load
-            n = load(a.log, Norms.load(a.norms))
-            print("；".join(f"{k} {v}" for k, v in n.items()) or "没有记录")
-            print("原始日志仍在原处，确认后请自行删除")
-            return 1 if any(k.startswith("无法使用") for k in n) else 0
-        if a.action == "serve":
-            import uvicorn
-
-            from .guard import service_token
-            from .gwlog import app
-            uvicorn.run(app(Norms.load(a.norms), service_token("ADSS_INGEST_TOKEN"), a.port), host="127.0.0.1", port=a.port, log_level="warning")
-            return 0
-        from .session import timeline
-        for e in timeline(a.user, a.days, a.all):
-            print(f"{e['time']}  {e['sess']}#{e['turn']}  {e['tool']}  {e['action'] or '-'} → {e['target'] or '-'}  {e['stage'] or '-'}  "
-                  f"发起 {e['initiator']}  结果 {e['result']}  {e['verdict']} {e['norm']}  {e['id']}")
-        return 0
-    p.set_defaults(fn=run)

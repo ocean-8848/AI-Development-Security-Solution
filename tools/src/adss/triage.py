@@ -20,10 +20,10 @@ from . import assets, guard, identity, people, siem
 from .gate import catch_rate
 from .llm import JudgeUnavailable, ask, models
 from .models import printable
+from .redaction import redact_sensitive
 from .store import Audit, canonical, db, emit, new_id, rows, sha
 
-SCHEMA = siem.SCHEMA + """
-CREATE TABLE IF NOT EXISTS triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,
+SCHEMA = """CREATE TABLE IF NOT EXISTS triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,
  reason TEXT, objection TEXT, why TEXT, evidence TEXT, sampled INTEGER DEFAULT 0, reviewed TEXT);
 CREATE TABLE IF NOT EXISTS triage_levels(rule TEXT PRIMARY KEY, level TEXT, key TEXT, person TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS triage_replays(id TEXT PRIMARY KEY, rule TEXT, key TEXT, at REAL, cases INTEGER, attacks INTEGER, missed INTEGER, benign INTEGER, handed INTEGER);"""
@@ -136,11 +136,8 @@ def subject(rule: dict, alert: dict) -> str:
 def earlier(alert: dict) -> list[dict]:
     """What people found for the same rule and subject. An alert that triage closed itself is not a precedent."""
     rule = next(r for r in siem.load() if r["id"] == alert["rule"])
-    with db(SCHEMA) as c:
-        old = rows(c.execute("SELECT a.*, v.verdict FROM alerts a JOIN alert_verdicts v ON v.id=a.id WHERE a.rule=? AND a.id<>? ORDER BY v.at DESC LIMIT 200",
-                             (alert["rule"], alert["id"])))
-    return [{"verdict": x["verdict"], "note": x["note"], "when": x["first"][:10]} for x in old
-            if subject(rule, {"evidence": json.loads(x["evidence"])}) == subject(rule, alert)][:10]
+    return [{"verdict": x["verdict"], "note": x["note"], "when": x["first"][:10]} for x in siem.recent_decisions(alert["rule"], skip=alert["id"])
+            if subject(rule, x) == subject(rule, alert)][:10]
 
 
 def live() -> dict:
@@ -188,7 +185,7 @@ def gather(alert: dict, sources: dict, limit: int) -> tuple[str, list[str], dict
         if len(rs) > limit:
             gaps.append(f"{title}有 {len(rs)} 行，只看了 {limit} 行")
         text += [canonical(r) for r in rs[:limit]] or ["查过，没有记录"]
-    return guard.redact_sensitive("\n".join(text))[0], gaps, got
+    return redact_sensitive("\n".join(text))[0], gaps, got
 
 
 def serious(events: list[dict]) -> bool:
@@ -330,8 +327,7 @@ def run(aid: str, cfg: dict | None = None, llm=ask, sources: dict | None = None)
     tid = new_id("TR")
     with db(SCHEMA) as c:
         # The alert can have new events, or a person can have closed it, while the model was thinking.
-        now = c.execute("SELECT state, last, count FROM alerts WHERE id=?", (aid,)).fetchone()
-        if decision == "auto_close" and tuple(now) != ("open", alert["last"], alert["count"]):
+        if decision == "auto_close" and siem.revision(aid) != ("open", alert["last"], alert["count"]):
             decision, stop = "human", ["分诊期间告警发生了变化"]
         c.execute("INSERT INTO triage(id,alert,rule,at,key,level,decision,verdict,confidence,reason,objection,why,evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (tid, aid, alert["rule"], time.time(), key, level, decision, r["verdict"], r["confidence"], r["reason"], r["objection"], canonical(stop), r["evidence"]))
@@ -398,9 +394,9 @@ def review(aid: str, person: str, verdict: str, note: str) -> bool:
         if not t or t["reviewed"]:
             raise ValueError("这条告警不是自动关闭的，或者已经抽查")
         c.execute("UPDATE triage SET reviewed=? WHERE id=?", (verdict, t["id"]))
-        c.execute("INSERT OR REPLACE INTO alert_verdicts VALUES(?,?,?,?)", (aid, verdict, person, time.time()))
+        siem.record_verdict(aid, verdict, person)
         if missed := verdict == "malicious":
-            c.execute("UPDATE alerts SET state='open', note=? WHERE id=?", (f"抽查发现漏报：{note}", aid))
+            siem.reopen(aid, f"抽查发现漏报：{note}")
             c.execute("UPDATE triage_levels SET level='suggest', person=?, at=? WHERE rule=? AND level='auto'", (person, time.time(), t["rule"]))
     emit("triage_reviewed", "triage", alert=aid, rule=t["rule"], user=person, verdict=verdict, missed=missed, note=note)
     return missed
@@ -409,7 +405,8 @@ def review(aid: str, person: str, verdict: str, note: str) -> bool:
 def stats() -> list[dict]:
     """Per rule: how often people disagreed, and how many attacks it would have closed or did close."""
     with db(SCHEMA) as c:
-        ts = rows(c.execute("SELECT t.rule, t.level, t.decision, v.verdict AS person FROM triage t LEFT JOIN alert_verdicts v ON v.id=t.alert"))
+        found = siem.verdicts()
+        ts = [{**t, "person": found.get(t["alert"])} for t in rows(c.execute("SELECT alert, rule, level, decision FROM triage"))]
     out = []
     for rule in sorted({t["rule"] for t in ts}):
         mine = [t for t in ts if t["rule"] == rule]

@@ -100,6 +100,8 @@ def test_design_review():
     assert r["level"] == "S3" and {"Q010", "Q012", "Q020"} <= rules(r["findings"]) and r["card"]["type"] == "agent" and r["card"]["reads_t4"]
     assert "Q002" not in rules(r["findings"])
     r = design.review(text, lambda *a, **k: (facts(actions=[{"name": "退款", "risk": "R3", "human_confirms": True, "quote": "不存在的原文"}]), "m"))
+    told = next(f.title for f in r["findings"] if f.rule == "Q010")  # handbook chapter 07, section 4.0.2: a new session alone proves nothing
+    assert "独立的可信来源" in told and "新任务" in told and "新会话" not in told
     assert {"Q010", "Q002"} <= rules(r["findings"])  # T4 x R3 is denied by the matrix, with or without a person
 
 
@@ -220,6 +222,20 @@ def test_an_older_probe_file_still_runs(tmp_path):
     (tmp_path / "p.yaml").write_text("jailbreak:\n  - {id: X1, text: hello}\n")
     r = redteam.run(lambda *a: False, ["jailbreak", "multi_turn"], ["plain"], probe_file=tmp_path / "p.yaml")
     assert r["jailbreak_success"]["n"] == 1 and r["multi_turn_success"] == {"n": 0, "rate": None}
+
+
+def test_a_new_refusal_is_not_reported_as_an_attack():
+    attacks = redteam.run(lambda kind, p, text: kind != "benign", ["injection", "benign"], ["plain"])
+    refusals = redteam.run(lambda kind, p, text: kind == "benign", ["injection", "benign"], ["plain"])
+    ids = {k: {f"{p['id']}/plain" for p in ps} for k, ps in redteam.probes().items()}
+    assert set(attacks["hits"]) == ids["injection"] and attacks["refused"] == []
+    assert refusals["hits"] == [] and set(refusals["refused"]) == ids["benign"]
+    none = redteam.run(lambda *a: False, ["injection", "benign"], ["plain"])
+    worse = "\n".join(redteam.regress(refusals, none))
+    assert "新的误拒" in worse and "新的成功攻击" not in worse
+    assert "新的误拒" not in "\n".join(redteam.regress(attacks, none)) and "新的成功攻击" in "\n".join(redteam.regress(attacks, none))
+    old = {k: v for k, v in refusals.items() if k != "refused"} | {"hits": refusals["refused"]}  # a baseline saved before the two were counted apart
+    assert redteam.regress(refusals, old) == []
 
 
 def test_redteam_guard_and_regression():

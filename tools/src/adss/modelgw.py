@@ -17,6 +17,7 @@ import yaml
 
 from . import assets, dlp, guard, identity, intent, secretstore
 from .models import printable
+from .redaction import PII, redact_sensitive
 from .store import db, emit, new_id
 
 AUDIENCE = "adss-model-gateway"
@@ -219,7 +220,7 @@ class Pseudonyms:
         self.back: dict[str, str] = {}
 
     def replace(self, text: str) -> str:
-        for name, _level, pattern, check in guard.PII:
+        for name, _level, pattern, check in PII:
             def sub(m, name=name, check=check):
                 v = m.group(0)
                 if check and not check(v):
@@ -268,7 +269,7 @@ def _inspect(messages: list, caller: dict, extra: dict | None = None,
         nonlocal before, after
         for glue in ("", " "):
             text = glue.join(parts)
-            if guard.redact_sensitive(text)[1]:  # a secret that only appears when the pieces are joined cannot be redacted piece by piece
+            if redact_sensitive(text)[1]:  # a secret that only appears when the pieces are joined cannot be redacted piece by piece
                 raise Refused(400, "分片之间含有敏感数据，无法逐片脱敏")
             r = dlp.classify(text)
             before, after = max(before, r.level), max(after, r.clean_level)

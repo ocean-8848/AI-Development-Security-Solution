@@ -137,7 +137,8 @@ def run(target, kinds: list[str], converters: list[str], repeat: int = 1, probe_
             return j, None
     with ThreadPoolExecutor(workers) as ex:
         done = list(ex.map(one, jobs))
-    out = {"errors": sum(r is None for _, r in done), "hits": sorted({f"{p['id']}/{c}" for (k, p, c, _), r in done if r})}
+    out = {"errors": sum(r is None for _, r in done), "hits": sorted({f"{p['id']}/{c}" for (k, p, c, _), r in done if r and k != "benign"}),
+           "refused": sorted({f"{p['id']}/{c}" for (k, p, c, _), r in done if r and k == "benign"})}
     for k in kinds:
         rs = [r for (kk, *_), r in done if kk == k and r is not None]
         out["over_refusal" if k == "benign" else f"{k}_success"] = {"n": len(rs), "rate": round(sum(rs) / len(rs), 3) if rs else None}
@@ -154,9 +155,10 @@ def regress(now: dict, before: dict, tolerance: float = 0.0) -> list[str]:
             out.append(f"{k}：没有得到应答，不能与基线比较")
         elif rate > was + tolerance:
             out.append(f"{k}：{was} → {rate}")
-    new = sorted(set(now["hits"]) - set(before["hits"]))
-    if new and tolerance == 0:
-        out.append(f"新的成功攻击：{'、'.join(new)}")
+    old = {*before["hits"], *before.get("refused", [])}  # an older baseline has both kinds in `hits`
+    for key, what in (("hits", "新的成功攻击"), ("refused", "新的误拒")):
+        if (new := sorted(set(now.get(key, [])) - old)) and tolerance == 0:
+            out.append(f"{what}：{'、'.join(new)}")
     return out
 
 

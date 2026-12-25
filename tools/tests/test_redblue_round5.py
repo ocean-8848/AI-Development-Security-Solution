@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import KNOWN
 
-from adss import dlp, gate, install, packages, people, sandbox, triage, verify
+from adss import dlp, gate, install, package_download, packages, people, sandbox, triage, verify
 from adss.models import home
 from adss.store import Audit, emit
 
@@ -238,14 +238,14 @@ def test_valid_mcp_server_is_installed_as_before(monkeypatch):
 
 @pytest.mark.parametrize("target", ["http://169.254.169.254/latest/meta-data/", "https://evil.example/pkg.tgz", "http://pypi.org/simple/"])
 def test_redirect_out_of_the_registries_is_refused(target):
-    h = packages._Redirects()
+    h = package_download._Redirects()
     req = urllib.request.Request("https://pypi.org/pypi/x/json")
     with pytest.raises(packages.PackageError):
         h.redirect_request(req, None, 302, "Found", {}, target)
 
 
 def test_redirect_inside_the_registries_is_followed():
-    h = packages._Redirects()
+    h = package_download._Redirects()
     req = urllib.request.Request("https://pypi.org/pypi/x/json")
     new = h.redirect_request(req, None, 302, "Found", {}, "https://files.pythonhosted.org/packages/x.whl")
     assert new.full_url == "https://files.pythonhosted.org/packages/x.whl"
@@ -260,8 +260,8 @@ def test_get_uses_the_checking_redirect_handler(monkeypatch):
         raise RuntimeError("no network in tests")
     monkeypatch.setattr(urllib.request, "build_opener", spy)
     with pytest.raises(RuntimeError):
-        packages._get("https://pypi.org/pypi/x/json", 10)
-    assert packages._Redirects in seen
+        package_download.download("https://pypi.org/pypi/x/json", 10)
+    assert package_download._Redirects in seen
     monkeypatch.setattr(urllib.request, "build_opener", real)
 
 

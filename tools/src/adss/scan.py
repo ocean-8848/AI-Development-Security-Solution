@@ -9,9 +9,9 @@ import tomllib
 from pathlib import Path
 
 from . import __version__, instruction_files
-from .guard import SECRETS
 from .llm import JudgeUnavailable, judge, model_id, option
 from .models import SKIP_DIRS, Finding, Report, Severity, Verdict, home, printable
+from .redaction import SECRETS
 from .store import canonical, sha
 from .textrules import near, scan_text
 
@@ -117,7 +117,7 @@ def _scan_file(p: Path, rel: str, component: str, report: Report) -> str | None:
 
 # ---------- LLM ----------
 
-def _llm(report: Report, files: dict[str, str], mode: str) -> None:
+def review_component(report: Report, files: dict[str, str], mode: str) -> None:
     """mode: on (unavailable => review) or off. The judge adds findings; it never removes one."""
     if mode == "off" or not files:
         return
@@ -187,7 +187,7 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
         if component == "skill" and "SKILL.md" not in files:
             report.gaps.append("目录中没有可读的 SKILL.md")
     files = dict(sorted(files.items(), key=lambda kv: (Path(kv[0]).name not in ("SKILL.md", "package.json"), kv[0])))
-    _llm(report, files, llm)
+    review_component(report, files, llm)
     if report.llm != "unavailable":
         cache.parent.mkdir(exist_ok=True)
         cache.write_text(json.dumps(report.to_dict(), ensure_ascii=False), "utf-8")
@@ -202,7 +202,7 @@ def _from_dict(d: dict, target: str) -> Report:
 def scan_snippet(text: str, kind: str, name: str, llm: str = "on") -> Report:
     """Scan text that an agent is about to write into a skill, rules or script file."""
     r = Report(name, kind, sha(text), scan_text(text, kind, name))
-    _llm(r, {name: text}, llm)
+    review_component(r, {name: text}, llm)
     return r
 
 
@@ -330,7 +330,7 @@ def scan_tools(tools: dict[str, list[dict]], llm: str = "on") -> Report:
             if s1 != s2 and near(a["name"], b["name"]):
                 r.findings.append(Finding("N001", Severity.MEDIUM, "不同 Server 的工具同名或名称近似", f"{s2}/{b['name']}", 1,
                                           printable(f"{s1}/{a['name']} ≈ {s2}/{b['name']}"), "SCM-13"))
-    _llm(r, {f"{s}/{t['name']}": canonical(t) for s, t in flat}, llm)
+    review_component(r, {f"{s}/{t['name']}": canonical(t) for s, t in flat}, llm)
     return r
 
 

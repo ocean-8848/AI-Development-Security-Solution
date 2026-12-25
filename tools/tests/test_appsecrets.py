@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from conftest import REASONS
 
-from adss import appsecrets, assets, people, playbook, secretstore, siem
+from adss import appsecrets, assets, offboarding, people, playbook, secretstore, siem
 from adss.store import Audit, db, emit
 
 S = Path(__file__).parent.parent / "samples/appkeys"
@@ -85,7 +85,7 @@ def test_inventory_audit():
     secretstore.put("shared", "value-3", ["a", "b"])
     assert rules(appsecrets.audit()) == {"KEY07", "KEY01", "KEY03"}
     assert rules(appsecrets.audit(time.time() + 100 * 86400)) >= {"KEY05", "KEY06"}
-    people.deactivate("ann")
+    offboarding.deactivate("ann")
     assert "KEY02" in rules(appsecrets.audit())
     raw = Audit().path.read_bytes() + Audit().path.with_name("adss.db").read_bytes()
     assert b"value-prod" not in raw

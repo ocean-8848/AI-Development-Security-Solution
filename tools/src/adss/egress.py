@@ -206,7 +206,7 @@ class Proxy:
         return len(times) > AUTH_LIMIT
 
     async def start(self, host: str = "127.0.0.1", port: int = 0) -> int:
-        self.server = await asyncio.start_server(self._client, host, port, limit=65536)
+        self.server = await asyncio.start_server(self.serve_client, host, port, limit=65536)
         return self.server.sockets[0].getsockname()[1]
 
     async def stop(self) -> None:
@@ -226,6 +226,11 @@ class Proxy:
             if hmac.compare_digest(token.encode(), password.encode()):
                 agent = name
         return agent if agent and user in ("", agent) else None
+
+    async def serve_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, rec: dict | None = None) -> None:
+        """One connection. A subclass may wrap it, as the sandbox does to keep the request: `rec` is filled with what was decided.
+        It must call super().serve_client(), which makes the decision."""
+        await self._client(r, w, rec)
 
     async def _client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, rec: dict | None = None) -> None:
         up = down = 0

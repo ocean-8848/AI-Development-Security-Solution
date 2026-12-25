@@ -18,7 +18,7 @@ import yaml
 
 from .baseline import LIVE
 from .checks import HIGH, LOW, MED, Found, conclude
-from .guard import SECRETS
+from .redaction import SECRETS
 
 # Variables that hold a model provider's key, or the address a client sends requests to.
 KEY_VARS = {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY",

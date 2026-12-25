@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from adss import assets, identity, people, secretstore, siem
+from adss import assets, identity, offboarding, people, secretstore, siem
 from adss.store import Audit, db
 from test_governance import CARD
 
@@ -27,7 +27,7 @@ def test_an_identity_stops_on_the_day_its_owner_leaves_and_works_after_the_hando
     from adss import offboarding
     token = issue(bot)
     identity.check(token, AUD, SCOPE)
-    people.deactivate("ann")
+    offboarding.deactivate("ann")
     with pytest.raises(identity.IdentityError, match="负责人已离开"):
         issue(bot)
     with pytest.raises(identity.IdentityError, match="负责人已离开"):
@@ -48,12 +48,12 @@ def test_a_task_does_not_run_until_it_is_settled(bot):
     from adss import offboarding
     offboarding.add_task("nightly-report", "nightly", "cat", "每天 02:00")
     offboarding.may_run("nightly-report")
-    people.deactivate("cat")  # the owner of the task, not of the identity
+    offboarding.deactivate("cat")  # the owner of the task, not of the identity
     with pytest.raises(offboarding.OffboardingError, match="负责人已离开"):
         offboarding.may_run("nightly-report")
     offboarding.transfer("task", "nightly-report", "bob", "sec")
     offboarding.may_run("nightly-report")
-    people.deactivate("ann")  # now the owner of the identity
+    offboarding.deactivate("ann")  # now the owner of the identity
     with pytest.raises(identity.IdentityError, match="负责人已离开"):
         offboarding.may_run("nightly-report")
     offboarding.exempt("identity", "nightly", "sec", 7, "月底结账后移交")
@@ -72,7 +72,7 @@ def test_the_three_lists_of_a_person_and_what_is_still_open(bot):
     state = lambda: {(i["kind"], i["id"]): i["state"] for i in offboarding.items("ann")}
     everything = {("identity", "nightly"), ("secret", "crm/key"), ("task", "report"), ("task", "sync")}
     assert set(state()) == everything and set(state().values()) == {"在用"} and offboarding.unsettled("ann") == []
-    people.deactivate("ann")
+    offboarding.deactivate("ann")
     assert set(state().values()) == {"未核销"}
     assert [e for e in Audit().read() if e["event"] == "person_deactivated"][-1]["unsettled"] == ["identity:nightly", "secret:crm/key", "task:report", "task:sync"]
     offboarding.transfer("secret", "crm/key", "bob", "sec"), offboarding.transfer("identity", "nightly", "bob", "sec")
@@ -89,7 +89,7 @@ def test_who_may_hand_over_and_accept(bot):
     with pytest.raises(offboarding.OffboardingError, match="安全角色"):
         offboarding.transfer("identity", "nightly", "cat", "cat")  # taking over somebody else's identity
     offboarding.transfer("identity", "nightly", "bob", "ann")  # the owner, before leaving
-    people.deactivate("bob")
+    offboarding.deactivate("bob")
     for by, days, reason in (("cat", 7, "x"), ("sec", 0, "x"), ("sec", 31, "x"), ("sec", 7, " ")):
         with pytest.raises(people.PeopleError):
             offboarding.exempt("identity", "nightly", by, days, reason)
@@ -100,11 +100,11 @@ def test_who_may_hand_over_and_accept(bot):
 
 def test_an_exception_is_for_one_owner(bot):
     from adss import offboarding
-    people.deactivate("ann")
+    offboarding.deactivate("ann")
     offboarding.exempt("identity", "nightly", "sec", 30, "x")
     issue(bot)
     new = offboarding.transfer("identity", "nightly", "bob", "sec")
-    people.deactivate("bob")
+    offboarding.deactivate("bob")
     with pytest.raises(identity.IdentityError, match="负责人已离开"):
         issue(new)
 
@@ -114,7 +114,7 @@ def test_uc21_activity_after_the_owner_left_is_an_alert(bot):
     offboarding.add_task("report", "nightly", "ann", "每天")
     issue(bot), offboarding.may_run("report")
     assert siem.run() == []
-    people.deactivate("ann")
+    offboarding.deactivate("ann")
     assert siem.run() == []  # nothing has moved yet
     with pytest.raises(identity.IdentityError):
         issue(bot)

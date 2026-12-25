@@ -15,9 +15,9 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .guard import redact_sensitive
 from .keys import derive
 from .models import SKIP_DIRS
+from .redaction import redact_sensitive
 from .store import db, emit
 from .textrules import normalise
 

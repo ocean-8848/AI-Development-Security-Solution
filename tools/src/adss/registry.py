@@ -18,10 +18,10 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 
 from . import keys, people
-from .guard import redact_sensitive
+from .archive_paths import stays_inside
 from .install import SKILL_DIRS, lock_load, lock_put
 from .models import Severity, Verdict, home
-from .packages import _safe
+from .redaction import redact_sensitive
 from .scan import scan_path, tree_digest
 from .store import canonical, db, emit, now_iso, rows, sha
 from .textrules import near
@@ -67,7 +67,7 @@ def pack(src: Path) -> bytes:
 
 def unpack(data: bytes, dest: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        if sum(i.file_size for i in z.infolist()) > MAX_BYTES or not all(_safe(i.filename) for i in z.infolist()):
+        if sum(i.file_size for i in z.infolist()) > MAX_BYTES or not all(stays_inside(i.filename) for i in z.infolist()):
             raise RegistryError("包结构异常")
         z.extractall(dest)
         for i in z.infolist():

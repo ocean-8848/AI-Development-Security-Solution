@@ -7,6 +7,7 @@ import hmac
 import secrets
 import sys
 import time
+from collections.abc import Callable
 
 from .store import db, emit, rows
 
@@ -53,11 +54,13 @@ def listing() -> list[dict]:
         return rows(c.execute("SELECT id,name,role,phone,manager,active FROM people ORDER BY id"))
 
 
-def deactivate(pid: str) -> None:
+def deactivate(pid: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
+    """`unsettled` tells what the person leaves behind. It is asked afterwards, and the answer goes into the same event. Use offboarding.deactivate()."""
     with db(SCHEMA) as c:
         c.execute("UPDATE people SET active=0 WHERE id=?", (pid,))
-    from .offboarding import unsettled
-    emit("person_deactivated", "people", user=pid, unsettled=[f"{x['kind']}:{x['id']}" for x in unsettled(pid)])
+    left = unsettled(pid)
+    emit("person_deactivated", "people", user=pid, unsettled=[f"{x['kind']}:{x['id']}" for x in left])
+    return left
 
 
 def exception_until(kind: str, item: str, owner: str) -> float | None:
@@ -132,50 +135,3 @@ def login(pid: str) -> dict:
     if not person:
         raise PeopleError("口令错误，或账号已锁定")
     return person
-
-
-def register(sub) -> None:
-    p = sub.add_parser("people", help="人员与审批身份")
-    s = p.add_subparsers(dest="action", required=True)
-    x = s.add_parser("add")
-    x.add_argument("id")
-    x.add_argument("--name", required=True)
-    x.add_argument("--role", choices=sorted(ROLES), required=True)
-    x.add_argument("--phone", required=True, help="登记的回拨号码")
-    x.add_argument("--manager", default="")
-    x.add_argument("--by", help="办理的管理员；目录为空时，第一个人必须是 admin，不需要 --by")
-    s.add_parser("list")
-    x = s.add_parser("deactivate")
-    x.add_argument("id")
-    x.add_argument("--by", required=True, help="办理的管理员")
-
-    def admin(by: str | None) -> None:
-        """Roles and callback numbers are the roots of trust of approvals (K22): only a logged-in admin changes the directory."""
-        if not by:
-            raise PeopleError("需要 --by <管理员>")
-        if login(by)["role"] != "admin":
-            raise PeopleError("只有 admin 可以增加或停用人员")
-
-    def run(a) -> int:
-        if a.action == "add":
-            if not sys.stdin.isatty():
-                raise PeopleError("口令必须由本人在终端中输入")
-            if listing():
-                admin(a.by)
-            elif a.role != "admin":
-                raise PeopleError("目录为空：第一个人必须是 admin")
-            first = getpass.getpass("设置口令：")
-            if first != getpass.getpass("再输入一次："):
-                raise PeopleError("两次输入不一致")
-            add(a.id, a.name, a.role, a.phone, first, a.manager)
-        elif a.action == "deactivate":
-            admin(a.by)
-            deactivate(a.id)
-            from .offboarding import unsettled
-            if left := unsettled(a.id):
-                print(f"还有 {len(left)} 项没有核销，其中的身份和任务已不能使用。查看：adss offboard list {a.id}")
-        else:
-            for r in listing():
-                print(f"{r['id']:<14}{r['name']:<12}{r['role']:<10}{r['phone']:<18}{'' if r['active'] else '已停用'}")
-        return 0
-    p.set_defaults(fn=run)

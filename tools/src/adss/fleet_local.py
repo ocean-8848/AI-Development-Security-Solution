@@ -10,8 +10,8 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from . import fleet_history
+from .client_catalog import LOCAL_MARKERS
 from .fleet import inventory
-from .shadow import _LOCAL
 
 APPS = ('Claude', 'ChatGPT', 'Codex', 'Cursor', 'Trae', 'Windsurf', 'OpenCode',
         'Ollama', 'WorkBuddy', 'CodeBuddy', 'ZCode', 'OpenClaw')
@@ -73,7 +73,7 @@ def collect(home, roots, search_path):
         if binary:
             add(product, 'cli', cli_version(binary, package))
     installed = {item[0] for item in found}
-    for name, markers in _LOCAL.items():
+    for name, markers in LOCAL_MARKERS.items():
         product = name.replace(' ', '-')
         if product not in installed and any((home / p).exists() for p in markers):
             add(product, 'trace')
