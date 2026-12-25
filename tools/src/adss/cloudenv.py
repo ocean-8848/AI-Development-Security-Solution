@@ -161,6 +161,11 @@ def github(text: str, file: str) -> Found:
         if hot and (writes or named):
             f.add("I012", CRIT if named else HIGH, "外部人员可以触发的 AI Agent 有写权限或密钥", file,
                   f"{jn}: 触发 {'、'.join(hot)}；" + (f"密钥 {'、'.join(sorted(named))}" if named else f"permissions {perms or '默认'}"), "PDL-17", ln)
+        # The agent needs its own model key, so it is not I012. An injected agent can still print it or spend it:
+        # a key for this job alone with a spending limit, or a gateway in between, keeps that small (CLD-36).
+        if hot and not (writes or named) and (own := sorted({x for x in used if x.upper() in OWN_SECRETS - {"GITHUB_TOKEN"}})):
+            f.add("I021", MED, "外部人员可以触发的 AI Agent 带着模型密钥：用这个任务专用、有费用上限的密钥，或经过模型网关", file,
+                  f"{jn}: 触发 {'、'.join(hot)}；密钥 {'、'.join(own)}", "CLD-36", ln)
         if re.search(r"allowed_non_write_users:\s*['\"]?\*|allow-users:\s*['\"]?\*", body):
             f.add("I013", HIGH, "任何人都可以触发 Agent", file, jn, "PDL-17", ln)
         if y := YOLO.search(body):

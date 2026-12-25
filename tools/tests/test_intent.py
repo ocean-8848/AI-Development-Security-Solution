@@ -623,3 +623,15 @@ def test_writing_a_script_that_uploads_is_no_warning(steps):
 def test_a_script_that_uploads_warns_when_it_runs(steps):
     """It must not turn into a deployment on the way, which would be blocked."""
     assert _verdicts(*steps) == {("shop.s3.amazonaws.com", "warn")}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_the_anthropic_endpoint_of_the_gateway_withholds_too(strict, stream):
+    """/v1/messages is a second way into the same gateway, so it must not be a way around the norms."""
+    strict.state["tools"] = tools("vercel --prod")
+    ask = {"model": "general", "max_tokens": 50, "stream": stream, "messages": [{"role": "user", "content": "上线"}]}
+    r = strict.client.post("/v1/messages", headers={"x-api-key": strict.token}, json=ask)
+    assert r.status_code == 200 and "vercel --prod" not in r.text and "tool_use" not in r.text
+    assert "NORM-DEPLOY" in r.text and "end_turn" in r.text
+    strict.cfg.norms_mode = "observe"  # the same request shows the call, so the test above sees the withholding and nothing else
+    assert "tool_use" in strict.client.post("/v1/messages", headers={"x-api-key": strict.token}, json=ask).text

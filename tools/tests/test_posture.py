@@ -137,6 +137,10 @@ def test_workspace_dotenv_that_redirects_child_processes():
 def test_a_secret_at_workflow_level_reaches_the_agent():
     text = "on: issue_comment\npermissions: {contents: read}\nenv: {T: '${{ secrets.DEPLOY_TOKEN }}'}\njobs:\n  a:\n    timeout-minutes: 5\n    steps:\n    - uses: anthropics/claude-code-action@" + "a" * 40 + "\n"
     assert "I012" in rules(cloudenv.github(text, "f")) and "I012" not in rules(cloudenv.github(text.replace("DEPLOY_TOKEN", "ANTHROPIC_API_KEY"), "f"))
+    # Its own model key is not I012, but an external trigger can make the agent print or spend it
+    own = cloudenv.github(text.replace("DEPLOY_TOKEN", "ANTHROPIC_API_KEY"), "f")
+    assert [(x.rule, x.severity) for x in own] == [("I021", MED)]
+    assert cloudenv.github(text.replace("DEPLOY_TOKEN", "ANTHROPIC_API_KEY").replace("on: issue_comment", "on: pull_request"), "f") == []
 
 
 def test_jsonc_keeps_urls_in_strings():

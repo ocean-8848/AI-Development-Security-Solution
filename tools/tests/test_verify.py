@@ -51,6 +51,13 @@ def test_callback_rules(staff):
         verify.approve(rid, "fin1")
 
 
+def test_callback_operator_cannot_also_approve(staff):
+    rid = verify.request("credential_reset", "req", "chat", {"account": "req", "phone": "x"})
+    verify.callback(rid, "help", "phone", "confirmed")
+    with pytest.raises(verify.VerifyError, match="回拨核验的人"):
+        verify.approve(rid, "help")
+
+
 def test_approvals(staff):
     rid = ready(approvers=("fin1",))
     verify.approve(rid, "fin1")  # the same person does not count twice

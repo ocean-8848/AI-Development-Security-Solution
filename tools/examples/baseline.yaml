@@ -5,6 +5,9 @@ ask_commands: ["git push", "npm publish", docker, curl]
 network_allow: [github.com, registry.npmjs.org, pypi.org, files.pythonhosted.org]
 mcp_urls: ["https://mcp.corp.example.com/*"]
 marketplaces: [example-corp/agent-skills]
+coding_standard: ../src/adss/coding_standard.yaml   # 写入 Claude Code 托管配置的 claudeMd；换成公司自己的文件
+plugins:                                            # 强制启用。写完代码后的检查和评审 Skill 在这个插件中
+  - {name: adss, marketplace: corp-security, url: "https://gitlab.corp.example.com/security/agent-plugins.git"}
 login:
   claude_org: [11111111-2222-3333-4444-555555555555]
   chatgpt_workspace: [66666666-7777-8888-9999-000000000000]

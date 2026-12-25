@@ -1,0 +1,23 @@
+# 集中的审计服务。先复制 mr-audit.env.example 为 mr-audit.env 并填写，再运行：
+#   docker compose -f deploy/compose.yaml up -d --build
+# 前面放公司的 HTTPS 反向代理，只转发 /gitlab/webhook 和 /healthz。
+services:
+  mr-audit:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    image: adss
+    restart: unless-stopped
+    env_file: mr-audit.env
+    command: [sh, -c, 'exec adss mr-audit serve --host 0.0.0.0 --gitlab "$$GITLAB_URL" --group "$$GITLAB_GROUP" --mode "$$AUDIT_MODE"']
+    ports: ["127.0.0.1:8795:8795"]
+    volumes: ["data:/data"]          # 队列和审计日志。只运行一个副本
+    read_only: true
+    tmpfs: ["/tmp:size=4g,mode=1777"]  # 取回的仓库放在这里，审计后删除
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 4g
+    pids_limit: 256
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8795/healthz', timeout=5)"]
+      interval: 30s
+volumes:
+  data:

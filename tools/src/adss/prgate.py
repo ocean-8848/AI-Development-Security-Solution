@@ -206,7 +206,7 @@ def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approv
             raise ValueError("提交范围无效")
     f = Found()
     log = [x.split("\x1f", 3) for x in _git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}").split("\x1e") if x.strip()]
-    diff = parse_diff(_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", f"{base}...{head}"))
+    diff = parse_diff(_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", f"{base}...{head}"))
     ai = _people(f, log, requester, approver)
     gone = added = 0
     for path, d in diff.items():

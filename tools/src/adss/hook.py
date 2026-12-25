@@ -281,13 +281,77 @@ def session_start(cwd: Path) -> str | None:
     return "ADSS：以下已安装的 Skill 需要复核，复核前不要使用：\n" + "\n".join(lines[:20]) if lines else None
 
 
+def after_write(event: dict) -> str | None:
+    """New code against the company coding standard. The code is already on disk, so this asks the agent to correct it (OUT-07 decides later)."""
+    from . import codestd
+    d, cwd = codestd.load(), Path(event.get("cwd") or ".")
+    changed = {}
+    for path, text in _written(event.get("tool_name", ""), event.get("tool_input") or {}):
+        full = Path(os.path.normpath(_resolve(path, cwd)))
+        name = full.relative_to(cwd).as_posix() if full.is_relative_to(cwd) else full.name
+        lines, first = text.splitlines(), 1
+        try:  # the place in the file, when the new text is there once
+            now = full.read_text("utf-8")
+            first = now.count("\n", 0, now.index(text)) + 1 if text and now.count(text) == 1 else 1
+        except (OSError, ValueError):
+            pass
+        changed[name] = list(enumerate(lines, first))
+    found = codestd.feedback(d, changed)
+    if not found:
+        return None
+    from .store import emit
+    emit("code_standard", "hook", at="write", rules=sorted({x.rule for x in found}), session=str(event.get("session_id", ""))[:80])
+    return codestd.message(d, found)
+
+
+_SEEN = "CREATE TABLE IF NOT EXISTS hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))"
+
+
+def before_stop(event: dict) -> str | None:
+    """All uncommitted changes, also those made with shell commands. Each serious finding is reported once in a session, so the agent can always stop."""
+    if event.get("stop_hook_active"):
+        return None
+    import subprocess
+
+    from . import codestd
+    from .checks import HIGH
+    from .prgate import parse_diff
+    from .store import db, emit, sha
+    cwd = Path(event.get("cwd") or ".")
+    git = lambda *a: subprocess.run(["git", "-C", str(cwd), "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *a], capture_output=True, text=True, errors="replace", timeout=30)
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode:
+        return None  # not a repository
+    root, d = Path(top.stdout.strip()), codestd.load()
+    r = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", "HEAD")
+    changed = {k: v["added"] for k, v in parse_diff(r.stdout).items()} if not r.returncode else {}
+    for name in [x for x in git("ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/").stdout.split("\0") if x][:500]:
+        p = root / name
+        if p.is_file() and not p.is_symlink() and p.stat().st_size < 1_000_000 and codestd.language(d, name):
+            changed[name] = list(enumerate(p.read_text("utf-8", "replace").splitlines(), 1))
+    found, session = [], str(event.get("session_id", ""))[:80]
+    with db(_SEEN) as c:
+        for x in codestd.feedback(d, changed, HIGH):
+            if c.execute("INSERT OR IGNORE INTO hook_reported VALUES(?,?)", (session, sha(f"{x.rule}|{x.file}|{x.evidence}"))).rowcount:
+                found.append(x)
+    if not found:
+        return None
+    emit("code_standard", "hook", at="stop", rules=sorted({x.rule for x in found}), session=session)
+    return codestd.message(d, found)
+
+
 def main(client: str, llm: str) -> int:
+    name = None
     try:
         event = json.load(sys.stdin)
         name = event.get("hook_event_name")
         if name == "SessionStart":
             if msg := session_start(Path(event.get("cwd") or ".")):
                 print(json.dumps({"systemMessage": msg, "hookSpecificOutput": {"hookEventName": name, "additionalContext": msg}}, ensure_ascii=False))
+            return 0
+        if name in ("PostToolUse", "Stop"):
+            if msg := (after_write if name == "PostToolUse" else before_stop)(event):
+                print(json.dumps({"decision": "block", "reason": "ADSS：" + msg}, ensure_ascii=False))
             return 0
         if name != "PreToolUse" or not (d := decide(event, llm)) or d[0] == "allow":
             return 0  # no decision: the normal permission flow continues
@@ -298,6 +362,9 @@ def main(client: str, llm: str) -> int:
                                                  "permissionDecisionReason": "ADSS：" + reason}}, ensure_ascii=False))
         return 0
     except Exception as e:  # fail closed: exit code 2 blocks the call in both clients
+        if name in ("PostToolUse", "Stop"):  # nothing left to block, and blocking Stop would never end. The merge request audit checks the code again
+            print(f"ADSS 编码规范检查没有完成：{type(e).__name__}: {e}", file=sys.stderr)
+            return 1
         print(f"ADSS Hook 出错，已阻断：{type(e).__name__}: {e}", file=sys.stderr)
         return 2
 

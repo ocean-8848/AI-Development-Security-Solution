@@ -18,7 +18,7 @@ from .store import emit
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
         "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
-FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra"}
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins"}
 
 
 def load(path: Path) -> dict:
@@ -32,6 +32,12 @@ def load(path: Path) -> dict:
                 raise ValueError(f"login.{k} 需要 UUID：{u}")
     if not any(login.get(k) for k in ("claude_org", "chatgpt_workspace", "bedrock", "gateway")):
         raise ValueError("login 至少写一种公司采购的方式：claude_org、chatgpt_workspace、bedrock 或 gateway（USE-06）")
+    for p in d.get("plugins") or []:
+        if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
+            raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
+    if d.get("coding_standard"):
+        from . import codestd
+        d["coding_standard"] = codestd.core(codestd.load(path.parent / d["coding_standard"]))
     return d
 
 
@@ -62,6 +68,13 @@ def claude(d: dict) -> dict:
         out |= {"forceLoginMethod": "claudeai", "forceLoginOrgUUID": login["claude_org"]}
     if env:
         out["env"] = env
+    if d.get("coding_standard"):  # honoured in managed settings only: a user cannot remove or exclude it
+        out["claudeMd"] = d["coding_standard"]
+    if ps := d.get("plugins"):  # force-enabled plugins are also the only ones whose hooks run under allowManagedHooksOnly
+        src = {p["marketplace"]: {"source": "git", "url": p["url"]} for p in ps}
+        out["extraKnownMarketplaces"] = {k: {"source": v} for k, v in src.items()}
+        out["strictKnownMarketplaces"] += list(src.values())
+        out["enabledPlugins"] = {f"{p['name']}@{p['marketplace']}": True for p in ps}
     return out
 
 

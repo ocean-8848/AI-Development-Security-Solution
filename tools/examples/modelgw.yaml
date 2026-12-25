@@ -1,5 +1,6 @@
 # K06。adss modelgw serve examples/modelgw.yaml
 # 调用方先用 adss id 取得受众为模型网关的短期令牌。模型先用 adss asset 登记并批准。
+# 接口：/v1/chat/completions（OpenAI 兼容）和 /v1/messages（Anthropic，Claude Code 用）。别名就是客户端填写的模型名
 models:
   general:                        # 应用只使用别名。按顺序尝试，前一个失败时使用下一个
     - {id: workbuddy/glm-5.3-flash, base_url: "http://127.0.0.1:3425/v1", max_data_level: L2, pinned_by: "示例：确认提供方不会更换这个名称背后的模型后，写明依据"}

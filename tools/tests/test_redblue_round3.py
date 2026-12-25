@@ -190,6 +190,10 @@ def test_gateway_checks_the_host_header(gw):
     c = TestClient(modelgw.app(cfg, 8791), base_url="http://127.0.0.1:8791")
     assert c.post("/v1/chat/completions", json={}, headers={"Host": "evil.example:8791"}).status_code == 421
     assert c.get("/v1/models", headers={"Host": "evil.example:8791"}).status_code == 421
+    for path in ("/v1/messages", "/v1/messages/count_tokens"):  # the Anthropic routes too
+        r = c.post(path, json={}, headers={"Host": "evil.example:8791"})
+        assert r.status_code == 421 and r.json()["type"] == "error"
+    assert c.post("/v1/messages/count_tokens", json={}).status_code == 401  # the right host gets as far as the token check
 
 
 # ---------- 4. K10 DLP: Office XML, entities, exact match with spaces ----------
