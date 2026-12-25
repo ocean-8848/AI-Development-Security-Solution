@@ -11,6 +11,8 @@
 #      Pipelines must succeed         规则发现的高危问题会挡住合并
 #      All threads must be resolved   AI 发现的高危问题要由人解决
 #
+# 公司规范在镜像中：构建前把 secure_coding_standard.yaml 放进 tools/deploy/standard/。报告写明用的是哪个版本；没有放时写明用的是示例规范。
+#
 # CI/CD 变量，都设为 masked：
 #   ADSS_LLM_BASE_URL、ADSS_LLM_API_KEY、ADSS_LLM_MODELS   模型网关的地址、短期密钥和两个模型。只给 adss-mr-audit
 #   ADSS_GITLAB_TOKEN                                     项目访问令牌，角色 Reporter，范围 api。只给 adss-mr-report
@@ -34,7 +36,9 @@ adss-mr-audit:
     GIT_CONFIG_KEY_0: safe.directory
     GIT_CONFIG_VALUE_0: $CI_PROJECT_DIR
   script:  # 只读 git 对象，不安装依赖，不运行仓库中的代码
-    - development-review merge-request run "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" --project "$CI_PROJECT_PATH" --out adss-report
+    # 需求来自合并请求的描述，GitLab 只给前 2700 个字符。它单独分析，只能增加发现。负责人先查 CODEOWNERS，再用启动流水线的人
+    - requirement=$(mktemp) && printf '%s' "$CI_MERGE_REQUEST_DESCRIPTION" > "$requirement"
+    - development-review merge-request run "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" --project "$CI_PROJECT_PATH" --mr "$CI_MERGE_REQUEST_IID" --author "$GITLAB_USER_LOGIN" --requirement "$requirement" --out adss-report
   allow_failure: true               # 旁路提醒。门禁时：退出码 1 由讨论挡住，2 使任务失败
   artifacts:
     when: always

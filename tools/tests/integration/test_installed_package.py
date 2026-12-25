@@ -68,7 +68,7 @@ def test_the_example_baseline_works_without_the_repository(installed, tmp_path, 
     shutil.copy(TOOLS / "examples/baseline.yaml", tmp_path / "baseline.yaml")
     r = run(installed[0] / "configuration-checks", "baseline", "compile", "baseline.yaml", "--out", "out", cwd=tmp_path, env=env)
     assert r.returncode == 0, r.stderr
-    assert len([p for p in (tmp_path / "out").rglob("*") if p.is_file()]) == 7
+    assert len([p for p in (tmp_path / "out").rglob("*") if p.is_file()]) == 8
 
 
 @pytest.mark.parametrize("old", ["adss/coding_standard.yaml", "development_review/resources/secure_coding_standard.yaml"])

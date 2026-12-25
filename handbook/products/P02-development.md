@@ -131,6 +131,7 @@ MVP 能做到：
 - 测试文件也检查危险代码（如反弹 Shell），因为 CI 会运行它们。`adss:allow-secret` 等关闭检查的注释本身会被标出，也不能让密钥逃过本闸门。
 - 列出新增依赖。加上 `--online` 时，查询包是否存在和首次发布时间。
 - 标出对 CI 配置、Agent 规则文件和配置等控制文件的修改。识别清单与 K03 共用，不含 README。超过 1,000 行的变更一律标出，不依赖 AI 标注。
+- 接入受保护分支：流水线模板 `tools/ci/gitlab-change-checks.yml` 在合并请求的目标是受保护分支时运行本闸门，不通过时任务失败。
 
 ```bash
 uv run development-review changes main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
@@ -165,7 +166,12 @@ MVP 能做到：
 - 每个发现由人确认或驳回。高危发现需要 PoC 证明。全部处理后才能签字。
 - 有模型被限流或失败，发现缺少位置、漏洞类型、触发条件或引文，或有文件因为含 L4 内容没有送审时，审计标为"不完整"，不能签字。重新运行，或由签字人以外的一个人写明说明并接受缺口。接受后报告仍然标为"不完整"。接受缺口的人在签字之前离职时，由另一人重新接受。
 - 用植入漏洞的基准代码测量召回率和精确率。
-- 审计一个合并请求的改动。先运行安全编码规范、密钥和变更闸门的规则，再由两个模型阅读，另一个模型反驳。
+- 审计一个合并请求的改动。先运行安全编码规范、密钥和变更闸门的规则，再由两个模型阅读，另一个模型反驳。报告写明规范的版本和来源；没有配置公司规范时，写明用的是示例。
+- 加载公司自己的审计 Skill。它只增加发现，由人判断。`merge-request prompt` 打印服务端模型用的提示，员工在本机用同一份。
+- 对照需求找偏离。需求来自合并请求的描述、关联的工单和描述中写明的设计文档。需求不能减少检查。没有需求时，报告写"未做偏离分析"。
+- 给每条发现写建议的负责人：先查目标分支的 CODEOWNERS，再用合并请求的作者，最后用资产的技术负责人。
+- 把结果送到公司的系统：文件、签名的 Webhook 或工单接口。接收端停止时，审计照常结束，恢复后补送。复查时不再发现，才标为关闭。
+- 记录每个仓库用的是哪个版本的规范。
 - 把结果写回 GitLab：一条持续更新的报告、代码行上的讨论、提交状态。重复运行不会重复评论。
 - 三种运行方式：员工本机、流水线任务、由 Webhook 触发的集中服务。集中服务校验签名，去重，失败时重试，并补查漏掉的合并请求。
 - 两种模式：旁路提醒（默认）不影响合并；门禁阻断高危问题。
@@ -178,6 +184,8 @@ uv run development-review code accept-gaps <审计编号> --by <签字人以外�
 uv run development-review code sign <审计编号> --by <人员>
 uv run development-review code bench samples/audit                                                                  # 测量模型，需要模型端点
 uv run development-review merge-request run main --repo <仓库> --out <报告目录>                                     # 本机或流水线；--no-ai 只用规则
+uv run development-review merge-request run main --repo <仓库> --requirement <需求文件> --skill skills/business-logic-audit
+uv run development-review merge-request prompt                                                                     # 员工的 Agent 用的提示
 uv run development-review merge-request publish <报告目录>/report.json --gitlab <地址> --project <项目编号> --mr <合并请求编号>
 uv run development-review merge-request serve --gitlab <地址> --group <群组编号>                                    # 集中服务
 uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply 才修改
@@ -193,7 +201,7 @@ uv run development-review merge-request setup --gitlab <地址> --group <群组�
 | 部分做到的控制 | [AUD-01](../chapters/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../chapters/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../chapters/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../chapters/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件，有审计项没有完成时标为不完整并逐条列出；没有覆盖率、运行次数和停止理由<br>[OUT-07](../chapters/12-ai-output-security.md)：每个合并请求触发规则和密钥扫描，报告写回 GitLab；默认只提醒，门禁模式才阻断；规则少，不能代替专业的静态扫描工具，Webhook 丢失时有缺口<br>[PDL-14](../chapters/20-product-lifecycle.md)：不运行合并请求中的代码，模型没有工具和令牌；集中服务的进程自己持有写权限的令牌；不检查代码平台是否把 AI 评审计入批准数 |
 | 设计参考 | AIxCC 的"发现 + 证明" |
 | 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷）。合并请求审计用模拟的 GitLab 接口和真实的 Git 传输测试，**没有连接真实的 GitLab** |
-| 局限 | 合并请求审计只看改动和前后 30 行，每次取回完整的仓库历史，没有测试来自派生仓库的合并请求。工作台只把模型失败、限流和 L4 文件算作没有完成；不支持的文件类型和跳过的目录只列出，不阻止签字，由签字人判断。旧版本运行的审计没有完成记录，要重新运行才能签字。工作台按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |
+| 局限 | 偏离分析和审计 Skill 用模拟的模型测试，**检出率没有用真实模型测量**。没有代码级的威胁建模，留到以后；设计阶段的威胁建模见 [K24](#k24)。没有连接真实的工单系统和 Kafka。复查只在文件改动后关闭 AI 的发现。建单的应答丢失时，可能有两张相同的工单。合并请求审计只看改动和前后 30 行，每次取回完整的仓库历史，没有测试来自派生仓库的合并请求。工作台只把模型失败、限流和 L4 文件算作没有完成；不支持的文件类型和跳过的目录只列出，不阻止签字，由签字人判断。旧版本运行的审计没有完成记录，要重新运行才能签字。工作台按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |
 | 引入的风险 | **幻觉发现消耗人力；无发现被当作安全。** 工具集中了源代码和未修复漏洞，是 L3 数据。代码注释能诱导模型跳过漏洞。确认速度跟不上时，人会草率签字。 |
 | 实现难点 | **召回率在真实代码上测不出来。** 同一份代码，每次运行的结果不同。跨文件、跨服务和业务逻辑的漏洞难以发现。多模型取交集会丢掉真漏洞，取并集会增加误报。 |
 | 降低方法 | 先用程序核对引文，再由人复现。报告写明没有检查的部分（AUD-17）。用植入漏洞测召回率。方法见 [P10](P10-risks-challenges.md) 第 3 节 |

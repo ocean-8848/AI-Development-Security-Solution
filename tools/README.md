@@ -84,6 +84,22 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 - 报错写到标准错误，写明文件；YAML 语法错误还写明行和列。
 - 0.2.0 以前，参数不对时是 2，与"拒绝"分不开。
 
+## 把结果送到公司的系统
+
+设置一个变量，检查类命令和合并请求审计的结果就会送出：
+
+```bash
+export RESULT_OUTLET=$PWD/examples/result-outlet.yaml      # 写文件、签名的 Webhook、Kafka 或工单
+uv run python -m inspection_runtime.result_outlet status   # 还没有送到的结果
+uv run python -m inspection_runtime.result_outlet send     # 补送；建议每 5 分钟运行一次
+```
+
+- 每份结果写明谁检查的、对象、版本、发现、等级和建议的负责人。不含代码片段。
+- 接收端停止时，检查照常结束，退出码不变。结果留在本机，恢复后补送。接收端按 `id` 去重。
+- 工单通过 Webhook 建立，模板在 `examples/tickets-gitlab-issue.yaml` 和 `examples/tickets-generic-json.yaml`。复查时不再发现，才关闭。
+- 其他工具接入：用 `inspection_runtime.finding_output.conclude` 输出结果就会送出，不用另写代码。
+- 没有连接过真实的工单系统和 Kafka。Kafka 需要另外安装：`uv pip install "./frameworks/inspection-runtime[kafka]"`。
+
 ## 检查结果的 JSON
 
 检查类命令加 `--format json` 后，最外层都有这些字段：
@@ -125,7 +141,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | K17 | 止损编排 | `incident-response containment` | `incident_response/containment.py` |
 | K18 | 决策记录与质检平台 | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
 | K19 | 内容标识 | `content-labeling` | `content_labeling/__init__.py`、`content_labeling/labels.py` |
-| K20 | AI 审计工作台 | `development-review code`、`development-review merge-request` | `development_review/code_audit.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py` |
+| K20 | AI 审计工作台 | `development-review code`、`development-review merge-request` | `development_review/audit_skills.py`、`development_review/code_audit.py`、`development_review/finding_owners.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py`、`development_review/requirement_check.py` |
 | K21 | 反钓鱼与上报 | `phishing-response` | `phishing_response/__init__.py`、`phishing_response/mail_reports.py` |
 | K22 | 关键操作带外核验 | `action-verification` | `action_verification/__init__.py`、`action_verification/budget_ledger.py`、`action_verification/out_of_band.py`、`action_verification/verification_command.py` |
 | K23 | AI 变更闸门 | `development-review changes` | `development_review/change_checks.py`、`security_policies/instruction_files.py` |
@@ -218,6 +234,7 @@ Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告
 | Skill | 用途 |
 |---|---|
 | `skills/component-scan/` | 指导 Agent 使用准入扫描器 |
+| `skills/business-logic-audit/` | 示例：公司自己的审计 Skill，用 `merge-request run --skill` 加载 |
 | `skills/secure-review/` | 评审代码变更：Agent 找问题，另一个子 Agent 反驳，`scripts/check_review.py` 核对引文和覆盖。方法见[第 25 章](../handbook/chapters/25-ai-for-code-security.md) 3.3 |
 
 > 用户自己在终端运行 `claude mcp add` 或 `/plugin install` 时，没有 Hook 会触发。请用 `component-trust install` 代替；会话启动时，插件也会检查未登记和被改动的 Skill。
@@ -228,14 +245,15 @@ Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告
 
 ## 安全编码规范
 
-来源是 `frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml`。企业复制一份再修改，用 `--standard <文件>` 或变量 `ADSS_STANDARD` 指定。例外也写在这个文件中。
+来源是 `frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml`。企业复制一份再修改，用 `--standard <文件>` 或变量 `ADSS_STANDARD` 指定。安装到系统目录后自动使用，不用设置变量；查找的顺序是参数、变量、系统目录、自带的示例。从公司文档写规则的例子在 `examples/company-standard/`。例外也写在这个文件中。
 
 ```bash
 uv run development-review coding-standard compile --out <输出目录>   # 各工具的规范文件
-sudo deploy/install-standard.sh <输出目录> [基线目录]                # 装到一台 macOS 或 Linux 电脑，由 MDM 在全部电脑上运行
+sudo deploy/install-standard.sh <输出目录> [基线目录]                # 装到一台 macOS 或 Linux 电脑；用 Jamf Pro 下发见 deploy/jamf/
 uv run development-review coding-standard sync <仓库>                # 写进仓库
 uv run development-review coding-standard check <仓库>               # 仓库中的规范是否缺失或过期；--host 检查本机
 uv run development-review coding-standard scan <代码目录>            # 用规范中的检查扫描代码
+uv run development-review coding-standard repositories               # 每个仓库用的是哪个版本；来自合并请求审计
 ```
 
 做法见[第 05 章](../handbook/chapters/05-ai-assisted-development.md) 6.6 节。
@@ -249,6 +267,17 @@ uv run development-review merge-request run main --repo <仓库> --out <报告�
 退出码：0 没有发现，1 需要人判断或审计不完整，2 必须修复。
 
 **流水线方式**：用 `ci/gitlab-mr-audit.yml`，文件开头写了 GitLab 的设置。
+
+受保护分支再加 `ci/gitlab-change-checks.yml`，它只用固定规则，不用模型和令牌。
+
+**增加检查**：`--skill <目录>` 加载公司的审计 Skill，`--requirement <文件>` 对照需求。两者只增加发现。目录中有可执行文件 `audit` 时，按下面的约定运行它：
+
+| 方向 | JSON |
+|---|---|
+| 标准输入 | `contract_version`（1）、`change`（`project`、`base`、`head`、`files`）、`standard`（`version`、`sha256`、`text`）、`requirement`（`source`、`text` 的列表） |
+| 标准输出 | `contract_version`（1）、`findings`：每条有 `rule`、`severity`、`title`、`file`、`quote`、`trigger` |
+
+`quote` 逐字复制改动中的一行，否则丢弃。程序在空目录中运行，拿不到审计服务的令牌；它不在沙箱中，所以只加载自己审查过的 Skill。
 
 **集中服务**：
 

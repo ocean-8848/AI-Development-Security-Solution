@@ -1,0 +1,55 @@
+# 由 standard.md 写成的规则。它本身是一份完整的规范文件，可以直接试用；正式使用时，把 languages 和 rules 中的内容加进公司的 secure_coding_standard.yaml。
+#
+# 从规范文档到规则：
+#   文档的一节             → 一条规则，编号用 CS20 以后的
+#   "什么时候要接"         → when
+#   "用哪个 SDK 或服务"    → use
+#   文档的地址             → doc。Agent 不一定能打开它，所以必须做的事仍写在 rule 中
+#   能认出的错误写法       → checks：单行正则
+#   "必须接，却没有接"     → needs：某一类入口的代码中，必须出现对服务的调用
+#   程序判断不了的要求     → 只写 rule，由模型和人判断
+version: "example-1"
+owner: 应用安全团队
+
+languages:
+  python: ["*.py"]
+  config: ["*.yml", "*.yaml", "*.properties"]   # 配置文件也是一种"语言"
+
+rules:
+  - id: CS20
+    title: 外部回调接入验签服务
+    core: true
+    cwe: CWE-345
+    when: 新增支付回调、合作方回调或对外开放接口
+    use: corp_sign.verify(request, app_id)
+    doc: https://docs.corp.example.com/security/sign
+    rule: 先用公司的验签服务校验签名，再处理请求的内容。不自己写签名算法。
+    checks:
+      - {lang: python, severity: high, code: true, pattern: '\bhmac\.(new|digest)\('}
+    needs:
+      # 路径中有 callback、notify 或 open-api 的入口函数，函数内要有验签调用
+      - {lang: python, severity: high, scope: function, where: '@\w+\.(route|post|put|api_route)\(.*(callback|notify|webhook|/open-api/)', call: '\bcorp_sign\.verify\('}
+
+  - id: CS21
+    title: 密钥从密钥托管服务取得
+    core: true
+    cwe: CWE-798
+    when: 代码或配置要用密钥、口令或证书
+    use: corp_kms.get(name)
+    doc: https://docs.corp.example.com/security/kms
+    rule: 运行时从密钥托管服务取得，不写进代码和环境变量。配置文件只写引用 `kms://<名称>`。
+    checks:
+      - {lang: config, severity: high, pattern: '(?i)^\s*[\w.-]*(password|passwd|secret|private[_-]?key)\s*[:=]\s*["'']?(?!kms://|\$\{|["'']?\s*$)[^\s"'']+'}
+    needs:
+      # 创建数据库连接的文件，要有取密钥的调用
+      - {lang: python, severity: medium, scope: file, where: '\b(create_engine|psycopg\d?\.connect|pymysql\.connect)\(', call: '\bcorp_kms\.get\('}
+
+  - id: CS22
+    title: 生产配置按配置指引
+    when: 新增或修改生产环境的配置文件
+    doc: https://docs.corp.example.com/security/config
+    rule: 生产配置关闭调试开关，对外地址使用 HTTPS。
+    checks:
+      - {lang: config, severity: medium, pattern: '(?i)^\s*(debug|show[-_]sql)\s*[:=]\s*true\b'}
+
+exceptions: []

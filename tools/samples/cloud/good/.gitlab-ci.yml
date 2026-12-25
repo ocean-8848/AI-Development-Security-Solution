@@ -1,0 +1,23 @@
+# The agent only reads and has its own model key. Another job deploys, and no agent runs in it
+include:
+  - {project: platform/ci, file: review.yml, ref: 0123456789abcdef0123456789abcdef01234567}
+default:
+  timeout: 15 minutes
+stages: [review, deploy]
+review:
+  stage: review
+  image: registry.example.com/agent@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  variables: {ANTHROPIC_API_KEY: $REVIEW_ANTHROPIC_API_KEY}
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - echo "$CI_MERGE_REQUEST_TITLE"
+    - claude -p "review this change"
+deploy:
+  stage: deploy
+  image: bitnami/kubectl:1.33
+  environment: production
+  variables: {KUBE_TOKEN: $PROD_KUBE_TOKEN}
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+  script: [kubectl apply -f k8s/]

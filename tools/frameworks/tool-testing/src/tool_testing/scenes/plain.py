@@ -57,7 +57,7 @@ class Fake:
 
     def __init__(self, repo, git, tmp_path):
         self.repo, self.git, self.notes, self.threads, self.status, self.fail, self.auth = repo, git, [], [], [], {}, set()
-        self.www, self.strict = tmp_path / "www", False
+        self.www, self.strict, self.about, self.issues = tmp_path / "www", False, {}, []  # about: more fields of the merge request
         subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(self.www / "group/app.git")], check=True, capture_output=True)
         self.push()
         fake = self
@@ -98,7 +98,7 @@ class Fake:
         for k, code in self.fail.items():
             if k in f"{method} {path}":
                 return code, {}
-        mr = {"iid": 7, "sha": self.head, "state": "opened", "diff_refs": {"base_sha": self.base, "head_sha": self.head, "start_sha": self.base}}
+        mr = {"iid": 7, "sha": self.head, "state": "opened", "diff_refs": {"base_sha": self.base, "head_sha": self.head, "start_sha": self.base}, **self.about}
         if path == "/user":
             return 200, {"id": 99}
         if path == "/projects/12":
@@ -107,6 +107,8 @@ class Fake:
             return 200, [mr]
         if path == "/projects/12/merge_requests/7":
             return 200, mr
+        if path.endswith("/closes_issues"):
+            return 200, self.issues
         if path.endswith("/versions"):
             return 200, [{"head_commit_sha": self.head, "base_commit_sha": self.base, "start_commit_sha": self.base}]
         if path.endswith("/notes") and method == "GET":

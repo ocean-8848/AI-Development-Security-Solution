@@ -371,6 +371,18 @@ flowchart TB
 4. 能用程序判断的规则写上检查。不能判断的规则，例如"数据归属"，交给合并前的 AI 审计和人。
 5. 例外写在规范的来源中，写明批准人和到期日（GOV-08）。不接受写在代码注释中的豁免，因为 Agent 也会写注释。
 
+**怎样从公司的规范文档得到规则：** 公司的接入规范常常是一份文档，例如"回调先验签"。Agent 不会自己去读它。安全团队把每一条写成一条规则：
+
+| 字段 | 写什么 | 例子 |
+|---|---|---|
+| `when` | 什么时候用 | 新增支付回调或对外接口 |
+| `use` | 调用什么 | `corp_sign.verify(request, app_id)` |
+| `doc` | 文档在哪里 | 内部文档的地址 |
+| `checks` | 不该出现的写法 | 配置文件中的明文口令 |
+| `needs` | 该出现却没有的调用 | 回调函数中没有 `corp_sign.verify` |
+
+写代码前的提示、Hook 和合并请求审计读取同一个文件。完整的例子在仓库的 `tools/examples/company-standard/`：`standard.md` 是文档，`rules.yaml` 是由它写成的规则。`needs` 只看一个函数或一个文件。调用写在别处时会误报，所以它交给人判断，不阻断合并。
+
 以下为**示例**，完整文件是仓库的 `tools/frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml`：
 
 ```yaml
@@ -389,10 +401,11 @@ flowchart TB
 **下发的步骤：**
 
 1. 安全团队和两名研发负责人改好规范，写版本号。
-2. 运行 `development-review coding-standard compile --out <目录>`，得到各工具的文件。用设备管理工具在全部电脑上运行 `tools/deploy/install-standard.sh`。
+2. 运行 `development-review coding-standard compile --out <目录>`，得到各工具的文件。用 Jamf Pro 之类的设备管理产品下发：配置描述文件下发托管设置，策略中的脚本 `tools/deploy/install-standard.sh` 安装规范文件。步骤的示例在 `tools/deploy/jamf/`，没有在真实的 Jamf 上验证。它把规范放进固定的系统目录，Hook 和审计从那里读取，不用设置变量。审计服务的镜像从 `tools/deploy/standard/` 取得同一个文件。
 3. 运行 `development-review coding-standard sync <仓库>`，把规范写进仓库。它只改自己的标记段，不改团队原有的内容。
 4. 把插件放进公司的插件市场，在基线策略中强制启用，钩子就随插件生效（[K13](../products/P05-posture.md#k13)）。
 5. 每天运行 `development-review coding-standard check --host`，找出缺失、过期和被覆盖的规范。
+6. 运行 `development-review coding-standard repositories`，查看每个仓库用的是哪个版本。数据来自合并请求审计。
 
 > 💡 注意：没有找到对照研究，证明一份规则文件能减少多少漏洞。本方案直接全员下发。上线后用同一组任务测量，方法见 [25 章](25-ai-for-code-security.md) 3.3 节。
 

@@ -12,6 +12,8 @@ COPY packages ./packages
 # 只装合并请求审计、它必需的部分，以及 --registered-only 和数据分级要用的两个工具
 RUN uv sync --frozen --no-dev --no-editable --no-cache --all-extras --package=development-review && useradd -u 10001 -M adss && install -d -o adss /data
 ENV PATH=/app/.venv/bin:$PATH ADSS_HOME=/data PYTHONDONTWRITEBYTECODE=1
+# 公司规范。构建前把 secure_coding_standard.yaml 放进 deploy/standard/；没有放时，报告会写明用的是示例规范
+COPY deploy/standard/ /etc/claude-code/
 USER 10001
 # 没有 ENTRYPOINT：流水线任务要用镜像中的 shell
 CMD ["development-review", "merge-request", "serve", "--help"]

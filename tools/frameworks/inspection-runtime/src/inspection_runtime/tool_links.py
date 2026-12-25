@@ -21,3 +21,21 @@ def optional(tool: str):
         if e.name != tool.replace("-", "_"):
             raise
         raise MissingTool(tool) from None
+
+
+class MissingPackage(RuntimeError):
+    """A package of somebody else that only one feature of a shared part needs."""
+
+
+@contextmanager
+def optional_package(name: str):
+    """Around the import of a package that the extra of the same shared part installs."""
+    try:
+        yield
+    except ModuleNotFoundError as e:
+        if e.name != name.replace("-", "_"):
+            raise
+        raise MissingPackage(f"这一步要用 Python 包 {name}，但它没有安装。在仓库的 tools/ 目录运行 uv pip install '{EXTRAS[name]}' 安装它") from None
+
+
+EXTRAS = {"confluent-kafka": "./frameworks/inspection-runtime[kafka]"}

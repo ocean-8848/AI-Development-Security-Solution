@@ -1,0 +1,9 @@
+# 网关检查用的版本表。数据来自项目自己的安全公告，不凭记忆填写。
+# 更新方法：打开 source 中的公告页面，核对后修改 litellm 的内容和 as_of。超过 stale_after_days 天没有更新时，检查结果会提示。
+as_of: 2026-12-07            # 最后一次对照公告的日期
+stale_after_days: 30
+source: https://github.com/BerriAI/litellm/security/advisories
+litellm:
+  malicious: [1.82.7, 1.82.8, 1.107.0]     # 被植入恶意代码的版本
+  minimum: 1.108.25                        # 低于这个版本有公开漏洞
+  minimum_reason: 修复 GHSA-mr5r-2ffj-28wp；它也高于 1.83.7、1.84.0、1.100.4 和 1.103.10 中的修复

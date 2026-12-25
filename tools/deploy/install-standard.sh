@@ -2,7 +2,8 @@
 # 在一台 macOS 或 Linux 电脑上安装安全编码规范和 Agent 基线。由设备管理工具以 root 运行，可以重复运行。
 #   install-standard.sh <规范文件的目录> [基线文件的目录]
 # 两个目录分别是 development-review coding-standard compile … 和 configuration-checks baseline compile … 的输出目录
-# Windows：把 claude/CLAUDE.md 复制到 C:\Program Files\ClaudeCode\，把 codex/AGENTS.md 复制到 %USERPROFILE%\.codex\。
+# 用 Jamf Pro 时不写基线目录，托管设置由配置描述文件下发，见 jamf/README.md
+# Windows：把 claude/CLAUDE.md 复制到 C:\Program Files\ClaudeCode\，把 secure_coding_standard.yaml 的位置写进变量 ADSS_STANDARD，把 codex/AGENTS.md 复制到 %USERPROFILE%\.codex\。
 set -eu
 STD=${1:?用法：install-standard.sh <规范目录> [基线目录]}
 BASE=${2:-}
@@ -20,7 +21,14 @@ put() { # 来源 目标。已有不同的文件时，先留一份备份
   echo "已安装 $2"
 }
 
+# 给 Agent 看的文字和检查用的规则来自同一个文件。两个目录中的版本不同时，不安装
+RULES=secure_coding_standard.yaml
+if [ -n "$BASE" ] && [ -f "$BASE/$RULES" ] && ! cmp -s "$STD/$RULES" "$BASE/$RULES"; then
+  echo "规范目录和基线目录中的 $RULES 不是同一版本，没有安装。用同一个规范文件重新生成两个目录" >&2; exit 1
+fi
+
 put "$STD/claude/CLAUDE.md" "$CLAUDE/CLAUDE.md"
+put "$STD/$RULES" "$CLAUDE/$RULES"   # 写代码后的 Hook 从这里读规则，不需要设置变量
 if [ -n "$BASE" ]; then
   put "$BASE/claude-managed-settings.json" "$CLAUDE/managed-settings.json"
   put "$BASE/codex-requirements.toml" "$ROOT/etc/codex/requirements.toml"

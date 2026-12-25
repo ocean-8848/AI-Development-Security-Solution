@@ -79,6 +79,8 @@
   "reg(name TEXT, version TEXT, publisher TEXT, digest TEXT, tree TEXT, state TEXT, submitted REAL, reviewer TEXT, report TEXT, manifest TEXT, sig TEXT, reason TEXT,\n PRIMARY KEY(name, version))",
   "reg_installs(name TEXT, version TEXT, device TEXT, path TEXT, at REAL, PRIMARY KEY(name, device, path))",
   "reg_owners(name TEXT PRIMARY KEY, owner TEXT)",
+  "result_findings(id TEXT PRIMARY KEY, tool TEXT, object TEXT, source TEXT, file TEXT, basis TEXT, state TEXT, ticket TEXT, first REAL, last REAL)",
+  "result_outbox(n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, sink TEXT, body TEXT, state TEXT, tries INTEGER, due REAL, note TEXT, at REAL, UNIQUE(id, sink))",
   "review_openers(decision TEXT, person TEXT, at REAL, PRIMARY KEY(decision, person))",
   "reviews(id TEXT PRIMARY KEY, decision TEXT, kind TEXT, person TEXT, own TEXT, final TEXT, reason TEXT, seconds REAL, at REAL)",
   "risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person))",
@@ -94,6 +96,7 @@
   "signature_basis(risk TEXT, person TEXT, item TEXT, PRIMARY KEY(risk, person, item))",
   "spend_grants(id TEXT PRIMARY KEY, agent TEXT, payee TEXT, account TEXT,\n unit TEXT, ceiling INTEGER, per_order INTEGER, expires INTEGER, revoked INTEGER DEFAULT 0)",
   "spend_orders(id TEXT PRIMARY KEY, gid TEXT, ref TEXT, amount INTEGER,\n trust TEXT, requester TEXT, state TEXT, settlement TEXT UNIQUE, delivery TEXT UNIQUE, UNIQUE(gid,ref))",
+  "standard_in_repositories(project TEXT PRIMARY KEY, version TEXT, state TEXT, wanted TEXT, commit_sha TEXT, at TEXT)",
   "stop_reasons(kind TEXT, item TEXT, case_id TEXT, reason TEXT, PRIMARY KEY(kind, item, case_id, reason))",
   "triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,\n reason TEXT, objection TEXT, why TEXT, evidence TEXT, sampled INTEGER DEFAULT 0, reviewed TEXT)",
   "triage_levels(rule TEXT PRIMARY KEY, level TEXT, key TEXT, person TEXT, at REAL)",
@@ -356,6 +359,10 @@
    "mraudit"
   ],
   [
+   "mr_merged",
+   "mraudit"
+  ],
+  [
    "mr_webhook_refused",
    "mraudit"
   ],
@@ -482,6 +489,10 @@
   [
    "registry_transfer",
    "registry"
+  ],
+  [
+   "result_undelivered",
+   "outlet"
   ],
   [
    "review_dropped",
@@ -652,7 +663,8 @@
   "ADSS_REVIEW_GRACE_DAYS",
   "ADSS_SANDBOX",
   "ADSS_SANDBOX_IMAGE",
-  "ADSS_STANDARD"
+  "ADSS_STANDARD",
+  "RESULT_OUTLET"
  ],
  "texts with adss": [
   "#\\s*(noqa|nosec|type:\\s*ignore)|eslint-disable|@ts-(ignore|nocheck)|nosemgrep|NOLINT|adss:allow-secret|gitleaks:allow|pragma:\\s*allowlist",

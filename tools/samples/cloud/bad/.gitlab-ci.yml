@@ -1,0 +1,20 @@
+# 教学样本。不要使用。
+include:
+  - remote: https://ci.example.net/agent.yml
+  - {project: platform/ci, file: agent.yml, ref: main}
+stages: [review]
+variables:
+  PROD_DEPLOY_TOKEN: $PROD_DEPLOY_TOKEN
+.agent:
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+triage:
+  extends: .agent
+  stage: review
+  environment: production
+  before_script: !reference [.agent, before_script]
+  script:
+    - bash -c "echo $CI_MERGE_REQUEST_TITLE"
+    - claude -p "review this change" --dangerously-skip-permissions
+    - kubectl apply -f k8s/

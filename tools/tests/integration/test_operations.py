@@ -65,6 +65,9 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
         "UC-25": [{"event": "human_approval", "time": at(60 * 12 * i), "approver": "sec", "kind": "document_release"} for i in range(10, 0, -1)],
         "UC-26": [{"event": "emergency_release", "component": "external", "time": at(60 * 24 * d), "team": f"t{d}", "reason": f"r{d}", "missing_check": "red-team"} for d in (80, 40, 1)],
+        "UC-56": [{"event": "pipeline_audit", "component": "external", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "blocked"}],
+        "UC-57": [{"event": "mr_merged", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "not_audited"}],
+        "UC-58": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

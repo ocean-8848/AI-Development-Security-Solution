@@ -182,7 +182,7 @@ def fake(repo, tmp_path):
     f.server.shutdown(), f.server.server_close()
 
 
-RUN = lambda llm: lambda repo, base, head, project: merge_request_audit.audit(repo, base, head, STD, ["m1", "m2"], llm, project=project)
+RUN = lambda llm, **k: lambda repo, base, head, project, asked: merge_request_audit.audit(repo, base, head, STD, ["m1", "m2"], llm, project=project, about=asked, **k)
 
 
 # ---------- GitLab ----------

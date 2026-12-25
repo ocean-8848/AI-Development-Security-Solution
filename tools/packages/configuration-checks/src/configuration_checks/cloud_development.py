@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from inspection_runtime.data_types import Severity
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, files, line_of, path_check, read
 from security_policies.text_security import scan_text
 
@@ -180,8 +181,90 @@ def github(text: str, file: str) -> Found:
     return f
 
 
+# ---------- GitLab ----------
+
+class _GitLabYaml(yaml.SafeLoader):
+    """`!reference [.job, script]` stays visible as a list. What it points to is not looked up."""
+
+
+_GitLabYaml.add_constructor("!reference", lambda loader, node: ["!reference", *loader.construct_sequence(node)])
+NOT_JOBS = {"default", "include", "stages", "variables", "workflow", "spec", "image", "services", "cache", "before_script", "after_script", "pages:deploy"}
+# Text that anybody who opens a merge request can choose. GitLab passes it as a variable, so it becomes code only where a second shell reads it.
+MR_TEXT = r"\$\{?CI_(MERGE_REQUEST_(TITLE|DESCRIPTION|SOURCE_BRANCH_NAME)|COMMIT_(MESSAGE|TITLE|DESCRIPTION|REF_NAME|BRANCH))\b"
+MR_EVAL = re.compile(r"(\beval\b|\b(ba|z|da)?sh\s+-c\b|\bpython3?\s+-c\b|\bnode\s+-e\b)[^\n]*" + MR_TEXT)
+CI_SECRET = re.compile(r"\$\{?([A-Z][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIALS?|KUBECONFIG))\b")
+MODEL_KEY = re.compile(r"(ANTHROPIC|OPENAI|GEMINI|CLAUDE|LLM)\w*(KEY|TOKEN)$|^CI_JOB_TOKEN$")
+
+
+def _merged(low: dict, high: dict) -> dict:
+    """GitLab merges the hashes of `extends` key by key and replaces everything else."""
+    return {**low, **{k: _merged(low[k], v) if isinstance(v, dict) and isinstance(low.get(k), dict) else v for k, v in high.items()}}
+
+
+def _job(d: dict, name: str, seen: tuple = ()) -> dict:
+    """The job with everything that it takes over inside this file."""
+    own = d.get(name)
+    if not isinstance(own, dict) or name in seen:
+        return {}
+    up, out = own.get("extends") or [], {}
+    for x in [up] if isinstance(up, str) else up:
+        out = _merged(out, _job(d, str(x), (*seen, name)))
+    return _merged(out, {k: v for k, v in own.items() if k != "extends"})
+
+
+def _loose_include(x: object) -> tuple[Severity, str] | None:
+    """(severity, text) when what is included can change without a change in this repository."""
+    if isinstance(x, str):
+        return (MED, x) if x.startswith(("http://", "https://")) else None
+    if not isinstance(x, dict):
+        return None
+    if x.get("remote") and not x.get("integrity"):
+        return MED, str(x["remote"])
+    if x.get("component") and not re.search(r"@([0-9a-f]{40}|\d+\.\d+\.\d+)$", str(x["component"])):
+        return MED, str(x["component"])
+    if x.get("project") and not re.fullmatch(r"[0-9a-f]{40}", str(x.get("ref", ""))):  # another project of the same company
+        return LOW, f"{x['project']} ref: {x.get('ref', '默认分支')}"
+    return None
+
+
+def gitlab(text: str, file: str) -> Found:
+    """A .gitlab-ci.yml. GitLab does not show in the file which variables a job gets, so only the ones that it names count."""
+    f, d = Found(), yaml.load(text, _GitLabYaml) or {}  # noqa: S506 - a SafeLoader with one more tag
+    if not isinstance(d, dict):
+        raise ValueError("最外层不是“键: 值”")
+    inc = d.get("include") or []
+    for x in inc if isinstance(inc, list) else [inc]:
+        if loose := _loose_include(x):
+            f.add("I011", loose[0], "引入的流水线没有锁定到提交哈希或校验值", file, loose[1], "SCM-06", line_of(text, loose[1].split(" ref: ")[0]))
+    # Older files set these at the top level
+    common = _merged({k: d[k] for k in ("image", "before_script", "after_script") if k in d}, d.get("default") or {})
+    for name in [str(k) for k, v in d.items() if isinstance(v, dict) and k not in NOT_JOBS and not str(k).startswith(".")]:
+        job = {**common, **_job(d, name)}
+        body, ln = yaml.safe_dump(job, allow_unicode=True, width=10_000), line_of(text, f"{name}:")
+        if x := MR_EVAL.search(body):
+            f.add("I010", HIGH, "把外部文本交给第二个 Shell 或解释器执行", file, f"{name}: {x[0]}", "PDL-17", ln)
+        commands = yaml.safe_dump([job.get(k) for k in ("before_script", "script", "after_script")], allow_unicode=True, width=10_000)
+        img = str(job["image"].get("name", "") if isinstance(job.get("image"), dict) else job.get("image") or "")
+        if not AGENT_ACTION.search(f"{commands}\n{img}"):
+            continue
+        if img and "@sha256:" not in img:
+            f.add("I011", MED, "运行 Agent 的镜像没有锁定到摘要", file, f"{name}: {img}", "SCM-06", line_of(text, img))
+        when = yaml.safe_dump([job.get("rules"), job.get("only"), d.get("workflow") if not job.get("rules") else None], width=10_000)
+        named = sorted({x for x in CI_SECRET.findall(body + str(d.get("variables") or "")) if not MODEL_KEY.search(x)})
+        if named and re.search(r"merge_request_event|external_pull_request|merge_requests", when):
+            f.add("I012", HIGH, "合并请求可以触发的 AI Agent 带着其他密钥", file, f"{name}: 密钥 {'、'.join(named)}", "PDL-17", ln)
+        if y := YOLO.search(body):
+            f.add("I014", MED, "Agent 跳过权限检查运行", file, f"{name}: {y[0]}", "CLD-26", ln)
+        env = job.get("environment")
+        if DEPLOY.search(body) or re.search(r"(?i)^prod", str(env.get("name") if isinstance(env, dict) else env or "")):
+            f.add("I015", HIGH, "写代码的 Agent 和部署在同一个任务中，共用凭证", file, name, "PDL-19", ln)
+        if not job.get("timeout"):
+            f.add("I017", LOW, "Agent 任务没有时间上限", file, name, "CLD-04", ln)
+    return f
+
+
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
-    f, n = Found(), 0
+    f, n, pipelines = Found(), 0, 0
     root = path if path.is_dir() else path.parent
     for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "*.code-workspace", ".gitpod.yml",
                    "environment.json", "*.yml", "*.yaml", "*.mdc", ".env"):
@@ -214,13 +297,16 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
                     f.add("I001", MED, "打开仓库时自动运行命令", rel, d["tasks"][0], "CLD-06", line_of(text, "tasks"))
             elif ".github/workflows" in p.as_posix() and p.suffix in (".yml", ".yaml"):
                 f += github(text, rel)
+            elif p.name.endswith((".gitlab-ci.yml", ".gitlab-ci.yaml")):
+                f += gitlab(text, rel)
+                pipelines += 1
             else:
                 continue
             n += 1
         except (ValueError, yaml.YAMLError):
             f.add("I000", MED, "无法解析，不能确认是否安全", rel, "", "CLD-06")
             n += 1
-    return f, [f"检查了 {n} 个文件"]
+    return f, [f"检查了 {n} 个文件"] + (["GitLab 流水线只看文件中写出的内容：include 引入的文件和项目设置中的变量没有读"] if pipelines else [])
 
 
 def arguments(p) -> None:

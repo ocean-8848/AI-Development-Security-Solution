@@ -115,3 +115,9 @@
       - {event: emergency_release}
       - {event: human_approval, kind: risk, complete: true}
       - {event: human_approval, kind: document_release_batch}
+# UC-56 to UC-58 follow a finding of the review after the review: open, merged all the same, or not delivered to the system that hands it to somebody.
+- {id: UC-56, title: 合并请求中有必须修复的安全问题, severity: medium, type: match, group: [project, mr], external: [pipeline_audit],
+   where: {any: [{event: mr_audit, conclusion: blocked}, {event: pipeline_audit, conclusion: blocked}]}}  # pipeline_audit: an audit on another machine
+- {id: UC-57, title: 带着必须修复的问题合并，或没有完成审计就合并, severity: high, type: match, group: [project, mr],
+   where: {event: mr_merged, conclusion: [blocked, incomplete, not_audited]}}
+- {id: UC-58, title: 检查结果没有送到接收端, severity: medium, type: match, group: [sink], where: {event: result_undelivered}}
