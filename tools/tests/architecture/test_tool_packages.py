@@ -31,9 +31,9 @@ TOOLS = sorted(module_name(n) for n, (folder, _) in DESCRIBED.items() if folder 
 DISTRIBUTION = {"yaml": "pyyaml", "jwt": "pyjwt", "PIL": "pillow"}
 
 
-SHARED_TABLES = {t: "conversation_records.conversation_sessions" for t in ("sess", "sess_heads", "sess_seen", "sess_turns", "sess_calls", "sess_withheld", "intents", "evidence")} | \
+SHARED_TABLES = {t: "conversation_records.conversation_sessions" for t in ("sess", "sess_heads", "sess_seen", "sess_turns", "sess_records", "sess_calls", "sess_withheld", "intents", "evidence")} | \
     {t: "execution_control.agent_stop" for t in ("gate_killed", "gate_running", "gate_stops", "gate_order", "killed")} | {"stop_reasons": "execution_control.stop_reasons"} | \
-    {t: "human_approval.reviewers" for t in ("people", "login_failures", "owner_exceptions")} | {"statements": "inspection_runtime.state_store"}
+    {t: "human_approval.reviewers" for t in ("people", "login_failures", "owner_exceptions")} | {"payment_addresses": "security_policies.generated_code_inspection"} | {"statements": "inspection_runtime.state_store"}
 
 
 def bare(requirement: str) -> str:

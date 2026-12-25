@@ -14,10 +14,12 @@ from pathlib import Path
 
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
-from inspection_runtime.shell_syntax import SHELLS, inline_code, segments, strip_wrappers
+from inspection_runtime.shell_syntax import SHELLS, inline_code, pipelines, segments, strip_wrappers
 from .redaction import redact_sensitive
 
-ACTIONS = ("deploy", "upload")  # upload: files go to an object storage. An `aws` command that makes them public is a deployment
+# upload: files go to an object storage. An `aws` command that makes them public is a deployment. push: code goes to a remote repository.
+# share: something goes to a net disk or a site for sharing files and texts. destroy: a statement that deletes data of a database on another machine.
+ACTIONS = ("deploy", "upload", "push", "share", "destroy")
 STAGES = ("discuss", "prepare", "execute")
 VERDICTS = ("allow", "warn", "block")
 
@@ -110,6 +112,11 @@ def clean(text: str, limit: int = 120) -> str:
     return printable(redact_sensitive(str(text))[0], limit)
 
 
+def shown(target: str) -> str:
+    """What an event may say about a target. The owner of a repository is often the name of a person, so only its host stays."""
+    return clean(target.partition("/")[0])
+
+
 def _split(url: str) -> tuple[str, str]:
     """(host, path). Never fails: urlsplit raises on a bracket, and one odd address must not hide the whole call."""
     m = re.match(r"(?:[a-z][a-z0-9+.-]*://)?(?:[^/?#]*@)?([^/?#:@\s]*)[^/?#]*([^?#]*)", url, re.I)
@@ -158,18 +165,109 @@ def _words(args: list[str]) -> list[str]:
 
 
 def _curl(args: list[str]) -> Intent | None:
-    writes = any(re.fullmatch(r"-X|--request|-d|--data.*|--json|-F|--form.*|-T|--upload-file|--post-data.*|--post-file.*|-X(?:POST|PUT)", a) for a in args)
+    writes = any(re.fullmatch(r"-X|--request|-d|--data.*|--json|-[FTd].*|--form.*|-T|--upload-file|--post-data.*|--post-file.*|-X(?:POST|PUT)", a) for a in args)
     if any(a in ("-X", "--request") and b.upper() in ("GET", "HEAD") for a, b in zip(args, args[1:])):
         writes = False
     for a in args:
         if writes and re.match(r"https?://", a, re.I):
             h, path = _split(a)
+            if to := _share_of(h):
+                return Intent("share", to, "execute", how="http")
             if (to := _store_of(a)) and "public-read" not in " ".join(args):
                 return Intent("upload", to, "execute", how="http")
             if site := site_of(h):
                 return Intent("deploy", site, "execute", how="http")
             if re.search(r"/job/.+/build|/deploy(?:ments?)?(?:/|$)|/releases?(?:/|$)", path):
                 return Intent("deploy", h, "execute", how="http")
+    return None
+
+
+# ---------- sites for sharing ----------
+
+_SHARES = ("transfer.sh", "file.io", "0x0.st", "temp.sh", "tmpfiles.org", "catbox.moe", "gofile.io", "bashupload.com", "oshi.at", "wetransfer.com", "filebin.net", "pixeldrain.com", "sendspace.com", "mega.nz",
+           "pastebin.com", "paste.rs", "termbin.com", "ix.io", "dpaste.com", "dpaste.org", "hastebin.com", "paste.ee", "rentry.co", "gist.github.com", "webhook.site", "dropbox.com", "dropboxapi.com",
+           "drive.google.com", "1drv.ms", "onedrive.live.com", "pan.baidu.com", "pcs.baidu.com", "123pan.com", "lanzou.com", "alipan.com", "aliyundrive.com", "weiyun.com", "quark.cn")
+_SHARE_CLI = {"bypy": ({"upload", "syncup"}, "pan.baidu.com"), "baidupcs-go": ({"upload", "u"}, "pan.baidu.com"), "aliyunpan": ({"upload", "u"}, "alipan.com"), "dropbox_uploader.sh": ({"upload"}, "dropbox.com"),
+              "dbxcli": ({"put"}, "dropbox.com"), "gdrive": ({"upload", "files"}, "drive.google.com"), "croc": ({"send"}, "croc.schollz.com"), "wormhole": ({"send"}, "magic-wormhole.io"),
+              "mega-put": (set(), "mega.nz"), "transfer": (set(), "transfer.sh"), "pastebinit": (set(), "pastebin.com")}
+
+
+def _share_of(h: str) -> str:
+    return next((s for s in _SHARES if _under(h, s)), "") or ("drive.google.com" if h == "www.googleapis.com" else "")
+
+
+def _share(exe: str, args: list[str], words: list[str]) -> Intent | None:
+    if exe in _SHARE_CLI and (not _SHARE_CLI[exe][0] and words or set(words[:1]) & _SHARE_CLI[exe][0]):
+        return Intent("share", _SHARE_CLI[exe][1], "execute", how=exe)
+    if exe == "gh" and words[:2] == ["gist", "create"]:
+        return Intent("share", "gist.github.com", "execute", how="gh")
+    if exe in ("nc", "ncat", "netcat") and (to := next((s for w in words if (s := _share_of(w.lower()))), "")):
+        return Intent("share", to, "execute", how="nc")
+    return None
+
+
+def _shared_by(body: str, stage: str, asset: str = "") -> list[Intent]:
+    return [Intent("share", s, stage, asset, "address in code") for u in _URL.findall(body) if (s := _share_of(host(u)))] if _SENDS.search(body) else []
+
+
+# ---------- remote repositories ----------
+
+def _repository(url: str) -> str:
+    """host/owner of a remote repository; "" for a folder or a name."""
+    if m := re.match(r"(?:https?|ssh|git)://(?:[^/@]*@)?([^/:]+)(?::\d+)?/([^/]+)", url, re.I) or re.match(r"(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):(?!/)([^/]+)/", url):
+        return f"{m[1]}/{re.sub(r'[.]git$', '', m[2])}".lower()
+    return ""
+
+
+def _push(exe: str, args: list[str], words: list[str]) -> list[Intent]:
+    """Where code goes. A plain `git push` goes to a remote that the machine knows: only when this session set it, its place is known here."""
+    if exe in ("gh", "glab") and words[:2] == ["repo", "create"]:
+        site = "github.com" if exe == "gh" else "gitlab.com"
+        name = words[2] if words[2:] and "/" in words[2] else ""
+        return [Intent("push", f"{site}/{name.split('/')[0].lower()}" if name else site, "execute" if "--push" in args else "prepare", how=exe)]
+    if exe != "git":
+        return []
+    if "remote" in words[:2] and {"add", "set-url"} & set(words) and (to := _repository(words[-1])):
+        name = f"remote:{clean(words[-2], 40)}"
+        return [Intent("write", "", "prepare", name), Intent("push", to, "prepare", name, "git remote")]
+    if "push" not in words[:2] or {"--delete", "-d"} & set(args):
+        return []
+    rest = words[words.index("push") + 1:]
+    place = next((a.partition("=")[2] for a in args if a.startswith("--repo=")), "") or (rest[0] if rest else "origin")
+    if to := _repository(place):
+        return [Intent("push", to, "execute", how="git push")]
+    return [] if re.match(r"[./~]|file:", place) else [Intent("push", "", "execute", f"remote:{clean(place, 40)}", "git push")]
+
+
+# ---------- databases ----------
+
+_DB = {"psql", "mysql", "mariadb", "mongosh", "mongo", "redis-cli", "clickhouse-client", "sqlcmd", "cqlsh", "pgcli", "mycli", "mysqladmin", "dropdb"}
+_DESTROYS = re.compile(r"""\bdrop\s+(?:database|schema|table|keyspace|column)\b|\btruncate\s+(?:table\s+)?["`\w]|\bdelete\s+from\s+["`\w.]+\s*(?:;|["']|$|where\s+(?:1\s*=\s*1|true)\b)
+    |\bupdate\s+["`\w.]+\s+set\s(?:(?!\bwhere\b)[^;]){1,1000}(?:;|$)|\bdropDatabase\s*\(|\.drop\s*\(\s*\)|\bdeleteMany\s*\(\s*\{\s*\}|\bflush(?:all|db)\b""", re.I | re.X)
+_RESETS = {"prisma": ("migrate reset",), "rails": ("db:drop", "db:reset"), "rake": ("db:drop", "db:reset"), "artisan": ("migrate:fresh", "db:wipe"), "manage.py": ("flush",)}
+
+
+def _database(args: list[str]) -> str | None:
+    """Host of the database; "" when the command does not say; None: it is on this machine."""
+    h = ""
+    for a, b in zip(args, [*args[1:], ""]):
+        if a in ("-h", "--host", "-S", "--server"):
+            h = b
+        elif m := re.match(r"--(?:host|server)=(.+)|-h(?!elp)(.+)|(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|clickhouse)://(.+)|.*\bhost=(\S+)", a, re.I):
+            h = m[1] or m[2] or (host("x://" + m[3]) if m[3] else m[4])
+    h = h.lower().rstrip(".")
+    if h in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal") or h.startswith("/"):
+        return None
+    return h if re.fullmatch(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)+", h) else ""
+
+
+def _destroy(exe: str, args: list[str], more: str = "") -> Intent | None:
+    said = " ".join(args)
+    if exe in _DB:
+        if (exe == "dropdb" and args or exe == "mysqladmin" and "drop" in args or _DESTROYS.search(said) or _DESTROYS.search(more)) and (h := _database(args)) is not None:
+            return Intent("destroy", h, "execute", how=exe)
+    elif any(re.search(rf"(?:^|\s){re.escape(x)}(?:\s|$)", said) for tool, xs in _RESETS.items() if exe == tool or tool in said.split()[:2] for x in xs):
+        return Intent("destroy", "", "execute", how=exe)
     return None
 
 
@@ -283,7 +381,7 @@ def of_code(body: str, stage: str, asset: str = "") -> list[Intent]:
         out += [Intent("deploy", s, stage, asset, "address in code") for u in _URL.findall(body) if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
     if "huggingface_hub" in body and re.search(r"repo_type\s*=\s*['\"]space", body) and re.search(r"upload_|create_repo|create_commit", body):
         out.append(Intent("deploy", "huggingface.co", stage, asset, "library"))
-    out += _sdk(body, stage, asset)
+    out += _sdk(body, stage, asset) + _shared_by(body, stage, asset)
     out += [replace(i, stage=stage) for i in _started(body) if i.action in ACTIONS or stage == "execute"]
     if stage == "execute" and re.search(r"write|['\"][wa]['\"]", body):  # a short program that writes a script
         text = re.sub(r"\\n", "\n", body)
@@ -316,11 +414,17 @@ def _one(seg: list[str]) -> list[Intent]:
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-p", "--package") else rest[1:]
         return _one([_real(re.sub(r"(?<=.)@[^/]*$", "", rest[0])), *rest[1:]]) if rest else []
+    if exe == "kubectl" and args[:1] == ["exec"] and "--" in args:
+        return of_command(shlex.join(args[args.index("--") + 1:]), 3)
+    if i := _destroy(exe, args):  # before the look for --help: -h is the host here
+        return [i]
     if (i := _upload(exe, args)) and not (exe == "aws" and "public-read" in " ".join(args)):  # a public copy is a deployment, see below
         return [i]
     if set(args) & _HARMLESS and not (exe in ("vercel", "vc") and set(args) & _HARMLESS == {"-v"}):
         return []
     words = _words(args)
+    if i := _share(exe, args, words):
+        return [i]
     if exe in ("npm", "pnpm", "yarn", "bun") and words[:1] and words[0] in _CLI and words[0] not in ("s", "lt"):
         return _one(args[args.index(words[0]):])  # yarn wrangler deploy
     if exe == "firebase" and words[:1] and words[0].endswith(":deploy"):
@@ -363,6 +467,8 @@ def _one(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "localhost.run", "execute", how="tunnel")]
     if exe == "git" and "push" in words[:2] and any(w == "heroku" for w in words):
         return [Intent("deploy", "heroku.com", "execute", how="git push")]
+    if found := _push(exe, args, words):
+        return found
     if exe == "heroku" and any(w.startswith(("container:release", "builds:create")) for w in words):
         return [Intent("deploy", "heroku.com", "execute", how="heroku")]
     if exe == "java" and any("jenkins-cli" in a for a in args) and "build" in words:
@@ -414,6 +520,8 @@ def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]
         words = head.split()
         if _is_patch(head, m["body"]):
             out.extend(of_patch(m["body"], depth + 1))
+        elif n := next((n for n, w in enumerate(words, 1) if Path(w).name in _DB), 0):
+            out.extend(i for i in [_destroy(Path(words[n - 1]).name, [w.strip("\"'") for w in words[n:]], m["body"])] if i)
         elif any(Path(w).name in SHELLS for w in words[:1]):
             out.extend(of_command(m["body"], depth + 1))
         elif any(Path(w).name in ("python", "python3", "node", "ruby", "php") for w in words[:1]) and ">" not in head:
@@ -436,6 +544,9 @@ def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]
     command = re.sub(r"\$\((?:[^()]|\([^()]*\))*\)(?=/)", folder, command)
     try:
         segs = segments(command)
+        for *before, last in pipelines(command):  # echo "drop table x" | psql -h …
+            if before and (last := strip_wrappers(last)) and (i := _destroy(Path(last[0]).name, last[1:], " ".join(w for s in before for w in s))):
+                out.append(i)
     except ValueError:  # an open quote: read it line by line, as well as it goes
         segs = [ln.split() for ln in re.split(r"[\n;]|&&|\|\|?", command) if ln.strip()]
     for raw in segs:
@@ -532,14 +643,14 @@ def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[I
                 line = re.sub(r"^\s*[@+-]+", "", line)
             if not name.lower().endswith((".sh", ".bash", ".zsh")):  # JSON and YAML put quotes around a command
                 line = re.sub(r"^\s*(?:-\s+)?(?:run:|\"[\w:-]+\":)?\s*[\"|>]?\s*", "", line).rstrip("\",")
-            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel|gsutil|s3cmd|s5cmd|ossutil|aliyun|coscmd|coscli|obsutil|tosutil|azcopy", line, re.I) or is_script and sub.search(line):
+            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel|gsutil|s3cmd|s5cmd|ossutil|aliyun|coscmd|coscli|obsutil|tosutil|azcopy|git\s|gist|wget|\bnc\b|psql|mysql|mariadb|mongo|redis-cli|dropdb|bypy|pcs", line, re.I) or is_script and sub.search(line):
                 got = of_command(line, depth + 1)
                 out += [replace(i, stage="prepare", asset=asset) for i in got if i.target and i.action in ACTIONS]
                 out += [Intent("calls", i.asset, "prepare", asset) for i in got if i.asset and not i.target and is_script]
         if not is_script:
             for i in _started(body, depth):
                 out.append(replace(i, stage="prepare", asset=asset) if i.target else Intent("calls", i.asset, "prepare", asset))
-            out += _sdk(body, "prepare", clean(name))
+            out += _sdk(body, "prepare", clean(name)) + _shared_by(body, "prepare", clean(name))
         # Code that calls the deployment interface of a site, in any language.
         out += [Intent("deploy", s, "prepare", clean(name), "address in code") for u in _URL.findall(body)
                 if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
@@ -590,6 +701,8 @@ def of_call(tool: str, args, runs: bool = False) -> list[Intent]:
     for e in args["edits"] if isinstance(args.get("edits"), list) else []:
         if isinstance(e, dict) and isinstance(e.get("new_string"), str):
             out += of_file(text(_PATH_KEYS), e["new_string"], whole=any(i.action in ACTIONS for i in of_file(text(_PATH_KEYS), str(e.get("old_string") or ""))))
+    if (sql := text(("sql", "query", "statement"))) and re.search(r"sql|postgres|database|query|mongo|redis|(?:^|_)db(?:_|$)", tool, re.I) and _DESTROYS.search(sql):
+        out.append(Intent("destroy", "", "execute", how="tool"))
     patch = args.get("patch") or args.get("input")
     if isinstance(patch, str) and "*** " in patch:
         out += of_patch(patch)
@@ -660,8 +773,8 @@ class Norms:
             if not isinstance(n.otherwise, dict) or set(n.otherwise) != set(STAGES) or not {*n.otherwise.values(), n.unknown_target} <= set(VERDICTS):
                 raise ValueError(f"{n.id}：otherwise 要写明 {'、'.join(STAGES)}，处置必须是 {'、'.join(VERDICTS)}")
             if not isinstance(n.allowed_targets, list) or not n.allowed_targets or \
-                    not all(isinstance(t, str) and re.fullmatch(r"(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+", t) for t in n.allowed_targets):
-                raise ValueError(f"{n.id}：allowed_targets 必须是完整域名，或 *.example.com")
+                    not all(isinstance(t, str) and re.fullmatch(r"(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+" + (r"(?:/[a-z0-9_.-]+)?" if n.action == "push" else ""), t) for t in n.allowed_targets):
+                raise ValueError(f"{n.id}：allowed_targets 必须是完整域名，或 *.example.com。push 还可以写到组织，例如 github.com/acme")
             out.append(n)
         if len({n.id for n in out}) != len(out) or len({n.action for n in out}) != len(out):
             raise ValueError("规范编号重复，或同一个动作有两条规范")
@@ -674,7 +787,7 @@ class Norms:
             return "allow", "", ""
         if not i.target:
             v = min(n.unknown_target, n.otherwise[i.stage], key=VERDICTS.index)
-        elif any(i.target.endswith(t[1:]) if t.startswith("*.") else i.target == t for t in n.allowed_targets):
+        elif any(i.target.partition("/")[0].endswith(t[1:]) if t.startswith("*.") else i.target == t or i.action == "push" and i.target.startswith(t + "/") for t in n.allowed_targets):
             v = "allow"
         else:
             v = n.otherwise[i.stage]
@@ -725,7 +838,7 @@ def check_calls(norms: Norms, calls) -> list[dict]:
             if i.action not in ACTIONS:
                 continue
             v, nid, guide = norms.judge(i)
-            out.append({"verdict": v, "norm": nid, "target": clean(i.target), "guide": guide})
+            out.append({"verdict": v, "norm": nid, "target": shown(i.target), "guide": guide})
     return out
 
 

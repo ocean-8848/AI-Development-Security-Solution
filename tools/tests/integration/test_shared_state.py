@@ -21,6 +21,7 @@ from tool_testing.scenes.conversation_records import play  # noqa: F401 - fixtur
 from tool_testing.scenes.model_gateway import gw  # noqa: F401 - fixtures
 from tool_testing.scenes.nonhuman_identity import bot  # noqa: F401 - fixtures
 from tool_testing.scenes.security_policies import norms  # noqa: F401 - fixtures
+from tool_testing.people import seed, somebody
 
 
 def _messages(gw, body=None, key=None, bearer=None, path="/v1/messages", **kw):
@@ -36,7 +37,7 @@ def login(pid):
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 step = lambda case, do: next(s for s in containment.show(case)["steps"] if json.loads(s["step"]).get("do") == do)
@@ -128,7 +129,7 @@ def test_a_stop_by_hand_and_one_of_a_case_are_two_reasons(staff, order):  # noqa
         s.kill("bot", "演练")
     containment.undo(case, "sec")
     assert s.killed("bot") == "演练"
-    assert s.resume("bot") == [] and not s.killed("bot")
+    assert s.resume("bot", somebody()) == [] and not s.killed("bot")
 
 
 def test_the_command_does_not_resume_what_a_case_stopped(staff, person):  # noqa: F811
@@ -155,14 +156,14 @@ def test_a_stop_of_an_older_version_is_a_reason_too(staff):  # noqa: F811
     case = containment.run("contain-agent", {"agent": "bot"}, "sec")
     containment.undo(case, "sec")
     assert call_gateway.State().killed("bot") == "早先的演练"
-    assert call_gateway.State().resume("bot") == [] and not call_gateway.State().killed("bot")
+    assert call_gateway.State().resume("bot", somebody()) == [] and not call_gateway.State().killed("bot")
 
 
 def test_a_case_is_not_contained_any_more_when_somebody_switched_it_on(staff):  # noqa: F811
     bot()
     case = containment.run("contain-agent", {"agent": "bot"}, "sec")
     assert containment.show(case)["state"] == "contained"
-    call_gateway.State().resume("bot", case)
+    call_gateway.State().resume("bot", somebody(), case)
     c = containment.verify(case, "sec")
     assert c["state"] == "partial" and c["contained"] is None and step(case, "kill_agent")["status"] == "issued"
 
@@ -210,7 +211,7 @@ async def test_an_exchanged_call_that_becomes_r3_needs_an_elevation(hub):  # noq
     async def go():
         with pytest.raises(shared_mcp_gateway.HubError, match="policy approve") as e:
             await hub.call(login("dev"), "cli", tool, args)
-        call_gateway.State().resolve(str(e.value).split("tool-gateway policy approve ")[1].split("，")[0], True)
+        call_gateway.State().resolve(str(e.value).split("tool-gateway policy approve ")[1].split("，")[0], True, somebody())
         return await hub.call(login("dev"), "cli", tool, args)
     with pytest.raises(shared_mcp_gateway.HubError, match="request-jit"):
         await go()

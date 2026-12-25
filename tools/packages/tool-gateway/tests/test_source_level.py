@@ -7,6 +7,7 @@ from security_policies import tool_call_policy
 from tool_gateway import call_gateway, shared_mcp_gateway
 from tool_testing.answers import KNOWN
 from tool_testing.places import TOOLS
+from tool_testing.people import somebody
 
 
 def engine(trust="T1", **tool):
@@ -59,7 +60,7 @@ def test_the_catalog_of_the_shared_gateway_has_the_same_rule(tmp_path):
 def test_an_approval_ends_when_something_that_it_rests_on_changes(change):
     e = engine("T1", risk="R3", reversible=True)
     first = e.decide("s.t", {"n": 1})
-    e.state.resolve(first.approval, True)
+    e.state.resolve(first.approval, True, somebody())
     change(e)
     again = e.decide("s.t", {"n": 1})
     assert again.action == "needs_approval" and again.approval != first.approval
@@ -68,7 +69,7 @@ def test_an_approval_ends_when_something_that_it_rests_on_changes(change):
 def test_an_approval_holds_when_nothing_changed():
     e = engine("T1", risk="R3")
     rid = e.decide("s.t", {"n": 1}).approval
-    e.state.resolve(rid, True)
+    e.state.resolve(rid, True, somebody())
     assert e.decide("s.t", {"n": 2}).action == "needs_approval" and e.decide("s.t", {"n": 1}).action == "allow_log"
 
 
@@ -78,9 +79,9 @@ def test_an_approval_holds_when_nothing_changed():
 @pytest.mark.parametrize("read_by", ["first", "middle"])
 def test_a_derived_task_takes_what_its_ancestors_read_later(depth, read_by):
     s = call_gateway.State()
-    s.start_task("t0")
+    s.start_task("t0", somebody())
     for i in range(depth):
-        s.start_task(f"t{i + 1}", f"t{i}")
+        s.start_task(f"t{i + 1}", somebody(), f"t{i}")
     last = f"t{depth}"
     child = memory_engine(last)
     assert child.decide("pay.do", {"n": 1}).action == "allow_log"
@@ -92,9 +93,9 @@ def test_a_derived_task_takes_what_its_ancestors_read_later(depth, read_by):
 
 def test_a_new_authorisation_is_the_only_border():
     s = call_gateway.State()
-    s.start_task("a")
-    s.start_task("b", "a", person="ann", checked="工单系统中的原始单据")
-    s.start_task("c", "b")
+    s.start_task("a", somebody())
+    s.start_task("b", somebody(), "a", checked="工单系统中的原始单据")
+    s.start_task("c", somebody(), "b")
     use(memory_engine("a"), "web.read")
     assert [s.source_trust("task", t) for t in "abc"] == ["T4", "T1", "T1"]
     use(memory_engine("b"), "web.read")
@@ -103,8 +104,8 @@ def test_a_new_authorisation_is_the_only_border():
 
 def test_a_relation_to_something_unknown_or_in_a_circle():
     s = call_gateway.State()
-    s.start_task("a")
-    s.start_task("b", "a")
+    s.start_task("a", somebody())
+    s.start_task("b", somebody(), "a")
     from inspection_runtime.state_store import db
     with db() as c:
         c.execute("UPDATE gate_sources SET detail=? WHERE kind='task' AND name='a'", (json.dumps({"source": "b"}),))

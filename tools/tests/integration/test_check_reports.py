@@ -8,6 +8,7 @@ from ai_asset_registry import asset_intake
 from human_approval import reviewers
 from tool_testing.answers import REASONS
 from tool_testing.places import TOOLS
+from tool_testing.people import seed
 
 FIELDS = {"report_version", "run", "target", "result", "findings", "notes"}
 CODES = {"pass": 0, "review": 1, "reject": 2}
@@ -24,7 +25,7 @@ CHECKS = [
 @pytest.fixture
 def aid():
     for p, r in (("own", "business"), ("sec", "security")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
     return asset_intake.add({"name": "helper", "type": "app", "owners": {"business": "own", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R0", "public": False,
                              "affects_people_or_money": False, "in_business_process": True, "reasons": REASONS, "reads_t4": False, "kill_switch": True})
 

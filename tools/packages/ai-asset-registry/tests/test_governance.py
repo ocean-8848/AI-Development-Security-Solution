@@ -6,6 +6,7 @@ from ai_asset_registry import asset_intake
 from human_approval import reviewers
 from inspection_runtime.state_store import Audit, db, today
 from tool_testing.answers import REASONS, approvals
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
@@ -15,7 +16,7 @@ CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "techni
 @pytest.fixture
 def staff():
     for pid, role in (("sec", "security"), ("biz", "business"), ("biz2", "business"), ("dev", "employee"), ("ciso", "admin")):
-        reviewers.add(pid, pid, role, "010-1", PW)
+        seed(pid, pid, role, "010-1", PW)
 
 
 @pytest.mark.parametrize("change,level", [({}, "S2"), ({"max_data_level": "L4"}, "S3"), ({"max_operation_level": "R3"}, "S3"), ({"public": True}, "S3"),

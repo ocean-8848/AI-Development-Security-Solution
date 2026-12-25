@@ -8,6 +8,7 @@ from inspection_runtime.state_store import Audit
 from tool_gateway import call_gateway
 from tool_testing.answers import REASONS
 from tool_testing.scenes.model_gateway import gw  # noqa: F401 - fixtures
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -15,7 +16,7 @@ PW = "correct horse battery"
 # ---------- shadow ----------
 
 def test_shadow(tmp_path):
-    reviewers.add("sec", "s", "security", "1", PW)
+    seed("sec", "s", "security", "1", PW)
     card = {"type": "saas", "name": "Claude", "owners": {"business": "a", "technical": "b"}, "max_data_level": "L2", "max_operation_level": "R0", "public": False, "reasons": REASONS,
             "affects_people_or_money": False, "in_business_process": False, "domains": ["claude.ai"]}
     squid = ("1796663651.123 90 10.0.0.5 TCP_TUNNEL/200 52000 CONNECT chat.deepseek.com:443 alice HIER_DIRECT/1.2.3.4 -\n"

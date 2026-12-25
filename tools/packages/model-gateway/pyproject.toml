@@ -7,6 +7,7 @@ classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that nam
 dependencies = [
     "conversation-records",
     "execution-control",
+    "human-approval",
     "inspection-runtime",
     "security-policies",
     "ai-asset-registry",

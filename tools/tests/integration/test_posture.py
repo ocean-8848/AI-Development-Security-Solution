@@ -9,6 +9,7 @@ from configuration_checks import gateway_configuration, runtime_assessment
 from human_approval import reviewers
 from nonhuman_identity import offboarding
 from tool_testing.answers import approvals
+from tool_testing.people import seed, somebody
 
 rules = lambda found: {f.rule for f in found}
 mac = pytest.mark.skipif(sys.platform != "darwin", reason="needs macOS seatbelt")
@@ -61,7 +62,7 @@ def test_admission_trial_sees_hidden_upload(tmp_path, monkeypatch):
 @pytest.fixture
 def staff():
     for p, r in (("dev", "employee"), ("eve", "employee"), ("rev", "reviewer")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
 
 
 def _skill(d: Path, name="notes", body="把会议记录整理成要点。") -> Path:
@@ -77,7 +78,7 @@ def test_registry_lifecycle(tmp_path, staff):
     r = artifact_registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
     assert r["state"] == "review" and artifact_registry.pack(src) == artifact_registry.pack(src)
     with pytest.raises(artifact_registry.RegistryError, match="自己"):
-        reviewers.add("rev2", "x", "reviewer", "13800000000", "correct horse battery")
+        seed("rev2", "x", "reviewer", "13800000000", "correct horse battery")
         artifact_registry.submit(_skill(tmp_path / "o", "other-tool"), "1.0.0", "rev2", llm="off", dynamic=False)
         artifact_registry.publish("other-tool", "1.0.0", "rev2")
     with pytest.raises(artifact_registry.RegistryError):
@@ -103,7 +104,7 @@ def test_registry_lifecycle(tmp_path, staff):
 
 def test_registry_owner_review_date_and_rollback(tmp_path, staff, monkeypatch):
     """SCM-01: a component past its review date takes no new installs; an owner who left shows up. SCM-12: roll back to the version before."""
-    reviewers.add("sec", "sec", "security", "13800000000", "correct horse battery")
+    seed("sec", "sec", "security", "13800000000", "correct horse battery")
     src = _skill(tmp_path / "s")
     artifact_registry.submit(src, "1.0.0", "dev", llm="off", dynamic=False)
     artifact_registry.publish("notes", "1.0.0", "rev")
@@ -127,7 +128,7 @@ def test_registry_owner_review_date_and_rollback(tmp_path, staff, monkeypatch):
         artifact_registry.renew("notes", "dev")
     artifact_registry.renew("notes", "rev")
     assert artifact_registry.install("notes", None, "claude", tmp_path / "q").is_dir()
-    offboarding.deactivate("dev")
+    offboarding.deactivate("dev", somebody("admin"))
     assert artifact_registry.due()[0]["why"] == ["负责人 dev 已停用"]
     with pytest.raises(artifact_registry.RegistryError, match="负责人本人"):
         artifact_registry.transfer("notes", "eve", "eve")

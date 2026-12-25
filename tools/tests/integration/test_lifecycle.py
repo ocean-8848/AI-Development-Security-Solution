@@ -7,6 +7,7 @@ from human_approval import reviewers
 from security_policies.model_review import JudgeUnavailable
 from tool_testing.answers import approvals
 from tool_testing.places import TOOLS
+from tool_testing.people import seed
 
 SAMPLES = TOOLS / "samples"
 rules = lambda f: {x.rule for x in f}
@@ -55,7 +56,7 @@ V = lambda q, cwe="CWE-89", sev="high", f="a.py": code_audit.Vuln(file=f, cwe=cw
 
 def test_audit_flow(tmp_path):
     for p, r in (("sec", "security"), ("ann", "employee")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
     (tmp_path / "a.py").write_text(CODE["a.py"] + "KEY = 'AKIA" + "QWERTYUIOPASDFGH'\n")
     seen = []
 

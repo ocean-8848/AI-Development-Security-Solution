@@ -14,3 +14,22 @@ norms:
     otherwise: {discuss: allow, prepare: allow, execute: warn}      # 只提醒：正常业务也常用对象存储。要拦截时把 warn 改成 block
     unknown_target: warn
     guide: 公司文件只能传到公司批准的存储
+  # 下面三条默认也只记录：自研网关的 norms_mode 或 LiteLLM 插件的 ADSS_MODE 是 enforce 时，block 才当场拦截。先观察一段时间，把正常业务的目标补进清单，再开启
+  - id: NORM-PUSH
+    action: push                                                    # 把代码推到远程仓库，或把远程仓库改成别的地址
+    allowed_targets: [gitlab.corp.example, github.com/acme-example] # 可以写到组织。只写 github.com 会放行所有人的个人仓库
+    otherwise: {discuss: allow, prepare: warn, execute: block}
+    unknown_target: allow                                           # 普通的 git push 看不出地址。同一会话中改过远程地址时，按改后的地址判断
+    guide: 公司代码只能推到公司的仓库
+  - id: NORM-SHARE
+    action: share                                                   # 上传到网盘、临时文件站或粘贴站
+    allowed_targets: [files.corp.example]
+    otherwise: {discuss: allow, prepare: warn, execute: block}
+    unknown_target: warn
+    guide: 公司文件用公司的文件服务分享
+  - id: NORM-DATABASE
+    action: destroy                                                 # 删库、删表、清空，或没有条件的删除和更新。本机的数据库不算
+    allowed_targets: ["*.dev.corp.example", "*.test.corp.example"]  # 写开发库和测试库。其他地址都按生产库处理
+    otherwise: {discuss: allow, prepare: warn, execute: block}
+    unknown_target: warn                                            # 命令中没有写数据库的地址
+    guide: 生产库的变更走变更流程，由数据库管理员执行

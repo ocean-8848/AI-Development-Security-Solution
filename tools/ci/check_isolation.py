@@ -75,7 +75,7 @@ def at_terminal(cmd: list, answers: list[str], cwd: Path, env: dict) -> subproce
 
 # The people of the examples. In a company, a person registers them in a terminal: reviewer-directory add
 PASS = "example passphrase of the check"
-PEOPLE = f"from human_approval import reviewers as r\nfor p, role in (('own', 'business'), ('dev', 'employee')): r.add(p, p, role, '010-1', {PASS!r})"
+PEOPLE = f"from human_approval import reviewers as r\nfor p, role in (('own', 'business'), ('dev', 'employee')): r._enter(p, p, role, '010-1', {PASS!r})"
 
 
 def install(venv: Path, wheels: list[Path], versions: Path) -> None:

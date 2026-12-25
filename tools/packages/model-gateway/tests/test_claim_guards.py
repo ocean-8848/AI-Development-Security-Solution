@@ -8,10 +8,12 @@ import pytest
 from starlette.testclient import TestClient
 
 from ai_asset_registry import asset_intake
+from conversation_records import conversation_sessions
 from inspection_runtime.state_store import Audit, db
 from model_gateway import model_routing
 from nonhuman_identity import agent_identities
 from tool_testing.scenes.model_gateway import gw  # noqa: F401 - fixtures
+from tool_testing.people import somebody
 
 LOGGED = {"model", "model_returned", "version_check", "agent", "user", "tokens_in", "tokens_out", "fallbacks", "output_hits", "decision", "latency_ms"}
 
@@ -28,7 +30,7 @@ def test_mdl15_every_call_logs_the_version_the_caller_and_the_usage(gw, returned
     e = [x for x in Audit().read() if x["event"] == "model_call"][-1]
     assert LOGGED <= set(e)
     assert (e["model"], e["model_returned"], e["version_check"]) == ("cloud/a-1", returned or "", check)
-    assert (e["agent"], e["user"], e["tokens_in"], e["tokens_out"], e["fallbacks"], e["decision"]) == ("web", "biz", 5, 5, [], "allow")
+    assert (e["agent"], e["user"], e["tokens_in"], e["tokens_out"], e["fallbacks"], e["decision"]) == ("web", conversation_sessions.pseudonym("biz"), 5, 5, [], "allow")
 
 
 def test_mdl15_a_fallback_logs_the_model_that_answered(gw):
@@ -78,5 +80,5 @@ def test_mdl18_a_model_is_stopped_and_started_again(gw):
     assert used() == (200, "cloud/a-1")
     model_routing.disable_model("cloud/a-1", "incident")
     assert used() == (200, "cloud/b-1")
-    model_routing.enable_model("cloud/a-1")
+    model_routing.enable_model("cloud/a-1", somebody())
     assert used() == (200, "cloud/a-1")

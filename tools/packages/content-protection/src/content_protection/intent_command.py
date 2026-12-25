@@ -4,7 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from conversation_records import conversation_sessions, gateway_log_import
-from security_policies import tool_call_intent
+from inspection_runtime.data_types import printable
+from human_approval import reviewers
+from security_policies import generated_code_inspection, tool_call_intent
 
 
 def arguments(p) -> None:
@@ -18,10 +20,20 @@ def arguments(p) -> None:
     x = s.add_parser("serve", help="接收 AI 网关旁路送来的记录")
     x.add_argument("norms", type=Path)
     x.add_argument("--port", type=int, default=8796)
+    x.add_argument("--generated-code", choices=generated_code_inspection.MODES, default="observe", help="工具调用中有恶意代码或没有登记的收款地址时：observe 只记录，enforce 拦截")
     x = s.add_parser("timeline", help="一个员工的意图事件，跨会话，按时间排列")
     x.add_argument("user")
     x.add_argument("--days", type=int, default=30)
     x.add_argument("--all", action="store_true", help="也显示没有识别出意图的工具调用")
+    x.add_argument("--by", default="", help="申请人，本人登录。写真实的人员编号时需要")
+    x.add_argument("--approver", default="", help="批准人，另一位安全人员，本人登录")
+    x.add_argument("--reason", default="", help="查看的理由")
+    s.add_parser("purge", help="删除到期的原话片段、意图事件和会话哈希。给定时任务用")
+    x = s.add_parser("payment-address", help="登记公司的收款地址。生成的代码和工具调用中出现其他地址时，要人工确认")
+    x.add_argument("step", choices=["add", "remove", "list"])
+    x.add_argument("address", nargs="?", default="")
+    x.add_argument("--note", default="", help="用途")
+    x.add_argument("--by", default="", help="安全或财务人员，本人登录")
 
     def run(a) -> int:
         if a.action == "check":
@@ -43,9 +55,29 @@ def arguments(p) -> None:
             import uvicorn
 
             from .content_guard import service_token
-            uvicorn.run(gateway_log_import.app(tool_call_intent.Norms.load(a.norms), service_token("ADSS_INGEST_TOKEN"), a.port), host="127.0.0.1", port=a.port, log_level="warning")
+            conversation_sessions.keep_purging()
+            uvicorn.run(gateway_log_import.app(tool_call_intent.Norms.load(a.norms), service_token("ADSS_INGEST_TOKEN"), a.port, a.generated_code), host="127.0.0.1", port=a.port, log_level="warning")
             return 0
-        for e in conversation_sessions.timeline(a.user, a.days, a.all):
+        if a.action == "purge":
+            print(f"已删除 {conversation_sessions.purge()} 条到期的记录")
+            return 0
+        if a.action == "payment-address":
+            if a.step == "list":
+                known = generated_code_inspection.registered_addresses()
+                print("\n".join(f"{r['address']}  {printable(r['note'])}  登记人 {r['by']}" for r in known) or "没有配置：清单为空")
+                return 0 if known else 1
+            reviewers.login(a.by)
+            if a.step == "add":
+                print("已登记", generated_code_inspection.register_address(a.address, a.note, a.by))
+                return 0
+            return 0 if generated_code_inspection.remove_address(a.address, a.by) else 1
+        if a.user.startswith("员工-"):  # nobody learns from this who it is
+            user = conversation_sessions.person_of(a.user)
+        else:
+            user = a.user
+            reviewers.two_people(a.by, a.approver, "按姓名查看意图时间线", conversation_sessions.pseudonym(user), a.reason, "security", "admin")
+            reviewers.record_approval("intent_timeline", conversation_sessions.pseudonym(user), a.approver, "intent", viewer=a.by, reason=printable(a.reason))
+        for e in conversation_sessions.timeline(user, a.days, a.all):
             print(f"{e['time']}  {e['sess']}#{e['turn']}  {e['tool']}  {e['action'] or '-'} → {e['target'] or '-'}  {e['stage'] or '-'}  "
                   f"发起 {e['initiator']}  结果 {e['result']}  {e['verdict']} {e['norm']}  {e['id']}")
         return 0

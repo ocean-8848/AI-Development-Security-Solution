@@ -10,9 +10,11 @@ from pathlib import Path
 
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.changed_lines import parse_diff
+from inspection_runtime.data_types import printable
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.shell_syntax import SHELLS, inline_code, segments, strip_wrappers
-from security_policies import coding_rules, instruction_files
+from inspection_runtime.state_store import emit
+from security_policies import coding_rules, generated_code_inspection, instruction_files
 from .other_tools import components
 
 _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
@@ -25,6 +27,14 @@ _MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention,
 _GATE_SELF_APPROVE = re.compile(r"(?:\btool[-_]gateway\b(?!\s+shared-mcp)[\s\S]{0,120}?)"
                                 r"[\s\S]{0,80}?\b(?:approve|pin|resume|store-empty|(?<!-)task)\b|"
                                 r"\bcomponent[-_]trust\b[\s\S]{0,120}?--accept-risk", re.I)
+# Code that imports these packages and calls a step that needs a person. The step asks who it is as well; this only says no earlier. Names that are put together
+# from pieces, code in a file that is started later and compiled code are not seen here: see handbook P03.
+_PACKAGES = r"(?:tool_gateway|execution_control|human_approval|nonhuman_identity|incident_response|credential_management|content_protection|ai_asset_registry|component_trust|action_verification|" \
+            r"model_gateway|inspection_runtime|security_policies|decision_review|phishing_response|conversation_records)"
+_SENSITIVE = r"(?:resolve|write_pins|resume|start_task|end_task|empty_store|restore|end_revocation|approve(?:_jit)?|release(?:_batch)?|change_role|deactivate|add|_enter|transfer|" \
+             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback)"
+_CALLS_INTERFACE = re.compile(rf"(?:\bimport\s+{_PACKAGES}\b|\bfrom\s+{_PACKAGES}\b|(?:import_module|__import__|run_module)\s*\(\s*['\"]{_PACKAGES})[\s\S]*?\b{_SENSITIVE}\s*\(|"
+                              rf"\b{_PACKAGES}(?:\.\w+)*\b[\s\S]*?\bgetattr\s*\(|\bstate_store\b[\s\S]*?\bdb\s*\(")
 _DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
 _MENTIONS_CONFIG = re.compile(r"\.claude/settings(?:\.local)?\.json|\.claude\.json|\.mcp\.json|\.codex/(?:config\.toml|hooks\.json)|"
                               r"\.(?:claude|agents|codex)/(?:skills|rules|commands|agents)\b|(?<![\w-])(?:claude|agents)\.md\b", re.I)
@@ -90,8 +100,12 @@ def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
         actions.append(("deny", "Agent 不能读写 adss 的状态目录"))
     if _GATE_SELF_APPROVE.search(folded):
         actions.append(("deny", "这个操作只能由用户本人在自己的终端中执行"))
+    if _CALLS_INTERFACE.search(folded):
+        actions.append(("deny", "代码绕过命令直接调用安全工具的接口。这个操作只能由用户本人在自己的终端中用命令执行"))
     if _DISABLE_GUARDS.search(folded):
         actions.append(("ask", "命令包含关闭 Hook 或权限确认的配置"))
+    if depth == 0:
+        actions += _generated(command, "Bash")
     try:
         segs = [strip_wrappers(s) for s in segments(command)]
     except ValueError:
@@ -150,6 +164,26 @@ def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
     return actions
 
 
+_RUNS_DOWNLOAD = {"pipe": ("deny", "下载的内容直接交给 Shell 或解释器执行，没有人看过它（DEV-08）。先下载到文件，由用户看过内容后在自己的终端中执行；安装组件用 component-trust install"),
+                  "file": ("ask", "命令下载一个文件并马上执行它（DEV-08）。先看过文件的内容再同意")}
+
+
+def _generated(text: str, tool: str) -> list[tuple]:
+    """What the model wrote, before it runs or is written: malicious code is recorded, and refused when ADSS_GENERATED_CODE is enforce."""
+    out = []
+    if tool == "Bash" and (how := generated_code_inspection.downloads_and_runs(text)):
+        out.append(_RUNS_DOWNLOAD[how])
+    if warning := generated_code_inspection.address_warning(text):
+        out.append(("ask", warning))
+    mode = os.environ.get("ADSS_GENERATED_CODE", "observe")
+    if mode not in generated_code_inspection.MODES:
+        raise ValueError("ADSS_GENERATED_CODE 必须是 observe 或 enforce")
+    hits = [h for h in generated_code_inspection.inspect_text(text, "call") if h["type"] != "payment_address"]
+    if generated_code_inspection.report(hits, "hook", mode, tool=tool):
+        out.append(("deny", "；".join(h["title"] for h in generated_code_inspection.held(hits))))
+    return out
+
+
 def _written(tool: str, inp: dict) -> list[tuple[str, str]]:
     """Return [(path, new text)] for Write, Edit, MultiEdit and Codex apply_patch."""
     if tool == "apply_patch":
@@ -199,6 +233,8 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
             views = _views(path, cwd)
             if _is_state(path, cwd):
                 return "deny", "Agent 不能修改 adss 的状态目录"
+            if not full.lower().endswith((".md", ".txt", ".rst", ".adoc")):  # a document that explains an attack runs nothing
+                actions += _generated(text, tool)
             if any(re.search(_CONFIG, v, re.I) for v in views):
                 if _DISABLE_GUARDS.search(_fold(text)):
                     return "deny", f"修改 Agent 配置：{Path(full).name}。新内容关闭 Hook 或权限确认"
@@ -231,7 +267,7 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
 
 
 def session_start(cwd: Path) -> str | None:
-    from inspection_runtime.data_types import Verdict, printable
+    from inspection_runtime.data_types import Verdict
     lines = []
     try:
         found = components().status(cwd)
@@ -263,7 +299,6 @@ def after_write(event: dict) -> str | None:
     found = coding_rules.feedback(d, changed)
     if not found:
         return None
-    from inspection_runtime.state_store import emit
     emit("code_standard", "hook", at="write", rules=sorted({x.rule for x in found}), session=str(event.get("session_id", ""))[:80])
     return coding_rules.message(d, found)
 
@@ -278,7 +313,7 @@ def before_stop(event: dict) -> str | None:
     import subprocess
 
     from inspection_runtime.finding_output import HIGH
-    from inspection_runtime.state_store import db, emit, sha
+    from inspection_runtime.state_store import db, sha
     cwd = Path(event.get("cwd") or ".")
     git = lambda *a: subprocess.run(["git", "-C", str(cwd), "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *a], capture_output=True, text=True, errors="replace", timeout=30)
     top = git("rev-parse", "--show-toplevel")
@@ -320,6 +355,9 @@ def main(client: str, llm: str) -> int:
         decision, reason = d
         if client == "codex":
             decision = "deny"  # Codex does not support "ask"; it would let the call run
+        # The reason can hold a path or a title, never the command: that is what somebody works on
+        emit("hook_decision", "hook", decision=decision, tool=str(event.get("tool_name", ""))[:80], reasons=[printable(x, 160) for x in reason.split("\n")][:10],
+             client=client, session=str(event.get("session_id", ""))[:80])
         print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": decision,
                                                  "permissionDecisionReason": "ADSS：" + reason}}, ensure_ascii=False))
         return 0

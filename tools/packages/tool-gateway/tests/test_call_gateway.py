@@ -12,6 +12,7 @@ from tool_gateway import call_gateway, mcp_service
 from tool_testing.answers import KNOWN, approvals
 from tool_testing.commands import start
 from tool_testing.places import TOOLS
+from tool_testing.people import seed, somebody
 
 ROOT = TOOLS
 EXPECTED = {  # copied from handbook chapter 07, section 4.0.2
@@ -42,7 +43,7 @@ def test_taint_only_gets_worse():
 def test_approval_is_single_use_and_bound_to_arguments():
     e = engine(risk="R3")
     rid = e.decide("s.t", {"x": 1}).approval
-    assert e.state.resolve(rid, True)
+    assert e.state.resolve(rid, True, somebody())
     assert e.decide("s.t", {"x": 2}).action == "needs_approval"
     assert e.decide("s.t", {"x": 1}).action == "allow_log"
     assert e.decide("s.t", {"x": 1}).action == "needs_approval"
@@ -50,7 +51,7 @@ def test_approval_is_single_use_and_bound_to_arguments():
 
 def test_approval_does_not_survive_taint_or_session():
     e = engine(risk="R3")
-    e.state.resolve(e.decide("s.t", {}).approval, True)
+    e.state.resolve(e.decide("s.t", {}).approval, True, somebody())
     assert engine(risk="R3").decide("s.t", {}).action == "needs_approval"
     e.observe("s.t", True, [])
     assert e.decide("s.t", {}).action == "deny"
@@ -102,14 +103,14 @@ def use(e, *tools):
 # ---------- chapter 07, section 4.0.3: the level of a source stays with the data and with the task ----------
 
 def test_across_sessions_a_memory_keeps_the_level_of_its_writer():
-    call_gateway.State().empty_store("notes")
+    call_gateway.State().empty_store("notes", somebody())
     clean = memory_engine()
     use(clean, "mem.save", "mem.load")
     assert clean.trust == "T2"
     bad = memory_engine()
     use(bad, "web.read")
     rid = bad.decide("mem.save", {}).approval  # T4 x R1: a person agrees to the write, which says nothing about the source
-    bad.state.resolve(rid, True)
+    bad.state.resolve(rid, True, somebody())
     assert bad.decide("mem.save", {}).action == "allow_log"
     fresh = memory_engine()
     assert fresh.trust == "T1"
@@ -126,7 +127,7 @@ def test_a_memory_without_a_record_of_its_source_is_t4(memory):
 
 def test_across_sessions_a_task_keeps_its_level():
     state = call_gateway.State()
-    assert state.start_task("T-1") == "T1"
+    assert state.start_task("T-1", somebody()) == "T1"
     first, other = memory_engine("T-1"), memory_engine("T-1")
     use(first, "web.read")
     assert other.decide("pay.do", {}).action == "deny"  # a session that was already open
@@ -136,15 +137,15 @@ def test_across_sessions_a_task_keeps_its_level():
 
 def test_across_tasks_a_result_keeps_its_level():
     state = call_gateway.State()
-    state.start_task("T-1")
+    state.start_task("T-1", somebody())
     use(memory_engine("T-1"), "web.read")
-    assert state.start_task("T-2", "T-1") == "T4" and memory_engine("T-2").decide("pay.do", {}).action == "deny"
-    assert state.start_task("T-3", "nobody-registered-this") == "T4"
-    state.start_task("C-1")
-    assert state.start_task("C-2", "C-1") == "T1"  # nothing bad was read
+    assert state.start_task("T-2", somebody(), "T-1") == "T4" and memory_engine("T-2").decide("pay.do", {}).action == "deny"
+    assert state.start_task("T-3", somebody(), "nobody-registered-this") == "T4"
+    state.start_task("C-1", somebody())
+    assert state.start_task("C-2", somebody(), "C-1") == "T1"  # nothing bad was read
     for bad in ("T-1", "", "  "):
         with pytest.raises(tool_call_policy.PolicyError):
-            state.start_task(bad)
+            state.start_task(bad, somebody())
     with pytest.raises(tool_call_policy.PolicyError):
         memory_engine("T-99")
 
@@ -160,12 +161,13 @@ def test_a_derived_format_does_not_raise_the_level(trust):
 
 def test_only_a_checked_new_authorisation_starts_again_at_t1(person, monkeypatch):
     state = call_gateway.State()
-    state.start_task("T-1")
+    state.start_task("T-1", somebody())
     use(memory_engine("T-1"), "web.read")
-    for half in (("bob", ""), ("", "ERP 订单 1001"), ("bob", "  ")):
+    for half in (("T-1", "  "), (None, "ERP 订单 1001")):
         with pytest.raises(tool_call_policy.PolicyError):
-            state.start_task("T-2", "T-1", *half)
-    monkeypatch.setattr(reviewers, "login", lambda who: {"id": who})
+            state.start_task("T-2", somebody(), *half)
+    seed("bob", "bob", "reviewer", "1", "correct horse battery")
+    monkeypatch.setattr(reviewers, "login", reviewers.get)
     assert person("tool-gateway", "policy", "task", "T-2", "--from", "T-1", "--by", "bob")[0] == 2
     assert person("tool-gateway", "policy", "task", "T-2", "--from", "T-1", types=["T-2"])[0] == 0 and state.source_trust("task", "T-2") == "T4"
     code, out = person("tool-gateway", "policy", "task", "T-3", "--from", "T-1", "--by", "bob", "--checked", "ERP 订单 1001")

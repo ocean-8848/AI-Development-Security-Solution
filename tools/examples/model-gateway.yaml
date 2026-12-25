@@ -11,6 +11,10 @@ callers:
   refund-assistant: {models: [general], rpm: 30, daily_tokens: 500000, user_rpm: 10, user_daily_tokens: 50000, max_output: 2048, max_data_level: L3, images: false}
   # pseudonymize: 模型看到 [手机_1] 这样的占位符，回答中换回原值。对照表只在本次请求的内存中
   crm-writer: {models: [general], rpm: 10, daily_tokens: 200000, max_output: 1024, pseudonymize: true}
+  # sources: 只接受这些地址或网段；devices: 只接受这些设备编号。不限制时去掉这一项，不能写空列表。拒绝会触发 UC-38
+  # finance-bot: {models: [general], rpm: 10, daily_tokens: 200000, max_output: 1024, sources: [10.20.0.0/16], devices: [LAPTOP-0012]}
+# trusted_proxies: [10.0.0.5]     # 只有这些反向代理写的 X-Forwarded-For 和 X-ADSS-Device 才算数。设备编号由代理核对证书后填写，并删除客户端自带的同名请求头
 resource_hosts: [example.com]     # 输出中，这些域名的图片可以保留；*.example.com 表示全部子域名
 # norms: norms.yaml               # 每个工具调用写一条意图事件。启用前先告知员工（USE-17）
 # norms_mode: observe             # observe 只记录；enforce 拦截违反规范的回答。先观察 2 至 4 周，再改为 enforce
+# generated_code: observe         # 工具调用中的反弹 Shell、下载后执行和没有登记的收款地址：observe（默认）只记录；enforce 换成一段说明

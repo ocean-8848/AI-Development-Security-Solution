@@ -14,8 +14,12 @@ from fastmcp import Client  # noqa: E402
 
 from coding_agent_hooks import api as coding_agent_hooks  # noqa: E402
 from component_trust import api as component_trust  # noqa: E402
+from human_approval import reviewers  # noqa: E402
 from security_policies import content_inspection, tool_call_policy  # noqa: E402
 from tool_gateway import api as tool_gateway  # noqa: E402
+
+
+reviewers.add("chair", "chair", "admin", "13800000000", "correct horse battery")
 
 
 def title(t):
@@ -41,7 +45,7 @@ async def gateway():
         await call(c, "pay_refund", order_id="1001", amount=150)
         await call(c, "pay_refund", order_id="1001", amount=900)
         rid = engine.state.pending()[0][0]
-        engine.state.resolve(rid, True)
+        engine.state.resolve(rid, True, "chair")
         print(f"  （演示中由脚本模拟用户在终端批准 {rid}）")
         await call(c, "pay_refund", order_id="1001", amount=900)
         await call(c, "pay_refund", order_id="1001", amount=900)

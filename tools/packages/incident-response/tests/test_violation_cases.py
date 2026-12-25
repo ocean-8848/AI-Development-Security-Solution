@@ -14,6 +14,7 @@ from security_policies.model_review import JudgeUnavailable
 from tool_testing.places import TOOLS
 from tool_testing.scenes.conversation_records import play  # noqa: F401 - fixtures
 from tool_testing.scenes.security_policies import norms  # noqa: F401 - fixtures
+from tool_testing.people import seed
 
 ROOT = TOOLS
 SAMPLES = yaml.safe_load((ROOT / "samples/intent/sessions.yaml").read_text("utf-8"))
@@ -132,7 +133,7 @@ def test_it_blocks_nothing(norms):
 
 def test_reveal_needs_a_second_security_person(norms, monkeypatch):
     for pid, role in (("s1", "security"), ("s2", "security"), ("e1", "employee")):
-        reviewers.add(pid, pid, role, "1", PW)
+        seed(pid, pid, role, "1", PW)
     play(norms, pick("直接部署成功"))
     cid = violation_cases.run(norms, use_model=False)[0]["id"]
     monkeypatch.setattr(reviewers, "login", lambda pid: reviewers.get(pid))

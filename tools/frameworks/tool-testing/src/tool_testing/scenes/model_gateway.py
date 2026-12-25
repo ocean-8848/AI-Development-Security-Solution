@@ -10,6 +10,7 @@ from human_approval import reviewers
 from model_gateway import model_routing
 from nonhuman_identity import agent_identities
 from tool_testing.answers import REASONS
+from tool_testing.people import seed
 
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
@@ -45,7 +46,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def gw(monkeypatch):
     for pid, role in (("sec", "security"), ("biz", "business"), ("dev", "employee")):
-        reviewers.add(pid, pid, role, "1", PW)
+        seed(pid, pid, role, "1", PW)
     base = {"owners": {"business": "x", "technical": "y"}, "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "max_operation_level": "R0"}
     asset_intake.approve(asset_intake.add({**base, "type": "app", "name": "qa", "max_data_level": "L3", "reads_t4": False, "kill_switch": "x"}), "sec")
     for m in ("cloud/a-1", "cloud/b-1", "local/c-1"):

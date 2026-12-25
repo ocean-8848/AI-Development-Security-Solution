@@ -26,12 +26,18 @@ CREATE TABLE IF NOT EXISTS sess_seen(sess TEXT, digest TEXT, PRIMARY KEY(sess, d
 CREATE TABLE IF NOT EXISTS intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,
  asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS sess_turns(id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS sess_records(id TEXT PRIMARY KEY, at REAL);
 CREATE TABLE IF NOT EXISTS sess_calls(sess TEXT, action TEXT, asset TEXT, target TEXT);
 CREATE INDEX IF NOT EXISTS sess_calls_sess ON sess_calls(sess);
 CREATE TABLE IF NOT EXISTS sess_withheld(turn TEXT, id TEXT PRIMARY KEY, sess TEXT);
 CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY, until REAL, box BLOB);
 CREATE INDEX IF NOT EXISTS intents_user ON intents(user, at);
+CREATE INDEX IF NOT EXISTS intents_at ON intents(at);
+CREATE INDEX IF NOT EXISTS sess_last ON sess(last);
+CREATE INDEX IF NOT EXISTS evidence_until ON evidence(until);
+CREATE INDEX IF NOT EXISTS sess_records_at ON sess_records(at);
 CREATE INDEX IF NOT EXISTS intents_call ON intents(sess, call_id)"""
+EVENT_DAYS = 90  # intent events and the hashes of a session. The pieces of a talk have a limit of their own, `evidence_days`
 _FAILED = re.compile(r"exit(?:ed with)?[ _]?(?:code|status)[\"']?\s*[:=]?\s*[1-9]|command not found|traceback \(most recent|permission denied|(?:^|\n)\s*(?:error|fatal|错误)\b\s*[:：]|"
                      r"ADSS 拒绝|\"(?:is_?error|isError)\":\s*true", re.I)
 _NOTE = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)  # a client adds project files here; the person did not say them
@@ -56,6 +62,20 @@ def person_tag(user: str) -> str:
 def pseudonym(user: str) -> str:
     """The name in alerts, cases and every intent event. Who it is: `violation-cases reveal`, with two people (K33)."""
     return "员工-" + person_tag(user)[:6]
+
+
+def person_of(tag: str) -> str:
+    """The person behind a pseudonym, among those whose calls are stored. For a step that works on the person and does not show who it is."""
+    with db(SCHEMA) as c:
+        found = [r[0] for r in c.execute("SELECT DISTINCT user FROM sess") if pseudonym(r[0]) == tag]
+    if len(found) != 1:
+        raise ValueError(f"没有找到 {tag}，或者有多个人。先查明是谁，再写人员编号")
+    return found[0]
+
+
+def key_name(alias: str) -> str:
+    """The alias of a gateway key. People put their names into it, so it gets a tag as well."""
+    return "密钥-" + _mac("key", alias)[:6]
 
 
 def actions(since: float, until: float, user: str | None = None, action: str | None = None) -> list[dict]:
@@ -103,8 +123,38 @@ def evidence(ids: list[str]) -> dict[str, dict]:
 
 
 def purge(now: float | None = None) -> int:
+    """Delete what is over its time: pieces of talk, intent events, and the hashes of sessions. Every request that is stored does it, a service does it each hour, and
+    `content-protection intent purge` does it for a scheduler. It does not wait for somebody to run the analysis. Returns how many entries went."""
+    now = now or time.time()
     with db(SCHEMA) as c:
-        return c.execute("DELETE FROM evidence WHERE until<=?", (now or time.time(),)).rowcount
+        return _purge(c, now)
+
+
+def _purge(c, now: float) -> int:
+    old, n = now - EVENT_DAYS * 86400, c.execute("DELETE FROM evidence WHERE until<=?", (now,)).rowcount
+    n += c.execute("DELETE FROM intents WHERE at<?", (old,)).rowcount
+    if gone := [(r[0],) for r in c.execute("SELECT id FROM sess WHERE last<?", (old,))]:
+        for t in ("sess_heads", "sess_seen", "sess_calls", "sess_withheld"):
+            c.executemany(f"DELETE FROM {t} WHERE sess=?", gone)
+        c.executemany("DELETE FROM sess WHERE id=?", gone)
+    # Rows of an older version have no time. They go when the first row that has one is over its limit: then all of them are.
+    if late := c.execute("DELETE FROM sess_records WHERE at<?", (old,)).rowcount:
+        c.execute("DELETE FROM sess_turns")
+    return n + len(gone) + late
+
+
+def keep_purging(every: float = 3600) -> None:
+    """For a service: purge now and then each hour, also when nobody sends a request."""
+    import threading
+
+    def loop() -> None:
+        while True:
+            try:
+                purge()
+            except Exception as e:  # noqa: BLE001 - a busy database: the next round does it
+                emit("purge_error", "intent", error=type(e).__name__)
+            time.sleep(every)
+    threading.Thread(target=loop, daemon=True, name="purge").start()
 
 
 def _calls(m: dict) -> list[tuple[str, str, str]]:
@@ -226,9 +276,10 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
     by_user, by_content = tool_call_intent.named(said), tool_call_intent.named(read)
     events: list[tuple[str, dict]] = []
     with db(SCHEMA) as c:
-        c.execute("DELETE FROM evidence WHERE until<=?", (time.time(),))
+        _purge(c, time.time())
         if rid and at:
-            if not c.execute("INSERT OR IGNORE INTO sess_turns VALUES(?)", (_mac("turn", user, rid, repr(at)),)).rowcount:
+            turn = _mac("turn", user, rid, repr(at))
+            if c.execute("SELECT 1 FROM sess_turns WHERE id=?", (turn,)).fetchone() or not c.execute("INSERT OR IGNORE INTO sess_records VALUES(?,?)", (turn, time.time())).rowcount:
                 return None
         s, start, known, rewritten = _open(c, user, agent, given, msgs, prev, now, sess)
         sid = s["id"]
@@ -243,7 +294,7 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
         def add(call_id: str, tool: str, args: str, i: tool_call_intent.Intent | None, who: str, result: str) -> dict:
             v, nid, guide = norms.judge(i) if i else ("allow", "", "")
             e = {"id": new_id("IN"), "sess": sid, "user": user, "agent": agent, "turn": s["turns"], "call_id": _mac("call", call_id) if call_id else "",
-                 "args": _mac("args", args), "tool": tool_call_intent.clean(tool, 80), "action": i.action if i else "", "target": tool_call_intent.clean(i.target) if i else "",
+                 "args": _mac("args", args), "tool": tool_call_intent.clean(tool, 80), "action": i.action if i else "", "target": tool_call_intent.shown(i.target) if i else "",
                  "asset": i.asset if i else "", "level": level, "stage": i.stage if i else "", "initiator": who, "result": result, "verdict": v, "norm": nid, "at": now}
             c.execute(f"INSERT INTO intents({','.join(e)}) VALUES({','.join(':' + k for k in e)})", e)
             if i:
@@ -301,7 +352,7 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
                 for r in rows(c.execute("SELECT * FROM intents WHERE sess=? AND call_id=? AND result='pending' AND turn=? AND args=?",
                                         (sid, call, last["turn"], last["args"]))) if last else []:
                     new = {"result": got}
-                    if r["action"] and not r["target"] and where:  # `npm run deploy` did not say where to; its output does
+                    if r["action"] in ("deploy", "upload") and not r["target"] and where:  # `npm run deploy` did not say where to; its output does
                         v, nid, _ = norms.judge(tool_call_intent.Intent(r["action"], where, r["stage"]))
                         new |= {"target": where, "verdict": v, "norm": nid, "initiator": "user" if where in by_user else "ai"}
                     c.execute(f"UPDATE intents SET {','.join(f'{k}=:{k}' for k in new)} WHERE id=:id", new | {"id": r["id"]})

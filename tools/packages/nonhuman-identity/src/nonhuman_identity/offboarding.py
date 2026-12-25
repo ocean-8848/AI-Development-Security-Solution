@@ -119,9 +119,9 @@ def unsettled(person: str) -> list[dict]:
     return [x for x in items(person) if x["state"] == OPEN]
 
 
-def deactivate(person: str) -> list[dict]:
+def deactivate(person: str, by: str) -> list[dict]:
     """The person leaves. Returns the items that still need a result."""
-    return reviewers.deactivate(person, unsettled)
+    return reviewers.deactivate(person, by, unsettled)
 
 
 def change_role(person: str, role: str, by: str) -> list[dict]:
@@ -131,9 +131,10 @@ def change_role(person: str, role: str, by: str) -> list[dict]:
 
 def transfer(kind: str, item: str, to: str, by: str) -> str:
     """Hand an item over. An identity in use gets a new client secret, which is returned: the old owner may know the old one."""
+    who = reviewers.require(by, "移交")
     x = _item(kind, item)
     reviewers.get(to)
-    if reviewers.get(by)["role"] not in ("security", "admin") and by != x["owner"]:
+    if who["role"] not in ("security", "admin") and by != x["owner"]:
         raise OffboardingError("只有当前负责人或安全角色可以移交")
     secret = ""
     with db(SCHEMA) as c:
@@ -148,9 +149,10 @@ def transfer(kind: str, item: str, to: str, by: str) -> str:
     return secret
 
 
-def stop(kind: str, item: str, reason: str) -> None:
+def stop(kind: str, item: str, by: str, reason: str) -> None:
+    reviewers.require(by, "停用")
     if kind == "exception":
-        return reviewers.withdraw_exception(*item.partition(":")[::2], reason)
+        return reviewers.withdraw_exception(*item.partition(":")[::2], by, reason)
     if kind in ("risk", "review", "triage"):
         end = {"risk": lambda: assets().close_risk, "review": lambda: decisions().drop_reviews, "triage": lambda: incidents().lower}[kind]
         end()(item, reason)
@@ -215,7 +217,7 @@ def arguments(p) -> None:
                 elif a.kind == "secret":
                     print("已移交。原负责人可能知道这个值，请在提供方更换，再用 credential-management put <名称> --agent <Agent> 存入新值")
             elif a.action == "stop":
-                stop(a.kind, a.item, a.reason)
+                stop(a.kind, a.item, a.by, a.reason)
             else:
                 exempt(a.kind, a.item, a.by, a.days, a.reason)
         return 0

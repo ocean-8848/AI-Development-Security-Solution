@@ -8,6 +8,8 @@ SECRETS = [
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
     ("openai_key", re.compile(r"\bsk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}")),
+    # The keys of a gateway are shorter. A digit and a capital, or no dash at all, keep names such as sk-loading-indicator-wrapper out
+    ("openai_key", re.compile(r"\bsk-(?!ant-)(?=[A-Za-z0-9_-]{0,31}\d)(?:(?=[A-Za-z0-9_-]{0,31}[A-Z])[A-Za-z0-9_-]{20,31}|[a-z0-9]{20,31})(?![A-Za-z0-9_-])")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])")),
     ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
     ("bedrock_key", re.compile(r"\bABSK[A-Za-z0-9+/]{60,}={0,2}")),

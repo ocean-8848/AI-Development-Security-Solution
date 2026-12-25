@@ -5,12 +5,13 @@ import pytest
 
 from human_approval import reviewers
 from phishing_response import mail_reports
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer"), ("cat", "reviewer"), ("own", "business")):
-        reviewers.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
+        seed(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
 
 
 CFG = {"domains": ["qingshan.example"], "partners": ["yuanfan-logistics.example"], "vips": ["王总"], "authserv": "mx.qingshan.example"}

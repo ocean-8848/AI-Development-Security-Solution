@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+import ipaddress
 import json
 import time
 from dataclasses import dataclass, field
@@ -15,12 +16,14 @@ from urllib.parse import urlsplit
 
 from execution_control.agent_stop import StopControl
 from execution_control import stop_reasons
+from human_approval import reviewers
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, new_id, today
-from security_policies import content_inspection, tool_call_intent
+from security_policies import content_inspection, generated_code_inspection, tool_call_intent
 from security_policies.model_pinning import FLOATING, pinned
 from security_policies.redaction import PII, redact_sensitive
+from . import gateway_keys
 from .other_tools import assets, identities, protection, vault
 
 AUDIENCE = "adss-model-gateway"
@@ -70,12 +73,14 @@ class Config:
     timeout: float = 120
     norms: tool_call_intent.Norms | None = None  # set: write one intent event per tool call
     norms_mode: str = "observe"        # observe: record only. enforce: withhold an answer with a call that a norm blocks
+    trusted_proxies: list[str] = field(default_factory=list)  # only these may say in X-Forwarded-For and X-ADSS-Device where a request came from
+    generated_code: str = "observe"    # the same for malicious code and unregistered payment addresses in a tool call
 
     @classmethod
     @config_files.named
     def load(cls, path: Path) -> "Config":
         raw = config_files.mapping(path)
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode", "generated_code", "trusted_proxies"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -86,15 +91,23 @@ class Config:
                     raise ValueError(f"{t.id}：max_data_level 无效，或 api_key 不是 vault:// 引用")
         if raw.get("norms_mode", "observe") not in ("observe", "enforce") or "norms_mode" in raw and not raw.get("norms"):
             raise ValueError("norms_mode 必须是 observe 或 enforce，并且需要 norms")
+        if raw.get("generated_code", "observe") not in generated_code_inspection.MODES:
+            raise ValueError("generated_code 必须是 observe 或 enforce")
         for name, c in raw["callers"].items():
             if bad := set(c) - {"models", "rpm", "daily_tokens", "user_rpm", "user_daily_tokens", "max_output", "max_data_level", "images", "injection",
-                                 "min_trust", "pseudonymize"}:
+                                 "min_trust", "pseudonymize", "sources", "devices"}:
                 raise ValueError(f"{name}：未知字段 {bad}")
             if c.get("min_trust", "T1") not in TRUST:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
+            if any(k in c and (not isinstance(c[k], list) or not c[k] or not all(isinstance(x, str) and x for x in c[k])) for k in ("sources", "devices")):
+                raise ValueError(f"{name}：sources 和 devices 必须是非空的列表。不限制时去掉这一项")  # an empty list must not mean "everybody"
+            for x in c.get("sources", []):
+                ipaddress.ip_network(x)
+        for x in raw.get("trusted_proxies", []):
+            ipaddress.ip_network(x)
         return cls(models, raw["callers"], content_inspection.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
                    tool_call_intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None,
-                   raw.get("norms_mode", "observe"))
+                   raw.get("norms_mode", "observe"), raw.get("trusted_proxies", []), raw.get("generated_code", "observe"))
 
 
 def common_causes(cfg: Config) -> list[str]:
@@ -124,12 +137,13 @@ def disabled_models() -> set[str]:
         return {r[0] for r in c.execute("SELECT model FROM gw_disabled")}
 
 
-def enable_model(model: str, case: str = "") -> list[str]:
+def enable_model(model: str, by: str, case: str = "") -> list[str]:
     """Lift the reasons of this case, or the ones that people gave by hand. Returns the reasons that still stop the model."""
+    reviewers.require(by, "恢复模型", "security", "admin")
     with db(SCHEMA) as c:
         if not (left := stop_reasons.lift("model", model, case)):
             c.execute("DELETE FROM gw_disabled WHERE model=?", (model,))
-    emit("model_still_disabled" if left else "model_enabled", "modelgw", model=model, left=left)
+    emit("model_still_disabled" if left else "model_enabled", "modelgw", model=model, left=left, user=by)
     return left
 
 
@@ -379,7 +393,33 @@ def _data_limit(t: Target) -> str:
         return t.max_data_level
 
 
-def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "", translate=None) -> tuple[dict, str]:
+def _inside(address: str, nets: list[str]) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return any(ip in ipaddress.ip_network(n) for n in nets)
+
+
+def origin(cfg: Config, peer: str, headers) -> tuple[str, str]:
+    """(address, device) of a request. A header counts only when one of our proxies sent the request: a client can write anything into it."""
+    if not _inside(peer, cfg.trusted_proxies):
+        return peer, ""
+    hops = [h.strip() for h in headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return next((h for h in reversed(hops) if not _inside(h, cfg.trusted_proxies)), peer), headers.get("x-adss-device", "")[:100]
+
+
+def network(address: str) -> str:
+    """The /24 or /48 of an address: the log does not need more to see that somebody is suddenly elsewhere."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return ""
+    return str(ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 48}", strict=False))
+
+
+def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "", translate=None, source: str = "", device: str = "") -> tuple[dict, str]:
     """One chat completion. Returns (OpenAI response, upstream model). `translate` turns another protocol's request into this one,
     after the caller is known, so a refused request of any protocol is in the log."""
     import httpx2
@@ -396,7 +436,10 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         except (identities().IdentityError, ValueError) as e:
             raise Refused(401, str(e)) from e
         agent = claims["act"]["sub"]
-        log |= {"agent": agent, "user": claims["sub"]}
+        log |= {"agent": agent, "user": claims["sub"] if claims["sub"] == agent else conversation_sessions.pseudonym(claims["sub"])}
+        log |= {"subject": log["user"], "network": network(source)}
+        if gateway_keys.blocked(claims["sub"]):
+            raise Refused(403, "这个人的网关密钥已停用，请联系安全团队")
         running = StopControl().begin(agent, "模型调用")
         if reason := StopControl().killed(agent):
             raise Refused(403, f"Kill Switch 已启用：{reason}")
@@ -407,6 +450,9 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         alias = body.get("model")
         if caller is None or alias not in caller.get("models", []) or alias not in cfg.models:
             raise Refused(403, f"没有获准使用模型 {alias}")
+        if "sources" in caller and not _inside(source, caller["sources"]) or "devices" in caller and device not in caller["devices"]:
+            log["outside"] = True
+            raise Refused(403, "请求不是来自允许的地址或设备")
         if not isinstance(body.get("messages"), list) or not body["messages"]:
             raise Refused(400, "需要 messages")
         pseudo = Pseudonyms() if caller.get("pseudonymize") else None
@@ -486,10 +532,14 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
                 if isinstance(f, dict) and isinstance(f.get("arguments"), str):
                     f["arguments"] = pseudo.restore(f["arguments"])
             log["pseudonyms"] = len(pseudo.back)
+        finish = data["choices"][0].get("finish_reason")
+        code, decision = generated_code_inspection.inspect_answer(msg), "allow"
+        if generated_code_inspection.report(code, "modelgw", cfg.generated_code, id=rid, session=sid, agent=agent, subject=log["user"]):
+            msg, finish, decision = generated_code_inspection.refusal(code), "stop", "withheld"  # the history of the client will hold this text, so the session does too
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
-                "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}
+                "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "code_hits": sorted({h["name"] for h in code}), "decision": decision}
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
-                 "choices": [{"index": 0, "finish_reason": data["choices"][0].get("finish_reason"),
+                 "choices": [{"index": 0, "finish_reason": finish,
                               "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
         if cfg.norms:
             try:  # the original messages: the client sends the same ones again, not the redacted copy
@@ -684,7 +734,7 @@ def app(cfg: Config, port: int | None = None):
         try:
             data = await read(request)
             out, _ = await run_in_threadpool(handle, cfg, anthropic_token(request.headers), data, request.headers.get("x-adss-trust", "T1"),
-                                             request.headers.get("x-adss-session", "")[:64], from_anthropic)
+                                             request.headers.get("x-adss-session", "")[:64], from_anthropic, *origin(cfg, request.client.host if request.client else "", request.headers))
             m = to_anthropic(out)
         except Refused as e:
             return a_error(e.status, str(e))
@@ -723,7 +773,7 @@ def app(cfg: Config, port: int | None = None):
         token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
         try:
             out, _ = await run_in_threadpool(handle, cfg, token, data, request.headers.get("x-adss-trust", "T1"),
-                                             request.headers.get("x-adss-session", "")[:64])
+                                             request.headers.get("x-adss-session", "")[:64], None, *origin(cfg, request.client.host if request.client else "", request.headers))
         except Refused as e:
             return error(e.status, str(e))
         except (ValueError, TypeError, KeyError, AttributeError):
@@ -759,22 +809,30 @@ def arguments(p) -> None:
     x.add_argument("config", type=Path)
     x.add_argument("--port", type=int, default=8791)
     s.add_parser("check", help="列出主备模型会一起失效的别名（MDL-14）").add_argument("config", type=Path)
+    gateway_keys.arguments(s.add_parser("gateway-key", help="停用一个人的全部网关密钥，并核实"))
     x = s.add_parser("disable")
     x.add_argument("model")
     x.add_argument("--reason", required=True)
-    s.add_parser("enable").add_argument("model")
+    x = s.add_parser("enable", help="解除人工停用")
+    x.add_argument("model")
+    x.add_argument("--by", required=True, help="安全人员，本人在终端登录")
 
     def run(a) -> int:
         if a.action == "serve":
             import uvicorn
-            uvicorn.run(app(Config.load(a.config), a.port), host="127.0.0.1", port=a.port, log_level="warning")
+            from conversation_records import conversation_sessions
+            served = app(Config.load(a.config), a.port)
+            conversation_sessions.keep_purging()
+            uvicorn.run(served, host="127.0.0.1", port=a.port, log_level="warning")
+        elif a.action == "gateway-key":
+            return gateway_keys.run(a)
         elif a.action == "check":
             found = common_causes(Config.load(a.config))
             print("\n".join(found) or "没有发现共用的地址或密钥。供应商、区域和配额要人工核对")
             return 1 if found else 0
         elif a.action == "disable":
             disable_model(a.model, a.reason)
-        elif left := enable_model(a.model):
+        elif reviewers.login(a.by) and (left := enable_model(a.model, a.by)):
             print(f"人工停用已解除，但模型仍然停用：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除")
             return 1
         return 0

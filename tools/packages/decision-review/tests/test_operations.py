@@ -8,12 +8,13 @@ from decision_review import decision_records
 from human_approval import reviewers
 from inspection_runtime.state_store import Audit, db
 from tool_testing.commands import start
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer"), ("cat", "reviewer"), ("own", "business")):
-        reviewers.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
+        seed(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
 
 
 SPEC = {"id": "refund", "autonomy": "A3", "level": "S2", "reversible": True, "owner": "own", "outcomes": ["批准", "拒绝"], "min_confidence": 0.8, "limits": {"amount": {"min": 0, "max": 200}}, "always_review": ["拒绝"], "group_field": "region"}

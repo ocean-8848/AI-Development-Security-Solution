@@ -9,12 +9,13 @@ from inspection_runtime.state_store import db
 from nonhuman_identity import agent_identities
 from tool_testing.scenes.nonhuman_identity import bot  # noqa: F401 - fixtures
 from tool_testing.scenes.plain import zone  # noqa: F401 - fixtures
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 ZONES = ["Pacific/Kiritimati", "Asia/Shanghai", "UTC", "America/New_York", "Pacific/Honolulu"]

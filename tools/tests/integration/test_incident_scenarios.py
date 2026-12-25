@@ -12,6 +12,7 @@ from nonhuman_identity import offboarding
 from security_policies.model_review import JudgeUnavailable
 from tool_testing.answers import approvals
 from tool_testing.replacing import replace_everywhere
+from tool_testing.people import seed, somebody
 
 PW = "correct horse battery"
 
@@ -19,7 +20,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def staff():
     for pid, role in (("sec", "security"), ("sec2", "security"), ("own", "business"), ("bob", "reviewer"), ("cat", "reviewer"), ("emp", "employee"), ("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance")):
-        reviewers.add(pid, pid, role, "13800000000", PW)
+        seed(pid, pid, role, "13800000000", PW)
 
 
 def audit(tmp_path, down=()):
@@ -106,7 +107,7 @@ def test_iam08_every_approval_needs_a_new_login_and_an_active_person(staff, monk
     assert person("action-verification", "approve", rid, "--by", "fin1")[0] == 0
     assert person("action-verification", "approve", rid, "--by", "fin1")[0] == 0
     assert asked == ["fin1", "fin1"]
-    offboarding.deactivate("fin2")
+    offboarding.deactivate("fin2", somebody("admin"))
     with pytest.raises(reviewers.PeopleError):
         out_of_band.approve(rid, "fin2")
     assert out_of_band.status(rid)["approvers"] == ["fin1"]

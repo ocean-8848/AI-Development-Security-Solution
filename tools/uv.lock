@@ -804,11 +804,15 @@ name = "execution-control"
 version = "0.2.0"
 source = { editable = "frameworks/execution-control" }
 dependencies = [
+    { name = "human-approval" },
     { name = "inspection-runtime" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "inspection-runtime", editable = "frameworks/inspection-runtime" }]
+requires-dist = [
+    { name = "human-approval", editable = "frameworks/human-approval" },
+    { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
+]
 
 [[package]]
 name = "execution-isolation"
@@ -1412,6 +1416,7 @@ dependencies = [
     { name = "credential-management" },
     { name = "execution-control" },
     { name = "httpx2" },
+    { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "nonhuman-identity" },
     { name = "security-policies" },
@@ -1427,6 +1432,7 @@ requires-dist = [
     { name = "credential-management", editable = "packages/credential-management" },
     { name = "execution-control", editable = "frameworks/execution-control" },
     { name = "httpx2", specifier = ">=2" },
+    { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
     { name = "nonhuman-identity", editable = "packages/nonhuman-identity" },
     { name = "security-policies", editable = "frameworks/security-policies" },
@@ -2169,6 +2175,7 @@ name = "security-policies"
 version = "0.2.0"
 source = { editable = "frameworks/security-policies" }
 dependencies = [
+    { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -2176,6 +2183,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },

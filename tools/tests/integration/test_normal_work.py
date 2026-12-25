@@ -18,6 +18,7 @@ from tool_testing.places import TOOLS
 from tool_testing.scenes.combined import hub  # noqa: F401 - fixtures
 from tool_testing.scenes.content_protection import kb, reimported  # noqa: F401 - fixtures
 from tool_testing.scenes.nonhuman_identity import bot  # noqa: F401 - fixtures
+from tool_testing.people import seed, somebody
 
 ROOT = TOOLS
 
@@ -37,7 +38,7 @@ def login(pid):
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 PW = "correct horse battery"
@@ -50,8 +51,8 @@ def jira(hub):  # noqa: F811
     return hub
 
 
-def register(hub, *a, **k):  # noqa: F811
-    return shared_mcp_gateway.start_task(hub.state, *a, **k)[1]
+def register(hub, *a, client="cli", **k):  # noqa: F811
+    return shared_mcp_gateway.start_task(hub.state, *a, client=client, **k)[1]
 
 
 # ---------- 1. one person, several tasks (attack: test_text_from_a_ticket_lowers_trust_and_the_kill_switch_stops_everyone) ----------
@@ -60,8 +61,8 @@ async def test_a_ticket_of_one_task_does_not_stop_another_task(jira):
     a, b, tok = register(jira, "PAY-1", "dev"), register(jira, "PAY-2", "dev"), login("dev")
     await jira.call(tok, "cli", "jira.search_issues", INJECTED, a)
     assert not (await jira.call(tok, "cli", "release.deploy_test", {"build": "2"}, b))["is_error"]
-    for client in ("cli", "another-name"):  # the task that read it stays stopped, whatever the client is called
-        with pytest.raises(shared_mcp_gateway.HubError, match="T4 × R2.*shared-mcp task <新任务> --by dev --from <原任务> --checked"):
+    for client, why in (("cli", "T4 × R2.*shared-mcp task <新任务> --by dev --client <客户端> --from <原任务> --checked"), ("another-name", "属于另一个客户端")):
+        with pytest.raises(shared_mcp_gateway.HubError, match=why):  # the task that read it stays stopped, whatever the client is called
             await jira.call(tok, client, "release.deploy_test", {"build": "666"}, a)
     assert [e["task"] for e in events("hub_call")] == ["PAY-1", "PAY-2"]
 
@@ -89,27 +90,27 @@ async def test_without_a_task_everything_of_a_person_still_counts_together(jira)
     with pytest.raises(shared_mcp_gateway.HubError, match="任务凭证无效"):  # the credential of somebody else
         await jira.call(login("dev2"), "cli", "release.deploy_test", {"build": "1"}, b)
     with db() as c:
-        assert b not in json.dumps([dict(r) for r in c.execute("SELECT * FROM hub_tasks")])
+        assert b not in json.dumps([dict(r) for r in c.execute("SELECT * FROM hub_task_credentials")])
 
 
 async def test_the_served_gateway_reads_the_task_from_the_header(jira, monkeypatch):
-    b = register(jira, "PAY-2", "dev")
+    b = register(jira, "PAY-2", "dev", client="claude-code")
     monkeypatch.setattr(shared_mcp_gateway, "_bearer", lambda: login("dev"))
-    monkeypatch.setattr("fastmcp.server.dependencies.get_http_headers", lambda include=(): {"x-adss-task": b})
+    monkeypatch.setattr("fastmcp.server.dependencies.get_http_headers", lambda include=(): {"x-adss-task": b, "x-adss-client": "claude-code"})
     async with Client(shared_mcp_gateway.build(jira)) as c:
         assert not (await c.call_tool("release_deploy_test", {"build": "1"}, raise_on_error=False)).is_error
     assert events("hub_call")[-1]["task"] == "PAY-2"
 
 
 def test_only_the_person_registers_a_task(jira, person, monkeypatch):
-    assert person("tool-gateway", "shared-mcp", "task", "PAY-1", "--by", "dev", tty=False)[0] == 3
+    assert person("tool-gateway", "shared-mcp", "task", "PAY-1", "--by", "dev", "--client", "cli", tty=False)[0] == 3
     monkeypatch.setattr("getpass.getpass", lambda *_: PW)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
-    code, out = person("tool-gateway", "shared-mcp", "task", "PAY-1", "--by", "dev")
+    code, out = person("tool-gateway", "shared-mcp", "task", "PAY-1", "--by", "dev", "--client", "cli")
     credential = out.split("（只显示一次）：")[1].split()[0]
-    assert code == 0 and shared_mcp_gateway.task_of(credential, "dev") == "PAY-1" and approvals()[-1] == ("task", "PAY-1", "dev")
+    assert code == 0 and shared_mcp_gateway.task_of(credential, "dev", "cli") == "PAY-1" and approvals()[-1] == ("task", "PAY-1", "dev")
     assert credential not in json.dumps(events("hub_task")) + json.dumps(events("human_approval"))
-    assert person("tool-gateway", "shared-mcp", "task", "PAY-2", "--by", "dev", "--checked", "x")[0] == 2
+    assert person("tool-gateway", "shared-mcp", "task", "PAY-2", "--by", "dev", "--client", "cli", "--checked", "x")[0] == 2
 
 
 async def test_results_that_the_release_system_made_do_not_stop_the_next_release(hub):  # noqa: F811
@@ -208,24 +209,29 @@ def test_an_identity_that_somebody_else_revoked_stays_revoked(staff, person, mon
 def test_an_undo_that_fails_says_so_and_can_be_repeated(staff):  # noqa: F811
     bot()
     case = containment.run("contain-agent", {"agent": "bot"}, "sec")
-    offboarding.deactivate("ann")
+    offboarding.deactivate("ann", somebody("admin"))
     said = containment.undo(case, "sec")
     assert any("没有撤销第 3 步" in x and "负责人已离开" in x for x in said) and containment.show(case)["state"] != "undone"
     offboarding.transfer("identity", "bot", "own", "sec")
     assert agent_identities.issue("bot", secret_in(containment.undo(case, "sec")), "crm", ["read"]) and containment.show(case)["state"] == "undone"
 
 
-def test_undo_does_not_touch_an_identity_that_a_person_restored(staff):  # noqa: F811
+def test_a_person_restores_only_what_people_stopped_by_hand(staff, person, monkeypatch):  # noqa: F811
     bot()
     case = containment.run("contain-agent", {"agent": "bot"}, "sec")
-    new = agent_identities.restore("bot", "sec")
-    assert any("没有改动" in x for x in containment.undo(case, "sec")) and agent_identities.issue("bot", new, "crm", ["read"])
+    agent_identities.revoke_agent("bot", "密钥外泄")
+    left, new = agent_identities.restore("bot", "sec")
+    assert len(left) == 1 and case in left[0] and not new, "the case goes on"
+    monkeypatch.setattr("getpass.getpass", lambda *_: PW)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    assert person("nonhuman-identity", "agent", "restore", "bot", "--by", "sec")[0] == 1
+    assert agent_identities.issue("bot", secret_in(containment.undo(case, "sec")), "crm", ["read"])
 
 
 @pytest.fixture
 def three(staff):  # noqa: F811
     for p, r in (("biz2", "business"), ("ciso", "admin")):
-        reviewers.add(p, p, r, "1", PW)
+        seed(p, p, r, "1", PW)
 
 
 def report(run="RUN-1", findings=()):
@@ -281,14 +287,14 @@ def test_a_signature_in_a_role_ends_with_the_role(three):
     r = asset_intake.risk(rid)
     assert not r["in_force"] and r["missing"] == ["安全负责人"] and asset_intake.validity(aid).reason == "exception_ended"
     assert events("person_role_changed")[-1] | {"role_before": "security", "role": "business", "by": "ciso", "unsettled": [f"risk:{rid}"]} == events("person_role_changed")[-1]
-    reviewers.add("sec2", "sec2", "security", "1", PW)
+    seed("sec2", "sec2", "security", "1", PW)
     assert asset_intake.sign_risk(rid, "sec2") == [] and asset_intake.approved(aid) and offboarding.unsettled("sec") == []
 
 
 def test_a_role_gives_no_power_to_what_was_signed_before(three):
     """A signature as business does not become one as security when the person moves there."""
     aid = asset_intake.add({**CARD, "public": True})
-    reviewers.add("biz3", "biz3", "business", "1", PW)
+    seed("biz3", "biz3", "business", "1", PW)
     asset_intake.approve(aid, "biz3"), asset_intake.approve(aid, "biz2")
     moved("biz2", "security")
     assert asset_intake.approve(aid, "ciso") == "review" and asset_intake.lapsed_approvals(aid) == ["biz2"]
@@ -298,7 +304,7 @@ def test_a_role_gives_no_power_to_what_was_signed_before(three):
 def test_exceptions_and_automatic_closing_need_the_role(three):
     from incident_response import alert_triage
     _, key = bot()
-    offboarding.deactivate("ann")
+    offboarding.deactivate("ann", somebody("admin"))
     offboarding.exempt("identity", "bot", "sec", 7, "交接")
     with db(alert_triage.SCHEMA) as c:
         c.execute("INSERT INTO triage_levels(rule, level, key, person) VALUES('UC-06','auto','k','sec')")
@@ -312,7 +318,7 @@ def test_exceptions_and_automatic_closing_need_the_role(three):
 def test_a_payment_needs_people_who_may_still_approve_it(three):
     from action_verification import out_of_band
     for p in ("fin1", "fin2", "fin3"):
-        reviewers.add(p, p, "finance", "1", PW)
+        seed(p, p, "finance", "1", PW)
     rid = out_of_band.request("payment", "ann", "email", {"payee": "v", "amount": 10, "account": "1"})
     out_of_band.callback(rid, "own", "phone", "confirmed")
     for p in ("fin1", "fin2"):
@@ -326,6 +332,8 @@ def test_the_directory_keeps_an_administrator(three, person, monkeypatch):
     monkeypatch.setattr("getpass.getpass", lambda *_: PW)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
     with pytest.raises(reviewers.PeopleError, match="最后一名"):
+        offboarding.deactivate("ciso", "ciso")
+    with pytest.raises(reviewers.PeopleError, match="自己的角色"):
         offboarding.change_role("ciso", "employee", "ciso")
     assert person("reviewer-directory", "change-role", "ann", "--role", "security", "--by", "sec")[0] != 0, "only an admin"
     code, out = person("reviewer-directory", "change-role", "ann", "--role", "reviewer", "--by", "ciso")

@@ -17,12 +17,13 @@ from nonhuman_identity import agent_identities
 from tool_gateway import call_gateway
 from tool_testing.scenes.model_gateway import gw  # noqa: F401 - fixtures
 from tool_testing.scenes.nonhuman_identity import bot  # noqa: F401 - fixtures
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 events = lambda name: [e for e in Audit().read() if e["event"] == name]

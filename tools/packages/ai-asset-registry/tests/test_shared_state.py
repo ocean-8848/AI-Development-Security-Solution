@@ -4,6 +4,7 @@ import pytest
 from ai_asset_registry import asset_intake
 from human_approval import reviewers
 from tool_testing.answers import REASONS
+from tool_testing.people import seed
 
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
@@ -13,7 +14,7 @@ FIND = lambda v: [{"severity": "HIGH", "title": v, "control": "OUT-07"}]
 @pytest.fixture
 def three():
     for pid, role in (("sec", "security"), ("biz", "business"), ("ciso", "admin"), ("biz2", "business")):
-        reviewers.add(pid, pid, role, f"010-{pid}", "correct horse battery")
+        seed(pid, pid, role, f"010-{pid}", "correct horse battery")
 
 
 # ---------- a signature is about what was signed ----------

@@ -9,6 +9,7 @@ import command_shape as shape
 import pytest
 
 from tool_testing.commands import PROGRAMS, full_names, start
+from tool_testing.people import seed
 
 WANT = json.loads(shape.FILE.read_text("utf-8"))
 COMMANDS = list(full_names())
@@ -23,7 +24,7 @@ def have():
 
 
 def test_the_record_is_complete():
-    assert len(COMMANDS) == 48 and len(WANT) == 241
+    assert len(COMMANDS) == 48 and len(WANT) == 249
     assert shape.text(WANT) == shape.FILE.read_text("utf-8")
 
 
@@ -71,7 +72,7 @@ READERS = [(" ".join(path), q) for path, q in shape.leaves() if paths(q)]
 @pytest.fixture
 def signed_in(monkeypatch):
     from human_approval import reviewers
-    reviewers.add("1", "1", "admin", "010-1", "correct horse battery")
+    seed("1", "1", "admin", "010-1", "correct horse battery")
     monkeypatch.setattr(reviewers, "login", reviewers.get)
     monkeypatch.setattr("getpass.getpass", lambda prompt="": "x")
     monkeypatch.setenv("ADSS_LLM_MODELS", "a,b")

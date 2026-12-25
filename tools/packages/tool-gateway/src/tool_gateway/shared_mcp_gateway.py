@@ -31,7 +31,9 @@ EVERYONE = "all"
 IDLE_RESET = 8 * 3600             # a person's trust level starts again at T1 after a working day without calls
 RISKS = ("R0", "R1", "R2", "R3")
 # Which task a request belongs to. Only the digest of the task credential is kept: a task number in a header could be written by any agent
-SCHEMA = "CREATE TABLE IF NOT EXISTS hub_tasks(digest TEXT PRIMARY KEY, task TEXT, person TEXT)"
+SCHEMA = """CREATE TABLE IF NOT EXISTS hub_task_credentials(digest TEXT PRIMARY KEY, task TEXT, person TEXT, role TEXT, client TEXT, issued REAL, expires REAL,
+ revoked REAL)"""
+TASK_HOURS, TASK_HOURS_MAX = 8, 24  # a proposal: one working day
 
 
 class HubError(RuntimeError):
@@ -59,6 +61,8 @@ class HubTool:
     records_arg: str | None = None
     store: str | None = None
     repeatable: bool = False
+    references: dict = field(default_factory=dict)
+    free_text: list[str] = field(default_factory=list)
 
     def policy(self) -> tool_call_policy.ToolPolicy:
         return tool_call_policy.ToolPolicy(self.risk, self.result_trust, **{k: getattr(self, k) for k in tool_call_policy.DECLARED})
@@ -118,6 +122,7 @@ class Catalog:
             tools[name] = tp
         limits = raw.get("limits") or {}
         try:
+            tool_call_policy.check_references(tools)
             repeats = tool_call_policy.repeat_limits(limits)
         except tool_call_policy.PolicyError as e:
             raise HubError(str(e)) from e
@@ -147,21 +152,41 @@ async def _send(server: dict, headers: dict, tool: str, args: dict):
     return {"content": blocks, "structured": r.structured_content, "is_error": r.is_error}
 
 
-def start_task(state: call_gateway.State, task: str, person: str, source: str | None = None, checked: str = "") -> tuple[str, str]:
-    """Register a business task of this person (authenticated by the caller) and return (level, credential). The rules are those of State.start_task."""
-    trust = state.start_task(task, source, person if checked else "", checked)
-    secret = secrets.token_urlsafe(24)
+def start_task(state: call_gateway.State, task: str, person: str, source: str | None = None, checked: str = "", client: str = "", hours: float = TASK_HOURS) -> tuple[str, str]:
+    """Register a business task of this person and return (level, credential). The rules are those of State.start_task. The credential is for one client of
+    this person, in the role of today, and for some hours."""
+    role = reviewers.require(person, "登记任务")["role"]
+    if not client.strip():
+        raise HubError("任务凭证要写明给哪个客户端使用：--client <客户端名称>")
+    if not 0 < hours <= TASK_HOURS_MAX:
+        raise HubError(f"任务凭证的期限最长 {TASK_HOURS_MAX} 小时")
+    trust, secret, now = state.start_task(task, person, source, checked), secrets.token_urlsafe(24), time.time()
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO hub_tasks VALUES(?,?,?)", (sha(secret), task, person))
-    emit("hub_task", "mcphub", user=person, task=task, trust=trust)
+        c.execute("INSERT INTO hub_task_credentials VALUES(?,?,?,?,?,?,?,NULL)", (sha(secret), task, person, role, client, now, now + hours * 3600))
+    emit("hub_task", "mcphub", user=person, task=task, trust=trust, client=client, hours=hours)
     return trust, secret
 
 
-def task_of(credential: str, person: str) -> str:
+def end_task(task: str, by: str) -> int:
+    """The credentials of a task stop now. The person whose task it is may do it, and the security team. Returns how many there were."""
+    who = reviewers.require(by, "吊销任务凭证")
     with db(SCHEMA) as c:
-        r = c.execute("SELECT task FROM hub_tasks WHERE digest=? AND person=?", (sha(credential), person)).fetchone()
-    if not r:
-        raise HubError("任务凭证无效，或者不属于你。登记任务：tool-gateway shared-mcp task <任务编号> --by <本人>。去掉 X-ADSS-Task 时，按没有登记任务处理")
+        n = c.execute("UPDATE hub_task_credentials SET revoked=? WHERE task=? AND revoked IS NULL AND (person=? OR ?)",
+                      (time.time(), task, by, who["role"] in ("security", "admin"))).rowcount
+    emit("hub_task_ended", "mcphub", user=by, task=task, credentials=n)
+    return n
+
+
+def task_of(credential: str, person: str, client: str) -> str:
+    """The task of a credential that is good now, for this person and this client. A bad one is refused, never read as "no task"."""
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT * FROM hub_task_credentials WHERE digest=? AND person=?", (sha(credential), person)).fetchone()
+    why = "无效，或者不属于你" if not r else "已吊销" if r["revoked"] else "已过期" if r["expires"] <= time.time() else \
+        "是在你的旧角色中登记的" if not reviewers.holds(person, r["role"]) else f"属于另一个客户端（登记的是 {printable(r['client'], 60)}）" if r["client"] != client else ""
+    if why:
+        emit("hub_denied", "mcphub", user=person, client=client, task=r["task"] if r else "", reason="task_credential")
+        raise HubError(f"任务凭证{why}。登记任务：tool-gateway shared-mcp task <任务编号> --by <本人> --client <客户端名称>，继续原来的任务时加 --from <原任务>。"
+                       "去掉 X-ADSS-Task 时，按没有登记任务处理")
     return r["task"]
 
 
@@ -183,7 +208,7 @@ class Hub:
         if t.get("typ") != "user":
             raise HubError("令牌类型错误：网关只接受员工本人的登录令牌")
         try:
-            return reviewers.get(t["sub"])
+            return reviewers.get(t["sub"]) | {"client": str(t.get("azp") or t.get("client_id") or "")}
         except reviewers.PeopleError as e:
             raise HubError(str(e)) from e
 
@@ -232,10 +257,28 @@ class Hub:
             hint = f"。请先在网关登记你的个人令牌：tool-gateway shared-mcp token-put {t.server} --catalog <目录文件> --by {uid}" if s["auth"] == "personal" else ""
             raise HubError(f"{e}{hint}") from e
 
+    async def _versions(self, person: dict, token: str | None, tool: str, args: dict) -> dict[str, str]:
+        """As in call_gateway: what the references of a repeatable call lead to now, read with the rights of this person."""
+        t, out = self.cat.tools[tool], {}
+        for arg, how in tool_call_policy.references(t, args).items() if t.repeatable else ():
+            if how == tool_call_policy.UNRESOLVED or how not in self.cat.visible(person["role"]):
+                continue
+            by, asked = self.cat.tools[how], {arg: args[arg]}
+            try:
+                headers, _ = self.credentials(person, token, how, by.risk)
+                r = await self.send(self.cat.servers[by.server], headers, by.name, asked)
+            except Exception:  # noqa: BLE001 - no answer is no version
+                continue
+            if not r.get("is_error"):
+                out[arg] = call_gateway.version_of([r.get("content"), r.get("structured")])
+        return out
+
     async def call(self, token: str | None, client: str, tool: str, args: dict, task: str | None = None) -> dict:
-        """client: the agent's name, for the log only. task: the credential of a registered task; without one, the call counts to the person."""
+        """client: the name that the agent gives itself. When the login token says which client it was issued to, that one counts. task: the credential of a
+        registered task; without one, the call counts to the person."""
         person = self.user(token)
-        name = task_of(task, person["id"]) if task else None
+        client = person["client"] or client
+        name = task_of(task, person["id"], client) if task else None
         with self.state.running(f"{self.cat.agent}:{person['id']}", "工具调用"):
             return await self._call(person, token, client, tool, args, name)
 
@@ -250,13 +293,13 @@ class Hub:
         if bad := unfit(self.cat.servers[self.cat.tools[tool].server]["auth"], risk):  # before anybody is asked to confirm a call that cannot go out
             emit("hub_denied", "mcphub", user=person["id"], client=client, tool=tool, reason="credential", risk=risk)
             raise HubError(f"ADSS 拒绝：{'；'.join([*why, bad])}")
-        d = eng.decide(tool, args)
+        d = eng.decide(tool, args, await self._versions(person, token, tool, args))
         if d.action == "deny":
             hint = ""
             if d.trust in ("T3", "T4") and d.risk in ("R2", "R3"):  # what lifts it, and what does not
                 hint = (f"。{'这个任务' if task else '你没有登记任务的会话'}读过来源不可信的内容，换客户端或重新连接不改变等级。请本人用独立来源核对对象、动作和参数，再重新授权："
-                        f"tool-gateway shared-mcp task <新任务> --by {person['id']} --from <原任务> --checked <独立来源>"
-                        + ("" if task else f"。与读过的内容无关的工作，登记为新任务：tool-gateway shared-mcp task <任务编号> --by {person['id']}"))
+                        f"tool-gateway shared-mcp task <新任务> --by {person['id']} --client <客户端> --from <原任务> --checked <独立来源>"
+                        + ("" if task else f"。与读过的内容无关的工作，登记为新任务：tool-gateway shared-mcp task <任务编号> --by {person['id']} --client <客户端>"))
             raise HubError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
         if d.action == "needs_approval":
             raise HubError(f"ADSS 等待 {person['id']} 本人确认（{'；'.join(d.reasons)}）。请在终端运行：tool-gateway policy approve {d.approval}，"
@@ -273,7 +316,7 @@ class Hub:
             raise HubError(f"工具出错：{text}") from None
         content, inj, hits = call_gateway.clean_result(r.get("content"), self.cat.resource_hosts)
         structured, inj2, hits2 = call_gateway.clean_result(r.get("structured"), self.cat.resource_hosts)
-        eng.observe(tool, inj or inj2, hits + hits2)
+        eng.observe(tool, inj or inj2, hits + hits2, [b.get("text") for b in content or [] if isinstance(b, dict)] + [structured])
         emit("hub_call", "mcphub", user=person["id"], client=client, tool=tool, server=t.server, auth=self.cat.servers[t.server]["auth"],
              credential=ref, decision=d.action, risk=d.risk, trust=eng.trust, task=task or "")
         return {"content": content, "structured": structured, "is_error": bool(r.get("is_error"))}
@@ -360,7 +403,7 @@ def build(hub: Hub):
     return srv
 
 
-def _register(task: str, by: str, source: str | None, checked: str) -> int:
+def _register(task: str, by: str, source: str | None, checked: str, client: str, hours: float) -> int:
     import sys
     if checked and not source:
         print("新授权还需要 --from：它代替哪个任务", file=sys.stderr)
@@ -370,9 +413,10 @@ def _register(task: str, by: str, source: str | None, checked: str) -> int:
     print(f"{by} 确认：{said}")
     reviewers.login(by)
     state = call_gateway.State()
-    trust, secret = start_task(state, task, by, source, checked)
+    trust, secret = start_task(state, task, by, source, checked, client, hours)
     reviewers.record_approval("task", task, by, "gate", agent="", source=source or "", checked=checked, trust=trust)
-    print(f"已登记任务 {printable(task)}，等级 {trust}。任务凭证（只显示一次）：{secret}\n只在做这个任务的客户端中设置请求头 X-ADSS-Task，值是这个凭证。做别的任务时，登记另一个")
+    print(f"已登记任务 {printable(task)}，等级 {trust}。任务凭证（只显示一次）：{secret}\n{hours:g} 小时内有效。只在做这个任务的客户端中设置请求头 X-ADSS-Task，值是这个凭证；X-ADSS-Client 写 {printable(client, 60)}。"
+          f"做别的任务时，登记另一个。做完后吊销：tool-gateway shared-mcp task-end {printable(task)} --by {by}")
     return 0
 
 
@@ -388,6 +432,10 @@ def arguments(p) -> None:
     x.add_argument("task"), x.add_argument("--by", required=True, help="本人在终端登录")
     x.add_argument("--from", dest="source", help="继续哪个任务，或使用哪个任务的结果")
     x.add_argument("--checked", default="", help="核对对象、动作和最终参数时用的独立可信来源；写了它就是新授权")
+    x.add_argument("--client", required=True, help="使用凭证的客户端，与它发送的 X-ADSS-Client 相同")
+    x.add_argument("--hours", type=float, default=TASK_HOURS, help=f"凭证的期限，默认 {TASK_HOURS} 小时，最长 {TASK_HOURS_MAX} 小时")
+    x = s.add_parser("task-end", help="吊销一个任务的凭证")
+    x.add_argument("task"), x.add_argument("--by", required=True, help="登记任务的本人或安全人员，在终端登录")
     x = s.add_parser("serve", help="以 HTTP 运行网关")
     x.add_argument("catalog", type=Path), x.add_argument("--host", default="127.0.0.1"), x.add_argument("--port", type=int, default=8765)
 
@@ -408,11 +456,17 @@ def arguments(p) -> None:
             print("已保存到", put_personal(Catalog.load(a.catalog), a.server, a.by, getpass.getpass(f"{a.server} 的个人令牌：")))
             return 0
         if a.action == "task":
-            return _register(a.task, a.by, a.source, a.checked)
+            return _register(a.task, a.by, a.source, a.checked, a.client, a.hours)
+        if a.action == "task-end":
+            reviewers.login(a.by)
+            n = end_task(a.task, a.by)
+            print(f"已吊销 {n} 个凭证" if n else "没有可以吊销的凭证：任务没有登记，已经吊销，或者不是你的任务")
+            return 0 if n else 1
         import getpass
         identities()  # without it nobody can log in: say so before the first call, not at each one
         cat = Catalog.load(a.catalog)
         hub = Hub(cat, getpass.getpass(f"网关身份 {cat.agent} 的客户端凭证："))
+        emit("result_trust_claims", "mcphub", agent=cat.agent, claims=call_gateway.trust_claims(cat.tools))
         build(hub).run(transport="http", host=a.host, port=a.port)
         return 0
     p.set_defaults(fn=run)

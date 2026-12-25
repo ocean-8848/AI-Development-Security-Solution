@@ -16,12 +16,13 @@ from security_dashboard import read_only_console
 from tool_gateway import call_gateway
 from tool_testing.answers import REASONS
 from tool_testing.commands import start
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer"), ("cat", "reviewer"), ("own", "business")):
-        reviewers.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
+        seed(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
 
 
 def at(minutes: float) -> str:
@@ -65,6 +66,12 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
         "UC-25": [{"event": "human_approval", "time": at(60 * 12 * i), "approver": "sec", "kind": "document_release"} for i in range(10, 0, -1)],
         "UC-26": [{"event": "emergency_release", "component": "external", "time": at(60 * 24 * d), "team": f"t{d}", "reason": f"r{d}", "missing_check": "red-team"} for d in (80, 40, 1)],
+        "UC-36": [{"event": "gateway_use", "time": at(60 - i), "subject": "员工-1", "network": "198.51.100.0/24"} for i in range(20)] + [{"event": "gateway_use", "time": at(1), "subject": "员工-1", "network": "203.0.113.0/24"}],
+        "UC-37": [{"event": "gateway_use", "time": at(1), "subject": "员工-1", "tokens_in": 300_000, "tokens_out": 0}],
+        "UC-38": [{"event": "model_call", "time": at(1), "subject": "员工-1", "outside": True, "decision": "deny"}],
+        "UC-39": [{"event": "generated_code", "time": at(1), "agent": "cc", "rules": ["C007"], "kinds": ["code"], "where": ["call"]}],
+        "UC-40": [{"event": "human_approval", "time": at(60 * i), "approver": f"p{i % 4}", "approver_team": "boss", "kind": "document_release"} for i in range(20, 0, -1)],
+        "UC-41": [{"event": "human_approval", "time": at(60 * 24 * i), "approver": f"p{i}", "subject": "D-1", "kind": "document_release"} for i in (3, 2, 1)],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

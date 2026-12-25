@@ -4,6 +4,7 @@ import sys
 import pytest
 
 from human_approval import reviewers
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -12,7 +13,7 @@ PW = "correct horse battery"
 def staff():
     for pid, role in (("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance"), ("emp1", "employee"),
                       ("sec1", "security")):
-        reviewers.add(pid, pid.upper(), role, f"010-{pid}", PW)
+        seed(pid, pid.upper(), role, f"010-{pid}", PW)
 
 
 # ---------- 3. K22 out-of-band verification: who may set numbers, release and freeze ----------

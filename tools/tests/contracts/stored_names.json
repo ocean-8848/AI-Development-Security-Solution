@@ -17,6 +17,7 @@
   "case_steps(case_id TEXT, n INTEGER, step TEXT, status TEXT, result TEXT, undo TEXT, at TEXT, PRIMARY KEY(case_id, n))",
   "cases(id TEXT PRIMARY KEY, playbook TEXT, alert TEXT, params TEXT, by_ TEXT, opened REAL, contained REAL, state TEXT)",
   "check_evidence(n INTEGER PRIMARY KEY, digest TEXT)",
+  "check_runs(run TEXT PRIMARY KEY, digest TEXT, at REAL)",
   "decision_basis(decision TEXT PRIMARY KEY, provider TEXT, thresholds TEXT, effective REAL)",
   "decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version))",
   "decisions(id TEXT PRIMARY KEY, scenario TEXT, at REAL, subject TEXT, input TEXT, input_sha TEXT, evidence TEXT, model TEXT, prompt TEXT, ai_result TEXT, confidence REAL, route TEXT, reasons TEXT,\n final TEXT, state TEXT, seeded TEXT, seen REAL)",
@@ -38,14 +39,17 @@
   "gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name))",
   "gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool))",
   "gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL)",
+  "gw_backend_keys(user TEXT, key_hash TEXT, case_id TEXT, PRIMARY KEY(user, key_hash))",
   "gw_calls(caller TEXT, at REAL)",
   "gw_disabled(model TEXT PRIMARY KEY, reason TEXT)",
   "gw_sessions(session TEXT PRIMARY KEY, agent TEXT, trust TEXT, at REAL)",
   "gw_usage(day TEXT, caller TEXT, tokens INTEGER, PRIMARY KEY(day, caller))",
   "handovers(kind TEXT, item TEXT, from_person TEXT, to_person TEXT, by TEXT, at REAL)",
   "hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))",
-  "hub_tasks(digest TEXT PRIMARY KEY, task TEXT, person TEXT)",
+  "hub_task_credentials(digest TEXT PRIMARY KEY, task TEXT, person TEXT, role TEXT, client TEXT, issued REAL, expires REAL,\n revoked REAL)",
   "intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)",
+  "intent_exceptions(user TEXT, action TEXT, target TEXT, until REAL, person TEXT, reason TEXT, PRIMARY KEY(user, action, target))",
+  "intent_reviews(case_id TEXT PRIMARY KEY, verdict TEXT, events TEXT, person TEXT, note TEXT, at REAL)",
   "intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,\n asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL)",
   "jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,\n approver TEXT, until REAL)",
   "killed(moved_to_adss_db TEXT)",
@@ -61,11 +65,13 @@
   "oob_contacts(payee TEXT PRIMARY KEY, phone TEXT, verified_by TEXT, at REAL)",
   "oob_frozen(payee TEXT PRIMARY KEY, reason TEXT, at REAL)",
   "owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item))",
+  "payment_addresses(address TEXT PRIMARY KEY, note TEXT, by TEXT, at REAL)",
   "people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,\n active INTEGER DEFAULT 1)",
   "phish_reports(id TEXT PRIMARY KEY, reporter TEXT, sender TEXT, subject TEXT, digest TEXT, verdict TEXT, rules TEXT, state TEXT, at REAL, closed REAL, campaign TEXT)",
   "rag_banned(source TEXT, version TEXT, reason TEXT, PRIMARY KEY(source, version))",
   "rag_chunks(id TEXT PRIMARY KEY, doc TEXT, text TEXT, terms TEXT, size INTEGER)",
   "rag_docs(id TEXT PRIMARY KEY, source TEXT, title TEXT, level TEXT, trust TEXT, acl TEXT, state TEXT, note TEXT)",
+  "rag_judged_texts(digest TEXT, verdict TEXT, pieces TEXT, reason TEXT, PRIMARY KEY(digest, verdict))",
   "rag_lineage(doc TEXT, version TEXT, ref TEXT, PRIMARY KEY(doc, version, ref))",
   "rag_members(person TEXT, tenant TEXT, grp TEXT, PRIMARY KEY(person, tenant, grp))",
   "rag_memory(id TEXT PRIMARY KEY, person TEXT, text TEXT, at REAL)",
@@ -88,6 +94,7 @@
   "sess(id TEXT PRIMARY KEY, user TEXT, agent TEXT, given TEXT, inferred INTEGER, segment INTEGER, turns INTEGER, first REAL, last REAL)",
   "sess_calls(sess TEXT, action TEXT, asset TEXT, target TEXT)",
   "sess_heads(head TEXT PRIMARY KEY, sess TEXT)",
+  "sess_records(id TEXT PRIMARY KEY, at REAL)",
   "sess_seen(sess TEXT, digest TEXT, PRIMARY KEY(sess, digest))",
   "sess_turns(id TEXT PRIMARY KEY)",
   "sess_withheld(turn TEXT, id TEXT PRIMARY KEY, sess TEXT)",
@@ -244,8 +251,28 @@
    "gwlog"
   ],
   [
+   "gateway_keys_blocked",
+   "modelgw"
+  ],
+  [
+   "gateway_keys_unblocked",
+   "modelgw"
+  ],
+  [
+   "gateway_use",
+   "gwlog"
+  ],
+  [
+   "generated_code",
+   "(from a variable)"
+  ],
+  [
    "guard_auth_failed",
    "guard"
+  ],
+  [
+   "hook_decision",
+   "hook"
   ],
   [
    "hub_call",
@@ -261,6 +288,10 @@
   ],
   [
    "hub_task",
+   "mcphub"
+  ],
+  [
+   "hub_task_ended",
    "mcphub"
   ],
   [
@@ -281,6 +312,10 @@
   ],
   [
    "insight_case",
+   "insight"
+  ],
+  [
+   "insight_reviewed",
    "insight"
   ],
   [
@@ -388,6 +423,10 @@
    "verify"
   ],
   [
+   "payment_address_removed",
+   "codecheck"
+  ],
+  [
    "person_added",
    "people"
   ],
@@ -418,6 +457,10 @@
   [
    "playbook_undo",
    "playbook"
+  ],
+  [
+   "purge_error",
+   "intent"
   ],
   [
    "rag_acl_sync",
@@ -482,6 +525,10 @@
   [
    "registry_transfer",
    "registry"
+  ],
+  [
+   "result_trust_claims",
+   "mcphub"
   ],
   [
    "review_dropped",
@@ -618,6 +665,10 @@
   [
    "triage_reviewed",
    "triage"
+  ],
+  [
+   "two_people_refused",
+   "people"
   ]
  ],
  "sources": [
@@ -636,12 +687,15 @@
  ],
  "variables": [
   "ADSS_FONT",
+  "ADSS_GENERATED_CODE",
   "ADSS_GITLAB_ADMIN_TOKEN",
   "ADSS_GITLAB_TOKEN",
   "ADSS_GITLAB_WEBHOOK_SECRET",
   "ADSS_GUARD_TOKEN",
   "ADSS_HOME",
   "ADSS_INGEST_TOKEN",
+  "ADSS_LITELLM_ADMIN_KEY",
+  "ADSS_LITELLM_URL",
   "ADSS_LLM_API_KEY",
   "ADSS_LLM_BACKEND",
   "ADSS_LLM_BASE_URL",
@@ -695,6 +749,7 @@
   "adss:reviewer",
   "adss_policy",
   "x-adss-client",
+  "x-adss-device",
   "x-adss-session",
   "x-adss-task",
   "x-adss-trust"

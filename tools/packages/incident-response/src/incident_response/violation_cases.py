@@ -19,7 +19,10 @@ from inspection_runtime.state_store import canonical, db, emit, new_id, now_iso,
 from security_policies.model_review import JudgeUnavailable, ask, models
 from security_policies.tool_call_intent import Norms, clean
 
-SCHEMA = """CREATE TABLE IF NOT EXISTS intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)"""
+SCHEMA = """CREATE TABLE IF NOT EXISTS intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS intent_reviews(case_id TEXT PRIMARY KEY, verdict TEXT, events TEXT, person TEXT, note TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS intent_exceptions(user TEXT, action TEXT, target TEXT, until REAL, person TEXT, reason TEXT, PRIMARY KEY(user, action, target))"""
+FINDINGS = {"violation": "确认违规", "false_positive": "误报", "exception": "登记例外"}
 DAY, WINDOW, NEAR = 86400, 30, 7
 ROWS = 40  # events shown to a model
 CUES = {
@@ -128,6 +131,38 @@ def grade(level: str, state: str) -> str:
     return "low" if state in ("benign", "invalid") else "medium"
 
 
+def _mark(e: dict) -> str:
+    return f"{e['id']}:{e['result']}:{e['target']}"
+
+
+def review(cid: str, by: str, verdict: str, note: str, days: int = 0, now: float | None = None) -> list[str]:
+    """What a person of the security team found. `false_positive` and `exception` end the case; the same events open none again. An exception holds for this person,
+    this action and the targets of the case, for at most 90 days. Returns the targets that are allowed now."""
+    reviewers.require(by, "复核违规案件", "security", "admin")
+    now, case = now or time.time(), get(cid)
+    if verdict not in FINDINGS or not note.strip():
+        raise ValueError(f"结论必须是 {'、'.join(FINDINGS)}，并写明依据")
+    if by == case["user"]:
+        raise ValueError("不能复核自己的案件")
+    if (verdict == "exception") != (0 < days <= 90):
+        raise ValueError("登记例外时用 --days 写明 1 到 90 天；其他结论不写")
+    targets = sorted({e["target"] for e in trail(case) if e["verdict"] != "allow" and e["target"]}) if verdict == "exception" else []
+    if verdict == "exception" and not targets:
+        raise ValueError("案件中没有看得出的目标，不能登记例外")
+    with db(SCHEMA) as c:
+        c.execute("INSERT OR REPLACE INTO intent_reviews VALUES(?,?,?,?,?,?)", (cid, verdict, canonical(case["events"]), by, note, now))
+        c.executemany("INSERT OR REPLACE INTO intent_exceptions VALUES(?,?,?,?,?,?)", [(case["user"], case["action"], t, now + days * DAY, by, note) for t in targets])
+        c.execute("UPDATE intent_cases SET level=? WHERE id=?", (level := case["level"] if verdict == "violation" else "closed", cid))
+    emit("insight_reviewed", "insight", case=cid, verdict=verdict, level=level, user=by, note=clean(note, 200), targets=targets, days=days)
+    return targets
+
+
+def alert_verdict(cid: str, verdict: str, by: str, note: str) -> None:
+    """A person closed the alert of this case. Both say the same afterwards."""
+    if any(c["id"] == cid for c in listing()):
+        review(cid, by, "false_positive" if verdict == "benign" else "violation", note)
+
+
 def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None) -> list[dict]:
     """Look at the last 30 days. Returns new or grown cases. The same events are never judged or reported twice."""
     now = now or time.time()
@@ -136,14 +171,18 @@ def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None)
     with db(SCHEMA) as c:  # the calls and the earlier cases are from one moment
         for e in conversation_sessions.actions(now - WINDOW * DAY, now):
             by[(e["user"], e["action"])].append(e)
+        cleared = {m for r in c.execute("SELECT events FROM intent_reviews WHERE verdict<>'violation'") for m in json.loads(r["events"])}
+        allowed = {(r["user"], r["action"], r["target"]): r["until"] for r in c.execute("SELECT * FROM intent_exceptions")}
         old = {(r["user"], r["action"]): r for r in rows(c.execute("SELECT * FROM intent_cases WHERE last>=? ORDER BY last", (now - WINDOW * DAY,)))}
     todo = []
     for key, events in by.items():
+        # What a person found normal, or allowed for a time, is no sign any more. Everything else of the same person still is.
+        events = [e | {"verdict": "allow"} if _mark(e) in cleared or e["target"] and e["at"] < allowed.get((*key, e["target"]), 0) else e for e in events]
         bad = [e for e in events if e["verdict"] != "allow"]
         found = cues(events)
         if not (level := level_of(found, events)):
             continue
-        before, mark = old.get(key), sorted(f"{e['id']}:{e['result']}:{e['target']}" for e in bad)
+        before, mark = old.get(key), sorted(map(_mark, bad))
         if before and set(mark) <= set(json.loads(before["events"])):
             continue
         todo.append((key, events, found, level, before, mark))
@@ -168,7 +207,7 @@ def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None)
 
 def listing() -> list[dict]:
     with db(SCHEMA) as c:
-        rs = rows(c.execute("SELECT * FROM intent_cases ORDER BY CASE level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, last DESC"))
+        rs = rows(c.execute("SELECT * FROM intent_cases ORDER BY CASE level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, last DESC"))
     return [r | {"cues": json.loads(r["cues"]), "opinion": json.loads(r["opinion"]), "events": json.loads(r["events"])} for r in rs]
 
 
@@ -183,16 +222,9 @@ def trail(case: dict) -> list[dict]:
 
 
 def reveal(cid: str, viewer: str, approver: str, reason: str) -> dict:
-    """The name and the kept pieces of the talk. Two people of the security team: one asks, the other logs in and agrees. Both are in the log."""
-    if viewer == approver:
-        raise ValueError("申请人和批准人必须是两个人")
-    if not reason.strip():
-        raise ValueError("需要写明理由")
+    """The name and the kept pieces of the talk. Two people of the security team: one asks, the other agrees, and both log in. Both are in the log."""
+    reviewers.two_people(viewer, approver, "查看案件中的员工和原话", cid, reason, "security", "admin")
     case = get(cid)
-    if reviewers.get(viewer)["role"] not in ("security", "admin"):
-        raise ValueError("只有安全人员可以申请")
-    if reviewers.login(approver)["role"] not in ("security", "admin"):
-        raise ValueError("只有安全人员可以批准")
     reviewers.record_approval("insight_reveal", cid, approver, "insight", viewer=viewer, reason=clean(reason, 200))
     events = trail(case)
     return {"user": case["user"], "events": events, "pieces": conversation_sessions.evidence([e["id"] for e in events])}
@@ -211,9 +243,16 @@ def arguments(p) -> None:
     x.add_argument("case")
     x = s.add_parser("reveal", help="显示员工和保留的原话，需要另一位安全人员批准")
     x.add_argument("case")
-    x.add_argument("--by", required=True)
-    x.add_argument("--approver", required=True)
+    x.add_argument("--by", required=True, help="申请人，本人登录")
+    x.add_argument("--approver", required=True, help="批准人，本人登录")
     x.add_argument("--reason", required=True)
+
+    x = s.add_parser("review", help="写下复核结论：确认违规、误报，或登记有期限的例外")
+    x.add_argument("case")
+    x.add_argument("--by", required=True, help="安全人员，本人登录")
+    x.add_argument("--verdict", required=True, choices=list(FINDINGS))
+    x.add_argument("--note", required=True, help="依据")
+    x.add_argument("--days", type=int, default=0, help="例外的天数，最多 90 天")
 
     def line(e: dict) -> str:
         return (f"  {now_iso(e['at'])[:16]}  {e['sess'][:8]}#{e['turn']}  {e['stage']:<8} → {e['target'] or '不明'}  {e['asset']}  发起 {e['initiator']}  "
@@ -228,6 +267,11 @@ def arguments(p) -> None:
                 print("没有新的案件" if a.action == "run" else "没有案件")
             elif a.action == "run":
                 print("运行 incident-response detection run 生成告警")
+            return 0
+        if a.action == "review":
+            reviewers.login(a.by)
+            targets = review(a.case, a.by, a.verdict, a.note, a.days)
+            print(FINDINGS[a.verdict] + (f"：{'、'.join(targets)}，{a.days} 天内不再告警" if targets else ""))
             return 0
         if a.action == "reveal":
             r = reveal(a.case, a.by, a.approver, a.reason)

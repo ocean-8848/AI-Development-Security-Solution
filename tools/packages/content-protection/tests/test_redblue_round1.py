@@ -3,13 +3,14 @@ import pytest
 
 from content_protection import retrieval_access
 from human_approval import reviewers
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
 
 @pytest.fixture
 def tickets():
-    reviewers.add("ann", "ann", "employee", "1", PW)
+    seed("ann", "ann", "employee", "1", PW)
     retrieval_access.add_source("tickets", "main", "T4", "ann", max_level="L2")
     retrieval_access.add_source("wiki", "main", "T2", "ann")
     retrieval_access.set_groups("ann", "main", ["support"])

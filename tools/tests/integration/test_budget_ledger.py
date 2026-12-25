@@ -7,12 +7,13 @@ from action_verification import budget_ledger, out_of_band
 from human_approval import reviewers
 from nonhuman_identity import agent_identities
 from tool_testing.replacing import replace_everywhere
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def grant(monkeypatch):
     for pid in ('req','a1','a2','a3'):
-        reviewers.add(pid,pid,'business' if pid=='req' else 'finance','010-'+pid,'DemoPassphrase123!')
+        seed(pid,pid,'business' if pid=='req' else 'finance','010-'+pid,'DemoPassphrase123!')
     replace_everywhere(monkeypatch, agent_identities, 'check', lambda token, aud, scope: {'act':{'sub':token},'sub':token})
     return budget_ledger.grant('a1','bot','vendor','ACC','USD',10,7,int(time.time())+600)
 

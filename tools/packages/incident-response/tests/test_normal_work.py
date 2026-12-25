@@ -49,6 +49,24 @@ def test_the_same_reason_again_and_again():
     assert fired(ev) == {("UC-26", "reason|赶活动")}
 
 
+def test_people_who_share_the_exceptions_are_seen_as_a_team_and_by_the_object():
+    one = {"event": "human_approval", "kind": "document_release", "approver_team": "boss", "source": "wiki"}
+    shared = [{**e, "approver": f"p{i % 4}", "subject": f"d{i}"} for i, e in enumerate(often(20, days=0.3, **one))]
+    assert fired(shared) == {("UC-40", "approver_team|boss"), ("UC-40", "source|wiki")} and fired(shared[:19]) == set()
+    again = [{**e, "approver": f"p{i}", "subject": "D-1"} for i, e in enumerate(often(3, days=20, event="human_approval", kind="document_release"))]
+    assert fired(again) == {("UC-41", "subject|D-1")} and fired(again[:2]) == set()
+
+
+def test_a_task_counts_only_when_somebody_vouched_for_its_source():
+    task = {"event": "human_approval", "kind": "task", "approver": "ann"}
+    assert fired(often(12, **task, source="")) == set() and fired(often(10, **task, source="mail")) == {("UC-25", "ann")}
+
+
+def test_a_reason_is_the_same_with_other_spaces_and_signs():
+    ev = [{"time": at(60 * 24 * d), "component": "external", "event": "emergency_release", "reason": r} for d, r in ((70, "赶活动"), (40, "赶 活动！"), (1, "“赶活动”。"))]
+    assert fired(ev) == {("UC-26", "reason|赶活动")}
+
+
 def test_an_emergency_release_can_be_imported():
     line = json.dumps({"event": "emergency_release", "team": "app", "reason": "x", "missing_check": "red-team"})
     assert event_detection.ingest("\n".join([line] * 3)) == 3

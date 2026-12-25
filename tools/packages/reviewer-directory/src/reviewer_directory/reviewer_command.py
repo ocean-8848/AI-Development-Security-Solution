@@ -59,7 +59,7 @@ def arguments(p) -> None:
             first = getpass.getpass("设置口令：")
             if first != getpass.getpass("再输入一次："):
                 raise reviewers.PeopleError("两次输入不一致")
-            reviewers.add(a.id, a.name, a.role, a.phone, first, a.manager)
+            reviewers.add(a.id, a.name, a.role, a.phone, first, a.manager, a.by or "")
         elif a.action == "change-role":
             admin(a.by)
             left = settled(lambda: offboarding().change_role(a.id, a.role, a.by), lambda none: reviewers.change_role(a.id, a.role, a.by, none))
@@ -70,7 +70,7 @@ def arguments(p) -> None:
                 print(f"处理方法：nonhuman-identity offboarding list {a.id}")
         elif a.action == "deactivate":
             admin(a.by)
-            if left := settled(lambda: offboarding().deactivate(a.id), lambda none: reviewers.deactivate(a.id, none)):
+            if left := settled(lambda: offboarding().deactivate(a.id, a.by), lambda none: reviewers.deactivate(a.id, a.by, none)):
                 print(f"还有 {len(left)} 项没有核销，其中的身份和任务已不能使用。查看：nonhuman-identity offboarding list {a.id}")
         else:
             for r in reviewers.listing():

@@ -11,6 +11,7 @@ from security_policies import coding_rules
 from tool_gateway import call_gateway
 from tool_testing.answers import REASONS
 from tool_testing.scenes.plain import zone  # noqa: F401 - fixtures
+from tool_testing.people import seed
 
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
@@ -19,7 +20,7 @@ CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "techni
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 ZONES = ["Pacific/Kiritimati", "Asia/Shanghai", "UTC", "America/New_York", "Pacific/Honolulu"]

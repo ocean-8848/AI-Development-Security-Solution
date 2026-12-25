@@ -10,14 +10,15 @@ from human_approval import reviewers
 from model_gateway import model_routing
 from nonhuman_identity import agent_identities
 from tool_testing.answers import REASONS
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
 
 @pytest.fixture
 def l1gw(monkeypatch):
-    reviewers.add("sec", "sec", "security", "1", PW)
-    reviewers.add("dev", "dev", "employee", "1", PW)
+    seed("sec", "sec", "security", "1", PW)
+    seed("dev", "dev", "employee", "1", PW)
     base = {"owners": {"business": "x", "technical": "y"}, "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True,
             "max_operation_level": "R0"}
     asset_intake.approve(asset_intake.add({**base, "type": "app", "name": "qa", "max_data_level": "L1", "reads_t4": True, "kill_switch": "x"}), "sec")

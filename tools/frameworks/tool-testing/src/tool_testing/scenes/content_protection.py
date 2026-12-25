@@ -3,6 +3,7 @@ import pytest
 
 from content_protection import retrieval_access
 from human_approval import reviewers
+from tool_testing.people import seed
 
 
 def reimported(n=20):
@@ -22,7 +23,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def kb():
     for pid in ("ann", "bob", "eve"):
-        reviewers.add(pid, pid, "employee", "1", PW)
+        seed(pid, pid, "employee", "1", PW)
     retrieval_access.add_source("wiki", "main", "T2", "ann")
     retrieval_access.add_source("tickets", "main", "T4", "ann")
     retrieval_access.add_source("other", "tenant2", "T2", "eve")

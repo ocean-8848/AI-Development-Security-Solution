@@ -61,8 +61,8 @@ def refused(what, fn, *a, **k):
         return True
 
 
-for p, r in (("own", "business"), ("biz", "business"), ("chair", "admin"), ("ann", "employee"), ("bob", "reviewer"), ("sec", "security")):
-    reviewers.add(p, p, r, "13800000000", "correct horse battery")
+for p, r in (("chair", "admin"), ("own", "business"), ("biz", "business"), ("ann", "employee"), ("bob", "reviewer"), ("sec", "security")):
+    reviewers.add(p, p, r, "13800000000", "correct horse battery", by="chair")
 
 title("1 需求和设计（K24、K01）· 只展示发现")
 if LLM:

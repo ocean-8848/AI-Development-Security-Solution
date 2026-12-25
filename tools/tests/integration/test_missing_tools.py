@@ -9,6 +9,7 @@ import pytest
 
 from tool_testing.commands import start
 from tool_testing.places import TOOLS
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -22,7 +23,7 @@ def without(monkeypatch, capsys):
     """Run a command as in an environment that does not have these tools. A person who is asked for something at the terminal answers."""
     from human_approval import reviewers
     for pid, role in (("dev", "employee"), ("sec", "security"), ("fin", "finance"), ("boss", "admin")):
-        reviewers.add(pid, pid, role, "010-1", PW)
+        seed(pid, pid, role, "010-1", PW)
     monkeypatch.setattr("getpass.getpass", lambda prompt="": PW)
 
     def run(tools: str, *argv):

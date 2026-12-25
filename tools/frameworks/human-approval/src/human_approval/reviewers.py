@@ -28,7 +28,35 @@ def _hash(passphrase: str, salt: bytes) -> bytes:
     return hashlib.scrypt(passphrase.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-def add(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "") -> None:
+def require(by: str | None, what: str, *roles: str) -> dict:
+    """The caller of a step that not everybody may do: here now, and in one of these roles. The step itself asks, not only its command: code can call it
+    without the command. This reads the directory; that `by` is the person at the keyboard is what login() checks before."""
+    if not by:
+        raise PeopleError(f"{what}：必须写明由谁办理")
+    person = get(by)
+    if roles and person["role"] not in roles:
+        raise PeopleError(f"{what}：只有 {'、'.join(roles)} 可以办理，{by} 的角色是 {person['role']}")
+    return person
+
+
+def require_here(by: str | None, what: str, *roles: str) -> None:
+    """As require(), or the person at this terminal under the account of the operating system: a gateway on one's own computer has no directory."""
+    if not (by and by == getpass.getuser() and at_terminal()):
+        require(by, what, *roles)
+
+
+def add(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "", by: str = "") -> None:
+    """`by`: the admin who does it. Only the first person needs none, and that one is an admin."""
+    with db(SCHEMA) as c:
+        if c.execute("SELECT 1 FROM people").fetchone():
+            require(by, "增加人员", "admin")
+        elif role != "admin":
+            raise PeopleError("目录为空：第一个人必须是 admin")
+        _enter(pid, name, role, phone, passphrase, manager)
+
+
+def _enter(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "") -> None:
+    """Write the entry. add() decides whether that is allowed."""
     if role not in ROLES:
         raise PeopleError(f"角色必须是：{'、'.join(sorted(ROLES))}")
     if len(passphrase) < 12:
@@ -68,26 +96,30 @@ def listing() -> list[dict]:
         return rows(c.execute("SELECT id,name,role,phone,manager,active FROM people ORDER BY id"))
 
 
-def deactivate(pid: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
+def deactivate(pid: str, by: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
     """`unsettled` tells what the person leaves behind. It is asked afterwards, and the answer goes into the same event. Use offboarding.deactivate()."""
+    require(by, "停用人员", "admin")
     with db(SCHEMA) as c:
+        if not c.execute("SELECT 1 FROM people WHERE active=1 AND role='admin' AND id<>?", (pid,)).fetchone():  # `by` is an admin, so this is the same person
+            raise PeopleError("这是最后一名 admin。先增加另一名")
         c.execute("UPDATE people SET active=0 WHERE id=?", (pid,))
     left = unsettled(pid)
-    emit("person_deactivated", "people", user=pid, unsettled=[f"{x['kind']}:{x['id']}" for x in left])
+    emit("person_deactivated", "people", user=pid, by=by, unsettled=[f"{x['kind']}:{x['id']}" for x in left])
     return left
 
 
 def change_role(pid: str, role: str, by: str, unsettled: Callable[[str], list[dict]]) -> list[dict]:
     """The person stays, with another job. What rests on their yes in the old role stops to count at once, unless the new role may give it too.
     Nothing that they signed before gets more weight. `unsettled` as in deactivate(). Use offboarding.change_role()."""
+    require(by, "改变角色", "admin")
+    if by == pid:
+        raise PeopleError("不能改变自己的角色，由另一名 admin 办理")
     if role not in ROLES:
         raise PeopleError(f"角色必须是：{'、'.join(sorted(ROLES))}")
     old = get(pid)["role"]
     if role == old:
         raise PeopleError(f"{pid} 的角色已经是 {role}")
     with db(SCHEMA) as c:
-        if old == "admin" and not c.execute("SELECT 1 FROM people WHERE active=1 AND role='admin' AND id<>?", (pid,)).fetchone():
-            raise PeopleError("这是最后一名 admin。先增加另一名")
         c.execute("UPDATE people SET role=? WHERE id=?", (role, pid))
     left = unsettled(pid)
     emit("person_role_changed", "people", user=pid, role_before=old, role=role, by=by, unsettled=[f"{x['kind']}:{x['id']}" for x in left])
@@ -108,11 +140,12 @@ def exceptions_by(pid: str) -> list[dict]:
         return rows(c.execute("SELECT kind, item, owner, until FROM owner_exceptions WHERE by=? AND until>? ORDER BY kind, item", (pid, time.time())))
 
 
-def withdraw_exception(kind: str, item: str, reason: str) -> None:
+def withdraw_exception(kind: str, item: str, by: str, reason: str) -> None:
+    require(by, "撤回例外")
     with db(SCHEMA) as c:
         if not c.execute("DELETE FROM owner_exceptions WHERE kind=? AND item=?", (kind, item)).rowcount:
             raise PeopleError(f"没有这条例外：{kind}:{item}")
-    emit("exception_withdrawn", "people", item=f"{kind}:{item}", reason=reason)
+    emit("exception_withdrawn", "people", item=f"{kind}:{item}", user=by, reason=reason)
 
 
 def accountable(kind: str, item: str, owner: str) -> bool:
@@ -168,8 +201,10 @@ def human_confirms(phrase: str, prompt: str) -> bool:
 
 
 def record_approval(kind: str, subject: str, person: str, component: str, **fields) -> None:
-    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule."""
-    emit("human_approval", component, kind=kind, subject=subject, approver=person, **fields)
+    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule. `team`: whom the person reports to, so that UC-40 sees people who share."""
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT manager FROM people WHERE id=?", (person,)).fetchone()
+    emit("human_approval", component, kind=kind, subject=subject, approver=person, approver_team=(r["manager"] or "") if r else "", **fields)
 
 
 def login(pid: str) -> dict:
@@ -180,3 +215,19 @@ def login(pid: str) -> dict:
     if not person:
         raise PeopleError("口令错误，或账号已锁定")
     return person
+
+
+def two_people(by: str, approver: str, what: str, item: str, reason: str, *roles: str) -> None:
+    """A step that shows who somebody is, or what they said: one person asks, another one agrees, and both log in here. A refusal is in the log too."""
+    try:
+        if not reason.strip():
+            raise PeopleError(f"{what}：需要写明理由")
+        for who in (by, approver):
+            require(who, what, *roles)
+        if by == approver:
+            raise PeopleError(f"{what}：申请人和批准人必须是两个人")
+        for who in (by, approver):
+            login(who)
+    except PeopleError as e:
+        emit("two_people_refused", "people", step=what, item=item, user=by or "", approver=approver or "", reason=str(e))
+        raise

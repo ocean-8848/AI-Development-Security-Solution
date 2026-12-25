@@ -16,6 +16,7 @@ from tool_gateway import call_gateway, shared_mcp_gateway
 from tool_testing.scenes.combined import hub  # noqa: F401 - fixtures
 from tool_testing.scenes.model_gateway import gw  # noqa: F401 - fixtures
 from tool_testing.scenes.nonhuman_identity import bot  # noqa: F401 - fixtures
+from tool_testing.people import seed, somebody
 
 
 def login(pid):
@@ -25,7 +26,7 @@ def login(pid):
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 step = lambda case, do: next(s for s in containment.show(case)["steps"] if json.loads(s["step"]).get("do") == do)
@@ -117,7 +118,7 @@ def test_a_step_that_a_person_confirmed_opens_again_when_the_thing_runs_again(st
     s.end(rid)
     containment.finish(case, step(case, "kill_agent")["n"], "sec", "看过，已停")
     assert step(case, "kill_agent")["status"] == "done"
-    s.resume("bot", case)
+    s.resume("bot", somebody(), case)
     containment.verify(case, "sec")
     assert step(case, "kill_agent")["status"] == "issued"
 

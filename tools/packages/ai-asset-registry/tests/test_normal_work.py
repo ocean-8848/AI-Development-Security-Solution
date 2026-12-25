@@ -4,6 +4,7 @@ import pytest
 from ai_asset_registry import asset_intake
 from human_approval import reviewers
 from tool_testing.answers import REASONS
+from tool_testing.people import seed
 
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
@@ -12,7 +13,7 @@ CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "techni
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 PW = "correct horse battery"
@@ -21,7 +22,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def three(staff):  # noqa: F811
     for p, r in (("biz2", "business"), ("ciso", "admin")):
-        reviewers.add(p, p, r, "1", PW)
+        seed(p, p, r, "1", PW)
 
 
 def report(run="RUN-1", findings=()):
@@ -40,8 +41,21 @@ def test_another_report_needs_the_signatures_again(three, change):
     if change == "back to an old one":
         say(report("RUN-2")), say(report())
     else:
-        say(report("RUN-2" if change == "run" else "RUN-1", [low] if change == "finding" else []), "2" if change == "build" else "1")
+        say(report("RUN-2", [low] if change == "finding" else []), "2" if change == "build" else "1")
     assert asset_intake.lapsed_approvals(aid) == ["sec"]
+
+
+@pytest.mark.parametrize("other", ["finding", "build", "target"])
+def test_the_number_of_a_run_belongs_to_one_report(three, other):
+    aid, second = (asset_intake.add(CARD | {"name": n, "public": True, "required_checks": ["ci"]}) for n in ("one", "two"))
+    r = report(findings=[{"severity": "HIGH", "title": "x", "control": "OUT-07"}])
+    assert asset_intake.record_check(aid, "ci", "app", r["findings"], evidence=r, build="1")
+    r2 = report() if other == "finding" else r
+    for a in (aid, second):  # a clean report under the number of the failed one
+        with pytest.raises(asset_intake.AssetError, match="运行编号"):
+            asset_intake.record_check(a, "ci", "other" if other == "target" else "app", r2["findings"], evidence=r2, build="2" if other == "build" else "1")
+    assert asset_intake.record_check(second, "ci", "app", r["findings"], evidence=r, build="1"), "one report about two assets"
+    assert not asset_intake.record_check(aid, "ci", "app", [], evidence=report("RUN-2"), build="1")
 
 
 @pytest.mark.parametrize("field,value", [("model", "new"), ("owners", {"business": "biz", "technical": "ann"}), ("purpose", "换了用途"), ("department", "B"), ("vendor_max_data_level", "L3"),

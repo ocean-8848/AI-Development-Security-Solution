@@ -6,6 +6,7 @@ import pytest
 from action_verification import out_of_band
 from human_approval import reviewers
 from inspection_runtime.state_store import db
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -14,7 +15,7 @@ PW = "correct horse battery"
 def staff():
     for pid, role in (("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance"), ("emp1", "employee"),
                       ("sec1", "security")):
-        reviewers.add(pid, pid.upper(), role, f"010-{pid}", PW)
+        seed(pid, pid.upper(), role, f"010-{pid}", PW)
 
 
 SUB = {"payee": "AcmeVendor", "account": "ACC-1", "amount": 8000}

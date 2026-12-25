@@ -5,6 +5,7 @@ Checked against the output of LiteLLM 1.113.0 for /v1/chat/completions, /v1/mess
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import time
@@ -12,8 +13,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from inspection_runtime.state_store import emit, timestamp
-from security_policies import tool_call_intent
+from inspection_runtime.state_store import emit, now_iso, timestamp
+from security_policies import generated_code_inspection, tool_call_intent
 from . import conversation_sessions
 
 SESSION_HEADERS = ("x-claude-code-session-id", "x-session-id", "session_id", "session-id")
@@ -168,16 +169,67 @@ def parse(rec: dict) -> Turn | None:
     msgs = body if kind == "chat" else from_messages(body) if kind == "messages" else from_responses(body)
     more = rec["adss"] if isinstance(rec.get("adss"), dict) else {}
     rid = str(more.get("response_id") or (answer.get("id") if isinstance(answer, dict) else "") or rec.get("id") or "")
-    return Turn(str(user), str(agent or "gateway"), given[:200], msgs, _answer(answer), _when(at), rid, str(prev or "") if kind == "responses" else "",
-                {"blocked": more.get("blocked") is True, "shown": more["shown"] if isinstance(more.get("shown"), str) else ""})
+    return Turn(str(user), conversation_sessions.key_name(str(agent)) if agent else "gateway", given[:200], msgs, _answer(answer), _when(at), rid, str(prev or "") if kind == "responses" else "",
+                {"blocked": more.get("blocked") is True, "judged": "blocked" in more, "shown": more["shown"] if isinstance(more.get("shown"), str) else ""})
+
+
+def _code(rec, mode: str, subject: str = "", agent: str = "") -> list[dict]:
+    """Malicious code and payment addresses in this answer. Returns the hits for which it must not go out."""
+    try:
+        hits = generated_code_inspection.inspect_answer(_answer(rec.get("response") if isinstance(rec, dict) else None))
+    except (Unreadable, KeyError, TypeError, AttributeError, IndexError):
+        return []
+    return hits if generated_code_inspection.report(hits, "gwlog", mode, subject=subject, agent=agent) else []
+
+
+def _network(address) -> str:
+    try:
+        ip = ipaddress.ip_address(str(address or "").split(",")[0].strip())
+    except ValueError:
+        return ""
+    return str(ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 48}", strict=False))
+
+
+def _skills(answer: dict) -> list[str]:
+    """Claude Code loads a Skill with a tool call of that name. Only the name is kept."""
+    out = set()
+    for t in answer.get("tool_calls") or []:
+        f = t.get("function") if isinstance(t, dict) and isinstance(t.get("function"), dict) else {}
+        try:
+            args = json.loads(f.get("arguments") or "{}") if f.get("name") == "Skill" else {}
+        except (ValueError, TypeError):
+            continue
+        if isinstance(args, dict) and (name := args.get("skill") or args.get("command")):
+            out.add(tool_call_intent.clean(str(name), 64))
+    return sorted(out)
+
+
+def _use(rec: dict, skills: list[str]) -> bool:
+    """Who used how much, from which network, with which Skill: what the rules for stolen keys need, and nothing of the talk. False: the record does not say."""
+    u = rec.get("usage") if isinstance(rec.get("usage"), dict) else rec
+    meta = u.get("metadata") if isinstance(u.get("metadata"), dict) else {}
+    user, alias = meta.get("user_api_key_user_id"), meta.get("user_api_key_alias")
+    count = lambda k: v if isinstance(v := u.get(k), int) and not isinstance(v, bool) and v > 0 else 0
+    key = str(meta.get("user_api_key_hash") or "")[:12]
+    network = _network(u.get("requester_ip_address") or meta.get("requester_ip_address"))
+    if not (user or key) or not (count("prompt_tokens") or count("completion_tokens") or network or skills):
+        return False
+    emit("gateway_use", "gwlog", subject=conversation_sessions.pseudonym(str(user or f"key:{key}")), agent=conversation_sessions.key_name(str(alias or key)),
+         model=tool_call_intent.clean(str(u.get("model") or ""), 100), tokens_in=count("prompt_tokens"), tokens_out=count("completion_tokens"), network=network, skills=skills,
+         called_at=now_iso(_when(u.get("startTime"))))
+    return True
 
 
 def take(norms: tool_call_intent.Norms, recs: list[dict]) -> Counter:
     """Store records in the order in which they happened. One bad record does not stop the others; the counts say what was left out."""
     n, turns = Counter(), []
     for r in recs:
+        if isinstance(r, dict) and set(r) == {"usage"}:  # the plug-in in enforce mode sends the turn apart
+            n["用量" if _use(r, []) else "无法使用：用量记录不完整"] += 1
+            continue
         if let_through(norms, r):
             n["未经判断放行"] += 1
+            _code(r, "observe")
             continue
         try:
             t = parse(r)
@@ -189,17 +241,21 @@ def take(norms: tool_call_intent.Norms, recs: list[dict]) -> Counter:
             if t is None:
                 n["不是对话"] += 1
             else:
-                turns.append(t)
-    for t in sorted(turns, key=lambda t: t.at):
+                turns.append((t, r))
+    for t, r in sorted(turns, key=lambda x: x[0].at):
         got = conversation_sessions.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog",
                              enforce=t.extra["blocked"], ahead=t.extra["shown"])
         n["重复" if got is None else "已处理"] += 1
+        if got is not None:
+            _use(r, _skills(t.answer))
+        if got is not None and not t.extra["judged"]:
+            _code(r, "observe", conversation_sessions.pseudonym(t.user), t.agent)
     if len(recs) > 1 or any(k.startswith("无法使用") for k in n):  # one good record at a time is the normal case and needs no line
         emit("gateway_import", "gwlog", counts=dict(n))
     return n
 
 
-def decide(norms: tool_call_intent.Norms, rec: dict) -> dict:
+def decide(norms: tool_call_intent.Norms, rec: dict, code_mode: str = "observe") -> dict:
     """Judge one answer before the client gets it, and store the turn. `adss.shown` is the text that is with the client already."""
     more = rec["adss"] if isinstance(rec, dict) and isinstance(rec.get("adss"), dict) else {}
     shown = more["shown"] if isinstance(more.get("shown"), str) else ""
@@ -210,7 +266,10 @@ def decide(norms: tool_call_intent.Norms, rec: dict) -> dict:
     except (Unreadable, KeyError, TypeError, AttributeError, IndexError):
         # The client wrote the request. One that cannot be read must not be a way around the rules: the answer is judged alone.
         found = tool_call_intent.check_calls(norms, _answer(rec.get("response") if isinstance(rec, dict) else None).get("tool_calls"))
-        return _verdict(found, shown)
+        return _verdict(found, shown, _code(rec, code_mode))
+    code = _code(rec, code_mode, conversation_sessions.pseudonym(t.user), t.agent)
+    if code:
+        t.answer = generated_code_inspection.refusal(code, shown)  # this is what the client gets and sends back
     try:
         found = conversation_sessions.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog", enforce=True, ahead=shown)
     except Exception as e:  # the rules need no database: a broken one does not open the gate
@@ -218,10 +277,12 @@ def decide(norms: tool_call_intent.Norms, rec: dict) -> dict:
         found = None
     if found is None:
         found = tool_call_intent.check_calls(norms, t.answer.get("tool_calls"))
-    return _verdict(found, shown)
+    return _verdict(found, shown, code)
 
 
-def _verdict(found: list[dict], shown: str) -> dict:
+def _verdict(found: list[dict], shown: str, code: list[dict]) -> dict:
+    if code:
+        return {"verdict": "block", "message": generated_code_inspection.refusal(code, shown)["content"][len(shown) if shown.strip() else 0:]}
     if not any(e["verdict"] == "block" for e in found):
         return {"verdict": "allow"}
     return {"verdict": "block", "message": tool_call_intent.refusal(found, shown)["content"][len(shown) if shown.strip() else 0:]}
@@ -262,7 +323,7 @@ def load(path: Path, norms: tool_call_intent.Norms) -> Counter:
     return n
 
 
-def app(norms: tool_call_intent.Norms, token: str, port: int | None = None):
+def app(norms: tool_call_intent.Norms, token: str, port: int | None = None, code_mode: str = "observe"):
     """POST /v1/ingest stores records; POST /v1/decide also says whether an answer may go to the client. A raw record lives in memory only while it is parsed."""
     import hmac
 
@@ -301,7 +362,7 @@ def app(norms: tool_call_intent.Norms, token: str, port: int | None = None):
         if no:
             return no
         try:
-            return JSONResponse(await run_in_threadpool(decide, norms, v))
+            return JSONResponse(await run_in_threadpool(decide, norms, v, code_mode))
         except (Unreadable, KeyError, TypeError, AttributeError, IndexError) as e:  # no verdict: the gateway does what its setting for failures says
             return JSONResponse({"error": str(e) if isinstance(e, Unreadable) else "格式错误"}, 422)
 

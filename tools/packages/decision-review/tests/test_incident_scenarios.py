@@ -3,6 +3,7 @@ import pytest
 
 from decision_review import decision_records
 from human_approval import reviewers
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -10,7 +11,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def staff():
     for pid, role in (("sec", "security"), ("sec2", "security"), ("own", "business"), ("bob", "reviewer"), ("cat", "reviewer"), ("emp", "employee"), ("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance")):
-        reviewers.add(pid, pid, role, "13800000000", PW)
+        seed(pid, pid, role, "13800000000", PW)
 
 
 SPEC = {"id": "claims", "autonomy": "A3", "level": "S2", "reversible": True, "owner": "own", "outcomes": ["批准", "拒绝"], "min_confidence": 0.8}

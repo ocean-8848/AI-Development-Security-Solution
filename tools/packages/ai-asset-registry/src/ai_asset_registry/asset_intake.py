@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS approval_basis(asset TEXT, person TEXT, basis TEXT, P
 CREATE TABLE IF NOT EXISTS signature_basis(risk TEXT, person TEXT, item TEXT, PRIMARY KEY(risk, person, item));
 CREATE TABLE IF NOT EXISTS asset_checks(n INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, name TEXT, target TEXT, blocking TEXT, review INTEGER,
  by TEXT, at REAL, counted INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS check_evidence(n INTEGER PRIMARY KEY, digest TEXT);"""
+CREATE TABLE IF NOT EXISTS check_evidence(n INTEGER PRIMARY KEY, digest TEXT);
+CREATE TABLE IF NOT EXISTS check_runs(run TEXT PRIMARY KEY, digest TEXT, at REAL);"""
 # GOV-12: only words about the asset for people. They decide neither the level nor who answers for it. Every other field sends the asset back to review
 # when its value changes, also one that the program does not know.
 DESCRIPTIVE = ("description", "notes", "tags", "links")
@@ -217,7 +218,8 @@ def record_check(aid: str, name: str, target: str, findings: list[dict], by: str
     """Keep the result of a check with the asset it is about. `findings` are dicts with severity, title and control. The next approval reads
     the latest result of every name, so a retest under the same name replaces a failure. Returns whether the check blocks an approval.
     `evidence`: the whole report, with the number of its run; `build`: what was checked. The same evidence sent again is the same result, and
-    signatures for it stay. Only the latest result counts for that: a result that comes back after another one is a new one."""
+    signatures for it stay. Only the latest result counts for that: a result that comes back after another one is a new one.
+    The number of a run belongs to one content: the first report that arrives with it. Another content under that number is refused, for every asset."""
     a = get(aid)
     if not name.strip():
         raise AssetError("检查需要名称")
@@ -239,6 +241,10 @@ def record_check(aid: str, name: str, target: str, findings: list[dict], by: str
     by = by or f"{getpass.getuser()}（操作系统账号，没有登录）"
     with db(SCHEMA) as c:
         digest = sha(canonical([target, findings, evidence, build]))
+        if run := str((evidence or {}).get("run") or ""):
+            c.execute("INSERT OR IGNORE INTO check_runs VALUES(?,?,?)", (run, digest, time.time()))
+            if c.execute("SELECT digest FROM check_runs WHERE run=?", (run,)).fetchone()["digest"] != digest:
+                raise AssetError(f"运行编号 {run[:60]} 已经属于另一份报告，或同一份报告对应的构建不同。重新运行检查，得到新的编号")
         last = c.execute("SELECT n, digest FROM asset_checks LEFT JOIN check_evidence USING(n) WHERE asset=? AND name=? ORDER BY n DESC LIMIT 1", (a["id"], name)).fetchone()
         repeated = bool(last) and last["digest"] == digest
         if not repeated:
@@ -390,6 +396,7 @@ def _reword(a: dict, card: dict) -> None:
 
 def approve(aid: str, person: str, shown: str = "") -> str:
     """Returns the new state. The caller has authenticated `person`. `shown`: the basis() of what the person saw; when it differs by now, nobody approved it."""
+    reviewers.require(person, "批准资产")
     with db(SCHEMA):  # the card and the results that are judged are the ones that get approved
         return _approve(get(aid), person, shown)
 
@@ -437,6 +444,7 @@ def lapsed_approvals(aid: str) -> list[str]:
 def set_state(aid: str, state: str, by: str) -> None:
     if state not in ("rejected", "retired", "suspended"):
         raise AssetError("状态无效")
+    reviewers.require(by, "改变资产状态")
     a = get(aid)
     with db(SCHEMA) as c:
         c.execute("UPDATE assets SET state=? WHERE id=?", (state, a["id"]))
@@ -446,6 +454,7 @@ def set_state(aid: str, state: str, by: str) -> None:
 
 def accept_risk(aid: str, control: str, text: str, compensating: str, person: str, days: int) -> str:
     """Write a risk acceptance with its first signature. It covers a gap only after everybody in SIGNERS has signed (sign_risk)."""
+    reviewers.require(person, "接受风险")
     a = get(aid)
     if not text.strip() or not compensating.strip():
         raise AssetError("风险接受必须写明理由和补偿控制（GOV-07）")
@@ -478,6 +487,7 @@ def risk(rid: str) -> dict:
 
 def sign_risk(rid: str, person: str, shown: str = "") -> list[str]:
     """Add one signature for the card and the results of today. Returns who still has to sign. The caller has authenticated `person`. `shown` as in approve()."""
+    reviewers.require(person, "签署风险接受")
     with db(SCHEMA) as c:
         r = risk(rid)
         if shown and shown != basis(r["asset"]):

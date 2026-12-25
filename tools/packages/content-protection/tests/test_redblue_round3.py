@@ -1,6 +1,5 @@
 """Red-blue round 3: each attack the red team reproduced, and the normal use the fix must still let through."""
 import io
-import time
 import zipfile
 
 import pytest
@@ -8,6 +7,7 @@ from starlette.testclient import TestClient
 
 from content_protection import content_guard, data_classification
 from inspection_runtime.state_store import Audit
+from tool_testing.growth import assert_linear
 
 TOKEN = "g" * 24
 
@@ -66,22 +66,20 @@ def test_bad_office_xml_fails_closed(tmp_path, xml):
 
 
 def test_docx_with_many_lt_signs_is_linear(tmp_path):
-    p = tmp_path / "a.docx"
-    p.write_bytes(_docx("<" * 10_000_000))
-    assert len(p.read_bytes()) < 50_000
-    t = time.time()
-    assert data_classification.extract(p) is None
-    assert time.time() - t < 3
+    def run(n):
+        p = tmp_path / f"{n}.docx"
+        p.write_bytes(_docx("<" * n))
+        assert len(p.read_bytes()) < 50_000 and data_classification.extract(p) is None
+        return lambda: data_classification.extract(p)
+    assert_linear(run, 10_000_000)
 
 
 def test_large_valid_docx_is_linear():
-    took = []
-    for n in (100_000, 200_000):
+    def run(n):
         data = _docx(f"<w:document {W}><w:body>" + "<w:p><w:r><w:t>hello world</w:t></w:r></w:p>" * n + "</w:body></w:document>")
-        t = time.time()
         assert data_classification.office_text(data).count("hello world") == n
-        took.append(time.time() - t)
-    assert took[1] < 10 and took[1] < took[0] * 3 + 0.5, took
+        return lambda: data_classification.office_text(data)
+    assert_linear(run, 200_000)
 
 
 def test_office_text_keeps_the_reading_order():
@@ -112,6 +110,7 @@ def test_exact_match_with_spaces():
 
 def test_exact_match_is_linear():
     data_classification.register_table("customers", "name,phone\nJohn Smith,138 0013 8000\n", "phone", ["name"], "L3")
-    t = time.time()
-    data_classification.match_rows("ab " * 300_000)
-    assert time.time() - t < 15
+    def run(n):
+        text = "ab " * n
+        return lambda: data_classification.match_rows(text)
+    assert_linear(run, 300_000)

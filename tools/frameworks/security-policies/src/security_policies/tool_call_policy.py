@@ -39,11 +39,22 @@ class ToolPolicy:
     records_arg: str | None = None      # a number, or a list that is counted; compared with limits.records_per_call
     store: str | None = None            # the memory or other store that agents write to and this tool uses. "none": the tool uses no such store
     repeatable: bool = False            # the same call once more has no new effect: an idempotency key, or an environment made for one run
+    references: dict = field(default_factory=dict)  # argument -> the tool that tells which version it leads to now, "fixed" (it cannot change), or "none" (nobody can tell)
+    free_text: list[str] = field(default_factory=list)  # result fields that hold what other people wrote: with one of them, the result is T4
 
 
-DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store", "repeatable")
+DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store", "repeatable", "references", "free_text")
 REPEAT_MINUTES, REPEAT_USES = 10, 2          # AGT-14: how long, and how many times, one approval also covers exactly the same call
 REPEAT_MAX = 60, 5
+FIXED, UNRESOLVED = "fixed", "none"
+# Arguments that name a thing whose content can change under the same name. One that is not declared in `references` counts as UNRESOLVED
+_REFERENCE = re.compile(r"(?:^|_)(?:branch|ref|tag|path|file|filename|url|uri|link|image|template|script)$", re.I)
+
+
+def references(tp, args: dict) -> dict[str, str]:
+    """argument -> how to find out the version that it leads to, for every argument of this call that is a reference."""
+    named = {k: UNRESOLVED for k, v in args.items() if _REFERENCE.search(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", str(k))) or isinstance(v, str) and re.match(r"\w+://", v)}
+    return {k: how for k, how in (named | {k: v for k, v in tp.references.items() if k in args}).items() if how != FIXED}
 
 
 def check_facts(name: str, tp) -> None:
@@ -62,6 +73,10 @@ def check_facts(name: str, tp) -> None:
                 raise PolicyError(f"{name}：{k} 的 not_match 不是有效的正则表达式") from e
         elif v is not None and not isinstance(v, bool):
             raise PolicyError(f"{name}：{k} 必须是 true、false 或规则")
+    if not isinstance(tp.references, dict) or not all(isinstance(k, str) and isinstance(v, str) and (v in (FIXED, UNRESOLVED) or "." in v) for k, v in tp.references.items()):
+        raise PolicyError(f"{name}：references 写成 参数: 解析版本的工具，或 {FIXED}、{UNRESOLVED}")
+    if not isinstance(tp.free_text, list) or not all(isinstance(x, str) and x for x in tp.free_text):
+        raise PolicyError(f"{name}：free_text 必须是返回字段名的列表")
     if tp.change is not None and tp.change not in CHANGES:
         raise PolicyError(f"{name}：change 必须是 {'、'.join(CHANGES)}")
     for k in ("amount_arg", "records_arg", "store"):
@@ -76,6 +91,14 @@ def check_facts(name: str, tp) -> None:
                                     (tp.amount_arg, "amount_arg"), (getattr(tp, "daily_sum", None), "daily_sum")) if yes]
     if tp.repeatable and again:
         raise PolicyError(f"{name}：声明互相矛盾：repeatable 说明重复执行没有新的影响，但 {'、'.join(again)} 说明每次都有影响")
+
+
+def check_references(tools: dict) -> None:
+    """The tool that tells a version only reads, and it is on the list like every other tool."""
+    for name, tp in tools.items():
+        for arg, how in tp.references.items():
+            if how not in (FIXED, UNRESOLVED) and (how not in tools or tools[how].risk > "R1" or tools[how].writes):
+                raise PolicyError(f"{name}：references 中 {arg} 的解析工具 {how} 必须在清单中，并且只读（R0 或 R1）")
 
 
 def repeat_limits(limits: dict) -> tuple[float, int]:
@@ -127,6 +150,7 @@ class Policy:
                     raise PolicyError(f"{name}：escalate 需要 arg、to，以及 gt 或 not_match 之一")
             if name.partition(".")[0] not in raw["servers"]:
                 raise PolicyError(f"{name}：没有对应的 Server")
+        check_references(tools)
         trust = raw.get("initial_trust", "T1")
         if trust not in MATRIX:
             raise PolicyError("initial_trust 无效")

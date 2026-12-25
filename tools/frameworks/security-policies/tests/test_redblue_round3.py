@@ -1,9 +1,9 @@
 """Red-blue round 3: each attack the red team reproduced, and the normal use the fix must still let through."""
-import time
 
 import pytest
 
 from security_policies import content_inspection
+from tool_testing.growth import assert_linear
 
 
 # ---------- 2. K08 guard: HTML5 comments, srcdoc, unclosed quotes, CSS; the HTTP service ----------
@@ -35,7 +35,7 @@ def test_normal_html_and_css_stay():
 
 @pytest.mark.parametrize("unit", ["<!-->", "<!--->", '<a title="', "url(/*", "/*", "\\75 ", '<iframe srcdoc="', "<style>@import /*"])
 def test_one_megabyte_of_round3_shapes_is_linear(unit):
-    text = unit * (1_000_000 // len(unit))
-    t = time.time()
-    content_inspection.strip_external_resources(text, [])
-    assert time.time() - t < 3, unit
+    def run(n):
+        text = unit * (n // len(unit))
+        return lambda: content_inspection.strip_external_resources(text, [])
+    assert_linear(run, 1_000_000)

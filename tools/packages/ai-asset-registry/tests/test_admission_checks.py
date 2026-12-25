@@ -7,6 +7,7 @@ from ai_asset_registry import asset_intake
 from human_approval import reviewers
 from inspection_runtime.state_store import db, today
 from tool_testing.answers import REASONS
+from tool_testing.people import seed
 
 CARD = {"name": "helper", "type": "app", "owners": {"business": "own", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R0", "public": False,
         "affects_people_or_money": False, "in_business_process": True, "reasons": REASONS, "reads_t4": False, "kill_switch": True}
@@ -16,7 +17,7 @@ STOP = [{"severity": "HIGH", "title": "端口对所有网卡开放", "control": 
 @pytest.fixture
 def aid():
     for p, r in (("own", "business"), ("sec", "security")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
     return asset_intake.add(CARD)
 
 
@@ -28,7 +29,7 @@ def test_a_retest_under_another_name_does_not_replace_the_failure(aid):
 
 
 def test_a_required_check_without_a_result_is_not_a_pass():
-    reviewers.add("sec", "sec", "security", "13800000000", "correct horse battery")
+    seed("sec", "sec", "security", "13800000000", "correct horse battery")
     aid = asset_intake.add({**CARD, "required_checks": ["deployment"]})
     with pytest.raises(asset_intake.AssetError, match="必需的检查 deployment 没有结果"):
         asset_intake.approve(aid, "sec")
@@ -37,7 +38,7 @@ def test_a_required_check_without_a_result_is_not_a_pass():
 
 
 def test_a_signed_risk_acceptance_is_the_exception_and_its_end_ends_the_approval(aid):
-    reviewers.add("biz", "biz", "business", "13800000001", "correct horse battery")
+    seed("biz", "biz", "business", "13800000001", "correct horse battery")
     asset_intake.record_check(aid, "deployment", "x", STOP)
     rid = asset_intake.accept_risk(aid, "CLD-09", "供应商下周修复", "只在内网开放", "biz", 7)
     with pytest.raises(asset_intake.AssetError):

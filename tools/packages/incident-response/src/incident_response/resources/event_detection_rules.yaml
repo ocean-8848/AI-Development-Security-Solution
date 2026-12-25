@@ -83,7 +83,7 @@
       - {event: automation_run, owner_active: {not: true}, exception: {nonempty: false}}
 # Written by `decision-review monitor <场景>`. A correct new policy also moves the results, so a person compares them and there is no playbook.
 - {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, group: [scenario, doc], where: {event: knowledge_shift}}
-- {id: UC-23, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], where: {event: insight_case, component: insight, level: [high, medium]}}
+- {id: UC-23, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], playbook: violation-containment, where: {event: insight_case, component: insight, level: [high, medium]}}
 # Written by K12 at every token that it issues after the review of the asset was due. A person completes the review, so there is no playbook.
 - {id: UC-24, title: 资产复审已到期，身份仍在宽限期内取得令牌, severity: medium, type: match, group: [agent], where: {event: identity_grace}}
 # The two rules below look at the ways around the normal process, each of them allowed. Often is not wrong by itself, so a person reviews the process and there is no
@@ -98,7 +98,8 @@
   window: 604800
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install]}
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, empty_store]}
+      - {event: human_approval, kind: task, source: {nonempty: true}}  # somebody said that a source from outside was checked
       - {event: playbook_step, by_hand: true, status: done, step: {not: manual}}
 # UC-26: emergency_release is what the release or ticket system exports: team, reason, missing_check. Three times the same one is the limit of GOV-11.
 - id: UC-26
@@ -108,10 +109,43 @@
   group: [finding, object]
   count: 3
   window: 7776000
-  each: {team: "", reason: "", missing_check: "", control: "", source: ""}
+  each: {team: "", reason: "", reason_code: "", missing_check: "", control: "", source: ""}
   external: [emergency_release]
   where:
     any:
       - {event: emergency_release}
       - {event: human_approval, kind: risk, complete: true}
       - {event: human_approval, kind: document_release_batch}
+# UC-40 and UC-41 see what UC-25 misses when several people share the releases. approver_team is whom the approver reports to.
+- id: UC-40
+  title: 一个团队或同一来源集中使用例外通道
+  severity: low
+  type: count
+  group: [finding, object]
+  count: 20
+  window: 604800
+  each: {approver_team: "", source: ""}
+  where:
+    any:
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, empty_store]}
+      - {event: human_approval, kind: task, source: {nonempty: true}}
+- id: UC-41
+  title: 同一对象反复被放行
+  severity: medium
+  type: count
+  group: [finding, object]
+  count: 3
+  window: 7776000
+  each: {subject: ""}
+  where:
+    any:
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, absent_owner, audit_gaps, install, empty_store]}
+      - {event: human_approval, kind: task, source: {nonempty: true}}
+# The keys that people use at a gateway: our own (model_call) and LiteLLM through its log (gateway_use). `network` is a /24 or /48.
+- {id: UC-36, title: 网关密钥从没有见过的网络使用, severity: medium, type: new_value, group: [subject], field: network, history: 20, playbook: leaked-gateway-key,
+   where: {event: [model_call, gateway_use], network: {nonempty: true}}}
+- {id: UC-37, title: 一个人的网关用量突增, severity: medium, type: spike, group: [subject], field: tokens, factor: 5, floor: 200000, playbook: leaked-gateway-key,
+   where: {event: [model_call, gateway_use]}}
+- {id: UC-38, title: 网关密钥在允许的来源之外使用, severity: high, type: match, group: [subject], playbook: leaked-gateway-key, where: {event: model_call, outside: true}}
+# What a model wrote. Text that explains an attack does not count, only a tool call.
+- {id: UC-39, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, group: [agent, session], where: {event: generated_code, kinds: {contains: code}, where: {contains: call}}}

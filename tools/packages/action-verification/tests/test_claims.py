@@ -3,6 +3,7 @@ import pytest
 
 from action_verification import out_of_band
 from human_approval import reviewers
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -10,7 +11,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def staff():
     for pid, role in (("sec", "security"), ("biz", "business"), ("dev", "employee"), ("rev", "reviewer"), ("help", "helpdesk"), ("sec2", "security")):
-        reviewers.add(pid, pid, role, f"010-{pid}", PW)
+        seed(pid, pid, role, f"010-{pid}", PW)
 
 
 @pytest.mark.parametrize("kind,subject,approvers", [("credential_reset", {"account": "a"}, ["help"]), ("data_export", {"dataset": "crm", "records": 9}, ["sec", "sec2"])])

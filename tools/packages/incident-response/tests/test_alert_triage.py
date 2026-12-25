@@ -9,6 +9,7 @@ from human_approval import reviewers
 from incident_response import alert_triage, event_detection
 from inspection_runtime.state_store import db, emit
 from tool_testing.places import TOOLS
+from tool_testing.people import seed
 
 CASES = TOOLS / "samples" / "triage" / "cases.yaml"
 WEEK = 7 * 86400
@@ -18,7 +19,7 @@ WEEK = 7 * 86400
 def setting(monkeypatch):
     monkeypatch.setenv("ADSS_LLM_MODELS", "judge,objector")
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
 
 
 def answers(verdict="benign", confidence=95, quotes=("save_invoice",), against=(), seen=None):

@@ -9,6 +9,7 @@ from human_approval import reviewers
 from incident_response import alert_triage, event_detection
 from inspection_runtime.state_store import Audit, db, emit
 from security_policies.model_review import JudgeUnavailable
+from tool_testing.people import seed
 
 WEEK = 7 * 86400
 
@@ -17,7 +18,7 @@ WEEK = 7 * 86400
 def setting(monkeypatch):
     monkeypatch.setenv("ADSS_LLM_MODELS", "judge,objector")
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
 
 
 def answers(verdict="benign", confidence=95, quotes=("save_invoice",), against=(), seen=None):
@@ -297,7 +298,7 @@ def test_a_failed_closing_leaves_no_record_of_triage(monkeypatch):
     def full(*a, **k):
         raise OSError("disk full")
     with monkeypatch.context() as m:
-        m.setattr(event_detection, "close", full)
+        m.setattr(event_detection, "auto_close", full)
         with pytest.raises(OSError):
             alert_triage.run(aid, llm=answers())
     assert event_detection.get(aid)["state"] == "open"

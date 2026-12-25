@@ -6,12 +6,13 @@ import pytest
 from human_approval import reviewers
 from incident_response import containment, event_detection
 from inspection_runtime.state_store import emit
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("biz", "business"), ("dev", "employee"), ("rev", "reviewer")):
-        reviewers.add(p, p, r, f"010-{p}", "correct horse battery")
+        seed(p, p, r, f"010-{p}", "correct horse battery")
 
 
 steps = lambda case: [json.loads(s["step"]) | {"n": s["n"], "status": s["status"]} for s in containment.show(case)["steps"]]

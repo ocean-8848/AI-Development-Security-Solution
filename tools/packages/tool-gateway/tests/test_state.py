@@ -9,6 +9,7 @@ import pytest
 from inspection_runtime.data_types import home
 from inspection_runtime.state_store import db, today
 from tool_gateway import call_gateway
+from tool_testing.people import somebody
 
 OLD = """CREATE TABLE approvals(id TEXT PRIMARY KEY, session TEXT, digest TEXT, detail TEXT, created REAL, status TEXT, UNIQUE(session, digest, created));
 CREATE TABLE spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool));
@@ -43,7 +44,7 @@ def complete() -> None:
 
 def test_everything_moves_once(old):
     complete()
-    call_gateway.State().resume("bot")
+    call_gateway.State().resume("bot", somebody())
     assert call_gateway.State().killed("bot") is None, "a second import must not bring an old kill back"
 
 

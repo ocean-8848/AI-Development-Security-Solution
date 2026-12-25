@@ -11,6 +11,9 @@
    ADSS_ON_FAILURE    allow（默认）：ADSS 出错或超时的时候放行，并补记。block：不放行工具调用，纯文字的回答不受影响
    ADSS_TIMEOUT       等待判断的秒数，默认 2
 
+停用一个人的密钥：model-gateway gateway-key block --user <人员> --by <安全人员> --litellm <地址> --admin-key vault://<名称> --reason <原因>
+限制密钥的来源：反向代理的示例在 litellm_source_allowlist.nginx.conf，其中也写了每个密钥单独限制的办法。
+
 启用前先告知员工（USE-17）。turn_off_message_logging 打开时，observe 模式收不到可用的内容。
 只处理 /v1/chat/completions、/v1/messages 和 /v1/responses。直通路由（例如 /anthropic/*）和实时接口不经过这里，要在 LiteLLM 中关闭。
 """
@@ -27,7 +30,8 @@ import httpx
 from litellm.integrations.custom_logger import CustomLogger
 
 LOG = logging.getLogger("adss")
-KEEP = ("id", "call_type", "status", "startTime", "session_id", "messages", "response")
+USAGE = ("startTime", "model", "prompt_tokens", "completion_tokens", "requester_ip_address")  # who used how much and from where: no text
+KEEP = ("id", "call_type", "status", "session_id", "messages", "response", *USAGE)
 KEEP_META = ("user_api_key_user_id", "user_api_key_hash", "user_api_key_alias")
 SESSION = ("x-claude-code-session-id", "x-session-id", "session_id", "session-id")
 ROUTES = {"/chat/completions": "chat", "/messages": "messages", "/responses": "responses"}
@@ -160,7 +164,10 @@ class Tap(CustomLogger):
         if not std:
             return
         if self.mode == "enforce" and std.get("call_type") in ("acompletion", "anthropic_messages", "aresponses"):
-            return  # the hooks below store the turn. This log holds what the provider sent, not what the client got
+            # The hooks below store the turn. This log holds what the provider sent, not what the client got, so only the usage is taken from it
+            if std.get("prompt_tokens") or std.get("completion_tokens"):
+                self._store({"usage": {k: std.get(k) for k in USAGE} | {"metadata": {k: (std.get("metadata") or {}).get(k) for k in KEEP_META}}})
+            return
         # The standard payload drops headers without x- and the number of the previous answer. Both are needed to join sessions.
         raw = (kwargs.get("litellm_params") or {}).get("proxy_server_request") or {}
         headers = {str(k).lower(): v for k, v in (raw.get("headers") or {}).items()}

@@ -12,6 +12,10 @@ tools:                       # 白名单。未列出的工具不可见，也不�
   #   external 是否写到企业外部；reversible 能不能撤销；change 是否删除、改结构或改权限；production 是否生产环境
   #   store 工具读写哪个 Agent 能写入的存储（例如长期记忆），none 表示没有。没有写时，返回内容按 T4
   #   repeatable 完全相同的操作再执行一次，没有新的影响（有幂等键，或者每次用一次性环境）。写 true 时，一次批准在短时间内也覆盖相同的重复。R3 每次都确认
+  #   references 哪些参数是引用（分支、路径、网址），由哪个只读工具说出它现在指向的版本，例如 {branch: git.head}。fixed 表示内容不会变，none 表示说不出来
+  #     没有写、名称像引用的参数按 none 处理。说不出版本时，repeatable 不生效
+  #   free_text 返回内容中由其他人写的字段，例如 [comment, description]。结果里有这些字段时，按 T4 处理
+  #   result_trust 是写策略的人的声明，不是证明。登记工具清单时，声明高于 T4 的工具和登记人写入审计日志
   mail.send:
     risk: R2
     result_trust: T2

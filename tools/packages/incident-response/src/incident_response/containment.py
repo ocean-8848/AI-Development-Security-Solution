@@ -45,8 +45,8 @@ def _kill_agent(case: str, agent: str):
     return f"已对 {agent} 下达停止命令：工具网关、模型网关和出站代理都会拒绝它", ["resume_agent", {"agent": agent}]
 
 
-def _resume_agent(case: str, agent: str):
-    return _again(f"{agent} 的停止命令", StopControl().resume(agent, case)), None
+def _resume_agent(case: str, agent: str, by: str):
+    return _again(f"{agent} 的停止命令", StopControl().resume(agent, by, case)), None
 
 
 def _again(what: str, left: list[str]) -> str:
@@ -80,8 +80,8 @@ def _disable_secret(case: str, name: str):
     return f"已停用密钥 {name}。24 小时内的使用者：{'、'.join(users) or '无'}", ["enable_secrets", {"names": [name]}]
 
 
-def _enable_secrets(case: str, names: list):
-    left = {n: vault().enable(n, case) for n in names}
+def _enable_secrets(case: str, names: list, by: str):
+    left = {n: vault().enable(n, by, case) for n in names}
     done = [n for n in names if not left[n]]
     return "；".join([f"密钥 {'、'.join(done)}：已恢复"] * bool(done) + [_again(f"密钥 {n}", why) for n, why in left.items() if why]), None
 
@@ -91,8 +91,8 @@ def _disable_model(case: str, model: str):
     return f"已停用模型 {model}", ["enable_model", {"model": model}]
 
 
-def _enable_model(case: str, model: str):
-    return _again(f"模型 {model}", model_gateway().enable_model(model, case)), None
+def _enable_model(case: str, model: str, by: str):
+    return _again(f"模型 {model}", model_gateway().enable_model(model, by, case)), None
 
 
 def _take_down(case: str, target: str):
@@ -116,7 +116,23 @@ def _snapshot(case: str, **_):
     return f"已保存 {len(ev)} 条相关记录", None
 
 
-ACTIONS = {"snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity, "restore_identity": _restore_identity,
+def _block_keys(case: str, user: str):
+    g = model_gateway()
+    left = g.block_keys(user, _by(case), case, case, g.key_backend())
+    return "已停用这个人的全部网关密钥" + (f"，还没有完成：{'；'.join(left)}" if left else ""), ["unblock_keys", {"user": user}]
+
+
+def _unblock_keys(case: str, user: str, by: str):
+    g = model_gateway()
+    return _again("这个人的网关密钥", g.unblock_keys(user, by, case, g.key_backend())), None
+
+
+def _by(case: str) -> str:
+    with db(SCHEMA) as c:
+        return c.execute("SELECT * FROM cases WHERE id=?", (case,)).fetchone()["by_"]
+
+
+ACTIONS = {"block_keys": _block_keys, "unblock_keys": _unblock_keys, "snapshot": _snapshot, "kill_agent": _kill_agent, "resume_agent": _resume_agent, "revoke_identity": _revoke_identity, "restore_identity": _restore_identity,
            "disable_secrets_of": _secrets_of, "disable_secret": _disable_secret, "enable_secrets": _enable_secrets,
            "disable_model": _disable_model, "enable_model": _enable_model, "take_down": _take_down, "revoke_component": _revoke_component}
 
@@ -162,14 +178,19 @@ def _component_revoked(name: str) -> list[str]:
     return [f"{name} {r['version']} 仍然可以安装" for r in components().listing() if r["name"] == name and r["state"] == "published"]
 
 
-CHECKS = {"kill_agent": _agent_stopped, "revoke_identity": _identity_ended, "disable_secrets_of": _secrets_ended, "disable_secret": _secret_ended,
+def _keys_dead(user: str) -> list[str]:
+    g = model_gateway()
+    return g.open_keys(user, g.key_backend())
+
+
+CHECKS = {"block_keys": _keys_dead, "kill_agent": _agent_stopped, "revoke_identity": _identity_ended, "disable_secrets_of": _secrets_ended, "disable_secret": _secret_ended,
           "disable_model": _model_off, "take_down": _offline, "revoke_component": _component_revoked}
 
 
 def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
-    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("object"),
+    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user") or pick("subject"), "model": pick("model"), "component": pick("object"),
             "target": pick("source") or pick("doc"), "key": pick("key"), "task": pick("task")}
 
 
@@ -322,6 +343,7 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
 
 
 def respond(alert_id: str, by: str) -> str:
+    reviewers.require(by, "执行处置", *ROLES)
     a = event_detection.get(alert_id)
     if not a["playbook"]:
         raise ValueError("这类告警没有剧本，需要人工处理")
@@ -338,7 +360,7 @@ def undo(case: str, by: str) -> list[str]:
         if s["status"] in ("done", "issued") and s["undo"]:
             action, args = json.loads(s["undo"])
             try:
-                out.append(ACTIONS[action](case, **args, **({"by": by} if action == "restore_identity" else {}))[0])
+                out.append(ACTIONS[action](case, **args, by=by)[0])
             except Exception as e:  # noqa: BLE001 - the other steps are undone all the same
                 out.append(f"没有撤销第 {s['n']} 步（{action}）：{type(e).__name__}: {printable(str(e))}。处理后再运行一次 undo")
                 open_ += 1

@@ -10,6 +10,7 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 
+from human_approval import reviewers
 from inspection_runtime.data_types import home
 from inspection_runtime.state_store import db, in_transaction, rows
 from . import stop_reasons
@@ -83,8 +84,10 @@ class StopControl:
                 c.execute("DELETE FROM gate_order WHERE kind='stop' AND id=?", (agent,))
                 self.number("stop", agent)
 
-    def resume(self, agent: str, case: str = "") -> list[str]:
-        """Lift the reasons of this case, or the ones that people gave by hand. The agent runs again only when none is left. Returns the ones that are left."""
+    def resume(self, agent: str, by: str, case: str = "") -> list[str]:
+        """Lift the reasons of this case, or the ones that people gave by hand. The agent runs again only when none is left. Returns the ones that are left.
+        `by`: somebody of the security team, or the person at this terminal. To stop needs nobody's leave, to go on does."""
+        reviewers.require_here(by, "解除停止", "security", "admin")
         with db() as c:
             if left := stop_reasons.lift("agent", agent, case):
                 c.execute("UPDATE gate_killed SET reason=? WHERE agent=?", (left[-1], agent))

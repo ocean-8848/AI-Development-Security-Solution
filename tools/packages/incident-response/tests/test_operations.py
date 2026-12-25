@@ -7,12 +7,13 @@ import pytest
 from human_approval import reviewers
 from incident_response import containment, event_detection
 from inspection_runtime.state_store import Audit, emit
+from tool_testing.people import seed
 
 
 @pytest.fixture
 def staff():
     for p, r in (("sec", "security"), ("ann", "employee"), ("bob", "reviewer"), ("cat", "reviewer"), ("own", "business")):
-        reviewers.add(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
+        seed(p, {"own": "王总"}.get(p, p), r, "13800000000", "correct horse battery")
 
 
 def at(minutes: float) -> str:

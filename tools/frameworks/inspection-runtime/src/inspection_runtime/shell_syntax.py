@@ -9,15 +9,22 @@ _SEPARATORS = {";", "&&", "||", "|", "&", "\n", "(", ")", "|&"}
 
 
 def segments(command: str) -> list[list[str]]:
+    return [s for line in pipelines(command) for s in line]
+
+
+def pipelines(command: str) -> list[list[list[str]]]:
+    """As segments(), with the commands that a pipe joins kept together."""
     lex = shlex.shlex(command.replace("\\\n", " ").replace("\n", " ; "), posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
-    out: list[list[str]] = [[]]
+    out: list[list[list[str]]] = [[[]]]
     for tok in lex:
-        if tok in _SEPARATORS or tok and not tok.strip(";&|()"):  # shlex joins neighbours: ");" and "&&(" are one token
-            out.append([])
+        if tok in ("|", "|&"):
+            out[-1].append([])
+        elif tok in _SEPARATORS or tok and not tok.strip(";&|()"):  # shlex joins neighbours: ");" and "&&(" are one token
+            out.append([[]])
         else:
-            out[-1].append(tok)
-    return [s for s in out if s]
+            out[-1][-1].append(tok)
+    return [p for line in out if (p := [s for s in line if s])]
 
 
 # options of a wrapper that take a value; the other options stand alone
@@ -26,14 +33,16 @@ _WRAPPER_VALUES = {"sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T"}, "do
 
 
 def strip_wrappers(seg: list[str]) -> list[str]:
-    while seg and (re.match(r"\w+=", seg[0]) or seg[0] in ("sudo", "doas", "command", "builtin", "env", "exec", "nohup", "time",
-                                                           "nice", "stdbuf", "xargs", "caffeinate", "timeout", "gtimeout")):
-        wrapper, seg = seg[0], seg[1:]
-        while wrapper in _WRAPPER_VALUES and seg and seg[0].startswith("-"):  # sudo -u deploy vercel
-            seg = seg[2:] if seg[0] in _WRAPPER_VALUES[wrapper] else seg[1:]
+    i, n = 0, len(seg)  # an index, not a shorter list at each step: a line of many `a=` words must not take long
+    while i < n and (re.match(r"\w+=", seg[i]) or seg[i] in ("sudo", "doas", "command", "builtin", "env", "exec", "nohup", "time",
+                                                             "nice", "stdbuf", "xargs", "caffeinate", "timeout", "gtimeout")):
+        wrapper = seg[i]
+        i += 1
+        while wrapper in _WRAPPER_VALUES and i < n and seg[i].startswith("-"):  # sudo -u deploy vercel
+            i += 2 if seg[i] in _WRAPPER_VALUES[wrapper] else 1
         if wrapper in ("timeout", "gtimeout"):
-            seg = seg[1:]  # the duration
-    return seg
+            i += 1  # the duration
+    return seg[i:]
 
 
 def inline_code(args: list[str]) -> str | None:

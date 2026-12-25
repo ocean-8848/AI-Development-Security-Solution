@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import time
 import unicodedata
 from datetime import date, timedelta
@@ -24,6 +25,7 @@ from .other_tools import assets
 ISSUER = "adss-identity"
 MAX_TTL = 3600
 JIT_TTL = 900
+RESTORE_ROLES = ("security", "admin")
 REVIEW_GRACE_DAYS = 7  # a proposal: how long tokens go on after the review of the asset was due (IAM-01). ADSS_REVIEW_GRACE_DAYS changes it, 0 means none
 SCHEMA = """CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, asset TEXT, owner TEXT, mode TEXT, grants TEXT, secret_hash TEXT,
  state TEXT, last_used REAL, epoch INTEGER DEFAULT 0);
@@ -212,36 +214,29 @@ def revoke_agent(agent: str, reason: str, case: str = "") -> None:
     emit("identity_revoked", "identity", agent=agent, reason=reason)
 
 
-def restore(agent: str, by: str) -> str:
-    """Re-enable after an incident, with a new secret. Old tokens stay invalid."""
-    reviewers.get(by)
-    secret = secrets.token_urlsafe(32)
-    with db(SCHEMA) as c:
-        r = c.execute("SELECT id, owner FROM agents WHERE id=?", (agent,)).fetchone()
-        if not r:
-            raise IdentityError("Agent 身份不存在")
-        _has_owner(r)
-        stop_reasons.clear("identity", agent)  # this person decides about all of them
-        c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent))
-    reviewers.record_approval("identity_restore", agent, by, "identity", agent=agent)
-    return secret
+def restore(agent: str, by: str) -> tuple[list[str], str]:
+    """A person takes back what people revoked by hand. The reason of a containment case ends only with that case, see end_revocation()."""
+    return end_revocation(agent, "", by)
 
 
 def end_revocation(agent: str, case: str, by: str) -> tuple[list[str], str]:
-    """A containment case is undone, so its reason ends. Returns (the reasons that are left, the new client secret). The identity works again only
-    when no reason is left, and only with a new secret: nobody can say who saw the old one. "" when there is nothing to restore."""
-    reviewers.get(by)
+    """One reason ends: that of a containment case that is undone, or, without a case, the ones that people gave by hand. Returns (the reasons that
+    are left, the new client secret). The identity works again only when no reason is left, and only with a new secret: nobody can say who saw the
+    old one. "" when there is nothing to restore. Old tokens stay invalid."""
+    reviewers.require(by, "恢复身份", *RESTORE_ROLES)
     secret = secrets.token_urlsafe(32)
     with db(SCHEMA) as c:
         r = c.execute("SELECT id, owner, state FROM agents WHERE id=?", (agent,)).fetchone()
         if not r:
             raise IdentityError("Agent 身份不存在")
         left = stop_reasons.lift("identity", agent, case)
+        if not left and not case:
+            _has_owner(r)  # also for one that is active: it does not work, and the person has to hear why
         if left or r["state"] == "active":
             return left, ""
         _has_owner(r)  # raises, and the reason stays: hand the identity over, then undo again
         c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent))
-    reviewers.record_approval("identity_restore", agent, by, "identity", agent=agent, case=case)
+    reviewers.record_approval("identity_restore", agent, by, "identity", agent=agent, **({"case": case} if case else {}))
     return [], secret
 
 
@@ -333,7 +328,11 @@ def arguments(p) -> None:
             print("已吊销")
         elif a.action == "restore":
             reviewers.login(a.by)
-            print("新的客户端凭证（只显示一次）：", restore(a.agent, a.by))
+            left, secret = restore(a.agent, a.by)
+            if left:
+                print(f"人工吊销已解除，但身份仍然停用：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
+                return 1
+            print(f"新的客户端凭证（只显示一次）： {secret}" if secret else "身份正在使用，没有改动")
         elif a.action == "request-jit":
             print(f"等待批准：{request_jit(a.agent, a.audience, a.scope, a.user, a.reason)}")
         elif a.action == "approve-jit":

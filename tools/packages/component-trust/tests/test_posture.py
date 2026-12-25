@@ -12,6 +12,7 @@ from inspection_runtime.data_types import Severity
 from tool_testing.answers import approvals
 from tool_testing.places import TOOLS
 from tool_testing.replacing import replace_everywhere
+from tool_testing.people import seed
 
 ROOT = TOOLS
 SAMPLES = ROOT / "samples"
@@ -70,7 +71,7 @@ def test_safetensors(blob, ok):
 @pytest.fixture
 def staff():
     for p, r in (("dev", "employee"), ("eve", "employee"), ("rev", "reviewer")):
-        reviewers.add(p, p, r, "13800000000", "correct horse battery")
+        seed(p, p, r, "13800000000", "correct horse battery")
 
 
 def _skill(d: Path, name="notes", body="把会议记录整理成要点。") -> Path:

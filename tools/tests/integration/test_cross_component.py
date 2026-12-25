@@ -30,6 +30,7 @@ from tool_gateway import call_gateway
 from tool_testing.answers import REASONS
 from tool_testing.places import TOOLS, source_files
 from tool_testing.scenes.conversation_records import play  # noqa: F401 - fixtures
+from tool_testing.people import seed, somebody
 
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
@@ -65,7 +66,7 @@ def start(backwards: bool) -> None:
             pass
     call_gateway.State()
     for pid, role in (("sec", "security"), ("biz", "business"), ("own", "business"), ("ann", "employee"), ("bob", "employee"), ("cat", "employee")):
-        reviewers.add(pid, pid, role, f"010-{pid}", PW)
+        seed(pid, pid, role, f"010-{pid}", PW)
 
 
 async def local_agent(tmp_path, monkeypatch):
@@ -155,14 +156,14 @@ async def person_who_leaves(tmp_path, monkeypatch):
     offboarding.add_task("nightly-report", "nightly", "ann", "daily")
     offboarding.may_run("nightly-report")
     token = agent_identities.issue("nightly", secret, "crm", ["read"])
-    offboarding.deactivate("ann")
+    offboarding.deactivate("ann", somebody("admin"))
     assert sorted(x["kind"] for x in offboarding.unsettled("ann")) == ["identity", "secret", "task"]
     for refused in (lambda: agent_identities.check(token, "crm", "read"), lambda: agent_identities.issue("nightly", secret, "crm", ["read"]), lambda: offboarding.may_run("nightly-report")):
         with pytest.raises(ValueError, match="负责人已离开"):
             refused()
     assert sum(a["rule"] == "UC-21" for a in event_detection.run()) == 2
     new = offboarding.transfer("identity", "nightly", "bob", "sec")
-    offboarding.stop("secret", "nightly/key", "离职")
+    offboarding.stop("secret", "nightly/key", somebody(), "离职")
     offboarding.transfer("task", "nightly-report", "bob", "sec")
     assert offboarding.unsettled("ann") == [] and offboarding.may_run("nightly-report")
     with pytest.raises(ValueError):

@@ -7,6 +7,7 @@ from execution_control import agent_stop
 from inspection_runtime.state_store import Audit, db
 from security_policies import tool_call_policy
 from tool_gateway import call_gateway
+from tool_testing.people import somebody
 
 events = lambda name: [e for e in Audit().read() if e["event"] == name]
 
@@ -53,7 +54,7 @@ def test_a_call_whose_process_is_gone_does_not_block_but_another_host_does():
     subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ})
     s.kill("bot", "演练")
     assert s.stop_effect("bot")["left"] == []
-    s.resume("bot")
+    s.resume("bot", somebody())
     rid = s.begin("bot", "工具调用")
     with db() as c:
         c.execute("UPDATE gate_running SET host='elsewhere', pid=999999 WHERE id=?", (rid,))
@@ -66,10 +67,10 @@ def test_queued_requests_end_with_the_stop_and_do_not_come_back_after_resume():
     e = call_gateway.Engine(p)
     rid, waiting = e.decide("x.pay", {"n": 1}).approval, e.decide("x.pay", {"n": 2}).approval
     other = call_gateway.Engine(tool_call_policy.Policy("bot2", {"x": {}}, {"x.pay": tool_call_policy.ToolPolicy("R3")}, "T1")).decide("x.pay", {"n": 1}).approval
-    assert e.state.resolve(rid, True) and waiting
+    assert e.state.resolve(rid, True, somebody()) and waiting
     e.state.kill("bot", "演练")
     assert [i for i, _, _ in e.state.pending()] == [other]
-    e.state.resume("bot")
+    e.state.resume("bot", somebody())
     assert e.decide("x.pay", {"n": 1}).action == "needs_approval", "an approval from before the stop must not run"
 
 

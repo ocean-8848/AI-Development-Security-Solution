@@ -1,11 +1,11 @@
 """Red-blue round 5: each attack the red team reproduced, and the normal use the fix must still let through."""
 import io
-import time
 import zipfile
 
 import pytest
 
 from content_protection import data_classification
+from tool_testing.growth import assert_linear
 
 
 def _docx(xml: bytes) -> bytes:
@@ -58,8 +58,14 @@ def test_attribute_reading_does_not_add_noise_to_normal_files():
 
 
 def test_many_lt_signs_and_large_files_stay_linear():
-    t = time.time()
-    assert data_classification.office_text(_docx(b"<" * 10_000_000)) is None
-    data = _docx(b'<w:document xmlns:w="urn:w"><w:body>' + b"<w:p><w:r><w:t>hello world</w:t></w:r></w:p>" * 200_000 + b"</w:body></w:document>")
-    assert data_classification.office_text(data).count("hello world") == 200_000
-    assert time.time() - t < 10
+    def signs(n):
+        data = _docx(b"<" * n)
+        assert data_classification.office_text(data) is None
+        return lambda: data_classification.office_text(data)
+
+    def paragraphs(n):
+        data = _docx(b'<w:document xmlns:w="urn:w"><w:body>' + b"<w:p><w:r><w:t>hello world</w:t></w:r></w:p>" * n + b"</w:body></w:document>")
+        assert data_classification.office_text(data).count("hello world") == n
+        return lambda: data_classification.office_text(data)
+    assert_linear(signs, 10_000_000)
+    assert_linear(paragraphs, 200_000)

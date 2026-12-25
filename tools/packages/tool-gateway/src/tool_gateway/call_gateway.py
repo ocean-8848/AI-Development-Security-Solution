@@ -21,9 +21,9 @@ from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Verdict, home, printable
 from inspection_runtime.state_store import Audit, canonical, db, sha, today
 from inspection_runtime.statistics import catch_rate
-from security_policies import content_inspection
+from security_policies import content_inspection, generated_code_inspection
 from security_policies.redaction import redact_object
-from security_policies.tool_call_policy import NO_STORE, Policy, PolicyError, ToolPolicy, fixed_risk, number, writes_something
+from security_policies.tool_call_policy import NO_STORE, Policy, PolicyError, ToolPolicy, UNRESOLVED, fixed_risk, number, references, writes_something
 from .other_tools import components, vault
 
 APPROVAL_TTL = 30 * 60
@@ -119,7 +119,10 @@ class State(agent_stop.StopControl):
         with db(write=False) as c:
             return self._valid(c, "status='pending' AND created>?", (time.time() - APPROVAL_TTL,), "ORDER BY created")
 
-    def resolve(self, rid: str, approved: bool) -> bool:
+    def resolve(self, rid: str, approved: bool, by: str) -> bool:
+        """To refuse needs nobody's leave, to approve does."""
+        if approved:
+            reviewers.require_here(by, "批准工具调用")
         with db() as c:
             if not self._valid(c, "id=? AND status='pending' AND created>?", (rid, time.time() - APPROVAL_TTL)):
                 return False
@@ -199,21 +202,24 @@ class State(agent_stop.StopControl):
         with db() as c:
             c.execute("INSERT INTO gate_sources VALUES(?,?,'T4','') ON CONFLICT DO UPDATE SET trust=MAX(trust, ?)", (kind, name, trust))
 
-    def start_task(self, task: str, source: str | None = None, person: str = "", checked: str = "") -> str:
+    def start_task(self, task: str, by: str, source: str | None = None, checked: str = "") -> str:
         """Register a business task and return its level. A task that continues or uses `source` keeps the level of `source`: a new number, a
-        new session or a new format proves nothing. Only a person (authenticated by the caller) who names the independent source against
-        which the object, the action and the final parameters were checked gives a new authorisation, and that one is T1."""
-        if bool(person) != bool(checked.strip()):
-            raise PolicyError("新授权需要两项：核对人，以及核对用的独立来源")
+        new session or a new format proves nothing. Only a person who names in `checked` the independent source against which the object, the
+        action and the final parameters were checked gives a new authorisation, and that one is T1. `by`: a person here, never an agent."""
+        reviewers.require_here(by, "登记任务")
+        if checked and not checked.strip() or checked and source is None:
+            raise PolicyError("新授权需要两项：它代替哪个任务，以及核对用的独立来源")
+        person = by if checked else ""
         with db() as c:
             if not task.strip() or self.source_trust("task", task):
                 raise PolicyError("任务编号为空，或者已经登记")
             trust = "T1" if source is None or person else max("T1", self.source_trust("task", source) or "T4")
-            c.execute("INSERT INTO gate_sources VALUES('task',?,?,?)", (task, trust, canonical({"source": source, "person": person, "checked": checked})))
+            c.execute("INSERT INTO gate_sources VALUES('task',?,?,?)", (task, trust, canonical({"source": source, "person": person, "checked": checked, "by": by})))
         return trust
 
-    def empty_store(self, name: str) -> None:
+    def empty_store(self, name: str, by: str) -> None:
         """A person confirmed that the store is empty. From here on, its level is the lowest level that was written."""
+        reviewers.require_here(by, "登记空的存储")
         with db() as c:
             c.execute("INSERT OR REPLACE INTO gate_sources VALUES('store',?,'T0','')", (name,))
 
@@ -274,9 +280,10 @@ class Engine:
             self.state.lower_source("task", self.task, self.trust)
             self.trust = max(self.trust, self.state.source_trust("task", self.task) or "T4")
 
-    def decide(self, tool: str, args: dict) -> Decision:
+    def decide(self, tool: str, args: dict, versions: dict[str, str] | None = None) -> Decision:
+        """`versions`: argument -> what it leads to now, a commit or a digest, for the arguments that are references. An approval holds for these versions."""
         self._sync()
-        d = self._decide(tool, args)
+        d = self._decide(tool, args, versions or {})
         tp = self.policy.tools.get(tool)
         if d.action in ("allow", "allow_log") and tp.store not in (None, NO_STORE) and (writes_something(tp) or tp.writes is None):
             self.state.lower_source("store", tp.store, self.trust)  # before the write, so that a crash cannot lose it
@@ -287,7 +294,7 @@ class Engine:
                          trust=d.trust, risk=d.risk, action=d.action, reasons=d.reasons, approval=d.approval)
         return d
 
-    def _decide(self, tool: str, args: dict) -> Decision:
+    def _decide(self, tool: str, args: dict, versions: dict[str, str]) -> Decision:
         p, t = self.policy, self.trust
         stopped = lambda reason: Decision("deny", t, "-", [f"Kill Switch 已启用：{reason}"])
         if reason := self.state.killed(p.agent):
@@ -297,8 +304,11 @@ class Engine:
             return Decision("deny", t, "-", ["工具不在白名单中"])
         risk, why = p.risk(tool, args)
         action = p.matrix[t][risk]
+        if action != "deny" and (warning := generated_code_inspection.address_warning("\n".join(generated_code_inspection.strings(args)))):
+            why.append(warning)
+            action = "needs_approval"
         # Everything that the person decided on: the arguments, both levels, the registered tool, and the policy that led to them. After a change of one of them they are asked again.
-        digest = sha(canonical([tool, args, t, risk, asdict(p), self.registered.get(tool, "")]))
+        digest = sha(canonical([tool, args, t, risk, asdict(p), self.registered.get(tool, ""), versions]))
         if action != "needs_approval" or not self.state.asked(self.session, digest):  # one operation counts once: to ask again, or to run what was approved, is the same one
             self.calls += 1
             if self.calls > p.calls_per_session:
@@ -315,17 +325,17 @@ class Engine:
                 return Decision("deny", t, risk, [*why, "超过当日累计上限", *(["没有提交审批，批准不能增加额度"] if action == "needs_approval" else [])])
         used = None
         if action == "needs_approval":
-            again = self._repeats(tp, risk)
+            again = self._repeats(tp, risk, args, versions)
             try:
                 if used := self.state.consume(self.session, digest, p.agent):
                     why.append("已由人工批准")
                     if again:
                         self.state.allow_repeats(used, p.agent, again["minutes"], again["uses"])
                 elif again and (used := self.state.repeat(self.session, digest, p.agent)):
-                    why.append("沿用批准：操作、等级、登记和策略都没有变化")
+                    why.append("沿用批准：操作、引用的版本、等级、登记和策略都没有变化")
                 else:
                     rid = self.state.request(self.session, digest, {
-                        "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why, "repeats": again}, self._drill(tool))
+                        "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why, "repeats": again, "versions": versions}, self._drill(tool))
                     return Decision("needs_approval", t, risk, why, rid)
             except Stopped as e:  # between the first look at the switch and this one
                 return stopped(e)
@@ -334,8 +344,11 @@ class Engine:
             return Decision("deny", t, risk, [*why, "超过当日累计上限"], used)
         return Decision(action, t, risk, why, used)
 
-    def _repeats(self, tp: ToolPolicy, risk: str) -> dict | None:
-        """What one approval covers besides this call. R3 is confirmed every time (AGT-14)."""
+    def _repeats(self, tp: ToolPolicy, risk: str, args: dict, versions: dict[str, str]) -> dict | None:
+        """What one approval covers besides this call. R3 is confirmed every time (AGT-14), and so is a call with an argument whose content may have
+        changed under the same name: nobody could tell the version."""
+        if references(tp, args).keys() - versions.keys():
+            return None
         p = self.policy
         return {"minutes": p.repeat_minutes, "uses": p.repeat_uses} if tp.repeatable and risk < "R3" and p.repeat_uses and p.repeat_minutes else None
 
@@ -349,14 +362,14 @@ class Engine:
                 risk, why = p.risk(tool, d["args"])
                 if p.matrix[self.trust][risk] == "needs_approval":
                     found.append(({"agent": p.agent, "tool": tool, "args": d["args"], "trust": self.trust, "risk": risk,
-                                   "reasons": [*why, f"{self.trust} × {risk}"], "repeats": self._repeats(p.tools[tool], risk)}, d["why"]))
+                                   "reasons": [*why, f"{self.trust} × {risk}"], "repeats": self._repeats(p.tools[tool], risk, d["args"], versions := {k: "-" for k in references(p.tools[tool], d["args"])}), "versions": versions}, d["why"]))
         return random.choice(found) if found else None
 
-    def observe(self, tool: str, injected: bool, hits: list[dict]) -> None:
+    def observe(self, tool: str, injected: bool, hits: list[dict], result=None) -> None:
         """Lower the session trust after a tool returns. It never rises again in this session, and never in the task."""
         before = self.trust
         tp = self.policy.tools.get(tool)
-        self.trust = max(self.trust, "T4" if injected or not tp else self._result_trust(tp))
+        self.trust = max(self.trust, "T4" if injected or not tp or has_text(result, tp.free_text) else self._result_trust(tp))
         self._sync()
         self.audit.write(event="result", session=self.session, agent=self.policy.agent, tool=tool, trust_before=before,
                          trust_after=self.trust, injection=injected, hits=[{k: h[k] for k in ("type", "name") if k in h} for h in hits])
@@ -367,6 +380,27 @@ class Engine:
         if tp.store is None:
             return "T4"  # nobody said whether agents write to what this tool reads
         return tp.result_trust if tp.store == NO_STORE else max(tp.result_trust, self.state.source_trust("store", tp.store) or "T4")
+
+
+def has_text(result, names: list[str]) -> bool:
+    """Whether a result holds one of these fields with something in it, at any depth, also in JSON that came as text."""
+    if not names:
+        return False
+    if isinstance(result, dict):
+        return any(k in names and v not in (None, "", [], {}) or has_text(v, names) for k, v in result.items())
+    if isinstance(result, list):
+        return any(has_text(v, names) for v in result)
+    if isinstance(result, str) and result.lstrip()[:1] in ("{", "["):
+        try:
+            return has_text(json.loads(result), names)
+        except (ValueError, RecursionError):
+            return any(n in result for n in names)
+    return False
+
+
+def version_of(result) -> str:
+    """What a resolving tool said about a reference, as one short value."""
+    return sha(canonical(result))[:16]
 
 
 def clean_result(value, allow_hosts: list[str], judge=None) -> tuple[object, bool, list[dict]]:
@@ -443,7 +477,11 @@ def read_pins(policy: Policy) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def write_pins(policy: Policy, pins: dict) -> None:
+def write_pins(policy: Policy, pins: dict, by: str, verdict: str) -> None:
+    """A gateway that runs takes the list at its next call. So a person has to answer for one that replaces another, or whose scan did not pass."""
+    old = read_pins(policy)
+    if verdict != Verdict.PASS.name or any(old[s] != have for s, have in pins.items() if s in old) or old.keys() - pins.keys():
+        reviewers.require_here(by, "改变工具登记")
     p = pins_path(policy)
     p.parent.mkdir(exist_ok=True)
     new = p.with_name(f"{p.name}.{secrets.token_hex(4)}")
@@ -454,6 +492,11 @@ def write_pins(policy: Policy, pins: dict) -> None:
 def pin_changes(want: dict, have: dict) -> dict[str, str]:
     """tool -> what differs from the registration"""
     return {**{n: "新增" for n in have.keys() - want.keys()}, **{n: "删除" for n in want.keys() - have.keys()}, **{n: "变更" for n in have if n in want and have[n] != want[n]}}
+
+
+def trust_claims(tools: dict) -> dict[str, str]:
+    """Tools whose results are said to be better than T4. Nobody proves it: whoever writes the file claims it, so it goes into the log."""
+    return {n: t.result_trust for n, t in sorted(tools.items()) if t.result_trust < "T4"}
 
 
 def fingerprints(tools: list[dict]) -> dict[str, str]:
@@ -518,6 +561,22 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
                                tools=sorted(changes))
         return reason, changes
 
+    async def versions(name: str, args: dict) -> dict[str, str]:
+        """What the references of a repeatable call lead to now. One that cannot be resolved is left out, and then the approval holds once."""
+        tp, out = policy.tools[name], {}
+        for arg, how in references(tp, args).items() if tp.repeatable else ():
+            server, _, tool = how.partition(".")
+            if how == UNRESOLVED or (seen := await compare(server))[0] or tool in seen[1]:
+                continue
+            try:
+                async with _client(policy.servers[server], policy.agent) as c:
+                    r = await c.call_tool(tool, {arg: args[arg]}, raise_on_error=False)
+            except Exception:  # noqa: BLE001 - no answer is no version
+                continue
+            if not r.is_error:
+                out[arg] = version_of([b.model_dump(mode="json", exclude_none=True) for b in r.content])
+        return out
+
     class Gate(Middleware):
         async def on_list_tools(self, context, call_next):
             tools = [t for t in await call_next(context) if t.name in public]
@@ -540,7 +599,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
                 why, changes = await compare(server)
                 if why or tool in changes:
                     raise ToolError(f"ADSS 拒绝：{why or f'{name} 与登记不一致（{changes[tool]}）。人审查后运行 tool-gateway policy pin <策略文件> 重新登记，不用重启网关'}")
-            d = engine.decide(name, args)
+            d = engine.decide(name, args, await versions(name, args) if name in policy.tools else None)
             if d.action == "deny":
                 hint = ("。需要时，请用户用独立来源核对后重新授权：tool-gateway policy task <新任务> --from <原任务> --by <人员> --checked <独立来源>，"
                         "再用 --task <新任务> 启动网关") if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
@@ -562,7 +621,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
             blocks, injected, hits = clean_result(
                 [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content], policy.resource_hosts, judge)
             structured, inj2, hits2 = clean_result(result.structured_content, policy.resource_hosts, judge)
-            engine.observe(name, injected or inj2, hits + hits2)
+            engine.observe(name, injected or inj2, hits + hits2, [b.get("text") for b in blocks] + [structured])
             texts = [b["text"] if b.get("type") == "text" else f"[ADSS：已省略 {b.get('type')} 类型的内容]" for b in blocks]
             return ToolResult(content="\n".join(texts), structured_content=structured)
 
@@ -628,8 +687,8 @@ def command(a) -> int:
                 return 2
             reviewers.record_approval("tool_list", policy.agent, getpass.getuser(), "gate", agent=policy.agent, verdict=report.verdict.name,
                                      changes={s: sorted(d) for s, d in changes.items()})
-        write_pins(policy, new)
-        audit.write(event="pin", agent=policy.agent, verdict=report.verdict.name)
+        write_pins(policy, new, getpass.getuser(), report.verdict.name)
+        audit.write(event="pin", agent=policy.agent, verdict=report.verdict.name, user=getpass.getuser(), claims=trust_claims(policy.tools))
         print(f"已登记 {sum(map(len, tools.values()))} 个工具" + ("。运行中的网关从下一次调用开始采用；改了策略文件时，要重启网关" if changes else ""))
     elif a.action == "pending":
         for rid, d, _ in state.pending():
@@ -646,6 +705,8 @@ def command(a) -> int:
             print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
             for k, v in d["args"].items():  # full parameters, never shortened
                 print(f"  参数 {printable(str(k))} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
+            for k, v in (d.get("versions") or {}).items():
+                print(f"  参数 {printable(str(k))} 现在指向的版本 = {printable(v)}")
             r = d.get("repeats")
             scope = f"只批准这一组参数。{r['minutes']:g} 分钟内，完全相同的操作还可以再执行 {r['uses']} 次，不再询问。" if r else "只批准这一次、这一组参数。"
             return reviewers.human_types(d["tool"], scope) if a.action == "approve" else None
@@ -662,7 +723,7 @@ def command(a) -> int:
         if a.action == "approve" and typed != item["tool"]:
             print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
             return 2
-        ok = state.resolve(a.id, a.action == "approve")
+        ok = state.resolve(a.id, a.action == "approve", getpass.getuser())
         if a.action == "approve":
             reviewers.record_approval("tool_call", a.id, getpass.getuser(), "gate", agent=item["agent"], tool=item["tool"], ok=ok)
         else:
@@ -694,7 +755,7 @@ def command(a) -> int:
         if not reviewers.human_confirms(a.agent, f"恢复前，确认事件已经处理。{f'停止的原因：{why}。' if why else ''}"):
             print("未恢复", file=sys.stderr)
             return 2
-        left = state.resume(a.agent)
+        left = state.resume(a.agent, getpass.getuser())
         reviewers.record_approval("agent_resume", a.agent, getpass.getuser(), "gate", agent=a.agent, left=left)
         if left:
             print(f"人工停止已解除，但它仍然停止：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
@@ -709,14 +770,14 @@ def command(a) -> int:
         elif not reviewers.human_confirms(a.task, f"继续任务 {printable(a.source)}，保留它的来源等级。" if a.source else "确认：这是全新的任务，不使用其他任务的内容或结果。"):
             print("未登记", file=sys.stderr)
             return 2
-        trust = state.start_task(a.task, a.source, a.by, a.checked)
+        trust = state.start_task(a.task, a.by or getpass.getuser(), a.source, a.checked)
         reviewers.record_approval("task", a.task, a.by or getpass.getuser(), "gate", agent="", source=a.source or "", checked=a.checked, trust=trust)
         print(f"已登记任务 {printable(a.task)}，等级 {trust}")
     elif a.action == "store-empty":
         if not reviewers.human_confirms(a.store, "确认：这个存储现在是空的。清空之前写入的内容不能再被读到。"):
             print("未登记", file=sys.stderr)
             return 2
-        state.empty_store(a.store)
+        state.empty_store(a.store, getpass.getuser())
         reviewers.record_approval("empty_store", a.store, getpass.getuser(), "gate", agent="")
         print(f"已登记存储 {printable(a.store)}")
     elif a.action == "verify":

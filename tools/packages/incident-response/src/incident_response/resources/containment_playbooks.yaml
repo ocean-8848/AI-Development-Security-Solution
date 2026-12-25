@@ -36,6 +36,24 @@ leaked-provider-key:
     - {manual: 生成新的密钥，再运行 credential-management put <密钥名称> --agent <获授权的 Agent> 轮换。新的值在终端输入，不写在命令中}
     - {manual: 在提供方导出来源地址和模型，判断是盗用，还是有应用绕过网关}
     - {manual: 运行 credential-management scan <仓库目录> --history 查找泄露位置}
+leaked-gateway-key:
+  title: 员工的网关密钥泄露或被他人使用
+  steps:
+    - {do: snapshot}
+    - {do: block_keys, with: {user: "{user}"}, containment: true}
+    - {manual: "使用 LiteLLM 或其他网关、而上一步没有连接它时，在它的控制台停用这个人的全部密钥，确认旧的密钥被拒绝", containment: true}
+    - {manual: 运行 credential-management scan <仓库目录> --history 查找代码和文档中的泄露位置}
+    - {manual: 联系本人，核对告警中的来源网络和用量是不是他的，再判断有没有数据外泄}
+    - {manual: 调查结束后签发新的密钥。不恢复已经泄露的旧密钥}
+violation-containment:  # it stops the damage. What a manager or HR does is not part of it, and nothing here goes to them
+  title: 收回已经离开公司的代码、文件或部署
+  steps:
+    - {do: snapshot}
+    - {manual: "用 incident-response violation-cases show <案件> 看目标和时间线，先判断是不是误报或已批准的例外。是时用 violation-cases review 写下结论，再关闭告警"}
+    - {manual: "在目标平台下线部署，删除推出去的仓库或分享的文件，写明怎样确认外部已经不能访问", containment: true}
+    - {manual: "更换这些代码、文件或配置中的全部密钥，写明旧密钥已被拒绝。没有密钥时写明检查了什么", containment: true}
+    - {manual: 涉及生产库时，由数据库管理员确认数据是否完整，需要时从备份恢复}
+    - {manual: 正常业务需要这个目标时，把它加入规范的允许清单，或登记有期限的例外}
 contain-user:
   title: 停止一个用户的检索
   steps:

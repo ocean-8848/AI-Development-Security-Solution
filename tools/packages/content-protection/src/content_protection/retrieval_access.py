@@ -9,6 +9,7 @@ import math
 import re
 import secrets
 import time
+import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -34,11 +35,15 @@ CREATE TABLE IF NOT EXISTS rag_versions(doc TEXT, version TEXT, trust TEXT, PRIM
 CREATE TABLE IF NOT EXISTS rag_lineage(doc TEXT, version TEXT, ref TEXT, PRIMARY KEY(doc, version, ref));
 CREATE TABLE IF NOT EXISTS rag_written(digest TEXT PRIMARY KEY, knowledge TEXT, trust TEXT);
 CREATE TABLE IF NOT EXISTS rag_memory_source(id TEXT PRIMARY KEY, knowledge TEXT);
-CREATE TABLE IF NOT EXISTS rag_missing(doc TEXT PRIMARY KEY, source TEXT, version TEXT, acl TEXT, state TEXT, note TEXT);"""
-# Two decisions of a take-down, kept apart. rag_taken_down: this number needs a person before it comes back. rag_banned: this content of this source is wrong.
+CREATE TABLE IF NOT EXISTS rag_missing(doc TEXT PRIMARY KEY, source TEXT, version TEXT, acl TEXT, state TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS rag_judged_texts(digest TEXT, verdict TEXT, pieces TEXT, reason TEXT, PRIMARY KEY(digest, verdict));"""
+# Two decisions of a take-down, kept apart. rag_taken_down: this number needs a person before it comes back. rag_banned: this content is wrong, in any source.
+# rag_judged_texts: what a person took down or released, as numbers for its pieces, to find a text that is almost the same.
 # To release a corrected version ends the first one, and the second one only for the version that was released.
 TAKEN_DOWN = "这篇文档曾被下线，需要人工放行"
 BANNED = "这个内容曾被下线，需要人工放行"
+NEAR = "与一篇曾被下线的文档大部分相同，需要人工放行"
+PIECE, ALIKE, FEW = 5, 0.6, 10  # characters of a piece, the share of equal pieces that needs a person, and how many pieces make a comparison possible
 # A third thing, not a decision of anybody: the source system did not list the document for a while. rag_missing keeps what it was then
 CHANGED = "同步暂缺后，版本或权限与暂缺前不同，需要人工放行"
 SOURCE_OFF = "数据源已下线"
@@ -92,6 +97,40 @@ def _content(title: str, parts: list[str]) -> tuple[str, str]:
     return _version(title, parts), "text:" + sha(canonical(parts))[:16]
 
 
+def _pieces(parts: list[str]) -> tuple[str, set[int]]:
+    """The body without spaces, punctuation, case and look-alike characters: (its digest, a number for each run of PIECE characters)."""
+    # parts overlap by 80 characters, see ingest()
+    body = re.sub(r"[\W_]+", "", normalise("".join([*(p[:CHUNK] for p in parts[:-1]), *parts[-1:]])).lower())
+    return "body:" + sha(body)[:16], {zlib.crc32(body[i:i + PIECE].encode("utf-8", "replace")) for i in range(max(len(body) - PIECE + 1, 0))}
+
+
+def _judge(c, verdict: str, parts: list[str], reason: str) -> None:
+    digest, pieces = _pieces(parts)
+    c.execute("INSERT OR REPLACE INTO rag_judged_texts VALUES(?,?,?,?)", (digest, verdict, json.dumps(sorted(pieces)), reason))
+
+
+def _banned(c, title: str, parts: list[str]) -> str:
+    """Why this content waits for a person: a person took it down before, under whatever source, number or title, or it is almost the same as such a text.
+    What a released text has in common with a banned one was not the reason for the ban, so it does not count."""
+    digest, pieces = _pieces(parts)
+    if c.execute("SELECT 1 FROM rag_banned WHERE version IN (?,?)", _content(title, parts)).fetchone():
+        return BANNED
+    verdicts = {r[0] for r in c.execute("SELECT verdict FROM rag_judged_texts WHERE digest=?", (digest,))}
+    if verdicts:
+        return BANNED if "banned" in verdicts else ""
+    bad = [set(json.loads(r[0])) for r in c.execute("SELECT pieces FROM rag_judged_texts WHERE verdict='banned'")]
+    if not any(len(b & pieces) >= FEW for b in bad):
+        return ""
+    good = {p for r in c.execute("SELECT pieces FROM rag_judged_texts WHERE verdict='released'") for p in json.loads(r[0])}
+    mine = pieces - good
+    for b in bad:
+        wrong = b - good
+        same = len(wrong & mine)
+        if same and same >= min(FEW, len(wrong)) and same >= ALIKE * min(len(wrong), len(mine)):
+            return NEAR
+    return ""
+
+
 def _split_marks(c) -> None:
     """The version before this one kept both decisions in one row. Give the ban its own."""
     c.execute("INSERT OR IGNORE INTO rag_banned SELECT source, version, reason FROM rag_taken_down WHERE version<>''")
@@ -103,7 +142,10 @@ def _texts(c, doc: str) -> list[str]:
 
 
 def _ban(c, doc: dict, reason: str) -> None:
-    c.executemany("INSERT OR REPLACE INTO rag_banned VALUES(?,?,?)", [(doc["source"], v, reason) for v in _content(doc["title"], _texts(c, doc["id"]))])
+    parts = _texts(c, doc["id"])
+    c.executemany("INSERT OR REPLACE INTO rag_banned VALUES(?,?,?)", [(doc["source"], v, reason) for v in _content(doc["title"], parts)])
+    _judge(c, "banned", parts, reason)
+    c.execute("DELETE FROM rag_judged_texts WHERE verdict='released' AND digest=?", (_pieces(parts)[0],))
 
 
 # ---------- where a derived text comes from (DAT-11, BIZ-15) ----------
@@ -163,7 +205,7 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
         inj = list(dict.fromkeys(h["name"] for t in (title, text, f"{title}\n{text}")
                                  for h in content_inspection.check(t, "input").hits if h["type"] == "injection"))
         parts = [r.clean[i:i + CHUNK + 80] for i in range(0, max(len(r.clean), 1), CHUNK)]
-        version, body = _content(title, parts)
+        version = _version(title, parts)
         _split_marks(c)
         back = _comes_back(c, dict(old), version, acl) if old and old["state"] == "offline" else None
         if back is False:
@@ -180,10 +222,10 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
             state, note = "quarantine", f"含指令性内容：{'、'.join(inj)}"
         elif s["state"] == "offline":
             state, note = "quarantine", SOURCE_OFF
-        # No import undoes a take-down, however often it runs. The same content under a new number or title is the same document
+        # No import undoes a take-down, however often it runs. The same content under a new source, number or title is the same document
         held = c.execute("SELECT 1 FROM rag_taken_down WHERE doc=?", (did,)).fetchone()
-        if held or c.execute("SELECT 1 FROM rag_banned WHERE source=? AND version IN (?,?)", (source, version, body)).fetchone():
-            state, note = "quarantine", (TAKEN_DOWN if held else BANNED) + (f"；{note}" if note else "")
+        if why := TAKEN_DOWN if held else _banned(c, title, parts):
+            state, note = "quarantine", why + (f"；{note}" if note else "")
         c.execute("INSERT INTO rag_versions VALUES(?,?,?) ON CONFLICT DO UPDATE SET trust=max(trust, excluded.trust)", (did, version, trust))
         c.executemany("INSERT OR IGNORE INTO rag_lineage VALUES(?,?,?)", [(did, version, x) for x in refs if x != f"{did}@{version}"])
         c.execute("INSERT OR REPLACE INTO rag_docs VALUES(?,?,?,?,?,?,?,?)", (did, source, title, level, trust, json.dumps(acl), state, note))
@@ -330,9 +372,9 @@ def _comes_back(c, doc: dict, version: str, acl: list[str]) -> bool | None:
     if was is None:
         return None
     c.execute("DELETE FROM rag_missing WHERE doc=?", (doc["id"],))
-    marked = was["state"] == "online" and (c.execute("SELECT 1 FROM rag_taken_down WHERE doc=?", (doc["id"],)).fetchone() or c.execute(
-        "SELECT 1 FROM rag_banned WHERE source=? AND version IN (?,?)", (doc["source"], *_content(doc["title"], _texts(c, doc["id"])))).fetchone())
-    return not marked and was["version"] == version and set(json.loads(was["acl"])) == set(acl)
+    marked = was["state"] == "online" and (c.execute("SELECT 1 FROM rag_taken_down WHERE doc=?", (doc["id"],)).fetchone()
+                                           or _banned(c, doc["title"], _texts(c, doc["id"])))
+    return not marked and was["source"] == doc["source"] and was["version"] == version and set(json.loads(was["acl"])) == set(acl)
 
 
 def take_down(target: str, reason: str, delete: bool = False) -> int:
@@ -358,6 +400,12 @@ def take_down(target: str, reason: str, delete: bool = False) -> int:
     return len(ids)
 
 
+def copies_online() -> list[str]:
+    """Documents that a search still returns although their content was taken down, or is almost the same as such a text."""
+    with db(SCHEMA) as c:
+        return [d["id"] for d in rows(c.execute("SELECT id, title FROM rag_docs WHERE state='online' ORDER BY id")) if _banned(c, d["title"], _texts(c, d["id"]))]
+
+
 def online(target: str) -> list[str]:
     """Documents of this source, or this document, that a search can still return."""
     with db(SCHEMA) as c:
@@ -365,11 +413,17 @@ def online(target: str) -> list[str]:
                                         "WHERE (d.id=? OR d.source=?) AND d.state='online' AND s.state='online'", (target, target))]
 
 
+def _may_release(c, target: str, by: str) -> None:
+    """The owner of the source, and the people who review."""
+    owner = c.execute("SELECT s.owner FROM rag_sources s LEFT JOIN rag_docs d ON d.source=s.id WHERE s.id=? OR d.id=?", (target, target)).fetchone()
+    reviewers.require(by, "放行", *(() if owner and owner["owner"] == by else ("security", "admin", "reviewer")))
+
+
 def release(doc: str, by: str) -> None:
     """A person has read a quarantined document and accepts this version of it. Other versions that were taken down stay down. The number of a source that was taken down opens the source again; its documents
     still need a release each."""
-    reviewers.get(by)
     with db(SCHEMA) as c:
+        _may_release(c, doc, by)
         r = c.execute("SELECT * FROM rag_docs WHERE id=? AND state='quarantine'", (doc,)).fetchone()
         if r and json.loads(r["acl"]):
             _release(c, dict(r), by)
@@ -381,7 +435,10 @@ def release(doc: str, by: str) -> None:
 def _release(c, doc: dict, by: str) -> None:
     _split_marks(c)
     c.execute("DELETE FROM rag_taken_down WHERE doc=?", (doc["id"],))
-    c.execute("DELETE FROM rag_banned WHERE source=? AND version IN (?,?)", (doc["source"], *_content(doc["title"], _texts(c, doc["id"]))))
+    parts = _texts(c, doc["id"])
+    c.execute("DELETE FROM rag_banned WHERE version IN (?,?)", _content(doc["title"], parts))
+    c.execute("DELETE FROM rag_judged_texts WHERE verdict='banned' AND digest=?", (_pieces(parts)[0],))
+    _judge(c, "released", parts, by)
     c.execute("UPDATE rag_docs SET state='online', note=? WHERE id=?", (f"由 {by} 放行", doc["id"]))
 
 
@@ -406,8 +463,8 @@ def waiting(source: str) -> tuple[list[dict], list[dict]]:
 
 def release_batch(source: str, by: str, shown: list[str]) -> int:
     """One signature for the list that the person saw: document@version. When one of them is different by now, nothing is released."""
-    reviewers.get(by)
     with db(SCHEMA) as c:
+        _may_release(c, source, by)
         now = {f"{d['id']}@{d['version']}": d for d in _waiting(c, source)[0]}
         if not shown or (gone := [x for x in shown if x not in now]):
             raise RagError(f"没有放行任何文档：清单为空，或显示之后有变化（{'、'.join(gone) if shown else '空'}）。重新看一次清单")
@@ -505,6 +562,9 @@ def arguments(p) -> None:
                 print(f"{d['id']}@{d['version']}  {d['source']:<12}{d['trust']} {d['level']} {d['state']:<11}{d['title']}  {d['note']}")
         elif a.action == "take-down":
             print("已下线", take_down(a.target, a.reason, a.delete), "个文档")
+            if left := copies_online():
+                print(f"内容相同或大部分相同的文档还可以检索到，逐篇看过后决定是否下线：{'、'.join(printable(x, 60) for x in left)}")
+                return 1
         elif a.action == "release-batch":
             batch, single = waiting(a.source)
             for d in batch:

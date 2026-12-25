@@ -9,6 +9,7 @@ from inspection_runtime.state_store import db
 from nonhuman_identity import agent_identities
 from tool_testing.answers import REASONS
 from tool_testing.scenes.human_approval import staff  # noqa: F401 - fixtures
+from tool_testing.people import seed
 
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
@@ -23,7 +24,7 @@ def test_iam07_an_elevation_is_short_and_never_approved_by_the_one_who_gets_it(s
     jid = agent_identities.request_jit("refund", "https://pay", "refund:bulk", "sec", "月末")
     with pytest.raises(agent_identities.IdentityError, match="受益用户"):  # sec has the role, so only this rule stops it
         agent_identities.approve_jit(jid, "sec")
-    reviewers.add("sec2", "sec2", "security", "1", PW)
+    seed("sec2", "sec2", "security", "1", PW)
     agent_identities.approve_jit(jid, "sec2")
     with db() as c:
         c.execute("UPDATE jit SET until=until-900")

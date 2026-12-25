@@ -111,7 +111,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`security_policies/instruction_files.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
-| K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
+| K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/gateway_keys.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
 | K07 | 策略网关 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/call_gateway.py`、`tool_gateway/mcp_service.py`、`tool_gateway/shared_mcp_gateway.py` |
 | K08 | 护栏 | `content-protection guard`、`content-protection intent` | `content_protection/__init__.py`、`content_protection/content_guard.py`、`content_protection/intent_command.py`、`security_policies/content_inspection.py`、`security_policies/redaction.py`、`security_policies/tool_call_intent.py` |
 | K09 | RAG 安全层 | `content-protection retrieval` | `content_protection/retrieval_access.py` |
@@ -186,7 +186,9 @@ uv run configuration-checks runtime                          # 当前环境能�
 | `ADSS_LLM_API_KEY` | 该端点的密钥，可选 |
 | `ADSS_LLM_BACKEND` | `auto`（默认）：先用 API，不可用时改用 `claude` 命令；也可以指定 `api` 或 `claude-cli` |
 | `ADSS_LLM_MODEL` | 更换 Claude 模型 |
-| `ADSS_HOME` | 状态目录，默认 `~/.adss` |
+| `ADSS_HOME` | 状态目录，默认 `~/.adss`。Agent 不能写这个目录：用沙箱、另一个系统用户，或把状态放在服务端 |
+| `ADSS_GENERATED_CODE` | Hook 发现恶意代码时：`observe`（默认）只记录，`enforce` 拒绝 |
+| `ADSS_LITELLM_URL`、`ADSS_LITELLM_ADMIN_KEY` | `model-gateway gateway-key` 连接的 LiteLLM。管理密钥只能写成 `vault://<名称>` |
 
 状态目录中只有一个数据库 `adss.db` 和一份审计日志 `audit.jsonl`。旧版本的 `gate.db` 在第一次运行时自动移入 `adss.db`。升级前先停止正在运行的网关和出站代理：旧进程读不到移走的熔断状态，会拒绝全部调用。旧版本中 K33 和 K17 的案件表同名。新版本第一次写数据库时，把 K33 的案件移到表 `intent_cases`，不需要人工操作，K17 的处置记录不变。
 
@@ -318,7 +320,20 @@ uv run incident-response detection run                                          
 - 使用 LiteLLM 时，插件和安装步骤在 `examples/litellm_tool_call_check.py`。默认只记录；给 LiteLLM 设置 `ADSS_MODE=enforce` 才拦截。
 - ADSS 出错或超时的时候，插件默认放行并补记。设置 `ADSS_ON_FAILURE=block` 后不放行工具调用。
 - 使用 `model-gateway` 时，在配置中设置 `norms`。`norms_mode` 默认是 `observe`，改为 `enforce` 才拦截。
+- 工具调用中的恶意代码和没有登记的收款地址另有开关：`model-gateway` 配置中的 `generated_code`，`content-protection intent serve …` 的 `--generated-code`，Hook 的变量 `ADSS_GENERATED_CODE`。默认都是 `observe`，只记录。
+- 复核案件用 `incident-response violation-cases review …`。误报会关闭告警；例外最多 90 天。
 - 原始日志由你自己删除。程序只提示，不会删除你的文件。
+
+## 网关密钥泄露
+
+```bash
+uv run model-gateway gateway-key block --user <人员或告警中的化名> --by <安全人员> --reason <原因>
+uv run model-gateway gateway-key block --user <人员> --by <安全人员> --litellm <地址> --admin-key vault://<名称> --reason <原因>
+```
+
+第二条同时停用这个人在 LiteLLM 的全部密钥。管理密钥先用 `credential-management put …` 存入，授权给 `adss-model-gateway`。LiteLLM 的部分只用本机的模拟服务测试过，先在测试环境验证。
+
+限制密钥的来源：自研网关在 `examples/model-gateway.yaml` 中写 `sources` 和 `devices`；LiteLLM 前面的代理见 `examples/litellm_source_allowlist.nginx.conf`。
 
 ## 护栏
 

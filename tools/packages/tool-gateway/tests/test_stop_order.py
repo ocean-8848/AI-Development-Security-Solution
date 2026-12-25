@@ -13,6 +13,7 @@ from security_policies import tool_call_policy
 from tool_gateway import call_gateway
 from tool_testing.answers import KNOWN
 from tool_testing.places import TOOLS
+from tool_testing.people import somebody
 
 ROOT = TOOLS
 
@@ -68,7 +69,7 @@ def test_what_began_before_the_stop_is_left_whatever_the_clock_says(monkeypatch,
 def test_a_second_stop_after_resume_has_its_own_place_in_the_order():
     s = call_gateway.State()
     s.kill("bot", "一")
-    s.resume("bot")
+    s.resume("bot", somebody())
     rid = s.begin("bot", "工具调用")
     s.kill("bot", "二")
     assert len(s.stop_effect("bot")["left"]) == 1
@@ -104,13 +105,13 @@ def test_a_request_from_before_a_stop_never_counts_again(stopped, agent, void, s
     e = call_gateway.Engine(tool_call_policy.Policy(agent, {"s": {}}, {"s.t": tool_call_policy.ToolPolicy("R3")}, "T1"))
     rid = e.decide("s.t", {}).approval
     if state == "approved":
-        assert e.state.resolve(rid, True)
+        assert e.state.resolve(rid, True, somebody())
     e.state.kill(stopped, "演练")
     with db() as c:
         c.execute("UPDATE gate_approvals SET status=? WHERE id=?", (state, rid))
-    e.state.resume(stopped)
+    e.state.resume(stopped, somebody())
     assert (rid in [i for i, _, _ in e.state.pending()]) is (state == "pending" and not void)
-    assert e.state.resolve(rid, True) is (state == "pending" and not void)
+    assert e.state.resolve(rid, True, somebody()) is (state == "pending" and not void)
     d = e.decide("s.t", {})
     assert (d.action, d.approval == rid) == (("needs_approval", False) if void else ("allow_log", True))
 

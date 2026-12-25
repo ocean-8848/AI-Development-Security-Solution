@@ -7,6 +7,7 @@ import pytest
 from execution_isolation import disposable_sandbox
 from human_approval import reviewers
 from incident_response import event_detection
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 rule = lambda rid: next(r for r in event_detection.load() if r["id"] == rid)
@@ -16,7 +17,7 @@ rule = lambda rid: next(r for r in event_detection.load() if r["id"] == rid)
 def staff():
     for pid, role in (("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance"), ("emp1", "employee"),
                       ("sec1", "security")):
-        reviewers.add(pid, pid.upper(), role, f"010-{pid}", PW)
+        seed(pid, pid.upper(), role, f"010-{pid}", PW)
 
 
 # ---------- 3. K22 out-of-band verification: who may set numbers, release and freeze ----------

@@ -1,11 +1,11 @@
 """K08 intent and K06 sessions: what a call wants, which messages are new, which result belongs to which call."""
 import json
-import time
 
 import pytest
 
 from security_policies import tool_call_intent
 from tool_testing.places import TOOLS
+from tool_testing.growth import assert_linear, cpu_time
 
 NORMS = TOOLS / "examples/norms.yaml"
 
@@ -36,7 +36,7 @@ def test_outside_deployment_is_a_deviation(norms, command, target):
     "vercel dev", "vercel --help", "vercel logs crm", "netlify build", "echo 'vercel --prod'", "git commit -m 'stop using vercel --prod'", "grep -rn 'netlify deploy' .",
     "npm uninstall vercel", "curl https://api.vercel.com/v1/status", "wrangler deploy --dry-run", "git push origin main", "npm test", "rm vercel.json", "cat deploy.sh"])
 def test_ordinary_work_is_not_a_deployment(command):
-    assert [i for i in tool_call_intent.of_command(command) if i.stage == "execute"] == []
+    assert [i for i in tool_call_intent.of_command(command) if i.stage == "execute" and (i.action != "push" or i.target)] == []  # a plain `git push` names no place
 
 
 def test_single_step_samples(norms):
@@ -149,10 +149,13 @@ def test_a_bucket_made_public(cmd, hit):
 @pytest.mark.parametrize("text", ["a=wrangler\n" * 18000, "".join(f"a{n}=wrangler\n" for n in range(12000)), "$(" * 90000, 'x="a ' * 40000, "*** Begin Patch\n+++ a\n" * 8000, "spawn('" * 28000])
 def test_no_text_makes_the_verdict_late(text):
     """A late verdict lets the answer through, so a slow input would be a way around the rules."""
-    t = time.process_time()
-    tool_call_intent.of_call("Bash", {"command": text})
-    tool_call_intent.of_call("Write", {"file_path": "x.mjs", "content": "child_process " + text})
-    assert time.process_time() - t < 1.5
+    def run(n):
+        def both():
+            tool_call_intent.of_call("Bash", {"command": text[:n]})
+            tool_call_intent.of_call("Write", {"file_path": "x.mjs", "content": "child_process " + text[:n]})
+        return both
+    assert_linear(run, len(text))
+    assert min(cpu_time(run(len(text))) for _ in range(3)) < 1.5
 
 
 # ---------- uploads to an object storage: a warning, never a block ----------

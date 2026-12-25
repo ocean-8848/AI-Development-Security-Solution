@@ -5,6 +5,7 @@ from inspection_runtime.state_store import Audit
 from security_policies import tool_call_policy
 from tool_gateway import call_gateway, shared_mcp_gateway
 from tool_testing.places import TOOLS
+from tool_testing.people import somebody
 
 EXAMPLE = TOOLS / "examples/shared-mcp-gateway.yaml"
 events = lambda name: [e for e in Audit().read() if e["event"] == name]
@@ -17,7 +18,7 @@ def test_asking_about_an_agent_that_runs_changes_nothing(person):
     rid = e.decide("x", {}).approval
     code, out = person("tool-gateway", "policy", "stop-status", "a")
     assert code == 1 and "没有对它生效的停止命令" in out and not events("kill_effect")
-    assert [p[0] for p in e.state.pending()] == [rid] and e.state.resolve(rid, True)
+    assert [p[0] for p in e.state.pending()] == [rid] and e.state.resolve(rid, True, somebody())
     assert e.decide("x", {}).action == "allow_log"
 
 

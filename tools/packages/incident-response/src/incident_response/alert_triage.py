@@ -368,7 +368,7 @@ def run(aid: str, cfg: dict | None = None, llm=ask, sources: dict | None = None)
         c.execute("INSERT INTO triage(id,alert,rule,at,key,level,decision,verdict,confidence,reason,objection,why,evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (tid, aid, alert["rule"], time.time(), key, level, decision, r["verdict"], r["confidence"], r["reason"], r["objection"], canonical(stop), r["evidence"]))
         if decision == "auto_close":
-            event_detection.close(aid, "triage", f"自动关闭（{tid}）：{r['reason']}", state="auto_closed")
+            event_detection.auto_close(aid, f"自动关闭（{tid}）：{r['reason']}")
     emit("triage", "triage", id=tid, alert=aid, rule=alert["rule"], level=level, key=key, decision="" if level == "shadow" else decision)
     return {"id": tid, "alert": aid, "level": level, "decision": decision, "why": stop, **{k: r[k] for k in ("verdict", "confidence", "reason", "objection")}}
 

@@ -8,6 +8,7 @@ from human_approval import reviewers
 from inspection_runtime.local_keys import signing_key
 from nonhuman_identity import agent_identities
 from tool_testing.answers import REASONS, approvals
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
@@ -17,7 +18,7 @@ CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "techni
 @pytest.fixture
 def staff():
     for pid, role in (("sec", "security"), ("biz", "business"), ("biz2", "business"), ("dev", "employee"), ("ciso", "admin")):
-        reviewers.add(pid, pid, role, "010-1", PW)
+        seed(pid, pid, role, "010-1", PW)
 
 
 LOW = {**CARD, "max_data_level": "L2", "max_operation_level": "R0", "in_business_process": False}
@@ -84,7 +85,7 @@ def test_revoke_all_then_restore(agent):
     agent_identities.revoke_agent("refund", "incident")
     with pytest.raises(agent_identities.IdentityError):
         agent_identities.check(t, "https://crm")
-    new = agent_identities.restore("refund", "sec")
+    _, new = agent_identities.restore("refund", "sec")
     assert approvals()[-1] == ("identity_restore", "refund", "sec")
     with pytest.raises(agent_identities.IdentityError):
         agent_identities.check(t, "https://crm")  # the old token stays dead

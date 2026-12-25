@@ -8,6 +8,7 @@ from ai_asset_registry import asset_intake
 from human_approval import reviewers
 from nonhuman_identity import agent_identities
 from tool_testing.answers import REASONS
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 CARD = {"type": "agent", "name": "ag1", "owners": {"business": "biz", "technical": "dev"}, "max_data_level": "L3", "max_operation_level": "R2",
@@ -17,7 +18,7 @@ CARD = {"type": "agent", "name": "ag1", "owners": {"business": "biz", "technical
 @pytest.fixture
 def ag1():
     for pid, role in (("sec1", "security"), ("bob", "employee"), ("biz", "business"), ("dev", "employee")):
-        reviewers.add(pid, pid, role, "010-1", PW)
+        seed(pid, pid, role, "010-1", PW)
     asset_intake.approve(asset_intake.add(CARD), "sec1")
     return agent_identities.create("ag1", "ag1", "dev", {"crm": ["read"]})
 

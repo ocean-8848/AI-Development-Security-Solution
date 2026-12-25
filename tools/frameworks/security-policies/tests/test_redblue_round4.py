@@ -1,9 +1,9 @@
 """Red-blue round 4: each attack the red team reproduced, and the normal use the fix must still let through."""
-import time
 
 import pytest
 
 from security_policies import content_inspection
+from tool_testing.growth import assert_linear
 
 
 # ---------- 4. K08 guard: <style> after an unclosed quote, SVG animation ----------
@@ -31,7 +31,7 @@ def test_normal_svg_animation_and_style_stay():
 
 @pytest.mark.parametrize("unit", ['<a title="<style>', "<style>", '<animate to="', '<svg><set values="a;'])
 def test_one_megabyte_of_round4_shapes_is_linear(unit):
-    text = unit * (1_000_000 // len(unit))
-    t = time.time()
-    content_inspection.strip_external_resources(text, [])
-    assert time.time() - t < 3, unit
+    def run(n):
+        text = unit * (n // len(unit))
+        return lambda: content_inspection.strip_external_resources(text, [])
+    assert_linear(run, 1_000_000)

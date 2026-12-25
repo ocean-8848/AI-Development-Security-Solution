@@ -6,6 +6,7 @@ import pytest
 from component_trust import artifact_registry
 from human_approval import reviewers
 from inspection_runtime.state_store import db
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -13,7 +14,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def staff():
     for pid, role in (("sec", "security"), ("biz", "business"), ("dev", "employee"), ("rev", "reviewer"), ("help", "helpdesk"), ("sec2", "security")):
-        reviewers.add(pid, pid, role, f"010-{pid}", PW)
+        seed(pid, pid, role, f"010-{pid}", PW)
 
 
 def test_scm06_a_manifest_that_was_not_signed_here_is_refused(tmp_path, staff):

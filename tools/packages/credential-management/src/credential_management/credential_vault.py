@@ -14,6 +14,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from execution_control import stop_reasons
+from human_approval import reviewers
 from inspection_runtime.data_types import SKIP_DIRS, Finding
 from inspection_runtime.local_keys import derive
 from inspection_runtime.state_store import db, emit, new_id, rows
@@ -171,15 +172,16 @@ def delivered(agent: str) -> list[str]:
         return [r[0] for r in c.execute("SELECT DISTINCT name FROM leases WHERE agent=? AND until>? ORDER BY name", (agent, time.time() - 86400))]
 
 
-def enable(name: str, case: str = "") -> list[str]:
+def enable(name: str, by: str, case: str = "") -> list[str]:
     """Only after a false alarm. A value that did leak must be replaced with put(). Lifts the reasons of this case, or the ones that people gave
     by hand; the secret is usable again only when none is left. Returns the ones that are left."""
+    reviewers.require(by, "恢复密钥", "security", "admin")
     with db(SCHEMA) as c:
         if not c.execute("SELECT 1 FROM vault WHERE name=?", (name,)).fetchone():
             raise SecretError("密钥不存在")
         if not (left := stop_reasons.lift("secret", name, case)):
             c.execute("UPDATE vault SET state='active' WHERE name=?", (name,))
-    emit("secret_still_disabled" if left else "secret_enabled", "secrets", name=name, left=left)
+    emit("secret_still_disabled" if left else "secret_enabled", "secrets", name=name, left=left, user=by)
     return left
 
 

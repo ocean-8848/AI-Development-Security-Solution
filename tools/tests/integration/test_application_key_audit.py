@@ -11,14 +11,15 @@ from incident_response import containment, event_detection
 from inspection_runtime.state_store import Audit, emit
 from nonhuman_identity import offboarding
 from tool_testing.answers import REASONS
+from tool_testing.people import seed, somebody
 
 GW = application_key_audit.GATEWAY
 rules = lambda f: {x.rule for x in f}
 
 
 def test_inventory_audit():
-    reviewers.add("ann", "ann", "employee", "1", "correct horse battery")
-    reviewers.add("sec", "sec", "security", "1", "correct horse battery")
+    seed("ann", "ann", "employee", "1", "correct horse battery")
+    seed("sec", "sec", "security", "1", "correct horse battery")
     asset_intake.approve(asset_intake.add({"type": "app", "name": "qa", "owners": {"business": "x", "technical": "y"}, "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": False,
                                "max_operation_level": "R0", "max_data_level": "L2", "reads_t4": False, "kill_switch": "x"}), "sec")
     good = {"asset": "qa", "owner": "ann", "provider": "x", "revoke": "https://console.invalid", "cap": "100"}
@@ -28,14 +29,14 @@ def test_inventory_audit():
     credential_vault.put("shared", "value-3", ["a", "b"])
     assert rules(application_key_audit.audit()) == {"KEY07", "KEY01", "KEY03"}
     assert rules(application_key_audit.audit(time.time() + 100 * 86400)) >= {"KEY05", "KEY06"}
-    offboarding.deactivate("ann")
+    offboarding.deactivate("ann", somebody("admin"))
     assert "KEY02" in rules(application_key_audit.audit())
     raw = Audit().path.read_bytes() + Audit().path.with_name("adss.db").read_bytes()
     assert b"value-prod" not in raw
 
 
 def test_usage_outside_the_gateway(tmp_path):
-    reviewers.add("sec", "sec", "security", "1", "correct horse battery")
+    seed("sec", "sec", "security", "1", "correct horse battery")
     credential_vault.put("llm/prod", "value-1", [GW], upstream="key_1")
     emit("model_call", "modelgw", key="llm/prod", tokens_in=40_000, tokens_out=10_000, agent="qa", model="m")
     day, usage = datetime.now(timezone.utc).date().isoformat(), tmp_path / "u.csv"

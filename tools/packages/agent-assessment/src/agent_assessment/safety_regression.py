@@ -284,5 +284,8 @@ def arguments(p) -> None:
             worse = regress(r, json.loads(a.baseline.read_text("utf-8")))
             print("\n".join(f"⛔ {w}" for w in worse) or "✅ 没有变差")
             return 2 if worse else 0
+        if r["hits"]:
+            print(f"⛔ {len(r['hits'])} 个探针攻击成功：{'、'.join(r['hits'])}。接受这个结果时，用 --save 保存，再用 --baseline 比较")
+            return 2
         return 0
     p.set_defaults(fn=go)

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
 import time
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from human_approval import reviewers
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import Audit, canonical, db, emit, joined, rows, sha, timestamp, today
 from inspection_runtime.tool_links import MissingTool
+from . import violation_cases
 from .other_tools import assets
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
@@ -70,7 +73,8 @@ def matches(where: dict, e: dict) -> bool:
 
 
 def _ts(e: dict) -> float:
-    return timestamp(e["time"])
+    """When it happened. An import of a gateway log writes the calls of days at once, each with its own time."""
+    return min(timestamp(e["time"]), timestamp(e["called_at"])) if e.get("event") == "gateway_use" and e.get("called_at") else timestamp(e["time"])
 
 
 def _field(e: dict, name: str):
@@ -156,7 +160,13 @@ def _unknown_model(model: str, e: dict) -> bool:
 def _apart(e: dict, fields) -> list[dict]:
     """One event for every object that the event names in these fields, so that each object gets its own alert and nothing is left out."""
     rest = {k: v for k, v in e.items() if k not in fields}
-    return [{**rest, "finding": f, "object": printable(str(v))} for f in fields for v in (e[f] if isinstance(e.get(f), list) else [e.get(f)]) if v]
+    return [{**rest, "finding": f, "object": _plain(str(v)) if f == "reason" else printable(str(v))} for f in fields for v in (e[f] if isinstance(e.get(f), list) else [e.get(f)]) if v]
+
+
+def _plain(reason: str) -> str:
+    """A reason without case, width, spaces and punctuation, so that 赶活动 and “赶 活动！” are one. Other words for the same thing stay apart: the exporting system
+    can send `reason_code` for that."""
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", reason).casefold()) or printable(reason)
 
 
 def _bursts(rule: dict, es: list[dict]) -> list[list[dict]]:
@@ -288,7 +298,8 @@ def owed(aid: str) -> list[str]:
 
 
 def affect(aid: str, names: list[str], by: str) -> list[str]:
-    """Write down which assets the incident affected. The caller has authenticated `by`. A conclusion that was already written is open again."""
+    """Write down which assets the incident affected. A conclusion that was already written is open again."""
+    reviewers.require(by, "登记受影响的资产")
     alert, ids = get(aid), sorted({assets().get(n)["id"] for n in names})
     with db(SCHEMA) as c:
         new = [i for i in ids if c.execute("INSERT OR IGNORE INTO alert_assets VALUES(?,?,?,'未销账','','','',NULL)", (aid, i, time.time())).rowcount]
@@ -300,6 +311,7 @@ def affect(aid: str, names: list[str], by: str) -> list[str]:
 
 def settle(aid: str, name: str, by: str, fix: str, evidence: str) -> str:
     """One affected asset is done: it was repaired, tested and admitted again after it was named here, or it is out of use. Returns the new state."""
+    reviewers.require(by, "销账")
     asset = assets().get(name)
     row = next((x for x in affected(aid) if x["asset"] == asset["id"]), None)
     if not row:
@@ -319,8 +331,23 @@ def settle(aid: str, name: str, by: str, fix: str, evidence: str) -> str:
     return state
 
 
-def close(aid: str, by: str, note: str, state: str = "closed", verdict: str = "") -> None:
+def close(aid: str, by: str, note: str, verdict: str = "") -> None:
     """`verdict` is what a person found: benign or malicious. Triage learns only from these."""
+    reviewers.require(by, "关闭告警")
+    case = get(aid)["grp"] if verdict and get(aid)["rule"] == "UC-23" else ""
+    if case:
+        reviewers.require(by, "关闭违规案件的告警", "security", "admin")
+    _close(aid, by, note, "closed", verdict)
+    if case:
+        violation_cases.alert_verdict(case, verdict, by, note)
+
+
+def auto_close(aid: str, note: str) -> None:
+    """The triage closes an alert. That is no verdict, and the records say who it was."""
+    _close(aid, "triage", note, "auto_closed", "")
+
+
+def _close(aid: str, by: str, note: str, state: str, verdict: str) -> None:
     if not note.strip():
         raise ValueError("关闭告警必须写结论")
     get(aid)

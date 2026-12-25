@@ -5,6 +5,7 @@ description = "多个工具共用的安全规则：密钥、注入、数据分�
 requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
 dependencies = [
+    "human-approval",
     "inspection-runtime",
     "pydantic>=2",
     "pyyaml>=6",

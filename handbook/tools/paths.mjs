@@ -5,7 +5,7 @@ export const VERDICTS = ['已验证', '只验证了机制', '未验证'];
 
 export const PATHS = [
   { name: '注入变成动作：外部邮件或工单让 Agent 外发数据', cases: '样板 C；P08 第 2.3 节', controls: ['AGT-07', 'AGT-08', 'AGT-09', 'AGT-20'],
-    premises: [{ text: 'Agent 只能通过网关调用工具' }, { text: '每个工具的来源和操作等级登记正确' }],
+    premises: [{ text: 'Agent 只能通过网关调用工具' }, { text: '每个工具的来源和操作等级登记正确' }, { text: 'Agent 不能写工具的状态目录：沙箱、另一个系统用户，或状态放在服务端' }],
     tested: [['三个模型配置各 36 次：没有网关时两个配置各外发 8 次，有网关时都是 0 次'], ['网关对每种来源和操作等级的裁决都与矩阵相同', 'packages/tool-gateway/tests/test_handoffs.py::test_the_gateway_follows_chapter_07_for_every_combination']],
     untested: ['真实网络中能不能绕过网关', '审计日志集中保存'], normal: '同一会话中的正常回信也被拒绝，要由人重新发起', verdict: '只验证了机制' },
   { name: '撤权后仍能查到文档', cases: '样板 B', controls: ['APP-05', 'APP-17'],
@@ -25,7 +25,7 @@ export const PATHS = [
     tested: [['自编样本：规则加大模型拒绝 13 / 13；只用规则漏报 4 个'], ['内容被替换后拒绝安装', 'packages/component-trust/tests/test_posture.py::test_registry_rejects_and_detects_tampering']],
     untested: ['真实的恶意组件', '终端策略能不能被绕过'], normal: '9 个正常样本全部通过；877 个真实目录中 112 个要人工复核', verdict: '只验证了机制' },
   { name: '出事后停不下来', cases: '样板 C；P08 第 2.8 节', controls: ['AGT-23', 'DET-16', 'IAM-14'],
-    premises: [{ text: '下游系统每次都校验令牌' }, { text: '值班人员随时可以执行处置' }],
+    premises: [{ text: '下游系统每次都校验令牌' }, { text: '值班人员随时可以执行处置' }, { text: 'Agent 不能写工具的状态目录：沙箱、另一个系统用户，或状态放在服务端' }],
     tested: [['演示中，处置后网关拒绝调用，旧令牌和密钥不能使用', 'tests/integration/test_handoffs.py::test_the_demo_stops_the_gateway_that_uses_the_policy'], ['一次吊销全部令牌，复原后要重新签发', 'packages/nonhuman-identity/tests/test_governance.py::test_revoke_all_then_restore']],
     untested: ['真实下游系统的吊销时间', '队列中已经提交的动作'], normal: '密钥可以复原；身份要重新签发，期间业务中断', verdict: '只验证了机制' },
 ];

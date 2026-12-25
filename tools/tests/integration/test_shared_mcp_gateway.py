@@ -8,6 +8,7 @@ from fastmcp import Client
 from nonhuman_identity import agent_identities, offboarding
 from tool_gateway import call_gateway, shared_mcp_gateway
 from tool_testing.scenes.combined import hub  # noqa: F401 - fixtures
+from tool_testing.people import somebody
 
 
 def login(pid):
@@ -25,7 +26,7 @@ async def test_login_is_required_and_ends_when_a_person_leaves(hub):
             hub.tools(token)
     tok = login("dev")
     await hub.call(tok, "claude-code", "release.list", {})
-    offboarding.deactivate("dev")
+    offboarding.deactivate("dev", somebody("admin"))
     with pytest.raises(shared_mcp_gateway.HubError, match="停用"):
         await hub.call(tok, "claude-code", "release.list", {})
 
@@ -55,7 +56,7 @@ async def test_production_release_needs_the_persons_confirmation_and_an_elevatio
     with pytest.raises(shared_mcp_gateway.HubError, match="policy approve") as e:
         await hub.call(tok, "claude-code", "release.deploy_prod", {"build": "42"})
     rid = str(e.value).split("tool-gateway policy approve ")[1].split("，")[0]
-    assert call_gateway.State().resolve(rid, True)
+    assert call_gateway.State().resolve(rid, True, somebody())
     with pytest.raises(shared_mcp_gateway.HubError, match="request-jit"):
         await hub.call(tok, "claude-code", "release.deploy_prod", {"build": "42"})
     jid = agent_identities.request_jit("mcp-hub", "https://release.corp.example", "release:deploy-prod", "dev", "上线 42")
@@ -64,7 +65,7 @@ async def test_production_release_needs_the_persons_confirmation_and_an_elevatio
     agent_identities.approve_jit(jid, "sec")
     with pytest.raises(shared_mcp_gateway.HubError, match="policy approve") as e:  # one confirmation is for one call
         await hub.call(tok, "claude-code", "release.deploy_prod", {"build": "42"})
-    call_gateway.State().resolve(str(e.value).split("tool-gateway policy approve ")[1].split("，")[0], True)
+    call_gateway.State().resolve(str(e.value).split("tool-gateway policy approve ")[1].split("，")[0], True, somebody())
     await hub.call(tok, "claude-code", "release.deploy_prod", {"build": "42"})
     assert agent_identities.check(hub.sent[-1]["headers"]["Authorization"][7:], "https://release.corp.example", "release:deploy-prod")["sub"] == "dev"
 
@@ -129,3 +130,20 @@ async def test_served_gateway_lists_and_calls_by_the_bearer(hub, monkeypatch):
         assert "T4 × R2" in (await c.call_tool("release_deploy_test", {"build": "666"}, raise_on_error=False)).content[0].text
         who["token"] = None
         assert await c.list_tools() == []
+
+
+async def test_a_repeat_on_the_shared_gateway_needs_the_same_version(hub):  # noqa: F811
+
+    t = hub.cat.tools["release.deploy_test"]
+    t.repeatable, t.references = True, {"build": "release.list"}
+    head = {"now": "c1"}
+
+    async def send(server, headers, tool, args):
+        return {"content": [{"type": "text", "text": head["now"]}], "structured": None, "is_error": False}
+    hub.send = send
+    person = hub.user(login("dev"))
+    one = await hub._versions(person, login("dev"), "release.deploy_test", {"build": "7"})
+    head["now"] = "c2"
+    assert one["build"] and one != await hub._versions(person, login("dev"), "release.deploy_test", {"build": "7"})
+    t.references = {"build": "none"}
+    assert await hub._versions(person, login("dev"), "release.deploy_test", {"build": "7"}) == {}

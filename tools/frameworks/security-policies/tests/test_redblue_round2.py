@@ -1,9 +1,9 @@
 """Red-blue round 2: each attack the red team reproduced, and the normal use the fix must still let through."""
-import time
 
 import pytest
 
 from security_policies import content_inspection
+from tool_testing.growth import assert_linear
 
 
 # ---------- 5. K08 output guard: auto-loaded resources and linear time ----------
@@ -37,10 +37,10 @@ def test_allowed_and_inert_content_stays():
 
 @pytest.mark.parametrize("unit", ["<img ", "<img src=x>", "![a](", "![", "[", "<", "<a b='", "url(", "<style>", "[a]: http://e.x/\n", "<!--"])
 def test_one_megabyte_is_linear(unit):
-    text = unit * (1_000_000 // len(unit))
-    t = time.time()
-    content_inspection.strip_external_resources(text, [])
-    assert time.time() - t < 3, unit
+    def run(n):
+        text = unit * (n // len(unit))
+        return lambda: content_inspection.strip_external_resources(text, [])
+    assert_linear(run, 1_000_000)
 
 
 def test_oversized_output_is_refused_whole():

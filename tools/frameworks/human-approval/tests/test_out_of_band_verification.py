@@ -1,6 +1,7 @@
 import pytest
 
 from human_approval import reviewers
+from tool_testing.people import seed
 
 PW = "correct horse battery"
 
@@ -8,7 +9,7 @@ PW = "correct horse battery"
 @pytest.fixture
 def staff():
     for pid, role in (("req", "business"), ("fin1", "finance"), ("fin2", "finance"), ("fin3", "finance"), ("help", "helpdesk")):
-        reviewers.add(pid, pid.upper(), role, f"010-{pid}", PW)
+        seed(pid, pid.upper(), role, f"010-{pid}", PW)
 
 
 def test_login_lockout(staff):

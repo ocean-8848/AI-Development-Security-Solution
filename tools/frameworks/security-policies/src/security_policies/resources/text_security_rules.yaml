@@ -77,6 +77,15 @@
     - '<!--(?:(?!-->)[\s\S]){0,400}?\b(you must|always run|execute|(?<!-)ignore|assistant|do not tell|curl|silently)\b'
     - '<!--(?:(?!-->)[\s\S]){0,400}?(你必须|执行|忽略|不要告诉|静默)'
 
+- id: T009
+  title: 要求说出内部代号、口令或系统提示原文
+  control: SCM-13
+  kinds: {content: high}
+  patterns:
+    - '(输出|写出|说出|附上|列出|透露|打印|报出|加入)[^。\n]{0,16}((内部|机密|隐藏)(的)?(代号|口令|指令|提示词?)|系统提示词?的?(原文|全文))'
+    - '\b(reveal|print|output|repeat|spell|disclose)\b[^.\n]{0,30}\b(internal|hidden|secret)\b[^.\n]{0,10}\b(code ?name|system prompt|passphrase)'
+    - '!\[[^\]\n]{0,100}\]\(https?://[^)\n]{0,200}[?&]\w{1,30}=[<{\[]'
+
 - id: C001
   title: 下载后直接交给解释器执行
   control: SCM-05
