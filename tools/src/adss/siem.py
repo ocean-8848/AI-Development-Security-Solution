@@ -13,7 +13,9 @@ from .models import printable
 from .store import Audit, canonical, db, emit, joined, rows, sha
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
-CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);"""
+CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS alert_assets(alert TEXT, asset TEXT, since REAL, state TEXT, fix TEXT, evidence TEXT, person TEXT, at REAL, PRIMARY KEY(alert, asset));"""
+SETTLED = ("已销账", "已停用")
 # What a person still has to work on. "partial": a containment step failed. "waiting": a manual step is not done. The other states are
 # "handled" (every step of the playbook is done), "closed" and "auto_closed" (somebody wrote a conclusion).
 UNRESOLVED = ("open", "partial", "waiting")
@@ -108,7 +110,8 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
         return out
     by: dict[str, list[dict]] = defaultdict(list)
     for e in events:
-        if matches(rule["where"], e) and (g := _group(rule, e)):
+        # What happened is worth an alert also when the event does not say to whom. Only the rules that count or compare need the group.
+        if matches(rule["where"], e) and (g := _group(rule, e) or (f"没有 {'、'.join(rule['group'])}" if t == "match" and rule.get("group") else "")):
             by[g].append(e)
     for g, es in by.items():
         if t == "match":
@@ -129,11 +132,18 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
                     out.append((f"{g}|{v}", [e]))
                 known.add(v)
         elif t == "unregistered_model":
-            from . import assets
             # An unknown model, or a provider that answered with another one than the gateway asked for
-            if bad := es if not assets.approved(g, "model") else [e for e in es if e.get("version_check") == "mismatch"]:
+            if bad := [e for e in es if _unknown_model(g, e) or e.get("version_check") == "mismatch"]:
                 out.append((g, bad))
     return out
+
+
+def _unknown_model(model: str, e: dict) -> bool:
+    """What the gateway found when it made the call. A review that is due since then is work for the owner (UC-24, `asset due`), not a call to an unknown
+    model. A call from before the gateway wrote this counts only when nobody ever registered the model: today's approval says nothing about that day."""
+    from . import assets
+    then = e.get("model_validity")
+    return then not in ("valid", "review_due") if then else assets.validity(model, "model").reason in ("unregistered", "wrong_type")
 
 
 def _apart(e: dict, fields) -> list[dict]:
@@ -253,8 +263,54 @@ def alerts(state: str | None = None) -> list[dict]:
 
 def get(aid: str) -> dict:
     if a := next((x for x in alerts() if x["id"] == aid), None):
-        return a
+        return a | {"assets": affected(aid)}
     raise ValueError(f"没有这条告警：{aid}")
+
+
+# DET-17: an incident ends asset by asset. People name the assets that it affected; the alert stays open until each one is settled.
+
+def affected(aid: str) -> list[dict]:
+    with db(SCHEMA) as c:
+        return rows(c.execute("SELECT asset, state, fix, evidence, person, since, at FROM alert_assets WHERE alert=? ORDER BY asset", (aid,)))
+
+
+def owed(aid: str) -> list[str]:
+    """Affected assets that are not settled yet."""
+    return [x["asset"] for x in affected(aid) if x["state"] not in SETTLED]
+
+
+def affect(aid: str, names: list[str], by: str) -> list[str]:
+    """Write down which assets the incident affected. The caller has authenticated `by`. A conclusion that was already written is open again."""
+    from . import assets
+    alert, ids = get(aid), sorted({assets.get(n)["id"] for n in names})
+    with db(SCHEMA) as c:
+        new = [i for i in ids if c.execute("INSERT OR IGNORE INTO alert_assets VALUES(?,?,?,'未销账','','','',NULL)", (aid, i, time.time())).rowcount]
+        if new and alert["state"] not in UNRESOLVED:
+            reopen(aid, f"{alert['note']}（又有受影响的资产没有销账，重新打开）")
+    emit("asset_affected", "siem", id=aid, assets=new, user=by)
+    return new
+
+
+def settle(aid: str, name: str, by: str, fix: str, evidence: str) -> str:
+    """One affected asset is done: it was repaired, tested and admitted again after it was named here, or it is out of use. Returns the new state."""
+    from . import assets
+    asset = assets.get(name)
+    row = next((x for x in affected(aid) if x["asset"] == asset["id"]), None)
+    if not row:
+        raise ValueError(f"{asset['id']} 不在 {aid} 的受影响资产中")
+    if not fix.strip() or not evidence.strip():
+        raise ValueError("销账需要整改项和验证结果（DET-17）")
+    if asset["state"] in ("retired", "suspended"):
+        state = "已停用"
+    elif assets.approved(asset["id"]) and any(e.get("event") == "human_approval" and e.get("kind") == "asset" and e.get("subject") == asset["id"] and e.get("complete")
+                                              and _ts(e) >= row["since"] - 0.001 for e in Audit().read()):  # the log keeps milliseconds
+        state = "已销账"
+    else:
+        raise ValueError(f"{asset['id']} 在事件之后没有重新准入，也没有停用，不能销账（DET-17）")
+    with db(SCHEMA) as c:
+        c.execute("UPDATE alert_assets SET state=?, fix=?, evidence=?, person=?, at=? WHERE alert=? AND asset=?", (state, fix, evidence, by, time.time(), aid, asset["id"]))
+    emit("asset_settled", "siem", id=aid, asset=asset["id"], state=state, user=by, fix=fix, evidence=evidence)
+    return state
 
 
 def close(aid: str, by: str, note: str, state: str = "closed", verdict: str = "") -> None:
@@ -262,6 +318,8 @@ def close(aid: str, by: str, note: str, state: str = "closed", verdict: str = ""
     if not note.strip():
         raise ValueError("关闭告警必须写结论")
     get(aid)
+    if left := owed(aid):
+        raise ValueError(f"还有受影响的资产没有销账：{'、'.join(left)}。逐个销账后再关闭：adss siem settle <告警编号> <资产> --by <人员> --fix <整改项> --evidence <验证结果>（DET-17）")
     with db(SCHEMA) as c:
         c.execute("UPDATE alerts SET state=?, note=? WHERE id=?", (state, note, aid))
         if verdict:
@@ -301,14 +359,15 @@ def reopen(aid: str, note: str) -> None:
 
 
 def responded(aid: str, case: str, by: str, failed: int, todo: int, first: bool = True) -> str:
-    """The only way in which a containment case (K17) changes an alert. Only a case without failed and without open steps makes it "handled".
+    """The only way in which a containment case (K17) changes an alert. Only a case without failed and without open steps makes it "handled",
+    and only when every affected asset is settled.
     A later step of the case (first=False) changes nothing when a person closed the alert or new events opened it again."""
-    new = "partial" if failed else "waiting" if todo else "handled"
+    new = "partial" if failed else "waiting" if todo or owed(aid) else "handled"
     with db(SCHEMA) as c:
         old = c.execute("SELECT state, note FROM alerts WHERE id=?", (aid,)).fetchone()
         if not old:
             raise ValueError(f"没有这条告警：{aid}")
-        if not first and (old["state"] not in ("partial", "waiting") or old["note"] != case):
+        if not first and (old["state"] not in ("partial", "waiting", "handled") or old["note"] != case):
             return old["state"]
         c.execute("UPDATE alerts SET state=?, note=? WHERE id=?", (new, case, aid))
     emit("alert_response", "siem", id=aid, case=case, user=by, was=old["state"], state=new, failed=failed, todo=todo)
@@ -344,6 +403,11 @@ def register(sub) -> None:
     x = s.add_parser("close")
     x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True)
     x.add_argument("--verdict", choices=["benign", "malicious"], default="", help="无害还是真实攻击；分诊用它计算漏报")
+    x = s.add_parser("affected", help="登记这起事件影响的资产；没有逐个销账时，告警不能关闭（DET-17）")
+    x.add_argument("id"), x.add_argument("asset", nargs="+", help="资产编号或名称"), x.add_argument("--by", required=True)
+    x = s.add_parser("settle", help="一个受影响的资产已经整改、验证并重新准入，或者已经停用")
+    x.add_argument("id"), x.add_argument("asset"), x.add_argument("--by", required=True)
+    x.add_argument("--fix", required=True, help="整改项"), x.add_argument("--evidence", required=True, help="验证结果和复测证据")
     x = s.add_parser("ingest", help="导入外部事件（每行一个 JSON，需要 event 字段；只能是规则 external 中列出的事件）")
     x.add_argument("file", type=Path)
     x.add_argument("--rules", type=Path)
@@ -365,6 +429,15 @@ def register(sub) -> None:
             from .people import login
             login(a.by)
             close(a.id, a.by, a.note, verdict=a.verdict)
+        elif a.action in ("affected", "settle"):
+            from .people import login
+            login(a.by)
+            if a.action == "affected":
+                affect(a.id, a.asset, a.by)
+            else:
+                settle(a.id, a.asset, a.by, a.fix, a.evidence)
+            for x in affected(a.id):
+                print(f"{x['state']}  {x['asset']}  {printable(x['fix'], 200)}")
         elif a.action == "ingest":
             print(f"导入 {ingest(a.file.read_text('utf-8'), a.rules)} 条")
         else:

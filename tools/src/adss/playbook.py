@@ -17,7 +17,8 @@ from .store import Audit, canonical, db, emit, new_id, now_iso, rows
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, playbook TEXT, alert TEXT, params TEXT, by_ TEXT, opened REAL, contained REAL, state TEXT);
 CREATE TABLE IF NOT EXISTS case_steps(case_id TEXT, n INTEGER, step TEXT, status TEXT, result TEXT, undo TEXT, at TEXT, PRIMARY KEY(case_id, n));
-CREATE TABLE IF NOT EXISTS case_effects(case_id TEXT, n INTEGER, issued REAL, verified REAL, PRIMARY KEY(case_id, n));"""
+CREATE TABLE IF NOT EXISTS case_effects(case_id TEXT, n INTEGER, issued REAL, verified REAL, PRIMARY KEY(case_id, n));
+CREATE TABLE IF NOT EXISTS case_receipts(case_id TEXT, n INTEGER, person TEXT, at REAL, PRIMARY KEY(case_id, n));"""
 ROLES = ("security", "admin")
 
 
@@ -37,14 +38,18 @@ def load(path: Path | None = None) -> dict:
 
 def _kill_agent(case: str, agent: str):
     from .gate import State
-    State().kill(agent, case)
+    State().kill(agent, case, case)
     return f"已对 {agent} 下达停止命令：工具网关、模型网关和出站代理都会拒绝它", ["resume_agent", {"agent": agent}]
 
 
 def _resume_agent(case: str, agent: str):
     from .gate import State
-    State().resume(agent)
-    return f"已恢复 {agent}", None
+    return _again(f" {agent}", State().resume(agent, case)), None
+
+
+def _again(what: str, left: list[str]) -> str:
+    """Another case, or a person, may still have a reason to stop the same thing."""
+    return f"本次处置不再停止{what}，但它仍因其他原因停止：{'、'.join(printable(x) for x in left)}" if left else f"已恢复{what}"
 
 
 def _revoke_identity(case: str, agent: str):
@@ -55,35 +60,34 @@ def _revoke_identity(case: str, agent: str):
 
 def _secrets_of(case: str, agent: str):
     from . import secretstore
-    names = [s["name"] for s in secretstore.listing() if agent in s["allow"] and s["state"] == "active"]
+    names = [s["name"] for s in secretstore.listing() if agent in s["allow"]]  # also one that is off already: it must stay off until this case ends too
     for n in names:
-        secretstore.disable(n, case)
+        secretstore.disable(n, case, case)
     return f"已停用密钥：{'、'.join(names) or '无'}", ["enable_secrets", {"names": names}] if names else None
 
 
 def _disable_secret(case: str, name: str):
     from . import secretstore
-    users = secretstore.disable(name, case)
+    users = secretstore.disable(name, case, case)
     return f"已停用密钥 {name}。24 小时内的使用者：{'、'.join(users) or '无'}", ["enable_secrets", {"names": [name]}]
 
 
 def _enable_secrets(case: str, names: list):
     from . import secretstore
-    for n in names:
-        secretstore.enable(n)
-    return f"已恢复密钥：{'、'.join(names)}", None
+    left = {n: secretstore.enable(n, case) for n in names}
+    done = [n for n in names if not left[n]]
+    return "；".join([f"已恢复密钥：{'、'.join(done)}"] * bool(done) + [_again(f"密钥 {n}", why) for n, why in left.items() if why]), None
 
 
 def _disable_model(case: str, model: str):
     from . import modelgw
-    modelgw.disable_model(model, case)
+    modelgw.disable_model(model, case, case)
     return f"已停用模型 {model}", ["enable_model", {"model": model}]
 
 
 def _enable_model(case: str, model: str):
     from . import modelgw
-    modelgw.enable_model(model)
-    return f"已恢复模型 {model}", None
+    return _again(f"模型 {model}", modelgw.enable_model(model, case)), None
 
 
 def _take_down(case: str, target: str):
@@ -165,7 +169,7 @@ def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
     return {"agent": pick("agent"), "session": pick("session"), "user": pick("user"), "model": pick("model"), "component": pick("object"),
-            "target": pick("source"), "key": pick("key"), "task": pick("task")}
+            "target": pick("source") or pick("doc"), "key": pick("key"), "task": pick("task")}
 
 
 def plan(name: str, params: dict) -> list[dict]:
@@ -219,19 +223,21 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
 
 
 def _check_effects(case: str, by: str) -> None:
-    """Look at every step that was issued but is not confirmed yet. A check that fails confirms nothing."""
+    """Look at every step that was issued, also when it was confirmed before: somebody may have switched the thing on again since. Then the step is
+    open again. What a person confirmed by hand stays as it is: the program could not see it then and cannot now. A check that fails confirms nothing."""
     for s in show(case)["steps"]:
-        if s["status"] != "issued":
+        if s["status"] != "issued" and not (s["status"] == "done" and s["issued"] and not s["by_hand"]):
             continue
         step = json.loads(s["step"])
         try:
             left = CHECKS[step["do"]](**step["with"])
         except Exception as e:  # noqa: BLE001 - not able to look is not the same as nothing left
             left = [f"无法核实：{type(e).__name__}: {printable(str(e))}"]
-        if not left:
-            with db(SCHEMA) as c:
-                c.execute("UPDATE case_steps SET status='done', at=? WHERE case_id=? AND n=?", (now_iso(), case, s["n"]))
-                c.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (time.time(), case, s["n"]))
+        if s["status"] == "done" and not left:
+            continue
+        with db(SCHEMA) as c:
+            c.execute("UPDATE case_steps SET status=?, at=? WHERE case_id=? AND n=?", ("issued" if left else "done", now_iso(), case, s["n"]))
+            c.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (None if left else time.time(), case, s["n"]))
         emit("playbook_effect", "playbook", case=case, step=step["do"], confirmed=not left, left=left, user=by)
 
 
@@ -286,6 +292,7 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
     with db(SCHEMA) as x:
         x.execute("UPDATE case_steps SET status='done', result=?, at=? WHERE case_id=? AND n=?", (f"{s['result']} → {by}：{printable(note, 400)}", now_iso(), case, n))
         x.execute("UPDATE case_effects SET verified=? WHERE case_id=? AND n=?", (time.time(), case, n))
+        x.execute("INSERT OR REPLACE INTO case_receipts VALUES(?,?,?,?)", (case, n, by, time.time()))
     emit("playbook_step", "playbook", case=case, step=json.loads(s["step"]).get("do", "manual"), status="done", by_hand=True, user=by, note=note)
     _settle(case, by, first=False)
     return show(case)
@@ -322,7 +329,8 @@ def show(case: str) -> dict:
         if not r:
             raise ValueError(f"没有这个事件：{case}")
         return {**dict(r), "steps": rows(c.execute(
-            "SELECT s.*, e.issued, e.verified FROM case_steps s LEFT JOIN case_effects e ON e.case_id=s.case_id AND e.n=s.n WHERE s.case_id=? ORDER BY s.n", (case,)))}
+            "SELECT s.*, e.issued, e.verified, r.person AS by_hand FROM case_steps s LEFT JOIN case_effects e ON e.case_id=s.case_id AND e.n=s.n "
+            "LEFT JOIN case_receipts r ON r.case_id=s.case_id AND r.n=s.n WHERE s.case_id=? ORDER BY s.n", (case,)))}
 
 
 def containment_time(c: dict) -> str:
@@ -343,7 +351,8 @@ def register(sub) -> None:
     x.add_argument("alert"), x.add_argument("--by", required=True)
     x = s.add_parser("start", help="没有告警时，由安全人员直接启动剧本")
     x.add_argument("playbook", choices=list(load()))
-    x.add_argument("params", nargs="+", metavar="名称=值", help="例如 target=wiki")
+    x.add_argument("params", nargs="*", metavar="名称=值", help="例如 target=wiki；写了 --alert 时，没有写的从告警中取")
+    x.add_argument("--alert", default="", help="这次处置回应哪一条告警")
     x.add_argument("--by", required=True)
     x = s.add_parser("done", help="人工步骤已经做完，或失败的步骤已由人补做")
     x.add_argument("case"), x.add_argument("step", type=int), x.add_argument("--by", required=True)
@@ -380,8 +389,11 @@ def register(sub) -> None:
         elif a.action == "start":
             if bad := [x for x in a.params if "=" not in x]:
                 raise ValueError(f"参数要写成 名称=值：{'、'.join(bad)}")
+            if not a.params and not a.alert:
+                raise ValueError("写出参数，或者用 --alert 写告警编号")
             people.login(a.by)
-            return steps(run(a.playbook, dict(x.split("=", 1) for x in a.params), a.by))
+            found = params_of(siem.get(a.alert)) if a.alert else {}
+            return steps(run(a.playbook, found | dict(x.split("=", 1) for x in a.params), a.by, a.alert))
         elif a.action == "done":
             people.login(a.by)
             finish(a.case, a.step, a.by, a.note)

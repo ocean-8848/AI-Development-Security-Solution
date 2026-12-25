@@ -329,6 +329,8 @@ def run(aid: str, cfg: dict | None = None, llm=ask, sources: dict | None = None)
         # The alert can have new events, or a person can have closed it, while the model was thinking.
         if decision == "auto_close" and siem.revision(aid) != ("open", alert["last"], alert["count"]):
             decision, stop = "human", ["分诊期间告警发生了变化"]
+        if decision == "auto_close" and siem.owed(aid):
+            decision, stop = "human", ["有受影响的资产没有销账"]
         c.execute("INSERT INTO triage(id,alert,rule,at,key,level,decision,verdict,confidence,reason,objection,why,evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (tid, aid, alert["rule"], time.time(), key, level, decision, r["verdict"], r["confidence"], r["reason"], r["objection"], canonical(stop), r["evidence"]))
         if decision == "auto_close":

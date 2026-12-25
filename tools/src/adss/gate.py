@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import guard, secretstore
+from . import guard, holds, secretstore
 from .llm import option
 from .models import Verdict, home, printable
 from .people import at_terminal, human_confirms, human_types, login, record_approval
@@ -273,6 +273,7 @@ CREATE TABLE IF NOT EXISTS gate_sources(kind TEXT, name TEXT, trust TEXT, detail
 CREATE TABLE IF NOT EXISTS gate_running(id TEXT PRIMARY KEY, agent TEXT, kind TEXT, host TEXT, pid INTEGER, started REAL);
 CREATE TABLE IF NOT EXISTS gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL);"""
 STOP_LIMIT = 300        # AGT-23: seconds from the command to the confirmed effect
+NOT_STOPPED = "没有对它生效的停止命令"
 STOP_WAIT = 4.0         # how long a stop command waits for the confirmation before it reports "not confirmed yet"
 _MINE = "(:a='*' OR {0}=:a OR substr({0}, 1, length(:a)+1)=:a||':')"  # the shared gateway names its sessions <gateway>:<person>
 OLD_TABLES = {  # gate.db of earlier versions: table -> how one row goes into the shared database
@@ -410,16 +411,28 @@ class State:
         with db() as c:
             c.execute("INSERT OR REPLACE INTO gate_sources VALUES('store',?,'T0','')", (name,))
 
-    def kill(self, agent: str, reason: str) -> None:
+    def kill(self, agent: str, reason: str, case: str = "") -> None:
+        """`case`: the containment case that gives the order. Without one, a person gives it. Every reason has to be lifted before the agent runs again."""
         with db() as c:
+            old = c.execute("SELECT reason FROM gate_killed WHERE agent=?", (agent,)).fetchone()
+            holds.add("agent", agent, reason, case, before=old and old[0])
             c.execute("INSERT OR REPLACE INTO gate_killed VALUES(?,?)", (agent, reason))
             c.execute("INSERT OR IGNORE INTO gate_stops VALUES(?,?,NULL)", (agent, time.time()))  # a repeated command does not restart the clock
             self._close_queue(c, agent)
 
-    def resume(self, agent: str) -> None:
+    def resume(self, agent: str, case: str = "") -> list[str]:
+        """Lift the reasons of this case, or the ones that people gave by hand. The agent runs again only when none is left. Returns the ones that are left."""
         with db() as c:
-            c.execute("DELETE FROM gate_killed WHERE agent=?", (agent,))
-            c.execute("DELETE FROM gate_stops WHERE agent=?", (agent,))
+            if left := holds.lift("agent", agent, case):
+                c.execute("UPDATE gate_killed SET reason=? WHERE agent=?", (left[-1], agent))
+            else:
+                c.execute("DELETE FROM gate_killed WHERE agent=?", (agent,))
+                c.execute("DELETE FROM gate_stops WHERE agent=?", (agent,))
+        return left
+
+    def stop_reasons(self, agent: str) -> list[str]:
+        with db() as c:
+            return holds.reasons("agent", agent)
 
     def killed(self, agent: str) -> str | None:
         with db(write=False) as c:
@@ -455,11 +468,13 @@ class State:
 
     def stop_effect(self, agent: str) -> dict:
         """What the stop command has reached so far: {issued, verified, left}. `verified` is the time of the first check that found nothing left,
-        so it is never earlier than the real effect."""
+        so it is never earlier than the real effect. To ask about an agent that nobody stopped changes nothing."""
         with db() as c:
+            if not self.killed(agent):
+                return {"issued": None, "verified": None, "left": [NOT_STOPPED]}
             stop = c.execute("SELECT issued, verified FROM gate_stops WHERE agent=?", (agent,)).fetchone()
             issued, verified = tuple(stop) if stop else (None, None)
-            left = [] if self.killed(agent) else ["停止状态没有写入"]
+            left = []
             self._close_queue(c, agent)
             for r in rows(c.execute(f"SELECT * FROM gate_running WHERE {_MINE.format('agent')} ORDER BY started", {"a": agent})):
                 here = r["host"] == socket.gethostname()
@@ -492,6 +507,8 @@ def _alive(pid: int) -> bool:
 
 def stop_report(e: dict) -> tuple[bool, str]:
     """(confirmed, one line for people). A stop without a confirmation is never reported as done or in time."""
+    if e["left"] == [NOT_STOPPED]:
+        return False, f"{NOT_STOPPED}，它的请求和批准不受影响"
     if e["left"]:
         return False, f"待验证：停止命令已下达，尚未确认生效。{'；'.join(e['left'])}"
     if e["issued"] is None or e["verified"] is None:
@@ -816,6 +833,9 @@ def _confirm(state: State, audit: Audit, agent: str, wait: float | None = None) 
     """Exit code 0 only when the effect is confirmed."""
     e = state.confirm_stop(agent, wait)
     ok, text = stop_report(e)
+    if e["left"] == [NOT_STOPPED]:
+        print(text)
+        return 1
     audit.write(event="kill_effect", agent=agent, confirmed=ok, issued=e["issued"], verified=e["verified"], left=len(e["left"]))
     print(text if ok else f"{text}\n处理后运行 adss gate stop-status '{agent}' 再核实一次")
     return 0 if ok else 1
@@ -904,11 +924,15 @@ def command(a) -> int:
     elif a.action == "stop-status":
         return _confirm(state, audit, a.agent, 0)
     elif a.action == "resume":
-        if not human_confirms(a.agent, "恢复前，确认事件已经处理。"):
+        why = "；".join(printable(x, 200) for x in state.stop_reasons(a.agent))
+        if not human_confirms(a.agent, f"恢复前，确认事件已经处理。{f'停止的原因：{why}。' if why else ''}"):
             print("未恢复", file=sys.stderr)
             return 2
-        state.resume(a.agent)
-        record_approval("agent_resume", a.agent, getpass.getuser(), "gate", agent=a.agent)
+        left = state.resume(a.agent)
+        record_approval("agent_resume", a.agent, getpass.getuser(), "gate", agent=a.agent, left=left)
+        if left:
+            print(f"人工停止已解除，但它仍然停止：{'；'.join(printable(x, 200) for x in left)}。处置单用 adss respond undo <处置编号> --by <人员> 解除", file=sys.stderr)
+            return 1
     elif a.action == "task":
         if a.checked or a.by:
             if not (a.source and a.by and a.checked):

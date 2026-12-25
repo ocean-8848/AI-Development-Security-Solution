@@ -32,6 +32,19 @@ def new_id(prefix: str) -> str:
 
 
 _local = threading.local()
+# A table whose name belongs to another component since a later version: (old name, a column that only the old table has, new name).
+MOVED = [("cases", "cues", "intent_cases")]
+
+
+def _move_tables(con) -> None:
+    """Give the rows of an older version their new table, before anybody creates a table under the old name. Runs in the transaction of the caller."""
+    for old, column, new in MOVED:
+        if con.execute("SELECT 1 FROM pragma_table_info(?) WHERE name=?", (old, column)).fetchone():
+            if con.execute("SELECT 1 FROM pragma_table_info(?)", (new,)).fetchone():  # a process of the older version made the old table again
+                con.execute(f"INSERT OR IGNORE INTO {new} SELECT * FROM {old}")
+                con.execute(f"DROP TABLE {old}")
+            else:
+                con.execute(f"ALTER TABLE {old} RENAME TO {new}")
 
 
 @contextmanager
@@ -60,6 +73,8 @@ def db(schema: str = "", write: bool = True):
             if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
                 raise RuntimeError("无法为共享状态库启用 WAL 日志模式")
         con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if write:
+            _move_tables(con)
         _local.con, _local.write = con, write
         for stmt in filter(str.strip, schema.split(";")):
             con.execute(stmt)

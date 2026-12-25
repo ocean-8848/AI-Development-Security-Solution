@@ -95,7 +95,8 @@
     "MDL-03": [
       "test_claim_guards.py::test_mdl03_the_lowest_of_the_three_limits_counts",
       "test_handoffs.py::test_the_gateway_uses_the_stricter_of_its_own_and_the_card_limit",
-      "test_data.py::test_gateway_redacts_and_routes_by_level"
+      "test_data.py::test_gateway_redacts_and_routes_by_level",
+      "test_handoffs.py::test_no_signature_lifts_the_limit_of_the_vendor"
     ],
     "MDL-09": [
       "test_claim_guards.py::test_mdl09_every_address_needs_a_token_for_calling_models",
@@ -135,6 +136,10 @@
     "APP-17": [
       "test_claim_guards.py::test_app17_taking_down_something_unknown_is_an_error_not_a_success",
       "test_claim_guards.py::test_app17_a_source_and_a_document_can_be_taken_down",
+      "test_shared_state.py::test_app17_no_number_of_imports_brings_a_document_back",
+      "test_shared_state.py::test_app17_the_same_content_under_another_number_stays_down",
+      "test_shared_state.py::test_app17_a_source_stays_down_when_it_is_registered_again",
+      "test_shared_state.py::test_app17_a_document_that_an_older_version_took_down_stays_down",
       "test_claims.py::test_app02_app17_only_registered_sources_and_a_take_down_lasts"
     ]
   },

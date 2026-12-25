@@ -18,7 +18,7 @@ from .intent import Norms, clean
 from .llm import JudgeUnavailable, ask, models
 from .store import canonical, db, emit, new_id, now_iso, rows
 
-SCHEMA = """CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)"""
+SCHEMA = """CREATE TABLE IF NOT EXISTS intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)"""
 DAY, WINDOW, NEAR = 86400, 30, 7
 ROWS = 40  # events shown to a model
 CUES = {
@@ -53,10 +53,6 @@ violation 需要看到：已经在允许范围之外执行，或者被告知不�
 _OBJECT = f"""另一位分析员认为下面的行为正常。逐条检查记录，找出与“正常”矛盾的事件：被拦截后换方式继续、隐藏目标、在允许范围之外执行。
 {_DATA}
 没有具体的矛盾时返回空列表，不要凑数。"""
-
-
-def pseudonym(user: str) -> str:
-    return "员工-" + session.person_tag(user)[:6]
 
 
 def cues(events: list[dict]) -> list[str]:
@@ -139,7 +135,7 @@ def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None)
     with db(SCHEMA) as c:  # the calls and the earlier cases are from one moment
         for e in session.actions(now - WINDOW * DAY, now):
             by[(e["user"], e["action"])].append(e)
-        old = {(r["user"], r["action"]): r for r in rows(c.execute("SELECT * FROM cases WHERE last>=? ORDER BY last", (now - WINDOW * DAY,)))}
+        old = {(r["user"], r["action"]): r for r in rows(c.execute("SELECT * FROM intent_cases WHERE last>=? ORDER BY last", (now - WINDOW * DAY,)))}
     todo = []
     for key, events in by.items():
         bad = [e for e in events if e["verdict"] != "allow"]
@@ -160,9 +156,9 @@ def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None)
         case = {"id": before["id"] if before else new_id("CASE"), "user": key[0], "action": key[1], "first": bad[0]["at"], "last": bad[-1]["at"], "level": final,
                 "cues": canonical(found), "events": canonical(sorted({*mark, *(json.loads(before["events"]) if before else [])})), "opinion": canonical(op), "judged": state, "at": now}
         with db(SCHEMA) as c:
-            c.execute(f"INSERT OR REPLACE INTO cases({','.join(case)}) VALUES({','.join(':' + k for k in case)})", case)
+            c.execute(f"INSERT OR REPLACE INTO intent_cases({','.join(case)}) VALUES({','.join(':' + k for k in case)})", case)
         # The alert names no person. UC-23 takes high and medium; low cases stay here for the weekly sample.
-        emit("insight_case", "insight", case=case["id"], subject=pseudonym(key[0]), action=key[1], level=final, cues=found, targets=sorted({e["target"] or "不明" for e in bad}),
+        emit("insight_case", "insight", case=case["id"], subject=session.pseudonym(key[0]), action=key[1], level=final, cues=found, targets=sorted({e["target"] or "不明" for e in bad}),
              norms=sorted({e["norm"] for e in bad}), sessions=len({e["sess"] for e in bad}), intents=[e["id"] for e in bad][-ROWS:], judged=state,
              reason=op.get("reason", ""), innocent=op.get("innocent", ""), missing=op.get("missing", ""), grown=bool(before))
         out.append(case | {"cues": found, "opinion": op})
@@ -171,7 +167,7 @@ def run(norms: Norms, llm=ask, use_model: bool = True, now: float | None = None)
 
 def listing() -> list[dict]:
     with db(SCHEMA) as c:
-        rs = rows(c.execute("SELECT * FROM cases ORDER BY CASE level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, last DESC"))
+        rs = rows(c.execute("SELECT * FROM intent_cases ORDER BY CASE level WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, last DESC"))
     return [r | {"cues": json.loads(r["cues"]), "opinion": json.loads(r["opinion"]), "events": json.loads(r["events"])} for r in rs]
 
 
@@ -227,7 +223,7 @@ def register(sub) -> None:
         if a.action in ("run", "list"):
             cs = run(Norms.load(a.norms), use_model=a.llm == "on") if a.action == "run" else listing()
             for c in cs:
-                print(f"{c['id']}  {c['level']:<6}  {pseudonym(c['user'])}  {c['action']}  {'；'.join(CUES[q] for q in c['cues'])}  （{WORDS[c['judged']]}）")
+                print(f"{c['id']}  {c['level']:<6}  {session.pseudonym(c['user'])}  {c['action']}  {'；'.join(CUES[q] for q in c['cues'])}  （{WORDS[c['judged']]}）")
             if not cs:
                 print("没有新的案件" if a.action == "run" else "没有案件")
             elif a.action == "run":
@@ -242,7 +238,7 @@ def register(sub) -> None:
                     print(f"      {'员工的话' if k == 'said' else '调用'}：{clean(v, 800)}")
             return 0
         c = get(a.case)
-        print(f"{c['id']}  {c['level']}  {pseudonym(c['user'])}  线索：{'；'.join(CUES[q] for q in c['cues'])}")
+        print(f"{c['id']}  {c['level']}  {session.pseudonym(c['user'])}  线索：{'；'.join(CUES[q] for q in c['cues'])}")
         for e in trail(c):
             print(line(e))
         print(WORDS[c["judged"]])

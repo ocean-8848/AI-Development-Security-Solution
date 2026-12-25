@@ -29,7 +29,7 @@ def run(monkeypatch, *argv) -> int:
 
 
 def test_the_record_is_complete():
-    assert len(COMMANDS) == 47 and len(WANT) == 227
+    assert len(COMMANDS) == 47 and len(WANT) == 229
     assert shape.text(WANT) == shape.FILE.read_text("utf-8")
 
 

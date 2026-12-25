@@ -115,7 +115,7 @@ def test_the_command_says_issued_and_confirmed_apart(person, monkeypatch):
     assert code == 0 and "已确认生效" in out
     assert [e["confirmed"] for e in events("kill_effect")] == [False, True] and len(events("kill")) == 1
     code, out = person("gate", "stop-status", "never-stopped")
-    assert code == 1 and "停止状态没有写入" in out
+    assert code == 1 and "没有对它生效的停止命令" in out and len(events("kill_effect")) == 2
 
 
 async def test_every_proxy_instance_has_to_cut_its_connection(monkeypatch):

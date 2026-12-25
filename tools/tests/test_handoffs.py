@@ -173,16 +173,29 @@ def test_a_card_above_the_vendor_limit_is_not_approved(staff):
         assets.add({**CARD, "vendor_max_data_level": "高"})
 
 
-@pytest.mark.parametrize("card,ok", [({"max_data_level": "L3"}, True), ({"max_data_level": "L2"}, False), ({"max_data_level": "L3", "vendor_max_data_level": "L2"}, False)])
+@pytest.mark.parametrize("card,ok", [({"max_data_level": "L3"}, True), ({"max_data_level": "L2"}, False), ({"max_data_level": "L2", "vendor_max_data_level": "L2"}, False)])
 def test_the_gateway_uses_the_stricter_of_its_own_and_the_card_limit(gw, model, card, ok):
     dlp.register_text("north-star", DOC, "L3")
     with db() as c:  # the configuration allows L3, so the card alone decides
         c.execute("UPDATE assets SET card=? WHERE id=?", (json.dumps({**assets.get(model)["card"], "policy_gateway": True, **card}), model))
-        c.execute("INSERT INTO risks VALUES('RA-x',?,'acceptance','MDL-03','x','y','biz','2999-01-01','open')", (model,))
-        c.executemany("INSERT INTO risk_signatures VALUES('RA-x',?,?,0)", [("biz", "business"), ("sec", "security")])
     assert gw("你好", model="only").status_code == 200  # the approval itself is valid
     n = len(gw.calls)
     assert gw(DOC, model="only").status_code == (200 if ok else 403) and len(gw.calls) == n + ok
+
+
+def test_no_signature_lifts_the_limit_of_the_vendor(gw, model):
+    """T01 section 8: above the limit the answer is no, or a new assessment of the vendor. Also when an older version let people sign for it."""
+    with pytest.raises(assets.AssetError, match="重新评估供应商"):
+        assets.accept_risk(assets.add({**CARD, "name": "x", "vendor_max_data_level": "L2"}), "MDL-03", "x", "y", "biz", 7)
+    with db() as c:
+        c.execute("UPDATE assets SET card=? WHERE id=?", (json.dumps({**assets.get(model)["card"], "policy_gateway": True, "vendor_max_data_level": "L2"}), model))
+        c.execute("INSERT INTO risks VALUES('RA-x',?,'acceptance','MDL-03','x','y','biz','2999-01-01','open')", (model,))
+        c.executemany("INSERT INTO risk_signatures VALUES('RA-x',?,?,0)", [("biz", "business"), ("sec", "security")])
+    assert judgements(gw, model) == ("exception_ended", False, False)
+    with pytest.raises(assets.AssetError, match="供应商评估只允许 L2"):
+        assets.approve(model, "sec")
+    assets.change(model, vendor_max_data_level="L3")  # the new assessment
+    assert assets.approve(model, "sec") == "approved" and judgements(gw, model) == ("valid", True, True)
 
 
 # ---------- K12 → K16: the identity and the asset have different names ----------

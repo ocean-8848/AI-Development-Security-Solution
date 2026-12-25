@@ -214,7 +214,7 @@ def decide(norms: intent.Norms, rec: dict) -> dict:
     try:
         found = session.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog", enforce=True, ahead=shown)
     except Exception as e:  # the rules need no database: a broken one does not open the gate
-        emit("intent_error", "gwlog", user=t.user, agent=t.agent, error=type(e).__name__)
+        emit("intent_error", "gwlog", subject=session.pseudonym(t.user), agent=t.agent, error=type(e).__name__)
         found = None
     if found is None:
         found = intent.check_calls(norms, t.answer.get("tool_calls"))
@@ -237,7 +237,7 @@ def let_through(norms: intent.Norms, rec: dict) -> bool:
         return False  # take() counts it
     if t is None:
         return False
-    emit("gate_open", "gwlog", user=t.user, agent=t.agent, verdicts=sorted({e["verdict"] for e in intent.check_calls(norms, t.answer.get("tool_calls"))}))
+    emit("gate_open", "gwlog", subject=session.pseudonym(t.user), agent=t.agent, verdicts=sorted({e["verdict"] for e in intent.check_calls(norms, t.answer.get("tool_calls"))}))
     if session.record(norms, t.user, t.agent, t.given, t.messages, t.answer, prev=t.prev, rid=t.rid, at=t.at, component="gwlog") is not None:
         return True
     return session.release(t.user, t.agent, t.given, t.messages, t.answer, t.prev, t.rid, "gwlog")  # stored before, by the verdict that came too late

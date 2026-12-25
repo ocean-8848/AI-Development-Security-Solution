@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from . import assets, dlp, guard, identity, intent, secretstore
+from . import assets, dlp, guard, holds, identity, intent, secretstore
 from .models import printable
 from .redaction import PII, redact_sensitive
 from .store import db, emit, new_id
@@ -116,8 +116,11 @@ def common_causes(cfg: Config) -> list[str]:
     return out
 
 
-def disable_model(model: str, reason: str) -> None:
+def disable_model(model: str, reason: str, case: str = "") -> None:
+    """`case`: the containment case that orders it. Every reason has to be lifted before the model is used again."""
     with db(SCHEMA) as c:
+        old = c.execute("SELECT reason FROM gw_disabled WHERE model=?", (model,)).fetchone()
+        holds.add("model", model, reason, case, before=old and old[0])
         c.execute("INSERT OR REPLACE INTO gw_disabled VALUES(?,?)", (model, reason))
     emit("model_disabled", "modelgw", model=model, reason=reason)
 
@@ -127,10 +130,13 @@ def disabled_models() -> set[str]:
         return {r[0] for r in c.execute("SELECT model FROM gw_disabled")}
 
 
-def enable_model(model: str) -> None:
+def enable_model(model: str, case: str = "") -> list[str]:
+    """Lift the reasons of this case, or the ones that people gave by hand. Returns the reasons that still stop the model."""
     with db(SCHEMA) as c:
-        c.execute("DELETE FROM gw_disabled WHERE model=?", (model,))
-    emit("model_enabled", "modelgw", model=model)
+        if not (left := holds.lift("model", model, case)):
+            c.execute("DELETE FROM gw_disabled WHERE model=?", (model,))
+    emit("model_still_disabled" if left else "model_enabled", "modelgw", model=model, left=left)
+    return left
 
 
 def _limits(who: dict[str, tuple[int, int]], estimate: int) -> None:
@@ -357,8 +363,6 @@ def _guard_output(x, allow: list[str], hits: list[dict]):
 def _session_trust(agent: str, session: str, seen: str) -> str:
     """The trust level of a session only gets worse. The caller reports it (X-ADSS-Trust) and can lie downwards, so the gateway keeps
     the worst level it has seen for the session, the caller's configured floor, and T4 once it has found an injection."""
-    if not session:
-        return seen
     with db(SCHEMA) as c:
         r = c.execute("SELECT agent, trust FROM gw_sessions WHERE session=?", (session,)).fetchone()
         if r and r["agent"] != agent:
@@ -381,6 +385,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
     after the caller is known, so a refused request of any protocol is in the log."""
     import httpx2
 
+    from . import session as sessions
     from .gate import State
     start, rid = time.time(), new_id("MC")
     claimed = trust if trust in TRUST else "T4"
@@ -408,13 +413,15 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
             raise Refused(400, "需要 messages")
         pseudo = Pseudonyms() if caller.get("pseudonymize") else None
         messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS}, pseudo)
-        log["trust"] = _session_trust(agent, session, max(claimed, caller.get("min_trust", "T1"),
+        log["session"] = sid = session or sessions.locate(claims["sub"], agent, body["messages"])  # from the history when the client gives no number
+        log["trust"] = _session_trust(agent, sid, max(claimed, caller.get("min_trust", "T1"),
                                                          "T4" if any(h["type"] == "injection" for h in hits) else "T0"))
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
         if after > caller.get("max_data_level", "L3"):
             raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
         off = disabled_models()
-        usable = [t for t in cfg.models[alias] if t.id not in off and (not cfg.require_registered or assets.approved(t.id, "model"))]
+        validity = {t.id: assets.validity(t.id, "model") for t in cfg.models[alias]}
+        usable = [t for t in cfg.models[alias] if t.id not in off and (not cfg.require_registered or validity[t.id].ok)]
         targets = [t for t in usable if _data_limit(t) >= after]
         if not targets:
             raise Refused(403 if usable else 503, f"没有获准处理 {after} 数据的模型" if usable else "没有可用的已批准模型")
@@ -432,7 +439,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         used, data, errors = 0, None, []
         try:
             for t in targets:
-                log |= {"model": t.id, "key": t.api_key.removeprefix("vault://"), "model_returned": "", "version_check": "unverifiable"}
+                # The answer of today goes into the log: UC-10 must not judge this call again by the approval of a later day
+                log |= {"model": t.id, "model_validity": validity[t.id].reason, "key": t.api_key.removeprefix("vault://"), "model_returned": "", "version_check": "unverifiable"}
                 try:
                     headers = {"Authorization": f"Bearer {secretstore.resolve(t.api_key, 'adss-model-gateway')}"} if t.api_key else {}
                     r = httpx2.post(f"{t.base_url.rstrip('/')}/chat/completions", json=sent | {"model": t.id}, headers=headers, timeout=cfg.timeout)
@@ -474,15 +482,20 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
                  "choices": [{"index": 0, "finish_reason": data["choices"][0].get("finish_reason"),
                               "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
         if cfg.norms:
-            from . import session as sessions
             try:  # the original messages: the client sends the same ones again, not the redacted copy
-                seen = sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before, enforce=cfg.norms_mode == "enforce")
+                seen = sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before,
+                                       enforce=cfg.norms_mode == "enforce", sess=sid)
             except Exception as e:  # recording must not take an answer away from the user; the gap itself is visible
-                emit("intent_error", "modelgw", id=rid, session=session, user=claims["sub"], agent=agent, error=type(e).__name__)
+                emit("intent_error", "modelgw", id=rid, session=sid, subject=sessions.pseudonym(claims["sub"]), agent=agent, error=type(e).__name__)
                 seen = intent.check_calls(cfg.norms, msg.get("tool_calls"))  # the rules need no database, so a broken one does not open the gate
             if cfg.norms_mode == "enforce" and any(x["verdict"] == "block" for x in seen):
                 log["decision"] = "withheld"
                 clean["choices"] = [{"index": 0, "finish_reason": "stop", "message": intent.refusal(seen)}]
+        elif not session:
+            try:
+                sessions.follow(claims["sub"], agent, sid, body["messages"], msg)
+            except Exception as e:  # the same as above: the answer goes out, and the log says that the next request will not find this session
+                emit("session_error", "modelgw", id=rid, session=sid, agent=agent, error=type(e).__name__)
         return clean, log["model"]
     except Refused as e:
         log |= {"decision": "deny", "reason": str(e), "status": e.status}
@@ -752,7 +765,8 @@ def register(sub) -> None:
             return 1 if found else 0
         elif a.action == "disable":
             disable_model(a.model, a.reason)
-        else:
-            enable_model(a.model)
+        elif left := enable_model(a.model):
+            print(f"人工停用已解除，但模型仍然停用：{'；'.join(printable(x, 200) for x in left)}。处置单用 adss respond undo <处置编号> --by <人员> 解除")
+            return 1
         return 0
     p.set_defaults(fn=run)

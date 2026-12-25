@@ -12,7 +12,7 @@ import yaml
 
 from . import gate, people
 from .models import Severity, printable
-from .store import canonical, db, emit, rows
+from .store import canonical, db, emit, rows, sha
 
 TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV"}
 DATA, OPS = ["L1", "L2", "L3", "L4"], ["R0", "R1", "R2", "R3"]
@@ -27,8 +27,14 @@ CREATE TABLE IF NOT EXISTS asset_approvals(asset TEXT, person TEXT, role TEXT, a
 CREATE TABLE IF NOT EXISTS risks(id TEXT PRIMARY KEY, asset TEXT, kind TEXT, control TEXT, text TEXT, compensating TEXT, accepted_by TEXT,
  expires TEXT, state TEXT);
 CREATE TABLE IF NOT EXISTS risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person));
+CREATE TABLE IF NOT EXISTS approval_basis(asset TEXT, person TEXT, basis TEXT, PRIMARY KEY(asset, person));
+CREATE TABLE IF NOT EXISTS signature_basis(risk TEXT, person TEXT, item TEXT, PRIMARY KEY(risk, person, item));
 CREATE TABLE IF NOT EXISTS asset_checks(n INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, name TEXT, target TEXT, blocking TEXT, review INTEGER,
  by TEXT, at REAL, counted INTEGER DEFAULT 0);"""
+
+
+# A limit that somebody else set for us. No signature of ours changes what the vendor may get: assess the vendor again (T01 section 8, T03), or send less.
+NO_ACCEPTANCE = {"MDL-03": "供应商评估允许的数据等级不能用风险接受覆盖。先重新评估供应商并更新 vendor_max_data_level，或者降低实际处理的数据等级"}
 
 
 class AssetError(ValueError):
@@ -146,12 +152,47 @@ def data_limit(card: dict) -> str:
 
 def gaps(a: dict) -> list[str]:
     """Problems that no risk acceptance covers today. A problem that was fixed on the card needs no acceptance any more."""
-    return _uncovered(a, problems(a["card"]))
+    return [p for p, _ in _open(a, _card_gaps(a))]
 
 
-def _uncovered(a: dict, found: list[str]) -> list[str]:
-    covered = {r["control"] for r in a["risks"] if r["in_force"]}
-    return [p for p in found if p.rpartition("（")[2].rstrip("）") not in covered]
+# A signature is about what the signer had in front of them: this card, and these results of checks. `item` names one of them. When the card or a
+# result changes, it is another item, and nobody has signed for it yet.
+
+def _card_item(card: dict) -> str:
+    return "card:" + sha(canonical(card))[:16]
+
+
+def _card_gaps(a: dict) -> list[tuple[str, str]]:
+    return [(p, _card_item(a["card"])) for p in problems(a["card"])]
+
+
+def _check_gaps(found: list[dict]) -> list[tuple[str, str]]:
+    return [(p, f"check:{x['n']}") for x in found for p in _failures([x])]
+
+
+def _control(problem: str) -> str:
+    return problem.rpartition("（")[2].rstrip("）")
+
+
+def _acceptance(a: dict, problem: str, item: str, running: bool = False) -> str | None:
+    """The risk acceptance that covers this problem today. running: the question is about an approval that was given already. A signature from before
+    signatures had items counts only there: it was one of the conditions of that approval."""
+    if item.startswith("card:") and _control(problem) in NO_ACCEPTANCE:
+        return None
+    for r in a["risks"]:
+        if r["control"] == _control(problem) and r["state"] == "open" and r["expires"] >= date.today().isoformat() and not _unsigned(a, r, {item}, running and a["state"] == "approved"):
+            return r["id"]
+    return None
+
+
+def _open(a: dict, found: list[tuple[str, str]], running: bool = False) -> list[tuple[str, str]]:
+    return [(p, item) for p, item in found if not _acceptance(a, p, item, running)]
+
+
+def _unsigned(a: dict, r: dict, items: set[str], old: bool = False) -> list[str]:
+    """Who still has to sign this acceptance for these items, at the level that the asset has now."""
+    return [name for role, name in SIGNERS[a["level"]].items()
+            if not any(_signs_as(role, a, s) and (items <= set(s["items"]) or old and not s["items"]) for s in r["signatures"])]
 
 
 def record_check(aid: str, name: str, target: str, findings: list[dict], by: str = "") -> bool:
@@ -178,8 +219,12 @@ def record_check(aid: str, name: str, target: str, findings: list[dict], by: str
 
 def checks(aid: str, counted: bool = False) -> list[dict]:
     """The latest result of every check. counted: only those that the last approval was based on."""
+    return _latest(get(aid)["id"], counted)
+
+
+def _latest(asset: str, counted: bool = False) -> list[dict]:
     with db(SCHEMA) as c:
-        found = rows(c.execute(f"SELECT * FROM asset_checks WHERE n IN (SELECT max(n) FROM asset_checks WHERE asset=?{' AND counted=1' if counted else ''} GROUP BY name) ORDER BY n", (get(aid)["id"],)))
+        found = rows(c.execute(f"SELECT * FROM asset_checks WHERE n IN (SELECT max(n) FROM asset_checks WHERE asset=?{' AND counted=1' if counted else ''} GROUP BY name) ORDER BY n", (asset,)))
     return [{**x, "blocking": json.loads(x["blocking"])} for x in found]
 
 
@@ -194,7 +239,14 @@ def check_gaps(a: dict) -> list[str]:
     if not isinstance(need, list):
         raise AssetError("required_checks 必须是检查名称的列表")
     have = {x["name"] for x in found}
-    return [f"必需的检查 {n} 没有结果" for n in map(str, need) if n not in have] + _uncovered(a, _failures(found))
+    return [f"必需的检查 {n} 没有结果" for n in map(str, need) if n not in have] + [p for p, _ in _open(a, _check_gaps(found))]
+
+
+def _basis(a: dict) -> str:
+    """What an approval is about: the card, the latest result of every check, and the risk acceptances that cover their gaps."""
+    found = checks(a["id"])
+    used = {_acceptance(a, p, item) for p, item in _card_gaps(a) + _check_gaps(found)} - {None}
+    return sha(canonical([a["card"], [x["n"] for x in found], sorted(used)]))
 
 
 def inherited(card: dict) -> str | None:
@@ -259,12 +311,19 @@ def get(aid: str) -> dict:
         r["risks"] = rows(c.execute("SELECT * FROM risks WHERE asset=?", (r["id"],)))
         for x in r["risks"]:
             x["signatures"] = rows(c.execute("SELECT person, role FROM risk_signatures WHERE risk=? ORDER BY at", (x["id"],)))
+            for s in x["signatures"]:
+                s["items"] = [i[0] for i in c.execute("SELECT item FROM signature_basis WHERE risk=? AND person=? ORDER BY item", (x["id"], s["person"]))]
     r["card"] = json.loads(r["card"])
     for x in r["risks"]:
-        # Worked out at every read: when the asset moves to a higher level, the signatures of the lower level are not enough any more.
-        x["missing"] = [name for role, name in SIGNERS[r["level"]].items() if not any(_signs_as(role, r, s) for s in x["signatures"])]
+        # Worked out at every read: when the card, a result or the level changes, the signatures from before are not enough any more.
+        x["missing"] = _unsigned(r, x, _items_of(r, x["control"]))
         x["in_force"] = x["state"] == "open" and not x["missing"] and x["expires"] >= date.today().isoformat()
     return r
+
+
+def _items_of(a: dict, control: str) -> set[str]:
+    """What a risk acceptance for this control is about now: the card, or the results of checks, with a gap in it. Without a gap it is the card."""
+    return {item for p, item in _card_gaps(a) + _check_gaps(_latest(a["id"])) if _control(p) == control} or {_card_item(a["card"])}
 
 
 def _signs_as(role: str, asset: dict, who: dict) -> bool:
@@ -284,9 +343,14 @@ def change(aid: str, by: str = "", **fields) -> str:
     return level
 
 
-def approve(aid: str, person: str) -> str:
-    """Returns the new state. The caller has authenticated `person`."""
-    who, a = people.get(person), get(aid)
+def approve(aid: str, person: str, shown: str = "") -> str:
+    """Returns the new state. The caller has authenticated `person`. `shown`: the basis() of what the person saw; when it differs by now, nobody approved it."""
+    with db(SCHEMA):  # the card and the results that are judged are the ones that get approved
+        return _approve(get(aid), person, shown)
+
+
+def _approve(a: dict, person: str, shown: str) -> str:
+    who = people.get(person)
     if a["state"] == "retired":
         raise AssetError("资产已退役")
     if person in a["card"]["owners"].values() and a["level"] != "S1":
@@ -294,8 +358,13 @@ def approve(aid: str, person: str) -> str:
     if open_gaps := gaps(a) + check_gaps(a):
         raise AssetError("不能批准：" + "；".join(open_gaps))
     with db(SCHEMA) as c:
+        basis = _basis(a)
+        if shown and shown != basis:
+            raise AssetError("显示之后，资产卡片、检查结果或风险接受有变化。请重新查看后再批准")
         c.execute("INSERT OR REPLACE INTO asset_approvals VALUES(?,?,?,?)", (a["id"], person, who["role"], time.time()))
-        have = [r[0] for r in c.execute("SELECT role FROM asset_approvals WHERE asset=?", (a["id"],))]
+        c.execute("INSERT OR REPLACE INTO approval_basis VALUES(?,?,?)", (a["id"], person, basis))
+        # Only the people who approved exactly this card with exactly these results count
+        have = [r[0] for r in c.execute("SELECT role FROM asset_approvals p JOIN approval_basis b ON b.asset=p.asset AND b.person=p.person WHERE p.asset=? AND b.basis=?", (a["id"], basis))]
         done = all(len(have) >= n if role == "any" else have.count(role) >= n for role, n in APPROVALS[a["level"]].items())
         if done:
             c.execute("UPDATE assets SET state='approved', reviewed=?, next_review=? WHERE id=?",
@@ -305,6 +374,19 @@ def approve(aid: str, person: str) -> str:
             c.execute("UPDATE asset_checks SET counted=1 WHERE n IN (SELECT max(n) FROM asset_checks WHERE asset=? GROUP BY name)", (a["id"],))
     people.record_approval("asset", a["id"], person, "assets", complete=done)
     return "approved" if done else "review"
+
+
+def basis(aid: str) -> str:
+    """The digest of what an approval would be about now."""
+    return _basis(get(aid))
+
+
+def lapsed_approvals(aid: str) -> list[str]:
+    """People who approved in this round before the card, a check or a risk acceptance changed. They have to look again."""
+    a = get(aid)
+    with db(SCHEMA) as c:
+        now = {r[0] for r in c.execute("SELECT person FROM approval_basis WHERE asset=? AND basis=?", (a["id"], _basis(a)))}
+    return [x["person"] for x in a["approvals"] if x["person"] not in now]
 
 
 def set_state(aid: str, state: str, by: str) -> None:
@@ -322,6 +404,8 @@ def accept_risk(aid: str, control: str, text: str, compensating: str, person: st
     a = get(aid)
     if not text.strip() or not compensating.strip():
         raise AssetError("风险接受必须写明理由和补偿控制（GOV-07）")
+    if control in NO_ACCEPTANCE and any(_control(p) == control for p in problems(a["card"])):
+        raise AssetError(f"{NO_ACCEPTANCE[control]}（{control}）")
     if days < 1:
         raise AssetError(f"{a['level']} 的有效期是 1 至 {ACCEPT_DAYS[a['level']]} 天（GOV-07）")
     expires = (date.today() + timedelta(days)).isoformat()
@@ -333,6 +417,12 @@ def accept_risk(aid: str, control: str, text: str, compensating: str, person: st
     return rid
 
 
+def open_problems(aid: str, control: str) -> list[str]:
+    """What somebody who signs for this control accepts today."""
+    a = get(aid)
+    return [p for p, _ in _card_gaps(a) + _check_gaps(_latest(a["id"])) if _control(p) == control]
+
+
 def risk(rid: str) -> dict:
     with db(SCHEMA) as c:
         r = c.execute("SELECT asset FROM risks WHERE id=?", (rid,)).fetchone()
@@ -341,14 +431,17 @@ def risk(rid: str) -> dict:
     return next(x for x in get(r["asset"])["risks"] if x["id"] == rid)
 
 
-def sign_risk(rid: str, person: str) -> list[str]:
-    """Add one signature. Returns who still has to sign. The caller has authenticated `person`."""
+def sign_risk(rid: str, person: str, shown: str = "") -> list[str]:
+    """Add one signature for the card and the results of today. Returns who still has to sign. The caller has authenticated `person`. `shown` as in approve()."""
     with db(SCHEMA) as c:
         r = risk(rid)
+        if shown and shown != basis(r["asset"]):
+            raise AssetError("显示之后，资产卡片、检查结果或风险接受有变化。请重新查看后再签字")
         if r["expires"] < date.today().isoformat():
             raise AssetError(f"{rid} 已经到期，请重新写一条")
         _sign(c, get(r["asset"]), r, person)
-        c.execute("UPDATE risks SET accepted_by=accepted_by||'、'||? WHERE id=?", (person, rid))
+        if person not in [s["person"] for s in r["signatures"]]:
+            c.execute("UPDATE risks SET accepted_by=accepted_by||'、'||? WHERE id=?", (person, rid))
     return _record_signature(r["asset"], rid, person)
 
 
@@ -361,9 +454,14 @@ def _sign(c, a: dict, r: dict, person: str) -> None:
         raise AssetError("不能对 S3 场景的 R3 人工确认要求批准例外（GOV-08）")
     if not any(_signs_as(role, a, {"person": person, "role": who["role"]}) for role in SIGNERS[level]):
         raise AssetError(f"{level} 的风险接受由{'和'.join(SIGNERS[level].values())}签署，{person} 不能签（GOV-06）")
-    if any(s["person"] == person for s in r["signatures"]):
+    items = _items_of(a, r["control"])
+    if any(s["person"] == person and items <= set(s["items"]) for s in r["signatures"]):
         raise AssetError(f"{person} 已经签过 {r['id']}")
-    c.execute("INSERT INTO risk_signatures VALUES(?,?,?,?)", (r["id"], person, who["role"], time.time()))
+    if a["state"] == "approved" and any(s["person"] == person and not s["items"] for s in r["signatures"]):
+        # Signed by an older version, and the running approval still rests on it: write down what it was about before the new items join it
+        items = items | {_card_item(a["card"])} | {f"check:{x['n']}" for x in _latest(a["id"], counted=True)}
+    c.execute("INSERT OR REPLACE INTO risk_signatures VALUES(?,?,?,?)", (r["id"], person, who["role"], time.time()))
+    c.executemany("INSERT OR IGNORE INTO signature_basis VALUES(?,?,?)", [(r["id"], person, i) for i in sorted(items)])  # what was signed before stays signed
 
 
 def _record_signature(aid: str, rid: str, person: str) -> list[str]:
@@ -400,7 +498,7 @@ def validity(name_or_id: str, kind: str | None = None) -> Validity:
         return Validity(False, "not_approved", f"{a['id']} 尚未批准（{a['state']}）")
     # Before the review date: a late review may get days of grace, an exception that ended gets none.
     # Only the checks that the approval was based on. A new failure is about a version that is not approved yet; it stops the next approval, not the service.
-    if open_gaps := gaps(a) + _uncovered(a, _failures(checks(a["id"], counted=True))):
+    if open_gaps := [p for p, _ in _open(a, _card_gaps(a) + _check_gaps(checks(a["id"], counted=True)), running=True)]:
         return Validity(False, "exception_ended", f"{a['id']} 依赖的例外已失效：{'；'.join(open_gaps)}")
     if (a["next_review"] or "") < date.today().isoformat():
         return Validity(False, "review_due", f"{a['id']} 的复审已到期（{a['next_review']}）")
@@ -464,13 +562,15 @@ def register(sub) -> None:
         elif a.action == "show":
             print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]), "checks": checks(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
         elif a.action == "approve":
-            r = get(a.id)
+            r, shown = get(a.id), basis(a.id)
             print(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
             for x in fact_lines(r["card"]):  # before the passphrase: the approver confirms these answers too
                 print("  ", x)
             show_checks(a.id)
+            if old := lapsed_approvals(a.id):
+                print(f"   资产卡片、检查结果或风险接受在签字之后有变化，这些人要重新批准：{'、'.join(old)}")
             people.login(a.by)
-            print(approve(a.id, a.by))
+            print(approve(a.id, a.by, shown))
         elif a.action in ("reject", "retire"):
             people.login(a.by)
             set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
@@ -491,10 +591,12 @@ def register(sub) -> None:
             print(rid, signed(risk(rid)["missing"]))
         elif a.action == "sign-risk":
             r = risk(a.id)
-            for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", r["expires"]), ("已签", r["accepted_by"])):
+            shown = basis(r["asset"])
+            for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", r["expires"]), ("已签", r["accepted_by"]), ("还缺（对现在的卡片和检查结果）", "、".join(r["missing"]) or "无"),
+                            ("现在的缺口", "；".join(open_problems(r["asset"], r["control"])) or "没有")):
                 print(f"{name}：{printable(v, 400)}")
             people.login(a.by)
-            print(a.id, signed(sign_risk(a.id, a.by)))
+            print(a.id, signed(sign_risk(a.id, a.by, shown)))
         elif a.action == "lineage":
             print(yaml.safe_dump(lineage(a.id), allow_unicode=True, sort_keys=False))
         elif a.action == "due":

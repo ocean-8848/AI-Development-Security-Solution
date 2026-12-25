@@ -101,12 +101,9 @@ class Catalog:
                 raise HubError(f"{name}：未知的角色 {'、'.join(bad)}")
             if srv["auth"] == "exchange" and not tp.scope:
                 raise HubError(f"{name}：令牌交换需要 scope")
-            # A service account sees everyone's data; only the gateway's filter stands between people. Only reading goes that way.
-            if srv["auth"] == "service" and tp.risk not in ("R0", "R1"):
-                raise HubError(f"{name}：服务账号只能用于只读工具（R0、R1），写操作要用令牌交换或个人令牌")
-            # R3 needs an elevation approved by another person (IAM-07). Only an exchanged token can carry it.
-            if tp.risk == "R3" and srv["auth"] != "exchange":
-                raise HubError(f"{name}：R3 工具只能经令牌交换调用，才能按次提权")
+            risk, why = gate.fixed_risk(tp.policy())  # the level that every call has at least, not only the one that is written down
+            if bad := unfit(srv["auth"], risk):
+                raise HubError(f"{name}：{'；'.join([*why, bad])}")
             tp.name = tp.name or name.partition(".")[2]
             tools[name] = tp
         return cls(str(raw.get("agent", "")), servers, tools, int((raw.get("limits") or {}).get("calls_per_session", 300)),
@@ -114,6 +111,15 @@ class Catalog:
 
     def visible(self, role: str) -> list[str]:
         return sorted(n for n, t in self.tools.items() if EVERYONE in t.roles or role in t.roles)
+
+
+def unfit(auth: str, risk: str) -> str:
+    """Why this kind of credential cannot carry a call of this level, or ""."""
+    if auth == "service" and risk not in ("R0", "R1"):  # it sees everyone's data; only the gateway's filter stands between people
+        return "服务账号只能用于只读工具（R0、R1），写操作要用令牌交换或个人令牌"
+    if auth != "exchange" and risk == "R3":  # an elevation approved by another person (IAM-07) fits only into an exchanged token
+        return "R3 工具只能经令牌交换调用，才能按次提权"
+    return ""
 
 
 async def _send(server: dict, headers: dict, tool: str, args: dict):
@@ -166,13 +172,16 @@ class Hub:
             self.engines[key] = gate.Engine(pol, self.state)
         return self.engines[key]
 
-    def credentials(self, person: dict, token: str, tool: str) -> tuple[dict, str]:
-        """Headers for the internal server, and what to write in the log. The person's own token never goes out."""
+    def credentials(self, person: dict, token: str, tool: str, risk: str) -> tuple[dict, str]:
+        """Headers for the internal server, and what to write in the log. `risk` is the level of this very call, after all upgrades: it decides
+        which credential is enough. The person's own token never goes out."""
         t = self.cat.tools[tool]
         s, uid = self.cat.servers[t.server], person["id"]
+        if why := unfit(s["auth"], risk):
+            raise HubError(f"ADSS 拒绝：{why}")
         try:
             if s["auth"] == "exchange":
-                tok = identity.issue(self.cat.agent, self.secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD)
+                tok = identity.issue(self.cat.agent, self.secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD, elevated=risk == "R3")
                 return {"Authorization": f"Bearer {tok}"}, jwt.decode(tok, options={"verify_signature": False})["jti"]
             if s["auth"] == "personal":
                 lid, val = secretstore.lease(s["token"].format(user=uid), self.cat.agent, ttl=60)
@@ -180,7 +189,7 @@ class Hub:
             lid, val = secretstore.lease(s["token"], self.cat.agent, ttl=60)
             return {s.get("header", "Authorization"): f"{s.get('prefix', 'Bearer')} {val}".strip(), "X-ADSS-User": uid}, lid
         except identity.IdentityError as e:
-            if t.risk == "R3":
+            if risk == "R3":
                 raise HubError(f"{e}。R3 操作要先申请临时权限：adss id request-jit {self.cat.agent} --audience {s['audience']} "
                                f"--scope {t.scope} --for {uid} --reason <理由>，由安全人员批准") from e
             raise HubError(str(e)) from e
@@ -201,13 +210,17 @@ class Hub:
             emit("hub_denied", "mcphub", user=person["id"], client=client, tool=tool, reason="role")
             raise HubError(f"{tool} 不在你的角色（{person['role']}）可用的工具中")
         eng = self._engine(person)
+        risk, why = eng.policy.risk(tool, args)
+        if bad := unfit(self.cat.servers[self.cat.tools[tool].server]["auth"], risk):  # before anybody is asked to confirm a call that cannot go out
+            emit("hub_denied", "mcphub", user=person["id"], client=client, tool=tool, reason="credential", risk=risk)
+            raise HubError(f"ADSS 拒绝：{'；'.join([*why, bad])}")
         d = eng.decide(tool, args)
         if d.action == "deny":
             raise HubError(f"ADSS 拒绝：{'；'.join(d.reasons)}")
         if d.action == "needs_approval":
             raise HubError(f"ADSS 等待 {person['id']} 本人确认（{'；'.join(d.reasons)}）。请在终端运行：adss gate approve {d.approval}，"
                            "然后用相同的参数重试")
-        headers, ref = self.credentials(person, token, tool)
+        headers, ref = self.credentials(person, token, tool, d.risk)
         t = self.cat.tools[tool]
         try:
             r = await self.send(self.cat.servers[t.server], headers, t.name, args)

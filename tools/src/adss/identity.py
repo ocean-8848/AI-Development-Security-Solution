@@ -128,8 +128,9 @@ def user_token(person: str, ttl: int = 900, audience: str = "adss-token-exchange
 
 
 def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_token: str | None = None, ttl: int = 900,
-          subject_audience: str = "adss-token-exchange") -> str:
+          subject_audience: str = "adss-token-exchange", elevated: bool = False) -> str:
     """Token exchange. An agent in `obo` mode gets nothing without a user token.
+    elevated: this call is R3, so only an elevation that somebody approved counts, not the standing grants (IAM-07).
     subject_audience: whom the user's token was issued to, e.g. the shared MCP gateway that now exchanges it."""
     with db(SCHEMA) as c:
         a = _agent(c, agent)
@@ -152,10 +153,10 @@ def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_tok
         jit_rows = rows(c.execute("SELECT id, scope, until FROM jit WHERE agent=? AND audience=? AND state='approved' AND until>? AND requested_for=?",
                                   (agent, audience, now, user or agent)))
         extra = {r["scope"]: r for r in jit_rows if _NAME.fullmatch(r["scope"])}  # rows written before scopes were checked are ignored
-        allowed = set(a["grants"].get(audience, [])) | set(extra)
+        allowed = set(extra) if elevated else set(a["grants"].get(audience, [])) | set(extra)
         if not scopes or not set(scopes) <= allowed:
             emit("token_denied", "identity", agent=agent, user=user, audience=audience, scopes=scopes, reason="scope")
-            raise IdentityError(f"范围超出授权：{sorted(set(scopes) - allowed)}")
+            raise IdentityError(("这次操作是 R3，需要按次批准的临时权限：" if elevated else "范围超出授权：") + str(sorted(set(scopes) - allowed)))
         exp = int(now) + max(30, min(ttl, MAX_TTL))
         if used := set(scopes) & set(extra):
             # The elevation ends when its approval ends: the token never outlives it (IAM-07).

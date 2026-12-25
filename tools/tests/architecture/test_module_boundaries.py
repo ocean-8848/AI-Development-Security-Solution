@@ -32,6 +32,12 @@ def test_the_tables_are_found():
     assert len(c.table_owners(SRC)) > 40
 
 
+def test_every_table_has_one_owner():
+    """All components share one database. Two layouts under one name: whoever comes second cannot work."""
+    found = {t: sorted(o) for t, o in c.table_owners(SRC).items() if len(o) > 1}
+    assert not found, found
+
+
 def test_only_the_command_line_loads_modules_by_name():
     """A name in a text is an import that nobody sees. Only the entry needs it."""
     assert [n for n, m in c.read(SRC).items() if m.dynamic] == ["adss.cli"]

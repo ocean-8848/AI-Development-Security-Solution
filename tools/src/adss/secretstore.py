@@ -15,6 +15,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import holds
 from .keys import derive
 from .models import SKIP_DIRS, Finding, Severity
 from .redaction import SECRETS
@@ -65,6 +66,8 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
         box = nonce + _aes(tenant).encrypt(nonce, value.encode(), name.encode())
         c.execute("INSERT OR REPLACE INTO vault VALUES(?,?,?,?,?,'active')",
                   (name, box, json.dumps(allow), now if rotated or not old else old["rotated"], max_age_days))
+        if old and old["state"] == "disabled":
+            holds.clear("secret", name)  # this is another value; the reasons were about the old one
         c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,?,?,?,?)",
                   (name, fp, tenant, m["created"] if m else now, json.dumps(was | meta, ensure_ascii=False)))
     emit("secret_rotated" if rotated else "secret_stored", "secrets", name=name, agents=allow, tenant=tenant)
@@ -115,6 +118,7 @@ def purge_tenant(tenant: str) -> int:
         for n in names:
             for t in ("vault", "vault_meta", "vault_old", "leases"):
                 c.execute(f"DELETE FROM {t} WHERE name=?", (n,))
+            holds.clear("secret", n)
     emit("secret_tenant_purged", "secrets", tenant=tenant, names=names)
     return len(names)
 
@@ -149,11 +153,14 @@ def resolve(value, agent: str, tenant: str = ""):
     return value
 
 
-def disable(name: str, reason: str) -> list[str]:
-    """Revoke first, investigate later (IAM-15). Returns the agents that held a lease in the last 24 hours."""
+def disable(name: str, reason: str, case: str = "") -> list[str]:
+    """Revoke first, investigate later (IAM-15). Returns the agents that held a lease in the last 24 hours. `case`: the containment case that orders it."""
     with db(SCHEMA) as c:
-        if not c.execute("UPDATE vault SET state='disabled' WHERE name=?", (name,)).rowcount:
+        old = c.execute("SELECT state FROM vault WHERE name=?", (name,)).fetchone()
+        if not old:
             raise SecretError("密钥不存在")
+        holds.add("secret", name, reason, case, before="早先停用，没有记录原因" if old["state"] == "disabled" else None)
+        c.execute("UPDATE vault SET state='disabled' WHERE name=?", (name,))
         c.execute("UPDATE leases SET state='revoked' WHERE name=?", (name,))
         users = [r[0] for r in c.execute("SELECT DISTINCT agent FROM leases WHERE name=? AND until>?", (name, time.time() - 86400))]
     emit("secret_disabled", "secrets", name=name, reason=reason, agents=users)
@@ -166,12 +173,16 @@ def delivered(agent: str) -> list[str]:
         return [r[0] for r in c.execute("SELECT DISTINCT name FROM leases WHERE agent=? AND until>? ORDER BY name", (agent, time.time() - 86400))]
 
 
-def enable(name: str) -> None:
-    """Only after a false alarm. A value that did leak must be replaced with put()."""
+def enable(name: str, case: str = "") -> list[str]:
+    """Only after a false alarm. A value that did leak must be replaced with put(). Lifts the reasons of this case, or the ones that people gave
+    by hand; the secret is usable again only when none is left. Returns the ones that are left."""
     with db(SCHEMA) as c:
-        if not c.execute("UPDATE vault SET state='active' WHERE name=?", (name,)).rowcount:
+        if not c.execute("SELECT 1 FROM vault WHERE name=?", (name,)).fetchone():
             raise SecretError("密钥不存在")
-    emit("secret_enabled", "secrets", name=name)
+        if not (left := holds.lift("secret", name, case)):
+            c.execute("UPDATE vault SET state='active' WHERE name=?", (name,))
+    emit("secret_still_disabled" if left else "secret_enabled", "secrets", name=name, left=left)
+    return left
 
 
 def change_owner(name: str, owner: str) -> None:
