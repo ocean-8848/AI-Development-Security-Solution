@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -93,6 +94,19 @@ class Config:
             if c.get("min_trust", "T1") not in TRUST:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
         return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120))
+
+
+def common_causes(cfg: Config) -> list[str]:
+    """Aliases whose models would all fail together (MDL-14): one address or one key. The region, the quota and the company behind an address are not in the configuration."""
+    out = []
+    for alias, ts in cfg.models.items():
+        if len(ts) < 2:
+            out.append(f"{alias}：没有备用模型")
+        elif len({urlsplit(t.base_url).netloc.lower() for t in ts}) == 1:
+            out.append(f"{alias}：主备模型都连接同一个地址 {urlsplit(ts[0].base_url).netloc}")
+        elif len({t.api_key for t in ts}) == 1 and ts[0].api_key:
+            out.append(f"{alias}：主备模型使用同一把密钥")
+    return out
 
 
 def disable_model(model: str, reason: str) -> None:
@@ -512,6 +526,7 @@ def register(sub) -> None:
     x = s.add_parser("serve")
     x.add_argument("config", type=Path)
     x.add_argument("--port", type=int, default=8791)
+    s.add_parser("check", help="列出主备模型会一起失效的别名（MDL-14）").add_argument("config", type=Path)
     x = s.add_parser("disable")
     x.add_argument("model")
     x.add_argument("--reason", required=True)
@@ -521,6 +536,10 @@ def register(sub) -> None:
         if a.action == "serve":
             import uvicorn
             uvicorn.run(app(Config.load(a.config), a.port), host="127.0.0.1", port=a.port, log_level="warning")
+        elif a.action == "check":
+            found = common_causes(Config.load(a.config))
+            print("\n".join(found) or "没有发现共用的地址或密钥。供应商、区域和配额要人工核对")
+            return 1 if found else 0
         elif a.action == "disable":
             disable_model(a.model, a.reason)
         else:

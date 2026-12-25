@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, decision TEXT, kind TEXT
 CREATE TABLE IF NOT EXISTS appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL);"""
 NO_KNOWLEDGE = "无"  # written into the record when a decision used no knowledge source, so that a gap in the record is not taken for "none"
 SAMPLE = {"A1": 0.0, "A2": 0.02, "A3": 0.05}   # BIZ-12
+PROMISES = ("every", "sampled", "none")         # what the company tells customers about review by a person (BIZ-01)
 
 
 class DecisionError(ValueError):
@@ -30,7 +31,8 @@ class DecisionError(ValueError):
 
 
 def define(spec: dict) -> None:
-    """id, autonomy A1-A3, level S1-S3, reversible, owner, outcomes, min_confidence, limits {field: {min, max}}, rules [...], group_field."""
+    """id, autonomy A1-A3, level S1-S3, reversible, owner, outcomes, min_confidence, limits {field: {min, max}}, rules [...], group_field,
+    review_promise: every (a person reviews each result before it takes effect) | sampled | none."""
     need = {"id", "autonomy", "level", "reversible", "owner", "outcomes", "min_confidence"}
     if miss := need - set(spec):
         raise DecisionError(f"场景缺少 {sorted(miss)}")
@@ -38,6 +40,10 @@ def define(spec: dict) -> None:
         raise DecisionError("autonomy 是 A1–A3，level 是 S1–S3")
     if spec["autonomy"] == "A3" and spec["level"] == "S3" and spec["reversible"] is not True:
         raise DecisionError("S3 且不可逆的决定不能使用 A3（BIZ-06）")
+    if spec.get("review_promise", "none") not in PROMISES:
+        raise DecisionError(f"review_promise 是 {'、'.join(PROMISES)}")
+    if spec.get("review_promise") == "every" and spec["autonomy"] == "A3":
+        raise DecisionError("对外承诺每笔都由人工复核后生效，不能使用 A3。先更新合同和对外说明（BIZ-01）")
     people.get(spec["owner"])
     if spec["level"] == "S3" and not (spec.get("offline_accuracy") and spec.get("bias_report")):
         raise DecisionError("S3 场景上线前需要离线准确率和偏差评估报告（BIZ-03、BIZ-04）")
@@ -216,6 +222,13 @@ def sample(sid: str, days: int = 30, rng: random.Random | None = None) -> list[s
     return sorted((rng or random.SystemRandom()).sample(ids, min(len(ids), math.ceil(len(ids) * rate))))
 
 
+def unreviewed(sid: str) -> list[str]:
+    """Final decisions that no person reviewed before they took effect. A quality check afterwards does not count (BIZ-12)."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT id FROM decisions WHERE scenario=? AND state='final' AND seeded IS NULL "
+                                        "AND id NOT IN (SELECT decision FROM reviews WHERE kind='review' AND final IS NOT NULL) ORDER BY id", (sid,))]
+
+
 def psi(a: list, b: list, bins: int = 10) -> float:
     """Population stability index of b against a. Numbers are cut at the deciles of a."""
     if not a or not b:
@@ -354,6 +367,7 @@ def register(sub) -> None:
     x.add_argument("id"), x.add_argument("--by", required=True)
     for n in ("sample", "monitor"):
         s.add_parser(n).add_argument("scenario")
+    s.add_parser("promise", help="核对对外承诺的人工复核方式与实际的复核记录").add_argument("scenario")
     x = s.add_parser("trace", help="列出某个模型、提示或知识源版本的全部决定")
     x.add_argument("scenario"), x.add_argument("--model"), x.add_argument("--prompt"), x.add_argument("--knowledge", metavar="文档@版本", help="只写文档编号时，列出它的全部版本")
     x = s.add_parser("stop", help="熔断：全部转人工")
@@ -377,6 +391,15 @@ def register(sub) -> None:
             r = monitor(a.scenario)
             print(json.dumps(r, ensure_ascii=False, indent=2))
             return 1 if r["warnings"] else 0
+        elif a.action == "promise":
+            promise, bad = _scenario(a.scenario).get("review_promise"), unreviewed(a.scenario)
+            if not promise:
+                print("没有登记对外承诺：在场景中写 review_promise（every、sampled 或 none）")
+                return 1
+            if promise == "every" and bad:
+                print(f"对外承诺每笔都由人工复核后生效，但有 {len(bad)} 笔没有生效前的复核记录：{'、'.join(bad[:20])}")
+                return 1
+            print(f"对外承诺：{promise}。没有发现不一致")
         elif a.action == "trace":
             for d in affected(a.scenario, a.model, a.prompt, knowledge=a.knowledge):
                 print(f"{d['id']}  {d['subject']}  AI {d['ai_result']} → {d['final']}")

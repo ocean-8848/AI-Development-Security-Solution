@@ -497,6 +497,15 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   }
 }
 
+// T03, exit terms: a vendor without notice of new sub-processors or without return of the data can still score 97%. The questions about them are conditional key questions, and step 3 of the decision looks at them
+{
+  const t03 = read(templates.find(p => p.includes('/T03-'))), part = t03.match(/^### Q\.1 [\s\S]*?(?=^##)/m)?.[0] ?? '', step = t03.match(/^3\. 接受：.*$/m)?.[0] ?? '';
+  const asked = new Map([...t03.split(/^## Q\. /m)[0].matchAll(/^\| ([A-P]-\d\d)( ★)? \|/gm)].map(m => [m[1], !!m[2]])), listed = [...part.matchAll(/^\| ((?:[A-P]-\d\d、?)+) \|/gm)].flatMap(m => m[1].split('、').filter(Boolean));
+  for (const [id, what] of [['D-02', '子处理者变更的提前通知'], ['P-06', '合同中的子处理者变更通知'], ['P-03', '数据的返还和删除'], ['P-08', '终止时的导出和过渡期'], ['P-10', '停止服务的提前通知']]) expect(listed.includes(id), `T03 第 Q.1 部分的条件性关键题缺少 ${id}（${what}）：它得 0 分时仍然可以直接"接受"`);
+  for (const id of listed) expect(asked.has(id) && !asked.get(id), `T03 第 Q.1 部分的 ${id} ${asked.has(id) ? '已经是关键问题' : '不是问卷中的问题'}`);
+  expect(/条件性关键题/.test(step), 'T03 第 R 部分的第 3 步没有检查条件性关键题');
+}
+
 // 17. Interactive tools: the pages, the list in labs.mjs and the cards of index.html are the same. Only assets/chapter-links.js opens a chapter
 {
   const dir = 'handbook/interactive/', pages = present.filter(f => f.startsWith(dir) && f.endsWith('.html')).map(f => f.slice(dir.length, -5)), shown = cards(read(join(ROOT, dir, 'index.html'))), title = new Map(LABS);
