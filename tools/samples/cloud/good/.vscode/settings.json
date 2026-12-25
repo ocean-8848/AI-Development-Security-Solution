@@ -1,0 +1,7 @@
+{
+  // Looks like the settings that run or approve something by themselves, and turns them off
+  "task.allowAutomaticTasks": "off",
+  "chat.tools.autoApprove": false,
+  "terminal.integrated.env.linux": {"PAGER": "less"},
+  "security.workspace.trust.enabled": true
+}

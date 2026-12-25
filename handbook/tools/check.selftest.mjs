@@ -39,9 +39,14 @@ const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'hand
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
 const C07 = 'handbook/chapters/07-agent-automation.md', C12 = 'handbook/chapters/12-ai-output-security.md';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
+const C01 = 'handbook/chapters/01-landscape-threat-model.md', C06 = 'handbook/chapters/06-ai-applications-rag.md', C08 = 'handbook/chapters/08-ai-business-decisions.md', C17 = 'handbook/chapters/17-audit-checklist-maturity.md', C18 = 'handbook/chapters/18-implementation-roadmap.md';
+const P01 = 'handbook/products/P01-governance-people.md', GUARDS = 'tools/tests/claims.json', SAME_LEVEL = 'tools/tests/scoping_samples.json';
+const DEFINE = id => `\n**${id}**（必须）做一件事。理由：样例。证据：样例。\n`;
+// Replace inside the only line that starts with `start`
+const edit = (f, start, a, b) => { const l = line(f, start); if (!l.includes(a)) throw new Error(`${f} 的 ${start} 一行中没有：${a}`); swap(f, l, l.replace(a, () => b)); };
 const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/gm)].map(m => m[1]).join('、');
 
-// [name, mistake, text that check.mjs must print; null = it must pass, options]. The pages are built again after the mistake, unless raw is set. New files are added to Git, unless untracked is set.
+// [name, mistake, text that check.mjs must print, or a list of texts; null = it must pass, options]. The pages are built again after the mistake, unless raw is set. New files are added to Git, unless untracked is set.
 const CASES = [
   ['没有错误时通过', () => {}, null],
 
@@ -169,6 +174,63 @@ const CASES = [
   ...['必须', '不得', '只能', '不计入', '应该'].map(w => [`23 理由中写"${w}"`, () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', `理由：地址${w}先检查。`)); }, new RegExp(`OUT-06 的理由中有规范用语"${w}"`), { sync: true }]),
   ['23 列表中的定义行', () => { const l = line(C05, '- **DEV-06**'); swap(C05, l, l.replace('理由：', '理由：不能跳过确认。')); }, /DEV-06 的理由中有规范用语"不能"/, { sync: true }],
   ['23 要求和证据中可以写规范用语', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '不得跳过检查。理由：').replace('证据：', '证据：必须附日期；')); }, null, { sync: true }],
+
+  // One mistake may break several rules. Every text in the list is a rule that this case needs
+  ['01 源文件改了，没有重新构建', () => add(C15, '\n改一个字。\n'), /dist 不是由当前源文件构建的/, { raw: true }],
+  ['01 同一条控制定义两次', () => add(C06, DEFINE('DEV-01')), 'DEV-01 重复定义：handbook/chapters/06-ai-applications-rag.md', { raw: true }],
+  ['01 停用的编号重新使用', () => add(C05, DEFINE('DEV-18')), 'DEV-18 已经停用，不能再定义', { raw: true }],
+  ['01 停用的编号由不存在的控制代替', () => swap(C08, '（由 PDL-22 代替）', '（由 PDL-99 代替）'), 'BIZ-16 由不存在的 PDL-99 代替', { raw: true }],
+  ['01 新控制没有写进清单和分层', () => add(C08, DEFINE('BIZ-99')), ['BIZ 编号不连续', '控制定义与第 17 章清单: BIZ-99 只在左侧', '控制 BIZ-99 没有归入任何主题', 'BIZ 总数 15，实际 16', '第 01 章写 323 条控制，实际 324'], { raw: true }],
+  ['01 同一个风险编号有两种含义', () => { const row = text(C06).match(/^\| ((?:[A-Z]{2,3}-)+R?\d{1,2}) \|/m)[0]; add(C08, `\n${row} 另一种风险 | x |\n`); }, /在 handbook\/chapters\/08-ai-business-decisions\.md 和 handbook\/chapters\/06-ai-applications-rag\.md 中含义不同/, { raw: true }],
+  ['02 第 17 章的强度和统计不同', () => { edit(C17, '- [ ] **DEV-02**', '（必须）', '（应该）'); swap(C17, line(C17, '| [16 人员与意识]'), ''); edit(C17, '| [02 AI 安全治理]', '| 4 | 4 | 3 | 2 | 12 |', '| 5 | 4 | 3 | 2 | 11 |'); },
+    ['DEV-02 强度不一致：必须 / 应该', '第 17 章统计表有 16 行，前缀有 17 个', 'GOV 四类之和不等于总数', 'GOV "必须"数量不一致', '与各行之和'], { raw: true }],
+
+  ['04 引用不存在的控制、组件和用例', () => add(C15, '\n见 DEV-99、K99 和 UC-99。\n'), ['引用不存在的控制 DEV-99', '引用不存在的组件 K99', '引用不存在的检测用例 UC-99'], { raw: true }],
+  ['04 引用已停用的控制', () => add(C15, '\n见 DEV-18。\n'), '引用已停用的 DEV-18，请改为 PDL-09', { raw: true }],
+  ['04 研究动态的分类不存在', () => { const F = 'handbook/radar/items.json', items = JSON.parse(text(F)); items[0].line = '其他'; put(F, JSON.stringify(items)); }, /radar\/items\.json .*line 只能是/, { raw: true }],
+  ['05 P00 的产品没有写进其他页面', () => { put(CLI + 'extra.py', '\"\"\"K99 a component\"\"\"\n'); const l = line(P00, '| K32 |'); swap(P00, l, `${l}| K99 | [样例](P01-governance-people.md#k01) | 样例 | 治理 | 没有 |\n| K98 | 样例 | 样例 | 治理 | 没有 |\n`); },
+    ['产品目录与产品页: K99 只在左侧', '产品目录与第 19 章矩阵: K99 只在左侧', '产品目录与 P09: K99 只在左侧', 'P09 第 5 节没有说明 K99', '产品目录与调研报告: K99 只在左侧', '写 32 个组件，实际 34', 'P00 的产品目录有读不出命令的行', 'P00 没有写 K99 的命令'], { raw: true }],
+  ['05 同一个产品写了两次', () => { const l = line(P00, '| K01 |'), s = text(P01), at = s.indexOf('### <a id="k01">'); swap(P00, l, l + l); add(P01, '\n' + s.slice(at, s.indexOf('\n### <a id=', at + 1) + 1)); }, ['产品目录有重复的编号', '有产品被介绍了两次'], { raw: true }],
+  ['05 公共入口又写了组件的命令', () => { const l = line(P00, '| `people` |'); swap(P00, l, `${l}${l}| \`gate\` | 样例 |\n`); }, ['命令 gate 既是组件的命令，又是公共入口', 'P00 的公共入口有重复的命令'], { raw: true }],
+  ['05 产品页的声明没有写进章节', () => swap(P01, '| 部分做到的控制 | [GOV-', '| 部分做到的控制 | [GOV-13](../chapters/02-ai-governance.md)：样例<br>[GOV-'), /产品页与方案章节的"落实控制的产品": K\d\d GOV-13 只在左侧/, { raw: true }],
+  ['05 完全做到的控制没有登记守卫测试', () => { const f = GUARDS, all = JSON.parse(text(f)); delete all.K01['GOV-11']; put(f, JSON.stringify(all)); }, /守卫测试的登记（tools\/tests\/claims\.json）: K01 GOV-11 只在左侧/],
+  ['05 登记了产品页没有声明的控制', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-99'] = all.K01['GOV-11']; put(f, JSON.stringify(all)); }, /守卫测试的登记（tools\/tests\/claims\.json）: K01 GOV-99 只在右侧/],
+  ['05 登记了控制，但没有点名测试', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-11'] = []; put(f, JSON.stringify(all)); }, /K01 GOV-11 没有点名守卫测试/],
+  ['05 守卫测试改了名字', () => swap('tools/tests/test_claim_guards.py', 'def test_gov11_the_next_review_follows_the_level(', 'def test_next_review('), /K01 GOV-11 的守卫测试不存在：test_claim_guards\.py::test_gov11/],
+  ['06 检测规则少一个用例', () => swap('tools/src/adss/detections.yaml', 'id: UC-01,', 'id: UC-00,'), '第 15 章与检测规则: UC-01 只在左侧', { raw: true }],
+  ['07 自评工具的数量过期', () => { swap(LAB + 'maturity-assessment.html', '用 50 个可验证的检查项', '用 49 个可验证的检查项'); swap(LAB + 'maturity-assessment.html', '在 9 个域的实施程度', '在 8 个域的实施程度'); }, ['自评工具写 49 项，实际 50', '自评工具的域数量不一致'], { raw: true }],
+
+  ['08 链接到不存在的页面', () => add(MAP, '\n[样例](handbook/gone.md)\n'), 'README.md 链接失效：handbook/gone.md', { raw: true }],
+  ['08 链接到不存在的产品', () => add(C15, '\n[样例](../products/P01-governance-people.md#k99)\n'), /15-monitoring.* 的产品链接失效/, { raw: true }],
+  ['09 引用不存在的章和节', () => add(C15, '\n见第 99 章。见第 07 章第 9.9 节。\n\n见第 9.8 节。\n'), ['引用不存在的第 99 章', '第 07 章没有第 9.9 节', '没有第 9.8 节'], { raw: true }],
+  ['14 写法要看图例才懂', () => add(C15, '\n| 甲 | 乙 |\n|---|---|\n| 样例 | 3 / 2 / 1 |\n\n见 DEV-02、03。见 LLM-R99。\n'), ['的表格写了"3 / 2 / 1"', '写了"DEV-02、03"：编号要写全', '引用的风险 LLM-R99 没有出现在任何风险表中'], { raw: true }],
+  ['12 图片和 Mermaid 颜色', () => { put('handbook/figures/old.svg', '<svg/>'); add('handbook/figures/ambush.svg', '<!-- x -->'); put(C06, text(C06).replaceAll('figures/ambush.svg)', 'figures/gone.svg)')); add(C15, '\n```mermaid\ngraph TD\n  A --> B\n  style A fill:#123456\n```\n'); },
+    ['figures.mjs 与 handbook/figures: old.svg 只在右侧', 'figures/ambush.svg 不是由 figures.mjs 画的', 'figures/ambush.svg 没有页面使用', '的 Mermaid 图用了不跟随主题的颜色 #123456'], { raw: true }],
+
+  ['10 第 07 章的矩阵少一行', () => edit(C07, '| **T0** 系统策略 |', '**T0**', 'T0'), '第 07 章的决策矩阵无法读取', { raw: true }],
+  ['10 代码和页面的矩阵改了一格', () => { swap(CLI + 'gate.py', '"R1": "needs_approval", "R2": "deny"', '"R1": "needs_approval", "R2": "allow"'); swap(MATRIX, "['记录后放行', '人工确认', '拒绝', '拒绝']", "['记录后放行', '人工确认', '放行', '拒绝']"); }, ['gate.py 的矩阵与第 07 章不同', '决策矩阵工具与第 07 章不同'], { raw: true }],
+  ['10 决策函数读不出', () => swap(MATRIX, '  var DEC = ', '  var  DEC = '), '决策矩阵工具的 decide() 无法读取', { raw: true }],
+  ['10 信任等级的说明不同', () => { edit(C01, '| T0 | 系统策略', '| T0 |', '| 零 |'); edit(C01, '| T1 | 已认证用户', '已认证用户的直接指令', '员工的指令'); }, ['第 01 章的信任等级表无法读取', '决策矩阵工具的 T1 与第 01 章不同'], { raw: true }],
+  ['15 金融评估放行全部方案', () => swap(FINANCE, 'const noted = ', "const kept = assess, YES = '可提交执行评审'; assess = (f, s) => { const r = kept(f, s); return {...r, decision: YES, bans: [], actions: r.actions.map(a => ({...a, decision: YES}))}; };\nconst noted = "),
+    ['无人实盘不得放行', '缺证据不得放行', '无风控、不能停用的付费不得放行', '资格未确认不得提交执行评审', '只读评审错误', '金融评估没有按动作分别判定', '读写未隔离时查询不能单独申请', '签名域待验证时不得提交', '钱包画像缺少禁止项', '待重新确认的项目仍然显示可提交'], { raw: true }],
+  ['15 金融评估拒绝全部方案', () => swap(FINANCE, 'const noted = ', "const kept = assess; assess = (f, s) => ({...kept(f, s), decision: '拒绝执行'}); domains.push(domains[0]); domains[0][3] += '、IAM-99';\nconst noted = "), ['实盘评审错误', '金融八域缺项', '金融评估引用了不存在的控制 IAM-99'], { raw: true }],
+  ['15 有证据的通过项不计为通过', () => swap(FINANCE, "item.scope === scope ? 'pass' : 'recheck'", "'recheck'"), '有证据的通过项没有计为通过', { raw: true }],
+  ['15 没有证据的通过项计为通过', () => swap(FINANCE, "!item.evidence.trim() ? 'pending' : ", ''), '没有证据的通过项或失败项的状态错误', { raw: true }],
+  ['10 定级工具选得太多', () => { swap(SCOPING, "if (p==='AGT' && !f.scen", 'if (false && !f.scen'); swap(SCOPING, "    add('DET', '全部场景", "    add('AGT', '样例');\n    add('DET', '全部场景"); swap(SCOPING, "status='条件不符待核'", "status='待确认'"); },
+    ['只读 RAG 混入 Agent 控制', '样板范围错误：A', '多租户判断错误：no'], { raw: true }],
+  ['10 定级工具漏选、重复和台账缺项', () => { swap(SCOPING, "'S2 或 S3',lv>=2?'yes':'no')", "'S2 或 S3','no')"); swap(SCOPING, 'return rows.filter(x=>x.active)', 'return rows.concat(rows).filter(x=>x.active)'); swap(SCOPING, 'return CONTROLS.map(', 'return CONTROLS.slice(1).map('); swap(SCOPING, "add('GOV',", 'add("GOV",'); }, ['模型版本评估范围错误', '组合场景漏选或重复', '全量台账缺项：A', '定级工具从不选出 GOV'], { raw: true }],
+  ['10 定级样本少一个等级', () => put(SAME_LEVEL, text(SAME_LEVEL).replaceAll('"level": "S3"', '"level": "S2"')), '定级样本的等级: S3 只在左侧', { raw: true }],
+  ['10 第 18 章的任务和基线', () => { edit(C18, '| 完成分角色培训和一次 AI 钓鱼演练 |', 'PPL-01、PPL-02、PPL-08、PPL-09', '培训'); const l = line(C18, '| GOV-01 |'); swap(C18, l, `${l}${l}| PDL-18 | 样例 |\n`); },
+    ['第 18 章的任务没有写控制编号', '第 18 章的基线表无法读取，或者有重复', '基线验收样例与基线不一致', '基线控制 PDL-18 不是"必须"', '基线控制 PDL-18 没有安排时间'], { raw: true }],
+  ['10 根因的根本办法不在基线中', () => add('handbook/tools/layers.mjs', "\nROOTS[0].cuts = ['PDL-18'];\n"), ['根因 1 的根本办法 PDL-18 不是"必须"', '的根本办法都不在第 18 章的基线中'], { raw: true }],
+
+  ['15 目录表的位置和链接', () => { put('extras/x', ''); intoMap('| 样例 | 甲 | 乙 |\n| [`extras/`](docs/README.md) | 甲 | 乙 |\n'); }, ['有一行没有写位置：样例', '中 extras/ 链接到了 docs/README.md'], { raw: true }],
+  ['15 目录表和结构图少了页面，多了编号', () => { const c = line(HOME, '        C04['); swap(HOME, c, c + c); swap(HOME, line(HOME, '        T04['), ''); const l = line(HOME, '| T04 |'); swap(HOME, l, l.replace('| T04 |', '| T09 |')); },
+    ['的结构图重复画了 04', 'templates/T04-financial-review.md 不在 handbook/README.md 的目录表中', 'templates/T04-financial-review.md 不在 handbook/README.md 的结构图中', '的目录表写了 T09，但没有这个文件'], { raw: true }],
+  ['16 决策表的条件和等级', () => { edit(T03, '| S1 | 得分率 < 40%', '得分率 < 40%', '得分率 < 70%'); edit(T03, '| S2 | 得分率 < 60%', '得分率 ≥ 75%', '得分率大约 75%'); edit(T03, '| S3 | 得分率 < 75%', '| S3 |', '| S4 |'); }, [/T03 决策表 S1：\d+ 种组合有多个结论/, 'T03 的决策表有无法读取的条件：得分率大约 75%', 'T03 决策表的场景等级: S3 只在左侧'], { raw: true }],
+  ['16 决策表的列名', () => swap(T03, '| 接受（第 3 步） |', '| 通过（第 3 步） |'), 'T03 第 R 部分的决策表无法读取', { raw: true }],
+  ['19 读不到必选用例', () => put(C15, text(C15).replaceAll('| 必选 |', '| 一定要 |')), '第 15 章 5.3 节的表中读不到必选用例', { raw: true }],
+  ['20 共用的清单多一个类别', () => put(FILES, JSON.stringify({ ...JSON.parse(text(FILES)), other: ['x.md'] })), 'check.mjs 与 instruction_files.json 的类别: other 只在右侧', { raw: true }],
 
   ['24 发布的工具链接到没有发布的文件', () => swap('handbook/tools/build.mjs', `.replaceAll('href="index.html"', 'href="../index.html#labs"')`, ''), /interactive\/scenario-scoping\.html 的链接 index\.html 没有目标/],
   ['24 工具链接到没有的位置', () => swap('handbook/tools/build.mjs', '../index.html#labs"\')', '../index.html#tools"\')'), /的链接 \.\.\/index\.html#tools 没有目标/],
@@ -333,6 +395,8 @@ function reset() {
   put('.git/info/exclude', ''); writeFileSync(PERSONAL, '');
 }
 
+const needed = new Set();  // rules of check.mjs that at least one case needs
+
 function trial([, mistake, want, { raw, untracked, sync, build: buildWant } = {}]) {
   mistake();
   if (sync) must(run(process.execPath, ['handbook/tools/sync.mjs']));
@@ -342,11 +406,21 @@ function trial([, mistake, want, { raw, untracked, sync, build: buildWant } = {}
     if (!want && b.status !== 0) return `build.mjs 失败：${b.stderr}`;
   }
   if (!untracked) git('add', '-A', '-f');
-  const c = run(process.execPath, ['handbook/tools/check.mjs']), out = c.stdout + c.stderr;
+  const trace = join(TOP, 'sites.json'); rmSync(trace, { force: true });
+  const c = run(process.execPath, ['handbook/tools/check.mjs'], REPO, { CHECK_SITES: trace }), out = c.stdout + c.stderr;
   if (!want) return c.status === 0 ? '' : `应该通过，实际输出：${c.stderr.trim()}`;
   if (c.status === 0) return `应该失败，实际通过`;
-  return (want instanceof RegExp ? want.test(out) : out.includes(want)) ? '' : `失败的原因不对，应该写出 ${want}，实际输出：${c.stderr.trim().slice(0, 600)}`;
+  const wants = [want].flat(), missing = text => wants.filter(w => !(w instanceof RegExp ? w.test(text) : text.includes(w)));
+  if (missing(out).length) return `失败的原因不对，应该写出 ${missing(out)}，实际输出：${c.stderr.trim().slice(0, 600)}`;
+  // A rule is needed here when the case could not succeed without the messages of that rule
+  const said = existsSync(trace) ? JSON.parse(readFileSync(trace, 'utf8')) : [];
+  for (const s of new Set(said.map(x => x[0]))) if (missing(said.filter(x => x[0] !== s).map(x => x[1]).join('\n')).length) needed.add(s);
+  return '';
 }
+
+/** Every call of expect() and same() in check.mjs, as line:column. The lines that define them are not rules. */
+const rules = () => text('handbook/tools/check.mjs').split('\n').flatMap((l, i) => /^\s*\/\/|^const (?:expect|same) =/.test(l) || /^  for \(const v of [xy]\) expect\(/.test(l) ? [] :
+  [...l.matchAll(/(?<![\w.$])(?:expect|same)\(/g)].map(m => ({ at: `${i + 1}:${m.index + 1}`, says: l.slice(m.index).trim().slice(0, 150) })));
 
 // Copy the working tree: tracked files and new files that the repository does not ignore
 const real = (...a) => must(run('git', ['ls-files', '-z', ...a], ROOT)).split('\0').filter(f => f && existsSync(join(ROOT, f)));
@@ -366,5 +440,14 @@ for (const c of [...CASES, ...OWN].filter(c => c[0].includes(only))) {
   if (why) { failed++; console.error(`失败  ${c[0]}\n      ${why}`); } else console.log(`通过  ${c[0]}`);
 }
 if (!ran) { console.error(`没有名称包含"${only}"的用例`); process.exit(1); }
+// If a rule always passed, would a case fail? Only the full run can tell
+if (!only) {
+  reset();
+  const all = rules(), idle = all.filter(r => !needed.has(r.at)), strange = [...needed].filter(s => !all.some(r => r.at === s));
+  for (const r of idle) console.error(`没有反例  check.mjs:${r.at}  ${r.says}`);
+  for (const s of strange) console.error(`读不出规则  check.mjs:${s || '（没有位置）'}`);
+  failed += idle.length + strange.length;
+  console.log(`check.mjs 有 ${all.length} 条规则，${all.length - idle.length} 条有反例`);
+}
 console.log(`自测 ${ran} 项，失败 ${failed} 项`);
 process.exit(failed ? 1 : 0);

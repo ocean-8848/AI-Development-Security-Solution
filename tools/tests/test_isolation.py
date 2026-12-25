@@ -115,9 +115,15 @@ def test_docker_flags(tmp_path):
 
 
 def test_no_backend_no_run(monkeypatch):
+    started = []
+    monkeypatch.delenv("ADSS_SANDBOX", raising=False)
     monkeypatch.setattr(sandbox.shutil, "which", lambda n: None)
-    with pytest.raises(sandbox.SandboxError):
+    monkeypatch.setattr(sandbox.subprocess, "Popen", lambda cmd, *a, **k: started.append(cmd))
+    with pytest.raises(sandbox.SandboxError, match="没有可用的沙箱后端"):
+        sandbox.backend()
+    with pytest.raises(sandbox.SandboxError, match="没有可用的沙箱后端"):  # and not a later error of a program that did start
         sandbox.run(["true"])
+    assert started == []
 
 
 mac = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("sandbox-exec"), reason="needs macOS seatbelt")

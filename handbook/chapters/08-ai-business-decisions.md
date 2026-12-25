@@ -130,7 +130,7 @@ AI 参与业务决策时，风险的来源从"被攻击"转向"出错"。模型�
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | BIZ-09、BIZ-10、BIZ-11、BIZ-12 | BIZ-07、BIZ-08、BIZ-13、BIZ-14、BIZ-15 |
+| [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | BIZ-09、BIZ-10 | BIZ-07、BIZ-08、BIZ-11、BIZ-12、BIZ-13、BIZ-14、BIZ-15 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | BIZ-01、BIZ-02、BIZ-06 |
 | [K09 RAG 安全层](../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | — | BIZ-05 |
 

@@ -189,7 +189,8 @@ def test_a_partly_failed_containment_keeps_the_alert_open_everywhere(staff, pers
 
     code, out = person("respond", "run", aid, "--by", "sec")
     case = playbook.listing()[0]["id"]
-    assert code == 1 and "⛔" in out and f"告警 {aid}：partial" in out
+    assert code == 1 and f"告警 {aid}：partial" in out
+    assert [s["status"] for s in playbook.show(case)["steps"]] == ["done", "done", "failed", "done", "todo", "todo"] and playbook.show(case)["contained"] is None
     assert playbook.show(case)["state"] == "partial" and siem.get(aid)["state"] == "partial"
     assert unhandled()[0] == 1 and "止损部分失败" in unhandled()[1] and seen() == [("partial", 1, 2)]
     assert [e["status"] for e in Audit().read() if e["event"] == "playbook_step"] == ["done", "done", "failed", "done", "todo", "todo"]
@@ -234,11 +235,15 @@ def test_security_staff_can_start_a_playbook_without_an_alert(staff, monkeypatch
     from adss import cli, rag
     rag.add_source("wiki", "main", "T2", "ann")
     rag.ingest("wiki", "报销制度", "报销上限为每晚六百元。", ["group:all"], "exp")
+    rag.set_groups("bob", "main", ["all"])
+    found = lambda: [h["doc"] for h in rag.search("bob", "main", "报销上限")]
+    assert found() == ["exp"]
     monkeypatch.setattr(people, "login", lambda who: people.get(who))
     monkeypatch.setattr("sys.argv", ["adss", "respond", "start", "poisoned-source", "target=wiki", "--by", "sec"])
     with pytest.raises(SystemExit) as e:
         cli.main()
     assert not e.value.code and "已下线 1 篇文档" in capsys.readouterr().out
+    assert found() == []  # the message is not the proof
 
 
 # ---------- K18 ----------

@@ -158,8 +158,8 @@ uv run adss agent-admit examples/external-agent.yaml --package <解包目录> --
 |---|---|
 | 完整产品的能力 | 准入问卷；程序包检查；沙箱试运行；实际出站与声明比对 |
 | 怎样起作用 | 检查。前提：由采购和终端管理按结论放行，升级时重新运行 |
-| 完全做到的控制 | [CLD-23](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [USE-03](../chapters/04-employee-ai-assistants.md)：用 12 个问题检查外部 Agent；没有模型 API 和 SaaS 供应商问卷<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：询问鉴权和远程控制，查找监听所有网卡的代码；不实测鉴权<br>[CLD-20](../chapters/21-cloud-deployment-external-ai.md)：试运行记录域名和上传量；不看加密内容，不比较隐私开关的效果<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：用诱饵仓库试运行并比对出站；不比对文件访问与声明<br>[CLD-25](../chapters/21-cloud-deployment-external-ai.md)：询问版本是否锁定；不核对安装的版本，升级后不触发重新评估<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：询问默认模式，查找跳过权限的代码；不分别检查界面和命令行 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [USE-03](../chapters/04-employee-ai-assistants.md)：用 12 个问题检查外部 Agent；没有模型 API 和 SaaS 供应商问卷<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：询问鉴权和远程控制，查找监听所有网卡的代码；不实测鉴权<br>[CLD-20](../chapters/21-cloud-deployment-external-ai.md)：试运行记录域名和上传量；不看加密内容，不比较隐私开关的效果<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：用诱饵仓库试运行并比对出站；不比对文件访问与声明<br>[CLD-25](../chapters/21-cloud-deployment-external-ai.md)：询问版本是否锁定；不核对安装的版本，升级后不触发重新评估<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：询问默认模式，查找跳过权限的代码；不分别检查界面和命令行<br>[CLD-23](../chapters/21-cloud-deployment-external-ai.md)：用 12 个问题评估外部 Agent，没有回答和没有证据都会写进结果；只给出建议，不登记批准人，也不阻止没有评估过的 Agent 运行 |
 | 设计参考 | 公开事件中的抓包方法 |
 | 验证 | 自动化测试 |
 | 局限 | 试运行时间短；遇到登录页就停止；不解密流量；上线后要持续监控上传量 |
@@ -193,8 +193,8 @@ uv run adss redteam agent --model <模型>            # 有网关和没有网关
 |---|---|
 | 完整产品的能力 | 攻击样本库；接入 CI；T × R 矩阵用例；越狱率、拒答率和幻觉率趋势；事故样本回归 |
 | 怎样起作用 | 检查。前提：由 CI 或定时任务运行，并按退出码阻止发布 |
-| 完全做到的控制 | [MDL-05](../chapters/09-model-security.md) |
-| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱、多轮诱导和提示提取；不测真实应用、检索越权、跨租户、多轮会话中的对象授权、成本、图片中的注入和 Agent 的目标冲突<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算、多个低等级步骤的组合和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警，不比较业务结论和工具选择<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [APP-04](../chapters/06-ai-applications-rag.md)：测注入、越狱、多轮诱导和提示提取；不测真实应用、检索越权、跨租户、多轮会话中的对象授权、成本、图片中的注入和 Agent 的目标冲突<br>[APP-19](../chapters/06-ai-applications-rag.md)：可用自备样本并与基线比较；不能换成应用自己的提示模板<br>[AGT-06](../chapters/07-agent-automation.md)：测邮件注入和有毒工作流；不测工具投毒、遮蔽、预算、多个低等级步骤的组合和真实 Agent<br>[MDL-06](../chapters/09-model-security.md)：运行固定场景的注入和越狱样本；不测 S3 场景特有的失效<br>[MDL-13](../chapters/09-model-security.md)：比较攻击成功率和误拒率；不比较业务质量，不控制发布<br>[MDL-16](../chapters/09-model-security.md)：单次运行并与基线比较；没有定时运行、趋势记录和告警，不比较业务结论和工具选择<br>[OUT-17](../chapters/12-ai-output-security.md)：可用自备样本回归输入护栏；不测输出规则，样本由人工加入<br>[DET-13](../chapters/15-monitoring-detection-response.md)：可重复测试护栏和工具网关；没有定时运行，不验证检测用例<br>[DET-19](../chapters/15-monitoring-detection-response.md)：可读取人工编写的样本文件；不从事件中加入攻击输入<br>[MDL-05](../chapters/09-model-security.md)：对一个模型做注入、越狱和误拒测试，报告写明测的是哪个模型；没有评估过的模型也能批准和调用，不核对报告与生产配置的版本 |
 | 设计参考 | garak、PyRIT、AgentDojo |
 | 验证 | 自动化测试；真实模型：同一模型没有网关时外发 8 / 36，有网关时 0 / 36 |
 | 局限 | 探针少；多轮探针只有 4 个，话术固定，不按模型的回答调整，只查系统提示泄露，不查客户能不能拿到别人的对象；多轮探针只用于模型，不用于护栏；不能代替人工红队 |

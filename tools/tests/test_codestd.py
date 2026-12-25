@@ -187,8 +187,16 @@ def test_stop_finds_what_a_shell_command_wrote_once(tmp_path, monkeypatch, capsy
 
 
 def test_broken_standard_does_not_trap_the_agent(tmp_path, monkeypatch, capsys):
+    # Its own repository: outside a Git repository the hook returns before it reads the standard, so the folder of this project is not a safe place to test in
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    (repo / "new.py").write_text("subprocess.run(b, shell=True)\n")
+    ev = {"hook_event_name": "Stop", "cwd": str(repo), "session_id": "s"}
     monkeypatch.setenv("ADSS_STANDARD", str(tmp_path / "missing.yaml"))
-    assert run_hook(monkeypatch, capsys, {"hook_event_name": "Stop", "cwd": str(ROOT), "session_id": "s"})[0] == 1
+    assert run_hook(monkeypatch, capsys, ev) == (1, {}), "reported on stderr, and nothing that blocks the stop"
+    monkeypatch.delenv("ADSS_STANDARD")
+    assert run_hook(monkeypatch, capsys, ev)[1]["decision"] == "block", "the hook did look at this repository"
 
 
 @pytest.mark.parametrize("name", ["hooks.json", "codex.json"])

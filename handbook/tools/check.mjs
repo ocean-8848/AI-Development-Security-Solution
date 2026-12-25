@@ -1,7 +1,7 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
 // Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
-// check.selftest.mjs proves that the rules fail when they should. Add a case there for a new rule in sections 10, 13, 15 and 17 to 24.
-import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+// Every rule is one call of expect() or same(). check.selftest.mjs fails when a rule has no case that needs it, so add a case there for every new rule.
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,11 @@ const walk = (d, ext) => readdirSync(d, { withFileTypes: true }).flatMap(e =>
   e.isDirectory() ? walk(join(d, e.name), ext) : ext.test(e.name) ? [join(d, e.name)] : []);
 const rel = p => p.slice(ROOT.length + 1);
 const errors = [];
-const expect = (ok, msg) => { if (!ok) errors.push(msg); };
+// For check.selftest.mjs only: with CHECK_SITES=<file>, write which rule (line:column of the call) made each message
+const sites = [], traced = process.env.CHECK_SITES;
+const site = () => new Error().stack.split('\n').slice(1).find(l => l.includes('/check.mjs:') && !/ at (?:site|expect|same) /.test(l))?.match(/check\.mjs:(\d+:\d+)/)?.[1] ?? '';
+if (traced) process.on('exit', () => writeFileSync(traced, JSON.stringify(sites)));
+const expect = (ok, msg) => { if (!ok) { errors.push(msg); if (traced) sites.push([site(), msg]); } };
 const same = (a, b, what) => {
   const x = new Set(a), y = new Set(b);
   for (const v of x) expect(y.has(v), `${what}: ${v} 只在左侧`);
@@ -74,7 +78,7 @@ for (const p of chapters) for (const m of read(p).matchAll(/^\| ((?:[A-Z]{2,3}-)
   risks.set(m[1], p);
 }
 // Every control and every numbered risk belongs to one topic of the layered view, and every external risk is in a topic or out of scope for a stated reason
-errors.push(...layers([...defs.keys()], [...risks.keys()]));
+for (const e of layers([...defs.keys()], [...risks.keys()])) expect(false, e);
 
 // 2. The checklist in chapter 17 repeats every control with the same strength
 const list = new Map([...audit.matchAll(/^- \[ \] \*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm)].map(m => [m[1], m[2]]));
@@ -113,7 +117,7 @@ for (const p of sources) {
 }
 
 // 4.1 Research radar: fields, 7-day window, no duplicates, and every chapter, control and component it names exists
-errors.push(...validateRadar(loadRadar(HB), { chapters: new Set(chapters.map(p => p.match(/\/(\d\d)-[^/]+$/)[1])), controls: new Set(defs.keys()), components: new Set(K) }));
+for (const e of validateRadar(loadRadar(HB), { chapters: new Set(chapters.map(p => p.match(/\/(\d\d)-[^/]+$/)[1])), controls: new Set(defs.keys()), components: new Set(K) })) expect(false, e);
 
 // 5. Components: catalogue (P00), product pages, matrix in chapter 19, market table (P09) and the research report
 const rowsOf = s => [...s.matchAll(/^\| (K\d{2}) /gm)].map(m => m[1]);
@@ -143,6 +147,17 @@ const fromPages = sections.flatMap(([k, s]) => idsIn((s.match(/^\| (?:完全|部
 const fromChapters = chapters.flatMap(p => [...(read(p).match(/^### 4\.\d+ 落实控制的产品\n[\s\S]*?(?=^## )/m)?.[0] ?? '').matchAll(/^\| \[(K\d\d) .*$/gm)]
   .flatMap(m => idsIn(m[0]).map(c => `${m[1]} ${c}`)));
 same(fromPages, fromChapters, '产品页与方案章节的"落实控制的产品"');
+// Every control under 完全做到的控制 names the tests that fail when the function is taken out: tools/tests/claims.json, component → control → ["file.py::test_name", …]
+const guards = JSON.parse(read(join(ROOT, 'tools/tests/claims.json')));
+same(sections.flatMap(([k, s]) => idsIn((s.match(/^\| 完全做到的控制 \|.*$/m)?.[0] ?? '').replace(/\]\([^)]+\)/g, '')).map(c => `${k} ${c}`)),
+  Object.entries(guards).flatMap(([k, cs]) => Object.keys(cs).map(c => `${k} ${c}`)), '产品页的"完全做到的控制"与守卫测试的登记（tools/tests/claims.json）');
+for (const [k, cs] of Object.entries(guards)) for (const [c, tests] of Object.entries(cs)) {
+  expect(tests.length, `${k} ${c} 没有点名守卫测试（tools/tests/claims.json）`);
+  for (const t of tests) {
+    const [file, name] = t.split('::'), p = join(ROOT, 'tools/tests', file);
+    expect(existsSync(p) && new RegExp(`^(?:async )?def ${name}\\(`, 'm').test(read(p)), `${k} ${c} 的守卫测试不存在：${t}`);
+  }
+}
 
 // 6. Use cases: chapter 15 and the detection rules
 same(UC, [...read(join(ROOT, 'tools/src/adss/detections.yaml')).matchAll(/\bid: (UC-\d{2})/g)].map(m => m[1]), '第 15 章与检测规则');
@@ -602,7 +617,7 @@ for (const p of chapters) for (const l of read(p).split('\n')) {
 }
 
 // 24. Every local link in a published tool leads to a page that is published too (collected in section 13, from the pages built there)
-errors.push(...deadLinks);
+for (const e of deadLinks) expect(false, e);
 
 console.log(`控制 ${defs.size}，组件 ${K.length}，检测用例 ${UC.length}，自评项 ${items.length}，命令 ${cli.size}，文件 ${sources.length}`);
 if (errors.length) { console.error([...new Set(errors)].join('\n')); process.exit(1); }
