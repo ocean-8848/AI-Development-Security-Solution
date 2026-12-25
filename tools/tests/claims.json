@@ -1,0 +1,184 @@
+{
+  "K01": {
+    "GOV-01": [
+      "test_claim_guards.py::test_gov01_every_kind_of_asset_is_in_the_inventory"
+    ],
+    "GOV-02": [
+      "test_claims.py::test_gov02_an_asset_needs_both_owners"
+    ],
+    "GOV-03": [
+      "test_claim_guards.py::test_gov03_an_unknown_answer_stays_open_and_counts_as_the_worst",
+      "test_governance.py::test_gov03_a_no_needs_its_reason",
+      "test_governance.py::test_gov03_the_approver_sees_the_facts_and_who_declared_them",
+      "test_governance.py::test_intake_flow",
+      "test_governance.py::test_wildcard_and_unapproved"
+    ],
+    "GOV-07": [
+      "test_claims.py::test_gov07_a_risk_acceptance_has_a_longest_term",
+      "test_governance.py::test_toxic_combination_blocks_and_exception_rules",
+      "test_governance.py::test_an_expired_acceptance_has_no_effect_and_takes_no_signature",
+      "test_governance.py::test_gov06_a_higher_level_needs_its_own_signature"
+    ],
+    "APP-01": [
+      "test_claim_guards.py::test_app01_an_application_without_a_way_to_stop_it_is_not_approved",
+      "test_governance.py::test_intake_flow",
+      "test_data.py::test_gateway_fallback_kill_registration"
+    ]
+  },
+  "K18": {
+    "BIZ-09": [
+      "test_claim_guards.py::test_biz09_a_change_of_mind_needs_a_reason_and_the_record_keeps_it",
+      "test_operations.py::test_review_order_is_enforced"
+    ],
+    "BIZ-10": [
+      "test_operations.py::test_decision_routing"
+    ],
+    "OUT-13": [
+      "test_claim_guards.py::test_out13_the_reviewer_sees_the_evidence_but_not_the_conclusion",
+      "test_operations.py::test_decision_routing",
+      "test_operations.py::test_a2_never_takes_effect_without_a_person"
+    ]
+  },
+  "K22": {
+    "PPL-04": [
+      "test_claims.py::test_ppl04_resets_and_exports_need_a_callback_and_approval",
+      "test_verify.py::test_callback_rules",
+      "test_verify.py::test_payee_change_needs_master_data_and_cooling"
+    ],
+    "PPL-05": [
+      "test_claim_guards.py::test_ppl05_nobody_approves_their_own_payment",
+      "test_claim_guards.py::test_ppl05_a_changed_payee_needs_two_people",
+      "test_verify.py::test_approvals",
+      "test_verify.py::test_callback_rules"
+    ]
+  },
+  "K25": {
+    "PDL-07": [
+      "test_single_rule_samples.py::test_one_mistake_in_a_migration",
+      "test_single_rule_samples.py::test_one_mistake_in_a_prototype",
+      "test_lifecycle.py::test_proto_samples"
+    ]
+  },
+  "K20": {
+    "AUD-04": [
+      "test_claims.py::test_aud04_bench_measures_every_model",
+      "test_lifecycle.py::test_audit_score"
+    ],
+    "AUD-05": [
+      "test_claims.py::test_aud02_aud12_l4_files_stay_here_and_the_run_is_on_record"
+    ],
+    "AUD-06": [
+      "test_claim_guards.py::test_aud06_a_finding_says_where_how_and_with_which_words",
+      "test_lifecycle.py::test_audit_merge_checks_quotes"
+    ],
+    "AUD-07": [
+      "test_claim_guards.py::test_aud07_a_conclusion_needs_its_reason",
+      "test_claim_guards.py::test_aud07_a_serious_finding_needs_a_proof",
+      "test_lifecycle.py::test_audit_flow"
+    ],
+    "AUD-09": [
+      "test_lifecycle.py::test_audit_flow",
+      "test_incident_scenarios.py::test_aud09_an_audit_with_a_throttled_model_is_incomplete_and_cannot_be_signed",
+      "test_incident_scenarios.py::test_aud09_a_named_person_other_than_the_signer_accepts_the_gaps",
+      "test_incident_scenarios.py::test_aud09_a_file_that_was_not_sent_makes_the_audit_incomplete"
+    ],
+    "AUD-10": [
+      "test_lifecycle.py::test_audit_flow",
+      "test_lifecycle.py::test_audit_merge_checks_quotes",
+      "test_incident_scenarios.py::test_aud09_an_audit_with_a_throttled_model_is_incomplete_and_cannot_be_signed"
+    ],
+    "AUD-12": [
+      "test_claims.py::test_aud02_aud12_l4_files_stay_here_and_the_run_is_on_record"
+    ]
+  },
+  "K06": {
+    "MDL-03": [
+      "test_claim_guards.py::test_mdl03_the_lowest_of_the_three_limits_counts",
+      "test_handoffs.py::test_the_gateway_uses_the_stricter_of_its_own_and_the_card_limit",
+      "test_data.py::test_gateway_redacts_and_routes_by_level"
+    ],
+    "MDL-09": [
+      "test_claim_guards.py::test_mdl09_every_address_needs_a_token_for_calling_models",
+      "test_data.py::test_gateway_auth"
+    ],
+    "MDL-10": [
+      "test_claim_guards.py::test_mdl10_the_answer_has_no_logprobs",
+      "test_data.py::test_gateway_limits_and_params"
+    ],
+    "MDL-15": [
+      "test_claim_guards.py::test_mdl15_every_call_logs_the_version_the_caller_and_the_usage",
+      "test_claim_guards.py::test_mdl15_a_fallback_logs_the_model_that_answered",
+      "test_data.py::test_gateway_a_provider_that_says_nothing_or_fails_is_not_verified"
+    ],
+    "CLD-36": [
+      "test_claim_guards.py::test_cld36_a_virtual_key_ends",
+      "test_claims.py::test_cld36_a_caller_reaches_only_its_models",
+      "test_data.py::test_gateway_daily_budget",
+      "test_data.py::test_gateway_config_rejects_floating_version_and_plain_key",
+      "test_governance.py::test_forged_and_expired"
+    ],
+    "CLD-37": [
+      "test_claims.py::test_mdl15_cld37_the_log_has_the_model_and_the_usage_but_not_the_text"
+    ]
+  },
+  "K07": {
+    "AGT-02": [
+      "test_gate.py::test_budget_kill_whitelist_and_call_limit"
+    ],
+    "AGT-08": [
+      "test_gate.py::test_matrix",
+      "test_gate.py::test_taint_only_gets_worse",
+      "test_handoffs.py::test_the_gateway_follows_chapter_07_for_every_combination"
+    ]
+  },
+  "K09": {
+    "APP-17": [
+      "test_claim_guards.py::test_app17_taking_down_something_unknown_is_an_error_not_a_success",
+      "test_claim_guards.py::test_app17_a_source_and_a_document_can_be_taken_down",
+      "test_claims.py::test_app02_app17_only_registered_sources_and_a_take_down_lasts"
+    ]
+  },
+  "K11": {
+    "IAM-22": [
+      "test_appsecrets.py::test_usage_outside_the_gateway"
+    ]
+  },
+  "K14": {
+    "AUD-08": [
+      "test_isolation.py::test_docker_flags",
+      "test_isolation.py::test_sandbox_isolation",
+      "test_claim_guards.py::test_cld16_aud08_without_a_backend_nothing_starts",
+      "test_claim_guards.py::test_cld16_aud08_an_unknown_backend_is_refused"
+    ],
+    "CLD-16": [
+      "test_claim_guards.py::test_cld16_aud08_without_a_backend_nothing_starts",
+      "test_claim_guards.py::test_cld16_aud08_an_unknown_backend_is_refused",
+      "test_isolation.py::test_no_backend_no_run"
+    ]
+  },
+  "K31": {
+    "CLD-15": [
+      "test_claim_guards.py::test_cld15_the_probe_measures_where_the_environment_can_connect_to",
+      "test_claim_guards.py::test_cld15_the_probe_finds_credentials_and_ways_to_the_host",
+      "test_posture.py::test_runtime_probe_and_verdict"
+    ]
+  },
+  "K16": {
+    "AUD-25": [
+      "test_triage.py::test_closes_only_when_every_condition_holds",
+      "test_triage.py::test_the_model_can_only_stop_a_closing",
+      "test_triage.py::test_a_later_bad_replay_ends_closing",
+      "test_triage.py::test_a_high_alert_is_never_closed_by_code",
+      "test_triage.py::test_low_confidence_is_only_a_suggestion",
+      "test_triage.py::test_a_failed_query_is_not_an_empty_answer",
+      "test_triage.py::test_orders_in_the_log_go_to_a_person_without_a_model_call",
+      "test_triage.py::test_a_loud_alert_about_the_same_agent_stops_it",
+      "test_triage.py::test_serious_actions_go_to_a_person_even_when_both_models_agree",
+      "test_triage.py::test_needs_a_precedent_from_a_person",
+      "test_triage.py::test_levels_go_up_one_step_with_proof_and_by_security_staff",
+      "test_triage.py::test_closing_stops_until_last_week_is_checked",
+      "test_triage.py::test_a_miss_opens_the_alert_and_ends_closing",
+      "test_triage.py::test_replay_counts_misses_and_saves_the_proof"
+    ]
+  }
+}

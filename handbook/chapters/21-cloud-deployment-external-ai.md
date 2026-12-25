@@ -212,7 +212,7 @@
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
 | [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13 |
-| [K28 外部 Agent 准入](../products/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | CLD-23 | CLD-17、CLD-20、CLD-24、CLD-25、CLD-26 |
+| [K28 外部 Agent 准入](../products/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | — | CLD-17、CLD-20、CLD-23、CLD-24、CLD-25、CLD-26 |
 | [K31 Agent 运行环境体检](../products/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | CLD-15 | CLD-02、CLD-10、CLD-11、CLD-14、CLD-17 |
 | [K29 AI 网关配置审计](../products/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | — | CLD-35、CLD-36、CLD-37、CLD-38、CLD-39 |
 | [K32 云端研发环境检查](../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | CLD-02、CLD-04、CLD-06、CLD-07、CLD-26 |

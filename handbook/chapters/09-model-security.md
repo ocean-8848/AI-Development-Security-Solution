@@ -137,7 +137,7 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | MDL-03、MDL-09、MDL-10、MDL-15、MDL-18 | MDL-12、MDL-14 |
+| [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | MDL-03、MDL-09、MDL-10、MDL-15 | MDL-12、MDL-14、MDL-18 |
 | [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | MDL-05、MDL-06、MDL-13、MDL-16 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | MDL-01、MDL-03 |
 | [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | MDL-04 |

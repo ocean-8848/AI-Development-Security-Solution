@@ -150,7 +150,7 @@ AI 系统给身份管理带来三个新问题：
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
 | [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | IAM-22 | IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | IAM-07 | IAM-01、IAM-03、IAM-05、IAM-06、IAM-08、IAM-12、IAM-13、IAM-14、IAM-23 |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | IAM-01、IAM-03、IAM-05、IAM-06、IAM-07、IAM-08、IAM-12、IAM-13、IAM-14、IAM-23 |
 | [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | IAM-04、IAM-17 |
 | [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | IAM-06、IAM-08 |
 | [K17 止损编排](../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | IAM-14、IAM-15 |

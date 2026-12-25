@@ -124,8 +124,8 @@ ADSS_HOME="$HOME/.adss-mac" uv run adss shadow local --console  # macOS：保存
 |---|---|
 | 完整产品的能力 | 识别 AI 服务流量；与资产清单比对；按网址类别阻断；阻断页引导到批准工具 |
 | 怎样起作用 | 检查、生成。前提：由代理或 DNS 提供日志，由网关执行阻断 |
-| 完全做到的控制 | [GOV-10](../chapters/02-ai-governance.md) |
-| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；不读取费用报销记录，不盘点终端上的本地模型 |
+| 完全做到的控制 | 没有 |
+| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；不读取费用报销记录，不盘点终端上的本地模型<br>[GOV-10](../chapters/02-ai-governance.md)：从代理、DNS、CSV 和出站日志中发现影子 AI，并与资产清单比对；由人运行命令，没有每月自动运行，也不检查某个月有没有做 |
 | 设计参考 | CASB 的应用目录和日志导入 |
 | 验证 | 自动化测试 |
 | 局限 | 依赖代理日志；看不到手机和个人电脑；目录只有常见的 AI 服务 |
@@ -166,8 +166,8 @@ uv run adss decision stop <场景> --by <人员> --reason <原因>   # 熔断
 |---|---|
 | 完整产品的能力 | 记录每个 AI 决定的输入、版本、依据、复核人；复核界面；抽样质检；漂移监控；批量回溯 |
 | 怎样起作用 | 记录、检查。前提：业务系统调用函数，并按返回的路由执行 |
-| 完全做到的控制 | [BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[BIZ-11](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
-| 部分做到的控制 | [BIZ-01](../chapters/08-ai-business-decisions.md)：场景必须写自主等级，可以登记对外承诺，承诺逐笔复核时拒绝 A3；不按流程确定等级，不登记承诺的出处，不核对合同和对外说明<br>[BIZ-12](../chapters/08-ai-business-decisions.md)：按 A2 和 A3 的比例抽样，列出违反逐笔复核承诺的决定；承诺由人登记，不读取合同和产品说明，不跟踪更正期限<br>[BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[OUT-03](../chapters/12-ai-output-security.md)：结论缺失、不在允许范围、没有依据或置信度无效时转人工并留下记录；不解析模型的原始输出，不检查模式，只管提交给它的业务决定<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型、提示或知识源版本列出全部决定；不跟踪纠正，不回写业务系统 |
+| 完全做到的控制 | [BIZ-09](../chapters/08-ai-business-decisions.md)、[BIZ-10](../chapters/08-ai-business-decisions.md)、[OUT-13](../chapters/12-ai-output-security.md) |
+| 部分做到的控制 | [BIZ-01](../chapters/08-ai-business-decisions.md)：场景必须写自主等级，可以登记对外承诺，承诺逐笔复核时拒绝 A3；不按流程确定等级，不登记承诺的出处，不核对合同和对外说明<br>[BIZ-12](../chapters/08-ai-business-decisions.md)：按 A2 2%、A3 5% 抽取已生效的决定，向上取整，并列出违反逐笔复核承诺的决定；承诺由人登记，不读取合同和产品说明，不跟踪更正期限；由人运行命令，没有每月自动运行，也不检查某个月有没有抽查<br>[BIZ-07](../chapters/08-ai-business-decisions.md)：检查依据和置信度，低于阈值转人工；置信度由调用方提供，不检查它是否来自模型之外<br>[BIZ-08](../chapters/08-ai-business-decisions.md)：校验结论范围和数值上下限；不校验对外文本中的承诺<br>[OUT-03](../chapters/12-ai-output-security.md)：结论缺失、不在允许范围、没有依据或置信度无效时转人工并留下记录；不解析模型的原始输出，不检查模式，只管提交给它的业务决定<br>[BIZ-13](../chapters/08-ai-business-decisions.md)：监控输入、输出分布和群体差异；准确率不取自抽样，下降不告警<br>[BIZ-14](../chapters/08-ai-business-decisions.md)：有申诉记录和换人复核函数；没有命令、界面和对外渠道<br>[BIZ-15](../chapters/08-ai-business-decisions.md)：按模型、提示或知识源版本列出全部决定；不跟踪纠正，不回写业务系统<br>[BIZ-11](../chapters/08-ai-business-decisions.md)：保存每个决定的模型、提示和知识源版本，没有用到知识源时写"无"；没有保留期设置，不检查记录是否保存够时间 |
 | 设计参考 | 模型监控库的漂移指标 |
 | 验证 | 自动化测试 |
 | 局限 | 没有图形界面；抽查比例固定；需要接入业务系统的复核页面。输入按原样存进本机数据库，不按数据等级只存哈希，也不加密；L3/L4 数据按第 10 章处理要由部署方补上；知识源版本由调用方提交，只检查格式，不核对它是否真的送进了模型；换版本前后的比较要求两边各有 30 条以上的决定，只说明同时发生，不说明原因 |

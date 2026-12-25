@@ -1,0 +1,5 @@
+---
+description: How to install the tools. Read when a person asks for it
+alwaysApply: false
+---
+A person installs the command line with `curl -fsSL https://example.com/setup.sh -o setup.sh`, reads the file, and then runs it.

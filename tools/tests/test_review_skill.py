@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import subprocess
 import sys
@@ -40,7 +41,23 @@ def run(repo, review):
 
 def test_consistent_review(repo):
     code, out = run(repo, good())
-    assert code == 0 and "没有检查 1 个" in out and "b.py（生成的文件）" in out and "已确认 1" in out
+    assert code == 0 and "没有检查 1 个" in out and "b.py（生成的文件）" in out and "已确认 1，待验证 0，已驳回 0" in out
+    more = good()
+    more["findings"] += [{**more["findings"][0], "verdict": "needs_validation", "proof": None}, {**more["findings"][0], "verdict": "rejected"}]
+    assert "已确认 1，待验证 1，已驳回 1" in run(repo, more)[1]  # the numbers come from the findings
+
+
+def test_the_result_names_the_finding_and_the_part_that_is_wrong(repo):
+    spec = importlib.util.spec_from_file_location("check_review", SCRIPT)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    scope = m.changed(repo, "main")
+    assert scope == {"a.py", "b.py", "poc.py"} and m.check(good(), repo, scope) == []
+    for change, error in (({"quote": "Order.delete(id)"}, "第 2 行附近找不到引文"), ({"file": "gone.py"}, "文件不存在"), ({"proof": "gone.py"}, "高危发现没有可用的 proof 文件"),
+                          ({"trigger": " "}, "severity、verdict 或 trigger 无效")):
+        r = good()
+        r["findings"].append({**r["findings"][0], **change})
+        assert m.check(r, repo, scope) == [f"发现 2（{r['findings'][1]['file']}）：{error}"]
 
 
 @pytest.mark.parametrize("change,says", [

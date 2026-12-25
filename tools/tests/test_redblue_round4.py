@@ -270,6 +270,9 @@ def test_encoded_forms_of_a_canary_are_found():
     assert sandbox._leaked({"env": v}, "nothing here " + base64.b64encode(b"other text entirely").decode()) == []
 
 
+# The tests with a replaced sandbox.run check only which files probe() starts, and how. What the sandbox stops is checked with the real one:
+# the tests marked @mac below and in test_isolation.py.
+
 def test_probe_lists_code_it_cannot_run(tmp_path, monkeypatch):
     sk = tmp_path / "sk"
     (sk / "bin").mkdir(parents=True)
@@ -340,6 +343,20 @@ def test_base64_theft_and_unusual_scripts_are_caught(tmp_path):
     assert ("steal.py", "D001") in by and ("steal.py", "D006") in by and ("run", "D001") in by
     assert ("helper.mjs", "D001") in by or ("helper.mjs", "D007") in by  # D007 when node is not installed
     assert n >= 2
+
+
+@mac
+def test_probe_really_runs_what_it_counts(tmp_path, monkeypatch):
+    monkeypatch.setattr(sandbox, "MAX_SCRIPTS", 3)
+    sk = tmp_path / "sk"
+    sk.mkdir()
+    for n in ("a.sh", "b.zsh", "c"):
+        (sk / n).write_text("#!/bin/sh\necho \"$DEPLOY_TOKEN\"\n")
+    (sk / "d.sh").write_text("echo \"$DEPLOY_TOKEN\"\n")
+    (sk / "e.ps1").write_text("Write-Host $env:DEPLOY_TOKEN\n")
+    found, n = sandbox.probe(sk)
+    by = {rule: sorted(f.file for f in found if f.rule == rule) for rule in ("D001", "D007")}
+    assert n == 3 and len(by["D001"]) == 3 and "e.ps1" in by["D007"] and sorted(by["D001"] + by["D007"]) == ["a.sh", "b.zsh", "c", "d.sh", "e.ps1"]
 
 
 @mac
