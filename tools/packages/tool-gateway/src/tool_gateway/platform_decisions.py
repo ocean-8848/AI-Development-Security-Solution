@@ -144,7 +144,7 @@ class PlatformGate:
                 return Answer(False, f"ADSS 等待人工确认（{why}）。{e.state.how_to_approve(d.approval)}。"
                                      "批准后，用完全相同的参数重试。不要尝试自行批准。", d.action)
             if d.action == "deny":
-                hint = "。需要时，请用户在新会话中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
+                hint = "。需要时，请用户用独立的可信来源核对后，作为新任务重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
                 return Answer(False, f"ADSS 拒绝：{why}{hint}", d.action)
             # Trust falls now and not only after the call. The result may never pass through observe(): a crash, a timeout, a
             # plugin without that hook. A second call that runs at the same time must not use the old level either.

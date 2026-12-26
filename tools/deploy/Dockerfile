@@ -9,8 +9,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY frameworks ./frameworks
 COPY packages ./packages
-# 只装合并请求审计、只读配置检查、它们必需的部分，以及 --registered-only 和数据分级要用的两个工具
-RUN uv sync --frozen --no-dev --no-editable --no-cache --all-extras --package=development-review --package=configuration-checks && useradd -u 10001 -M adss && install -d -o adss /data
+# 默认只装合并请求审计、只读配置检查、它们必需的部分，以及 --registered-only 和数据分级要用的两个工具
+# 装别的工具：--build-arg TOOLS="tool-gateway nonhuman-identity"。试点部署（deploy/pilot）这样使用
+ARG TOOLS="development-review configuration-checks"
+RUN uv sync --frozen --no-dev --no-editable --no-cache --all-extras $(printf -- '--package=%s ' $TOOLS) && useradd -u 10001 -M adss && install -d -o adss /data
 ENV PATH=/app/.venv/bin:$PATH ADSS_HOME=/data PYTHONDONTWRITEBYTECODE=1
 # 公司规范。构建前把 secure_coding_standard.yaml 放进 deploy/standard/；没有放时，报告会写明用的是示例规范
 COPY deploy/standard/ /etc/claude-code/

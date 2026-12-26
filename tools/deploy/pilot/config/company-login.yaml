@@ -1,0 +1,13 @@
+login:
+  issuer: https://login.corp.example/realms/staff
+  person: {claim: sub, map: {f1c5a3e0-7a55-4d0e-9d0e-000000000001: ann}}          # 身份提供方的用户编号: 人员目录中的编号
+  roles: {claim: groups, map: {all-staff: employee, dept-security: security}}  # 组和通讯录的角色一致才能登录
+  web:
+    client_id: security-tools-web
+    client_secret: vault://company-login/web
+    redirect_uris: [https://approve.agents.corp.example/login/callback]
+    scopes: [openid, groups]
+  mcp:
+    resource: https://mcp.agents.corp.example/mcp
+    audiences: [https://mcp.agents.corp.example/mcp]
+    scopes: [openid, groups]

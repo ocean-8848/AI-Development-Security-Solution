@@ -1,0 +1,9 @@
+agent: mcp-hub
+task_client: token               # 任务凭证属于登录令牌中写明的客户端
+# trial_until: 2027-01-31        # 试运行：到这一天为止，R0–R2 只记录不拦截。最多 60 天。R3、白名单、上限和停止开关仍然拦截
+servers:
+  release: {url: https://release-mcp.corp.example/mcp, auth: exchange, audience: https://release.corp.example}
+tools:                           # 从 2 到 3 个工具开始。没有写的工具一律拒绝。没有写的事实按较高风险处理，见 tools/examples/shared-mcp-gateway.yaml
+  release.list: {server: release, risk: R0, external: false, store: none, scope: "release:read", result_trust: T2, result_level: L2, max_level: L2, description: 查看发版记录}
+  release.deploy_prod: {server: release, risk: R3, store: none, scope: "release:deploy-prod", roles: [employee], result_trust: T2, result_level: L2, max_level: L2, description: 发布到生产环境，需要临时权限}
+limits: {calls_per_session: 200}

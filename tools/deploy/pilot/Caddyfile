@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+(tls) {
+	# internal：Caddy 自己签发，只用于试用。正式证书：PILOT_TLS="/certs/cert.pem /certs/key.pem"
+	tls {$PILOT_TLS}
+	header -Server
+}
+approve.{$PILOT_DOMAIN} {
+	import tls
+	reverse_proxy 127.0.0.1:8799
+}
+mcp.{$PILOT_DOMAIN} {
+	import tls
+	reverse_proxy 127.0.0.1:8765
+}
+cred.{$PILOT_DOMAIN} {
+	import tls
+	reverse_proxy 127.0.0.1:8797
+}

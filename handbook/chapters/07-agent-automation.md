@@ -266,7 +266,7 @@ Agent 事故的定级、证据和处置见 DET-15。
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-08 | AGT-03、AGT-05、AGT-07、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-23 |
+| [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-08 | AGT-03、AGT-05、AGT-07、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-21、AGT-23 |
 | [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AGT-10、AGT-17、AGT-23 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | AGT-01、AGT-18 |
 | [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | AGT-10、AGT-23 |

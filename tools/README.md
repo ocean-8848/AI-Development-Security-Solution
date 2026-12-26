@@ -177,7 +177,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
 | K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/content_policy_checks.py`、`model_gateway/gateway_keys.py`、`model_gateway/message_text.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
-| K07 | 策略网关 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/call_gateway.py`、`tool_gateway/mcp_service.py`、`tool_gateway/shared_mcp_gateway.py` |
+| K07 | 策略网关 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/approval_notices.py`、`tool_gateway/approval_page.py`、`tool_gateway/approval_rules.py`、`tool_gateway/approval_sessions.py`、`tool_gateway/call_gateway.py`、`tool_gateway/data_levels.py`、`tool_gateway/mcp_service.py`、`tool_gateway/platform_decisions.py`、`tool_gateway/result_cleaning.py`、`tool_gateway/shared_mcp_gateway.py` |
 | K08 | 护栏 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` | `content_protection/__init__.py`、`content_protection/content_guard.py`、`content_protection/content_policy.py`、`content_protection/folded_text.py`、`content_protection/gateway_guardrails.py`、`content_protection/intent_command.py`、`content_protection/link_checks.py`、`content_protection/system_prompt_leak.py`、`security_policies/content_inspection.py`、`security_policies/redaction.py`、`security_policies/tool_call_intent.py` |
 | K09 | RAG 安全层 | `content-protection retrieval` | `content_protection/retrieval_access.py` |
 | K10 | DLP 与敏感数据识别 | `content-protection sensitive-data` | `content_protection/data_classification.py` |
@@ -515,6 +515,8 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss status` | `component-trust check-installed-skills` |
 | `adss registry` | `component-trust registry` |
 | `adss gate` | `tool-gateway policy` |
+| `adss approvals` | `tool-gateway approvals` |
+| `adss gateplug` | `tool-gateway platform-decisions` |
 | `adss mcphub` | `tool-gateway shared-mcp` |
 | `adss guard` | `content-protection guard` |
 | `adss contentpolicy` | `content-protection content-policy` |
@@ -534,6 +536,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss siem` | `incident-response detection` |
 | `adss triage` | `incident-response triage` |
 | `adss respond` | `incident-response containment` |
+| `adss id risk` | `incident-response agent-risk` |
 | `adss secrets` | `credential-management` |
 | `adss id` | `nonhuman-identity agent` |
 | `adss offboard` | `nonhuman-identity offboarding` |
@@ -572,7 +575,6 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss id user-grant` | `nonhuman-identity person-rights grant <人员或角色>` |
 | `adss id transfer` | `nonhuman-identity offboarding transfer identity <Agent>` |
 | `adss id owner-grace` | `nonhuman-identity offboarding exempt identity <Agent>` |
-| `adss id risk` | `incident-response agent-risk` |
 <!-- /sync -->
 
 **需要重新登记的内容**
@@ -654,6 +656,8 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `src/adss/session.py` | `frameworks/conversation-records/src/conversation_records/conversation_sessions.py` |
 | `src/adss/gwlog.py` | `frameworks/conversation-records/src/conversation_records/gateway_log_import.py` |
 | `src/adss/gate.py` | `packages/tool-gateway/src/tool_gateway/call_gateway.py` |
+| `src/adss/approvals.py` | `packages/tool-gateway/src/tool_gateway/approval_page.py` |
+| `src/adss/gateplug.py` | `packages/tool-gateway/src/tool_gateway/platform_decisions.py` |
 | `src/adss/mcphub.py` | `packages/tool-gateway/src/tool_gateway/shared_mcp_gateway.py` |
 | `src/adss/guard.py` | `packages/content-protection/src/content_protection/content_guard.py` |
 | `src/adss/rag.py` | `packages/content-protection/src/content_protection/retrieval_access.py` |

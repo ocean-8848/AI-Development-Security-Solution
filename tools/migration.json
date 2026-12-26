@@ -27,6 +27,7 @@
   "siem": "incident-response detection",
   "triage": "incident-response triage",
   "respond": "incident-response containment",
+  "id risk": "incident-response agent-risk",
   "secrets": "credential-management",
   "id": "nonhuman-identity agent",
   "offboard": "nonhuman-identity offboarding",
@@ -66,8 +67,7 @@
   "id unbind": "nonhuman-identity agent unbind-workload <Agent>",
   "id user-grant": "nonhuman-identity person-rights grant <人员或角色>",
   "id transfer": "nonhuman-identity offboarding transfer identity <Agent>",
-  "id owner-grace": "nonhuman-identity offboarding exempt identity <Agent>",
-  "id risk": "incident-response agent-risk"
+  "id owner-grace": "nonhuman-identity offboarding exempt identity <Agent>"
  },
  "files": {
   "src/adss/models.py": "frameworks/inspection-runtime/src/inspection_runtime/data_types.py",

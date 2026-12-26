@@ -1,0 +1,17 @@
+# 网关自己的资产卡片。人员要先用 reviewer-directory add 登记
+type: agent
+name: mcp-hub
+owners: {business: ann, technical: ann}
+max_data_level: L2
+max_operation_level: R1            # 开放 R2、R3 工具时改这里，会重新定级并需要更多批准人
+public: false
+affects_people_or_money: false
+in_business_process: false
+reasons:                           # 上面三项回答 false 的依据。没有依据的按 true 定级。按真实情况修改
+  exposure: 只对试点团队开放，入口在内网
+  affects_people_or_money: 只开放查询工具
+  in_business_process: 试点期间不进入业务流程
+reads_t4: false
+local_mcp: false                   # 只连接远程的内部系统，没有用 command 启动的本地 Server
+policy_gateway: true
+kill_switch: tool-gateway policy kill mcp-hub

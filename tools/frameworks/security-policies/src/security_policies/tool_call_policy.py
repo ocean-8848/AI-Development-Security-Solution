@@ -19,7 +19,7 @@ class PolicyError(RuntimeError):
 
 
 NO_STORE = "none"
-LEVELS = ("L1", "L2", "L3", "L4")  # chapter 01, section 4.5
+LEVELS = ("L1", "L2", "L3", "L4")  # chapter 01, section 4.2
 UNLABELLED = "L3"                  # data without a level counts as L3 until its owner decides
 TRIAL_DAYS = 60                    # a trial cannot become the permanent state
 CHANGES = {"none": "", "delete": "删除", "schema": "结构变更", "permission": "权限变更"}

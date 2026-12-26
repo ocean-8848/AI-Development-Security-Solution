@@ -1,0 +1,57 @@
+# 一个团队试点用的部署：多人 MCP 网关（K07）、审批网页（K07）、凭证代理（K15）、公司登录（K12）。步骤见同目录的 README.md。
+# 只有 Caddy 对外。三个服务与 Caddy 共用一个网络空间，只监听 127.0.0.1，没有 TLS 的端口不会离开这里。
+# 状态在一个本机卷里，所以只能运行在一台主机上，每个服务只能有一个副本。
+x-tools: &tools
+  build:
+    context: ../..
+    dockerfile: deploy/Dockerfile
+    args: {TOOLS: ai-asset-registry credential-management execution-isolation nonhuman-identity reviewer-directory tool-gateway}
+  image: ${PILOT_IMAGE:-security-tools-pilot}
+  restart: unless-stopped
+  network_mode: service:caddy
+  environment: {COMPANY_LOGIN: /config/company-login.yaml, SSL_CERT_FILE: "${PILOT_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"}
+  volumes: ["data:/data", "./config:/config:ro"]
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  pids_limit: 256
+services:
+  caddy:
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    ports: ["${PILOT_BIND:-127.0.0.1}:443:443"]     # 确认配置后再改为内网地址。不要绑定公网地址
+    environment: {PILOT_TLS: "${PILOT_TLS:-internal}", PILOT_DOMAIN: "${PILOT_DOMAIN:?写内网域名，例如 agents.corp.example}"}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "./certs:/certs:ro", "caddy:/data"]
+    read_only: true
+    tmpfs: ["/config:mode=1777"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+  approvals:
+    <<: *tools
+    command: [tool-gateway, approvals, serve, /config/approval-rules.yaml]
+    healthcheck: &health
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8799/healthz', timeout=5)"]
+      interval: 30s
+  shared-mcp-gateway:
+    <<: *tools
+    command: [tool-gateway, shared-mcp, serve, /config/shared-mcp-gateway.yaml, --token-file, /run/secrets/mcp-hub]
+    secrets: [mcp-hub]
+    healthcheck: {test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8765), 5)"], interval: 30s}
+  credential-proxy:
+    <<: *tools
+    command: [execution-isolation, credential-proxy, serve, /config/credential-proxy.yaml]
+    healthcheck: {test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8797), 5)"], interval: 30s}
+  admin:                       # 管理命令：docker compose run --rm admin <命令>
+    <<: *tools
+    restart: "no"
+    profiles: [admin]
+    stdin_open: true
+    tty: true
+    command: [tool-gateway, --help]
+secrets:
+  mcp-hub: {file: ./secrets/mcp-hub}   # 网关身份的客户端凭证，由 nonhuman-identity agent create 显示一次
+volumes: {data: , caddy: }
