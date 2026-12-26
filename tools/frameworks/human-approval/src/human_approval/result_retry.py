@@ -16,7 +16,7 @@ from . import reviewers
 
 
 def retry(by: str | None) -> int:
-    return result_outlet.again(by, reviewers.require)
+    return result_outlet.again(by, reviewers)
 
 
 def main(argv: list[str]) -> int:

@@ -22,6 +22,11 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("ADSS_LLM_BACKEND", "disabled-in-tests")
     (tmp_path / "home").mkdir()
+    # Steps that take no name ask who is here. A test starts with an operator who logged in; people.signed_out() is for the tests of that question
+    if importlib.util.find_spec("human_approval"):  # a tool without approvals is installed without it
+        from . import people
+        monkeypatch.setattr(people.reviewers, "_somebody_here", lambda roles: people.really_here(roles) or "operator")
+        monkeypatch.setattr(people.reviewers, "_logins", {})
 
 
 @pytest.fixture

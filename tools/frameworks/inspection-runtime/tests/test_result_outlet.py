@@ -136,7 +136,7 @@ def test_only_an_answer_counts_as_a_try(outlet, receiver):
     assert states() == {("webhook", "refused"): 1} and Audit().read()[-1]["event"] == "result_undelivered"
     receiver.answer = 200
     assert result_outlet.main(["retry"]) == 3, "a person does that, see test_result_retry.py"
-    result_outlet.again("sec", lambda *a: {}), result_outlet.main(["send"])
+    result_outlet.again("sec", types.SimpleNamespace(require=lambda *a: {})), result_outlet.main(["send"])
     assert len(receiver.seen) == 1
     receiver.stop()
     conclude([], "demo", "t")

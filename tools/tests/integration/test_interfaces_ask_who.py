@@ -4,22 +4,23 @@ import pytest
 
 from action_verification import budget_ledger, out_of_band
 from ai_asset_registry import asset_intake
-from component_trust import package_check
+from component_trust import artifact_registry, package_check
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
-from development_review import merge_request_audit
-from endpoint_inventory import approved_standard, device_registry
+from development_review import code_audit, gitlab_adapter, merge_request_audit
+from endpoint_inventory import approved_standard, device_registry, snapshot_history
 from execution_control.agent_stop import StopControl
 from human_approval import result_retry, reviewers
 from incident_response import alert_triage, containment, event_detection, violation_cases
+from inspection_runtime.state_store import Audit
 from model_gateway import gateway_keys, model_routing
 from nonhuman_identity import agent_identities, offboarding
 from phishing_response import mail_reports
 from security_policies import generated_code_inspection, tool_call_policy
 from tool_gateway import call_gateway, shared_mcp_gateway
 from tool_testing import commands
-from tool_testing.people import seed
+from tool_testing.people import seed, signed_out
 from tool_testing.places import TOOLS
 
 EXAMPLE = TOOLS / "examples/shared-mcp-gateway.yaml"
@@ -52,8 +53,13 @@ ANYBODY = {
     "tool-gateway shared-mcp task": lambda who: shared_mcp_gateway.start_task(call_gateway.State(), "x", who, client="x"),
     "tool-gateway shared-mcp task-end": lambda who: shared_mcp_gateway.end_task("x", who),
     "tool-gateway shared-mcp token-put": lambda who: shared_mcp_gateway.put_personal(shared_mcp_gateway.Catalog.load(EXAMPLE), "jira", who, "x" * 20),
+    "component-trust registry submit": lambda who: artifact_registry.submit(TOOLS / "x", "1.0.0", who),
+    "component-trust registry transfer": lambda who: artifact_registry.transfer("x", "sec", who),
+    "development-review code judge": lambda who: code_audit.judge("x", who, True, "x"),
 }
 IN_A_ROLE = {
+    "development-review code accept-gaps": lambda who: code_audit.accept_gaps("x", who, "x"),
+    "development-review code sign": lambda who: code_audit.sign("x", who),
     "development-review merge-request accept-gaps": lambda who: merge_request_audit.accept_gaps("x", who, "x"),
     "action-verification budget grant": lambda who: budget_ledger.grant(who, "x", "x", "x", "CNY", 1, 1, "2099-01-01"),
     "action-verification budget reconcile": lambda who: budget_ledger.reconcile("x", "paid", who, "x"),
@@ -74,6 +80,7 @@ IN_A_ROLE = {
     "endpoint-inventory expected-devices": lambda who: device_registry.expect("device,person\nx,x\n", who),
     "endpoint-inventory reader": lambda who: device_registry.add_reader("x", 1, who, ("coverage",)),
     "endpoint-inventory reader --remove": lambda who: device_registry.remove_reader("x", who),
+    "endpoint-inventory retest": lambda who: snapshot_history.retest(1, who),
     "endpoint-inventory revoke-device": lambda who: device_registry.revoke("x", who),
     "incident-response containment done": lambda who: containment.finish("x", 1, who, "x"),
     "incident-response containment run": lambda who: containment.run("contain-agent", {"agent": "x"}, who),
@@ -102,8 +109,10 @@ OTHERS = {
     "action-verification budget submit": "with the token of the reservation", "action-verification budget report": "reads",
     "ai-asset-registry add": "a declaration, a person approves it", "content-protection retrieval search": "reads with the rights of this person",
     "content-protection retrieval ask": "reads with the rights of this person", "phishing-response report": "anybody reports",
-    **{f"component-trust registry {x}": "component-trust has its own tests" for x in ("submit", "publish", "install", "transfer", "renew")},
-    **{f"development-review {x}": "development-review has its own tests" for x in ("changes", "code judge", "code sign", "code accept-gaps")},
+    # A name must be logged in; without one the function asks who is here. The tests are below
+    **{x: "reviewers.here()" for x in ("component-trust registry install", "development-review merge-request setup", "endpoint-inventory assign")},
+    **{f"component-trust registry {x}": "the component must exist first, see below" for x in ("publish", "renew")},
+    "development-review changes": "development-review has its own tests",
 }
 
 
@@ -144,3 +153,45 @@ def test_every_command_that_asks_who_is_in_a_list():
         walk(commands.parser(program), program)
     listed = ANYBODY.keys() | IN_A_ROLE.keys() | OTHERS.keys()
     assert not found - listed, "a new command: put the function behind it in a list"
+
+
+# ---------- a name is not a login ----------
+
+HOOK, SECRET = "https://audit.corp.example/gitlab/webhook", "s" * 16
+STARTS = {
+    "registry submit": lambda: artifact_registry.submit(TOOLS / "x", "1.0.0", "sec"), "registry publish": lambda: artifact_registry.publish("x", "1.0.0", "sec"),
+    "registry install": lambda: artifact_registry.install("x", None, "claude", TOOLS / "x"), "registry install by": lambda: artifact_registry.install("x", None, "claude", TOOLS / "x", user="sec"),
+    "registry renew": lambda: artifact_registry.renew("x", "sec"), "registry transfer": lambda: artifact_registry.transfer("x", "ann", "sec"),
+    "package accept": lambda: package_check.accept("npm", "x", None, "sec", 1), "package refuse": lambda: package_check.refuse("npm", "x", None, "x", "sec"),
+    "code judge": lambda: code_audit.judge("x", "sec", True, "x"), "code accept-gaps": lambda: code_audit.accept_gaps("x", "sec", "x"), "code sign": lambda: code_audit.sign("x", "sec"),
+    "merge-request setup": lambda: gitlab_adapter.setup(None, ["1"], HOOK, SECRET, apply=True), "merge-request undo": lambda: gitlab_adapter.undo(None, ["1"], HOOK),
+    "enroll": lambda: device_registry.enroll("x", "x", "https://x", TOOLS / "x", "adm"), "expected-devices": lambda: device_registry.replace({"x": "x"}, "adm"),
+    "reader": lambda: device_registry.add_reader("x", 1, "adm", ("coverage",)), "reader --remove": lambda: device_registry.remove_reader("x", "adm"),
+    "revoke-device": lambda: device_registry.revoke("x", "adm"), "assign": lambda: snapshot_history.assign("x", "x", "x", "2099-01-01"), "retest": lambda: snapshot_history.retest(1, "sec"),
+    "result_retry": lambda: result_retry.retry("sec"),
+}
+
+
+@pytest.mark.parametrize("name", STARTS)
+def test_a_name_without_a_login_changes_nothing(monkeypatch, name):
+    signed_out(monkeypatch)
+    before = len(Audit().read())
+    with pytest.raises(reviewers.PeopleError, match="登录"):
+        STARTS[name]()
+    assert len(Audit().read()) == before
+
+
+@pytest.mark.parametrize("name", ["merge-request setup", "merge-request undo", "assign"])
+def test_an_employee_who_is_here_has_not_the_role(monkeypatch, name):
+    signed_out(monkeypatch)
+    reviewers.sign_in("ann", "correct horse battery")
+    with pytest.raises(reviewers.PeopleError, match="登录，角色是"):
+        STARTS[name]()
+
+
+def test_to_revoke_a_component_needs_nobody_and_says_which_account_did_it(monkeypatch):
+    signed_out(monkeypatch)
+    artifact_registry.revoke("x", None, "found a back door")
+    artifact_registry.revoke("y", None, "CASE-1", case="CASE-1")
+    first, second = Audit().read()[-2:]
+    assert first["event"] == "registry_revoke" and first["account"] == second["account"] == reviewers.account() and (first["case"], second["case"]) == ("", "CASE-1")

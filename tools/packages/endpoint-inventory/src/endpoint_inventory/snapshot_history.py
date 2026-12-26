@@ -4,9 +4,11 @@ from datetime import date, datetime, timezone
 
 from pydantic import TypeAdapter
 
+from human_approval import reviewers
 from inspection_runtime.state_store import canonical, db, emit, rows, sha
 from .snapshot_inventory import Label, inventory, needs_review, signals
 
+ROLES = ("security", "admin")
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS fleet_batches(
  id INTEGER PRIMARY KEY, observed TEXT UNIQUE, payload TEXT, digest TEXT);
@@ -86,6 +88,7 @@ def open_tickets():
 
 
 def assign(device, key, owner, due):
+    by = reviewers.here('分派移除工单', *ROLES)
     TypeAdapter(Label).validate_python(owner)
     deadline = date.fromisoformat(due).isoformat()
     with db(SCHEMA) as con:
@@ -98,11 +101,12 @@ def assign(device, key, owner, due):
             raise ValueError('已有工单')
         ticket = con.execute('INSERT INTO fleet_tickets(device,asset,owner,due,opened) VALUES(?,?,?,?,?)',
                              (device, key, owner, deadline, batch)).lastrowid
-        emit('fleet_assign', 'shadow', ticket=ticket, batch=batch, owner=owner, due=deadline, device=device, asset=key)
+        emit('fleet_assign', 'shadow', ticket=ticket, batch=batch, owner=owner, due=deadline, device=device, asset=key, by=by)
         return ticket
 
 
 def retest(ticket, reviewer):
+    reviewers.require(reviewer, '复测移除工单', *ROLES)
     TypeAdapter(Label).validate_python(reviewer)
     with db(SCHEMA) as con:
         row = con.execute('SELECT * FROM fleet_tickets WHERE id=? AND closed IS NULL', (ticket,)).fetchone()
@@ -151,14 +155,19 @@ def dashboard(selected=None):
 def command(args):
     try:
         if args.action == 'assign':
+            reviewers.login_as(args.by)
             print(assign(args.device, args.key, args.owner, args.due))
         elif args.action == 'retest':
+            reviewers.login(args.reviewer)
             result = retest(args.ticket, args.reviewer)
             print(result)
             return int(result != 'verified')
         else:
             print(json.dumps(dashboard(), ensure_ascii=False, indent=2))
         return 0
+    except reviewers.PeopleError as e:
+        print(e)
+        return 3
     except (ValueError, OverflowError):
         print('请核对风险、工单状态、日期及人员代号。')
         return 3

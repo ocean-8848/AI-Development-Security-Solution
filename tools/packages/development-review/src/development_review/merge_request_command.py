@@ -31,6 +31,7 @@ def arguments(p) -> None:
     w.add_argument("--project", action="append", default=[], help="项目 ID，可以写多次"), w.add_argument("--hook", required=True, help="https://<代理>/gitlab/webhook")
     w.add_argument("--apply", action="store_true", help="执行修改"), w.add_argument("--undo", action="store_true", help="恢复本工具改过的合并检查，并删除 Webhook")
     w.add_argument("--keep-checks", action="store_true", help="与 --undo 一起用：只删除 Webhook，不改合并检查")
+    reviewers.by_option(w)
     v = s.add_parser("accept-gaps", help="安全人员补审了没有完成的部分：把提交状态改为通过。必须修复的问题不能这样放行")
     v.add_argument("report_id", metavar="审计编号"), v.add_argument("--project", required=True, help="项目 ID"), v.add_argument("--by", required=True, help="security 或 admin，在终端登录"), v.add_argument("--note", required=True, help="怎样补审的")
     for q in (y, z, w):
@@ -66,6 +67,8 @@ def arguments(p) -> None:
             gitlab_adapter.tell(gl, a.project, r)
             print(f"已记录。{merge_request_audit.HEAD[r['conclusion']]}；提交 {r['head'][:12]} 的状态已更新")
             return 0
+        if a.action == "setup" and (a.apply or a.undo):
+            reviewers.login_as(a.by)
         if a.action == "setup":  # needs a Maintainer; the service does not, so it is another token
             gl = gitlab_adapter.GitLab(a.gitlab, os.environ.get("ADSS_GITLAB_ADMIN_TOKEN", ""))
             todo = list(dict.fromkeys(a.project + gitlab_adapter.in_groups(gl, a.group)))

@@ -63,6 +63,7 @@ def refused(what, fn, *a, **k):
 
 for p, r in (("chair", "admin"), ("own", "business"), ("biz", "business"), ("ann", "employee"), ("bob", "reviewer"), ("sec", "security")):
     reviewers.add(p, p, r, "13800000000", "correct horse battery", by="chair")
+    reviewers.sign_in(p, "correct horse battery")  # each of them is at this terminal in the example
 
 title("1 需求和设计（K24、K01）· 只展示发现")
 if LLM:

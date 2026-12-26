@@ -154,7 +154,7 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
            audience: list[str] | None = None) -> dict:
     """Scan and keep the exact bytes that were scanned. REJECT ends here; everything else waits for a person.
     audience: the roles that may install it (SCM-21), or ["all"]."""
-    reviewers.get(publisher)
+    reviewers.require(publisher, "提交组件")
     audience = sorted(set(audience or [EVERYONE]))
     if bad := [x for x in audience if x != EVERYONE and x not in reviewers.ROLES]:
         raise RegistryError(f"适用范围写角色（{'、'.join(sorted(reviewers.ROLES))}）或 {EVERYONE}：{'、'.join(bad)}")
@@ -230,8 +230,8 @@ def _get(c, name: str, version: str | None = None) -> dict:
 
 
 def publish(name: str, version: str, reviewer: str) -> dict:
-    """Review by a second person, then sign. The caller has authenticated the reviewer."""
-    who = reviewers.get(reviewer)
+    """Review by a second person, then sign."""
+    who = reviewers.require(reviewer, "发布组件")
     with db(SCHEMA) as c:
         r = _get(c, name, version)
         if r["state"] != "review":
@@ -268,7 +268,8 @@ def verify(manifest: str, sig: str, data: bytes) -> dict:
 
 
 def install(name: str, version: str | None, client: str, base: Path, device: str = "local", user: str | None = None) -> Path:
-    """user: who installs. Checked against the audience the reviewer signed (SCM-21)."""
+    """user: who installs, logged in. Checked against the audience the reviewer signed (SCM-21). Without a name it is whoever is here: an agent alone installs nothing."""
+    who = reviewers.require(user, "安装组件")["id"] if user else reviewers.here("安装组件")
     with db(SCHEMA) as c:
         r = _get(c, name, version)
     if r["state"] != "published":
@@ -285,10 +286,10 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
     dest = base / SKILL_DIRS[client] / name
     if dest.exists() and f"skill:{dest}" not in lock_load():
         raise RegistryError(f"目标已存在且不是由 adss 安装：{dest}")
-    return _place(r, dest, device)
+    return _place(r, dest, device, who)
 
 
-def _place(r: dict, dest: Path, device: str) -> Path:
+def _place(r: dict, dest: Path, device: str, user: str = "") -> Path:
     name = r["name"]
     data = _blob(r["digest"]).read_bytes()
     m = verify(r["manifest"], r["sig"], data)
@@ -306,17 +307,17 @@ def _place(r: dict, dest: Path, device: str) -> Path:
                                "files": {str(p.relative_to(dest)): sha(p.read_bytes()) for p in sorted(dest.rglob("*")) if p.is_file()}})
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO reg_installs VALUES(?,?,?,?,?)", (name, r["version"], device, str(dest), time.time()))
-    emit("registry_install", "registry", name=name, version=r["version"], device=device)
+    emit("registry_install", "registry", name=name, version=r["version"], device=device, **({"user": user} if user else {}))
     return dest
 
 
-def revoke(name: str, version: str | None, reason: str) -> list[dict]:
-    """Returns the installs to remove. `sync` on each device does the removal."""
+def revoke(name: str, version: str | None, reason: str, case: str = "") -> list[dict]:
+    """Returns the installs to remove. `sync` on each device does the removal. It only stops something, so it asks nobody and writes down the account. `case`: the containment case it belongs to."""
     with db(SCHEMA) as c:
         c.execute("UPDATE reg SET state='revoked', reason=? WHERE name=? AND state IN ('published','review')" + (" AND version=?" if version else ""),
                   (reason, name, version) if version else (reason, name))
         hit = rows(c.execute("SELECT * FROM reg_installs WHERE name=?" + (" AND version=?" if version else ""), (name, version) if version else (name,)))
-    emit("registry_revoke", "registry", name=name, version=version or "*", reason=reason, installs=len(hit))
+    emit("registry_revoke", "registry", name=name, version=version or "*", reason=reason, installs=len(hit), account=reviewers.account(), case=case)
     return hit
 
 
@@ -360,7 +361,7 @@ def sync(device: str = "local") -> list[str]:
 
 def transfer(name: str, to: str, by: str) -> None:
     """Give a component a new owner, e.g. on the day the owner leaves (SCM-01). The owner or security may do it."""
-    who, new = reviewers.get(by), reviewers.get(to)
+    who, new = reviewers.require(by, "移交组件"), reviewers.get(to)
     with db(SCHEMA) as c:
         old = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()
         if not old:
@@ -373,7 +374,7 @@ def transfer(name: str, to: str, by: str) -> None:
 
 def renew(name: str, reviewer: str) -> dict:
     """Review a published component again and sign a new review date. Not by its owner."""
-    who = reviewers.get(reviewer)
+    who = reviewers.require(reviewer, "复审组件")
     with db(SCHEMA) as c:
         r = _get(c, name)
         owner = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()[0]
@@ -454,7 +455,7 @@ def arguments(p) -> None:
     x = s.add_parser("install")
     x.add_argument("name"), x.add_argument("--version"), x.add_argument("--client", choices=list(SKILL_DIRS), default="claude")
     x.add_argument("--scope", choices=["user", "project"], default="project")
-    x.add_argument("--by", help="安装人；组件限定了适用范围时必填")
+    x.add_argument("--by", help="安装人，本人在终端登录。人员目录为空时可以省略，由终端前的人办理；组件限定了适用范围时必填")
     x = s.add_parser("revoke")
     x.add_argument("name"), x.add_argument("--version"), x.add_argument("--reason", required=True)
     x = s.add_parser("rollback", help="撤销最新版本；每台设备 sync 时装回上一个版本")
@@ -468,6 +469,7 @@ def arguments(p) -> None:
 
     def run(a) -> int:
         if a.action == "submit":
+            reviewers.login(a.by)
             r = submit(a.path, a.version, a.by, a.origin, a.llm, audience=[x.strip() for x in a.audience.split(",") if x.strip()])
             print(f"{r['name']} {r['version']}  扫描 {r['verdict']}  状态 {r['state']}  运行了 {r['scripts_run']} 个脚本")
             for f in r["findings"]:
@@ -479,8 +481,7 @@ def arguments(p) -> None:
             reviewers.login(a.by)
             print(json.dumps(publish(a.name, a.version, a.by), ensure_ascii=False))
         elif a.action == "install":
-            if a.by:
-                reviewers.login(a.by)
+            reviewers.login_as(a.by)
             print("已安装：", install(a.name, a.version, a.client, Path.home() if a.scope == "user" else Path.cwd(), user=a.by))
         elif a.action == "revoke":
             print(f"已撤销。需要清理的安装：{len(revoke(a.name, a.version, a.reason))}")

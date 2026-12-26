@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from human_approval import reviewers
 from inspection_runtime.state_store import emit
 from security_policies import service_catalog
 from . import endpoint_commands, macos_collection, risk_trends, service_discovery, snapshot_history, snapshot_inventory
@@ -59,9 +60,10 @@ def arguments(p) -> None:
     task = s.add_parser("assign", help="分派移除工单")
     for field in ('device', 'key', 'owner', 'due'):
         task.add_argument(field)
+    reviewers.by_option(task)
     verify = s.add_parser("retest", help="复测移除工单")
     verify.add_argument("ticket", type=int)
-    verify.add_argument("reviewer")
+    verify.add_argument("reviewer", help="复核人，本人在终端登录；角色是 security 或 admin，不能是工单的负责人")
     s.add_parser("blocklist", help="输出未批准服务的域名")
     s.add_parser("services", help="列出 AI 服务目录：名称、类别、风险、域名和来源")
     s.add_parser("host", help="列出本机安装过的 AI 工具")

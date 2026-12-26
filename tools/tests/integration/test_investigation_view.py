@@ -1,10 +1,17 @@
 import json
 
+import pytest
 from starlette.testclient import TestClient
 
 from endpoint_inventory import snapshot_history
 from security_dashboard import read_only_console
+from tool_testing.people import seed
 from tool_testing.places import TOOLS
+
+
+@pytest.fixture(autouse=True)
+def staff():
+    seed("sec", "sec", "security", "1", "correct horse battery")
 
 
 def client():

@@ -296,7 +296,7 @@ flowchart TB
 | 顺序 | 谁 | 做什么 | 完成的标志 |
 |---|---|---|---|
 | 1 | 平台团队 | 部署集中服务，接上模型网关和 HTTPS 代理 | `/healthz` 返回正常 |
-| 2 | 平台团队 | 运行 `development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook`，查看清单，再加 `--apply`。它只添加 Webhook，不改合并检查 | 新建的合并请求能看到报告 |
+| 2 | 平台团队 | 运行 `development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook`，查看清单，再加 `--apply --by <人员>`，由安全人员或管理员登录后执行。它只添加 Webhook，不改合并检查 | 新建的合并请求能看到报告 |
 | 3 | 安全团队 | 通知全员：报告在哪里、怎样回复、找谁 | 通知写明负责人 |
 | 4 | 安全团队 | 每周统计误报，修改规则，跟进带着高危问题合并的请求 | 达到下面的条件 |
 | 5 | 平台团队 | 把服务改为门禁模式，再运行第 2 步的命令，加上 `--mode gate --apply` | 有高危问题的测试请求不能合并 |
@@ -306,7 +306,7 @@ flowchart TB
 
 第 5 步的顺序不能换。先打开合并检查、服务却没有写状态时，会挡住全部合并。改成门禁后，以前没有解决的讨论也会开始挡住合并。
 
-**出问题时怎样退回：** 用安装时的状态目录、群组和 Webhook 地址，运行 `development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook --undo`。它只恢复自己改过的合并检查，再删除 Webhook。安装后有人改过的设置保留现在的值。单条规则误报多时，只改这条规则。
+**出问题时怎样退回：** 用安装时的状态目录、群组和 Webhook 地址，运行 `development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook --undo --by <人员>`。它只恢复自己改过的合并检查，再删除 Webhook。安装后有人改过的设置保留现在的值。单条规则误报多时，只改这条规则。
 
 **看哪些数字：** 带着高危问题合并的请求数；没有审计结果就合并的请求数（目标 0）；从提交到出报告的时间；AI 高危发现的成立比例；同类漏洞的复发率；例外的数量和到期情况。
 

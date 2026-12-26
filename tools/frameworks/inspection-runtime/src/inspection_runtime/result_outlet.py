@@ -410,9 +410,9 @@ def status() -> list[dict]:
                               "UNION ALL SELECT sink, 'dropped', n, '暂存已满时没有保存' FROM result_outlet_trouble WHERE kind='full' ORDER BY sink, state"))
 
 
-def again(by: str | None, ask: Callable[..., dict]) -> int:
-    """For a person who has repaired the receiver: everything that was refused or waits is due now. `ask` is reviewers.require of human-approval, which is above this part: the command is there, too."""
-    ask(by, "重新发送检查结果", "security", "admin")
+def again(by: str | None, reviewers) -> int:
+    """For a person who has repaired the receiver: everything that was refused or waits is due now. `reviewers` is the module of human-approval, which is above this part: the command is there, too."""
+    reviewers.require(by, "重新发送检查结果", "security", "admin")
     with db(SCHEMA) as c:
         emit("result_retry", "outlet", user=by)
         return c.execute("UPDATE result_outbox SET state='waiting', due=0, tries=0 WHERE state='refused' OR state='waiting'").rowcount

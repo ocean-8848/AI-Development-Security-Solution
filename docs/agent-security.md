@@ -110,7 +110,7 @@ K03 使用组件检查结论。K13 的 `configuration-checks baseline check … 
 
 ## 两批次移除复测（本地演示）
 
-在 tools 目录用新状态目录运行。两次导入有待核项，预期返回 1。控制台只读，工单在命令行操作。
+在 tools 目录用新状态目录运行。两次导入有待核项，预期返回 1。控制台只读，工单在命令行操作。分派工单由安全人员或管理员登录后办理；人员目录为空时，由终端前的人办理。复测人要在人员目录中，并输入口令。
 
 
 ```bash
@@ -119,6 +119,7 @@ uv run endpoint-inventory fleet examples/fleet.json --observed 2025-01-01T08:00:
 uv run endpoint-inventory assign D01 mcp:docs@1 it1 2030-01-01
 uv run endpoint-inventory assign D02 mcp:docs@1 it2 2030-01-01
 uv run endpoint-inventory fleet examples/fleet-retest.json --observed 2025-01-02T08:00:00Z || test $? = 1
+uv run reviewer-directory add sec1 --name sec1 --role admin --phone 1   # 演示用；设置口令
 uv run endpoint-inventory retest 1 sec1                  # verified
 uv run endpoint-inventory retest 2 sec1 || test $? = 1   # unknown
 uv run endpoint-inventory history

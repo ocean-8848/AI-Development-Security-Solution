@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from human_approval import reviewers
 from inspection_runtime import result_outlet
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, rows
@@ -206,8 +207,12 @@ def _batch(projects: list[str], one, say) -> list[str]:
     return out
 
 
+ROLES = ("security", "admin")  # who may switch the audit on or off
+
+
 def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, gate: bool = True, say=lambda line: None) -> list[str]:
     """Webhook, and with `gate` the merge checks. Only the old values of the settings that this changes are kept, so that `undo` puts back nothing else."""
+    who = reviewers.here("修改代码平台的设置", *ROLES) if apply else ""
     if not hook.startswith("https://") or not hook.endswith("/gitlab/webhook"):
         raise ValueError("Webhook 地址要用 https，并以 /gitlab/webhook 结尾")
     if len(secret) < 16:
@@ -233,7 +238,7 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, 
         if todo:
             _remember(p, {k: old[k] for k in todo})
             gl.call("PUT", path, {k: CHECKS[k] for k in todo})
-        emit("mr_audit_setup", "mraudit", project=p, changed=todo)
+        emit("mr_audit_setup", "mraudit", project=p, changed=todo, user=who)
         return said
     return _batch(projects, one, say)
 
@@ -246,6 +251,8 @@ def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False, 
     """Put back the merge checks that we changed, and delete the webhook. A check that someone changed after us stays as it is.
 
     A record of an older version does not say what we changed. Then a person decides, and `keep_checks` finishes the work without touching the checks."""
+    who = reviewers.here("撤销代码平台的设置", *ROLES)
+
     def one(p: str) -> str:
         path = f"/projects/{quote(p, safe='')}"
         if (rec := _record(p)) is None:
@@ -264,7 +271,7 @@ def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False, 
         with db(BEFORE) as c:
             c.execute("DELETE FROM mr_setup WHERE project=?", (p,))
         left = [k for k in changed if k not in back]
-        emit("mr_audit_undo", "mraudit", project=p, restored=list(back), left=left)
+        emit("mr_audit_undo", "mraudit", project=p, restored=list(back), left=left, user=who)
         return f"{p}：{'已恢复 ' + '、'.join(back) if back else '没有修改合并检查'}{'；安装后有人改过 ' + '、'.join(left) + '，保留现在的值' if left else ''}；已删除 Webhook"
     return _batch(projects, one, say)
 

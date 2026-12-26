@@ -158,7 +158,7 @@ def run(path: Path, use: list[str] | None = None, llm=ask, require_registered: b
 
 
 def judge(fid: str, person: str, confirmed: bool, note: str, proof: str = "") -> None:
-    reviewers.get(person)
+    reviewers.require(person, "给出审计结论")
     if not note.strip():
         raise ValueError("必须写明结论的依据（AUD-07）")
     with db(SCHEMA) as c:
@@ -183,8 +183,7 @@ GAP_ROLES = ("security", "business", "admin")
 
 def accept_gaps(aid: str, person: str, note: str) -> list[str]:
     """Somebody answers for what an incomplete audit did not check. The report stays incomplete, and another person signs it (AUD-09)."""
-    if reviewers.get(person)["role"] not in GAP_ROLES:
-        raise ValueError("只有安全、业务或管理员角色可以接受审计缺口（AUD-09）")
+    reviewers.require(person, "接受审计缺口（AUD-09）", *GAP_ROLES)
     if not note.strip():
         raise ValueError("接受缺口要写说明：为什么可以接受，或者怎样人工补审（AUD-09）")
     with db(SCHEMA) as c:
@@ -201,8 +200,7 @@ def accept_gaps(aid: str, person: str, note: str) -> list[str]:
 
 
 def sign(aid: str, person: str) -> None:
-    if reviewers.get(person)["role"] not in ("security", "reviewer"):
-        raise ValueError("只有安全或评审人员可以签字（AUD-09）")
+    reviewers.require(person, "签字（AUD-09）", "security", "reviewer")
     with db(SCHEMA) as c:
         if n := c.execute("SELECT count(*) FROM audit_findings WHERE audit=? AND state='open'", (aid,)).fetchone()[0]:
             raise ValueError(f"还有 {n} 条发现没有人工结论")

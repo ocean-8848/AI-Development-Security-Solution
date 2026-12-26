@@ -177,7 +177,7 @@ MVP 能做到：
 - 把结果写回 GitLab：一条持续更新的报告、代码行上的讨论、提交状态。重复运行不会重复评论。
 - 三种运行方式：员工本机、流水线任务、由 Webhook 触发的集中服务。集中服务校验签名，去重，失败时重试，并补查漏掉的合并请求。
 - 两种模式：旁路提醒（默认）不影响合并；门禁阻断高危问题。
-- 为整个群组一次添加 Webhook；门禁模式同时打开合并检查。默认只显示要改什么；撤销时只恢复自己改过的设置。
+- 为整个群组一次添加 Webhook；门禁模式同时打开合并检查。默认只显示要改什么；撤销时只恢复自己改过的设置。修改和撤销都由安全人员或管理员登录后办理。
 
 ```bash
 uv run development-review code run <代码目录> --model 模型1 --model 模型2
@@ -191,7 +191,7 @@ uv run development-review merge-request prompt                                  
 uv run development-review merge-request publish <报告目录>/report.json --gitlab <地址> --project <项目编号> --mr <合并请求编号>
 uv run development-review merge-request serve --gitlab <地址> --group <群组编号>                                    # 集中服务
 uv run development-review merge-request accept-gaps <审计编号> --gitlab <地址> --project <项目编号> --by <安全人员> --note <怎样补审的>
-uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply 才修改
+uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply --by <人员> 才修改
 ```
 
 三种方式怎样选、GitLab 怎样设置，见 [25 章](../chapters/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/README.md`。
