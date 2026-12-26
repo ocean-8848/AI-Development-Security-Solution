@@ -65,6 +65,26 @@ def _move_tables(con) -> None:
                 con.execute(f"ALTER TABLE {old} RENAME TO {new}")
 
 
+LOCK_SECONDS = 10  # how long to wait for another program that writes
+
+
+def _use_wal(con) -> None:
+    """WAL lets readers go on while one writer commits, so several instances on one host do not block each other. SQLite does not wait for a lock
+    when it changes this mode, so programs that open a new file at the same moment would get an error: wait here."""
+    end = time.monotonic() + LOCK_SECONDS
+    while True:
+        try:
+            if con.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal":
+                return
+            if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
+                raise RuntimeError("无法为共享状态库启用 WAL 日志模式")
+            return
+        except sqlite3.OperationalError as e:
+            if getattr(e, "sqlite_errorcode", 0) & 0xFF != sqlite3.SQLITE_BUSY or time.monotonic() >= end:
+                raise
+            time.sleep(0.01)
+
+
 @contextmanager
 def db(schema: str = "", write: bool = True):
     """One transaction. `schema` holds the CREATE TABLE IF NOT EXISTS statements of the calling component.
@@ -81,15 +101,12 @@ def db(schema: str = "", write: bool = True):
         yield con
         return
     path = home() / "adss.db"
-    con = sqlite3.connect(path, timeout=10, isolation_level=None)
+    con = sqlite3.connect(path, timeout=LOCK_SECONDS, isolation_level=None)
     con.row_factory = sqlite3.Row
     try:
         os.chmod(path, 0o600)
-        con.execute("PRAGMA busy_timeout=10000")
-        if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
-            # WAL lets readers go on while one writer commits, so several instances on one host do not block each other.
-            if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
-                raise RuntimeError("无法为共享状态库启用 WAL 日志模式")
+        con.execute(f"PRAGMA busy_timeout={int(LOCK_SECONDS * 1000)}")
+        _use_wal(con)
         con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         if write:
             _move_tables(con)
