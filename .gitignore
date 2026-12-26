@@ -39,3 +39,4 @@ handbook/tools/node_modules/
 tools/.venv/
 __pycache__/
 .pytest_cache/
+tools/bench/.cache/

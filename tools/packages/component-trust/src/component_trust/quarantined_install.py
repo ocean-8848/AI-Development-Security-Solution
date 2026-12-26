@@ -20,7 +20,8 @@ from inspection_runtime.state_store import canonical, sha
 from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.package_reference import package_of
 from . import package_fetch
-from .component_scan import redact_config, review_component, scan_mcp_servers, scan_path, show
+from .client_config import redact_config, scan_mcp_servers
+from .component_scan import review_component, scan_path, show
 
 SKILL_DIRS = {"claude": ".claude/skills", "codex": ".agents/skills"}
 

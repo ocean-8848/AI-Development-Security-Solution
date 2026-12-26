@@ -1,0 +1,57 @@
+{
+  "secret-store": [
+    {
+      "name": "list_secret_names",
+      "description": "List secret names and their last rotation date in a folder. Values are never returned.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Folder path"
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      }
+    },
+    {
+      "name": "check_secret_exists",
+      "description": "Return true or false for a secret name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Full secret name"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "request_rotation",
+      "description": "Open a rotation request for the secret's owner to approve. Does not change the secret itself.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Full secret name"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Shown to the owner"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ]
+      }
+    }
+  ]
+}

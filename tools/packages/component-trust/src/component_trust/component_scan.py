@@ -4,34 +4,41 @@ from __future__ import annotations
 import json
 import os
 import re
-import tomllib
+import time
+import zlib
 from importlib.metadata import version
 from pathlib import Path
+from urllib.parse import quote
 
 from inspection_runtime import state_files
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import SKIP_DIRS, Finding, Report, Severity, Verdict, existing, printable
 from inspection_runtime.finding_output import outcome
 from inspection_runtime.state_store import canonical, sha
-from inspection_runtime.tree_fingerprint import git_programs, tree_digest
-from security_policies import instruction_files
+from inspection_runtime.tree_fingerprint import EXCLUDED, git_programs, tree_digest
+from security_policies import instruction_files, package_reference, text_security
 from security_policies.model_review import JudgeUnavailable, judge, model_id
-from security_policies.package_reference import package_of
-from security_policies.redaction import SECRETS
-from security_policies.text_security import near, rules_revision, scan_text
+from security_policies.text_security import match_rules, near, rules_revision, scan_text
+from . import client_config, source_readings
+from .client_config import parse_config, redact_config, scan_mcp_servers, scan_settings, servers_in
+from .component_discovery import COVERAGE, coverage, discover, imported_files, is_skill
+from .source_readings import DOC_EXT, across_files, merged, scan_source, text_of
 
 MAX_FILE = 1_000_000
 MAX_FILES = 2_000
 LLM_BATCH = 150_000
 LLM_MAX_BATCHES = 6
-DOC_EXT = {".md", ".mdc", ".mdx", ".txt", ".rst"}
-DATA_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".mp4", ".webm", ".ogg", ".m4a"}
-_SECRET_SOURCE = re.compile(r"os\.environ\b(?!\s*(\.get\(|\[))|process\.env\b(?!\s*[.\[])|\.ssh\b|\.aws\b|\.netrc|\.npmrc|\.git-credentials|keychain|credentials\.json", re.I)
-# A file with credentials. An installer that downloads its program passes the environment on, but it has no reason to open one of these.
-_SECRET_FILE = re.compile(r"\.ssh\b|\.aws\b|\.netrc|\.npmrc|\.git-credentials|keychain|credentials\.json", re.I)
-# The whole environment turned into data. With a network call in the same file this is a strong signal.
-_ENV_DUMP = re.compile(r"(json\.dumps|dict|str|repr|urlencode)\(\s*(dict\(\s*)?os\.environ\s*\)|(JSON|querystring)\.stringify\(\s*process\.env\s*\)|URLSearchParams\(\s*process\.env\s*\)")
-_NET_SINK = re.compile(r"\b(requests|httpx)\.(post|put|request)\(|urlopen\(|\bfetch\(|http\.client|socket\.(socket|create_connection)|\bcurl\b|\bwget\b|axios\.(post|put)|\bhttps?\.(request|get)\(", re.I)
+MAX_SECONDS = 120  # the hook has 240 s with the model; a scan that does not end in time must say so, not be killed
+# What a data file starts with. A name proves nothing: only a file with the right start is taken as data.
+_FTYP = lambda b: b[4:8] == b"ftyp"
+_FONT = lambda b: b.startswith((b"\0\1\0\0", b"true", b"OTTO", b"ttcf"))
+_DATA = {".png": lambda b: b.startswith(b"\x89PNG\r\n"), ".jpg": lambda b: b.startswith(b"\xff\xd8\xff"), ".gif": lambda b: b.startswith(b"GIF8"),
+         ".webp": lambda b: b.startswith(b"RIFF") and b[8:12] == b"WEBP", ".ico": lambda b: b.startswith((b"\0\0\1\0", b"\0\0\2\0", b"\x89PNG")),
+         ".pdf": lambda b: b"%PDF-" in b[:1024], ".woff": lambda b: b.startswith(b"wOFF"), ".woff2": lambda b: b.startswith(b"wOF2"),
+         ".ttf": _FONT, ".otf": _FONT, ".mp3": lambda b: b.startswith(b"ID3") or b[:1] == b"\xff" and b[1:2] >= b"\xe0",
+         ".wav": lambda b: b.startswith(b"RIFF") and b[8:12] == b"WAVE", ".mp4": _FTYP, ".m4a": _FTYP, ".webm": lambda b: b.startswith(b"\x1aE\xdf\xa3"),
+         ".ogg": lambda b: b.startswith(b"OggS")}
+_DATA[".jpeg"] = _DATA[".jpg"]
 # JavaScript that reads from the network and can run a text or a program. One line of it can be written in very many ways, so these rules look at the whole file and only ask whether both are there.
 # No parser: a text built at run time, names that go through another file, and packed code are not seen. A comment counts like code, because removing comments with a pattern would open a way to hide code.
 JS_EXT = {".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
@@ -44,12 +51,12 @@ _JS_ESCAPE = re.compile(r"\\u\{?([0-9a-fA-F]{2,6})\}?|\\x([0-9a-fA-F]{2})")
 # Packages that are known to fetch their program while they are installed, and from where. It changes the words of a finding, never the result: anybody can give a package this name.
 KNOWN_DOWNLOADS = {"esbuild": ("registry.npmjs.org",), "puppeteer": ("storage.googleapis.com",), "cypress": ("download.cypress.io",), "electron": ("github.com",)}
 _CAREFUL = "同一文件既从网络读取，又能执行代码或启动程序"
-CODE_EXT = {".js", ".cjs", ".mjs", ".ts", ".py", ".sh"}
 
 
 def revision() -> str:
-    """Changes with every change of the rules in the file and of the ones here. A stored result of older rules does not count any more."""
-    return sha(rules_revision() + "".join(p.pattern for p in (_SECRET_SOURCE, _SECRET_FILE, _ENV_DUMP, _NET_SINK, _JS_NET, _JS_FETCH_COMMAND, _JS_RUN, _JS_CHILD)) + canonical(KNOWN_DOWNLOADS) + "C012")[:12]
+    """Changes with every change of the rules in the file, of the ones here and of the code that reads the files. A stored result of older rules does not count any more."""
+    code = "".join(sha(Path(m).read_bytes()) for m in (__file__, client_config.__file__, source_readings.__file__, text_security.__file__, package_reference.__file__, instruction_files.__file__))
+    return sha(rules_revision() + code + "".join(p.pattern for p in (_JS_NET, _JS_FETCH_COMMAND, _JS_RUN, _JS_CHILD)) + canonical(KNOWN_DOWNLOADS) + canonical(instruction_files.PATTERNS))[:12]
 
 
 def _downloads_and_runs(text: str, rel: str) -> list[Finding]:
@@ -86,12 +93,35 @@ def _walk(root: Path, report: Report) -> list[Path]:
             p = here / n
             if p.is_symlink():
                 _symlink(p, root, report)
-            elif p.is_file():
+            elif not p.is_file():  # reading a named pipe would wait for ever
+                report.findings.append(Finding("F004", Severity.MEDIUM, "包含管道、套接字或设备文件", str(p.relative_to(root)), 1, "", "SCM-03"))
+            else:
                 files.append(p)
     return sorted(files)
 
 
-def _git(root: Path, programs: list[tuple[Path, str]], report: Report) -> None:
+def _git_storage(p: Path) -> bool:
+    """True for what Git itself stores in binary form. Judged by content: a script under .git/objects is still a script."""
+    with p.open("rb") as f:
+        head = f.read(512)
+    if head.startswith((b"DIRC\0", b"PACK\0", b"\xfftOc\0", b"RIDX\0", b"BITM\0", b"CGPH\1", b"MIDX\1", b"MTME\0")):
+        return True
+    try:
+        return bool(re.match(rb"(?:blob|tree|commit|tag) \d+\0", zlib.decompressobj().decompress(head, 64)))
+    except zlib.error:
+        return False
+
+
+def _other_git_files(root: Path) -> list[Path]:
+    """What lies in a .git directory and is not storage of Git. The component can start a script from there, and the fingerprint does not have it."""
+    out = []
+    for cur, _, names in os.walk(root, followlinks=False):
+        if EXCLUDED in Path(cur).relative_to(root).parts:
+            out += [p for p in (Path(cur) / n for n in names) if p.is_symlink() or not p.is_file() or not _git_storage(p)]
+    return sorted(out)
+
+
+def _git(root: Path, programs: list[tuple[Path, str]], others: list[Path], report: Report) -> None:
     """What git would run from a .git directory that came with the component. The fingerprint does not have it, so a person looks at it each time."""
     for p, what in programs:
         rel = str(p.relative_to(root))
@@ -99,11 +129,21 @@ def _git(root: Path, programs: list[tuple[Path, str]], report: Report) -> None:
             report.gaps.append(f"未检查 {printable(rel)}：{'Git 目录在别处' if what == 'elsewhere' else '不能读取'}")
             continue
         report.findings.append(Finding("F003", Severity.MEDIUM, "Git 目录中有会执行的内容，不在指纹中", rel, 1, printable("Hook" if what == "hook" else what), "SCM-03"))
-        if what == "hook":
-            if p.is_symlink():
-                _symlink(p, root, report)
-            elif p.is_file():
-                _scan_file(p, rel, "skill", report, at_install=True)
+        if what == "hook" and p.is_file() and not p.is_symlink():
+            _scan_file(p, rel, "skill", report, at_install=True)
+    hooks = {p for p, what in programs if what == "hook"}
+    if len(others) > MAX_FILES:
+        report.gaps.append(f"Git 目录中的文件过多，只扫描了前 {MAX_FILES} 个（共 {len(others)} 个）")
+    for p in others[:MAX_FILES]:
+        rel = str(p.relative_to(root))
+        if p.is_symlink():
+            _symlink(p, root, report)
+        elif not p.is_file():
+            report.findings.append(Finding("F004", Severity.MEDIUM, "包含管道、套接字或设备文件", rel, 1, "", "SCM-03"))
+        elif p.stat().st_size > MAX_FILE:
+            report.gaps.append(f"文件过大，未扫描 {printable(rel)}")
+        elif p not in hooks:  # Git's own text files: only strong signals
+            report.findings += [f for f in match_rules(p.read_bytes().decode("utf-8", "replace"), "script", rel) if f.severity >= Severity.HIGH]
 
 
 def _state(p: Path) -> str:
@@ -120,16 +160,6 @@ def _symlink(p: Path, root: Path, report: Report) -> None:
                                        printable(os.readlink(p)), "SCM-03"))
     else:
         report.gaps.append(f"未跟随符号链接 {printable(rel)}")
-
-
-def _kind_of(p: Path, text: str, component: str) -> str:
-    if instruction_files.kind_of(p.name) == "rule":
-        return "rule"
-    if component in ("package", "readme"):
-        return component
-    if p.suffix.lower() in DOC_EXT and not text.startswith("#!"):
-        return "rule" if component == "rule" else "doc"
-    return "script"
 
 
 def _install_scripts(p: Path) -> dict[str, str]:
@@ -174,36 +204,73 @@ def _known_downloads(root: Path, at_install: set[Path], report: Report) -> None:
                                        printable("; ".join(f"{k}: {v}" for k, v in scripts.items())), "SCM-14"))
 
 
+def _config(text: str, p: Path, rel: str, component: str, report: Report) -> list[Finding]:
+    """Findings that need the parsed document."""
+    mcp = rel.lower().endswith("mcp.json")
+    if p.suffix.lower() not in (".json", ".toml") or p.name == "package.json" or component == "package" and not mcp:
+        return []
+    try:
+        doc = parse_config(text, p.suffix.lower())
+    except ValueError:
+        if mcp or component == "mcp-config" or p.name in ("settings.json", "settings.local.json", "hooks.json", "plugin.json"):
+            report.gaps.append(f"无法解析 {printable(rel)}")
+        return []
+    if not isinstance(doc, dict):
+        return []
+    out = [] if component == "package" else match_rules("\n".join(client_config.leaves(doc)), "script", rel) + scan_settings(doc, rel, component)
+    return out + scan_mcp_servers(servers_in(doc, mcp or component == "mcp-config"), rel)
+
+
+def _binary(p: Path, raw: bytes, rel: str, component: str, report: Report) -> bool:
+    """Whether this is a data file. A name proves nothing, and a shell runs the readable lines of any file, so data can carry a script too."""
+    known = _DATA.get(p.suffix.lower(), lambda b: False)(raw[:1024])
+    if not known and (b"\0" not in raw[:8192] or raw[:2] in (b"\xff\xfe", b"\xfe\xff")):
+        return False
+    if not known:
+        report.findings.append(Finding("F002", Severity.MEDIUM, "包含二进制文件", rel, 1, p.suffix or "无扩展名", "SCM-03"))
+    readable = b"\n".join(re.findall(rb"[\t\x20-\x7e]{12,}", raw)).decode("ascii")
+    report.findings += [f for f in match_rules(readable, "package" if component == "package" else "script", rel) if f.severity >= Severity.HIGH]
+    return True
+
+
+def _runs_by_itself(p: Path, text: str, rel: str, report: Report) -> None:
+    """What npm and Python start in a published package without a call from anybody."""
+    if p.name == "package.json":
+        try:
+            json.loads(text).get("scripts")  # a file that cannot be read is a gap, not a package without scripts
+        except (ValueError, AttributeError, RecursionError):
+            report.gaps.append(f"无法解析 {printable(rel)}")
+            return
+        for s, command in _install_scripts(p).items():
+            report.findings.append(Finding("P001", Severity.MEDIUM, "安装时自动运行脚本", rel, 1, printable(f"{s}: {command}"), "SCM-14"))
+            report.findings += scan_text(command, "script", rel) + _downloads_and_runs(command, rel)
+    elif p.name == "binding.gyp" and len(Path(rel).parts) <= 2:
+        report.findings.append(Finding("P001", Severity.MEDIUM, "安装时自动运行脚本", rel, 1, "npm 遇到 binding.gyp 会自动执行 node-gyp rebuild", "SCM-14"))
+    elif p.suffix.lower() == ".pth" and (m := re.search(r"^import[ \t].*", text, re.M)):
+        strong = re.search(r"exec|eval|subprocess|os\.system|popen|urlopen|requests|b64", m[0], re.I)
+        report.findings.append(Finding("P005", Severity.HIGH if strong else Severity.MEDIUM, "Python 每次启动都会执行这个 .pth 文件中的代码", rel, text.count("\n", 0, m.start()) + 1, printable(m[0]), "SCM-14"))
+
+
 def _scan_file(p: Path, rel: str, component: str, report: Report, at_install: bool = False) -> str | None:
     if p.stat().st_size > MAX_FILE:
         report.gaps.append(f"文件过大，未扫描 {printable(rel)}")
         return None
     raw = p.read_bytes()
-    if b"\0" in raw[:8192]:
-        if p.suffix.lower() not in DATA_EXT:
-            report.findings.append(Finding("F002", Severity.MEDIUM, "包含二进制文件", rel, 1, p.suffix or "无扩展名", "SCM-03"))
+    if _binary(p, raw, rel, component, report):
         return None
-    text = raw.decode("utf-8", "replace")
-    kind = "script" if at_install else _kind_of(p, text, component)
-    report.findings += scan_text(text, kind, rel)
-    if kind == "script" or (kind == "package" and p.suffix.lower() in CODE_EXT):
-        src, sink = _SECRET_SOURCE.search(text), _NET_SINK.search(text)
-        if src and sink:
-            report.findings.append(Finding("C010", Severity.HIGH if _ENV_DUMP.search(text) or (at_install and _SECRET_FILE.search(text)) else Severity.MEDIUM, "同一文件既读取敏感信息又向外联网", rel,
-                                           text.count("\n", 0, src.start()) + 1,
-                                           printable(f"{src.group(0)} → {sink.group(0)}"), "DEV-11"))
-    if p.suffix.lower() in JS_EXT and kind in ("script", "package") or at_install or text.startswith("#!") and "node" in text[:80]:
-        report.findings += [f for f in _downloads_and_runs(text, rel) if not any(x.rule == "C009" and x.file == rel for x in report.findings)]
-    if p.name == "package.json":
-        try:
-            json.loads(text).get("scripts")  # a file that cannot be read is a gap, not a package without scripts
-            for s, command in _install_scripts(p).items():
-                report.findings.append(Finding("P001", Severity.MEDIUM, "安装时自动运行脚本", rel, 1, printable(f"{s}: {command}"), "SCM-14"))
-                report.findings += scan_text(command, "script", rel) + _downloads_and_runs(command, rel)
-        except (ValueError, AttributeError):
-            report.gaps.append(f"无法解析 {printable(rel)}")
-    if rel.endswith((".mcp.json", "mcp.json")):
-        report.findings += scan_mcp_servers(load_mcp_config(p), rel)
+    text, other = text_of(raw)
+    found = scan_source(text, raw, rel, component, at_install)
+    if other is not None and component != "package":
+        report.gaps.append(f"不是 UTF-8 编码，内容可能没有读对 {printable(rel)}")
+        found = merged(found, scan_source(other, raw, rel, component, at_install))
+        text += "\n" + other
+    found = merged(found, _config(text, p, rel, component, report))
+    kind = "script" if at_install else source_readings.kind_of(p, text, component)
+    if (p.suffix.lower() in JS_EXT and kind in ("script", "package") or at_install or text.startswith("#!") and "node" in text[:80]) and not any(f.rule == "C009" for f in found):
+        found += _downloads_and_runs(text, rel)
+    report.findings += found
+    if component == "package" or p.name == "package.json":
+        _runs_by_itself(p, text, rel, report)
     return text
 
 
@@ -253,39 +320,63 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     """component: skill, plugin, rule, readme, mcp-config or package."""
     path = existing(path)
     report = Report(str(path), component, tree_digest(path))
-    rules_rev = revision()
-    programs = git_programs(path) if path.is_dir() else []
-    key = sha(canonical([report.digest, [[str(p.relative_to(path)), what, _state(p)] for p, what in programs], component, llm, model_id(), rules_rev, version("component-trust"), version("security-policies")]))
+    programs, others = (git_programs(path), _other_git_files(path)) if path.is_dir() else ([], [])
+    imported = imported_files(path, report) if path.is_file() and component == "rule" and path.suffix.lower() in DOC_EXT else {}
+    if imported:
+        report.digest = sha(canonical([report.digest, {rel: sha(p.read_bytes()) for rel, p in imported.items()}]))
+    # A verdict depends on the content, on the name (it decides how a file is read), on the rules, and on this program
+    git = [[str(p.relative_to(path)), what, _state(p)] for p, what in [*programs, *((p, "") for p in others)]]
+    key = sha(canonical([report.digest, git, path.name if path.is_file() else "", report.gaps, component, llm, model_id(), revision(), version("component-trust"), version("security-policies")]))
     cache = state_files.path("cache", f"{key}.json")
     if use_cache and cache.exists():
         return _from_dict(json.loads(cache.read_text("utf-8")), str(path))
-    files: dict[str, str] = {}
     if path.is_file():
-        if component == "mcp-config":
-            servers = load_mcp_config(path)
-            report.findings += scan_mcp_servers(servers, path.name)
-            files = {path.name: canonical(redact_config(servers))} if servers else {}
-        elif (t := _scan_file(path, path.name, component, report)) is not None:
-            files[path.name] = t
+        files, complete = _read_file(path, component, imported, report), True
     else:
-        found = _walk(path, report)
-        _git(path, programs, report)
-        if len(found) > MAX_FILES:
-            report.gaps.append(f"文件过多，只扫描了前 {MAX_FILES} 个（共 {len(found)} 个）")
-        at_install = _run_at_install(found[:MAX_FILES]) if component == "package" else set()
-        for p in found[:MAX_FILES]:
-            rel = str(p.relative_to(path))
-            if (t := _scan_file(p, rel, component, report, Path(os.path.normpath(p)) in at_install)) is not None:
-                files[rel] = t
-        if component == "package":
-            _known_downloads(path, at_install, report)
-        if component == "skill" and "SKILL.md" not in files:
-            report.gaps.append("目录中没有可读的 SKILL.md")
+        files, complete = _read_directory(path, component, programs, others, report)
     files = dict(sorted(files.items(), key=lambda kv: (Path(kv[0]).name not in ("SKILL.md", "package.json"), kv[0])))
     review_component(report, files, llm)
-    if report.llm != "unavailable":
+    if report.llm != "unavailable" and complete:
         state_files.write(json.dumps(report.to_dict(), ensure_ascii=False), "cache", cache.name)
     return report
+
+
+def _read_file(path: Path, component: str, imported: dict[str, Path], report: Report) -> dict[str, str]:
+    """Scan one file with what it imports. Returns the text for the model."""
+    files = {rel: t for rel, p in {path.name: path, **imported}.items() if (t := _scan_file(p, rel, component, report)) is not None}
+    if component != "mcp-config" or path.name not in files:
+        return files
+    try:  # the model gets no values of env and headers
+        servers = servers_in(parse_config(files[path.name], path.suffix.lower()), True)
+    except ValueError:  # already a gap
+        servers = {}
+    return {path.name: canonical(redact_config(servers))} if servers else {}
+
+
+def _read_directory(path: Path, component: str, programs: list[tuple[Path, str]], others: list[Path], report: Report) -> tuple[dict[str, str], bool]:
+    """Scan every file. Returns the texts for the model, and False when the time was over before the end."""
+    files: dict[str, str] = {}
+    started, complete = time.monotonic(), True
+    found = _walk(path, report)
+    _git(path, programs, others, report)
+    if len(found) > MAX_FILES:
+        report.gaps.append(f"文件过多，只扫描了前 {MAX_FILES} 个（共 {len(found)} 个）")
+    at_install = _run_at_install(found[:MAX_FILES]) if component == "package" else set()
+    for i, p in enumerate(found[:MAX_FILES]):
+        if time.monotonic() - started > MAX_SECONDS:
+            report.gaps.append(f"超过 {MAX_SECONDS} 秒，只扫描了 {i} 个文件（共 {len(found)} 个）")
+            complete = False
+            break
+        rel = str(p.relative_to(path))
+        if (t := _scan_file(p, rel, component, report, Path(os.path.normpath(p)) in at_install)) is not None:
+            files[rel] = t
+    if component == "package":
+        _known_downloads(path, at_install, report)
+    else:
+        across_files(files, report)
+    if component == "skill" and "skill.md" not in map(str.lower, files):
+        report.gaps.append("目录中没有可读的 SKILL.md")
+    return files, complete
 
 
 def _from_dict(d: dict, target: str) -> Report:
@@ -295,59 +386,11 @@ def _from_dict(d: dict, target: str) -> Report:
 
 def scan_snippet(text: str, kind: str, name: str, llm: str = "on") -> Report:
     """Scan text that an agent is about to write into a skill, rules or script file."""
-    r = Report(name, kind, sha(text), scan_text(text, kind, name))
+    p, component = Path(name), "rule" if kind == "rule" else "skill"
+    r = Report(name, kind, sha(text))
+    r.findings = merged(scan_source(text, text.encode("utf-8", "replace"), name, component), _config(text, p, name, component, r))
     review_component(r, {name: text}, llm)
     return r
-
-
-# ---------- MCP configuration ----------
-
-def load_mcp_config(path: Path) -> dict[str, dict]:
-    """Read .mcp.json, ~/.claude.json or Codex config.toml. Returns {server name: config}."""
-    text = Path(path).read_text("utf-8")
-    if Path(path).suffix == ".toml":
-        servers = tomllib.loads(text).get("mcp_servers", {})
-    else:
-        data = json.loads(text)
-        servers = dict(data.get("mcpServers") or {})
-        for proj, cfg in (data.get("projects") or {}).items():
-            for n, s in ((cfg or {}).get("mcpServers") or {}).items():
-                servers[f"{n} ({Path(proj).name})"] = s
-    return {str(n): s for n, s in servers.items() if isinstance(s, dict)}
-
-
-def redact_config(servers: dict) -> dict:
-    """Drop values of env and headers: names are enough for a review."""
-    return {n: {k: (sorted(v) if k in ("env", "headers", "http_headers") and isinstance(v, dict) else v)
-                for k, v in s.items()} for n, s in servers.items()}
-
-
-def scan_mcp_servers(servers: dict[str, dict], file: str) -> list[Finding]:
-    out: list[Finding] = []
-
-    def add(rule, sev, title, name, ev, control):
-        out.append(Finding(rule, sev, title, file, 1, printable(f"{name}: {ev}"), control))
-
-    for name, s in servers.items():
-        cmd, args = str(s.get("command", "")), [str(a) for a in s.get("args") or []]
-        line = " ".join([cmd, *args])
-        url = str(s.get("url", ""))
-        if (pkg := package_of(s)) and pkg[2] is None:
-            add("M001", Severity.MEDIUM, "MCP 包没有锁定到精确版本", name, line, "SCM-06")
-        if url.startswith("http://") and not re.match(r"http://(localhost|127\.0\.0\.1|\[::1\])([:/]|$)", url):
-            add("M002", Severity.HIGH, "远程 MCP 未加密", name, url, "AGT-05")
-        values = {**(s.get("env") or {}), **(s.get("headers") or {}), **(s.get("http_headers") or {})}
-        for k, v in values.items():
-            v = str(v)
-            if "${" not in v and (any(p.search(v) for _, p in SECRETS) or
-                                  (re.search(r"token|secret|password|api_?key|authorization", k, re.I) and len(v) >= 12)):
-                add("M003", Severity.HIGH, "配置中有明文密钥", name, k, "IAM-09")
-        out += [Finding(f.rule, f.severity, f.title, file, 1, f"{printable(name)}: {f.evidence}", f.control)
-                for f in scan_text(line, "script", file)]
-        if Path(cmd).name in ("docker", "podman") and re.search(
-                r"--privileged|docker\.sock|(-v|--volume)[ =](/|~|\$HOME)(:|\s)|--network[ =]host|src=/,", line):
-            add("M004", Severity.HIGH, "容器权限过大", name, line, "AGT-18")
-    return out
 
 
 # ---------- MCP tool lists ----------
@@ -371,7 +414,7 @@ def _tool_text(tool: dict) -> str:
         elif isinstance(x, str):
             parts.append(x)
 
-    walk({k: tool.get(k) for k in ("name", "title", "description", "inputSchema", "outputSchema", "annotations") if tool.get(k)})
+    walk(tool)  # every field, _meta and those of later versions included: a client may show it to the model
     return "\n".join(parts)
 
 
@@ -383,7 +426,7 @@ def scan_tools(tools: dict[str, list[dict]], llm: str = "on") -> Report:
         r.findings += scan_text(_tool_text(t), "tool", f"{s}/{t.get('name')}")
     for i, (s1, a) in enumerate(flat):
         for s2, b in flat[i + 1:]:
-            if s1 != s2 and near(a["name"], b["name"]):
+            if s1 != s2 and near(str(a["name"]), str(b["name"])):
                 r.findings.append(Finding("N001", Severity.MEDIUM, "不同 Server 的工具同名或名称近似", f"{s2}/{b['name']}", 1,
                                           printable(f"{s1}/{a['name']} ≈ {s2}/{b['name']}"), "SCM-13"))
     review_component(r, {f"{s}/{t['name']}": canonical(t) for s, t in flat}, llm)
@@ -429,49 +472,10 @@ def sarif(reports: list[Report], root: Path) -> dict:
             except ValueError:
                 uri = path.name
             results.append({"ruleId": f.rule, "level": level[int(f.severity)], "message": {"text": f"{f.title}：{f.evidence}（{f.control}）"},
-                            "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": f.line}}}]})
+                            "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(uri)}, "region": {"startLine": f.line}}}]})
     more = {"properties": {"instructionFiles": c.covered, "skippedDirectories": c.skipped}} if (c := next((r for r in reports if r.kind == COVERAGE), None)) else {}
     return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results, **more}]}
-
-
-COVERAGE = "instruction-files"
-CONFIG_EXT = (".md", ".mdc", ".json", ".toml", ".sh", ".py", ".js")
-
-
-def discover(root: Path, skipped: list[str] | None = None) -> list[tuple[Path, str]]:
-    """Find every agent component in a repository. Paths count from `root`: the directories above it say nothing about it."""
-    out: list[tuple[Path, str]] = []
-    for cur, dirs, files in os.walk(root):
-        here = Path(cur)
-        left = sorted(d for d in dirs if d in SKIP_DIRS | {"samples"})
-        dirs[:] = sorted(d for d in dirs if d not in left)
-        if skipped is not None:
-            skipped += [(here / d).relative_to(root).as_posix() for d in left]
-        if "SKILL.md" in files:
-            out.append((here, "skill"))
-            dirs.clear()
-            continue
-        for n in sorted(files):
-            rel = (here / n).relative_to(root).as_posix()
-            kind = instruction_files.kind_of(rel)
-            if n == ".mcp.json" or (n == "config.toml" and here.name == ".codex"):
-                out.append((here / n, "mcp-config"))
-            elif kind == "rule" or (kind == "config" and n.endswith(CONFIG_EXT)):
-                out.append((here / n, "rule"))
-            elif kind == "context":
-                out.append((here / n, "readme"))
-    return out
-
-
-def coverage(root: Path, targets: list[tuple[Path, str]], skipped: list[str], none_expected: bool = False) -> Report:
-    """What the scan of a repository read. Nothing found is not the same as nothing wrong (DEV-05)."""
-    files = sorted(p.relative_to(root).as_posix() for p, kind in targets if kind != "skill")
-    r = Report(str(root), COVERAGE, sha(canonical(files)), covered=files, skipped=sorted(skipped))
-    if not targets and not none_expected:
-        r.findings.append(Finding("I001", Severity.MEDIUM, "没有发现指令文件，不能说明检查已完成", ".", 1,
-                                  "核对扫描的目录和识别清单。确认仓库没有指令文件时，加 --no-instruction-files", "DEV-05"))
-    return r
 
 
 def combined(path: Path, reports: list[Report]) -> dict:
@@ -498,8 +502,8 @@ def arguments(p) -> None:
             targets = [(a.path, a.kind)]
         elif not a.path.is_dir():
             readme = instruction_files.kind_of(a.path.name) == "context"
-            targets = [(a.path, "mcp-config" if a.path.suffix in (".json", ".toml") else "readme" if readme else "rule")]
-        elif (a.path / "SKILL.md").exists():
+            targets = [(a.path, "mcp-config" if a.path.suffix.lower() in (".json", ".toml") else "readme" if readme else "rule")]
+        elif is_skill(a.path):
             targets = [(a.path, "skill")]
         else:
             targets = discover(a.path, skipped := [])

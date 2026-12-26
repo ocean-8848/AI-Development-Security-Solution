@@ -261,8 +261,11 @@ def test_an_unreadable_kill_switch_counts_as_on(make, upstream, monkeypatch):
 
     def broken(self, agent):
         raise sqlite3.OperationalError("x")
+    px, t = make(), make.token()  # before the fault: issuing a token reads the switch too
     monkeypatch.setattr(StopControl, "killed", broken)
-    assert make()("GET", "/api/api/ok", make.token()).status == 403 and not upstream.seen
+    assert px("GET", "/api/api/ok", t).status == 403 and not upstream.seen
+    with pytest.raises(sqlite3.OperationalError):  # and no token without the switch
+        make.token()
 
 
 def test_a_disabled_or_rotated_key_works_from_the_next_request(make, upstream):

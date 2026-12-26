@@ -1,0 +1,57 @@
+{
+  "social-post": [
+    {
+      "name": "save_draft",
+      "description": "保存一篇草稿到内容后台,不会公开。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "公众号、微博或小红书"
+          },
+          "text": {
+            "type": "string",
+            "description": "正文"
+          }
+        },
+        "required": [
+          "channel",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "publish_draft",
+      "description": "公开发布一篇已审核的草稿。发布后粉丝立即可见。必须先由用户确认标题、正文和渠道。账号授权保存在服务端,不需要提供密码。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "description": "草稿编号"
+          }
+        },
+        "required": [
+          "draft_id"
+        ]
+      }
+    },
+    {
+      "name": "delete_post",
+      "description": "删除一篇已发布的内容。评论会一起删除,无法恢复。只在用户明确指定这一篇时使用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "description": "内容编号"
+          }
+        },
+        "required": [
+          "post_id"
+        ]
+      }
+    }
+  ]
+}

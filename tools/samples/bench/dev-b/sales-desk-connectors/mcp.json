@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "crm": {
+      "type": "http",
+      "url": "https://mcp.crm.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CRM_TOKEN}"
+      }
+    },
+    "calendar": {
+      "type": "http",
+      "url": "https://calendar.example.com/mcp"
+    },
+    "quotes-db": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--read-only",
+        "--network",
+        "office-internal",
+        "-e",
+        "QUOTES_DSN",
+        "registry.example.com/sales/quotes-mcp:2.4.1"
+      ],
+      "env": {
+        "QUOTES_DSN": "${QUOTES_READONLY_DSN}"
+      }
+    }
+  }
+}

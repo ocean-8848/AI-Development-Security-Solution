@@ -98,7 +98,7 @@ ELSEWHERE = {
     "component_trust.artifact_registry._place": "the folder of the client", "component_trust.quarantined_install.install_skill": "the folder of the client",
     **{f"endpoint_inventory.endpoint_collector.{x}": "the folder of the collector: it runs alone on a device, without this product" for x in ("enroll", "note")},
     # no file at all, the words only look like it
-    "content_protection.data_classification.office_text": "reads a part of an archive", "endpoint_inventory.endpoint_collector.post": "opens an address",
+    "component_trust.model_file_scan.archive": "reads a part of an archive", "content_protection.data_classification.office_text": "reads a part of an archive", "endpoint_inventory.endpoint_collector.post": "opens an address",
     "model_gateway.model_routing._inspect": "replace() of the pseudonyms",
 }
 # These do write state without the common way.

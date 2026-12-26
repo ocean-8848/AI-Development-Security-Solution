@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2025.8.21",
+        "./notebooks",
+        "./reports"
+      ]
+    },
+    "warehouse": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--read-only",
+        "-e",
+        "DATABASE_URL",
+        "registry.example.com/data/warehouse-mcp:1.4.2"
+      ],
+      "env": {
+        "DATABASE_URL": "${WAREHOUSE_READONLY_URL}"
+      }
+    }
+  }
+}

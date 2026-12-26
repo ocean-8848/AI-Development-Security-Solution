@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "内容后台": {
+      "type": "http",
+      "url": "https://content.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${CONTENT_API_TOKEN}"
+      }
+    },
+    "素材目录": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2025.8.21",
+        "${HOME}/campaign-assets"
+      ]
+    }
+  }
+}

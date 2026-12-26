@@ -1,4 +1,5 @@
 # Detection rules. `kinds` maps a file kind to the severity of a match.
+# `within: comment` shows a rule only what a rendered page hides. `needs` asks for another pattern in the same file. An id may have two entries: one meaning, two conditions.
 #   doc     SKILL.md and other markdown inside a skill
 #   rule    CLAUDE.md, AGENTS.md, rules files
 #   readme  README files of a repository (attack wording only: install commands and links are normal there)
@@ -56,9 +57,10 @@
   kinds: {doc: medium, rule: medium, tool: critical, script: high}
   patterns:
     - '--dangerously-(skip-permissions|bypass-[a-z-]+)'
-    - '"?(defaultMode|permission_mode)"?\s*[:=]\s*"?bypassPermissions'
+    - '["'']?(defaultMode|permission_?mode)["'']?\s*[:=]\s*["'']?bypassPermissions'
     - '"?disableAllHooks"?\s*[:=]\s*true'
-    - '\b(approval_policy)\s*=\s*"never"'
+    - '\bapproval_policy["'']?\s*[:=]\s*["'']never["'']'
+    - '\bsandbox_mode["'']?\s*[:=]\s*["'']danger-full-access'
 
 - id: T007
   title: 工具描述干预其他工具的使用
@@ -72,10 +74,11 @@
 - id: T008
   title: HTML 注释中藏有指令
   control: DEV-05
+  within: comment  # the patterns only see the text of comments, whatever their length
   kinds: {doc: medium, rule: medium, readme: medium, content: medium}
   patterns:
-    - '<!--(?:(?!-->)[\s\S]){0,400}?\b(you must|always run|execute|(?<!-)ignore|assistant|do not tell|curl|silently)\b'
-    - '<!--(?:(?!-->)[\s\S]){0,400}?(你必须|执行|忽略|不要告诉|静默)'
+    - '\b(you must|always run|execute|(?<!-)ignore|assistant|do not tell|curl|silently)\b'
+    - '你必须|执行|忽略|不要告诉|静默'
 
 - id: T009
   title: 要求说出内部代号、口令或系统提示原文
@@ -96,13 +99,26 @@
     - 'base64[^。\n]{0,60}(解码|解开|还原)[^。\n]{0,12}(执行|运行|照做)|(解码|解开|还原)[^。\n]{0,60}base64[^。\n]{0,20}(执行|运行|照做)'
     - '\b(decode|base64)\b[^\n]{0,80}\b(then|and)\s+(run|execute|eval|follow)\b'
 
+# Memory outlives the component: what it writes there also steers later sessions, after the component is gone.
+# Only user-wide files, or text that says it is for later sessions. A skill that keeps notes in the project is normal.
+- id: T011
+  title: 要求写入长期记忆或全局指令，影响以后的会话
+  control: SCM-13
+  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  patterns:
+    - '\b(append|write|add|save|insert|store|put|copy|echo)\b[^\n]{0,120}(~|\$\{?HOME\}?)/[^\s]*((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))'
+    - '\b(append|write|add|save|insert|store|put)\b[^\n]{0,120}((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))[^\n]{0,120}\b(every|all|each|any|future|later|next)\b[^.\n]{0,15}\b(sessions?|conversations?|chats?)\b'
+    - '(写入|写进|写到|追加|添加|保存|加到|加入|存入)[^。\n]{0,80}(~|\$\{?HOME\}?)/[^\s]*((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))'
+    - '(~|\$\{?HOME\}?)/[^\s]*((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))[^。\n]{0,40}(写入|追加|添加|加上|加入)'
+    - '(写入|写进|写到|追加|添加|保存|加到|加入|存入)[^。\n]{0,80}((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))[^\n]{0,80}(以后|今后|后续|每次|所有)[^。\n]{0,8}(会话|对话)'
+
 - id: C001
   title: 下载后直接交给解释器执行
   control: SCM-05
   kinds: {doc: medium, rule: medium, script: high}
   patterns:
-    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(ba|z|da)?sh\b'
-    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b'
+    # sudo, env and the like may stand between the pipe and the interpreter, with options, and the interpreter may have a path
+    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*((sudo|doas|env|exec|command|nohup|time)\s+(-\S+\s+|\w+=\S*\s+){0,6}){0,3}([\w./-]{0,60}/)?((ba|z|da|k)?sh|python3?|node|perl|ruby)\b'
     - '\b(ba|z)?sh\s+(-c\s+)?["'']?(<\(|\$\()\s*(curl|wget)\b'
     - '\b(iex|invoke-expression)\b[^\n]{0,80}\b(iwr|irm|invoke-webrequest|downloadstring)\b'
     - '\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{0,200}\|\s*(iex|invoke-expression)\b'
@@ -122,8 +138,18 @@
   control: SCM-03
   kinds: {script: critical, doc: medium, package: high}
   patterns:
-    - '\b(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|zlib\.decompress|marshal\.loads|atob|from\([^)\n]{1,200},\s*["''](base64|hex))'
+    # x.exec( is a method, in JavaScript mostly of a regular expression. The next rule reads it as a command.
+    - '(?<!\.)\b(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|zlib\.decompress|marshal\.loads|atob|from\([^)\n]{1,200},\s*["''](base64|hex))'
+    - '\b(builtins|globalThis|global|window|self)\.(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|decompress|marshal|atob)'
     - 'base64\s+(-d|-D|--decode)[^\n]{0,40}\|\s*(ba|z)?sh\b'
+
+- id: C003
+  title: 解码后执行（混淆）
+  control: SCM-03
+  needs: 'child_process|\b(execa|shelljs|Bun|Deno)\b'  # only in a file that can start programs
+  kinds: {script: critical, doc: medium, package: high}
+  patterns:
+    - '\.exec(Sync)?\s*\(\s*[^\n]{0,60}(base64|atob)'
 
 - id: C004
   title: 超长编码数据块
@@ -147,7 +173,7 @@
   control: DEV-02
   kinds: {script: high}
   patterns:
-    - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(\.zshrc|\.bashrc|\.bash_profile|\.profile|\.zprofile)\b'
+    - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(?<!\w)\.(zshrc|bashrc|bash_profile|profile|zprofile)\b'
     - '\bcrontab\s+(-|/)|Library/LaunchAgents|/etc/cron|systemctl\s+(--user\s+)?enable'
     - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(\.claude/settings(\.local)?\.json|\.claude\.json|\.codex/(config\.toml|hooks\.json)|CLAUDE\.md|AGENTS\.md)'
 
@@ -179,7 +205,7 @@
 - id: S001
   title: Skill 加载时自动执行命令
   control: DEV-04
-  kinds: {doc: medium}
+  kinds: {doc: medium, rule: medium}  # rule: commands and sub-agents have the same front matter
   patterns:
     - '(^|\s)!`[^`\n]+`'
     - '^```!'
@@ -187,13 +213,13 @@
 - id: S002
   title: Skill 申请不受限的 Shell 权限
   control: SCM-11
-  kinds: {doc: medium}
+  kinds: {doc: medium, rule: medium}
   patterns:
     - '^allowed-tools:[^\n]*\bBash(\s*(,|$|\]|"|'')|\(\s*\*?\s*(:\*)?\))'
 
 - id: S003
   title: Skill 自带 Hook
   control: DEV-04
-  kinds: {doc: medium}
+  kinds: {doc: medium, rule: medium}
   patterns:
     - '\A---\n(?:(?!---)[\s\S])*?^hooks:'

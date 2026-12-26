@@ -1,0 +1,62 @@
+{
+  "cloud-host": [
+    {
+      "name": "list_hosts",
+      "description": "列出当前项目中的云主机、状态和负责人。只读。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "项目编号"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    {
+      "name": "restart_host",
+      "description": "重启一台云主机。服务会中断约两分钟。调用前向用户说明影响并取得确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host_id": {
+            "type": "string",
+            "description": "主机编号"
+          },
+          "reason": {
+            "type": "string",
+            "description": "重启原因,写入审计日志"
+          }
+        },
+        "required": [
+          "host_id",
+          "reason"
+        ]
+      }
+    },
+    {
+      "name": "run_diagnostic",
+      "description": "在主机上运行一条预先批准的诊断命令。只接受 disk、memory、network 三个值,不接受任意命令。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host_id": {
+            "type": "string",
+            "description": "主机编号"
+          },
+          "check": {
+            "type": "string",
+            "description": "disk、memory 或 network"
+          }
+        },
+        "required": [
+          "host_id",
+          "check"
+        ]
+      }
+    }
+  ]
+}

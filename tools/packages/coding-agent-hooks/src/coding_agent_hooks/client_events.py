@@ -2,224 +2,38 @@
 from __future__ import annotations
 
 import getpass
+import itertools
 import json
 import os
 import platform
 import re
 import sys
+import time
 import traceback
-import unicodedata
 from pathlib import Path
 
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.changed_lines import parse_diff
 from inspection_runtime.data_types import printable
 from inspection_runtime.tool_links import MissingTool
-from inspection_runtime.shell_syntax import SHELLS, inline_code, segments, strip_wrappers
 from inspection_runtime import result_outlet
 from inspection_runtime.state_store import Audit, emit, new_id, now_iso, today
-from security_policies import coding_rules, generated_code_inspection, instruction_files
+from security_policies import coding_rules, instruction_files
 from security_policies.redaction import redact_sensitive
+from security_policies.text_security import front_matter
+from .agent_files import Deadline, TooSlow, fold, is_config, is_skill_file, is_state, path_views, resolve, watched
+from .command_checks import DISABLE_GUARDS, check_bash, generated
 from .other_tools import components
 
-_SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
-_CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$"
-# Files that decide what runs without anybody at the keyboard, and files that decide what this hook and the client may do. A change of them is asked for, also when it is right.
-_PIPELINE = re.compile(r"(?:^|/)(?:\.gitlab-ci\.ya?ml|\.gitlab/ci/.+|\.github/(?:workflows|actions)/.+|jenkinsfile[\w.-]*|\.circleci/.+|azure-pipelines[\w.-]*\.ya?ml|bitbucket-pipelines\.ya?ml|\.drone\.ya?ml|"
-                       r"\.buildkite/.+|\.travis\.ya?ml|\.woodpecker(?:\.ya?ml|/.+)|cloudbuild\.ya?ml|\.tekton/.+|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|\.husky/.+|\.git/hooks/.+|codeowners)$", re.I)
-_CONTROLS = re.compile(r"(?:^|/)(?:managed-settings(?:\.d/.+|\.json)|managed-mcp\.json|managed_config\.toml|hooks/(?:hooks|codex)\.json|"
-                       r"\.(?:cursor|gemini|codex)/(?:hooks|settings)\.json)$|/library/managed preferences/|/claudecode/|/etc/(?:claude-code|codex)/", re.I)
-_STATE = r"(?:^|/)\.adss(?:/|$)"
-# Case-insensitive: macOS and Windows file systems are, so .ADSS/lock.json is the same file as .adss/lock.json.
-PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]), re.I)
-_MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention, also inside interpreter code
-# `tool-gateway` and `tool_gateway` are the command and the module.
-_GATE_SELF_APPROVE = re.compile(r"(?:\btool[-_]gateway\b(?!\s+shared-mcp)[\s\S]{0,120}?)"
-                                r"[\s\S]{0,80}?\b(?:approve|pin|resume|store-empty|(?<!-)task)\b|"
-                                r"\bcomponent[-_]trust\b[\s\S]{0,120}?--accept-risk|\bcoding[-_]agent[-_]hooks\b[\s\S]{0,120}?--dispute", re.I)
-# Code that imports these packages and calls a step that needs a person. The step asks who it is as well; this only says no earlier. Names that are put together
-# from pieces, code in a file that is started later and compiled code are not seen here: see handbook P03.
-_PACKAGES = r"(?:tool_gateway|execution_control|human_approval|nonhuman_identity|incident_response|credential_management|content_protection|ai_asset_registry|component_trust|action_verification|" \
-            r"model_gateway|inspection_runtime|security_policies|decision_review|phishing_response|conversation_records)"
-_SENSITIVE = r"(?:resolve|write_pins|resume|start_task|end_task|empty_store|restore|end_revocation|approve(?:_jit)?|release(?:_batch)?|change_role|deactivate|add|_enter|transfer|" \
-             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback|bind_workload|grant_user|link_external)"
-_CALLS_INTERFACE = re.compile(rf"(?:\bimport\s+{_PACKAGES}\b|\bfrom\s+{_PACKAGES}\b|(?:import_module|__import__|run_module)\s*\(\s*['\"]{_PACKAGES})[\s\S]*?\b{_SENSITIVE}\s*\(|"
-                              rf"\b{_PACKAGES}(?:\.\w+)*\b[\s\S]*?\bgetattr\s*\(|\bstate_store\b[\s\S]*?\bdb\s*\(")
-_DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
-_MENTIONS_CONFIG = re.compile(r"\.claude/settings(?:\.local)?\.json|\.claude\.json|\.mcp\.json|\.codex/(?:config\.toml|hooks\.json)|"
-                              r"\.(?:claude|agents|codex)/(?:skills|rules|commands|agents)\b|(?<![\w-])(?:claude|agents)\.md\b", re.I)
-# Programs that run code given as an argument. A command that hands them protected paths is not checked token by
-# token: the code can build any path. Same-user hooks cannot stop that in general (see handbook P03, K03 limits).
-_INTERPRETERS = re.compile(r"^(?:python[\d.]*|pypy[\d.]*|node|nodejs|deno|bun|perl[\d.]*|ruby|php[\d.]*|lua|osascript|sqlite3|awk|gawk|jq|"
-                           r"pwsh|powershell|uv|uvx|pipx)$", re.I)
-_MAX_COMMAND = 100_000
-_MAX_DEPTH = 4
-_REMOTE_HELP = "请改用安全安装命令，它会先隔离扫描，再安装扫描过的副本：component-trust install "
-
-
-def _fold(text: str) -> str:
-    """One spelling for matching: NFKC, no invisible characters, lower case."""
-    from security_policies.text_security import normalise
-    return unicodedata.normalize("NFKC", normalise(text)).casefold()
-
-
-def _state_dirs() -> list[str]:
-    """The adss state directory as configured (ADSS_HOME) and its real path, folded."""
-    raw = os.environ.get("ADSS_HOME") or str(Path.home() / ".adss")
-    out = {os.path.normpath(raw), os.path.realpath(raw)}
-    return [_fold(d) for d in out]
-
-
-def _views(path: str, cwd: Path) -> list[str]:
-    """Spellings of one path to match: as written, resolved against cwd, and with symbolic links followed."""
-    full = os.path.normpath(_resolve(path, cwd))
-    try:
-        real = os.path.realpath(full)
-    except (OSError, ValueError):
-        real = full
-    return [_fold(v) for v in dict.fromkeys((path, full, real))]
-
-
-def _is_state(path: str, cwd: Path) -> bool:
-    for v in _views(path, cwd):
-        if re.search(_STATE, v, re.I) or any(v == d or v.startswith(d.rstrip("/") + "/") for d in _state_dirs()):
-            return True
-    return False
-
-
-def _protected(path: str, cwd: Path) -> bool:
-    return any(PROTECTED.search(v) for v in _views(path, cwd)) or _is_state(path, cwd)
-
-
-def _watched(path: str, cwd: Path) -> str:
-    """Why a person has to look at a change of this file, or "". """
-    views = _views(path, cwd)
-    if any(_CONTROLS.search(v) for v in views):
-        return f"修改控制 Agent 的设置：{printable(Path(path).name, 80)}。它决定 Hook 和权限是否生效。确认没有关闭检查，托管设置应当由管理员通过设备管理下发"
-    if any(_PIPELINE.search(v) for v in views):
-        return f"修改流水线或提交时自动运行的文件：{printable(Path(path).name, 80)}。合并后它会在没有人看着的时候带着密钥运行。确认新增的步骤、镜像和密钥是你要的"
-    return ""
-
-
-def _resolve(p: str, cwd: Path) -> Path:
-    p = re.sub(r"^\$\{?HOME\}?", str(Path.home()), p)
-    return (cwd / Path(p).expanduser())
-
-
-def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
-    """Return actions: ('deny', reason) | ('ask', reason) | ('scan', path, component).
-
-    Default deny for what cannot be read: too long, too deeply nested, or not parseable while it names a protected place.
-    """
-    actions: list[tuple] = []
-    if len(command) > _MAX_COMMAND or depth > _MAX_DEPTH:
-        return [("deny", "命令过长或嵌套过深，无法检查")]
-    folded = _fold(command)
-    # Checks on the whole text first, so quoting, interpreters and nesting cannot hide them.
-    if _MENTIONS_STATE.search(folded) or any(d in folded for d in _state_dirs()):
-        actions.append(("deny", "Agent 不能读写 adss 的状态目录"))
-    if _GATE_SELF_APPROVE.search(folded):
-        actions.append(("deny", "这个操作只能由用户本人在自己的终端中执行"))
-    if _CALLS_INTERFACE.search(folded):
-        actions.append(("deny", "代码绕过命令直接调用安全工具的接口。这个操作只能由用户本人在自己的终端中用命令执行"))
-    if _DISABLE_GUARDS.search(folded):
-        actions.append(("ask", "命令包含关闭 Hook 或权限确认的配置"))
-    if depth == 0:
-        actions += _generated(command, "Bash")
-    try:
-        segs = [strip_wrappers(s) for s in segments(command)]
-    except ValueError:
-        if PROTECTED.search(folded) or re.search(r"\.claude|\.codex|\.agents|\.mcp\.json", folded):
-            actions.append(("ask", "无法解析命令，且命令涉及 Agent 配置或 Skill 目录"))
-        return actions
-    for s in filter(None, segs):
-        exe, args = Path(s[0]).name, s[1:]
-        words = [a for a in args if not a.startswith("-")]
-        if exe in ("cd", "pushd", "chdir"):
-            # Later segments run in the new directory. A failed cd is assumed to succeed: that errs on the safe side.
-            target = words[0] if words else "~"
-            if target != "-":
-                cwd = Path(os.path.normpath(_resolve(target, cwd)))
-            continue
-        if _is_state(str(cwd), cwd):
-            actions.append(("deny", "Agent 不能在 adss 的状态目录中执行命令"))
-        if exe in SHELLS and (code := inline_code(args)) is not None:
-            actions += check_bash(code, cwd, depth + 1)
-            continue
-        if exe == "eval" and args:
-            actions += check_bash(" ".join(args), cwd, depth + 1)
-            continue
-        if _INTERPRETERS.match(exe) and any(_protected(a, cwd) or _MENTIONS_CONFIG.search(_fold(a)) for a in args):
-            actions.append(("ask", "解释器的代码涉及 Skill 目录或 Agent 配置，Hook 无法逐行检查"))
-            continue
-        if exe in ("claude", "codex") and words[:2] in (["mcp", "add"], ["mcp", "add-json"]):
-            actions.append(("deny", _REMOTE_HELP + f"mcp <名称> --client {exe} -- <启动命令>"))
-        elif exe in ("claude", "codex") and words[:1] in (["plugin"], ["plugins"]) and \
-                set(words[1:3]) & {"install", "i", "add", "marketplace", "update"} and "list" not in words:
-            actions.append(("ask", "插件可以携带 Skill、Hook 和 MCP。先用 component-trust scan <插件目录> --kind plugin 扫描"))
-        elif exe in ("npx", "bunx", "pnpm") and re.search(r"(^|\s)(skills|add-skill|openskills)(@\S+)?\s+(add|install|i)\b", " ".join(words)):
-            actions.append(("deny", _REMOTE_HELP + "skill <来源> --client claude"))
-        # Reading SKILL.md is how Codex loads a skill.
-        for a in words:
-            if a.endswith("SKILL.md") and exe in ("cat", "sed", "head", "less", "bat", "nl", "tail", "rg", "awk"):
-                actions.append(("scan", _resolve(a, cwd).parent, "skill"))
-        targets = [s[i + 1] for i, t in enumerate(s[:-1]) if t in (">", ">>", ">|", "&>", "-o", "-O", "-d", "-C", "--output", "-t")]
-        if exe in ("cp", "mv", "ln", "rsync", "install", "git", "degit", "tee", "sed", "unzip", "tar", "perl", "ditto") and words:
-            writes = exe not in ("sed", "perl") or any(a.startswith("-") and "i" in a for a in args)
-            if exe == "git":
-                writes = words[0] in ("clone", "submodule")
-            if writes:
-                targets += words if exe in ("tee", "sed", "perl") else words[-1:]
-        if exe in ("rm", "unlink", "truncate", "patch", "yq", "dd") and (exe != "yq" or any(re.fullmatch(r"-\w*i\w*|--inplace", a) for a in args)):
-            targets += [w.removeprefix("of=") for w in words]
-        if exe in ("cp", "mv", "ln", "rsync", "install", "ditto") and len(words) > 1:
-            into = _resolve(words[-1], cwd)
-            if (into.is_dir() or words[-1].endswith("/")) and Path(os.path.normpath(into)).is_relative_to(cwd):  # into a folder: the name comes from the source
-                targets += [str(into / Path(w).name) for w in words[:-1]]
-            targets += words[:-1] if exe == "mv" else []
-        if _INTERPRETERS.match(exe) and re.search(r"write|['\"][wa]\+?['\"]|dump|unlink|remove|rename|\s-i", " ".join(args)):  # its code can write, and names one of these files
-            targets += re.findall(r"[\w@.~/-]+", " ".join(args))
-        actions += [("ask", why) for why in dict.fromkeys(_watched(t, cwd) for t in targets) if why]
-        hit = [t for t in targets if _protected(t, cwd)]
-        if not hit and _protected(str(cwd) + "/", cwd) and exe in ("git", "cp", "mv", "unzip", "tar", "curl", "wget", "rsync"):
-            hit = [str(cwd)] if exe != "git" or words[:1] == ["clone"] else []
-        if not hit:
-            continue
-        if any(_is_state(t, cwd) for t in hit):
-            actions.append(("deny", "Agent 不能修改 adss 的状态目录"))
-        elif exe in ("cp", "rsync", "ditto") and len(words) > 1 and all(_resolve(w, cwd).exists() for w in words[:-1]):
-            actions += [("scan", _resolve(w, cwd), "skill" if _resolve(w, cwd).is_dir() else "rule") for w in words[:-1]]
-        else:
-            actions.append(("ask", "命令会直接写入 Skill 目录或 Agent 配置。" + _REMOTE_HELP + "skill <来源>"))
-    return actions
-
-
-_RUNS_DOWNLOAD = {"pipe": ("deny", "下载的内容直接交给 Shell 或解释器执行，没有人看过它（DEV-08）。先下载到文件，由用户看过内容后在自己的终端中执行；安装组件用 component-trust install"),
-                  "file": ("ask", "命令下载一个文件并马上执行它（DEV-08）。先看过文件的内容再同意")}
-
-
-def _generated(text: str, tool: str) -> list[tuple]:
-    """What the model wrote, before it runs or is written: malicious code is recorded, and refused when ADSS_GENERATED_CODE is enforce."""
-    out = []
-    if tool == "Bash" and (how := generated_code_inspection.downloads_and_runs(text)):
-        out.append(_RUNS_DOWNLOAD[how])
-    if warning := generated_code_inspection.address_warning(text):
-        out.append(("ask", warning))
-    mode = os.environ.get("ADSS_GENERATED_CODE", "observe")
-    if mode not in generated_code_inspection.MODES:
-        raise ValueError("ADSS_GENERATED_CODE 必须是 observe 或 enforce")
-    hits = [h for h in generated_code_inspection.inspect_text(text, "call") if h["type"] != "payment_address"]
-    if generated_code_inspection.report(hits, "hook", mode, tool=tool):
-        out.append(("deny", "；".join(h["title"] for h in generated_code_inspection.held(hits))))
-    return out
+MAX_SECONDS = 20  # for one command
 
 
 def _written(tool: str, inp: dict) -> list[tuple[str, str]]:
     """Return [(path, new text)] for Write, Edit, MultiEdit and Codex apply_patch."""
     if tool == "apply_patch":
         out: list[tuple[str, list[str]]] = []
-        for line in str(inp.get("command", "")).splitlines():
-            if m := re.match(r"\*\*\* (?:Add|Update) File: (.+)|\*\*\* Move to: (.+)", line):
+        for line in str(inp.get("command") or inp.get("input") or inp.get("patch") or "").splitlines():
+            if m := re.match(r"\s*\*\*\* (?:Add|Update|Delete) File: (.+)|\s*\*\*\* Move to: (.+)", line):
                 out.append(((m[1] or m[2]).strip(), []))
             elif line.startswith("+") and out:
                 out[-1][1].append(line[1:])
@@ -228,24 +42,90 @@ def _written(tool: str, inp: dict) -> list[tuple[str, str]]:
     return [(str(inp.get("file_path", "")), str(text))]
 
 
-def find_skill(name: str, cwd: Path) -> Path | None:
-    plugin, _, short = name.rpartition(":")
-    if not re.fullmatch(r"[\w.-]+", short):
-        return None
-    if plugin:
-        root = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) / "plugins" / "installed_plugins.json"
+def find_skills(name: str, cwd: Path) -> list[Path]:
+    """Every directory the client may load for this name. More than one place can hold it, so all of them are scanned."""
+    prefix, _, short = name.rpartition(":")
+    if not re.fullmatch(r"[\w.-]+", short) or short in (".", ".."):
+        return []
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+    out: list[Path] = []
+    bases = [b / ".claude/skills" for b in [cwd, *cwd.parents]] + [config / "skills"]
+    if prefix:
         try:
-            for key, entries in json.loads(root.read_text("utf-8"))["plugins"].items():
-                for e in entries if key.split("@")[0] == plugin else []:
-                    if (p := Path(e["installPath"]) / "skills" / short).is_dir():
-                        return p
+            for key, entries in json.loads((config / "plugins" / "installed_plugins.json").read_text("utf-8"))["plugins"].items():
+                for e in entries if key.split("@")[0] == prefix else []:
+                    root = Path(e["installPath"])
+                    out.append(p if (p := root / "skills" / short).is_dir() else root)  # the manifest may name another folder
         except (OSError, ValueError, KeyError, TypeError):
             pass
+        # apps/web:deploy is the skill deploy in apps/web/.claude/skills
+        bases = [b / prefix / ".claude/skills" for b in [cwd, *cwd.parents]] if ".." not in Path(prefix).parts and not Path(prefix).is_absolute() else []
+    for base in bases:
+        if (base / short / "SKILL.md").is_file():
+            out.append(base / short)
+        elif base.is_dir():  # the name in the front matter can differ from the directory
+            for m in itertools.islice(sorted(base.glob("*/SKILL.md")), 500):
+                try:
+                    with open(m, "rb") as f:
+                        if str(front_matter(f.read(20_000).decode("utf-8", "replace")).get("name", "")) == short:
+                            out.append(m.parent)
+                except OSError:
+                    continue
+        for kind in ("commands", "agents"):
+            if (f := base.parent / kind / f"{short}.md").is_file() and kind == "commands":
+                out.append(f)
+    return list(dict.fromkeys(out))
+
+
+def _edited(inp: dict, full: str) -> tuple[str, str] | None:
+    """(text now, text after the edits) of an existing file."""
+    try:
+        now = Path(full).read_text("utf-8", "replace") if Path(full).stat().st_size < 1_000_000 else None
+    except OSError:
         return None
-    for base in [cwd, *cwd.parents, Path.home()]:
-        if (p := base / ".claude/skills" / short / "SKILL.md").is_file():
-            return p.parent
-    return None
+    if now is None:
+        return None
+    new = now
+    for e in inp.get("edits") or [inp]:
+        old = str(e.get("old_string") or "")
+        if old:
+            new = new.replace(old, str(e.get("new_string") or ""), -1 if e.get("replace_all") else 1)
+    return now, new
+
+
+def _command_actions(command: str, cwd: Path) -> list[tuple]:
+    Deadline.at = time.monotonic() + MAX_SECONDS
+    try:
+        return check_bash(command, cwd)
+    except TooSlow:
+        return [("deny", "命令过于复杂，没有在限定时间内检查完")]
+    finally:
+        Deadline.at = float("inf")
+
+
+def _check_write(tool: str, inp: dict, path: str, text: str, cwd: Path, llm: str) -> tuple[list[tuple], list]:
+    """(actions, reports) for one file that a tool of the client writes."""
+    actions, reports, full = [], [], os.path.normpath(resolve(path, cwd))
+    if is_state(path, cwd):
+        return [("deny", "Agent 不能修改 adss 的状态目录")], []
+    if not full.lower().endswith((".md", ".txt", ".rst", ".adoc")):  # a document that explains an attack runs nothing
+        actions += generated(text, tool)
+    if is_config(path, cwd):
+        if DISABLE_GUARDS.search(fold(text)):
+            return [("deny", f"修改 Agent 配置：{Path(full).name}。新内容关闭 Hook 或权限确认")], []
+        actions.append(("ask", f"修改 Agent 配置：{Path(full).name}。确认其中没有新增的 MCP、Hook 或权限放宽"))
+    elif why := watched(path, cwd):
+        actions.append(("ask", why))
+    rule = any(instruction_files.kind_of(v) == "rule" for v in path_views(path, cwd))
+    if (rule or is_skill_file(path, cwd)) and text:
+        kind, scan = "rule" if rule else "doc" if full.lower().endswith((".md", ".txt")) else "script", components().scan_snippet
+        reports.append(scan(text, kind, Path(full).name, llm))
+        if tool in ("Edit", "MultiEdit") and (pair := _edited(inp, full)):  # a sentence put together from several edits
+            before, after = (scan(t, kind, Path(full).name, "off") for t in pair)
+            after.findings = [f for f in after.findings if f.rule not in {x.rule for x in before.findings}]
+            after.gaps = []
+            reports.append(after)
+    return actions, reports
 
 
 def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
@@ -253,42 +133,39 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
     tool, inp, cwd = event.get("tool_name", ""), event.get("tool_input") or {}, Path(event.get("cwd") or ".")
     reports, actions = [], []
     if tool == "Bash":
-        actions = check_bash(str(inp.get("command", "")), cwd)
+        actions = _command_actions(str(inp.get("command", "")), cwd)
+        if "*** Begin Patch" in str(inp.get("command", "")):
+            tool = "apply_patch"  # Codex also takes a patch through the shell
     elif tool == "Skill":
-        if p := find_skill(str(inp.get("skill") or inp.get("command") or "").lstrip("/"), cwd):
-            actions = [("scan", p, "skill")]
-    elif tool in ("Write", "Edit", "MultiEdit", "apply_patch"):
+        actions = [("scan", p, "rule" if p.is_file() else "skill" if (p / "SKILL.md").is_file() else "plugin")
+                   for p in find_skills(str(inp.get("skill") or inp.get("command") or "").lstrip("/"), cwd)]
+    if tool in ("Write", "Edit", "MultiEdit", "apply_patch"):
         for path, text in _written(tool, inp):
-            full = os.path.normpath(_resolve(path, cwd))
-            views = _views(path, cwd)
-            if _is_state(path, cwd):
-                return "deny", "Agent 不能修改 adss 的状态目录"
-            if not full.lower().endswith((".md", ".txt", ".rst", ".adoc")):  # a document that explains an attack runs nothing
-                actions += _generated(text, tool)
-            if any(re.search(_CONFIG, v, re.I) for v in views):
-                if _DISABLE_GUARDS.search(_fold(text)):
-                    return "deny", f"修改 Agent 配置：{Path(full).name}。新内容关闭 Hook 或权限确认"
-                actions.append(("ask", f"修改 Agent 配置：{Path(full).name}。确认其中没有新增的 MCP、Hook 或权限放宽"))
-            elif why := _watched(path, cwd):
-                actions.append(("ask", why))
-            rule = any(instruction_files.kind_of(v) == "rule" for v in views)
-            if (rule or any(re.search(_SKILL, v, re.I) for v in views)) and text:
-                kind = "rule" if rule else "doc" if full.lower().endswith((".md", ".txt")) else "script"
-                reports.append(components().scan_snippet(text, kind, Path(full).name, llm))
+            more, found = _check_write(tool, inp, path, text, cwd, llm)
+            actions += more
+            reports += found
     if not actions and not reports:
         return None
-    from inspection_runtime.data_types import Verdict
     result, reasons = "allow", []
     rank = {"allow": 0, "ask": 1, "deny": 2}
     for a in actions:
-        if a[0] != "scan":
+        if a[0] == "text":
+            reports.append(components().scan_snippet(a[1], "rule", a[2], llm))
+        elif a[0] != "scan":
             result = max(result, a[0], key=rank.get)
             reasons.append(a[1])
         elif a[1].exists():
             reports.append(components().scan_path(a[1], a[2], llm))
+    return _with_reports(result, reasons, reports)
+
+
+def _with_reports(result: str, reasons: list[str], reports: list) -> tuple[str, str]:
+    """The decision after the scans. A copy that somebody approved passes, unless it has something in .git: the fingerprint does not cover that."""
+    from inspection_runtime.data_types import Verdict
+    rank = {"allow": 0, "ask": 1, "deny": 2}
     approved = {v["digest"] for v in components().lock_load().values()} if reports else set()
     for r in reports:
-        if r.verdict == Verdict.PASS or r.digest in approved:
+        if r.verdict == Verdict.PASS or r.digest in approved and not any(".git" in Path(f.file).parts for f in r.findings):
             continue
         result = max(result, "deny" if r.verdict == Verdict.REJECT else "ask", key=rank.get)
         top = sorted(r.findings, key=lambda f: -f.severity)[:3]
@@ -332,7 +209,7 @@ def after_write(event: dict) -> str | None:
     d, cwd = coding_rules.load(), Path(event.get("cwd") or ".")
     changed, now_there = {}, {}
     for path, text in _written(event.get("tool_name", ""), event.get("tool_input") or {}):
-        full = Path(os.path.normpath(_resolve(path, cwd)))
+        full = Path(os.path.normpath(resolve(path, cwd)))
         name = full.relative_to(cwd).as_posix() if full.is_relative_to(cwd) else full.name
         lines, first = text.splitlines(), 1
         try:  # the place in the file, when the new text is there once
