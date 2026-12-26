@@ -21,6 +21,7 @@ from security_policies.redaction import SECRETS
 from security_policies.secret_detection import scan_lines
 from . import component_versions, component_vulnerabilities, deployment_boundary, gateway_configuration, repository_baseline, vulnerability_records
 from .agentgateway_configuration import agentgateway, is_agentgateway, walk
+from .gateway_files import Place
 from .higress_configuration import higress
 from .model_upstreams import FAKE
 from .repair_advice import fix
@@ -61,8 +62,8 @@ def _configmap(d: dict, file: str, text: str, approved: list[str]) -> Found:
     return f
 
 
-def _gateway(d: dict, text: str, file: str, approved: list[str]) -> Found:
-    return gateway_configuration.litellm(d, text, file, approved) if _is_litellm(d) else agentgateway(d, text, file) if is_agentgateway(d) else Found()
+def _gateway(d: dict, text: str, file: str, approved: list[str], place: Place | None = None) -> Found:
+    return gateway_configuration.litellm(d, text, file, approved, place) if _is_litellm(d) else agentgateway(d, text, file) if is_agentgateway(d) else Found()
 
 
 def _is_litellm(d: dict) -> bool:
@@ -91,7 +92,8 @@ class Folder:
             try:
                 with deadline(SECONDS):
                     found = self.one(p, rel)
-                self.found += found
+                self.found += [x for x in found if x.rule != "G036"]
+                self.missed += [(x.file, f"{x.title}：{x.evidence}") for x in found if x.rule == "G036"]  # a part of a file, for example one MCP server
             except Other:
                 self.odd += 1
             except Slow:
@@ -140,7 +142,7 @@ class Folder:
         return self.document(deployment_boundary.manifests(docs), text, p, rel)
 
     def document(self, docs: list[dict], text: str, p: Path, rel: str) -> Found:
-        f, kind = Found(), ""
+        f, kind, place = Found(), "", Place(p, self.root, len(self.files) == 1)
         manifests = [d for d in docs if d.get("apiVersion") and d.get("kind")]
         if p.name in ("Chart.yaml", "kustomization.yaml", "kustomization.yml"):
             return f
@@ -155,14 +157,16 @@ class Folder:
             kind = "Compose"
             f += deployment_boundary.compose(text, rel)
         for d in docs:
-            if more := _gateway(d, text, rel, self.approved) if not manifests else []:
+            if more := _gateway(d, text, rel, self.approved, place) if not manifests else []:
                 kind = "网关配置"
                 f += more
             if manifests or kind == "Compose":
-                for img, env, cmd, name, ln, complete in gateway_configuration.running(d, text):
+                for img, env, cmd, name, ln, complete, unread in gateway_configuration.running(d, text, place):
                     if gateway_configuration.GATEWAY_IMAGE.search(img):
                         # deploy and gwaudit both report a sample password; the versions come from the vulnerability data
-                        f += [x for x in gateway_configuration.image(img, env, rel, name, ln, cmd, complete, {"malicious": [], "minimum": "", "data": self.data}) if x.rule not in ("G021", "G022")]
+                        f += [x for x in gateway_configuration.image(img, env, rel, name, ln, cmd, complete, {"malicious": [], "minimum": "", "data": self.data}, unread) if x.rule not in ("G021", "G022")]
+        if gateway_configuration.uses_database(docs, text, place) and gateway_configuration.ALSO_IN_DATABASE not in self.notes:
+            self.notes.append(gateway_configuration.ALSO_IN_DATABASE)
         if not kind and (re.search(r"(^|[-_.])values([-_.]|$)", p.stem) or p.stem.startswith("values")) and p.suffix in YAML:
             kind = "Helm values"
             f += values(docs, text, rel)
