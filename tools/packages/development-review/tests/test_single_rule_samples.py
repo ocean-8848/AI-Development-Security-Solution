@@ -104,6 +104,7 @@ async function login() {
   const access_token = data.access_token
   this.password = password;
   child.exec(cmd => cmd)
+  if (el.innerHTML == x) return
 }
 </script>
 <style>
@@ -124,6 +125,7 @@ digest = hashlib.sha1(body, usedforsecurity=False)
 session['quiz'] = random.choice(QUIZZES)
 def exec(self): pass
 """,
+    "src/a.js": "class A {\n  exec(cmd) { }\n  exec(cmd, done) {\n  }\n}\n",
     "tests/test_login.py": """def test_login(client):
     assert client.post('/login', json={'username': 'ann', 'password': 'password123'}).status_code == 200
 """,

@@ -770,7 +770,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | LiteLLM 的 `mcp_servers` 和 `include` 的文件会检查。没有安装 `component-trust`、文件读不到或结构不对时，只有这一部分转人工。明文凭证不论长短都报告（M003，高） | 使用 LiteLLM 的团队 | 安装 `configuration-checks[scanner]`；把凭证改为 `os.environ/<变量名>` |
 | `endpoint-inventory fleet` 在批次中有没有读到的内容时也返回 1。以前只有整台设备未知，或组件要人看时才返回 1 | 按退出码判断的定时任务 | 看结果中的 `problems` |
 | `endpoint-inventory affected` 查浏览器插件的编号，或带空格的显示名称时，只有采集器上报的设备列为"不能确定"。采集器不读浏览器 | 用查询结果判断有没有影响的人 | 用 `--fleetdm` 并入 Fleet 的结果，再按编号查 |
-| G019、G038 和 MCP 发现的文字变了，已接受的条目可能重新出现 | 用 `configuration-checks repository --baseline` 的团队 | 看过后重新登记 |
+| G019、G038 和 MCP 发现的文字变了，已接受的条目可能重新出现 | 用 `configuration-checks repository <仓库> --baseline <文件>` 的团队 | 看过后重新登记 |
 | `configuration-checks deployment …` 检查任意资源中的 Pod，例如 RayCluster、InferenceService 和 Argo Workflow；读不出 Pod 的种类转人工（B028）。Workflow 改变所引用模板的 Pod，或者一个清单超过 500 个 Pod 时，也转人工 | 用 Kubernetes 运行 AI 的团队 | 按提示修正；把引用的 WorkflowTemplate 和 ServingRuntime 放在同一目录检查 |
 | `configuration-checks deployment …` 和 `configuration-checks repository` 读取 `kustomization.yaml`。其中的 Helm chart、远程资源和 JSON 补丁转人工（B028）。以前跳过，所以有的仓库从通过变为需要人看 | 使用 Kustomize 的团队 | 先运行 `kustomize build`，再检查输出的文件 |
 | 基线文件中的 `extra` 和最外层的 `bedrock` 报错（退出码 3）。以前接受，但是没有作用 | 写过这两项的管理员 | 删除 `extra`，把其中的设置另外下发；把 `bedrock` 移到 `login` 中 |
@@ -778,7 +778,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `deploy/install-standard.sh` 在复制失败、目标是目录，或基线目录中缺少需要的 `tool-call-norms.yaml` 时停止，返回失败，不安装托管设置。以前会显示"已安装" | 用这个脚本下发的设备管理 | 看策略日志中的原因，重新生成基线目录后再运行 |
 | `development-review prototype …` 也用编码规范检查，把模型回答交给 Shell 或 SQL 时不通过。能认出更多直接的写法，例如 `exec(answer)`、`outerHTML` 和 `insertAdjacentHTML`，也检查 `.htm` 文件 | 检查原型的团队 | 按文件和行修改 |
 | 自带的示例编码规范改了 CS02、CS09 和 CS10 的检查规则。用 MD5 计算 ETag，或写明 `usedforsecurity=False`，不再提示 | 直接使用示例规范的电脑 | 重新下发。重新下发之前，结果中不再写"与工具自带的示例相同"。公司自己的规范不受影响 |
-| Agent 运行 `git commit` 和 `git push` 之前，Hook 检查将要发出的新增内容、提交说明和标签说明。真实厂商格式的密钥和有内容的私钥，拒绝。网址中的密码、JWT、`Authorization` 头、代码中的密码，以及用注释关闭了检查的行，询问。Codex 不能询问，所以都拒绝 | 使用 `coding-agent-hooks` 的开发者 | 从文件和还没有推送的提交中去掉密钥。写文件、撤回改动、改写提交、提交和推送，分成几条命令运行 |
+| Agent 运行 `git commit` 和 `git push` 之前，Hook 检查将要发出的新增内容、提交说明和标签说明。真实厂商格式的密钥和有内容的私钥，拒绝。网址中的密码、JWT、`Authorization` 头、代码中的密码，以及用注释关闭了检查的行，询问。同一行中先改写历史或合并，或者分支名写成变量时，查看所有还没有推送的提交，有发现就询问；当前分支上的真实密钥仍然拒绝。Codex 不能询问，所以都拒绝 | 使用 `coding-agent-hooks` 的开发者 | 从文件和还没有推送的提交中去掉密钥。写文件、撤回改动、改写提交、提交和推送，分成几条命令运行 |
 | 审计日志的末尾被删掉、文件被清空或换成旧的副本时，校验不通过（退出码 2），检测产生严重告警 UC-00，标题改为"审计日志被修改或缺少记录" | 保存审计日志的主机；按标题匹配告警的系统 | 有意轮换或恢复以后，由管理员或安全人员在终端运行 `tool-gateway policy verify --accept <原因> --by <人员>`。看过上次和现在的条数，再输入 `accept`；其他输入都是"未接受"（退出码 2）。它不能放进无人值守的脚本，Hook 也拒绝 Agent 运行它 |
 | 检查命令读到空内容时不再回答"通过"：空文件和空的标准输入报错（退出码 3），空目录写"没有内容可检查"（退出码仍是 0） | 用这些命令的脚本 | 先确认文件已经生成；空目录的结果不能用于 `ai-asset-registry record-check …` |
 | 两个提交之间没有改动时，`development-review changes …` 和 `development-review merge-request run …` 报错（退出码 3），以前是 0；`incident-response detection ingest …` 读到空文件时也报错 | 用这些命令的流水线和定时任务 | 先取到最新的目标分支。没有外部事件时，不运行导入 |

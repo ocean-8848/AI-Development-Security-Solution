@@ -11,6 +11,7 @@ import sys
 import time
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 
 from human_approval import reviewers
@@ -839,6 +840,14 @@ def _confirm(state: State, audit: Audit, agent: str, wait: float | None = None) 
     return 0 if ok else 1
 
 
+def _log_line(audit: Audit, n: int) -> str | None:
+    """Hash of line n of the log. In a chain that is whole, the same hash at the same place means the same lines before it. None: there is no such line."""
+    if not audit.path.exists():
+        return None
+    with open(audit.path, "rb") as f:
+        return next((sha(line.rstrip(b"\n")) for line in islice(f, n - 1, n)), None)
+
+
 def accept_log(audit: Audit, reason: str) -> str:
     """After a rotation or a restore: the log that is there now is the one to compare with. A chain that is broken inside the file stays broken.
     "" when the person does not agree. A terminal alone is no yes, script(1) gives one to an agent, so a person reads both counts and types a word.
@@ -852,8 +861,12 @@ def accept_log(audit: Audit, reason: str) -> str:
     n, broken = audit.verify(compare=False)  # bad says that it is not the log of the last time; this is the chain alone
     if broken:
         raise reviewers.PeopleError(f"审计日志{broken_text(n, broken)}。文件里的链条断裂不能接受：先换成完整的副本，或者移走这个文件")
+    read = _log_line(audit, n) if n else ""
     if not reviewers.human_confirms("accept", f"⚠️  审计日志上次校验时有 {was[0]} 条，现在有 {n} 条，缺少或换过的记录以后不再报告。原因：{printable(reason, 400)}"):
         return ""
+    # The yes is for the log whose count the person read. Other programs may have written more lines since then, but none of those may be gone or changed
+    if n and (read is None or _log_line(audit, n) != read) or audit.verify(compare=False)[1]:
+        raise reviewers.PeopleError("日志在确认期间变了，没有接受。请重新运行")
     reviewers.record_approval("audit_log", "audit.jsonl", who, "gate", entries=n, expected=was[0], tail=was[1], reason=printable(reason, 400))
     start_audit_again()
     return printable(reason, 400)
