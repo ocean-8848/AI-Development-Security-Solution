@@ -7,7 +7,6 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import math
 import re
 import time
 
@@ -25,9 +24,11 @@ CREATE TABLE IF NOT EXISTS verdict_imports(issuer TEXT PRIMARY KEY, made REAL, c
 ROLES = ("security", "admin")
 STRICT = {"PASS": 0, "REVIEW": 1, "REJECT": 2}
 SAYS = {"PASS": "通过", "REVIEW": "需要人工评审", "REJECT": "不通过"}
+TEXTS = ("package", "version", "digest", "source", "rules", "reason")
 MAX_BYTES = 20_000_000
 MAX_AGE_DAYS = 30  # a computer that never imported cannot see that a file is a replay. Its age says so
 CLOCK_SECONDS = 300
+CLOCK_END = 1e11  # a time after it cannot be written as a date. JSON also allows Infinity and numbers with 400 digits
 ANY = "*"
 
 
@@ -42,19 +43,20 @@ def _public_key(text: str) -> Ed25519PublicKey:
     return Ed25519PublicKey.from_public_bytes(bytes.fromhex(text))
 
 
-def _entry(v: object) -> dict:
+def _entry(v: object, made: float) -> dict:
     """One verdict, with every field checked. The signature says who wrote it, not that this version can read it."""
-    text = lambda k, limit=300: isinstance(v.get(k), str) and len(v[k]) <= limit
-    ok = isinstance(v, dict) and v.get("kind") in ("package", "component", "refusal") and v.get("verdict") in tuple(STRICT) and type(v.get("at")) in (int, float) and math.isfinite(v["at"])
+    text = lambda k: isinstance(v.get(k), str)
+    ok = isinstance(v, dict) and v.get("kind") in ("package", "component", "refusal") and v.get("verdict") in tuple(STRICT) and type(v.get("at")) in (int, float) and 0 <= v["at"] <= made + CLOCK_SECONDS
+    ok = ok and all(isinstance(v.get(k, ""), str) and len(v.get(k, "")) <= 300 for k in TEXTS) and type(v.get("model_looked", False)) is bool and isinstance(v.get("found", []), list)
     if ok and v["kind"] == "refusal":
         ok = text("package") and text("version") and text("reason") and v["package"] and v["version"] and v["verdict"] == "REJECT"
     elif ok:
-        ok = text("digest") and text("rules") and type(v.get("model_looked")) is bool and isinstance(v.get("found"), list) and all(isinstance(x, str) for x in v["found"])
+        ok = text("digest") and text("rules") and "model_looked" in v and "found" in v and all(isinstance(x, str) for x in v["found"])
         ok = ok and bool(re.fullmatch(r"[0-9a-f]{64}", v["digest"]) or v["kind"] == "package" and v["digest"] == "" and v["verdict"] == "REJECT")
         ok = ok and (v["kind"] == "component" or text("package") and text("version") and text("source") and bool(v["package"] and v["version"]))
     if not ok:
         raise ValueError("文件中有读不懂的结论，整份没有导入。两台电脑的 component-trust 版本可能不同，先升级")
-    return {"package": "", "version": "", "digest": "", "source": "", "rules": "", "reason": "", "model_looked": False, "found": []} | v
+    return dict.fromkeys(TEXTS, "") | {"model_looked": False, "found": []} | v
 
 
 def _open(text: str, public_key: str) -> tuple[float, list[dict]]:
@@ -68,14 +70,14 @@ def _open(text: str, public_key: str) -> tuple[float, list[dict]]:
         if doc["format"] != FORMAT:
             raise ValueError
         key.verify(signature, signed_bytes(payload))
+        inside = json.loads(payload)
     except InvalidSignature:
         raise ValueError("签名不对：不是这个公钥签的，或者内容被改过。没有导入") from None
     except (ValueError, KeyError, TypeError, RecursionError, binascii.Error):
         raise ValueError("不是完整的签名结论文件：没有签名、被截断，或者格式不同。没有导入") from None
-    inside = json.loads(payload)
-    if not isinstance(inside, dict) or type(inside.get("made")) not in (int, float) or not math.isfinite(inside["made"]) or not isinstance(inside.get("verdicts"), list):
+    if not isinstance(inside, dict) or type(inside.get("made")) not in (int, float) or not 0 <= inside["made"] <= CLOCK_END or not isinstance(inside.get("verdicts"), list):
         raise ValueError("文件中没有导出时间或结论。没有导入")
-    return inside["made"], [_entry(v) for v in inside["verdicts"]]
+    return inside["made"], [_entry(v, inside["made"]) for v in inside["verdicts"]]
 
 
 def take(text: str, public_key: str, name: str) -> dict:
@@ -135,10 +137,18 @@ def listing() -> list[dict]:
     return _select("1=1")
 
 
-def about_package(package: str, version: str, digest: str) -> list[dict]:
-    """What others said about it, the strictest first. As with the own results: a refusal holds for the name and version when nobody says which content it is, everything else for one content only.
+def warn_of_contents() -> bool:
+    """Whether others refused, or sent to a person, a content without a package name. Only the digest of the unpacked files finds it."""
+    return bool(_select("kind='component' AND verdict<>'PASS'"))
+
+
+def about_package(package: str, version: str, digests: list[str]) -> list[dict]:
+    """What others said about it, the strictest first. `digests`: that of the package file, or "", and those of the files in it.
+    As with the own results: a refusal holds for the name and version when nobody says which content it is, everything else for one content only.
     The same bad content under another name is still the same content."""
-    return _select("(kind='refusal' AND package=? AND version IN (?,?)) OR (digest<>'' AND digest=?) OR (kind='package' AND ?='' AND verdict='REJECT' AND package=? AND version=?)", package, version, ANY, digest, digest, package, version)
+    known = [d for d in digests if d]
+    return _select(f"(kind='refusal' AND package=? AND version IN (?,?)) OR digest IN ({','.join('?' * len(known)) or 'NULL'}) OR (kind='package' AND ? AND verdict='REJECT' AND package=? AND version=?)",
+                   package, version, ANY, *known, not known, package, version)
 
 
 def says(r: dict) -> str:

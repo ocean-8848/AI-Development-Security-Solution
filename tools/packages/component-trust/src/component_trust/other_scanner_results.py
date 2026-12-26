@@ -13,6 +13,7 @@ from inspection_runtime.data_types import Finding, Report, Severity, existing, p
 KIND = "other-scanner"
 MAX_BYTES = 20_000_000
 LEVELS = {"error": Severity.HIGH, "warning": Severity.MEDIUM, "note": Severity.LOW, "none": Severity.LOW}
+DECIDED = ("fail", "pass", "informational", "notApplicable")  # SARIF 2.1.0, 3.27.9
 
 
 def _dict(x: object) -> dict:
@@ -27,14 +28,16 @@ def _text(x: object, limit: int = 200) -> str:
     return printable(x, limit) if isinstance(x, str) else ""
 
 
-def _place(uri: str, root: Path) -> str | None:
-    """The file below `root` that a result is about. The other program writes the path from its own working directory or from the component."""
-    if not uri or urlsplit(uri).scheme:
-        return None
-    base = root.resolve() if root.is_dir() else root.resolve().parent
-    for p in (Path.cwd() / unquote(uri), base / unquote(uri)):
-        if ".." not in p.parts and p.is_file() and p.resolve().is_relative_to(base):
-            return str(p.resolve().relative_to(base))
+def _place(uri: str, base: Path, cwd: Path) -> str | None:
+    """The file below `base` that a result is about. The other program writes the path from its own working directory or from the component."""
+    try:
+        if not uri or urlsplit(uri).scheme:
+            return None
+        for p in (cwd / unquote(uri), base / unquote(uri)):
+            if ".." not in p.parts and p.is_file() and p.resolve().is_relative_to(base):
+                return str(p.resolve().relative_to(base))
+    except (ValueError, OSError):  # no address, or no name that a file can have
+        pass
     return None
 
 
@@ -50,8 +53,22 @@ def _run(run: dict, root: Path, report: Report) -> None:
         gap("它报告了运行错误")
     if not isinstance(results, list):
         return gap("文件中没有结果")
-    if not results and not (calls and _list(run.get("artifacts"))):
-        gap("没有发现，也没有写读了哪些文件，不能证明检查过")
+    base, cwd = root.resolve() if root.is_dir() else root.resolve().parent, Path.cwd()
+    places: dict[str, str | None] = {}  # many results are about one file
+
+    def place_of(location: object) -> str | None:
+        uri = _dict(location).get("uri")
+        if not isinstance(uri, str):
+            return None
+        if uri not in places:
+            places[uri] = _place(uri, base, cwd)
+        return places[uri]
+    if not results:  # only the list of what it read can say that it looked, and only when that is here
+        seen = [place_of(_dict(a).get("location")) for a in _list(run.get("artifacts"))]
+        if not calls or not (root.resolve().name in seen if root.is_file() else any(seen)):
+            gap("没有发现，也没有写它读了这里的哪些文件，不能证明检查过")
+        elif None in seen:
+            report.gaps.append(f"{name} 读的文件中有 {seen.count(None)} 个不在这里：它检查的可能是另一份内容")
     elsewhere = silenced = 0
     for r in results:
         if not isinstance(r, dict):
@@ -60,11 +77,13 @@ def _run(run: dict, root: Path, report: Report) -> None:
         rule = r.get("ruleId") if isinstance(r.get("ruleId"), str) else ""
         level = r.get("level", default.get(rule) or "warning")
         severity = LEVELS.get(level, Severity.MEDIUM) if isinstance(level, str) else Severity.MEDIUM
+        if r.get("kind", "fail") not in DECIDED:  # "review" and "open", always with the level "none": the tool leaves the decision to a person
+            severity = max(severity, Severity.MEDIUM)
         if r.get("suppressions") and severity > Severity.LOW:  # its policy may come from the repository that is checked. A person decides, and not that file
             severity, silenced = Severity.MEDIUM, silenced + 1
         at = _dict(_dict(next(iter(_list(r.get("locations"))), None)).get("physicalLocation"))
         uri, line = _dict(at.get("artifactLocation")).get("uri"), _dict(at.get("region")).get("startLine")
-        place = _place(uri, root) if isinstance(uri, str) else None
+        place = place_of(at.get("artifactLocation"))
         elsewhere += place is None
         report.findings.append(Finding(f"{name}/{_text(rule, 80) or '没有编号'}", severity, f"{name} 的发现", printable(place or _text(uri) or "-"), line if type(line) is int and line > 0 else 1,
                                        _text(_dict(r.get("message")).get("text")), "SCM-03", KIND))

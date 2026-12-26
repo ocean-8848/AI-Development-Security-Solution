@@ -45,6 +45,13 @@ def test_levels(read, level, want):
     assert r.verdict == want and r.findings[0].rule == "skill-scanner/DATA_EXFIL" and (r.findings[0].file, r.findings[0].line) == ("SKILL.md", 3)
 
 
+@pytest.mark.parametrize("kind,want", [("review", Verdict.REVIEW), ("open", Verdict.REVIEW), ("strange", Verdict.REVIEW), (5, Verdict.REVIEW), ("pass", Verdict.PASS), ("informational", Verdict.PASS), ("notApplicable", Verdict.PASS)])
+def test_a_result_that_the_tool_did_not_decide_goes_to_a_person(read, kind, want):
+    """SARIF 2.1.0, 3.27.9: with these kinds the level is always none."""
+    assert read(cisco(result("none", kind=kind))).verdict == want
+    assert read(cisco(result("error", kind=kind))).verdict == Verdict.REJECT
+
+
 def test_a_missing_level_comes_from_the_rule(read):
     r = result()
     del r["level"]
@@ -68,6 +75,21 @@ def test_no_results_with_a_list_of_what_was_read_is_a_result(read):
     seen = [{"location": {"uri": "SKILL.md"}}]
     assert read(cisco(artifacts=seen)).verdict == Verdict.PASS
     assert read(cisco(artifacts=seen, invocations=[])).verdict == Verdict.REVIEW
+    assert read(cisco(artifacts=seen), GOOD / "SKILL.md").verdict == Verdict.PASS
+
+
+@pytest.mark.parametrize("seen", [[None], [{}], ["SKILL.md"], [{"location": None}], [{"location": {"uri": 5}}], [{"location": {"uri": "other/x.py"}}], [{"location": {"uri": "file:///etc/passwd"}}], [{"location": {"uri": "."}}]])
+def test_a_list_that_names_no_file_from_here_proves_nothing(read, seen):
+    r = read(cisco(artifacts=seen))
+    assert r.verdict == Verdict.REVIEW and "没有发现" in r.gaps[0]
+
+
+def test_a_list_with_files_from_elsewhere_or_without_the_checked_file(read, tmp_path):
+    r = read(cisco(artifacts=[{"location": {"uri": "SKILL.md"}}, {"location": {"uri": "other/x.py"}}]))
+    assert r.verdict == Verdict.REVIEW and "不在这里" in r.gaps[0]
+    for name in ("README.md", "run.sh"):
+        (tmp_path / name).write_text("x")
+    assert read(cisco(artifacts=[{"location": {"uri": "run.sh"}}]), tmp_path / "README.md").verdict == Verdict.REVIEW, "it read the file beside it"
 
 
 def test_a_failed_run_keeps_what_it_found(read):
@@ -84,6 +106,18 @@ def test_a_result_about_a_file_that_is_not_here(read):
     assert r.verdict == Verdict.REVIEW and "不在这里" in r.gaps[0]
     assert read(cisco(result("note", uri="file:///etc/passwd"))).verdict == Verdict.REVIEW
     assert read(cisco(result("note", uri="../changelog/SKILL.md"))).verdict == Verdict.REVIEW
+
+
+@pytest.mark.parametrize("uri", ["x" * 5000, "a/" * 3000, "http://[", "a\x00b", "%00"])
+def test_a_strange_path_does_not_hide_the_other_findings(read, uri):
+    r = read(cisco(result("note", uri=uri), result("error")))
+    assert r.verdict == Verdict.REJECT and len(r.findings) == 2 and "不在这里" in r.gaps[0]
+
+
+def test_a_path_is_looked_up_once(read, monkeypatch):
+    asked, real = [], other_scanner_results._place
+    monkeypatch.setattr(other_scanner_results, "_place", lambda uri, *a: asked.append(uri) or real(uri, *a))
+    assert len(read(cisco(*[result("note")] * 50)).findings) == 50 and len(asked) == 1
 
 
 def test_its_text_cannot_write_to_the_terminal(read, capsys):

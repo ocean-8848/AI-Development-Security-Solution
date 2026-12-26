@@ -16,8 +16,9 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.bounded_download import PackageError
 from inspection_runtime.cli_support import llm_option
-from inspection_runtime.data_types import Report, Severity, printable
+from inspection_runtime.data_types import Report, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
+from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.package_reference import exact, package_name, split_spec
 from . import imported_verdicts, package_fetch
 from .component_scan import NOT_JUDGED, revision, scan_path
@@ -25,11 +26,13 @@ from .component_scan import NOT_JUDGED, revision, scan_path
 SCHEMA = """CREATE TABLE IF NOT EXISTS package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version));
 CREATE TABLE IF NOT EXISTS package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version));
 CREATE TABLE IF NOT EXISTS package_content_verdicts(package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version, digest, source));
+CREATE TABLE IF NOT EXISTS package_unpacked_contents(digest TEXT, content TEXT, PRIMARY KEY(digest, content));
 CREATE TABLE IF NOT EXISTS package_acceptances(package TEXT, version TEXT, digest TEXT, person TEXT, until REAL, at REAL, PRIMARY KEY(package, version, digest));
 INSERT OR IGNORE INTO package_content_verdicts SELECT CASE WHEN package LIKE 'npm:%' THEN lower(package) ELSE package END, version, digest,
  CASE WHEN package LIKE 'npm:%' THEN 'https://registry.npmjs.org' ELSE 'https://pypi.org' END,
  CASE WHEN verdict='PASS' AND reasons<>'[]' THEN 'REVIEW' ELSE verdict END, reasons, llm, rules, at FROM package_verdicts;
 UPDATE OR REPLACE package_refusals SET package=lower(package) WHERE package LIKE 'npm:%' AND package<>lower(package)"""  # package_verdicts: written by the version before, one result for each name and version. A PASS with reasons was a person's yes without an end
+# package_unpacked_contents: the digest of a package file, and that of the files in it. PyPI has several files for one version, and more can come later, so one digest can have several contents
 ECOSYSTEMS = ("npm", "pypi")
 ANY = "*"
 ROLES = ("security", "admin")
@@ -49,7 +52,11 @@ def lookup(eco: str, name: str, version: str | None, digest: str = "", source: s
     A result of older rules is unchecked again when it was good; a bad one stays bad until somebody checks it again.
     A verdict of another computer (imported_verdicts.py) can only make the answer stricter, and the first reason names whose it is."""
     out = _own(eco, name, version, digest, source)
-    others = imported_verdicts.about_package(out["package"], out["version"], digest)
+    contents = _contents(digest)
+    others = imported_verdicts.about_package(out["package"], out["version"], [digest, *contents])
+    if out["state"] == "pass" and not contents and imported_verdicts.warn_of_contents():
+        # a result of the version before: whether it is one of the contents that others warn of, nobody can say
+        out |= {"state": "unchecked", "reasons": ["以前的检查没有记下解包后的内容，不能和导入的结论比较。用 package check 重新检查", *out["reasons"]]}
     if not others:
         return out
     worst, text = others[0]["verdict"], imported_verdicts.says(others[0])
@@ -88,6 +95,14 @@ def _own(eco: str, name: str, version: str | None, digest: str = "", source: str
     return out
 
 
+def _contents(digest: str) -> list[str]:
+    """What was in this package file when it was checked here."""
+    if not digest:
+        return []
+    with db(SCHEMA) as con:
+        return [r["content"] for r in con.execute("SELECT content FROM package_unpacked_contents WHERE digest=?", (digest,))]
+
+
 def _accepted(package: str, version: str | None, digest: str) -> dict | None:
     """The acceptance that counts now: its time is not over, and who gave it is still here and may still give it."""
     with db(SCHEMA) as con:
@@ -106,12 +121,13 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
         return known  # refused by a person, there is nothing to look at
     with tempfile.TemporaryDirectory(prefix="adss-") as tmp:
         _, digest, findings = package_fetch.fetch(eco, name, version, Path(tmp))
+        if digest:  # before the early answer: others may have refused the same files in another archive, or as a folder
+            with db(SCHEMA) as con:
+                con.execute("INSERT OR IGNORE INTO package_unpacked_contents VALUES(?,?)", (digest, tree_digest(Path(tmp))))
         if digest and _own(eco, name, version, digest, source)["state"] != "unchecked":  # a review of another computer does not replace the scan here
             return lookup(eco, name, version, digest, source)
         r = scan_path(Path(tmp), "package", llm) if digest else Report(package, "package", "")
-    others = [f for f in r.findings if f.engine == "imported"]  # about the unpacked content. Kept in the table, they would become a result of this computer
-    r.findings = [f for f in r.findings if f.engine != "imported"]
-    r.findings += findings
+    r.findings = [f for f in r.findings if f.engine != "imported"] + findings  # kept in the table, a verdict of somebody else would become a result of this computer. lookup() adds it
     with db(SCHEMA) as con:
         if digest and con.execute("SELECT 1 FROM package_content_verdicts WHERE package=? AND version=? AND source=? AND digest NOT IN (?,'')", (package, version, source, digest)).fetchone():
             r.gaps.append("同一来源的同一版本以前是另一份内容。由人核对为什么变了")
@@ -122,8 +138,6 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
     out = lookup(eco, name, version, digest, source)
     if out["state"] == "unchecked":  # The model did not answer: the next question starts again, and until then a person decides
         out |= {"state": "review", "reasons": reasons}
-    if others and out["state"] != "reject":
-        out |= {"state": "reject" if max(f.severity for f in others) >= Severity.HIGH else "review", "reasons": [*(f.title for f in others), *out["reasons"]]}
     return out
 
 

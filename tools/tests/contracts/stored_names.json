@@ -95,6 +95,7 @@
   "package_acceptances(package TEXT, version TEXT, digest TEXT, person TEXT, until REAL, at REAL, PRIMARY KEY(package, version, digest))",
   "package_content_verdicts(package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version, digest, source))",
   "package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version))",
+  "package_unpacked_contents(digest TEXT, content TEXT, PRIMARY KEY(digest, content))",
   "package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version))",
   "payment_addresses(address TEXT PRIMARY KEY, note TEXT, by TEXT, at REAL)",
   "people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,\n active INTEGER DEFAULT 1)",

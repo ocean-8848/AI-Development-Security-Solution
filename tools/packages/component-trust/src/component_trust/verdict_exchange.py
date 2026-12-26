@@ -50,8 +50,8 @@ def arguments(p) -> None:
             print(export(a.by))
         elif a.action == "public-key":
             print(own_key())
-        elif a.action == "import":
-            r = imported_verdicts.take(a.file.read_text("utf-8"), a.public_key, a.name)
+        elif a.action == "import":  # a damaged character breaks the signature, and take() says so
+            r = imported_verdicts.take(a.file.read_text("utf-8", "replace"), a.public_key, a.name)
             print(f"已导入 {a.name} 的结论：不通过 {r['reject']} 条，需要评审 {r['review']} 条，通过 {r['pass']} 条（只作参考，本机仍要检查）" + (f"。较早的 {r['kept']} 条继续有效" if r["kept"] else ""))
         elif a.action == "forget":
             reviewers.login(a.by)
