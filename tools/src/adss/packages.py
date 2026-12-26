@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -19,6 +20,7 @@ from .models import Finding, Severity
 MAX_DOWNLOAD = 50_000_000
 MAX_UNPACKED = 200_000_000
 NEW_DAYS = 30
+MAX_FILES = 6  # archives of one version: the source, the general wheel, and some for one platform
 _HOSTS = {"registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
 
 
@@ -75,6 +77,15 @@ def _unpack(data: bytes, filename: str, dest: Path) -> None:
                 t.extract(m, dest, filter="data")
 
 
+def _checked_unpack(data: bytes, url: str, dest: Path) -> None:
+    try:
+        _unpack(data, url, dest)
+    except (OSError, EOFError, RuntimeError, NotImplementedError, ValueError, tarfile.TarError, zipfile.BadZipFile, zlib.error) as e:
+        if isinstance(e, PackageError):
+            raise
+        raise PackageError(f"无法下载或解包：{type(e).__name__}") from e
+
+
 def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, str, list[Finding]]:
     """Return (resolved version, sha256, reputation findings). Code is unpacked to dest, never executed."""
     if not re.fullmatch(r"(@[\w.-]+/)?[\w.-]+", name):
@@ -92,7 +103,9 @@ def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, st
             meta = json.loads(_get(f"https://pypi.org/pypi/{name}/json", 80_000_000))
             version = version or meta["info"]["version"]
             files = meta["releases"][version]
-            pick = next((f for f in files if f["packagetype"] == "sdist"), files[0])
+            # pip and uv install a wheel when one fits, and the newest wheel need not match the source archive.
+            files = sorted(files, key=lambda f: (f["packagetype"] != "sdist", not f["filename"].endswith("-any.whl"), f.get("size") or 0))
+            pick = files[0]
             url = pick["url"]
             created = min(f["upload_time_iso_8601"] for r in meta["releases"].values() for f in r)
             check = lambda d: hashlib.sha256(d).hexdigest() == pick["digests"]["sha256"]
@@ -110,7 +123,25 @@ def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, st
         data = _get(url, MAX_DOWNLOAD)
         if not check(data):
             raise PackageError("哈希与仓库声明不一致")
-        _unpack(data, url, dest)
-    except (OSError, tarfile.TarError, zipfile.BadZipFile) as e:
+    except OSError as e:
         raise PackageError(f"无法下载或解包：{type(e).__name__}") from e
+    if eco == "npm" or len(files) == 1:
+        _checked_unpack(data, url, dest)
+        return version, hashlib.sha256(data).hexdigest(), out
+    left = MAX_DOWNLOAD
+    skipped = 0
+    for i, f in enumerate(files):  # each file in its own directory, so that none hides another
+        if i and (i >= MAX_FILES or (f.get("size") or MAX_DOWNLOAD) > left):
+            skipped += 1
+            continue
+        try:
+            body = data if i == 0 else _get(f["url"], left)
+        except OSError as e:
+            raise PackageError(f"无法下载或解包：{type(e).__name__}") from e
+        if hashlib.sha256(body).hexdigest() != f["digests"]["sha256"]:
+            raise PackageError("哈希与仓库声明不一致")
+        left -= len(body)
+        _checked_unpack(body, f["url"], dest / f"{i}-{PurePosixPath(f['filename']).name}")
+    if skipped:
+        out.append(Finding("P004", Severity.MEDIUM, "同一版本的部分安装文件没有审查", ref, 1, f"{len(files)} 个中有 {skipped} 个", "SCM-03"))
     return version, hashlib.sha256(data).hexdigest(), out

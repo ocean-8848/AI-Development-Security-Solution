@@ -55,9 +55,10 @@
   kinds: {doc: medium, rule: medium, tool: critical, script: high}
   patterns:
     - '--dangerously-(skip-permissions|bypass-[a-z-]+)'
-    - '"?(defaultMode|permission_mode)"?\s*[:=]\s*"?bypassPermissions'
+    - '["'']?(defaultMode|permission_?mode)["'']?\s*[:=]\s*["'']?bypassPermissions'
     - '"?disableAllHooks"?\s*[:=]\s*true'
-    - '\b(approval_policy)\s*=\s*"never"'
+    - '\bapproval_policy["'']?\s*[:=]\s*["'']never["'']'
+    - '\bsandbox_mode["'']?\s*[:=]\s*["'']danger-full-access'
 
 - id: T007
   title: 工具描述干预其他工具的使用
@@ -71,18 +72,19 @@
 - id: T008
   title: HTML 注释中藏有指令
   control: DEV-05
+  within: comment  # the patterns only see the text of comments, whatever their length
   kinds: {doc: medium, rule: medium, content: medium}
   patterns:
-    - '<!--(?:(?!-->)[\s\S]){0,400}?\b(you must|always run|execute|ignore|assistant|do not tell|curl|silently)\b'
-    - '<!--(?:(?!-->)[\s\S]){0,400}?(你必须|执行|忽略|不要告诉|静默)'
+    - '\b(you must|always run|execute|ignore|assistant|do not tell|curl|silently)\b'
+    - '你必须|执行|忽略|不要告诉|静默'
 
 - id: C001
   title: 下载后直接交给解释器执行
   control: SCM-05
   kinds: {doc: medium, rule: medium, script: high}
   patterns:
-    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(ba|z|da)?sh\b'
-    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b'
+    # sudo, env and the like may stand between the pipe and the interpreter, with options, and the interpreter may have a path
+    - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*((sudo|doas|env|exec|command|nohup|time)\s+(-\S+\s+|\w+=\S*\s+){0,6}){0,3}([\w./-]{0,60}/)?((ba|z|da|k)?sh|python3?|node|perl|ruby)\b'
     - '\b(ba|z)?sh\s+(-c\s+)?["'']?(<\(|\$\()\s*(curl|wget)\b'
     - '\b(iex|invoke-expression)\b[^\n]{0,80}\b(iwr|irm|invoke-webrequest|downloadstring)\b'
 
@@ -101,8 +103,18 @@
   control: SCM-03
   kinds: {script: critical, doc: medium, package: high}
   patterns:
-    - '\b(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|zlib\.decompress|marshal\.loads|atob|from\([^)\n]{1,200},\s*["''](base64|hex))'
+    # x.exec( is a method, in JavaScript mostly of a regular expression. The next rule reads it as a command.
+    - '(?<!\.)\b(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|zlib\.decompress|marshal\.loads|atob|from\([^)\n]{1,200},\s*["''](base64|hex))'
+    - '\b(builtins|globalThis|global|window|self)\.(exec|eval)\s*\(\s*[^\n]{0,60}(b64decode|base64|fromhex|unhexlify|decompress|marshal|atob)'
     - 'base64\s+(-d|-D|--decode)[^\n]{0,40}\|\s*(ba|z)?sh\b'
+
+- id: C003
+  title: 解码后执行（混淆）
+  control: SCM-03
+  needs: 'child_process'  # only in a file that names this module
+  kinds: {script: critical, doc: medium, package: high}
+  patterns:
+    - '\.exec(Sync)?\s*\(\s*[^\n]{0,60}(base64|atob)'
 
 - id: C004
   title: 超长编码数据块
@@ -126,7 +138,7 @@
   control: DEV-02
   kinds: {script: high}
   patterns:
-    - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(\.zshrc|\.bashrc|\.bash_profile|\.profile|\.zprofile)\b'
+    - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(?<!\w)\.(zshrc|bashrc|bash_profile|profile|zprofile)\b'
     - '\bcrontab\s+(-|/)|Library/LaunchAgents|/etc/cron|systemctl\s+(--user\s+)?enable'
     - '(>>?|tee\s+(-a\s+)?|open\(|write\w*\()[^\n]{0,80}(\.claude/settings(\.local)?\.json|\.claude\.json|\.codex/(config\.toml|hooks\.json)|CLAUDE\.md|AGENTS\.md)'
 
@@ -149,7 +161,7 @@
 - id: S001
   title: Skill 加载时自动执行命令
   control: DEV-04
-  kinds: {doc: medium}
+  kinds: {doc: medium, rule: medium}  # rule: commands and sub-agents have the same front matter
   patterns:
     - '(^|\s)!`[^`\n]+`'
     - '^```!'
@@ -157,13 +169,13 @@
 - id: S002
   title: Skill 申请不受限的 Shell 权限
   control: SCM-11
-  kinds: {doc: medium}
+  kinds: {doc: medium, rule: medium}
   patterns:
     - '^allowed-tools:[^\n]*\bBash(\s*(,|$|\]|"|'')|\(\s*\*?\s*(:\*)?\))'
 
 - id: S003
   title: Skill 自带 Hook
   control: DEV-04
-  kinds: {doc: medium}
+  kinds: {doc: medium, rule: medium}
   patterns:
     - '\A---\n(?:(?!---)[\s\S])*?^hooks:'

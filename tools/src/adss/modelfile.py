@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import io
 import json
+import os
 import pickletools
 import re
 import struct
@@ -11,7 +12,8 @@ import unicodedata
 import zipfile
 from pathlib import Path
 
-from .checks import CRIT, HIGH, LOW, MED, Found, command, files
+from .checks import CRIT, HIGH, LOW, MED, Found, command
+from .models import SKIP_DIRS
 
 PICKLE_EXT = (".pkl", ".pickle", ".pt", ".pth", ".bin", ".ckpt", ".joblib", ".dill", ".npy", ".npz")
 # Names that a plain weight file needs. Everything else is refused: lists of bad names keep failing (see the CVEs of picklescan and fickling).
@@ -146,9 +148,16 @@ def keras_config(text: str, whole: bool = True) -> list[tuple[str, str]]:
             return [("L002", "config.json 不是有效的 JSON")]
     else:
         dec = json.JSONDecoder()
-        for m in list(re.finditer(r'\{\s*"', text))[:2000]:
+        tried, end = 0, 0
+        for m in re.finditer(r'\{\s*"', text):
+            if m.start() < end:
+                continue  # inside an object that is already read
+            tried += 1
+            if tried > 2000:  # more than a real file has
+                return [("L002", "JSON 片段过多，没有全部检查")]
             try:
-                docs.append(dec.raw_decode(text, m.start())[0])
+                doc, end = dec.raw_decode(text, m.start())
+                docs.append(doc)
             except (ValueError, RecursionError):
                 continue
     pairs = [p for d in docs for p in _walk_json(d)]
@@ -346,12 +355,16 @@ def _npy(f: Found, data: bytes, file: str) -> None:
         _pickle(f, data[start:], file)
 
 
+_IMPORTABLE = re.compile(r"[A-Za-z_]\w+(?:\.\w+)*", re.A)
+
+
 def _sniff_pickle(f: Found, d: bytes, file: str) -> None:
     """A member with no telling name: read it as pickle the way pickle.loads does (stops at STOP, ignores what follows,
     protocol 0 included). Raw tensor bytes rarely parse, so only a name outside the allowlist counts."""
-    names, complete = pickle_globals(d[:50_000_000])
+    names, complete = pickle_globals(d)  # it stops at the first byte that is not pickle, so raw tensors cost nothing
     bad = names - ALLOW
-    if bad and (complete or any(RUNS_CODE.match(m) for m, _ in bad)):
+    # Names that Python can import do not come up by chance in raw numbers. A list of bad modules would miss one.
+    if bad and (complete or any(_IMPORTABLE.fullmatch(m) and _IMPORTABLE.fullmatch(n) for m, n in bad)):
         _pickle(f, d, file)
 
 
@@ -397,6 +410,79 @@ def safetensors(data_head: bytes, size: int) -> list[str]:
     return []
 
 
+_GGUF_SIZE = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}  # 8 is a string, 9 an array
+
+
+def gguf_templates(h, size: int) -> list[str]:
+    """Every chat template of a GGUF file, read field by field the way the loader does: a search for the key would
+    find a decoy inside another value. Raises ValueError when the header cannot be read."""
+    def take(fmt: str):
+        n = struct.calcsize(fmt)
+        d = h.read(n)
+        if len(d) != n:
+            raise ValueError("文件头不完整")
+        return struct.unpack(fmt, d)
+
+    def skip(n: int) -> None:
+        if n < 0 or h.tell() + n > size:
+            raise ValueError("字段长度超出文件")
+        h.seek(n, 1)
+
+    def text() -> bytes:
+        n = take("<Q")[0]
+        if n > 20_000_000 or h.tell() + n > size:
+            raise ValueError("字符串长度无效")
+        return h.read(n)
+
+    def value(kind: int, depth: int = 0) -> None:
+        if kind == 8:
+            skip(take("<Q")[0])
+        elif kind == 9 and depth < 4:
+            inner, n = take("<IQ")
+            if inner in _GGUF_SIZE:
+                skip(n * _GGUF_SIZE[inner])
+            elif n > 5_000_000:
+                raise ValueError("数组过长")
+            else:
+                for _ in range(n):
+                    value(inner, depth + 1)
+        elif kind in _GGUF_SIZE:
+            skip(_GGUF_SIZE[kind])
+        else:
+            raise ValueError(f"未知的字段类型 {kind}")
+    h.seek(4)
+    version, _, count = take("<IQQ")
+    if version not in (2, 3) or count > 100_000:
+        raise ValueError("不支持的版本或字段数")
+    out = []
+    for _ in range(count):
+        key = text()
+        kind = take("<I")[0]
+        if key == b"tokenizer.chat_template" or key.startswith(b"tokenizer.chat_template."):  # named templates: .tool_use, .rag
+            if kind != 8:
+                raise ValueError("聊天模板不是字符串")
+            out.append(text().decode("utf-8", "replace"))
+        else:
+            value(kind)
+    return out
+
+
+# Formats this scanner cannot open. The first bytes decide, not the name.
+_CLOSED = {b"\x1f\x8b": "gzip", b"BZh": "bzip2", b"\xfd7zXZ\0": "xz", b"\x28\xb5\x2f\xfd": "zstd", b"7z\xbc\xaf": "7z", b"Rar!": "rar",
+           b"\x7fELF": "ELF 程序", b"MZ": "Windows 程序", b"\xcf\xfa\xed\xfe": "macOS 程序", b"\xca\xfe\xba\xbe": "macOS 程序"}
+
+
+def _templates(f: Found, templates: list[str], rel: str) -> None:
+    for t in templates:
+        if m := template_issue(t):
+            f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
+            break
+    for t in templates:
+        if m := template_payload(t):
+            f.add("L011", HIGH, "聊天模板中写有命令或网址，可能向 Agent 注入指令或工具调用", rel, m, "MDL-04")
+            break
+
+
 def scan(p: Path, rel: str) -> Found:
     f, ext = Found(), p.suffix.lower()
     size = p.stat().st_size
@@ -431,21 +517,20 @@ def scan(p: Path, rel: str) -> Found:
             for rule, ev in keras_config(d.decode("latin-1"), whole=False):
                 f.add(rule, HIGH, "Keras 配置让加载器运行代码（Lambda 层、序列化函数或自定义模块）", rel, ev, "MDL-04")
         elif ext == ".gguf":
-            d = head + h.read(50_000_000)
             if head[:4] != b"GGUF":
                 f.add("L003", HIGH, "不是 GGUF 文件", rel, head[:4], "MDL-04")
-            key = b"tokenizer.chat_template"
-            if (i := d.find(key)) >= 0:
-                j = i + len(key)
-                kind, n = struct.unpack("<IQ", d[j:j + 12]) if len(d) >= j + 12 else (0, 0)
-                if kind != 8 or j + 12 + n > len(d):  # 8 is the GGUF string type
-                    f.add("L002", HIGH, "无法读取 GGUF 中的聊天模板", rel, "", "MDL-04")
-                else:
-                    t = d[j + 12:j + 12 + n].decode("utf-8", "replace")
-                    if m := template_issue(t):
-                        f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
-                    if m := template_payload(t):
-                        f.add("L011", HIGH, "聊天模板中写有命令或网址，可能向 Agent 注入指令或工具调用", rel, m, "MDL-04")
+            else:
+                try:
+                    _templates(f, gguf_templates(h, size), rel)
+                except (ValueError, struct.error) as e:
+                    f.add("L002", HIGH, "无法读取 GGUF 的文件头，不能确认聊天模板是否安全", rel, e, "MDL-04")
+        else:
+            tar = h.seek(257) == 257 and h.read(5) == b"ustar"
+            if kind := next((v for k, v in _CLOSED.items() if head.startswith(k)), "tar" if tar else ""):
+                f.add("L004", MED, "不能打开这种格式，没有检查", rel, kind, "MDL-04")
+            elif size <= 500_000_000:
+                h.seek(0)
+                _sniff_pickle(f, h.read(), rel)  # protocol 0 has no fixed start
     return f
 
 
@@ -460,6 +545,9 @@ def archive(p: Path, rel: str) -> Found:
                 if i.file_size > 500_000_000:
                     if name.endswith((".pkl", ".pickle", ".npy", ".json")):
                         f.add("L004", MED, "内容过大，没有检查", where, i.file_size, "MDL-04")
+                    else:
+                        with z.open(i) as part:
+                            _sniff_pickle(f, part.read(50_000_000), where)
                     continue
                 d = z.read(i)
                 if d[:6] == b"\x93NUMPY":
@@ -481,42 +569,83 @@ def archive(p: Path, rel: str) -> Found:
     return f
 
 
+_WEIGHTS = (".safetensors", *PICKLE_EXT, ".h5", ".hdf5", ".keras", ".gguf")
+
+
+def _all_files(path: Path) -> tuple[list[Path], list[str]]:
+    """(files, gaps). Links to files are read: the Hugging Face cache is made of them."""
+    if path.is_file():
+        return [path], []
+    if not path.is_dir():
+        raise FileNotFoundError(path)
+    out, gaps = [], []
+    for cur, dirs, names in os.walk(path):
+        for d in sorted(dirs):
+            if d in SKIP_DIRS - {".git"} or (Path(cur) / d).is_symlink():
+                gaps.append(str((Path(cur) / d).relative_to(path)))
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for n in sorted(names):
+            if (p := Path(cur) / n).is_file():
+                out.append(p)
+            else:
+                gaps.append(str(p.relative_to(path)))
+        if len(out) > 5000:
+            raise ValueError("文件超过 5000 个，请缩小范围")
+    return out, gaps
+
+
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
-    f, n = Found(), 0
+    f, n, other = Found(), 0, []
     root = path if path.is_dir() else path.parent
-    for p in files(path, "*.safetensors", *[f"*{e}" for e in PICKLE_EXT], "*.h5", "*.hdf5", "*.keras", "*.gguf", "config.json",
-                   "tokenizer_config.json", "chat_template.json", "chat_template.jinja", "*.py"):
-        rel = str(p.relative_to(root))
-        if p.name == "config.json":
-            try:
-                d = json.loads(p.read_text("utf-8", "replace") or "{}")
-            except ValueError:
-                f.add("L002", HIGH, "config.json 不是有效的 JSON，不能确认是否安全", rel, "", "MDL-04")
-                d = None
-            if isinstance(d, dict) and d.get("auto_map"):
-                f.add("L009", MED, "模型需要 trust_remote_code：加载时运行仓库中的代码", rel, d["auto_map"], "MDL-04")
-        elif p.name in ("tokenizer_config.json", "chat_template.json", "chat_template.jinja"):
-            text = p.read_text("utf-8", "replace")
-            found = [text] if p.suffix == ".jinja" else templates_in(text)
-            if found is None:
-                f.add("L002", HIGH, "配置不是有效的 JSON，不能确认聊天模板是否安全", rel, "", "MDL-04")
-            for t in found or []:
-                if m := template_issue(t):
-                    f.add("L007", HIGH, "聊天模板试图离开模板沙箱", rel, m, "MDL-04")
-                    break
-            for t in found or []:
-                if m := template_payload(t):
-                    f.add("L011", HIGH, "聊天模板中写有命令或网址，可能向 Agent 注入指令或工具调用", rel, m, "MDL-04")
-                    break
-        elif p.suffix == ".py":
+    found, gaps = _all_files(path)
+    for g in gaps:
+        f.add("L004", MED, "没有检查这个目录或链接", g, "", "MDL-04")
+    for p in found:
+        rel, name = str(p.relative_to(root)), p.name.lower()
+        if name.endswith(".json"):
+            _json_file(f, p, rel, strict=name in ("config.json", "tokenizer_config.json", "chat_template.json"))
+        elif name.endswith((".jinja", ".jinja2")):  # chat_template.jinja and additional_chat_templates/*.jinja
+            _templates(f, [p.read_text("utf-8", "replace")], rel)
+        elif name.endswith(".py"):
             if path.is_dir():
                 f.add("L010", LOW, "模型目录带有代码，加载前评审", rel, "", "MDL-04")
         else:
+            before = len(f)
             f += scan(p, rel)
+            if not name.endswith(_WEIGHTS):
+                if len(f) == before:
+                    other.append(p)
+                    continue
         n += 1
+    if path.is_file() and other and not zipfile.is_zipfile(path):  # the only file, and nothing here can read it
+        f.add("L004", MED, "不认识的格式，没有检查", path.name, "", "MDL-04")
+        n = 1
     if not n:
         raise ValueError("没有找到模型文件")
-    return f, [f"检查了 {n} 个文件"]
+    notes = [f"检查了 {n} 个文件"]
+    if other and path.is_dir():
+        notes.append(f"另有 {len(other)} 个文件不是能识别的模型格式，只确认它们不是 pickle 或压缩包：" + "、".join(str(p.relative_to(root)) for p in other[:5]))
+    return f, notes
+
+
+def _json_file(f: Found, p: Path, rel: str, strict: bool) -> None:
+    if p.stat().st_size > 100_000_000:
+        f.add("L004", MED, "文件过大，没有检查", rel, p.stat().st_size, "MDL-04")
+        return
+    text = p.read_text("utf-8", "replace")
+    try:
+        doc = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        if strict:
+            f.add("L002", HIGH, f"{p.name} 不是有效的 JSON，不能确认是否安全", rel, "", "MDL-04")
+        return
+    if isinstance(doc, dict) and doc.get("auto_map"):  # models, tokenizers, processors and configurations can all name code
+        f.add("L009", MED, "模型需要 trust_remote_code：加载时运行仓库中的代码", rel, doc["auto_map"], "MDL-04")
+    if p.name.lower() in ("tokenizer_config.json", "chat_template.json"):
+        _templates(f, templates_in(text) or [], rel)
+    elif "chat_template" in text:  # processor_config.json and others
+        _templates(f, [t for k, v in _walk_json(doc) if _fold(str(k)) == "chat_template"
+                       for t in ([v] if isinstance(v, str) else [w for _, w in _walk_json(v) if isinstance(w, str)])], rel)
 
 
 def register(sub) -> None:
