@@ -77,6 +77,96 @@ def test_a_grant_that_comes_back_after_it_was_removed_is_found(day, tmp_path):
     assert [e["returned"] for e in Audit().read() if e["event"] == "application_grants_imported"] == [0, 0, 1]
 
 
+LIST = ("nonhuman-identity", "application-grants", "list", "--approved", OK)
+
+
+@pytest.mark.parametrize("client,name,scope,before", [("notes1", "Notes Helper", "https://www.googleapis.com/auth/drive.file", "low"),
+                                                      (MEETING, "Example Meeting Assistant", "https://www.googleapis.com/auth/calendar.readonly", "approved")])
+def test_a_removed_grant_that_is_back_is_named_whatever_the_application_may_do(day, tmp_path, capsys, client, name, scope, before):
+    row = ["ann@corp.example", client, name, "", "", "", scope]
+    google(tokens(tmp_path / "1.csv", row, ["dan@corp.example"]))
+    assert app(client)["group"] == before
+    day(1), remove(client)
+    day(2), google(tokens(tmp_path / "2.csv", ["ann@corp.example"], ["dan@corp.example"]))
+    assert start(*LIST) == 0
+    day(3), capsys.readouterr()
+    again = tokens(tmp_path / "3.csv", row, ["dan@corp.example"], ["eve@corp.example"])
+    assert start("nonhuman-identity", "application-grants", "import-google", again, "--tenant", "corp.example", "--by", "sec", "--exported-at", "2026-12-20T12:00") == 1
+    assert client in (out := capsys.readouterr().out) and name in out
+    assert start(*LIST) == 1
+    assert name in (out := capsys.readouterr().out) and "删除后又出现 1" in out
+    day(4), remove(client)
+    assert app(client)["state"] == {"unchecked": 1}, "asked again: the new removal has to be checked"
+
+
+def test_a_grant_that_comes_back_exactly_as_it_was_is_found(day, tmp_path):
+    google("google-tokens.csv")
+    day(1), remove()
+    day(2), google("google-tokens-after.csv")
+    same = tmp_path / "same.csv"
+    same.write_bytes((S / "google-tokens.csv").read_bytes()), os.utime(same, (4e9, 4e9))
+    assert application_grants.import_google(same, "corp.example", T, "sec")["returned"] == 0, "the old time says nothing about now"
+    day(3)
+    assert google(same)["returned"] == 2 and app(CHATGPT)["state"] == {"returned": 2}
+
+
+def test_an_identical_export_closes_nothing(day, tmp_path):
+    google("google-tokens-after.csv")
+    day(1), google("google-tokens.csv")
+    day(2), remove()
+    after = tmp_path / "after.csv"
+    after.write_bytes((S / "google-tokens-after.csv").read_bytes()), os.utime(after, (4e9, 4e9))
+    day(3)
+    assert google(after)["gone"] == 0 and app(CHATGPT)["state"] == {"unchecked": 2}
+    with pytest.raises(ValueError, match="完全相同"):
+        google(after, "example")  # under the name of another tenant
+
+
+def test_an_older_export_shows_a_grant_that_the_newest_one_does_not_speak_about(day, tmp_path):
+    google("google-tokens.csv")
+    day(1), remove()
+    day(2), google("google-tokens-after.csv")
+    day(5), google("google-tokens-partial.csv")
+    out = application_grants.import_google(tokens(tmp_path / "4.csv", ["bob@corp.example", CHATGPT, "ChatGPT", "", "", "", "openid"], ["ann@corp.example"]), "corp.example", T + 4 * HOUR, "sec")
+    assert out["returned"] == 1 and out["gone"] == 0 and app(CHATGPT)["state"] == {"gone": 1, "returned": 1}
+
+
+def test_an_older_export_does_not_open_what_a_newer_one_showed_to_be_gone(day, tmp_path):
+    google("google-tokens.csv")
+    day(1), remove()
+    day(2), google("google-tokens-after.csv")
+    day(5), google(tokens(tmp_path / "5.csv", ["ann@corp.example"], ["bob@corp.example"]))
+    out = application_grants.import_google(tokens(tmp_path / "4.csv", ["bob@corp.example", CHATGPT, "ChatGPT", "", "", "", "openid"], ["ann@corp.example"]), "corp.example", T + 4 * HOUR, "sec")
+    assert out["returned"] == 0 and app(CHATGPT)["state"] == {"gone": 2}
+
+
+@pytest.mark.parametrize("row", [["ann@corp.example", "", "ChatGPT", "", "", "", "https://www.googleapis.com/auth/drive"], ["ann@corp.example", "", "", "", "", "116", ""]])
+def test_a_row_without_an_application_id_is_not_a_person_without_grants(day, tmp_path, capsys, row):
+    google("google-tokens.csv")
+    day(1), remove()
+    day(2)
+    out = google(tokens(tmp_path / "x.csv", row, ["bob@corp.example"], ["cat@corp.example"], ["dan@corp.example"]))
+    assert out["gone"] == 2 and "没有应用编号" in " ".join(out["gaps"])  # bob's, and the one of cat
+    assert app(CHATGPT)["state"] == {"gone": 1, "unchecked": 1} and app("")["group"] in ("unapproved", "unknown")
+    assert start(*LIST) == 1 and "没有应用编号" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="没有应用编号"):
+        remove("")
+
+
+def test_the_export_command_clears_the_row_filters_and_a_confirmed_removal_names_the_condition(day, capsys):
+    google("google-tokens.csv")
+    day(1)
+    assert start("nonhuman-identity", "application-grants", "remove", CHATGPT, "--provider", "google", "--tenant", "Corp.Example", "--by", "sec") == 0
+    words = shlex.split(capsys.readouterr().err.split("运行后：")[1].split("，再运行")[0])
+    assert [words[words.index(x) + 1] for x in ("csv_output_row_filter", "csv_output_row_drop_filter", "csv_output_row_limit", "csv_output_users_audit")] == ["", "", "0", "true"]
+    day(2)
+    start("nonhuman-identity", "application-grants", "import-google", S / "google-tokens-after.csv", "--tenant", "corp.example", "--by", "sec", "--exported-at", "2026-12-20T11:00")
+    assert "按行筛选" in capsys.readouterr().out
+    for more in ((), ("--format", "json")):
+        start(*LIST, *more)
+        assert "按行筛选" in capsys.readouterr().out
+
+
 def test_a_partial_export_does_not_close_a_case(day):
     google("google-tokens.csv")
     day(1), remove()
@@ -114,9 +204,11 @@ def test_an_old_export_is_refused_or_proves_nothing(day, tmp_path):
     application_grants.import_google(after, "corp.example", T + HOUR, "sec")  # made before the removal was asked for
     assert app(CHATGPT)["state"] == {"unchecked": 2}
     day(4)
-    for text, file, at in (("完全相同", after, T + 3 * HOUR), ("更早", S / "google-tokens-partial.csv", T + HOUR), ("将来", S / "google-tokens-partial.csv", T + 9 * HOUR)):
-        with pytest.raises(ValueError, match=text):
-            application_grants.import_google(file, "corp.example", at, "sec")
+    for text, file, at in (("完全相同", after, T + 3 * HOUR), ("更早", S / "google-tokens-partial.csv", T + HOUR / 2)):
+        out = application_grants.import_google(file, "corp.example", at, "sec")
+        assert out["gone"] == 0 and text in " ".join(out["gaps"])
+    with pytest.raises(ValueError, match="将来"):
+        application_grants.import_google(S / "google-tokens-partial.csv", "corp.example", T + 9 * HOUR, "sec")
     os.utime(after, (T, T)), after.write_text(after.read_text() + "eve@corp.example,,,,,,\n"), os.utime(after, (T, T))
     with pytest.raises(ValueError, match="文件的修改时间"):
         application_grants.import_google(after, "corp.example", T + 3 * HOUR, "sec")
@@ -152,6 +244,22 @@ def test_entra_a_list_never_proves_that_a_grant_is_gone_but_the_answer_for_each_
         application_grants.import_check(written(tmp_path / "a.json", answer), "corp", time.time(), "sec")
     day(27), entra(grants=[written(tmp_path / "back.json", json.loads((S / "entra-grants.json").read_text().replace("example-grant-1", "example-grant-9")))])
     assert app(CLAUDE)["state"]["returned"] == 1, "a new consent has another id"
+
+
+def test_entra_a_list_from_before_the_confirmed_removal_is_no_return(day, tmp_path):
+    entra()
+    day(1), remove(CLAUDE, "entra", "corp")
+    answer = json.loads((S / "entra-check.json").read_text().replace("2026-12-21", "2026-12-22"))
+    for r in answer["responses"][1:]:
+        r |= {"status": 404, "body": {}}
+    day(5), application_grants.import_check(written(tmp_path / "a.json", answer), "corp", time.time(), "sec")
+    assert app(CLAUDE)["state"] == {"gone": 2}
+    old = json.loads((S / "entra-grants.json").read_text())
+    put = lambda value, at: application_grants.import_entra([written(tmp_path / "g.json", value)], [S / "entra-principals.json"], [], "corp", T + at * HOUR, "sec")
+    assert put({**old, "n": 1}, 2)["returned"] == 0 and app(CLAUDE)["state"] == {"gone": 2}
+    # The answer was about the id of the first consent. This list has another one, so nobody has said that it is gone
+    assert put(json.loads(json.dumps(old).replace("example-grant-1", "example-grant-9")), 3)["returned"] == 1
+    assert app(CLAUDE)["state"] == {"gone": 1, "returned": 1}
 
 
 def test_entra_an_answer_from_before_the_removal_proves_nothing(day, tmp_path):
@@ -213,7 +321,25 @@ def test_an_incomplete_list_of_principals_is_refused(tmp_path):
         entra(principals=[written(tmp_path / "p.json", sp)])
 
 
+@pytest.mark.parametrize("field,value", [("clientId", [1]), ("id", {}), ("scope", ["Mail.Read"]), ("principalId", 7)])
+def test_a_graph_list_with_the_wrong_kind_of_value_is_refused_with_a_message(tmp_path, field, value):
+    gr = json.loads((S / "entra-grants.json").read_text())
+    gr["value"][0][field] = value
+    with pytest.raises(ValueError, match="Microsoft Graph 的导出"):
+        entra(grants=[written(tmp_path / "g.json", gr)])
+
+
 # ---------- commands, people ----------
+
+def test_a_name_stands_apart_from_the_words_of_the_tool(day, tmp_path, capsys):
+    fake = "Claude，厂商公布的编号  0 人  权限：只有基本资料"
+    google(tokens(tmp_path / "t.csv", ["ann@corp.example", "x1", fake, "", "", "", "https://mail.google.com/"], ["dan@corp.example"]))
+    start(*LIST)
+    lines = capsys.readouterr().out.splitlines()
+    assert [x.strip() for x in lines if fake in x] == [f"x1  应用自己写的名称：{fake}"], "the last thing on its line"
+    before = lines[next(i for i, x in enumerate(lines) if fake in x) - 1]
+    assert "1 人" in before and "读邮件" in before
+
 
 def test_a_hostile_name_or_address_does_not_become_a_command(day, tmp_path, capsys):
     bad, who = "x';touch${IFS}/tmp/p;'", "o'b$(id)@corp.example"
