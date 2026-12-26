@@ -405,11 +405,44 @@ def before_stop(event: dict) -> str | None:
     return coding_rules.message(d, found)
 
 
+# What the clients send and this hook has nothing to say about: the pages of Claude Code (code.claude.com/docs/en/hooks) and Codex (learn.chatgpt.com/docs/hooks), opened in December 2026
+OTHER_EVENTS = frozenset("""ConfigChange CwdChanged DirectoryAdded Elicitation ElicitationResult FileChanged InstructionsLoaded Interrupt MessageDisplay Notification PermissionDenied PermissionRequest PostCompact
+ PostModelRequest PostModelSwitch PostToolBatch PostToolUseFailure PreCompact PreModelRequest PreModelSwitch PreSkillShellCommand SessionEnd Setup StopFailure SubagentStart SubagentStop TaskCompleted TaskCreated
+ TeammateIdle UserPromptExpansion UserPromptSubmit WorktreeCreate WorktreeRemove""".split())
+
+
+def _name_of(event) -> str:
+    if not isinstance(event, dict):
+        raise ValueError("事件不是 JSON 对象")
+    if not isinstance(name := event.get("hook_event_name"), str) or not name.strip():
+        raise ValueError("事件中没有 hook_event_name")
+    return name
+
+
+def _complete(event: dict) -> None:
+    """A call without the fields that decide() and after_write() read cannot be judged. That is a fault, and not a call with nothing in it."""
+    tool, inp = event.get("tool_name"), event.get("tool_input")
+    if not isinstance(tool, str) or not tool.strip():
+        raise ValueError("事件中没有 tool_name")
+    if not isinstance(inp, dict):
+        raise ValueError("事件的 tool_input 不是对象")
+    said = lambda key: isinstance(inp.get(key), str) and bool(inp[key].strip())
+    text = lambda x, key: isinstance(x, dict) and isinstance(x.get(key), str)  # may be empty: an empty file, or text that is taken out
+    edits = inp.get("edits")
+    changed = text(inp, "new_string") or isinstance(edits, list) and bool(edits) and all(text(x, "new_string") for x in edits)
+    needs = {"Bash": ("command", said("command")), "apply_patch": ("command", said("command")), "Skill": ("skill", said("skill") or said("command")), "Write": ("file_path 或 content", said("file_path") and text(inp, "content")),
+             **dict.fromkeys(("Edit", "MultiEdit"), ("file_path 或新的内容", said("file_path") and changed))}
+    if tool in needs and not needs[tool][1]:
+        raise ValueError(f"{tool} 的 tool_input 中没有 {needs[tool][0]}")
+
+
 def main(client: str, llm: str) -> int:
     name = None
     try:
         event = json.load(sys.stdin)
-        name = event.get("hook_event_name")
+        name = _name_of(event)
+        if name in ("PreToolUse", "PostToolUse"):
+            _complete(event)
         if name == "SessionStart":
             if msg := session_start(Path(event.get("cwd") or ".")):
                 print(json.dumps({"systemMessage": msg, "hookSpecificOutput": {"hookEventName": name, "additionalContext": msg}}, ensure_ascii=False), flush=True)
@@ -422,6 +455,11 @@ def main(client: str, llm: str) -> int:
                 result_outlet.catch_up(SEND_AT_ONCE)
             return 0
         if name != "PreToolUse":
+            if name not in OTHER_EVENTS:  # a newer client, or a wrong setting. There is nothing to stop, and somebody can see it
+                try:
+                    emit("hook_unhandled", "hook", during=printable(name, 40), client=client)
+                except Exception as e:  # noqa: BLE001 - the same as for note_actions
+                    _fault(e, client, name, "continue")
             return 0
         d = decide(event, llm)
         try:
@@ -477,9 +515,9 @@ def _broken(e: Exception, client: str, name: str | None) -> int:
     """HOOK_ON_FAULT, from the managed settings, says what happens to a call that could not be checked. `block` is the default: a call that breaks the hook on purpose must not be
     the way around it. `ask` leaves it to the person; Codex cannot ask, so there it blocks. `continue` goes on with the normal permissions of the client, and says so."""
     mode = os.environ.get("HOOK_ON_FAULT", "block")
-    mode = "block" if mode not in ON_FAULT or client == "codex" and mode == "ask" else mode
+    mode = "block" if mode not in ON_FAULT or client == "codex" and mode == "ask" or name != "PreToolUse" else mode  # without the name of the event nobody knows what to ask about
     said = f"安全检查工具自身出了故障，这不是对你的操作的判定。{_fault(e, client, name, mode)}"
-    if mode == "block" or name != "PreToolUse":
+    if mode == "block":
         print(f"ADSS：{said}\n没有检查过，所以没有执行。下一步：在自己的终端中运行 coding-agent-hooks --help 确认工具能启动，再把编号交给管理员；急用时由你本人在自己的终端中执行。"
               "管理员可以用 HOOK_ON_FAULT 改变故障时的处理", file=sys.stderr)
         return 2
