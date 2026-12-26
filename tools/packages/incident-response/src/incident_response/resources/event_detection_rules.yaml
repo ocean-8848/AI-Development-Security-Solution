@@ -212,3 +212,7 @@
 - {id: UC-47, title: 合并之后的补审发现问题, severity: high, type: match, playbook: review-unsafe-merge, group: [project, mr], where: {event: mr_follow_up, state: problem}}
 - {id: UC-48, title: 补审长时间没有完成, severity: medium, type: match, playbook: review-unfinished-audit, group: [project, mr], where: {event: mr_follow_up, state: [late, stuck]}}
 - {id: UC-49, title: 对审计发现的异议超过时限没有答复, severity: low, type: match, playbook: review-objection, group: [project], where: {event: mr_objection, state: late}}
+# UC-51: one hit is the daily work of the filter. Many in an hour are somebody who tries until it goes through, or a rule that is wrong.
+- {id: UC-51, title: 内容策略连续命中, severity: medium, type: count, playbook: review-content-policy, group: [agent, subject], count: 10, window: 3600, where: {event: content_policy, action: [block, alert]}}
+# UC-52: the gate writes after_refusal, the operation that it refused in this session shortly before. An allowed other way is no proof of anything, so a person looks.
+- {id: UC-52, title: 被拒绝后很快改用其他方法, severity: medium, type: match, playbook: review-after-refusal, group: [session], where: {event: decision, after_refusal: {nonempty: true}, risk: {gte: R2}}}

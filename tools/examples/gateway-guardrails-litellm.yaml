@@ -1,0 +1,21 @@
+# LiteLLM 接入 本方案的护栏，不用在 LiteLLM 中放 Python 文件。用 LiteLLM 1.115.1 验证过。
+# 1. 在 LiteLLM 所在的机器上启动：GATEWAY_GUARDRAILS_TOKEN=<至少 16 个字符> content-protection gateway-guardrails serve examples/norms.yaml
+# 2. 给 LiteLLM 设置同一个环境变量 GATEWAY_GUARDRAILS_TOKEN，把下面的 guardrails 一节合并到它的 config.yaml
+# 这种接入拦截后客户端得到错误。需要文字实时显示、需要跟踪整个会话时，改用 examples/litellm_tool_call_check.py
+model_list:
+  - model_name: chat
+    litellm_params: {model: openai/chat, api_base: https://model.example.com/v1, api_key: os.environ/OPENAI_API_KEY}
+  - model_name: claude
+    litellm_params: {model: anthropic/claude, api_base: https://model.example.com, api_key: os.environ/ANTHROPIC_API_KEY}
+guardrails:
+  - guardrail_name: content-protection
+    litellm_params:
+      guardrail: generic_guardrail_api
+      mode: [pre_call, post_call]                  # 只写 pre_call 时，回答不检查
+      default_on: true                             # 默认是 false：客户端不点名就不检查
+      api_base: http://127.0.0.1:8798
+      api_key: os.environ/GATEWAY_GUARDRAILS_TOKEN
+      streaming_buffer_until_moderated: true       # 必须写。没有它，流式回答中的工具调用和密钥先到达客户端，然后才被检查
+      unreachable_fallback: fail_closed            # 护栏停止时拦截。fail_open 会放行全部内容
+      fail_on_error: true
+      timeout: 30

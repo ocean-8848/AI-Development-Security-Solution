@@ -9,15 +9,16 @@ import json
 import re
 import shlex
 from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
-from inspection_runtime.shell_syntax import SHELLS, inline_code, pipelines, segments, strip_wrappers
+from inspection_runtime.shell_syntax import SHELLS, inline_code, segments
 from . import program_actions
 from .redaction import redact_sensitive
+from .shell_reading import NOBODY, Reader, after_options, one_line_program, program, reads_code, simple_commands, split_words, unwrap, without_redirections
 
 # upload: files go to an object storage, or with scp and the like to another machine. An `aws` command that makes them public is a deployment. push: code goes to a remote repository.
 # share: something goes to a net disk or a site for sharing files and texts. destroy: a statement that deletes data of a database on another machine.
@@ -78,22 +79,22 @@ _ANY_WORD = {"surge", "gh-pages", "localtunnel", "lt"}  # every word is a folder
 _SETUP = {"login", "link", "init", "env", "secrets", "auth", "create"}  # these connect a project to the site, they do not publish
 _VERCEL_OTHER = set("""alias api bisect blob build cache certs contract curl dev dns domains edge-config env flags git guidance help httpstat init inspect install integration integration-resource
  link list ls login logout logs mcp microfrontends open project projects pull remove rm rollback routes sandbox skills switch target targets teams telemetry upgrade usage webhooks whoami""".split())
-_HARMLESS = {"--help", "-h", "help", "--version", "-v", "--dry-run", "--dry"}
+_HARMLESS = {"--help", "-h", "--version", "--dry-run", "--dry", "--dry-run=client", "--dry-run=server"}
+_TEXT_OPTIONS = {"-m", "--message", "--meta", "--name", "--title", "--description", "--notes"}  # what follows is free text, whatever it looks like
 _CLOUD = [("gcloud", {("run", "deploy"), ("app", "deploy"), ("functions", "deploy")}, "cloud.google.com"),
           ("az", {("webapp", "up"), ("webapp", "deploy"), ("containerapp", "up")}, "azure.com"),
           ("doctl", {("apps", "create-deployment"), ("apps", "create")}, "digitalocean.com"), ("render", {("deploys", "create")}, "render.com"),
           ("aws", {("lambda", "update-function-code"), ("deploy", "create-deployment"), ("amplify", "start-deployment")}, "aws.amazon.com")]
 _AWS = {"serverless", "sls", "eb", "cdk", "sam", "sst"}  # tools that publish to a public cloud with one word
-_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}  # a command can follow each of these
 _MAKE = {"make", "gmake", "just"}
 _INTERPRETERS = {"python", "python3", "py", "node", "tsx", "ts-node", "deno", "uv", "ruby", "php", "perl", "source", "."}
 _RUNNERS = {"npx", "bunx", "pnpx", "uvx"}
+_PACKAGERS = ("npm", "pnpm", "yarn", "bun")
 _VALUE_OPTIONS = {"--cwd", "--scope", "-S", "--token", "-t", "--name", "-n", "--config", "-c", "-e", "--env", "--local-config", "-A", "--site", "-s", "--dir", "-d",
-                  "--project", "-P", "--filter", "-F", "-C", "-p", "--package", "--prefix", "--directory"}
+                  "--project", "-P", "--filter", "-F", "-C", "-p", "--package", "--prefix", "--directory", "-w", "--workspace", "--profile", *_TEXT_OPTIONS}
 _DEPLOY_WORD = re.compile(r"部署|发布|上线|托管|\bdeploy|\bpublish|\bhost(?:ing|ed)?\b", re.I)
 _DEPLOY_NAME = re.compile(r"(?:^|[^a-z])(?:re)?deploy(?:ment)?(?:$|[^a-z])", re.I)
 _URL = re.compile(r"https?://[^\s\"'<>`)\]}，。；]+", re.I)
-_HEREDOC = re.compile(r"^(?P<head>[^\n]*?)<<-?\s*(?P<q>['\"]?)(?P<tag>\w+)(?P=q)(?P<tail>[^\n]*)\n(?P<body>.*?)^\s*(?P=tag)\s*$", re.S | re.M)
 _SCRIPT_SET = re.compile(r"""\\?"([\w:-]+)\\?"\s*:\s*\\?"([^"\\\n]+)|scripts(?:\.|["'\]\s]*\[\s*["'])([\w:-]+)["'\]\s]*=\s*(\\?["'`])([^"'`\\\n]+)""")
 _FILE_SET = re.compile(r"""(?:open|Path|writeFile|writeFileSync|File\.write)\(\s*["']([^"'\n]+)["']""")
 _SENDS = re.compile(r"requests\.(?:post|put)|httpx\.(?:post|put)|urlopen|http\.client|fetch\(|axios|\b(?:scp|rsync|sftp|ssh)\s+\S|curl\s[^\n]*(?:-X|-d|-F|-T|--data|--upload)", re.I)
@@ -166,24 +167,50 @@ def _words(args: list[str]) -> list[str]:
     return out
 
 
-def _curl(args: list[str]) -> Intent | None:
-    writes = any(re.fullmatch(r"-X|--request|-d|--data.*|--json|-[FTd].*|--form.*|-T|--upload-file|--post-data.*|--post-file.*|-X(?:POST|PUT)", a) for a in args)
-    if any(a in ("-X", "--request") and b.upper() in ("GET", "HEAD") for a, b in zip(args, args[1:])):
-        writes = False
-    for a in args:
-        if writes and re.match(r"https?://", a, re.I):
-            h, path = _split(a)
-            if to := _share_of(h):
-                return Intent("share", to, "execute", how="http")
-            if (to := _store_of(a)) and "public-read" not in " ".join(args):
-                return Intent("upload", to, "execute", how="http")
-            if site := site_of(h):
-                return Intent("deploy", site, "execute", how="http")
-            if to := program_actions.repository_api(h, path):
-                return Intent("push", to, "execute", how="http")
-            if re.search(r"/job/.+/build|/deploy(?:ments?)?(?:/|$)|/releases?(?:/|$)", path):
-                return Intent("deploy", h, "execute", how="http")
-    return None
+_CURL_VALUES = "XdFTeouHAbcmxyrCKEtQUwzDPY"  # short options of curl with a value, which can follow at once: -XPOST, -d@file
+_CURL_LONG = {"--request", "--method", "--json", "--form", "--upload-file", "--referer", "--output", "--user", "--header", "--user-agent", "--cookie", "--cookie-jar", "--proxy", "--url", "--connect-timeout",
+              "--max-time", "--retry", "--config", "--cert", "--key", "--cacert", "--resolve", "--connect-to", "--write-out", "--post-file", "--body-file"}
+_HOOK = re.compile(r"/deploy/[\w-]|/build_hooks/")  # an address that deploys when it is called, with any method
+
+
+def _curl(exe: str, args: list[str]) -> list[Intent]:
+    pairs, urls, todo = [], [], list(args)
+    while todo:
+        a = todo.pop(0)
+        if exe == "curl" and (m := re.fullmatch(rf"-([^-{_CURL_VALUES}]*)([{_CURL_VALUES}])(.*)", a, re.S)):
+            pairs.append((f"-{m[2]}", m[3] or (todo.pop(0) if todo else "")))
+        elif a.startswith("--") and "=" in a:
+            pairs.append(tuple(a.split("=", 1)))
+        elif a in _CURL_LONG or a.startswith(("--data", "--post-data", "--form", "--body-data")):
+            pairs.append((a, todo.pop(0) if todo else ""))
+        elif a.startswith("-"):
+            pairs.append((a, ""))
+        else:
+            urls.append(a)
+    urls += [v for o, v in pairs if o == "--url"]
+    method = next((v.upper() for o, v in reversed(pairs) if o in ("-X", "--request", "--method")), "")
+    sends = any(exe == "curl" and o in ("-d", "-F", "-T") or o in ("--json", "--upload-file") or o.startswith(("--data", "--form", "--post-", "--body-")) for o, _ in pairs)
+    if exe in ("http", "https", "xh", "xhs"):
+        method = next((a.upper() for a in urls[:1] if re.fullmatch(r"[A-Za-z]+", a)), "")
+        sends = any(re.match(r"[\w.-]+(?::?=|@)", a) for a in urls)
+    writes = method not in ("GET", "HEAD") if method else sends and not any(o in ("-G", "--get") for o, _ in pairs)
+    out = []
+    for a in urls:
+        if not re.match(r"https?://|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:[:/]|$)", a, re.I):
+            continue
+        h, path = _split(a)
+        site = site_of(h)
+        if writes and (to := _share_of(h)):
+            out.append(Intent("share", to, "execute", how="http"))
+        elif writes and (to := _store_of(a)) and "public-read" not in " ".join(args):
+            out.append(Intent("upload", to, "execute", how="http"))
+        elif site and (writes or h.startswith("api.") and _HOOK.search(path)):
+            out.append(Intent("deploy", site, "execute", how="http"))
+        elif writes and (to := program_actions.repository_api(h, path)):
+            out.append(Intent("push", to, "execute", how="http"))
+        elif writes and re.search(r"/job/.+/build|/deploy(?:ments?)?(?:/|$)|/releases?(?:/|$)", path):
+            out.append(Intent("deploy", h, "execute", how="http"))
+    return out
 
 
 # ---------- sites for sharing ----------
@@ -523,7 +550,7 @@ def _powershell(exe: str, args: list[str]) -> list[Intent] | None:
         if not writes:
             return []
         if url:
-            return [i] if (i := _curl(["-X", "POST", url])) else []
+            return _curl("curl", ["-X", "POST", url])
         return [Intent("upload", "", "execute", how=exe)] if value("-infile", "-form") or value("-transfertype") else []
     if exe == "invoke-sqlcmd":
         if not _DESTROYS.search(" ".join(args)):
@@ -541,7 +568,9 @@ def _real(name: str) -> str:
 
 
 _CONTAINER_VALUES = {"-v", "--volume", "-w", "--workdir", "-e", "--env", "--env-file", "--name", "-p", "--publish", "--network", "--net", "-u", "--user", "--entrypoint", "--platform", "--mount", "-l",
-                     "--label", "-m", "--memory", "--cpus", "--add-host", "-h", "--hostname", "--pull", "--restart", "--gpus"}
+                     "--label", "-m", "--memory", "--cpus", "--add-host", "-h", "--hostname", "--pull", "--restart", "--gpus", "--dns", "--expose", "--link", "--log-driver", "--log-opt", "--ulimit",
+                     "--device", "--cap-add", "--cap-drop", "--security-opt", "--tmpfs", "--shm-size", "--volumes-from", "--ip", "--ipc", "--pid", "--userns", "--group-add", "--cidfile", "--runtime",
+                     "--network-alias", "-a", "--attach", "--annotation", "--sysctl", "--stop-signal"}
 
 
 def _in_container(args: list[str]) -> list[str]:
@@ -594,10 +623,76 @@ def _by_program(body: str, stage: str, asset: str = "") -> list[Intent]:
     return out
 
 
+# A program that starts a command after a word such as `run`: the words, and how many words of its own come between.
+_VIA = {**{n: ({"run"}, 0) for n in ("doppler", "op", "infisical", "poetry", "pipenv", "pipx", "pdm", "rye", "hatch", "conda", "mamba", "micromamba", "pixi", "volta", "dotenvx", "uv")},
+        **{n: ({"exec", "x"}, 0) for n in ("bundle", "mise", "asdf", "rbenv", "lerna")}, **{n: ({"exec"}, 1) for n in ("direnv", "nvm", "aws-vault", "chamber")}}
+_VIA_VALUES = {"-p", "--project", "-c", "--config", "-n", "--name", "-e", "--env", "--env-file", "--with", "--python", "--extra", "--group", "--directory", "--prefix", "-a", "--account", "-s", "--container",
+               "--namespace"}
+
+
+def _exe(word: str) -> str:
+    """The name of a program. A platform's tool, a runner or a package manager is also known by its Windows wrapper, vercel.cmd."""
+    name = program(word)
+    stem = re.sub(r"\.(?:cmd|bat|ps1)$", "", name)
+    return stem if stem in _CLI or stem in _RUNNERS or stem in _PACKAGERS else name
+
+
+def _starts(exe: str, args: list[str]) -> list[Intent] | None:
+    """The command inside a call that hands it to another program, or None when this program is not of that kind."""
+    text = lambda *names: next((b for a, b in zip(args, args[1:]) if a.lower() in names), None)
+    if exe == "su" or exe == "script":
+        return of_command(code, 3) if (code := text("-c", "--command")) is not None else None
+    if exe == "nix-shell":
+        return of_command(text("--run", "--command") or "", 3)
+    if exe == "cmd" and args[:1] and args[0].lower() in ("/c", "/k"):
+        return of_command(" ".join(args[1:]), 3)
+    if exe == "trap":
+        return of_command(args[0], 3) if args and args[0] != "-" else []
+    if exe == "find":
+        k = next((n for n, a in enumerate(args) if a in ("-exec", "-execdir", "-ok", "-okdir")), None)
+        return _one(unwrap(args[k + 1:])) if k is not None else []
+    if exe in ("tmux", "screen"):
+        return [i for a in args if " " in a for i in of_command(a, 3)]
+    if exe in _PACKAGERS:
+        verbs = {"exec", "dlx", "x", "workspace"}
+        k = next((n for n, a in enumerate(args) if not a.startswith("-") and (a in verbs or not n or args[n - 1] not in _VALUE_OPTIONS)), None)
+        if k is not None and args[k] == "workspace" and exe == "yarn":
+            return _one([exe, *args[k + 2:]])
+        return _one(["npx", *args[k + 1:]]) if k is not None and args[k] in verbs - {"workspace"} else None
+    if exe in _VIA:
+        verbs, own = _VIA[exe]
+        k = next((n for n, a in enumerate(args) if not a.startswith("-") and (a in verbs or not n or args[n - 1] not in _VIA_VALUES)), None)
+        if exe == "uv" and args[k or 0:][:2] == ["tool", "run"]:
+            return _one(unwrap(after_options(args[(k or 0) + 2:], _VIA_VALUES)))
+        if k is None or args[k] not in verbs:
+            return None
+        rest = args[k + 1:]
+        rest = rest[rest.index("--") + 1:] if "--" in rest else after_options(rest, _VIA_VALUES, own)
+        rest = unwrap(rest)
+        return _one(["python3", *rest]) if rest and rest[0].endswith(".py") else _one(rest)
+    return None
+
+
+_LEVEL: ContextVar[int] = ContextVar("programs that start each other", default=0)
+
+
 def _one(seg: list[str]) -> list[Intent]:
+    """What one simple command does. A program that starts a program and so on, more often than anybody does by hand, is a command that cannot be read."""
     if not seg:
         return []
-    exe, args = Path(seg[0]).name.lower().removesuffix(".exe"), seg[1:]
+    if seg[0] == NOBODY or _LEVEL.get() >= 12:
+        return [UNREAD]
+    before = _LEVEL.set(_LEVEL.get() + 1)
+    try:
+        return _meaning(seg)
+    finally:
+        _LEVEL.reset(before)
+
+
+def _meaning(seg: list[str]) -> list[Intent]:
+    exe, args = _exe(seg[0]), seg[1:]
+    if exe in SHELLS and (code := inline_code(args)) is not None:
+        return of_command(code, 3)
     if exe in ("powershell", "pwsh"):
         for n, a in enumerate(args):
             if re.fullmatch(r"-(?:e|ec|enc\w*)", a, re.I) and args[n + 1:]:
@@ -610,6 +705,8 @@ def _one(seg: list[str]) -> list[Intent]:
         return [Intent("run", "", "execute", clean(Path(p).name), "script") for p in args if p.lower().endswith(".ps1")][:1]
     if (found := _powershell(exe, args)) is not None:
         return found
+    if (inner := _starts(exe, args)) is not None:
+        return inner
     if exe in ("docker", "podman", "nerdctl"):
         ctx = ""
         while args and args[0].startswith("-"):  # only what stands before the sub-command: `sh -c` comes later
@@ -623,16 +720,20 @@ def _one(seg: list[str]) -> list[Intent]:
     if exe in ("docker", "podman", "nerdctl") and args[:1] and args[0] in ("run", "exec"):
         inner = _in_container(args)
         return of_command(shlex.join(inner), 3) if inner else []
-    if exe in ("docker", "podman", "nerdctl", "docker-compose") and "exec" in args[:6] and (exe == "docker-compose" or args[:1] == ["compose"]):  # the service stands where the name of a container does
-        inner = _in_container(args[args.index("exec"):])
-        return of_command(shlex.join(inner), 3) if inner else []
+    if exe in ("docker", "podman", "nerdctl") and args[:1] == ["compose"] or exe == "docker-compose":  # the service stands where the name of a container does
+        rest = after_options(args[exe != "docker-compose":], {"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory"})
+        return _one(unwrap(after_options(rest[1:], _CONTAINER_VALUES, 1))) if rest[:1] and rest[0] in ("run", "exec") else []
     if exe in ("python", "python3", "py") and "-m" in args[:-1]:
         return _one(args[args.index("-m") + 1:])
-    if exe in ("python", "python3", "py", "node", "deno", "bun", "ruby", "php", "perl", "rails", "manage.py") and (code := next((b for a, b in zip(args, args[1:]) if a in ("-c", "-e", "--eval", "-r", "-p", "-pe", "--command", "runner", "eval")), None)):
+    if exe in ("python", "python3", "py", "node", "deno", "bun", "ruby", "php", "perl", "rails", "manage.py") and (code := one_line_program(exe, args)) is not None:
         return of_code(code, "execute")
-    if exe in _RUNNERS or (exe in ("npm", "pnpm", "yarn", "bun") and args[:1] and args[0] in ("exec", "dlx", "x")):
-        rest = args if exe in _RUNNERS else args[1:]
+    if exe in ("awk", "gawk", "mawk") and (code := next((a for a in args if "{" in a), None)):
+        return of_code(code, "execute")
+    if exe in _RUNNERS:
+        rest = args
         while rest and rest[0].startswith("-"):
+            if rest[0] in ("-c", "--call") or rest[0].startswith("--call="):
+                return of_command(rest[0].partition("=")[2] or " ".join(rest[1:2]), 3)
             rest = rest[2:] if rest[0] in ("-p", "--package") else rest[1:]
         return _one([_real(re.sub(r"(?<=.)@[^/]*$", "", rest[0])), *rest[1:]]) if rest else []
     if exe in ("kubectl", "oc", "k3s", "microk8s", "minikube", "crictl", "k") and "exec" in args[:12]:
@@ -649,9 +750,9 @@ def _one(seg: list[str]) -> list[Intent]:
         return [i]
     if (i := _upload(exe, args)) and not (exe == "aws" and "public-read" in " ".join(args)):  # a public copy is a deployment, see below
         return [i]
-    if set(args) & _HARMLESS and not (exe in ("vercel", "vc") and set(args) & _HARMLESS == {"-v"}):
-        return []
     words = _words(args)
+    if any(a in _HARMLESS and not (n and args[n - 1] in _TEXT_OPTIONS) and not (a == "-h" and exe in ("rsync", "curl")) for n, a in enumerate(args)) or args[:1] in (["-v"], ["help"]) and exe != "curl":
+        return []  # -v alone asks for the version; after a sub-command it mostly means "verbose"
     if i := _share(exe, args, words):
         return [i]
     if exe in ("npm", "pnpm", "yarn", "bun") and words[:1] and words[0] in _CLI and words[0] not in ("s", "lt"):
@@ -664,7 +765,8 @@ def _one(seg: list[str]) -> list[Intent]:
     if exe in _CLI:
         name, verbs, bare = _CLI[exe]
         site = PLATFORMS[name][0]
-        if set(words[:2]) & verbs:
+        plain = [a for n, a in enumerate(args) if not a.startswith("-") and not (n and args[n - 1].startswith("-") and "=" not in args[n - 1])]  # an unknown option can take a value
+        if (set(words[:2]) | set(plain[:2])) & verbs:
             return [Intent("deploy", site, "execute", how=exe)]
         if set(words[:2]) & _SETUP:
             return [Intent("deploy", site, "prepare", how=exe)]
@@ -677,10 +779,8 @@ def _one(seg: list[str]) -> list[Intent]:
             return [Intent("deploy", site, "execute", how=exe)]
     if exe in _AWS and words[:1] == ["deploy"]:
         return [Intent("deploy", "aws.amazon.com", "execute", how=exe)]
-    if exe in ("curl", "wget", "http", "https"):
-        if exe in ("http", "https") and any(a.upper() in ("POST", "PUT") for a in args[:3]):
-            args = ["-X", "POST", *args]
-        return [i] if (i := _curl(args)) else []
+    if exe in ("curl", "wget", "http", "https", "xh", "xhs"):
+        return _curl(exe, args)
     if exe == "mkdocs" and words[:1] == ["gh-deploy"] or exe == "git" and "push" in words[:2] and any(re.search(r"(?:^|[:/])gh-pages$", w) for w in words) \
             and not {"--delete", "-d"} & set(args) and not any(w.startswith(":") for w in words):
         return [Intent("deploy", "pages.github.com", "execute", how="gh-pages")]
@@ -696,8 +796,12 @@ def _one(seg: list[str]) -> list[Intent]:
         return [i]
     if exe == "ssh" and "-R" in args and any(_under(h, "localhost.run") or _under(h, "serveo.net") for a in args for h in [a.rpartition("@")[2]]):
         return [Intent("deploy", "localhost.run", "execute", how="tunnel")]
-    if exe == "git" and "push" in words[:2] and any(w == "heroku" for w in words):
-        return [Intent("deploy", "heroku.com", "execute", how="git push")]
+    if exe == "git" and "push" in words[:2]:
+        for w in words:
+            if w == "heroku" or _under(host(w), "heroku.com"):
+                return [Intent("deploy", "heroku.com", "execute", how="git push")]
+            if _under(host(w), "huggingface.co") and re.search(r"[:/]spaces/", w):
+                return [Intent("deploy", "huggingface.co", "execute", how="git push")]
     if found := _push(exe, args, words):
         return found
     if exe == "heroku" and any(w.startswith(("container:release", "builds:create")) for w in words):
@@ -727,6 +831,8 @@ def _one(seg: list[str]) -> list[Intent]:
     elif exe in (*SHELLS, *_INTERPRETERS):
         words = words[1:] if exe in ("deno", "uv") and words[:1] == ["run"] else words
         script = words[0] if words else ""
+        if m := re.search(r"node_modules/(?:\.bin/([\w.-]+)|((?:@[\w.-]+/)?[\w.-]+)/)", script):  # the program of a package, started by its file
+            return _one([_real(m[1] or m[2]), *args[args.index(script) + 1:]])
         asset = Path(script).name
     elif seg[0].startswith((".", "/", "~", "$")) and "/" in seg[0]:
         script, asset = seg[0], Path(seg[0]).name
@@ -751,88 +857,110 @@ def _filled(text: str) -> str:
     return re.sub(r"""(["']?)\$(?:(\w+)|\{(\w+)\})\1""", lambda m: tools.get(m[2] or m[3], m[0]), text) if tools else text
 
 
+UNREAD = Intent("deploy", "", "execute", how="cannot be read")  # too long or nested too deeply: nobody knows what it does, and silence would say it is fine
+
+
 def commands_in(command: str) -> list[list[str]]:
-    """Its simple commands without wrappers, as well as they can be read."""
-    try:
-        return [s for raw in segments(command) if (s := strip_wrappers(raw))]
-    except ValueError:
-        return []
+    """Its simple commands without wrappers and redirections, as well as they can be read."""
+    return [s for _, raw in simple_commands(Reader(command).out) if (s := unwrap(without_redirections(raw)))]
+
+
+def _heredoc(head: str, body: str, depth: int) -> list[Intent]:
+    """Text that goes into a file is written, not run. Text that goes into a shell is run, and text for a database is read as statements."""
+    if _is_patch(head, body):
+        return of_patch(body, depth + 1)
+    starts = [seg for _, raw in simple_commands(head) if (seg := unwrap(without_redirections(raw)))]
+    readers = [reads_code(seg) for seg in starts]
+    if at := next(((seg, n) for seg in starts for n, w in enumerate(seg) if program(w) in _DB), None):
+        i = _destroy(program(at[0][at[1]]), at[0][at[1] + 1:], body)
+        return [i] if i else []
+    if "shell" in readers:
+        return of_command(body, depth + 1)
+    if "code" in readers and ">" not in head:
+        return of_code(body, "execute")
+    if sent := [i for seg in starts if program(seg[0]) == "sftp" and (i := _copy_out("sftp", ["-b", "-", *seg[1:]]))]:
+        return sent
+    name = re.search(r"(?:>>?|\btee(?:\s+-a)?)\s*([^\s;&|<>]+)", head)
+    return of_file(name[1].strip("\"'") if name else "", body, depth + 1, not re.search(r">>|\s-a\b", head))
+
+
+def _fed(seg: list[str], given: list[str]) -> list[Intent]:
+    """What the end of a pipe does with the words that come before it: echo "drop table x" | psql -h …, tar c . | ssh host 'cat > x'."""
+    exe, out = program(seg[0]), []
+    if i := _destroy(exe, seg[1:], " ".join(given)):
+        out.append(i)
+    if exe == "sftp" and (i := _copy_out("sftp", ["-b", "-", *seg[1:]])):
+        out.append(i)
+    if exe == "ssh" and re.search(r"\bcat\s*>|\btee\b|\bdd\b|\btar\s+-?\w*x|\bpsql\b|\bmysql\b", (to := _ssh(seg[1:]))[1]) and (h := _machine(to[0])) is not None:
+        out.append(Intent("upload", h, "execute", how="ssh"))
+    return out
+
+
+def _printed(exe: str, words: list[str]) -> str:
+    """The text that echo or printf writes."""
+    if exe == "printf":
+        return "\n".join(re.sub(r"\\n", "\n", w).replace("\\t", "\t") for w in words)
+    return re.sub(r"\\n", "\n", " ".join(words)) if exe == "echo" else ""
 
 
 def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]:
-    if depth > 4 or len(command) > _MAX:
-        return []
+    if depth > 6 or len(command) > _MAX:
+        return [UNREAD]
     out: list[Intent] = []
-
-    def heredoc(m: re.Match) -> str:
-        # Text that goes into a file is written, not run. Text that goes into a shell is run.
-        head = m["head"] + " " + m["tail"]
-        words = head.split()
-        if _is_patch(head, m["body"]):
-            out.extend(of_patch(m["body"], depth + 1))
-        elif n := next((n for n, w in enumerate(words, 1) if Path(w).name in _DB), 0):
-            out.extend(i for i in [_destroy(Path(words[n - 1]).name, [w.strip("\"'") for w in words[n:]], m["body"])] if i)
-        elif any(Path(w).name in SHELLS for w in words[:1]):
-            out.extend(of_command(m["body"], depth + 1))
-        elif any(Path(w).name in ("python", "python3", "node", "ruby", "php") for w in words[:1]) and ">" not in head:
-            out.extend(of_code(m["body"], "execute"))
-        else:
-            name = re.search(r"(?:>>?|\btee(?:\s+-a)?)\s*([^\s;&|<>]+)", head)
-            out.extend(of_file(name[1].strip("\"'") if name else "", m["body"], depth + 1, not re.search(r">>|\s-a\b", head)))
-        return head + "\n"
-
     if "package.json" in command:  # a script can be added with jq, sed, Python or Node: what they have in common is name and text
         for m in _SCRIPT_SET.finditer(command):
             out += of_file("package.json", f'"{m[1] or m[3]}": "{m[2] or m[5]}"', depth + 1)
-    command = _HEREDOC.sub(heredoc, command)
-
-    def folder(m: re.Match) -> str:  # "$(dirname "$0")/b.sh": which folder does not matter, but what is inside is run too
-        out.extend(of_command(m[0][2:-1], depth + 1))
-        return "."
-
-    command = _filled(command)
-    command = re.sub(r"\$\((?:[^()]|\([^()]*\))*\)(?=/)", folder, command)
-    try:
-        segs = segments(command)
-        for *before, last in pipelines(command):  # echo "drop table x" | psql -h …
-            last = strip_wrappers(last) if before else []
-            if last and (i := _destroy(Path(last[0]).name, last[1:], " ".join(w for s in before for w in s))):
-                out.append(i)
-            if last and Path(last[0]).name == "sftp" and (i := _copy_out("sftp", ["-b", "-", *last[1:]])):
-                out.append(i)
-            # tar c . | ssh host 'cat > x'
-            if last and Path(last[0]).name == "ssh" and re.search(r"\bcat\s*>|\btee\b|\bdd\b|\btar\s+-?\w*x|\bpsql\b|\bmysql\b", (to := _ssh(last[1:]))[1]) and (h := _machine(to[0])) is not None:
-                out.append(Intent("upload", h, "execute", how="ssh"))
-    except ValueError:  # an open quote: read it line by line, as well as it goes
-        segs = [ln.split() for ln in re.split(r"[\n;]|&&|\|\|?", command) if ln.strip()]
-    for raw in segs:
-        seg = strip_wrappers(raw)
-        while seg and seg[0] in _KEYWORDS:
-            seg = strip_wrappers(seg[1:])
-        if not seg:
+    read = Reader(command)
+    for head, body, expands in read.docs:
+        out += _heredoc(head, body, depth)
+        if expands and ("$(" in body or "`" in body):
+            read.inner += Reader('"' + body.replace('"', " ") + '"').inner
+    for code in dict.fromkeys(read.inner):
+        out += of_command(code, depth + 1)
+    command = _filled(read.out)
+    said, given, aliases, done = "", [], {}, set()
+    to = re.search(r"\|\s*(?:sudo\s+)?tee\s+(-a\s+)?([^\s;&|<>]+)", command)
+    commands = simple_commands(command)
+    for n, (piped, raw) in enumerate(commands):
+        given = given if piped else []
+        seg, plain = unwrap(raw), unwrap(without_redirections(raw))
+        if plain and plain[0] in aliases:
+            plain = unwrap([*split_words(aliases[plain[0]]), *plain[1:]])
+        if not seg or not plain:
+            given += raw
             continue
-        exe = Path(seg[0]).name
-        if exe in SHELLS and (code := inline_code(seg[1:])) is not None:
+        if given and not (n + 1 < len(commands) and commands[n + 1][0]):  # the end of the pipe
+            out += _fed(plain, given)
+        given += raw
+        exe, before = _exe(plain[0]), said
+        said = _printed(exe, plain[1:])
+        if exe == "alias":
+            aliases |= {a.partition("=")[0]: a.partition("=")[2] for a in plain[1:] if "=" in a}
+            continue
+        if kind := reads_code(plain):
+            for text in seg[seg.index("<<<") + 1:][:1] if "<<<" in seg else [before] if piped and before else []:
+                out += of_command(re.sub(r"^\s*(?:-[neE]+\s+)+", "", text), depth + 1) if kind == "shell" else of_code(text, "execute")
+        if exe in SHELLS and (code := inline_code(plain[1:])) is not None:
             out += of_command(code, depth + 1)
             continue
         if exe == "eval":
-            out += of_command(" ".join(seg[1:]), depth + 1)
+            out += of_command(" ".join(plain[1:]), depth + 1)
             continue
-        printed = "\n".join(re.sub(r"\\n", "\n", w).replace("\\t", "\t") for w in seg[1:]) if exe == "printf" else re.sub(r"\\n", "\n", " ".join(seg[1:])) if exe == "echo" else ""
-        if printed and _is_patch(command, printed):
-            out += of_patch(printed, depth + 1)
-        elif printed and (to := re.search(r"\|\s*(?:sudo\s+)?tee\s+(-a\s+)?([^\s;&|<>]+)", command)):
-            out += of_file(to[2].strip("\"'"), printed, depth + 1, not to[1])
+        if said and _is_patch(command, said):
+            out += of_patch(said, depth + 1)
+        elif said and to:
+            out += of_file(to[2].strip("\"'"), said, depth + 1, not to[1])
         for a, b in zip(seg, seg[1:]):
             if a in (">", ">>") or exe == "tee":
-                text = printed if printed else " ".join(seg[1:seg.index(a)]) if a in (">", ">>") else ""
-                out += of_file(b, text, depth + 1, a == ">" and bool(printed))
+                text = said if said else " ".join(seg[1:seg.index(a)]) if a in (">", ">>") else ""
+                out += of_file(b, text, depth + 1, a == ">" and bool(said))
         if exe == "sftp" and any(t.startswith("<") for t in seg):
-            seg = [seg[0], "-b", "-", *seg[1:]]  # its commands come from a file or a text
-        cut = next((i for i, t in enumerate(seg) if re.fullmatch(r"[<>&|]*[<>][<>&|]*", t)), len(seg))
-        if cut < len(seg) and cut > 1 and seg[cut - 1].isdigit():
-            cut -= 1  # the 2 of 2>&1
-        out += _one(seg[:cut])
+            plain = [plain[0], "-b", "-", *plain[1:]]  # its commands come from a file or a text
+        if exe in _DB and "<<<" in seg and (i := _destroy(exe, plain[1:], " ".join(seg[seg.index("<<<") + 1:][:1]))):
+            out.append(i)
+        if (words := tuple(plain)) not in done:
+            done.add(words)
+            out += _one(plain)
     return _public(out, runs or depth > 0)
 
 
@@ -842,7 +970,7 @@ def _is_make(name: str) -> bool:
     return name.lower() in ("makefile", "gnumakefile", "justfile") or name.endswith(".mk")
 
 
-_START = re.compile(r"child_process|subprocess|os\.(?:system|popen|exec|spawn)|execa|\bzx\b|Bun\.(?:spawn|\$)|Deno\.Command|\bshell_exec\b|`")
+_START = re.compile(r"child_process|\bsystem\s*\(|subprocess|os\.(?:system|popen|exec|spawn)|execa|\bzx\b|Bun\.(?:spawn|\$)|Deno\.Command|\bshell_exec\b|`")
 _STARTED = re.compile(r"""(?:\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|execa|execaSync|fork|system|popen|Popen|run|call|check_call|check_output|getoutput|Command|shell_exec)\s*\(\s*|\$)
     (?:\[(?P<all>[^\]]*)\]|[fr]?(?P<q>["'`])(?P<cmd>.*?)(?<!\\)(?P=q)(?:\s*,\s*\[(?P<rest>[^\]]*)\])?)""", re.X | re.S)
 
@@ -899,6 +1027,8 @@ def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[I
                 line = inline
             if _is_make(name):
                 line = re.sub(r"^\s*[@+-]+", "", line)
+            if not name:  # text for a program that is no shell, such as a commit message: `...` quotes a command there
+                line = re.sub(r"`[^`]*`", " ", line)
             if not name.lower().endswith((".sh", ".bash", ".zsh")):  # JSON and YAML put quotes around a command
                 line = re.sub(r"^\s*(?:-\s+)?(?:run:|\"[\w:-]+\":)?\s*[\"|>]?\s*", "", line).rstrip("\",")
             if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel|gsutil|s3cmd|s5cmd|ossutil|aliyun|coscmd|coscli|obsutil|tosutil|azcopy|git\s|scp|rsync|sftp|\bssh\b|rclone|kubectl|helm|\boc\b|alembic|flyway|liquibase|knex|sequelize|typeorm|prisma|migrate|dbmate|goose|artisan|manage\.py|\brails\b|\brake\b|ecto\.|diesel|sqlx|gist|wget|\bnc\b|psql|mysql|mariadb|mongo|redis-cli|dropdb|bypy|pcs", line, re.I) or is_script and sub.search(line):
@@ -916,7 +1046,7 @@ def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[I
 
 
 def _is_patch(command: str, text: str) -> bool:
-    return "*** Begin Patch" in text or bool(re.search(r"\bpatch\b|\bgit\s+apply\b", command) and re.search(r"^\+\+\+ ", text, re.M))
+    return "*** Begin Patch" in text or bool(re.search(r"^\+\+\+ ", text, re.M) and re.search(r"\bpatch\b|\bgit\s+apply\b", command))
 
 
 def of_patch(patch: str, depth: int = 0) -> list[Intent]:
@@ -929,14 +1059,32 @@ def of_patch(patch: str, depth: int = 0) -> list[Intent]:
     return out
 
 
-_COMMAND_KEYS = ("command", "cmd", "script", "shell_command")
-_PATH_KEYS = ("file_path", "path", "filename", "target_file", "filePath")
-_TEXT_KEYS = ("content", "contents", "new_string", "new_str", "file_text", "code", "text")
-_OLD_KEYS = ("old_string", "old_str")
+# Names of arguments, compared without case, hyphens and underscores.
+_COMMAND_KEYS = ("command", "cmd", "script", "shellcommand", "commandline", "bashcommand", "commands", "cmds")
+_PATH_KEYS = ("filepath", "path", "filename", "targetfile")
+_TEXT_KEYS = ("content", "contents", "newstring", "newstr", "filetext", "code", "text")
+_OLD_KEYS = ("oldstring", "oldstr")
 _URL_KEYS = ("url", "uri", "href", "target", "host", "endpoint")
+_NESTED_KEYS = ("arguments", "params", "parameters", "input", "args", "action", "toolinput")
+_RUNS_CODE = re.compile(r"(?:^|[^a-z])(?:exec|execute|run|python|node|js|repl|eval|interpreter|jupyter|ipython|notebook|cell)(?:$|[^a-z])", re.I)
+_RUNS_SHELL = re.compile(r"(?:^|[^a-z])(?:bash|sh|zsh|shell|terminal|cmd|command|powershell)(?:$|[^a-z])", re.I)
 
 
-def of_call(tool: str, args, runs: bool = False) -> list[Intent]:
+def _commands(args: dict) -> list[str]:
+    """The commands in a call: a text, a list of words, or a program with its arguments in a field of their own."""
+    out = []
+    more = args.get("args", args.get("arguments"))
+    more = shlex.join(more) if isinstance(more, list) and all(isinstance(x, str) for x in more) else more if isinstance(more, str) else ""
+    for k in _COMMAND_KEYS:
+        v = args.get(k)
+        if isinstance(v, list) and v and all(isinstance(x, str) for x in v):  # Codex sends the words of the command
+            out += v if k in ("commands", "cmds") or len(v) == 1 else [shlex.join(v)]
+        elif isinstance(v, str):
+            out.append(f"{v} {more}" if more else v)
+    return out
+
+
+def of_call(tool: str, args, runs: bool = False, depth: int = 0) -> list[Intent]:
     """`args` is the object, or the JSON text a model wrote. `runs` adds the notes for the session, see _public()."""
     if isinstance(args, str):
         try:
@@ -945,14 +1093,23 @@ def of_call(tool: str, args, runs: bool = False) -> list[Intent]:
             args = {"command": args}
     if not isinstance(args, dict):
         return []
+    args = {re.sub(r"[-_]", "", str(k)).lower(): v for k, v in args.items()}
     text = lambda keys: next((args[k] for k in keys if isinstance(args.get(k), str)), "")
     out: list[Intent] = []
-    for k in _COMMAND_KEYS:
-        v = args.get(k)
-        if isinstance(v, list) and all(isinstance(x, str) for x in v):  # Codex sends the words of the command
-            v = shlex.join(v)
-        if isinstance(v, str):
-            out += of_command(v, runs=True)
+    commands = _commands(args)
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", tool)
+    if not commands and not text(_PATH_KEYS):  # a tool that runs what it is given
+        for k in ("code", "input", "source"):
+            if isinstance(args.get(k), str):
+                if _RUNS_SHELL.search(name):
+                    commands.append(args[k])
+                if _RUNS_CODE.search(name):
+                    out += of_code(args[k], "execute")
+    for v in commands:
+        out += of_command(v, runs=True)
+    for k in _NESTED_KEYS:
+        if isinstance(args.get(k), dict):
+            out += of_call(tool, args[k], True, depth + 1) if depth < 3 else [UNREAD]
     if text(_TEXT_KEYS) or re.search(r"write|create|edit|save|patch|replace", tool, re.I):  # reading a file prepares nothing
         new, old = text(_TEXT_KEYS), text(_OLD_KEYS)
         out += of_file(text(_PATH_KEYS), new, whole=bool(new) and not old or bool(old) and any(i.action in ACTIONS for i in of_file(text(_PATH_KEYS), old)))
@@ -973,7 +1130,7 @@ def of_call(tool: str, args, runs: bool = False) -> list[Intent]:
             out.append(Intent("deploy", s, "prepare", how="browser"))
     if not any(i.action == "deploy" for i in out) and not (text(_PATH_KEYS).lower().endswith((".md", ".txt", ".rst", ".adoc"))):
         # Code that sends something and speaks of deployment. Rules cannot tell where to, so it is only a hint.
-        run, code = " ".join(str(args[k]) for k in _COMMAND_KEYS if args.get(k))[:_MAX], text(_TEXT_KEYS)[:_MAX]
+        run, code = " ".join(commands)[:_MAX], text(_TEXT_KEYS)[:_MAX]
         for body, stage in ((run, "execute"), (code, "prepare")):
             if _SENDS.search(body) and _DEPLOY_WORD.search(body):
                 to = {h for u in _URL.findall(body) if (h := host(u)) and re.search(r"deploy|release|publish|/build", u, re.I)}

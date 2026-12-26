@@ -86,6 +86,8 @@ def one_for_each_rule() -> dict[str, list[dict]]:
         "UC-48": [{"event": "mr_follow_up", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "state": "late"}],
         "UC-49": [{"event": "mr_objection", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "state": "late"}],
         "UC-50": [{"event": "human_approval", "time": at(60 * 24 * i), "approver": f"p{i}", "subject": "D-1", "kind": "document_release"} for i in (3, 2, 1)],
+        "UC-51": [{"event": "content_policy", "component": "contentpolicy", "time": at(1), "agent": "a", "subject": "员工-1", "stage": "input", "action": "block"}] * 10,
+        "UC-52": [{"event": "decision", "time": at(1), "session": "s52", "agent": "a", "trust": "T1", "risk": "R2", "action": "needs_approval", "after_refusal": "mail.send"}],
     }
 
 

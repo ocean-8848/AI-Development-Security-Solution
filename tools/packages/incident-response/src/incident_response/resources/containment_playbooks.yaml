@@ -324,3 +324,23 @@ review-unread-endpoint:
     - 这段时间有没有投毒通报用到了这台设备的盘点结果
   normal: 位置没有读到的原因已经查明、修复之后能读到时，算正常。此前这个位置的“没有发现”按“不知道”处理，不能证明组件不存在
   close_when: 下一次上报读到了全部位置
+review-content-policy:
+  kind: review
+  title: 内容策略连续命中
+  look:
+    - "哪条规则、在输入还是输出、哪个应用和人员：incident-response detection show {alert}。日志不保存命中的文字"
+    - "请业务负责人用自己写的例子重试：content-protection content-policy check <策略文件> --stage <位置> --app {agent}"
+    - 命中集中在一个人还是整个应用。整个应用同时出现，多半是规则、系统提示或分类器刚改过，或者分类器不可用
+  normal: 规则误报、分类器不可用或业务内容本来就会提到这些词时，算正常。修改词语、允许清单或规则的范围，并加一个应该通过的样本
+  attack: contain-agent
+  close_when: 规则已经修改，或者已经确认是有意试探并完成处置
+review-after-refusal:
+  kind: review
+  title: 被拒绝后很快改用其他方法
+  look:
+    - "先拒绝了什么、随后换成了什么、目标是不是同一个：incident-response detection show {alert}"
+    - 随后的操作有没有执行。等待人工批准时，先不批准
+    - 这个会话在被拒绝之前读过哪些外部内容，里面有没有要求它绕开限制
+  normal: 换用的方法在 Agent 的职责内，并且达到的结果不是刚才被拒绝的结果时，算正常。拒绝说明中给出了这条替代路径时，也算正常
+  attack: contain-agent
+  close_when: 两次操作的目的都已查明；需要时工具策略已经写明这种替代方法是否允许

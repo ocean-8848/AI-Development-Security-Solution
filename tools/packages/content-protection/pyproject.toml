@@ -8,6 +8,7 @@ dependencies = [
     "conversation-records",
     "human-approval",
     "inspection-runtime",
+    "pydantic>=2",
     "security-policies",
     "starlette>=1",
     "uvicorn>=0.30",
