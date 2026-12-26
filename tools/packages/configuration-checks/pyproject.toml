@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 sandbox = ["execution-isolation"]
+scanner = ["component-trust"]
 
 [project.scripts]
 configuration-checks = "configuration_checks.cli:main"
@@ -28,6 +29,7 @@ steps = [
 
 [tool.tool-map.optional]
 sandbox = "runtime：在沙箱中探测隔离是否有效"
+scanner = "model-gateway 和 repository：检查 LiteLLM 后面的 MCP Server；没有它时，转人工"
 
 [build-system]
 requires = ["hatchling"]

@@ -261,7 +261,7 @@ def test_what_counts_as_a_secret(line, hit):
 
 def test_every_rule_has_a_fix():
     folder = Path(deployment_boundary.__file__).parent
-    names = ("deployment_boundary", "service_authentication", "gateway_configuration", "guardrail_settings", "higress_configuration", "agentgateway_configuration", "model_upstreams", "component_vulnerabilities")
+    names = ("deployment_boundary", "service_authentication", "gateway_configuration", "guardrail_settings", "higress_configuration", "agentgateway_configuration", "gateway_mcp_servers", "model_upstreams", "component_vulnerabilities")
     used = {r for m in names for r in re.findall(r'"([BGV]\d{3})"', (folder / f"{m}.py").read_text())}
     elsewhere = {"G030", "G031", "G032", "G036", "V002", "V003", "V004"}  # only in the check of one gateway and of the component versions
     assert len(used) > 50 and not used - repair_advice.FIX.keys() - elsewhere

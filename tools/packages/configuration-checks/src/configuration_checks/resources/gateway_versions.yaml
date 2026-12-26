@@ -1,9 +1,83 @@
-# 网关检查用的版本表。数据来自项目自己的安全公告，不凭记忆填写。
-# 更新方法：打开 source 中的公告页面，核对后修改 litellm 的内容和 as_of。超过 stale_after_days 天没有更新时，检查结果会提示。
-as_of: 2026-12-07            # 最后一次对照公告的日期
+# 各网关项目自己发布的安全公告。只写 OSV 的数据（ai_vulns.json）没有的公告，和 OSV 写的范围不全的公告。检查时与 OSV 的数据合并，更新 OSV 的数据不会丢掉它们。
+# 数据来自 source 中的公告，不凭记忆填写。更新方法：运行 gh api repos/<仓库>/security-advisories，加入新的公告，再修改 as_of。超过 stale_after_days 天没有更新时，检查结果会提示。
+# affected：[从这个版本开始受影响, 在这个版本修复]。"0" 表示从最早的版本开始。公告的范围自相矛盾或不完整时，在上一行写明原文和这里的理解。
+# 用 --versions 可以补充自己的表，格式相同。另外还可以写 litellm: {malicious: [版本], minimum: 版本}。
+as_of: 2026-12-26            # 最后一次对照公告的日期
 stale_after_days: 30
-source: https://github.com/BerriAI/litellm/security/advisories
-litellm:
-  malicious: [1.82.7, 1.82.8, 1.107.0]     # 被植入恶意代码的版本
-  minimum: 1.108.25                        # 低于这个版本有公开漏洞
-  minimum_reason: 修复 GHSA-mr5r-2ffj-28wp；它也高于 1.83.7、1.84.0、1.100.4 和 1.103.10 中的修复
+source: https://github.com/<仓库>/security/advisories（BerriAI/litellm、Portkey-AI/gateway、agentgateway/agentgateway、IBM/mcp-context-forge）
+advisories:
+  LiteLLM:
+    - {id: GHSA-pr9m-xfj5-j534, severity: critical, affected: [["0", "1.108.21"], ["1.109.0", "1.111.1"]], summary: "Unauthenticated proxy_admin takeover via failed-authentication spend-log query injection"}
+    - {id: GHSA-6g5v-v6mm-qqfv, severity: critical, affected: [["0", "1.108.33"], ["1.109.0", "1.112.9"], ["1.113.0", "1.113.7"], ["1.114.0", "1.114.1"]], summary: "Mixed-case form Content-Type header lets any virtual key bypass request body checks and read the proxy's crede"}
+    - {id: GHSA-w3rf-r5cc-8jcg, severity: high, affected: [["0", "1.108.33"], ["1.109.0", "1.112.9"], ["1.113.0", "1.113.7"], ["1.114.0", "1.114.1"]], summary: "Authenticated spend-log query injection yields proxy_admin, and a custom_code guardrail escapes its sandbox to"}
+    - {id: GHSA-9wxp-g93x-vmcv, severity: high, affected: [["0", "1.108.33"], ["1.109.0", "1.112.9"], ["1.113.0", "1.113.7"], ["1.114.0", "1.114.1"]], summary: "Unauthenticated requests can add arbitrary spend to the proxy's ledger through a guardrail cost in request met"}
+    - {id: GHSA-p8hg-wgxh-3m7x, severity: high, affected: [["0", "1.108.33"], ["1.109.0", "1.112.9"], ["1.113.0", "1.113.7"], ["1.114.0", "1.114.1"]], summary: "OAuth endpoints taken from an MCP server's discovery document let unauthenticated callers send proxy requests "}
+    - {id: GHSA-3j2q-w3f4-h3qp, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Langfuse pass-through follows redirects to internal hosts when a key or team sets its own Langfuse host"}
+    - {id: GHSA-xxg4-3v2c-w2vc, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "SAP service key sent as api_key in a request lets callers send proxy requests to arbitrary hosts"}
+    - {id: GHSA-f67f-9557-458c, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Pass-through endpoints with a non-boolean auth value such as \"true\" accept unauthenticated requests"}
+    - {id: GHSA-4gmp-6c2c-jx7g, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Stdio MCP servers set to true_passthrough accept tool calls without authentication"}
+    - {id: GHSA-jf5m-38r6-hv7v, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Responses API requests that name a toolset can call tools on MCP servers the key was not granted"}
+    - {id: GHSA-qrcj-4j5h-p4h3, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Approved team-submitted guardrails could read proxy secrets and receive other teams' requests"}
+    - {id: GHSA-4433-x472-8jp4, severity: high, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Non-admin users can create keys owned by other users when the proxy runs in Python's optimized mode"}
+    - {id: GHSA-4qv7-pqh5-76j2, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "OAuth2 Proxy sign-in lets internal users read other users' spend logs and activity"}
+    - {id: GHSA-c66c-rh2j-r8qc, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Organization admins can delete global proxy admin accounts through /user/delete"}
+    - {id: GHSA-4m97-2326-7ghj, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "x-litellm-mcp-debug header discloses the full upstream URL of MCP servers to unauthorized callers"}
+    - {id: GHSA-cj9v-83wf-546w, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Onboarding invitation links stay valid until the end of the UTC day they expire on"}
+    - {id: GHSA-64mg-x7c3-hgj7, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Team admins can read back the ciphertext of a chosen value from POST /model/new"}
+    - {id: GHSA-32cr-5g4j-jxgv, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "/user/info returns a team's encrypted logging callback credentials to any team member"}
+    - {id: GHSA-jq5f-ffpw-xj7v, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Non-admin users can bypass a key's model list by setting the key's config field"}
+    - {id: GHSA-j6xq-gq5v-jr64, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "/models lists every model on the proxy for a personal key created without a model list"}
+    - {id: GHSA-66f6-xwjj-2w44, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Custom auth with custom_auth_run_common_checks does not enforce a key's model list"}
+    - {id: GHSA-hhhc-pw35-9c3m, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Non-admin users can opt their keys out of default-on guardrails with opted_out_global_guardrails"}
+    - {id: GHSA-hpwv-qgxp-c4rw, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "/v2/user/info shows a team admin every team that a member of their team belongs to"}
+    - {id: GHSA-9g9p-q4rr-2ch5, severity: medium, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Exact response cache returns cached responses to callers on other teams"}
+    - {id: GHSA-88j6-m55w-9whj, severity: low, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Lakera guardrail ignores Lakera's flagged verdict when category thresholds are set"}
+    - {id: GHSA-3r6x-69x7-386g, severity: low, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Project vector store allowlists are accepted but not enforced on requests"}
+    - {id: GHSA-grcm-25j3-jhgf, severity: low, affected: [["0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "Organization admins can read the audit log of the whole proxy through /audit"}
+    # 公告写 "< 1.106.9"、"< 1.108.6"、"< 1.109.1"、"< 1.110.0-rc.2"，按每个分支一个修复版本理解
+    - {id: GHSA-2rwg-2wh4-7c4f, severity: high, affected: [["0", "1.106.9"], ["1.107.0.dev0", "1.108.6"], ["1.109.0.dev0", "1.109.1"], ["1.110.0.dev0", "1.110.0rc2"]], summary: "Authenticated secret exfiltration via Azure Entra credential parameters in the request body"}
+    - {id: GHSA-92r7-2f3m-h55v, severity: high, affected: [["1.95.0", "1.108.32"], ["1.109.0", "1.112.8"], ["1.113.0rc1", "1.113.6"], ["1.114.0.dev1", "1.114.0"]], summary: "MCP gateway /token endpoint redeemed ciphertext from other proxy features as authorization codes"}
+    - {id: GHSA-5vhm-jqff-fx7h, severity: high, affected: [["0", "1.77.5"]], summary: "Unauthenticated virtual API key issuance via the /sso/callback CLI session-token short-circuit"}
+    - {id: GHSA-mr5r-2ffj-28wp, severity: high, affected: [["1.87.0", "1.108.25"], ["1.109.0", "1.112.2"], ["1.113.0.dev1", "1.113.0rc2"]], summary: "Gemini managed agents routes let any API key holder send proxy requests to arbitrary hosts"}
+    - {id: GHSA-w5h5-479w-p5hx, cve: CVE-2026-93355, severity: high, affected: [["0", "1.108.34"], ["1.109.0", "1.111.0"]], summary: "JWT and SSO email fallback can sign in as another user when the IdP lets users choose their email address"}
+  Portkey:
+    - {id: GHSA-hhh5-2cvx-vmfp, cve: CVE-2025-66405, severity: medium, affected: [["0", "1.14.0"]], summary: "Security Advisory: Server-Side Request Forgery (SSRF) in Custom Host"}
+  agentgateway:
+    - {id: GHSA-cmpv-28qp-fqjm, severity: medium, affected: [["0", "1.8.0"]], summary: "AgentgatewayBackend policies allow cross-namespace backends without ReferenceGrant"}
+    - {id: GHSA-8qfj-9cv9-8898, cve: CVE-2026-145313, severity: medium, affected: [["0", "1.8.0"]], summary: "Dynamic backend loopback and link-local restrictions skipped with CONNECT route mode"}
+    - {id: GHSA-jpww-24cc-55hq, severity: low, affected: [["0", "1.8.0"]], summary: "Unbounded Prometheus labels"}
+    - {id: GHSA-865q-jmwq-g7g3, severity: low, affected: [["0", "1.8.0"]], summary: "h2c upgrade requests can tunnel past route policies with malformed backends"}
+    - {id: GHSA-gghm-86rw-mm23, severity: medium, affected: [["0", "1.8.0"]], summary: "Stateful MCP sessions can retain backend credentials across routes"}
+    - {id: GHSA-qm3r-hhvc-62cp, severity: medium, affected: [["0", "1.7.0"]], summary: "Invalid MCP tool call ID can bypasses mcpAuthorization"}
+    - {id: GHSA-7hv4-jgp9-mgx2, severity: medium, affected: [["0", "1.7.0"]], summary: "Stateful MCP sessions can cross routes and overwrite the `mcpGuardrails`"}
+    - {id: GHSA-h7hp-2f8r-9g9c, severity: medium, affected: [["0", "1.6.0"]], summary: "Incomplete parameter sanitization in MCP to OpenAPI conversion"}
+    - {id: GHSA-g7j8-wp7h-wmgr, severity: medium, affected: [["0", "1.5.0"]], summary: "Cross-namespace orphan HTTPRoutes can be adopted without child-owner consent (ReferenceGrant)"}
+    - {id: GHSA-mvgg-jvj2-4frq, severity: high, affected: [["0", "1.4.0"]], summary: "Stateful MCP sessions can cross routes and overwrite the authorization policy"}
+    - {id: GHSA-jwm2-83f3-52xc, severity: medium, affected: [["0", "1.3.0"]], summary: "AgentgatewayPolicy allows cross-namespace backends without ReferenceGrant"}
+    - {id: GHSA-v2x6-wwfw-r2rq, cve: CVE-2026-29791, severity: medium, affected: [["0", "0.12.0"]], summary: "Missing parameter sanitization in MCP to OpenAPI conversion"}
+  ContextForge:
+    - {id: GHSA-qmfj-jjw4-8qrq, severity: high, affected: [["0", "1.0.7"]], summary: "Cross-team A2A agent takeover via missing ownership check in the admin edit route (POST /admin/a2a/{agent_id}/"}
+    - {id: GHSA-9qxh-fpx5-vxvw, severity: high, affected: [["0", "1.0.7"]], summary: "Parse-gap bypasses in mcp-context-forge: SQL Sanitizer (privesc/DROP/mass-DELETE) and resource_filter SSRF"}
+    - {id: GHSA-gj7g-7r6g-jc8v, severity: medium, affected: [["0", "1.0.7"]], summary: "Scoped admin OAuth DCR endpoints ignore token_teams restrictions and expose global registered clients"}
+    - {id: GHSA-gv3m-3mvj-w6f2, severity: critical, affected: [["0", "1.0.7"]], summary: "Server-Side Request Forgery (SSRF) in url_to_markdown_server via Unvalidated URL Fetching"}
+    # 公告只写了 "v1.0.5"，修复版本 1.0.7；更早的版本按受影响处理
+    - {id: GHSA-578v-pgw5-36gv, severity: high, affected: [["0", "1.0.7"]], summary: "Server-Side Request Forgery (SSRF) in mcp-rss-search via Unvalidated URL Fetching"}
+    - {id: GHSA-w8vq-gj3v-h664, severity: medium, affected: [["0", "1.0.8"]], summary: "Scoped admin OAuth DCR endpoints ignore token_teams restrictions and expose global registered clients"}
+    - {id: GHSA-5424-f25v-29r8, severity: high, affected: [["0", "1.0.7"]], summary: "ContextForge MCP Gateway: predictable default JWT signing key (\"changeme\") accepted in the default environment"}
+    - {id: GHSA-hxq2-5h3j-jqjv, severity: medium, affected: [["0", "1.0.5"]], summary: "Session auth-context reuse ignores JWT exp — expired JWT replayable within session_auth_reuse_ttl"}
+    - {id: GHSA-55gx-p285-xw7f, severity: high, affected: [["0", "1.0.5"]], summary: "Cross-tenant read of plugin-binding policies (BOLA) in ContextForge MCP Gateway"}
+    - {id: GHSA-8pcq-mx48-hjvj, severity: critical, affected: [["0", "1.0.7"]], summary: "Default JWT Secret in Docker Compose Enables Forged Platform-Admin Tokens"}
+    # 公告写 "<= 1.0.0"，修复版本 1.0.7；中间的版本按受影响处理
+    - {id: GHSA-x39c-q2jx-f325, cve: CVE-2026-104877, severity: medium, affected: [["0", "1.0.7"]], summary: "Root service accepts arbitrary file:// and unrestricted scheme URIs with project-acknowledged absence of acces"}
+    # 公告写 "<= 1.0.1"，修复版本 1.0.3；中间的版本按受影响处理
+    - {id: GHSA-9hgc-g3w5-67cm, cve: CVE-2026-53708, severity: medium, affected: [["0", "1.0.3"]], summary: "DNS TOCTOU race condition causes SSRF protection bypass (`/admin/gateways/test`)"}
+    - {id: GHSA-m8rv-5m6m-32ff, cve: CVE-2026-53709, severity: critical, affected: [["0", "1.0.2"]], summary: "Hardcoded default JWT_SECRET_KEY shipped in source and .env.example enables pre-authentication platform admin "}
+    - {id: GHSA-vwf3-4xxj-qg6h, severity: high, affected: [["0", "1.0.0"]], summary: "Server-Side Template Injection (SSTI) leading to Remote Code Execution in `PromptService._render_template` via"}
+    - {id: GHSA-xm98-3vcf-fph7, cve: CVE-2026-53710, severity: critical, affected: [["0", "1.0.2"]], summary: "RestrictedPython sandbox bypass via getattr builtin in python_sandbox_server"}
+    - {id: GHSA-c7vv-9h9c-fvj4, severity: high, affected: [["0", "1.0.2"]], summary: "ContextForge SSRF protection bypass via outbound HTTP redirects (Tool/Gateway/A2A invocation paths)"}
+    # 公告只写了 "v1.0.0-RC2"，修复版本 1.0.6；更早和中间的版本按受影响处理
+    - {id: GHSA-rj22-3ww8-gmv4, severity: medium, affected: [["0", "1.0.6"]], summary: "Broken Acess Control in Team Join Approval Flow"}
+    # 公告只写了 "0.9.0"，修复版本 1.0.5；更早和中间的版本按受影响处理
+    - {id: GHSA-vgf8-3685-66j9, severity: high, affected: [["0", "1.0.5"]], summary: "[Security] OAuth token from lower environment works in higher environments"}
+    # 公告只写了 "0.2.0"，修复版本 0.3.1；更早和中间的版本按受影响处理
+    - {id: GHSA-x6gc-rm5j-55mw, cve: CVE-2026-53711, severity: medium, affected: [["0", "0.3.1"]], summary: "Stored XSS Vulnerability Report – mcp-context-forge"}

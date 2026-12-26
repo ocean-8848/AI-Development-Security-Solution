@@ -12,9 +12,10 @@ FIX = {
     "G001": "改用 https", "G002": "确认上游经过批准；批准后用 --approve-upstream 写明域名", "G003": "从环境变量或密钥库读取，并更换这个密钥", "G004": "写明带日期或版本编号的模型", "G005": "设置随机的主密钥，用 os.environ/ 引用",
     "G006": "关闭正文日志，或者脱敏并设定保留期", "G007": "设置保留期", "G008": "设置 disable_env_credential_login: true，用 SSO 登录", "G009": "关闭 allow_client_side_credentials", "G010": "去掉 user_url_validation: false",
     "G011": "设置 turn_off_message_logging: true，或者使用内部的日志平台", "G012": "去掉透传接口，或者设置 auth: true", "G013": "改为出错时拒绝", "G014": "改为拦截", "G015": "设置 streaming_buffer_until_moderated: true",
-    "G016": "设置 default_on: true", "G017": "改用 https", "G018": "增加 mode 为 post_call 的护栏", "G020": "隔离主机，更换全部密钥，升级到干净的版本", "G021": "升级", "G022": "写明版本号", "G023": "设置 LITELLM_SALT_KEY",
+    "G016": "设置 default_on: true", "G017": "改用 https", "G018": "增加 mode 为 post_call 的护栏", "G019": "在管理界面核对模型、护栏和 MCP Server；或者关闭 store_model_in_db，只用配置文件", "G020": "隔离主机，更换全部密钥，升级到干净的版本", "G021": "升级", "G022": "写明版本号", "G023": "设置 LITELLM_SALT_KEY",
     "G024": "设置为 True，或者在反向代理上阻断", "G025": "修改初始口令，先初始化再开放网络", "G026": "设置随机的 SESSION_SECRET", "G027": "换成随机口令", "G028": "关闭调试模式", "G029": "加 --headless，或者设置 NODE_ENV=production；只绑定内部网络",
-    "G033": "把 TRUSTED_CUSTOM_HOSTS 设为批准的上游", "G034": "把 mode 改为 strict", "G035": "加入认证策略，或者确认前面的代理已经认证", "G040": "改为 FAIL_CLOSE", "G041": "给插件镜像加 @sha256 摘要", "G042": "打开两个方向的检查",
+    "G033": "把 TRUSTED_CUSTOM_HOSTS 设为批准的上游", "G034": "把 mode 改为 strict", "G035": "加入认证策略，或者确认前面的代理已经认证", "G037": "安装 component-trust 再检查，或者由人逐个核对", "G038": "改用由网关认证的方式，例如 oauth2 或 bearer_token；本地 MCP Server 不使用 true_passthrough", "G039": "去掉 allow_all_keys，按密钥、团队或 access_groups 授权",
+    "G040": "改为 FAIL_CLOSE", "G041": "给插件镜像加 @sha256 摘要", "G042": "打开两个方向的检查",
     "G043": "把阈值改为 high 或更严", "G044": "设置 failure_mode_allow: false", "G045": "为每条模型路由配置认证", "G046": "加入认证插件", "G047": "检查全部消息", "G048": "只列出需要的工具，不转发凭证，不关闭转义",
     "V001": "升级到写明的版本", "V005": "隔离主机，更换全部密钥，换成干净的版本"}
 SECRET_FIX = "删除并更换这个密钥，改由密钥库注入"

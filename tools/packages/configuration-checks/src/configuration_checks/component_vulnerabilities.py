@@ -8,7 +8,7 @@ from inspection_runtime.data_types import printable
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude
 from inspection_runtime.state_files import path as state_path
 from .component_versions import Use, uses
-from .vulnerability_records import UPDATED, advice, load, match, span
+from .vulnerability_records import UPDATED, advice, gateway_table, load, match, span, with_advisories
 from .vulnerability_update import SOURCE, coverage, update
 
 STALE_DAYS = 30  # older data cannot show that a version is clean
@@ -39,6 +39,16 @@ def days_old(data: dict, now: datetime | None = None) -> int:
     return ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(data["date"])).days
 
 
+def old_advisories(names: set[str], data: dict) -> list[str]:
+    """The same for the advisories of the gateway projects, when one of these components is used."""
+    g = data.get("gateways") or {"stale": "", "components": []}
+    return [g["stale"]] if g["stale"] and names & set(g["components"]) else []
+
+
+def names_of(uses: list[Use]) -> set[str]:
+    return {u.component.name for u in uses if u.component}
+
+
 def old(data: dict) -> str:
     """A note for a result that rests on data that is no longer fresh, or nothing."""
     return f"漏洞数据已经 {n} 天没有更新，不能说明版本没有漏洞。运行 configuration-checks component-vulnerabilities update" if (n := days_old(data)) > STALE_DAYS else ""
@@ -53,7 +63,7 @@ def brief(path: Path) -> tuple[Found, list[str]]:
         return f, [f"没有比较漏洞：{e}"]
     for u in found:
         f += summary(u, data)
-    late = [note] if (note := old(data)) else []
+    late = [*filter(None, [old(data)]), *old_advisories(names_of(found), data)]
     if vague := unread(found, data) + broken:
         return f, [f"没有比较漏洞：{'、'.join(vague)}（版本不固定、读不出来或没有数据）。用 configuration-checks component-vulnerabilities check <目录> 查看", *late]
     return f, late
@@ -94,7 +104,7 @@ def check(path: Path, data: dict, now: datetime | None = None, limit: int | None
             clean.append(f"{name} {u.version}：在 {len(data['by'][name])} 条公告中没有匹配" + (f"；另有 {len(gaps)} 条没有版本信息，不能比较：{'、'.join(gaps[:4])}" if gaps else ""))
     if (age := days_old(data, now)) > STALE_DAYS:
         f.add("V004", MED, f"漏洞数据已经 {age} 天没有更新，不能说明版本没有漏洞", "ai_vulns.json", "运行 configuration-checks component-vulnerabilities update", "CLD-13")
-    return f, [f"检查了 {n} 个文件，找到 {len(found)} 处 AI 组件。数据来源 {data['source']}，日期 {data['date'][:10]}，共 {len(data['vulns'])} 条", *dict.fromkeys(clean)]
+    return f, [f"检查了 {n} 个文件，找到 {len(found)} 处 AI 组件。数据来源 {data['source']}，日期 {data['date'][:10]}，共 {len(data['vulns'])} 条" + ("，包括网关项目自己的公告" if data.get("gateways") else ""), *old_advisories(names_of(found), data), *dict.fromkeys(clean)]
 
 
 
@@ -124,7 +134,7 @@ def arguments(p) -> None:
 
     def run_update(a) -> int:
         d = update(a.source, a.out, a.force)
-        print("\n".join([f"✅ 已写入 {a.out or state_path(UPDATED)}：{len(d['vulns'])} 条，数据日期 {d['date'][:10]}", *coverage(d)]))
+        print("\n".join([f"✅ 已写入 {a.out or state_path(UPDATED)}：{len(d['vulns'])} 条，数据日期 {d['date'][:10]}", *coverage(with_advisories(d, gateway_table()))]))
         return 0
     c.set_defaults(fn=run_check)
     s.set_defaults(fn=run_list)

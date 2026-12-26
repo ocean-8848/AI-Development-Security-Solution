@@ -71,7 +71,7 @@ def _images(node):
             stack += n.values()
 
 
-def _dotenv(folder: Path) -> dict[str, str]:
+def dotenv(folder: Path) -> dict[str, str]:
     p = folder / ".env"
     if not p.is_file() or p.is_symlink():
         return {}
@@ -85,7 +85,7 @@ def read_yaml(text: str, file: str, folder: Path) -> list[Use]:
     except (yaml.YAMLError, RecursionError):  # a template, for example a Helm chart: read the image lines as text
         found = [m[1].strip() for m in re.finditer(r"(?m)^\s*-?\s*image:\s*(\S.*)$", text)]
         return [u for i in found if (u := image_use(re.sub(r"\{\{.*?\}\}", "${X}", i), {}, file, line_of(text, i))) and u.component]
-    env = _dotenv(folder) if any("services" in d for d in docs) else {}
+    env = dotenv(folder) if any("services" in d for d in docs) else {}
     return [u for i in found if (u := image_use(i, env, file, line_of(text, i)))]
 
 
