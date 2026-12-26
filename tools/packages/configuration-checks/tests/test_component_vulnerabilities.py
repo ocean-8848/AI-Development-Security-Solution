@@ -9,7 +9,7 @@ import pytest
 
 from configuration_checks import component_versions, component_vulnerabilities, deployment_boundary, version_order, vulnerability_records, vulnerability_update
 from inspection_runtime import state_files
-from inspection_runtime.finding_output import CRIT, HIGH, MED
+from inspection_runtime.finding_output import CRIT, MED
 from inspection_runtime.state_store import Audit
 from tool_testing.places import TOOLS
 
