@@ -422,6 +422,51 @@ def test_a_revoked_key_does_not_come_back_under_another_name(server, person):
         credential_vault.rollback("llm/other")
 
 
+@pytest.mark.parametrize("confirmed", [True, False])
+@pytest.mark.parametrize("same", SAME)
+def test_a_revoked_key_does_not_come_back_after_the_other_name_got_a_new_value(server, person, same, confirmed):
+    s, old = server("openai"), leaked()
+    value, upstream = SAME[same]
+    credential_vault.put("llm/other", value, ["bot"], upstream=upstream)
+    s.works = confirmed
+    assert revoke(person, old)[0] == (0 if confirmed else 2)
+    credential_vault.put("llm/other", "value-4", ["bot"])
+    assert person("credential-management", "rollback", "llm/other")[0] == 3
+    assert credential_vault.lease("llm/other", "bot")[1] == "value-4"
+    assert [(r["state"], r["upstream"]) for r in credential_vault.retired() if r["name"] == "llm/other"] == [("leaked", upstream)]  # still open work
+
+
+def test_a_good_older_value_comes_back_and_the_entry_leaves_the_list(server, person):
+    server("openai")
+    old = leaked()
+    credential_vault.put("llm/other", "value-0", ["bot"])
+    credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    assert revoke(person, old)[0] == 0 and credential_vault.ended_in_use()
+    credential_vault.rollback("llm/other")
+    assert credential_vault.lease("llm/other", "bot")[1] == "value-0" and not credential_vault.ended_in_use()
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+@pytest.mark.parametrize("same", SAME)
+def test_a_revoked_key_is_not_stored_under_a_new_name(server, person, same, confirmed):
+    s, old = server("openai"), leaked()
+    s.works = confirmed
+    assert revoke(person, old)[0] == (0 if confirmed else 2)
+    value, upstream = SAME[same]
+    with pytest.raises(SecretError, match="吊销"):
+        credential_vault.put("llm/late", value, ["bot"], upstream=upstream)
+    credential_vault.put("llm/late", "value-5", ["bot"], upstream="proj_abc123/key_Late")
+    assert "llm/late" in {x["name"] for x in credential_vault.listing()}
+
+
+def test_what_is_remembered_of_an_ended_key_goes_with_the_customer(person):
+    credential_vault.put("c/key", "value-1", ["bot"], tenant="c1", upstream=OPENAI)
+    credential_vault.put("c/key", "value-2", ["bot"], tenant="c1")
+    credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
+    credential_vault.purge_tenant("c1")
+    credential_vault.put("k", "value-1", ["bot"], upstream=OPENAI)
+
+
 # ---------- the places where a key is used ----------
 
 def place(person, *more, key="llm/prod", platform="dify", owner="ann"):

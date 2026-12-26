@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEX
 CREATE TABLE IF NOT EXISTS vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT);
 CREATE TABLE IF NOT EXISTS vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL);
 CREATE TABLE IF NOT EXISTS key_places(id TEXT PRIMARY KEY, name TEXT, platform TEXT, purpose TEXT, owner TEXT, added REAL);
-CREATE TABLE IF NOT EXISTS key_place_work(old TEXT, place TEXT, name TEXT, opened REAL, changed REAL, PRIMARY KEY(old, place));"""
+CREATE TABLE IF NOT EXISTS key_place_work(old TEXT, place TEXT, name TEXT, opened REAL, changed REAL, PRIMARY KEY(old, place));
+CREATE TABLE IF NOT EXISTS ended_keys(old TEXT PRIMARY KEY, name TEXT, upstream TEXT, fp TEXT);"""
 # asset: the AI application. upstream: key id at the provider (not the value). revoke: where to revoke it. cap: monthly limit set at the provider.
 META = {"asset", "env", "owner", "provider", "upstream", "revoke", "cap"}
 REVOKERS = ("security", "admin")  # who may end a key at the provider: whatever uses it stops
@@ -67,12 +68,14 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
             raise SecretError("这个条目的值在外部 Vault 中，请在那里写入新值")
         if c.execute("SELECT 1 FROM vault_old WHERE name=? AND fp=?", (name, fp)).fetchone() or (old and old["state"] == "disabled" and m and m["fp"] == fp):
             raise SecretError("这个值已经退役或停用，请在提供方生成新的密钥")
+        _refuse_ended(c, meta.get("upstream", ""), fp)
         was = json.loads(m["meta"]) if m else {}
         rotated = bool(old and (not m or m["fp"] != fp))
         begun = was.pop("retired", "")
         if rotated:
             if not begun:  # else begin_revocation() did it
-                _retire(c, old, m["fp"] if m else "", "leaked" if old["state"] == "disabled" else "grace", now + grace, was.get("upstream", ""))
+                back = old["state"] != "disabled" and "ended" not in was  # a key that ended under another name must not come back with rollback()
+                _retire(c, old, m["fp"] if m else "", "grace" if back else "leaked", now + grace if back else 0, was.get("upstream", ""))
             for k in ("upstream", "ended"):  # the new value has another id at the provider
                 was.pop(k, None)
         box = nonce + _aes(tenant).encrypt(nonce, value.encode(), name.encode())
@@ -83,6 +86,12 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
         c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,?,?,?,?)",
                   (name, fp, tenant, m["created"] if m else now, json.dumps(was | meta, ensure_ascii=False)))
     emit("secret_rotated" if rotated else "secret_stored", "secrets", name=name, agents=allow, tenant=tenant, user=who)
+
+
+def _refuse_ended(c, upstream: str, fp: str) -> None:
+    """A key whose revocation began, under whatever name, is not stored again. The row in vault_old goes with the confirmation; ended_keys stays."""
+    if any(key_matching.same_key((upstream, fp), (x["upstream"], x["fp"])) for x in c.execute("SELECT upstream, fp FROM ended_keys")):
+        raise SecretError("这个值或提供方编号属于已经吊销或开始吊销的密钥。请在提供方生成新的密钥，并核对编号")
 
 
 def _retire(c, row, fp: str, state: str, until: float, upstream: str) -> None:
@@ -227,6 +236,7 @@ def _open_places(c, old: str) -> None:
     """The key of this old version ends, under whatever name it was stored: every place may still have it, it does not come back with rollback(), and an entry in use
     needs a new value. IGNORE: a place that somebody confirmed after the revocation began stays confirmed."""
     r = c.execute("SELECT name, upstream, fp FROM vault_old WHERE id=?", (old,)).fetchone()
+    c.execute("INSERT OR IGNORE INTO ended_keys VALUES(?,?,?,?)", (old, r["name"], r["upstream"], r["fp"]))
     for name in _same_key(c, r["name"], r["upstream"], r["fp"]):
         c.execute("INSERT OR IGNORE INTO key_place_work SELECT ?, id, name, ?, 0 FROM key_places WHERE name=?", (old, time.time(), name))
     same = lambda x, upstream: key_matching.same_key((r["upstream"], r["fp"]), (upstream, x["fp"]))
@@ -266,7 +276,7 @@ def purge_tenant(tenant: str) -> int:
     with db(SCHEMA) as c:
         names = [r[0] for r in c.execute("SELECT name FROM vault_meta WHERE tenant=?", (tenant,))]
         for n in names:
-            for t in ("vault", "vault_meta", "vault_old", "vault_external", "leases", "key_places", "key_place_work"):
+            for t in ("vault", "vault_meta", "vault_old", "vault_external", "leases", "key_places", "key_place_work", "ended_keys"):
                 c.execute(f"DELETE FROM {t} WHERE name=?", (n,))
             stop_reasons.clear("secret", n)
     emit("secret_tenant_purged", "secrets", tenant=tenant, names=names, user=who)
@@ -344,17 +354,20 @@ def link_external(name: str, path: str, field: str, allow: list[str], mount: str
             raise SecretError("不能改变密钥所属的客户")
         if c.execute("SELECT 1 FROM vault_old WHERE name=? AND fp=? AND fp<>''", (name, fp)).fetchone():
             raise SecretError("这个值已经退役，请在提供方生成新的密钥")
+        _refuse_ended(c, meta.get("upstream", ""), fp)
         if old and old["state"] == "disabled" and (made <= was["stopped"] if was else m and m["fp"] == fp):
             raise SecretError("条目已停用。先在提供方吊销，把新值写入 Vault，再登记")
         info = json.loads(m["meta"]) if m else {}
         begun = info.pop("retired", "")
         if old and not was:
             c.execute("UPDATE vault_old SET box=x'', state=CASE state WHEN 'grace' THEN 'moved' ELSE state END WHERE name=?", (name,))
-            if m and m["fp"] != fp and not begun:
-                _retire(c, old, m["fp"], "leaked" if old["state"] == "disabled" else "moved", 0, info.pop("upstream", ""))
+            if m and m["fp"] != fp:
+                if not begun:
+                    _retire(c, old, m["fp"], "leaked" if old["state"] == "disabled" else "moved", 0, info.pop("upstream", ""))
                 info.pop("ended", None)
-        elif old and old["state"] == "disabled" and not begun:  # Vault has a new value; the one that leaked may still work at the provider
-            _retire(c, old, "", "leaked", 0, info.pop("upstream", ""))
+        elif old and old["state"] == "disabled":  # Vault has a new value; the one that leaked may still work at the provider
+            if not begun:
+                _retire(c, old, "", "leaked", 0, info.pop("upstream", ""))
             info.pop("ended", None)
         elif was and made > info.get("ended", made):  # written after that key ended, so it is another one
             info.pop("ended"), info.pop("upstream", None)

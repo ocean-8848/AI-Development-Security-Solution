@@ -178,6 +178,44 @@ def test_an_external_entry_with_a_key_that_ended_under_another_name(fake):
     assert not in_use() and "upstream" not in credential_vault.listing()[0]
 
 
+def ended_elsewhere(number="proj_a/key_Same", value="local-value-1"):
+    """The key ends under the name k. Whatever else has it is marked."""
+    credential_vault.put("k", value, ["bot"], upstream=number)
+    credential_vault.put("k", "local-value-2", ["bot"])
+    credential_vault.confirm_revoked(next(r["id"] for r in credential_vault.retired() if r["name"] == "k"))
+
+
+@pytest.mark.parametrize("begun", [False, True])
+@pytest.mark.parametrize("external", [False, True])
+def test_the_mark_of_an_ended_key_goes_when_the_entry_gets_a_new_value_from_vault(fake, external, begun):
+    if external:
+        link(upstream="proj_a/key_Same")
+        credential_vault.disable("gh/bot", "leak")
+        newer(fake)
+        ended_elsewhere()
+        with db() as c:  # that key ended after the new version was written
+            c.execute("UPDATE vault_meta SET meta=json_set(meta, '$.ended', ?) WHERE name='gh/bot'", (time.time() + 60,))
+    else:
+        credential_vault.put("gh/bot", "local-value-1", ["bot"], upstream="proj_a/key_Same")
+        ended_elsewhere()
+        if begun:
+            credential_vault.disable("gh/bot", "leak")
+    assert "ended" in next(s for s in credential_vault.listing() if s["name"] == "gh/bot")
+    if begun:
+        credential_vault.begin_revocation("gh/bot", "proj_a/key_Same")
+    link(upstream="proj_a/key_New")
+    assert not credential_vault.ended_in_use() and credential_vault.lease("gh/bot", "bot")[1] == VALUE
+    assert [(r["name"], r["upstream"]) for r in credential_vault.retired()] == [("gh/bot", "proj_a/key_Same")]
+
+
+@pytest.mark.parametrize("same", ["number", "value"])
+def test_a_key_that_ended_is_not_linked_under_a_new_name(fake, same):
+    ended_elsewhere(value=VALUE if same == "value" else "local-value-1")
+    with pytest.raises(SecretError, match="吊销"):
+        link(**({"upstream": "key_Same"} if same == "number" else {}))
+    assert not credential_vault.externals()
+
+
 def test_a_vault_that_answers_byte_by_byte_is_refused_in_time(fake, monkeypatch):
     link()
 

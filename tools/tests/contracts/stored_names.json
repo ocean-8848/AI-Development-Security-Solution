@@ -33,6 +33,7 @@
   "drills(id TEXT PRIMARY KEY, template TEXT, at REAL)",
   "edm(hash BLOB, dataset TEXT, field TEXT, row INTEGER, level TEXT, PRIMARY KEY(hash, dataset, field, row)) WITHOUT ROWID",
   "egress_hour(agent TEXT, hour INTEGER, bytes INTEGER, PRIMARY KEY(agent, hour))",
+  "ended_keys(old TEXT PRIMARY KEY, name TEXT, upstream TEXT, fp TEXT)",
   "endpoint_flags(rule TEXT, device TEXT, subject TEXT, since REAL, PRIMARY KEY(rule, device, subject))",
   "enrollment_tokens(token TEXT PRIMARY KEY, name TEXT, device TEXT, left_uses INTEGER, uses INTEGER, again INTEGER, created REAL, expires REAL, revoked REAL, by TEXT)",
   "evidence(id TEXT PRIMARY KEY, until REAL, box BLOB)",
