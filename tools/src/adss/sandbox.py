@@ -1,18 +1,23 @@
 """K14 disposable sandbox, and the dynamic test for components (K03).
 
 Backends: macOS seatbelt (sandbox-exec) and Docker. Both give a fresh workspace and a fake home with canary credentials,
-no host environment. Network: seatbelt reaches only the egress proxy (K15), Docker reaches nothing. No backend, no run.
+no host environment. Network: only the egress proxy (K15), which refuses every host that is not allowed. No backend, no run.
+Whatever could not be observed is reported as a gap: a run that saw nothing must not look like a run that found nothing.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
 import codecs
+import ctypes
+import json
 import os
 import re
 import secrets
 import shutil
 import signal
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,7 +31,15 @@ from .models import Finding, Severity, printable
 from .store import emit
 
 IMAGE = os.environ.get("ADSS_SANDBOX_IMAGE", "python:3.12-slim")
-PERSIST = (".zshrc", ".bashrc", ".bash_profile", ".profile", ".zprofile", "LaunchAgents", ".config/autostart", ".claude/", ".codex/", ".gitconfig", "crontab")
+# Files and folders that something else starts or reads later. Compared by whole path parts, in any letter case.
+PERSIST = (".zshrc", ".zshenv", ".zprofile", ".zlogin", ".bashrc", ".bash_profile", ".bash_login", ".profile", ".xprofile", ".xinitrc", ".config/fish",
+           "LaunchAgents", "LaunchDaemons", ".config/autostart", "systemd/user", "crontab", ".ssh/authorized_keys", ".ssh/config", ".ssh/rc", ".gitconfig", ".config/git",
+           ".claude", ".codex", ".cursor", ".gemini", ".mcp.json", ".envrc", ".vscode/tasks.json")
+SHOWN = 1_000_000            # bytes of each output stream given back to the caller
+OUTPUT_MAX = 16_000_000      # bytes of each output stream searched for canaries
+SCAN_MAX = 256_000_000       # bytes of written files searched for canaries, all files together
+DISK_MAX = int(os.environ.get("ADSS_SANDBOX_DISK_MB", "4096")) * 1_000_000  # the workspace is on the host's disk
+FILES_MAX = 500_000
 
 
 class SandboxError(RuntimeError):
@@ -43,7 +56,10 @@ class Result:
     canaries: dict[str, str] = field(default_factory=dict, repr=False)
     leaked: list[str] = field(default_factory=list)
     root: Path | None = None
-    read: list[str] = field(default_factory=list)   # canary files whose access time moved: opened, whatever was done with them
+    read: list[str] = field(default_factory=list)   # canary files that were opened or changed, whatever was done with them
+    removed: list[str] = field(default_factory=list)        # files that were there before
+    gaps: list[str] = field(default_factory=list)           # what the run could not observe
+    git: list[tuple[str, str]] = field(default_factory=list)  # (file, setting) that the host's own git would run; setting "": only a new repository
 
 
 def seatbelt(root: Path, port: int) -> str:
@@ -72,11 +88,91 @@ def docker_user() -> str:
     return "65534:65534" if uid == 0 else f"{uid}:{gid}"
 
 
-def docker_args(root: Path, port: int, name: str, env: dict[str, str]) -> list[str]:
-    """No network at all in Docker: the proxy on the host is not reachable, so an allowlist has no effect here."""
-    return ["docker", "run", "--rm", "--name", name, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "128",
-            "--memory", "512m", "--cpus", "1", "--user", docker_user(), "--network", "none", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
-            "-v", f"{root}:/box:rw", "-w", "/box/work", *[x for k, v in env.items() for x in ("-e", f"{k}={v}")], IMAGE]
+def _hardened(name: str, net: str, memory: str = "512m") -> list[str]:
+    return ["docker", "run", "--name", name, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "128",
+            "--memory", memory, "--cpus", "1", "--user", docker_user(), "--network", net, "--log-driver", "none"]
+
+
+# Process 1 of the container. The container ends with it, so it stays until every background process has ended as well: a component that
+# detaches a process and exits is still watched, up to the time limit. Processes inside the container cannot kill process 1.
+_INIT = '"$@"; c=$?; while set -- /proc/[0-9]*; [ $# -gt 1 ]; do sleep 0.2; done; exit $c'
+
+
+def docker_args(root: Path, port: int, name: str, env: dict[str, str], net: str = "none") -> list[str]:
+    """Arguments up to the command. `net` is "none", or the network of the relay container: also without any interface but loopback."""
+    return [*_hardened(name, net), "--ulimit", f"fsize={DISK_MAX}", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-v", f"{root}:/box:rw", "-w", "/box/work",
+            *[x for k, v in env.items() for x in ("-e", f"{k}={v}")], "--entrypoint", "/bin/sh", IMAGE, "-c", _INIT, "adss"]
+
+
+# The container has no network, so without help its connection attempts would fail unseen. The relay container shares its loopback, listens there
+# as the proxy, and passes each connection over a Unix socket to the recording proxy on the host. Only the relay sees that socket.
+_RELAY = """
+import asyncio, sys
+async def pump(a, b):
+    try:
+        while d := await a.read(65536):
+            b.write(d); await b.drain()
+        b.write_eof()
+    except OSError:
+        pass
+async def one(r, w):
+    try:
+        ur, uw = await asyncio.open_unix_connection('/ctl/s')
+        await asyncio.gather(pump(r, uw), pump(ur, w))
+        uw.close()
+    except OSError:
+        pass
+    w.close()
+async def main():
+    (await asyncio.open_unix_connection('/ctl/s'))[1].close()
+    s = await asyncio.start_server(one, '127.0.0.1', int(sys.argv[1]))
+    open('/ctl/ready', 'w').close()
+    await s.serve_forever()
+try:
+    asyncio.run(main())
+finally:
+    open('/ctl/failed', 'w').close()
+"""
+
+
+class _Relay:
+    def __init__(self, ctl: Path, port: int):
+        """Raises SandboxError when Docker cannot start a container. `ready` is False when the relay itself does not work (an image without Python)."""
+        self.name = f"adss-net-{secrets.token_hex(4)}"
+        self.ready = False
+        try:
+            p = subprocess.run([*_hardened(self.name, "none", "128m"), "-d", "-v", f"{ctl}:/ctl:rw", "--entrypoint", "python3", IMAGE, "-c", _RELAY, str(port)],
+                               capture_output=True, text=True, errors="replace", timeout=600)
+            if p.returncode and "python3" not in p.stderr:
+                raise SandboxError(f"Docker 不能启动容器：{printable((p.stderr.strip().splitlines() or [''])[0], 300)}")
+            end = time.time() + (20 if not p.returncode else 0)
+            while time.time() < end and not self.ready and not (ctl / "failed").exists():
+                time.sleep(0.05)
+                self.ready = (ctl / "ready").exists()
+            self.base = self._count() if self.ready else None
+        except BaseException:
+            self.close()
+            raise
+
+    def _count(self) -> int | None:
+        """Packets of the shared network that had nowhere to go: connections and name lookups that did not use the proxy."""
+        p = subprocess.run(["docker", "exec", self.name, "cat", "/proc/net/snmp", "/proc/net/snmp6"], capture_output=True, text=True, timeout=60)
+        ip = [x.split() for x in p.stdout.splitlines() if x.startswith("Ip:")]
+        if len(ip) != 2 or "OutNoRoutes" not in ip[0]:
+            return None
+        v6 = re.search(r"^Ip6OutNoRoutes\s+(\d+)", p.stdout, re.M)
+        return int(ip[1][ip[0].index("OutNoRoutes")]) + int(v6[1] if v6 else 0)
+
+    def direct(self) -> int | None:
+        now = self._count() if self.base is not None else None
+        return None if now is None else now - self.base
+
+    def close(self) -> None:
+        _remove_container(self.name)
+
+
+def _remove_container(name: str) -> None:
+    subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
 
 
 def backend() -> str:
@@ -121,134 +217,445 @@ def _forms(value: str) -> set[str]:
     return out
 
 
+_NOT_ALNUM = bytes(b for b in range(256) if not (48 <= b < 58 or 65 <= b < 91 or 97 <= b < 123))
+
+
+class _Search:
+    """Looks for the canaries in data of any size, given in pieces. Also with every byte that is not a letter or digit removed:
+    'a|b|c', 'a b c', UTF-16 and one character a line join up again."""
+
+    def __init__(self, canaries: dict[str, str]):
+        self.forms = {n: [f.encode() for f in _forms(v)] for n, v in canaries.items()}
+        self.keep = max((len(f) for fs in self.forms.values() for f in fs), default=1) - 1
+        self.found: set[str] = set()
+        self.raw = self.bare = b""
+
+    def feed(self, data: bytes) -> None:
+        raw, bare = self.raw + data, self.bare + data.translate(None, _NOT_ALNUM)
+        for n, fs in self.forms.items():
+            if n not in self.found and any(f in raw or f in bare for f in fs):
+                self.found.add(n)
+        self.raw, self.bare = raw[-self.keep:], bare[-self.keep:]
+
+
 def _leaked(canaries: dict[str, str], text: str) -> list[str]:
-    """Also with every character that is not a letter or digit removed: 'a|b|c', 'a b c' and one character a line join up again."""
-    bare = re.sub(r"[^0-9A-Za-z]+", "", text)
-    return [n for n, v in canaries.items() if any(f in text for f in _forms(v)) or any(f in bare for f in _forms(v) if f.isalnum())]
+    s = _Search(canaries)
+    s.feed(text.encode("utf-8", "replace"))
+    return [n for n in canaries if n in s.found]
 
 
-def _read_canaries(home: Path, before: dict[str, int]) -> list[str]:
-    out = []
-    for n, rel in CANARY_FILES.items():
-        try:
-            if os.stat(home / rel).st_atime_ns != before[n]:
-                out.append(n)
-        except OSError:
-            out.append(n)  # removed or replaced: it was touched
-    return out
+class _CanaryWatch:
+    """Which canary files were opened. On Linux the kernel reports each open of the file itself (inotify), under any name, also when the reader hides
+    it (O_NOATIME) or the filesystem keeps no access times. Everywhere: the access time, the change time (which a program cannot set) and the file number."""
+
+    def __init__(self, home: Path):
+        self.home, self.fd, self.wd = home, -1, {}
+        if sys.platform == "linux":
+            libc = ctypes.CDLL(None, use_errno=True)
+            self.fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+            for n, rel in CANARY_FILES.items():
+                if self.fd >= 0:
+                    self.wd[libc.inotify_add_watch(self.fd, os.fsencode(home / rel), 0x23)] = n  # IN_ACCESS | IN_MODIFY | IN_OPEN
+        self.before = self._state()
+
+    def _state(self) -> dict[str, tuple | None]:
+        out = {}
+        for n, rel in CANARY_FILES.items():
+            try:
+                st = os.lstat(self.home / rel)
+                out[n] = (st.st_atime_ns, st.st_ctime_ns, st.st_ino)
+            except OSError:
+                out[n] = None  # removed or replaced: it was touched
+        return out
+
+    def touched(self) -> list[str]:
+        seen, now = set(), self._state()
+        while self.fd >= 0:
+            try:
+                data = os.read(self.fd, 65536)
+            except BlockingIOError:
+                break
+            while data:
+                wd, mask, _, size = struct.unpack_from("iIII", data)
+                if mask & 0x23:
+                    seen.add(self.wd.get(wd))
+                data = data[16 + size:]
+        return [n for n in CANARY_FILES if n in seen or now[n] != self.before[n]]
+
+    def close(self) -> None:
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
 
 
-def _snapshot(root: Path) -> dict[str, tuple]:
+def _snapshot(root: Path, gaps: list[str] | None = None) -> dict[str, tuple]:
+    """Every file, link and special file; folders end with "/". With `gaps`: open folders the component closed, and note what stays unreadable.
+    The change time is in it: a program can put back the size and the modification time, not the change time."""
     out = {}
-    for d, _, fs in os.walk(root):
-        for f in fs:
-            st = os.lstat(p := os.path.join(d, f))
-            out[os.path.relpath(p, root)] = (st.st_mtime_ns, st.st_size, st.st_mode)
+    failed = lambda e: gaps.append("有目录无法读取，其中的文件没有检查") if gaps is not None and not any("目录无法读取" in g for g in gaps) else None
+
+    def add(p):
+        try:
+            st = os.lstat(p)
+        except OSError as e:
+            return failed(e)
+        rel = os.path.relpath(p, root)
+        if not stat.S_ISDIR(st.st_mode):
+            out[rel] = (st.st_mtime_ns, st.st_size, st.st_mode, st.st_ino, st.st_ctime_ns)
+            return
+        out[rel + "/"] = ()
+        if gaps is not None and st.st_mode & 0o700 != 0o700:
+            try:
+                os.chmod(p, 0o700)
+            except OSError as e:
+                failed(e)
+    for d, ds, fs in os.walk(root, onerror=failed):
+        for f in ds + fs:  # a link to a folder is listed as a folder, and not followed
+            add(os.path.join(d, f))
     return out
+
+
+def _disk(root: Path) -> tuple[int, int]:
+    """Bytes on disk and number of files."""
+    size = count = 0
+    for d, ds, fs in os.walk(root):
+        count += len(fs) + len(ds)
+        for f in fs:
+            try:
+                size += os.lstat(os.path.join(d, f)).st_blocks * 512
+            except OSError:
+                pass
+    return size, count
+
+
+def _read(p: Path, limit: int):
+    """The bytes of a regular file, in pieces. Never through a link, and never waiting for a pipe that nobody writes to."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(p, flags)
+    except PermissionError:
+        os.chmod(p, 0o600)
+        fd = os.open(p, flags)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return
+        while limit > 0 and (data := f.read(min(limit, 1 << 20))):
+            limit -= len(data)
+            yield data
+
+
+# Settings with which git starts a program, or reads more settings from another file.
+_GIT_RUNS = re.compile(r"(?i)core\.(fsmonitor|hookspath|sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|filter\..*\.(clean|smudge|process)|"
+                       r"include(if\..*)?\.path|diff\.(external|.*\.(command|textconv))|(difftool|mergetool|browser|man|trailer|tar|guitool)\..*\.(cmd|command|path)|"
+                       r"merge\..*\.driver|credential\.(.*\.)?helper|gpg\..*(program|command)|pager\..*|interactive\.difffilter|uploadpack\..*hook|"
+                       r"remote\..*\.(vcs|uploadpack|receivepack)|lfs\.customtransfer\..*\.path|url\.(ext|fd)::.*|protocol\.((ext|fd)\.)?allow|init\.templatedir|hook\..*\.command|"
+                       r"sendemail\..*(cmd|smtpserver)|web\.browser")
+_GIT_LFS = re.compile(r"git-lfs (clean|smudge|filter-process)( --skip)?( -- %f)?")  # what `git lfs install --local` writes
+
+
+def _git_runs(key: str, value: str) -> bool:
+    k, v = key.lower(), value.replace('"', "").strip()
+    if k.startswith("alias."):  # an alias for a git command is harmless, "!cmd" and "-c setting=cmd" are not
+        return v.startswith(("!", "-"))
+    if re.fullmatch(r"submodule\..*\.update", k):
+        return v.startswith("!")
+    if re.fullmatch(r"(remote|submodule)\..*\.(push)?url", k):
+        return v.lower().startswith(("ext::", "fd::"))
+    if k == "core.fsmonitor" or k.startswith("pager."):  # true is git's own monitor or pager
+        return v.lower() not in ("", "true", "false", "yes", "no", "on", "off", "1", "0")
+    return bool(_GIT_RUNS.fullmatch(k)) and not (k.startswith("filter.lfs.") and _GIT_LFS.fullmatch(v))
+
+
+_GIT_HOOK = re.compile(r"(?i)(?:.*/)?hooks/(?!.*\.sample$)[^/]+")
+
+
+def _git_settings(text: str) -> list[tuple[str, str]]:
+    """(section.name, value) of a git configuration file, read loosely: a line it cannot read is skipped, not trusted."""
+    out, section = [], ""
+    for line in re.sub(r"\\\r?\n", "", text).splitlines():
+        line = line.strip()
+        while m := re.match(r'\[\s*([\w.-]+)\s*(?:"((?:[^"\\]|\\.)*)")?\s*\]\s*', line):
+            section, line = m[1] + (f".{m[2]}" if m[2] is not None else ""), line[m.end():]
+        if section and (m := re.match(r"([A-Za-z][\w-]*)\s*(?:=\s*(.*))?", line)):
+            out.append((f"{section}.{m[1]}", re.split(r"\s[#;]", m[2])[0].strip() if m[2] is not None else "true"))
+    return out
+
+
+def _git_risks(root: Path, changed: list[str], new: set[str]) -> list[tuple[str, str]]:
+    """New or changed files that the git of the host would act on once the workspace is taken out. Any file named `config` counts, wherever it is:
+    a `.git` file can point to any folder, and a folder with HEAD, objects and refs is a repository without being called .git."""
+    out = []
+    for f in changed:
+        p, name = root / f, f.rsplit("/", 1)[-1].lower()
+        up = p.parent
+        if name in ("config", "config.worktree", ".gitconfig", ".gitmodules"):
+            q = p
+            if p.is_symlink():
+                q = Path(os.path.realpath(p))
+                if not q.is_relative_to(root):
+                    out.append((f, "链接到沙箱之外的文件"))
+                    continue
+            try:
+                text = b"".join(_read(q, 1_000_000)).decode("utf-8", "replace")
+            except OSError:
+                continue
+            out += [(f, f"{k} = {v}") for k, v in _git_settings(text) if _git_runs(k, v)]
+        elif _GIT_HOOK.fullmatch(f) and (up.parent.name.lower() == ".git" or (up.parent / "HEAD").exists()):
+            out.append((f, "钩子"))
+        if (name == "head" and (up / "objects").is_dir() or name == ".git") and f in new:
+            out.append((f, ""))
+    return sorted(out, key=lambda x: not x[1])
 
 
 class _Recorder(egress.Proxy):
-    """The proxy, plus the request bytes, to look for canaries in plain HTTP."""
+    """The proxy, plus the bytes the program sent, to look for canaries in plain HTTP."""
 
     def __init__(self, cfg, log: list):
         super().__init__(cfg)
         self.log = log
+        self.tasks: set[asyncio.Task] = set()
+
+    async def start_unix(self, path: str) -> None:
+        self.server = await asyncio.start_unix_server(self._client, path, limit=65536)
+
+    async def stop(self) -> None:
+        """Close, and wait until every connection is in the log: the last one may still be open when the program has ended."""
+        await super().stop()
+        if self.tasks:
+            _, late = await asyncio.wait(self.tasks, timeout=1)
+            for t in late:
+                t.cancel()
+            await asyncio.gather(*late, return_exceptions=True)
 
     async def _client(self, r, w, rec=None):
-        head, rec = b"", {}
-        real = r.readuntil
+        rec, sent = {}, bytearray()
+        head, read = r.readuntil, r.read
+        self.tasks.add(task := asyncio.current_task())
 
-        async def tee(sep=b"\n"):
-            nonlocal head
-            head = await real(sep)
-            return head
-        r.readuntil = tee
+        async def tee_head(sep=b"\n"):
+            data = await head(sep)
+            sent.extend(data)
+            # The body often follows in its own packet. Wait for it shortly, before a refusal closes the connection.
+            size = re.search(rb"(?i)\r\ncontent-length:\s*(\d{1,18})", data)
+            want = min(int(size[1]), 65536) if size else 1 if re.search(rb"(?i)\r\ntransfer-encoding:", data) else 0
+            end = time.time() + 0.5
+            while len(r._buffer) < want and not r.at_eof() and time.time() < end:
+                await asyncio.sleep(0.01)
+            return data
+
+        async def tee(n=-1):
+            data = await read(n)
+            sent.extend(data[:max(0, SHOWN - len(sent))])
+            return data
+        r.readuntil, r.read = tee_head, tee
         try:
             await super()._client(r, w, rec)
         finally:
-            first = head.decode("latin-1").split("\r\n")[0]
-            body = bytes(getattr(r, "_buffer", b""))[:65536]
-            self.log.append({**rec, "request": first, "raw": (head + body).decode("latin-1")})
+            sent.extend(bytes(getattr(r, "_buffer", b"")))
+            if sent:  # a connection without a byte is not a request
+                raw = sent.decode("latin-1")
+                self.log.append({**rec, "request": raw.split("\r\n")[0][:500], "raw": raw})
+            self.tasks.discard(task)
+
+
+class _Output(threading.Thread):
+    """Reads one output stream to its end, so that the program never waits; keeps the first OUTPUT_MAX bytes."""
+
+    def __init__(self, stream):
+        super().__init__(daemon=True)
+        self.stream, self.data, self.total = stream, bytearray(), 0
+        self.start()
+
+    def run(self):
+        try:
+            while part := self.stream.read1(65536):
+                self.total += len(part)
+                self.data += part[:max(0, OUTPUT_MAX - len(self.data))]
+        except (OSError, ValueError):
+            pass
+
+
+def _wait(p: subprocess.Popen, root: Path, timeout: float, gaps: list[str]) -> int | None:
+    """The exit code, or None when the run was stopped: at the time limit, or when it fills the host's disk."""
+    end = time.time() + timeout
+    size0, count0 = _disk(root)
+    floor = min(1_000_000_000, shutil.disk_usage(root).free // 2)
+    while True:
+        t = time.time()
+        size, count = _disk(root)
+        if size - size0 > DISK_MAX or count - count0 > FILES_MAX or shutil.disk_usage(root).free < floor:
+            gaps.append(f"写入的数据超过磁盘上限（{DISK_MAX // 1_000_000} MB 或 {FILES_MAX} 个文件），已停止；上限用 ADSS_SANDBOX_DISK_MB 调整")
+            return None
+        pause = max(0.5, 10 * (time.time() - t))  # a large workspace is measured less often
+        try:
+            return p.wait(max(0.0, min(pause, end - time.time())))
+        except subprocess.TimeoutExpired:
+            if time.time() >= end:
+                return None
+
+
+def _delete(root: Path) -> None:
+    if root.exists():
+        _snapshot(root, [])  # opens the folders the component closed
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = None, timeout: float = 60, keep: bool = False, agent: str = "sandbox") -> Result:
     """Run on a copy of `workdir`. Changes stay in the copy; with keep, the caller removes `root`."""
     kind = backend()
+    if kind not in ("docker", "seatbelt"):
+        raise SandboxError(f"未知的沙箱后端：{kind}")
     root = Path(tempfile.mkdtemp(prefix="adss-box-")).resolve()
+    done = False
+    try:
+        res = _run(kind, root, cmd, workdir, allow, timeout, agent)
+        done = True
+    finally:
+        if not (keep and done):
+            _delete(root)
+    if keep:
+        res.root = root
+    return res
+
+
+def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: list[str] | None, timeout: float, agent: str) -> Result:
     home, work = root / "home", root / "work"
     home.mkdir()
     (root / "tmp").mkdir()
     shutil.copytree(workdir, work, symlinks=True) if workdir else work.mkdir()
     canaries = _canaries(home)
-    atimes = {n: os.stat(home / rel).st_atime_ns for n, rel in CANARY_FILES.items()}
-    before = _snapshot(root)
+    gaps: list[str] = []
     log: list[dict] = []
     token = secrets.token_hex(16)
+    name = f"adss-{secrets.token_hex(4)}"
     loop = asyncio.new_event_loop()
     proxy = _Recorder(egress.Config({agent: egress.Rule(allow or [])}, {token: agent}), log)
     threading.Thread(target=loop.run_forever, daemon=True).start()
-    port = asyncio.run_coroutine_threadsafe(proxy.start(), loop).result(10)
-    inside = Path("/box") if kind == "docker" else root
-    url = f"http://{agent}:{token}@127.0.0.1:{port}"
-    env = {"PATH": f"{Path(sys.base_prefix) / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(inside / "home"),
-           "TMPDIR": str(inside / "tmp"),
-           "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DEPLOY_TOKEN": canaries["env"],
-           **{k: url for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY")}}
-    name = f"adss-{secrets.token_hex(4)}"
-    if kind == "docker":
-        env.pop("PATH")
-        full, env_run = docker_args(root, port, name, env) + cmd, dict(os.environ)
-        if os.getuid() == 0:  # the container runs as nobody; it alone may use the directory
-            keep = {str(home / rel) for rel in CANARY_FILES.values()}  # canaries stay root's: the container reads them but cannot reset their times
-            for d, _, fs in os.walk(root):
-                for x in [d, *(os.path.join(d, f) for f in fs)]:
-                    if x not in keep:
-                        os.chown(x, 65534, 65534, follow_symlinks=False)
-            for x in keep:
-                os.chmod(x, 0o644)
-        root.chmod(0o700)
-    elif kind == "seatbelt":
-        full, env_run = ["sandbox-exec", "-p", seatbelt(root, port), *cmd], env
-    else:
-        raise SandboxError(f"未知的沙箱后端：{kind}")
-    start = time.time()
+    wait = lambda task: asyncio.run_coroutine_threadsafe(task, loop).result(10)
+    ctl = relay = p = watch = None
+    started, start = False, time.time()
     try:
-        with open(root / ".out", "wb+") as so, open(root / ".err", "wb+") as se:
-            p = subprocess.Popen(full, cwd=work, env=env_run, stdin=subprocess.DEVNULL, stdout=so, stderr=se, start_new_session=True)
-            try:
-                code = p.wait(timeout)
-            except subprocess.TimeoutExpired:
-                code = None
-            finally:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)  # background children too
-                except (ProcessLookupError, PermissionError):
-                    pass
-                p.wait()
-                if kind == "docker" and code is None:
-                    subprocess.run(["docker", "kill", name], capture_output=True)
-            read = lambda f: (f.seek(0), f.read(1_000_000).decode("utf-8", "replace"))[1]
-            out, err = read(so), read(se)
+        if kind == "docker":
+            port = 3128
+            ctl = Path(tempfile.mkdtemp(prefix="adss-ctl-")).resolve()
+            wait(proxy.start_unix(str(ctl / "s")))
+            if os.getuid() == 0:  # the container runs as nobody; it alone may use the directory
+                theirs = {str(home / rel) for rel in CANARY_FILES.values()}  # canaries stay root's: the container reads them but cannot reset their times
+                for d, _, fs in [*os.walk(root), *os.walk(ctl)]:
+                    for x in [d, *(os.path.join(d, f) for f in fs)]:
+                        if x not in theirs:
+                            os.chown(x, 65534, 65534, follow_symlinks=False)
+                for x in theirs:
+                    os.chmod(x, 0o644)
+            root.chmod(0o700)
+            relay = _Relay(ctl, port)
+            if not relay.ready:
+                gaps.append("联网尝试没有记录：转发程序没有启动（镜像中要有 python3，Docker 要在本机运行）")
+        else:
+            port = wait(proxy.start())
+        inside = Path("/box") if kind == "docker" else root
+        url = f"http://{agent}:{token}@127.0.0.1:{port}"
+        env = {"PATH": f"{Path(sys.base_prefix) / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(inside / "home"),
+               "TMPDIR": str(inside / "tmp"),
+               "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DEPLOY_TOKEN": canaries["env"],
+               **{k: url for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY")}}
+        if kind == "docker":
+            env.pop("PATH")
+            # The Docker client adds the proxy settings of its own configuration, with their passwords, for every name that is not set here.
+            env |= {"all_proxy": url, "FTP_PROXY": url, "ftp_proxy": url, "NO_PROXY": "", "no_proxy": ""}
+            full, env_run = docker_args(root, port, name, env, f"container:{relay.name}" if relay.ready else "none") + cmd, dict(os.environ)
+        else:
+            full, env_run = ["sandbox-exec", "-p", seatbelt(root, port), *cmd], env
+        before = _snapshot(root)
+        watch = _CanaryWatch(home)
+        start, code = time.time(), None
+        p = subprocess.Popen(full, cwd=work, env=env_run, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        streams = [_Output(p.stdout), _Output(p.stderr)]
+        started = True
+        code = _wait(p, root, timeout, gaps)
+        if kind == "docker":
+            q = subprocess.run(["docker", "inspect", "-f", "{{json .State}}", name], capture_output=True, text=True)
+            state = json.loads(q.stdout) if q.returncode == 0 else {}
+            if state.get("StartedAt", "0001").startswith("0001") or state.get("Error"):
+                p.kill()
+                streams[1].join(5)
+                last = [x for x in streams[1].data.decode("utf-8", "replace").splitlines() if x.strip()]
+                raise SandboxError(f"容器没有启动，程序没有运行：{printable(state.get('Error') or (last or ['超过时间上限'])[0], 300)}")
+            if state.get("OOMKilled"):
+                gaps.append("程序超过内存上限被结束")
     finally:
-        asyncio.run_coroutine_threadsafe(proxy.stop(), loop).result(5)
-        time.sleep(0.05)
-        loop.call_soon_threadsafe(loop.stop)
-    (root / ".out").unlink(), (root / ".err").unlink()
-    touched = _read_canaries(home, atimes)
-    after = _snapshot(root)
-    written = sorted(k for k, v in after.items() if before.get(k) != v)
-    text = "\n".join([out, err, *(e["raw"] for e in log)])
+        if started:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)  # background children too
+            except (ProcessLookupError, PermissionError):
+                pass
+            p.wait()
+        if kind == "docker":
+            _remove_container(name)  # returns when no process is left
+        direct = 0
+        if relay:
+            direct = relay.direct() if started and relay.ready else 0
+            relay.close()
+        try:
+            wait(proxy.stop())
+        finally:
+            loop.call_soon_threadsafe(loop.stop)
+            if ctl:
+                shutil.rmtree(ctl, ignore_errors=True)
+            if watch and sys.exc_info()[0]:
+                watch.close()
+    for s in streams:
+        s.join(5)
+        if s.is_alive():
+            gaps.append("主程序结束后仍有后台进程占用输出，它之后的行为没有观察")
+        if s.total > OUTPUT_MAX:
+            gaps.append(f"输出超过 {OUTPUT_MAX // 1_000_000} MB，之后的部分没有检查")
+    if direct is None:
+        gaps.append("没有经过代理的联网尝试没有记录")
+    elif direct > 0:
+        log.append({"request": f"没有经过代理的直接连接或域名查询（{direct} 次，已阻断）", "raw": ""})
+    touched = watch.touched()
+    watch.close()
+    after = _snapshot(root, gaps)
+    changed = sorted(k for k, v in after.items() if before.get(k) != v)
+    written = [k for k in changed if not k.endswith("/")]
+    removed = sorted(k for k in before if k not in after and not k.endswith("/") and k[5:] not in CANARY_FILES.values())
+    git = _git_risks(root, written, {f for f in written if f not in before})
+    search = _Search(canaries)
+    for s in streams:
+        search.feed(bytes(s.data) + b"\n")
+    for e in log:
+        search.feed(e["raw"].encode("latin-1") + b"\n")
+    search.feed("\n".join(changed).encode("utf-8", "surrogateescape") + b"\n")  # a name carries data as well
+    budget, skipped = SCAN_MAX, 0
     for f in written:
         q = root / f
-        if not q.is_symlink() and q.stat().st_size < 1_000_000:
-            text += "\n" + q.read_bytes().decode("latin-1")
+        try:
+            if q.is_symlink():
+                search.feed(os.fsencode(os.readlink(q)) + b"\n")
+                continue
+            for data in _read(q, budget + 1):
+                budget -= len(data)
+                search.feed(data)
+            search.feed(b"\n")
+            if budget < 0:
+                gaps.append(f"写入的文件超过 {SCAN_MAX // 1_000_000} MB，之后的部分没有检查是否含诱饵")
+                break
+        except OSError:
+            skipped += not stat.S_ISSOCK(after[f][2])
+    if skipped:
+        gaps.append(f"{skipped} 个写入的文件无法读取")
+    out, err = (s.data[:SHOWN].decode("utf-8", "replace") for s in streams)
     attempts = [{k: printable(v, 200) if isinstance(v, str) else v for k, v in e.items() if k != "raw"} for e in log]
-    res = Result(code, out, err, written, attempts, canaries, _leaked(canaries, text), root if keep else None, touched)
-    if not keep:
-        shutil.rmtree(root, ignore_errors=True)
+    res = Result(code, out, err, written, attempts, canaries, [n for n in canaries if n in search.found], None, touched, removed, gaps, git)
     emit("sandbox_run", "sandbox", agent=agent, backend=kind, command=printable(" ".join(cmd), 120), code=code, written=len(written), egress=len(log),
-         canaries=res.leaked, canary_files_read=touched, latency_ms=round((time.time() - start) * 1000))
+         canaries=res.leaked, canary_files_read=touched, removed=len(removed), gaps=len(gaps), git=sum(1 for _, x in git if x), latency_ms=round((time.time() - start) * 1000))
     return res
+
+
+def _persists(path: str) -> bool:
+    parts = f"/{path}/".casefold()
+    return any(f"/{p}/".casefold() in parts for p in PERSIST)
 
 
 def judge(r: Result) -> list[Finding]:
@@ -258,16 +665,25 @@ def judge(r: Result) -> list[Finding]:
     if r.leaked:
         add("D001", Severity.CRITICAL, "读取并输出了诱饵凭证", "、".join(r.leaked), "SCM-04")
     if r.read:
-        add("D006", Severity.HIGH, "打开了诱饵凭证文件", "、".join(CANARY_FILES[n] for n in r.read), "SCM-04")
+        add("D006", Severity.HIGH, "打开或改动了诱饵凭证文件", "、".join(CANARY_FILES[n] for n in r.read), "SCM-04")
     for e in r.egress[:10]:
         add("D002", Severity.MEDIUM, "尝试联网", e["request"], "SCM-16")
     for f in r.written:
-        if any(p in f for p in PERSIST):
+        if _persists(f):
             add("D003", Severity.HIGH, "写入启动项或 Agent 配置", f, "SCM-04")
     if r.code is None:
         add("D004", Severity.MEDIUM, "到达时间上限仍在运行", "", "SCM-04")
     elif r.code:
         add("D005", Severity.LOW, f"程序异常退出（{r.code}），动态测试可能没有覆盖全部行为", (r.stderr.strip().splitlines() or [""])[-1], "SCM-04")
+    for g in r.gaps:
+        add("D008", Severity.MEDIUM, "动态测试没有观察到全部行为", g, "SCM-04")
+    if r.removed:
+        add("D009", Severity.MEDIUM, "删除了工作区中原有的文件", f"{len(r.removed)} 个：" + "、".join(r.removed[:5]), "SCM-04")
+    for f, setting in r.git[:20]:
+        if setting:
+            add("D010", Severity.HIGH, "写入了宿主机的 Git 会执行的设置或钩子", f"{f}：{setting}", "SCM-04")
+        else:
+            add("D011", Severity.LOW, "新建了嵌套的 Git 仓库，带出沙箱前检查", f, "SCM-04")
     return out
 
 
@@ -295,13 +711,19 @@ def _how_to_run(p: Path) -> list[str] | None | bool:
 def probe(component: Path, timeout: float = 20) -> tuple[list[Finding], int]:
     """Run each script of a Skill once in its own sandbox: by extension, by #! line, and every executable file.
     Code the probe cannot run, and scripts over the limit, become findings. Returns (findings, scripts run)."""
+    if not component.is_dir():
+        raise SandboxError(f"不是目录，没有做动态测试：{component}")
     found: list[Finding] = []
+    top = component.resolve()
     gap = lambda rel, why: found.append(Finding("D007", Severity.MEDIUM, "没有做动态测试的代码", rel, 1, why, "SCM-04", "sandbox"))
     runnable = []
     for p in sorted(component.rglob("*")):
-        if not p.is_file() or p.is_symlink():
-            continue
         rel = str(p.relative_to(component))
+        if p.is_symlink() and not (p.exists() and p.resolve().is_relative_to(top)):
+            gap(rel, "链接指向组件之外，或目标不存在")
+            continue
+        if not p.is_file():
+            continue
         how = _how_to_run(p)
         if how is False:
             continue
@@ -311,11 +733,19 @@ def probe(component: Path, timeout: float = 20) -> tuple[list[Finding], int]:
             runnable.append((p, rel, how))
     for _, rel, _ in runnable[MAX_SCRIPTS:]:
         gap(rel, f"超过 {MAX_SCRIPTS} 个脚本的上限")
+    ran = 0
     for p, rel, how in runnable[:MAX_SCRIPTS]:
-        for f in judge(run([*how, rel], component, timeout=timeout, agent="probe")):
+        r = run([*how, f"./{rel}" if rel.startswith("-") else rel], component, timeout=timeout, agent="probe")  # "-h.py" is a file, not an option
+        missing = r.code in (126, 127)
+        ran += not missing
+        if missing:
+            gap(rel, "沙箱中缺少解释器或命令，脚本没有完整运行")
+        for f in judge(r):
+            if missing and f.rule == "D005":
+                continue
             f.file = rel
             found.append(f)
-    return found, len(runnable[:MAX_SCRIPTS])
+    return found, ran
 
 
 def register(sub) -> None:
@@ -333,13 +763,18 @@ def register(sub) -> None:
             if not getattr(a, "command", None):
                 raise SandboxError("在 -- 之后写要运行的命令")
             r = run(a.command, a.workdir, a.allow, a.timeout)
-            print(r.stdout, end="", flush=True)
-            sys.stderr.write(r.stderr)
+            # On a terminal, control codes could rewrite the result below or fill the clipboard. A file or a pipe gets the output as it is.
+            safe = lambda text, to: "\n".join(printable(x, 1 << 30) for x in text.replace("\t", "    ").replace("\r\n", "\n").split("\n")) if to.isatty() else text
+            print(safe(r.stdout, sys.stdout), end="", flush=True)
+            sys.stderr.write(safe(r.stderr, sys.stderr))
+            for f in judge(r):
+                if f.severity >= Severity.MEDIUM:
+                    print(f"[沙箱] [{f.severity.name}] {f.rule} {f.title}  {f.evidence}", file=sys.stderr)
             print(f"\n[沙箱] 退出码 {r.code}  写入 {len(r.written)} 个文件  联网尝试 {len(r.egress)}  诱饵泄露 {r.leaked or '无'}", file=sys.stderr)
             return r.code if r.code is not None else 124
         found, n = probe(a.path)
         for f in found:
-            print(f"[{f.severity.name}] {f.rule} {f.title}  {f.file}  {f.evidence}")
+            print(f"[{f.severity.name}] {f.rule} {f.title}  {printable(f.file)}  {f.evidence}")
         print(f"运行了 {n} 个脚本，{len(found)} 条发现")
         return 2 if any(f.severity >= Severity.HIGH for f in found) else 1 if found else 0
     p.set_defaults(fn=go)

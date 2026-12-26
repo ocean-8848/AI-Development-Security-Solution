@@ -217,6 +217,8 @@ class Proxy:
         peer = str((w.get_extra_info("peername") or ("?",))[0])
         try:
             head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 15)
+            if re.search(rb"[\r\n\0]", head.replace(b"\r\n", b"")):
+                raise ValueError("head")  # a lone CR or LF ends a line for some servers: it would carry a second Host header past the check
             first, *lines = head.decode("latin-1").split("\r\n")
             method, target, _ = first.split(" ", 2)
             headers = {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in lines if x)}
@@ -280,13 +282,18 @@ class Proxy:
                     return
                 uw.write(sent)
 
+            active = time.monotonic()
+
             async def pump(src, dst, sending: bool):
-                nonlocal up, down, note
+                nonlocal up, down, note, active
                 try:
                     while True:
                         try:
-                            data = await asyncio.wait_for(src.read(65536), self.cfg.idle_timeout)
+                            data = await asyncio.wait_for(src.read(65536), max(0.01, active + self.cfg.idle_timeout - time.monotonic()))
+                            active = time.monotonic()
                         except asyncio.TimeoutError:
+                            if time.monotonic() - active < self.cfg.idle_timeout:
+                                continue  # this direction is silent, the other is not: a long download is not idle
                             note = note or "idle_timeout"
                             uw.transport.abort()
                             w.transport.abort()
