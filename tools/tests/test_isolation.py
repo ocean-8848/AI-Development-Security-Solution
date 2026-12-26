@@ -167,3 +167,17 @@ def test_probe_catches_exfiltration(tmp_path):
 def test_timeout_kills_children():
     r = sandbox.run(["/bin/sh", "-c", "sleep 30 & sleep 30"], timeout=1)
     assert r.code is None and sandbox.judge(r)[0].rule == "D004"
+
+
+async def test_a_name_with_a_dead_ipv6_address_still_works(monkeypatch):
+    """CI found this: localhost gave ::1 first and nothing listened there. The same happens in a network without IPv6."""
+    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+
+    async def both(host, port, **kw):
+        return [(0, 0, 0, "", (ip, port)) for ip in ("::1", "127.0.0.1")]
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", both)
+    assert await egress.resolve(egress.Rule(private=["svc.test"]), "svc.test", port) == "127.0.0.1"
+    with pytest.raises(PermissionError):  # an address that is not allowed is not even tried
+        await egress.resolve(egress.Rule(), "svc.test", port)
+    server.close()

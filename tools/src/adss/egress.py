@@ -117,11 +117,21 @@ def public(ip: str) -> bool:
 
 
 async def resolve(rule: Rule, host: str, port: int) -> str:
-    """Resolve once and connect to that address. A second lookup could give another answer (DNS rebinding)."""
+    """Resolve once and connect to that address. A second lookup could give another answer (DNS rebinding).
+
+    A name can have an IPv6 address on a network without IPv6. So with both families, take the first address that answers."""
     infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    for *_, addr in infos:
-        if public(addr[0]) or host_matches(host, rule.private):
-            return addr[0]
+    ips = [addr[0] for *_, addr in infos if public(addr[0]) or host_matches(host, rule.private)]
+    if len({":" in ip for ip in ips}) == 2:
+        for ip in (next(i for i in ips if ":" in i), next(i for i in ips if ":" not in i)):
+            try:
+                _, w = await asyncio.wait_for(asyncio.open_connection(ip, port), 3)
+            except (OSError, asyncio.TimeoutError):
+                continue
+            w.close()
+            return ip
+    if ips:
+        return ips[0]
     raise PermissionError("域名解析到内网地址")
 
 
