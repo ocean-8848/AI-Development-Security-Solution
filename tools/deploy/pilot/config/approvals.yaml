@@ -1,0 +1,10 @@
+url: https://approve.adss.corp.example     # 与 Caddy 的域名完全一致，并在身份提供方登记 <url>/login/callback
+daily_limit: 20
+max_chars: 20000
+passphrase: false                          # 只允许公司统一登录
+approve:
+  R1: {roles: [employee, business, reviewer, security], self: true}
+  R2: {roles: [employee, business, reviewer, security], self: true}
+  R3: {roles: [reviewer, security]}        # 永远由另一个人批准
+person_in_agent: [mcp-hub]                 # 与 mcphub.yaml 的 agent 相同
+notify: []

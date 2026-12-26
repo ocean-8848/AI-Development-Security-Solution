@@ -1,0 +1,4 @@
+secrets/
+certs/
+.env
+config/ca.crt

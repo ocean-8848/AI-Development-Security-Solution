@@ -1,0 +1,12 @@
+# 网关自己的资产卡片。人员要先在 adss people 中登记
+type: agent
+name: mcp-hub
+owners: {business: ann, technical: ann}
+max_data_level: L2
+max_operation_level: R1            # 开放 R2、R3 工具时改这里，会重新定级并需要更多批准人
+public: false
+affects_people_or_money: false
+in_business_process: false
+reads_t4: false
+policy_gateway: true
+kill_switch: adss gate kill mcp-hub
