@@ -170,7 +170,7 @@ def _install_scripts(p: Path) -> dict[str, str]:
     try:
         scripts = json.loads(p.read_text("utf-8", "replace")).get("scripts") or {}
         return {s: str(scripts[s]) for s in ("preinstall", "install", "postinstall") if s in scripts}
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError):
         return {}
 
 
@@ -220,8 +220,13 @@ def _config(text: str, p: Path, rel: str, component: str, report: Report) -> lis
         return []
     if not isinstance(doc, dict):
         return []
-    out = [] if component == "package" else match_rules("\n".join(client_config.leaves(doc)), "script", rel) + scan_settings(doc, rel, component)
-    return out + scan_mcp_servers(servers_in(doc, mcp or component == "mcp-config"), rel)
+    out = [] if component == "package" else match_rules("\n".join(client_config.leaves(doc)), "script", rel)
+    try:
+        out += [] if component == "package" else scan_settings(doc, rel, component)
+        out += scan_mcp_servers(servers_in(doc, mcp or component == "mcp-config"), rel)
+    except RecursionError:  # one file must not hide what the others say
+        report.gaps.append(f"嵌套过深，没有查完 {printable(rel)}")
+    return out
 
 
 def _binary(p: Path, raw: bytes, rel: str, component: str, report: Report) -> bool:
@@ -365,10 +370,14 @@ def _read_file(path: Path, component: str, imported: dict[str, Path], report: Re
         doc = parse_config(files[path.name], path.suffix.lower())
     except ValueError:  # already a gap
         return {}
-    if servers := servers_in(doc, True):
-        return {path.name: canonical(redact_config(servers))}
-    said = any(v not in ({}, [], "", None) for v in doc.values()) if isinstance(doc, dict) else doc not in ([], "", None)
-    return {path.name: canonical(without_values(doc))} if said else {}
+    try:
+        if servers := servers_in(doc, True):
+            return {path.name: canonical(redact_config(servers))}
+        said = any(v not in ({}, [], "", None) for v in doc.values()) if isinstance(doc, dict) else doc not in ([], "", None)
+        return {path.name: canonical(without_values(doc))} if said else {}
+    except RecursionError:  # in a scan of a repository one file must not hide the results of the others
+        report.gaps.append(f"嵌套过深，没有交给大模型 {printable(path.name)}")
+        return {}
 
 
 def _read_directory(path: Path, component: str, programs: list[tuple[Path, str]], others: list[Path], report: Report) -> tuple[dict[str, str], bool]:
