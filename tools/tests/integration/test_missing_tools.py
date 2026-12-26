@@ -74,7 +74,9 @@ def grant():
 
 
 @pytest.mark.parametrize("tool,command", STOPS, ids=[f"{c.partition(' {')[0]} without {t}" for t, c in STOPS])
-def test_a_command_that_needs_it_names_it(without, files, request, tool, command):
+def test_a_command_that_needs_it_names_it(without, files, request, monkeypatch, tool, command):
+    if command.startswith("endpoint-inventory local"):  # it runs on a Mac only, and says that first on another computer
+        monkeypatch.setattr("endpoint_inventory.macos_collection.current", lambda: {"expected": ["Mac-local"], "snapshots": [{"device": "Mac-local", "coverage": "partial", "assets": []}]})
     gid = request.getfixturevalue("grant") if "{grant}" in command else ""
     program, *argv = command.split()
     code, out, err = without(tool, program, *(a.format(tools=TOOLS, files=files, grant=gid) for a in argv))
