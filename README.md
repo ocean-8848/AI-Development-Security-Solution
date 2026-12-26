@@ -51,6 +51,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | 位置 | 放什么 | 源文件还是生成物 |
 |---|---|---|
 | `CLAUDE.md` | 修改规则：每个事实在哪里改、怎样检查 | 源文件 |
+| `LICENSE` | MIT 许可证的原文。例外见[许可证](#许可证) | 源文件 |
 | `.github/`、`.github/workflows/` | CI 检查和网页发布 | 源文件 |
 | `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
@@ -88,3 +89,9 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 cd handbook/tools && npm ci && node figures.mjs && node sync.mjs && node build.mjs && node check.mjs
 node check.selftest.mjs   # 只在改了 check.mjs、build.mjs 或 sources.mjs 时需要：逐个造错误，确认检查会失败
 ```
+
+## 许可证
+
+方案和代码都采用 [MIT 许可证](LICENSE)。
+
+一个文件例外：`tools/packages/configuration-checks/src/configuration_checks/resources/ai_vulns.json` 是从 [OSV](https://osv.dev) 精简的漏洞数据，按原来的许可证使用。其中 OpenSSF Malicious Packages 的记录是 Apache-2.0，其余是 CC-BY 4.0。来源和改动写在文件开头的 `licence` 字段。
