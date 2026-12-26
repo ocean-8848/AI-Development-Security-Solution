@@ -436,6 +436,12 @@ def undelivered(id_: str) -> bool:
         return not (got := [r["state"] for r in c.execute("SELECT state FROM result_outbox WHERE id=? OR substr(id, 1, ?)=?", (id_, len(id_) + 1, f"{id_}:"))]) or any(x != "sent" for x in got)
 
 
+def open_findings(tool: str, target: str) -> set[str]:
+    """The numbers of the findings of this object that the receivers were told about and that are not closed."""
+    with db(SCHEMA) as c:
+        return {r["id"] for r in c.execute("SELECT id FROM result_findings WHERE tool=? AND object=? AND state='open'", (tool, printable(target, 300)))}
+
+
 def status() -> list[dict]:
     with db(SCHEMA) as c:
         return rows(c.execute("SELECT sink, state, count(*) AS n, max(note) AS note FROM result_outbox GROUP BY sink, state "

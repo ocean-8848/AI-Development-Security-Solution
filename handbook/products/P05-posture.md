@@ -118,7 +118,7 @@ MVP 能做到：
 - 把目录中没有批准的 AI 服务写进浏览器的阻断清单。批准的服务写在 `browser.allowed_services`。
 - 从代理日志找出使用个人账号的用户。
 - 检查浏览器扩展目录，列出白名单之外、权限过大的扩展。
-- 检查一台电脑能不能绕过公司 AI 网关：环境变量、shell 启动文件和 Claude Code、Codex、Gemini CLI、OpenCode、Continue、aider 的配置中有没有模型提供商的密钥（只输出前 6 个字符），请求地址是不是网关，网关地址是写在托管配置中还是只写在员工能改的用户配置中。也检查这些客户端记录过的项目目录。不认识的客户端报"没有检查"，不报通过。加 `--probe` 时尝试连接模型提供商的 API 域名。
+- 检查一台电脑能不能绕过公司 AI 网关：环境变量、shell 启动文件和 Claude Code、Codex、Gemini CLI、OpenCode、Continue、aider 的配置中有没有模型提供商的密钥（只输出前 6 个字符），请求地址是不是网关，网关地址是写在托管配置中还是只写在员工能改的用户配置中。也检查这些客户端记录过的项目目录。Codex 要在托管文件中列出公司工作区，并且只允许 ChatGPT 登录，才算锁定。不认识的客户端报"没有检查"，不报通过。加 `--probe` 时尝试连接模型提供商的 API 域名。
 
 ```bash
 uv run configuration-checks baseline compile examples/baseline.yaml --out <输出目录>
@@ -185,6 +185,7 @@ MVP 能做到：
 - 检查开发容器、编辑器任务、终端环境变量和云端 Agent 的启动命令。
 - 检查仓库中编码 Agent 的配置：Claude Code 和 Gemini CLI 的钩子、Cursor 常驻规则中的命令。
 - 检查仓库的 `.env`：改变下载源、代理、证书和加载器的变量。
+- 提醒仓库改变了模型的请求地址（规则 I022）：Claude Code、Gemini CLI 的项目配置和 `.env`。打开仓库的人，提示和密钥可能发往这个地址。工具不知道哪个是公司网关，所以由人确认。
 - 找出公开端口、主机凭证挂载和关闭工作区信任的设置。
 - 检查 GitLab 的 `.gitlab-ci.yml`：没有锁定的镜像和引入文件、直接拼接的外部文本、带密钥的 Agent 任务。
 - 检查 GitHub 的 CI 工作流：外部触发、写权限、密钥、没有锁定的 Action 和直接拼接的外部文本。外部人员能触发的 Agent 带着模型密钥时，提醒改用这个任务专用、有费用上限的密钥（规则 I021）。
@@ -203,7 +204,7 @@ uv run configuration-checks cloud-development <自己的仓库>
 | 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器、IDE 任务、Agent 钩子和 Cursor 常驻规则；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限，不查各环境是否共用数据库和账号<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置、仓库 `.env` 中改变下载源和加载器的变量，以及关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI、VS Code 和仓库内 Claude Code、Gemini CLI 配置的全自动选项；不查用户级配置、其他客户端和命令行默认值 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
-| 局限 | 静态检查；看不到云平台和代码平台的在线设置。GitLab 引入的其他文件和项目变量不读取，在说明中写明；没有用真实的 GitLab 核对。常驻规则只按命令写法识别，用自然语言描述的命令会漏报。仓库的 `.env` 只按变量名识别下载源、代理、证书和加载器（规则 I020），不认识各工具自己的变量，也不检查 `.env.local` 等其他文件名 |
+| 局限 | 静态检查；看不到云平台和代码平台的在线设置。GitLab 引入的其他文件和项目变量不读取，在说明中写明；没有用真实的 GitLab 核对。常驻规则只按命令写法识别，用自然语言描述的命令会漏报。仓库的 `.env` 只按变量名识别下载源、代理、证书和加载器（规则 I020），不认识各工具自己的变量；模型的请求地址只认识五个常见变量（规则 I022）。也不检查 `.env.local` 等其他文件名 |
 | 引入的风险 | **结果给出可投毒的仓库和流水线。** 发现清单告诉攻击者哪个流水线最容易利用。误报会拖慢合并。 |
 | 实现难点 | **线上设置不在代码中。** 自动执行的文件种类不断增加，规则总是落后。分支保护、密钥范围和环境审批在平台上设置，文件中看不到。 |
 | 降低方法 | 限制报告的访问。用平台接口补查在线设置。把自动执行的文件交给指定的人评审 |

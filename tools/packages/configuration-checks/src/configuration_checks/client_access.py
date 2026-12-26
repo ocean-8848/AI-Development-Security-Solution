@@ -157,10 +157,20 @@ def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, 
             if p.get("base_url"):
                 c.base(f"model_providers.{n}.base_url", p["base_url"], str(d / "config.toml"))
         c.pairs(_json(d / "auth.json"), str(d / "auth.json"))
-        if _host(url) != c.gw_host and not (managed["codex"].is_file() and "chatgpt" in managed["codex"].read_text("utf-8", "replace")):
-            c.f.add("E003", HIGH, "Codex 使用的提供方没有指向网关，也没有限定公司的 ChatGPT 工作区", str(d / "config.toml"),
-                    f"model_provider={name}", "CLD-42")
-        elif _host(url) == c.gw_host and not fixed:
+        if _host(url) != c.gw_host:
+            try:
+                rules = tomllib.loads(managed["codex"].read_text("utf-8")) if managed["codex"].is_file() else {}
+            except (ValueError, OSError):
+                c.unread("Codex", str(managed["codex"]), "托管配置不能读取")
+                rules = {}
+            # An empty list stops the login with ChatGPT and leaves the one with an API key, so it names no company workspace
+            if not rules.get("allowed_chatgpt_workspaces"):
+                c.f.add("E003", HIGH, "Codex 使用的提供方没有指向网关，也没有限定公司的 ChatGPT 工作区", str(d / "config.toml"),
+                        f"model_provider={name}", "CLD-42")
+            elif rules.get("allowed_login_methods") != ["chatgpt"]:
+                c.f.add("E004", MED, "Codex 限定了公司的工作区，但还可以用 API 密钥登录", str(managed["codex"]),
+                        'allowed_login_methods 不是 ["chatgpt"]', "CLD-42")
+        elif not fixed:
             c.f.add("E004", LOW, "Codex 的网关地址只写在用户配置中", str(d / "config.toml"), "", "CLD-42")
 
     # Continue and aider: user configuration only.

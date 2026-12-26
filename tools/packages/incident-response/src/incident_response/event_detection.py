@@ -16,7 +16,7 @@ from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import Audit, canonical, db, emit, joined, new_id, rows, sha, timestamp, today
 from inspection_runtime.tool_links import MissingTool
-from . import violation_cases
+from . import alert_outlet, violation_cases
 from .other_tools import assets
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
@@ -627,6 +627,7 @@ def arguments(p) -> None:
             for x in new:
                 print(f"🚨 {x['id']}  [{x['severity']}] {x['rule']} {x['text']}{'  重新打开' if x['reopened'] else ''}")
             print(f"{len(new)} 条新告警")
+            alert_outlet.publish([x for x in alerts() if x["state"] in UNRESOLVED], bool(new))
             return 1 if new else 0
         if a.action == "alerts":
             for x in alerts():

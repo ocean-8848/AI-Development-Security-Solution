@@ -389,3 +389,32 @@ def test_where_the_coding_standard_is_missing(fleet, tmp_path, capsys):
     assert code == 1 and "M-3  claude 的公司编码规范：内容不是批准的规范" in out and "M-1" not in out
     approve("2027.01")
     assert "M-1  claude 的公司编码规范：是以前批准的版本" in look()[1]
+
+
+def test_twenty_computers_and_three_lists(fleet, tmp_path):
+    """The collector itself reads made-up home directories. The same MCP server has another token on each computer, and that must not hide it."""
+    def collected(device, version, ago):
+        home = tmp_path / device
+        (home / ".claude/skills/fmt").mkdir(parents=True, exist_ok=True)
+        (home / ".claude/skills/fmt/SKILL.md").write_text("format")
+        (home / ".claude/skills/fmt/run.sh").write_text("echo changed" if version == "1.0.16" else "echo ok")  # only the script differs
+        package = "postmark-mcp" + ("" if version == "unpinned" else f"@{version}")
+        servers = {"mail": {"command": "npx", "args": ["-y", package], "env": {"TOKEN": device}}} if version else {}
+        (home / ".claude.json").write_text(json.dumps({"mcpServers": servers}))
+        account = endpoint_collector.collect_home(home, home / "no-managed", {})
+        return data(device, [], ago, accounts=[account, SHARED])
+    has = {f"D{i:02}": "1.0.16" for i in range(6)} | {"D06": "1.0.17", "D07": "unpinned"} | {f"D{i:02}": "" for i in range(8, 17)}
+    for d in [*has, "D17", "D18", "D19"]:
+        fleet.enroll(d, f"p{d}")
+    for d in ("M-1", "M-2", "M-3"):
+        device_registry.revoke(d, "adm")
+    assert fleet.send(collected("D17", "1.0.16", 5)).status_code == 200
+    for d, version in (has | {"D17": ""}).items():
+        assert fleet.send(collected(d, version, 1)).status_code == 200
+    r = impact_query.affected("npm:postmark-mcp@1.0.16")
+    lists = {s: {x["device"] for x in r["rows"] if x["state"] == s} for s in ("present", "removed", "unsure")}
+    assert lists == {"present": {f"D{i:02}" for i in range(6)}, "removed": {"D17"}, "unsure": {"D07"}}
+    assert {x["device"] for x in r["unknown"]} == {"D18", "D19"} and r["other_versions"] == ["1.0.17"]
+    skills = [x for x in report_store.spans("name", "fmt") if x["gone"] is None]
+    changed = next(x["digest"] for x in skills if x["device"] == "D00")
+    assert {x["device"] for x in skills if x["digest"] == changed} == {f"D{i:02}" for i in range(6)}, "a skill with another script is another skill"

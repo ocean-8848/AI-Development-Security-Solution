@@ -128,7 +128,7 @@ uv run reviewer-directory task-identity revoke nightly-devices --reason <原因>
 
 ## 把结果送到公司的系统
 
-设置一个变量，检查类命令和合并请求审计的结果就会送出：
+设置一个变量，检查类命令、合并请求审计的结果和检测告警就会送出：
 
 ```bash
 cp examples/result-outlet.yaml ~/result-outlet.yaml         # 先改成自己的出口：写文件、签名的 Webhook、Kafka 或工单
@@ -146,6 +146,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 - 每个出口最多暂存 5000 条或 200 MB。放不下的不保存，只计数。放不下、等了一天或被拒绝时，写告警事件（UC-38）。
 - Hook 的拒绝、询问、故障、申诉和看不清的动作放在结果的 `events` 中。没有设置 `RESULT_OUTLET` 时，这些事件只在本机；用 `coding-agent-hooks --status` 查看。
 - 中心导入 Hook 的事件：接收端核对签名，把每份结果存成一行，再运行 `incident-response detection ingest <文件>`。`file` 出口写的文件也可以直接导入。
+- `incident-response detection run` 送出没有处理完的告警，对象写 `alerts`。内容只有告警编号、规则、等级和事件数，没有人名和原文；收到的人用编号查看详情。告警关闭后，下一次运行时通知接收端关闭。
 - 工单通过 Webhook 建立，模板在 `examples/tickets-gitlab-issue.yaml` 和 `examples/tickets-generic-json.yaml`。复查时不再发现，才关闭。
 - 其他工具接入：用 `inspection_runtime.finding_output.conclude` 输出结果就会送出，不用另写代码。
 - 没有连接过真实的工单系统和 Kafka。Kafka 需要另外安装：`uv pip install "./frameworks/inspection-runtime[kafka]"`。
@@ -187,7 +188,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | K13 | 研发 Agent 基线管理 | `configuration-checks baseline`、`development-review coding-standard` | `configuration_checks/__init__.py`、`configuration_checks/managed_baseline.py`、`development_review/__init__.py`、`development_review/coding_standard.py` |
 | K14 | 一次性沙箱 | `execution-isolation sandbox` | `execution_isolation/__init__.py`、`execution_isolation/disposable_sandbox.py` |
 | K15 | 出站控制与终端检测 | `execution-isolation egress`、`credential-proxy` | `credential_proxy/__init__.py`、`credential_proxy/proxy_service.py`、`execution_isolation/network_egress.py`、`security_policies/outbound_addresses.py` |
-| K16 | AI 遥测与 SIEM 检测 | `incident-response detection`、`incident-response triage` | `incident_response/__init__.py`、`incident_response/alert_triage.py`、`incident_response/event_detection.py` |
+| K16 | AI 遥测与 SIEM 检测 | `incident-response detection`、`incident-response triage` | `incident_response/__init__.py`、`incident_response/alert_outlet.py`、`incident_response/alert_triage.py`、`incident_response/event_detection.py` |
 | K17 | 止损编排 | `incident-response containment` | `incident_response/containment.py` |
 | K18 | 决策记录与质检平台 | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
 | K19 | 内容标识 | `content-labeling` | `content_labeling/__init__.py`、`content_labeling/labels.py` |
@@ -758,6 +759,9 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 编码规范的 `needs` 规则，Python 必须写 `module` | 有自己的规范文件的企业 | 每条规则加上模块名，例子在 `examples/company-standard/rules.yaml` |
 | `needs` 规则看到调用还不够：Python 函数中返回值要用于判断，每条返回路径之前都要经过调用 | 有自己的规范文件的企业 | 服务在失败时抛出异常的，规则加 `result: raises`；提前拒绝时返回 4xx 或抛出异常 |
 | 结果出口不读 `HTTPS_PROXY` 等环境变量 | 要经过代理才能访问接收端的电脑和流水线 | 在出口配置中写 `proxy: http://<代理>:<端口>`，例子在 `examples/result-outlet.yaml` |
+| `configuration-checks client-access check --gateway <地址>` 按字段判断 Codex 的托管文件：要有 `allowed_chatgpt_workspaces`，并且 `allowed_login_methods = ["chatgpt"]`。以前文件中有 `chatgpt` 这个词就算通过 | 用这个命令检查 Codex 的电脑 | 用 `configuration-checks baseline compile …` 重新生成并下发 `requirements.toml` |
+| `configuration-checks cloud-development …` 提醒仓库改变了模型的请求地址（I022，中级，退出码 1） | 仓库中写了网关地址的项目 | 确认地址是公司网关；把它写进托管配置，仓库中不写 |
+| 设置了 `RESULT_OUTLET` 时，`incident-response detection run` 也送出告警 | 已经配置出口的检测主机 | 接收端按 `tool` 区分：告警是 `incident-response` |
 | 检查命令读到空内容时不再回答"通过"：空文件和空的标准输入报错（退出码 3），空目录写"没有内容可检查"（退出码仍是 0） | 用这些命令的脚本 | 先确认文件已经生成；空目录的结果不能用于 `ai-asset-registry record-check …` |
 | 两个提交之间没有改动时，`development-review changes …` 和 `development-review merge-request run …` 报错（退出码 3），以前是 0；`incident-response detection ingest …` 读到空文件时也报错 | 用这些命令的流水线和定时任务 | 先取到最新的目标分支。没有外部事件时，不运行导入 |
 | 误报申诉在结果出口中的 `id` 以 `-D` 结尾；没有申诉的编号是判定本身。Hook 的每次拒绝和询问也会送出 | 设置了 `RESULT_OUTLET` 的开发者电脑 | 接收端按 `tool` 和 `events` 区分。不想收 Hook 的事件时，不在这些电脑上设置变量 |

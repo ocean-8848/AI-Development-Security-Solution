@@ -201,3 +201,28 @@ def test_a_profile_counts_before_the_file(tmp_path, monkeypatch):
     assert managed_baseline.live_path("claude", "darwin").name == "managed-settings.json"
     p.write_text("")
     assert managed_baseline.live_path("claude", "darwin") == p and managed_baseline.live_path("claude", "linux") != p and managed_baseline.live_path("codex", "darwin") != p
+
+
+WORKSPACE = 'allowed_chatgpt_workspaces = ["00000000-0000-0000-0000-000000000000"]\n'
+
+
+@pytest.mark.parametrize("managed,rules", [
+    ("# chatgpt\n", {"E003"}),
+    ('forced_login_method = "chatgpt"\n', {"E003"}),  # any account of ChatGPT, also a private one; and no key of this file
+    ('allowed_login_methods = ["chatgpt"]\n', {"E003"}),
+    ("allowed_chatgpt_workspaces = []\n", {"E003"}),  # login with an API key is still possible
+    (WORKSPACE, {"E004"}),
+    (WORKSPACE + 'allowed_login_methods = ["chatgpt", "api"]\n', {"E004"}),
+    ("= broken", {"E003", "E006"}),
+    (WORKSPACE + 'allowed_login_methods = ["chatgpt"]\n', set()),
+])
+def test_codex_is_only_locked_by_a_named_workspace(home, tmp_path, managed, rules):
+    put(home / ".codex/auth.json", {"auth_mode": "chatgpt", "tokens": {"account_id": "personal"}})
+    put(tmp_path / "requirements.toml", managed)
+    assert {x.rule for x in check(home, tmp_path, codex=tmp_path / "requirements.toml")} == rules
+
+
+def test_the_baseline_with_a_workspace_locks_codex(home, tmp_path):
+    put(home / ".codex/config.toml", 'model = "x"\n')
+    put(tmp_path / "requirements.toml", managed_baseline.codex({"login": {"chatgpt_workspace": ["w1"]}}))
+    assert check(home, tmp_path, codex=tmp_path / "requirements.toml") == []
