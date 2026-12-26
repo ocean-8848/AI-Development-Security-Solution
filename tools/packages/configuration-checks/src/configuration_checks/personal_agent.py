@@ -18,6 +18,7 @@ from inspection_runtime.data_types import existing
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, read
 
 CHECKS = Path(__file__).parent / "resources/openclaw_audit_checks.yaml"
+SETTINGS = Path(__file__).parent / "resources/openclaw_settings.yaml"
 SEVERITY = {"critical": CRIT, "warn": MED, "info": LOW}  # the three that src/security/audit.types.ts knows
 OFFICE = "办公电脑默认不允许自托管个人 Agent。检查通过不等于批准：例外要有负责人、数据等级和到期日"
 
@@ -61,9 +62,10 @@ def audit_result(path: Path) -> tuple[Found, list[str]]:
     f, file, notes = Found(), path.name, ["检查了 1 份 OpenClaw 审计结果", OFFICE]
     if existing(path).is_dir():
         raise ValueError(f"{path} 是目录。先运行 openclaw security audit --json > audit.json，再给出这个文件")
+    text = read(path).lstrip("\ufeff")
     try:
-        d = json.loads(read(path).lstrip("\ufeff"))
-    except (json.JSONDecodeError, RecursionError):
+        d = json.loads(text)
+    except (ValueError, RecursionError):  # also a plain ValueError, for a number with thousands of digits
         _unread(f, file, "内容不是完整的 JSON。审计可能失败了，或者输出被截断", "：审计没有结果")
         return f, notes
     outer = d if isinstance(d, dict) else {}
@@ -99,8 +101,9 @@ def audit_result(path: Path) -> tuple[Found, list[str]]:
 
 # ---------- its configuration file ----------
 
+# `++`, `*+` and `?+` never give back what they took: without them a long number that ends in a letter takes hours
 _JSON5 = re.compile(r"""(?P<skip>[\s\ufeff]+|//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/)|(?P<string>"(?:\\[\s\S]|[^"\\\n\r])*"|'(?:\\[\s\S]|[^'\\\n\r])*')"""
-                    r"|(?P<number>[+-]?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|Infinity|NaN)(?![\w$.]))|(?P<word>[^\W\d][\w$]*|\$[\w$]*)|(?P<mark>[{}\[\]:,])")
+                    r"|(?P<number>[+-]?(?:0[xX][0-9a-fA-F]++|(?:\d++(?:\.\d*+)?+|\.\d++)(?:[eE][+-]?\d++)?+|Infinity|NaN)(?![\w$.]))|(?P<word>[^\W\d][\w$]*|\$[\w$]*)|(?P<mark>[{}\[\]:,])")
 _ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))")
 _LETTERS = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "0": "\0", **dict.fromkeys(("\n", "\r", "\r\n", "\u2028", "\u2029"), "")}
 
@@ -129,11 +132,29 @@ def json5(text: str) -> object:
     return json.loads("".join(json.dumps(t[1]) if isinstance(t, tuple) else t + " " for t in out))
 
 
+MOST_BYTES, MOST_STEPS, MOST_LEVELS = 1_000_000, 200_000, 40  # a real file has some kilobytes and ten levels
+
+
+class _TooMuch(ValueError):
+    pass
+
+
+def _cut(name: object) -> str:
+    """A name that the file chose, such as the id of an agent. It is repeated for everything inside it, so its length has a limit."""
+    return x if len(x := str(name)) <= 60 else x[:59] + "…"
+
+
 class _Settings:
     """Reads one value at a time. A value that OpenClaw does not document is a finding and never a safe value."""
 
     def __init__(self, f: Found, file: str):
-        self.f, self.file, self.access_groups = f, file, {}
+        self.f, self.file, self.access_groups, self.members, self.steps = f, file, {}, {}, 0
+
+    def step(self, n: int = 1) -> None:
+        """Counts the work. A small file can ask for the same long list once for each of many agents or accounts; one limit covers every such pair."""
+        self.steps += n
+        if self.steps > MOST_STEPS:
+            raise _TooMuch("要比较的内容太多，没有检查完")
 
     def unread(self, why: str, what: str) -> None:
         _unread(self.f, self.file, why, what)
@@ -149,20 +170,32 @@ class _Settings:
         if not isinstance(v, list):
             self.unread(f"{where} 不是列表", "这个设置")
             return True, False
+        self.step(1 + len(v))
+        if not all(isinstance(x, str | int) for x in v):
+            self.unread(f"{where} 中有不是编号的内容", "这个名单")
         everyone = False
         for x in map(str, v):
             everyone |= self.wildcard(x)
             if "${" in x:
                 self.unread(f"{where} 中有来自环境变量的值", "这个名单")
-            if x.strip().lower().startswith("accessgroup:") and (g := self.access_groups.get(x.split(":", 1)[1].strip())) is not None:  # a name that is not defined lets nobody in
-                members = g.get("members") if isinstance(g, dict) and g.get("type") == "message.senders" else None
-                if not isinstance(members, dict) or not all(isinstance(m, list) for m in members.values()):
-                    self.unread(f"{where} 引用的 accessGroups 不是固定的名单", "这个名单")
-                    continue
-                everyone |= any(self.wildcard(m) for ms in members.values() for m in ms)
-                if any("${" in str(m) for ms in members.values() for m in ms):
-                    self.unread(f"{where} 引用的 accessGroups 中有来自环境变量的值", "这个名单")
+            if x.strip().lower().startswith("accessgroup:"):
+                everyone |= self._access_group(x.split(":", 1)[1].strip(), where)
         return bool(v), everyone
+
+    def _access_group(self, name: str, where: str) -> bool:
+        """Does this group of accessGroups let everybody in? A name that is not defined lets nobody in."""
+        g = self.access_groups.get(name)
+        if g is None:
+            return False
+        if name not in self.members:
+            members = g.get("members") if isinstance(g, dict) and g.get("type") == "message.senders" else None
+            fixed = isinstance(members, dict) and all(isinstance(m, list) for m in members.values())
+            everybody = [m for ms in members.values() for m in ms] if fixed else []
+            self.step(len(everybody))
+            if not fixed or any("${" in str(m) or not isinstance(m, str) for m in everybody):
+                self.unread(f"{where} 引用的 accessGroups 不是固定的名单", "这个名单")
+            self.members[name] = any(map(self.wildcard, everybody))
+        return self.members[name]
 
     def part(self, d: dict, name: str, where: str = "") -> dict:
         v = d.get(name)
@@ -185,7 +218,12 @@ class _Settings:
 def _gateway(s: _Settings, d: dict, add) -> None:
     """https://docs.openclaw.ai/gateway/security/network-exposure and src/gateway/net.ts."""
     g = s.part(d, "gateway")
-    bind = s.choice(g, "bind", ("auto", "lan", "loopback", "custom", "tailnet"), "loopback", "gateway.")
+    if s.choice(g, "mode", ("local", "remote"), "local", "gateway.") == "remote":
+        s.unread("gateway.mode=remote：Gateway 在另一台电脑上，它的设置不在这个文件中。到那台电脑上检查", " Gateway")
+    tailscale = s.choice(s.part(g, "tailscale", "gateway."), "mode", ("off", "serve", "funnel"), "off", "gateway.tailscale.")
+    bind = s.choice(g, "bind", ("auto", "lan", "loopback", "custom", "tailnet"), None, "gateway.")
+    if bind is None and tailscale not in ("serve", "funnel"):  # with these two the default is loopback everywhere
+        add("O010", MED, "没有写 Gateway 的监听地址，在容器中它默认监听全部网卡", "没有 gateway.bind。普通电脑默认只监听本机。写明 gateway.bind=loopback", "CLD-17")
     if bind == "custom":
         host = str(g.get("customBindHost") or "").strip()
         try:
@@ -197,8 +235,10 @@ def _gateway(s: _Settings, d: dict, add) -> None:
         add("O010", HIGH, "Gateway 监听全部网卡，同一网络的电脑都能连接", f"gateway.bind={g['bind']}{'，customBindHost 是 0.0.0.0 或者不是 IPv4 地址' if g['bind'] == 'custom' else ''}。改为 loopback", "CLD-17")
     elif bind in ("auto", "tailnet", "custom"):
         add("O010", MED, "Gateway 可能对其他电脑开放，要确认实际监听的地址", f"gateway.bind={bind}。auto 在容器中监听全部网卡", "CLD-17")
-    if s.choice(s.part(g, "tailscale", "gateway."), "mode", ("off", "serve", "funnel"), "off", "gateway.tailscale.") == "funnel":
+    if tailscale == "funnel":
         add("O010", HIGH, "Gateway 通过 Tailscale Funnel 对互联网开放", "gateway.tailscale.mode=funnel。改为 off", "CLD-17")
+    elif tailscale == "serve":
+        add("O010", MED, "Gateway 通过 Tailscale Serve 对 tailnet 中的电脑开放", "gateway.tailscale.mode=serve。用 token 时，tailnet 中的人默认不用凭证就能打开控制界面，除非 gateway.auth.allowTailscale=false", "CLD-17")
 
     auth = s.part(g, "auth", "gateway.")
     given = [k for k in ("token", "password") if isinstance(v := auth.get(k), dict) and v or isinstance(v, str) and v.strip() not in ("", "undefined", "null")]
@@ -209,17 +249,36 @@ def _gateway(s: _Settings, d: dict, add) -> None:
         add("O011", MED, "登录验证交给反向代理，要由人确认代理的设置", "gateway.auth.mode=trusted-proxy", "CLD-17")
     elif mode in ("token", "password") and mode not in given and g.get("mode") != "remote":  # with "remote" the Gateway is on another computer
         add("O011", MED, "配置文件中没有登录凭证，要确认它是否来自环境变量", f"gateway.auth.mode={mode}，没有 gateway.auth.{mode}", "CLD-17")
+    elif mode in given and isinstance(v := auth[mode], str) and "${" not in v and len(v.strip()) < 24:  # the limit of OpenClaw's own audit
+        add("O011", MED, "登录凭证太短，容易被猜出", f"gateway.auth.{mode} 不到 24 个字符。用 openssl rand -hex 32 生成", "CLD-17")
+
+
+def _pattern(p: str, name: str) -> bool:
+    """`*` stands for any text. Each part is looked for once, from left to right: a regular expression with many `.*` would not end."""
+    first, *rest = p.split("*")
+    if not rest:
+        return p == name
+    if not name.startswith(first):
+        return False
+    at = len(first)
+    for part in rest[:-1]:
+        at = name.find(part, at)
+        if at < 0:
+            return False
+        at += len(part)
+    return len(name) - at >= len(rest[-1]) and name.endswith(rest[-1])
 
 
 def _can_run(s: _Settings, *layers: tuple[str, dict]) -> bool:
     """Is the tool `exec` there at all? https://docs.openclaw.ai/gateway/config-tools/tool-policy. The first layer is for all agents, the second for this one."""
     def names(where: str, t: dict, key: str) -> list[str]:
         v = t.get(key) or []
-        if not isinstance(v, list) or any("${" in str(x) for x in v):
-            s.unread(f"{where}{key} 不是列表，或者有来自环境变量的值", "能不能运行命令")
-        return [str(x).strip().lower() for x in v] if isinstance(v, list) else []
+        s.step(1 + len(v) if isinstance(v, list) else 1)
+        if not isinstance(v, list) or any(not isinstance(x, str) or "${" in x for x in v):
+            s.unread(f"{where}{key} 不是文字的列表，或者有来自环境变量的值", "能不能运行命令")
+        return [n for x in v if (n := str(x).strip().lower())] if isinstance(v, list) else []  # OpenClaw drops an empty name, and an empty list allows everything
     # As in src/agents/tool-policy-shared.ts: "bash" and "group:runtime" are whole names, and a pattern is compared with "exec" only
-    has = lambda ns: any(n in ("bash", "group:runtime") or re.fullmatch(re.escape(n).replace(r"\*", ".*"), "exec") for n in ns)
+    has = lambda ns: any(n in ("bash", "group:runtime") or _pattern(n, "exec") for n in ns)
     rows = [{k: names(where, t, k) for k in ("deny", "allow", "alsoAllow")} for where, t in layers]
     if any(has(r["deny"]) for r in rows):
         return False
@@ -247,19 +306,36 @@ def _execution(s: _Settings, d: dict, add) -> bool:
     """https://docs.openclaw.ai/tools/exec#modes and https://docs.openclaw.ai/gateway/sandboxing. True when an agent runs commands freely."""
     agents, tools = s.part(d, "agents"), s.part(d, "tools")
     base = s.choice(s.part(s.part(agents, "defaults", "agents."), "sandbox", "agents.defaults."), "mode", ("off", "non-main", "all"), "off", "agents.defaults.sandbox.")
-    rows = agents.get("entries") or agents.get("list") or {"main": {}}  # without a list there is one agent
-    pairs = list(rows.items()) if isinstance(rows, dict) else [(x["id"] if isinstance(x, dict) and isinstance(x.get("id"), str) else f"第 {i} 个", x) for i, x in enumerate(rows, 1)] if isinstance(rows, list) else [("?", rows)]
+    pairs = []
+    for rows in (agents.get("entries"), agents.get("list")):  # the list is the older form. Both can be there
+        if isinstance(rows, dict):
+            pairs += rows.items()
+        elif isinstance(rows, list):
+            pairs += [(x["id"] if isinstance(x, dict) and isinstance(x.get("id"), str) else f"第 {i} 个", x) for i, x in enumerate(rows, 1)]
+        elif rows is not None:
+            pairs.append(("?", rows))
+    pairs = pairs or [("main", {})]  # without a list there is one agent
     free = False
     if any(isinstance(t, dict) and t.get("byProvider") for t in (tools, *(own.get("tools") for _, own in pairs if isinstance(own, dict)))):
         s.unread("tools.byProvider 可以为某个模型另外设置工具和运行命令的方式", " tools.byProvider")
     for name, own in pairs:
+        s.step()
+        name = _cut(name)
         where = f"agents.entries.{name}."
         if not isinstance(own, dict):
             _unread(s.f, s.file, f"{where[:-1]} 下面不是设置", "这个 Agent")
             continue
         mine = s.part(own, "tools", where)
         layers = ("tools.", tools), (where + "tools.", mine)
-        if not _can_run(s, *layers):
+        can_run = _can_run(s, *layers)
+        sandbox = s.choice(s.part(own, "sandbox", where), "mode", ("off", "non-main", "all"), None, where + "sandbox.") or base
+        if s.choice(own, "newSessionPermissionMode", ("read-only", "guarded", "workspace", "full"), None, where) == "full":
+            # https://docs.openclaw.ai/gateway/permission-modes: then tools.exec and the file of approvals do not apply to the chat
+            outside = next((h for t in (mine, tools) if (h := s.part(t, "exec").get("host"))), "auto") not in ("auto", "sandbox")
+            bare = can_run and (sandbox != "all" or outside)
+            free |= bare
+            add("O012", HIGH if bare else MED, "新会话默认完全放行：运行命令不询问，文件不限目录", f"{where}newSessionPermissionMode=full，sandbox.mode={sandbox}。它用于有管理员权限的人新开的会话。改为 guarded", "CLD-26")
+        if not can_run:
             continue
         named, everybody = _elevated(s, *layers)
         policy, said, host = {"security": "full", "ask": "off"}, False, "auto"
@@ -275,7 +351,6 @@ def _execution(s: _Settings, d: dict, add) -> bool:
             if named:
                 s.unread(f"Agent {name}：tools.elevated.allowFrom 有名单{'，而且任何人都在其中' if everybody else ''}。名单中的人可以让命令离开沙箱", " tools.elevated")
             continue
-        sandbox = s.choice(s.part(own, "sandbox", where), "mode", ("off", "non-main", "all"), None, where + "sandbox.") or base
         if named and sandbox != "off":  # without a sandbox it changes nothing
             free = True
             add("O012", HIGH if everybody else MED, "任何人都能让命令在沙箱外直接运行" if everybody else "名单中的人能让命令在沙箱外直接运行", f"Agent {name}：exec=full，tools.elevated.allowFrom 有{' *' if everybody else '名单'}。把 tools.elevated.enabled 设为 false", "CLD-26")
@@ -292,22 +367,59 @@ def _execution(s: _Settings, d: dict, add) -> bool:
     return free
 
 
-def _includes(d: object) -> bool:
-    return isinstance(d, dict) and ("$include" in d or any(map(_includes, d.values()))) or isinstance(d, list) and any(map(_includes, d))
+def _includes(d: object, level: int = 0) -> bool:
+    if level > MOST_LEVELS:
+        raise ValueError(f"超过 {MOST_LEVELS} 层")
+    inside = d.values() if isinstance(d, dict) else d if isinstance(d, list) else ()
+    return any([_includes(x, level + 1) for x in inside]) or isinstance(d, dict) and "$include" in d  # a list, so that every level is counted
+
+
+@cache
+def _known() -> dict:
+    return config_files.mapping(SETTINGS)["settings"]
+
+
+def _not_judged(s: _Settings, v: object, known: object, where: str) -> list[str]:
+    """The settings that openclaw_settings.yaml does not have: nobody has read whether they open the computer."""
+    s.step()
+    if known == "any" or v is None or isinstance(known, list) and v in known:
+        return []
+    if not isinstance(known, dict) or not isinstance(v, (dict, list)):
+        return [where]
+    out = []
+    for name, x in v.items() if isinstance(v, dict) else (("*", x) for x in v):
+        below = "any" if name in known.get("_", ()) else known.get(name) if name != "_" else None
+        below = below or next((k for p, k in known.items() if "*" in p and _pattern(p, name)), None)
+        # The name can be a credential in the wrong place. The names of settings are letters only
+        shown = name if re.fullmatch(r"[A-Za-z]{1,60}|\*", name) else "（名称没有显示）"
+        out += _not_judged(s, x, below, f"{where}.{shown}" if where else shown)
+    return out
+
+
+def _tell_not_judged(s: _Settings, d: dict) -> None:
+    names, rows = list(dict.fromkeys(_not_judged(s, d, _known(), ""))), [""]
+    for n in names:
+        if len(rows[-1]) + len(n) > 150:  # a finding prints 160 characters
+            rows.append("")
+        rows[-1] += ("、" if rows[-1] else "") + n
+    for row in filter(None, rows[:10]):
+        s.f.add("O001", MED, "这些设置没有检查，要由人判断它们是否开放连接、放行命令或放行消息", s.file, row, "CLD-15")
+    if more := sum(row.count("、") + 1 for row in rows[10:]):
+        s.f.add("O001", MED, "这些设置没有检查，要由人判断它们是否开放连接、放行命令或放行消息", s.file, f"另外还有 {more} 项", "CLD-15")
 
 
 def settings(path: Path) -> tuple[Found, list[str]]:
     p = existing(path / "openclaw.json" if path.is_dir() else path)
     f, file = Found(), p.name
-    notes = ["检查了 1 份 OpenClaw 配置文件", OFFICE, "只检查四类设置：监听地址、登录验证、运行命令和消息通道。完整的检查用 openclaw security audit --json，再用 import-audit 读入",
+    notes = ["检查了 1 份 OpenClaw 配置文件", OFFICE, "只判断四类设置：监听地址、登录验证、运行命令和消息通道。其他设置中，不认识的都转人工。完整的检查用 openclaw security audit --json，再用 import-audit 读入",
              "没有读启动参数、环境变量、会话中的临时设置和执行批准的文件，也没有判断按群和按发信人设置的工具权限。它们可以改变实际的结果",
              "名单中写的是群的编号时，这个群的每个成员都能发消息。要由人核对名单中是人还是群"]
     try:
-        d = json5(read(p))
+        d = json5(read(p, MOST_BYTES))
         known = isinstance(d, dict) and d.keys() & {"gateway", "agents", "channels", "tools"}
         included = _includes(d)
     except (ValueError, RecursionError) as e:
-        _unread(f, file, f"不是完整的 JSON5：{e}", "：配置文件读不出来")
+        _unread(f, file, f"不是完整的 JSON5，或者过大：{'嵌套过深' if isinstance(e, RecursionError) else e}", "：配置文件读不出来")
         return f, notes
     if included:
         _unread(f, file, "$include 引用的文件没有读。把它们合成一个文件后再检查，或者用 import-audit", "引用的文件")
@@ -316,9 +428,13 @@ def settings(path: Path) -> tuple[Found, list[str]]:
         return f, notes
     add = lambda rule, severity, title, evidence, control: f.add(rule, severity, title, file, evidence, control)
     s = _Settings(f, file)
-    s.access_groups = s.part(d, "accessGroups")
-    _gateway(s, d, add)
-    channels(s, d, _execution(s, d, add), add)
+    try:
+        s.access_groups = s.part(d, "accessGroups")
+        _gateway(s, d, add)
+        channels(s, d, _execution(s, d, add), add)
+        _tell_not_judged(s, d)
+    except _TooMuch as e:  # what was found until here stays
+        _unread(f, file, e, "全部内容")
     return Found({(x.rule, x.title, x.evidence): x for x in f}.values()), notes  # a value of all agents is read once for each agent
 
 

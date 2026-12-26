@@ -1,5 +1,6 @@
 """K31 a self-hosted personal agent of the OpenClaw kind: what its own audit says, and the few settings that open the computer. What was not looked at goes to a person."""
 import json
+import time
 
 import pytest
 
@@ -119,6 +120,7 @@ gateway = lambda **g: SAFE | {"gateway": SAFE["gateway"] | g}
 AUTH = SAFE["gateway"]["auth"]
 channel = lambda name, **c: SAFE | {"channels": {name: c}}
 FULL = SAFE | {"tools": {"exec": {"mode": "full"}}}
+entry = lambda **a: SAFE | {"agents": {"entries": {"main": a}}}
 BOX = FULL | {"agents": {"defaults": {"sandbox": {"mode": "all"}}}}
 
 
@@ -131,7 +133,10 @@ def test_the_safe_file_has_no_finding(tmp_path):
     (gateway(bind="lan"), "O010", HIGH), (gateway(bind="auto"), "O010", MED), (gateway(bind="tailnet"), "O010", MED),
     (gateway(bind="custom", customBindHost="0.0.0.0"), "O010", HIGH), (gateway(bind="custom", customBindHost="my-host"), "O010", HIGH),  # what it cannot read becomes 0.0.0.0
     (gateway(bind="custom", customBindHost="10.0.0.5"), "O010", MED), (gateway(tailscale={"mode": "funnel"}), "O010", HIGH),
+    (SAFE | {"gateway": {"auth": AUTH}}, "O010", MED), (SAFE | {"gateway": {"auth": AUTH, "tailscale": {"mode": "off"}}}, "O010", MED),  # the default is loopback, but all interfaces in a container
+    (gateway(tailscale={"mode": "serve"}), "O010", MED), (SAFE | {"gateway": {"auth": AUTH, "tailscale": {"mode": "serve"}}}, "O010", MED),  # with Tailscale the default is loopback everywhere
     # No login
+    (gateway(auth={"mode": "token", "token": "short"}), "O011", MED), (gateway(auth={"password": "123456"}), "O011", MED),
     (gateway(auth={"mode": "none"}), "O011", HIGH), (gateway(auth={}), "O011", MED), (gateway(auth={"mode": "token", "token": " "}), "O011", MED),
     (gateway(auth={"mode": "password", "token": "x" * 30}), "O011", MED), (gateway(auth={"mode": "trusted-proxy"}), "O011", MED),
     # Commands: nobody is asked and there is no sandbox
@@ -143,6 +148,14 @@ def test_the_safe_file_has_no_finding(tmp_path):
     (SAFE | {"tools": {"exec": {"mode": "full", "host": "gateway"}}, "agents": {"defaults": {"sandbox": {"mode": "all"}}}}, "O012", HIGH),  # outside the sandbox
     (SAFE | {"tools": {"exec": {"mode": "full"}}, "agents": {"defaults": {"sandbox": {"mode": "non-main"}}}}, "O012", MED),
     (SAFE | {"tools": {"profile": "messaging", "alsoAllow": ["group:runtime"], "exec": {"mode": "full"}}}, "O012", HIGH),
+    (SAFE | {"tools": {"exec": {"security": "full", "ask": "on-miss"}}}, "O012", HIGH),  # with "full" nothing is ever missed
+    (SAFE | {"tools": {"profile": "messaging", "exec": {"mode": "full"}}, "agents": {"entries": {"a": {"tools": {"profile": "coding"}}}}}, "O012", HIGH),  # the profile of the agent wins
+    (SAFE | {"agents": {"entries": {"a": {}}, "list": [{"id": "b", "tools": {"exec": {"mode": "full"}}}]}}, "O012", HIGH),  # both forms are read
+    (FULL | {"tools": {"exec": {"mode": "full"}, "allow": [""]}}, "O012", HIGH),  # an empty name is no name, and an empty list allows everything
+    # New chats get their own mode, and tools.exec does not apply to them
+    (entry(newSessionPermissionMode="full"), "O012", HIGH), (SAFE | {"tools": {"deny": ["exec"]}, "agents": {"entries": {"a": {"newSessionPermissionMode": "full"}}}}, "O012", MED),
+    (SAFE | {"agents": {"defaults": {"sandbox": {"mode": "all"}}, "list": [{"id": "a", "newSessionPermissionMode": "full"}]}}, "O012", MED),
+    (SAFE | {"tools": {"exec": {"mode": "ask", "host": "gateway"}}, "agents": {"defaults": {"sandbox": {"mode": "all"}}, "entries": {"a": {"newSessionPermissionMode": "full"}}}}, "O012", HIGH),  # outside the sandbox
     # Messages from everybody
     (SAFE | {"channels": {"telegram": {"dmPolicy": "open"}}}, "O013", HIGH), (SAFE | {"channels": {"discord": {"dm": {"policy": "open"}}}}, "O013", HIGH),
     (SAFE | {"channels": {"slack": {"accounts": {"a": {"dmPolicy": "open"}}}}}, "O013", HIGH), (SAFE | {"channels": {"telegram": {"allowFrom": ["*"]}}}, "O013", MED),
@@ -156,7 +169,7 @@ def test_one_dangerous_setting_is_found_alone(tmp_path, change, rule, severity):
 
 @pytest.mark.parametrize("change", [
     gateway(bind="custom", customBindHost="127.0.0.1"), gateway(tailscale={"mode": "off"}), gateway(auth={"token": {"source": "env", "provider": "default", "id": "T"}}),
-    gateway(auth={"password": "an-invented-password-0123456789"}), {k: v for k, v in SAFE.items() if k != "gateway"} | {"gateway": {"auth": AUTH}},
+    gateway(auth={"password": "an-invented-password-0123456789"}), gateway(auth={"token": "${T}"}),
     SAFE | {"tools": {"exec": {"security": "full", "ask": "always"}}}, SAFE | {"tools": {"exec": {"mode": "deny"}}}, SAFE | {"tools": {"deny": ["exec"]}}, SAFE | {"tools": {"deny": ["group:runtime"]}},
     SAFE | {"tools": {"profile": "messaging"}}, SAFE | {"tools": {"allow": ["read"]}},
     SAFE | {"tools": {"exec": {"mode": "full"}}, "agents": {"defaults": {"sandbox": {"mode": "all"}}}},
@@ -168,7 +181,13 @@ def test_one_dangerous_setting_is_found_alone(tmp_path, change, rule, severity):
     channel("matrix", dm={"policy": "allowlist", "allowFrom": ["@a:example.org"]}, groupAllowFrom=["@a:example.org"], groups={"!r": {"tools": {"allow": ["*"]}}}),
     channel("whatsapp", groupAllowFrom=["accessGroup:ops", "accessGroup:missing"]) | {"accessGroups": {"ops": {"type": "message.senders", "members": {"*": ["+15550100"]}}}},
     FULL | {"tools": {"exec": {"mode": "full"}, "deny": ["bash"]}}, FULL | {"tools": {"exec": {"mode": "full"}, "deny": ["ex*"]}}, BOX | {"tools": FULL["tools"] | {"elevated": {"enabled": False, "allowFrom": {"whatsapp": ["*"]}}}},
-    BOX | {"tools": FULL["tools"] | {"elevated": {"allowFrom": {"whatsapp": []}}}}])
+    BOX | {"tools": FULL["tools"] | {"elevated": {"allowFrom": {"whatsapp": []}}}},
+    entry(newSessionPermissionMode="guarded"), entry(newSessionPermissionMode="workspace"), entry(newSessionPermissionMode="read-only"),
+    SAFE | {"tools": {"profile": "coding", "exec": {"mode": "full"}}, "agents": {"entries": {"a": {"tools": {"profile": "messaging"}}}}},
+    # what most files have, and what changes none of the four subjects
+    SAFE | {"meta": {"lastTouchedVersion": "2026.12.21"}, "env": {"vars": {"SOME_API_KEY": "x"}}, "models": {"providers": {"x": {"baseUrl": "https://example.org", "models": [{"id": "m"}]}}}, "session": {"dmScope": "per-peer"},
+            "logging": {"level": "info"}, "agents": {"defaults": {"model": {"primary": "x/m"}, "workspace": "~/w", "compaction": {"enabled": True}}, "entries": {"main": {"name": "n", "identity": {"emoji": "x"}}}}, "commands": {"bash": False}},
+    channel("telegram", botToken="x", streaming={"mode": "partial"}, configWrites=False, mediaMaxMb=5, allowFrom=[123]), gateway(port=18789, mode="local", controlUi={"enabled": True}, nodes={"pairing": {"autoApproveLocal": False}})])
 def test_a_careful_setting_that_looks_close_passes(tmp_path, change):
     assert [(x.rule, x.evidence) for x in config(tmp_path, change)] == []
 
@@ -179,7 +198,7 @@ def test_an_open_group_that_reaches_free_commands_is_worse(tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    gateway(bind="${BIND}"), gateway(bind=7), gateway(auth={"mode": "sso", "token": "x" * 30}), gateway(auth="none"), gateway(tailscale={"mode": "new"}), SAFE | {"gateway": []},
+    entry(newSessionPermissionMode="${M}"), entry(newSessionPermissionMode="yolo"), entry(newSessionPermissionMode=True), gateway(bind="${BIND}"), gateway(bind=7), gateway(auth={"mode": "sso", "token": "x" * 30}), gateway(auth="none"), gateway(tailscale={"mode": "new"}), SAFE | {"gateway": []},
     SAFE | {"tools": {"exec": {"mode": "${MODE}"}}}, SAFE | {"tools": {"exec": "full"}}, SAFE | {"agents": {"entries": {"a": 1}}}, SAFE | {"agents": {"defaults": {"sandbox": {"mode": "x"}}}},
     SAFE | {"channels": {"telegram": {"dmPolicy": "${P}"}}}, SAFE | {"channels": {"telegram": {"groupPolicy": "everyone"}}}, SAFE | {"channels": []}, SAFE | {"channels": {"telegram": {"allowFrom": "*"}}},
     SAFE | {"$include": "./channels.json5"}, SAFE | {"channels": {"$include": "c.json5"}}, {"name": "some other program"}, {}, "", "[]", "{", "{gateway: {bind: 'lan'}", "{a: 1 b: 2}", "{a: b}", "[" * 100_000])
@@ -200,6 +219,11 @@ def test_a_file_or_value_that_cannot_be_judged_is_not_a_pass(tmp_path, change):
     channel("telegram", groups={"-1": {"topics": {"7": {"allowFrom": ["1"]}}}})])
 def test_a_group_in_which_everybody_may_command_is_found(tmp_path, change):
     assert {(x.rule, x.severity) for x in config(tmp_path, change)} == {("O013", MED)}
+
+
+def test_an_open_group_is_worse_when_new_chats_have_full_access(tmp_path):
+    f = config(tmp_path, entry(newSessionPermissionMode="full") | {"channels": {"slack": {"groupPolicy": "open"}}})
+    assert {(x.rule, x.severity) for x in f} == {("O012", HIGH), ("O013", HIGH)}
 
 
 def test_a_wildcard_for_groups_that_reach_free_commands_is_worse(tmp_path):
@@ -232,10 +256,82 @@ def test_a_tool_pattern_is_read_as_openclaw_reads_it(tmp_path, tools, want):
     assert want in rules(config(tmp_path, SAFE | {"tools": {"exec": {"mode": "full"}, **tools}}))
 
 
+@pytest.mark.parametrize("change,name", [
+    (gateway(nodes={"pairing": {"autoApproveCidrs": ["0.0.0.0/0"]}}), "autoApproveCidrs"), (gateway(auth=AUTH | {"allowTailscale": True}), "allowTailscale"), (gateway(controlUi={"dangerouslyAllowHostHeaderOriginFallback": True}), "dangerouslyAllowHostHeaderOriginFallback"),
+    (gateway(controlUi={"allowedOrigins": ["*"]}), "allowedOrigins"), (gateway(http={"endpoints": {"chatCompletions": {"enabled": True}}}), "chatCompletions"), (gateway(tools={"allow": ["exec"]}), "gateway.tools.allow"), (gateway(publicOrigin="https://example.org"), "publicOrigin"),
+    (SAFE | {"tools": SAFE["tools"] | {"openclaw": {"autoApproveChanges": True}}}, "autoApproveChanges"), (SAFE | {"tools": SAFE["tools"] | {"codeMode": True}}, "codeMode"), (SAFE | {"tools": {"exec": {"mode": "allowlist", "safeBins": ["bash"]}}}, "safeBins"),
+    (entry(tools={"openclaw": {"autoApproveChanges": True}}), "autoApproveChanges"), (entry(tools={"exec": {"applyPatch": {"workspaceOnly": False}}}), "applyPatch"), (entry(runtime={"type": "acp"}), "runtime"),
+    (SAFE | {"agents": {"defaults": {"tools": {"exec": {"mode": "full"}}}}}, "agents.defaults.tools"), (SAFE | {"agents": {"defaults": {"elevatedDefault": "full"}}}, "elevatedDefault"),
+    (BOX | {"agents": {"defaults": {"sandbox": {"mode": "all", "docker": {"binds": ["/:/host"]}}}}}, "binds"), (BOX | {"agents": {"defaults": {"sandbox": {"mode": "all", "backend": "ssh"}}}}, "backend"),
+    (SAFE | {"plugins": {"entries": {"acpx": {"config": {"permissionMode": "approve-all"}}}}}, "plugins"), (SAFE | {"hooks": {"enabled": True}}, "hooks"), (SAFE | {"mcp": {"servers": {"x": {"command": "sh"}}}}, "mcp"), (SAFE | {"commands": {"bash": True}}, "commands.bash"),
+    (SAFE | {"env": {"vars": {"OPENCLAW_GATEWAY_PORT": "1"}}}, "env.vars"), (SAFE | {"somethingNew": 1}, "somethingNew"), (SAFE | {"env": "x"}, "env"), (SAFE | {"_": 1}, "没有显示"),
+    (channel("discord", dm={"groupEnabled": True}), "groupEnabled"), (channel("slack", dangerouslyAllowNameMatching=True), "dangerouslyAllowNameMatching"), (channel("telegram", accounts={"a": {"configWrites": True}}), "configWrites"), (channel("discord", guilds={"1": {"users": ["2"], "newKind": 1}}), "newKind")])
+def test_a_setting_that_nobody_judged_goes_to_a_person_by_name(tmp_path, change, name):
+    f = config(tmp_path, change)
+    assert [x.severity for x in f if x.rule == "O001" and name in x.evidence] == [MED]
+
+
+def test_every_setting_that_was_not_judged_is_named_or_counted(tmp_path):
+    f = [x for x in config(tmp_path, SAFE | {"new" + "abcdefghijklmnopqrstuvwxyz"[i // 26] + "abcdefghijklmnopqrstuvwxyz"[i % 26]: i for i in range(400)}) if x.rule == "O001"]
+    assert len(f) < 15 and "newaa" in f[0].evidence and any("另外还有" in x.evidence for x in f)
+    assert not any(x.evidence.endswith("…") for x in f)
+
+
+def test_a_gateway_on_another_computer_was_not_checked(tmp_path):
+    f = config(tmp_path, {**SAFE, "gateway": {"mode": "remote", "bind": "loopback"}})
+    assert rules(f) == {"O001"} and any("另一台电脑" in x.evidence for x in f)  # its login is there too, so no O011
+
+
+def test_a_channel_that_is_switched_off_is_shown_and_does_not_stop(tmp_path):
+    for c in (channel("telegram", enabled=False, dmPolicy="open", allowFrom=["*"]), channel("slack", accounts={"a": {"enabled": False, "groupPolicy": "open"}}), channel("slack", enabled=False, accounts={"a": {"enabled": True, "groupPolicy": "open"}})):
+        f = config(tmp_path, c)
+        assert f and {(x.rule, x.severity) for x in f} == {("O013", LOW)} and all("已关闭" in x.title for x in f)
+    assert MED in {x.severity for x in config(tmp_path, channel("slack", enabled="${ON}", groupPolicy="open"))}
+
+
+@pytest.mark.parametrize("wrong", [[["*"]], [{"id": "*"}], [None]])
+def test_a_list_of_people_with_something_else_in_it_is_not_a_pass(tmp_path, wrong):
+    assert "O001" in rules(config(tmp_path, channel("whatsapp", groupAllowFrom=wrong)))
+
+
+BIG = 20_000
+people = [str(i) for i in range(BIG)]
+
+
+@pytest.mark.parametrize("text", [
+    "{x:" + "9" * 400_000 + "x}", "{x:1." + "9" * 400_000 + "x}", "{x:.5e" + "9" * 400_000 + "x}", "{x:" + "9" * 400_000 + "}", "{x:0x" + "f" * 400_000 + "}", "{x:'" + "\\a" * 200_000, "/*" * 200_000,
+    json.dumps(SAFE | {"tools": {"deny": ["*" * 200_000 + "z"]}}), json.dumps(SAFE | {"tools": {"deny": ["*e" * 100_000 + "z"]}}), json.dumps(gateway(bind="lan") | {"tools": {"allow": ["*e*x*e*c" * 50_000]}}),
+    # a small file in which one list is read again for each agent, account or reference
+    json.dumps(SAFE | {"tools": {"exec": {"mode": "ask"}, "deny": people}, "agents": {"entries": {str(i): {} for i in range(BIG)}}}),
+    json.dumps(channel("slack", allowFrom=people, accounts={str(i): {} for i in range(BIG)})), json.dumps(channel("slack", **{f"k{i}": 1 for i in range(20_000)}, accounts={str(i): {} for i in range(BIG)})),
+    json.dumps(channel("slack", allowFrom=["accessGroup:g"] * 20_000, dmPolicy="open") | {"accessGroups": {"g": {"type": "message.senders", "members": {"slack": people}}}}),
+    json.dumps(channel("telegram", groups={"n" * 300_000: {"topics": {str(i): {"groupPolicy": "open"} for i in range(20_000)}}})),
+    json.dumps(SAFE)[:-1] + ',"channels":{"telegram":' + '{"groups":{"1":' * 20_000 + "{}" + "}}" * 20_000 + "}}"])
+def test_a_small_hostile_file_does_not_hang_and_is_no_pass(tmp_path, text):
+    began = time.monotonic()
+    f = config(tmp_path, text)
+    assert time.monotonic() - began < 5 and any(x.severity >= MED for x in f)
+
+
+def test_what_was_found_before_the_limit_stays(tmp_path):
+    f = config(tmp_path, gateway(bind="lan") | {"tools": SAFE["tools"] | {"deny": people}, "agents": {"entries": {str(i): {} for i in range(BIG)}}})
+    assert {(x.rule, x.severity) for x in f} == {("O010", HIGH), ("O001", MED)} and any("没有检查完" in x.evidence for x in f)
+
+
+def test_a_file_that_is_too_large_is_not_a_pass(tmp_path):
+    assert rules(config(tmp_path, json.dumps(SAFE) + " " * 2_000_000)) == {"O001"}
+
+
+@pytest.mark.parametrize("text", ['{"ts": ' + "9" * 5000 + "}", json.dumps(report(one("a." * 500_000))), json.dumps(report(one("channels." + "accounts." * 100_000)))])
+def test_a_hostile_audit_does_not_hang_and_goes_to_a_person(tmp_path, text):
+    began = time.monotonic()
+    assert "O001" in rules(audit(tmp_path, text)) and time.monotonic() - began < 5
+
+
 def test_json5_is_read_as_openclaw_reads_it(tmp_path):
     text = """// it's a "comment"
     { gateway:{bind:'l\\x61n',/* , } */auth:{mode:"to\\
-ken",token:"https://x/y // no comment ,}",},}, 'tools':{exec:{mode:'ask',timeoutSeconds:+0x10,yieldMs:.5,n:1.,m:-Infinity},},}"""
+ken",token:"https://x/y // no comment ,}",},}, 'tools':{exec:{mode:'ask',timeoutSeconds:+0x10,backgroundMs:.5,cleanupMs:1.,approvalRunningNoticeMs:-Infinity},},}"""
     assert rules(config(tmp_path, text)) == {"O010"}
     assert personal_agent.json5(text)["gateway"] == {"bind": "lan", "auth": {"mode": "token", "token": "https://x/y // no comment ,}"}}
     assert personal_agent.json5(text)["tools"]["exec"]["timeoutSeconds"] == 16
@@ -260,6 +356,11 @@ def test_no_part_of_a_wrong_value_is_printed(tmp_path, capsys, text):
     for form in ("text", "json"):
         assert start("configuration-checks", "personal-agent", "check-config", tmp_path, "--format", form) != 0
         assert "51Habcd" not in capsys.readouterr().out
+
+
+def test_no_part_of_an_unknown_name_is_printed(tmp_path, capsys):
+    (tmp_path / "openclaw.json").write_text(json.dumps(SAFE | {SECRET: 1, "gateway": SAFE["gateway"] | {SECRET: SECRET}}))
+    assert start("configuration-checks", "personal-agent", "check-config", tmp_path) == 1 and "51Habcd" not in capsys.readouterr().out
 
 
 def test_the_name_of_a_variable_is_printed(tmp_path):
