@@ -118,7 +118,7 @@ def lex(command: str) -> tuple[str, list[str], list[str]]:
 
 
 def split(code: str) -> list[tuple[str, list[str]]]:
-    """[(operator before the command, words)]. shlex joins neighbouring operators, such as ");" or ";>"."""
+    """[(operator before the command, words)], and a bracket also without words, because a folder ends with it. shlex joins neighbouring operators, such as ");" or ";>"."""
     lex = shlex.shlex(code, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split, lex.commenters = True, ""
     out: list[tuple[str, list[str]]] = [("", [])]
@@ -128,7 +128,21 @@ def split(code: str) -> list[tuple[str, list[str]]]:
                 out.append((t, []))
             else:
                 out[-1][1].append(t)
-    return [(op, seg) for op, seg in out if seg]
+    return [(op, seg) for op, seg in out if seg or op in ("(", ")", "<(", ">(")]
+
+
+def folder(raw: list[str]) -> str:
+    """The value of `env -C folder`, or nothing."""
+    names = [Path(w).name for w in raw]
+    rest = raw[names.index("env") + 1:] if "env" in names else []
+    for a, b in zip(rest, rest[1:]):
+        if not a.startswith("-") and "=" not in a:
+            return ""
+        if a in ("-C", "--chdir"):
+            return b
+        if m := re.match(r"(?:-C|--chdir=)(.+)", a):
+            return m[1]
+    return ""
 
 
 # options of a wrapper that take a value; the other options stand alone

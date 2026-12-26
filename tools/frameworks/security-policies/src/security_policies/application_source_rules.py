@@ -16,7 +16,7 @@ AUTH_WORD = re.compile(r"(?i)auth|session|getUser|jwt|verify|clerk|passport|midd
 WRITE_ROUTE = re.compile(r"export\s+(async\s+)?(function|const)\s+(POST|PUT|PATCH|DELETE)\b|export\s+default\s+(async\s+)?function\s+handler"
                          r"|Deno\.serve\(|app\.(post|put|delete|patch)\(")
 
-HTML_OUT = re.compile(r"dangerouslySetInnerHTML|\bv-html=|\.innerHTML\s*=(?!\s*[\"'`]{2})|\{@html")
+HTML_OUT = re.compile(r"dangerouslySetInnerHTML|\bv-html=|\.innerHTML\s*\+?=(?!\s*[\"'`]{2})|\{@html|\{\{[^{}\n]{0,200}\|\s*safe\s*(?:\||\}\})")
 
 
 def source(text: str, rel: str) -> Found:

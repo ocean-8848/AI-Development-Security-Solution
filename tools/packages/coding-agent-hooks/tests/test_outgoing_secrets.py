@@ -234,3 +234,254 @@ def test_the_event_has_no_secret_and_codex_refuses(repo, monkeypatch, capsys, tm
         assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny" and "SEC-huggingface_token" in out
         log = json.dumps(Audit().read(), ensure_ascii=False)
         assert not any(k in out + log or k[:12] in out + log for k in (KEY, OTHER)) and "SEC-github_token" in log
+
+
+# ---------- what a repository says about its files does not switch the check off ----------
+
+@pytest.mark.parametrize("where,text", [(".gitattributes", "*.py -diff\n"), (".gitattributes", "* binary\n"), (".git/info/attributes", "* -diff\n"), ("core.bigFileThreshold", "1"), ("diff.default.binary", "true")])
+def test_a_file_that_is_called_binary_is_read(repo, where, text):
+    git(repo, "config", where, text) if where.startswith(("core", "diff")) else (repo / where).write_text(text)
+    (repo / "app.py").write_text("print(1)\n" + LINE)
+    refused("git commit -am x", repo, "app.py:2")
+    git(repo, "add", "app.py")
+    refused("git commit -m x", repo, "app.py:2")
+    git(repo, "commit", "-qm", "two")
+    refused("git push", repo, "app.py:2")
+
+
+def test_pictures_do_not_use_up_the_limit(repo):
+    import random
+    (repo / "img.png").write_bytes(b"\x89PNG\r\n\x1a\n" + random.Random(1).randbytes(9_000_000))
+    (repo / ".gitattributes").write_text("*.png binary\n")
+    assert ask("git add -A && git commit -m x", repo) is None
+    git(repo, "add", "-A")
+    assert ask("git commit -m x", repo) is None
+    (repo / "app.py").write_text(LINE)
+    refused("git commit -am x", repo, "app.py:1")
+    git(repo, "commit", "-qam", "two")
+    refused("git push", repo, "app.py:1")
+
+
+@pytest.mark.parametrize("code", ["utf-16", "utf-16-be"])
+def test_utf_16_is_text(repo, code):
+    (repo / "u.ps1").write_bytes((b"\xfe\xff" if code == "utf-16-be" else b"") + f"# 部署\n{LINE}".encode(code))
+    refused("git add -A && git commit -m x", repo, "u.ps1:2")
+    git(repo, "add", "-A")
+    refused("git commit -m x", repo, "u.ps1:2")
+
+
+def test_a_partial_clone_starts_no_program_of_the_remote(repo, tmp_path):
+    (repo / "big.txt").write_text("text\n" * 50)
+    git(repo, "add", "."), git(repo, "commit", "-qm", "two"), git(repo, "push", "-q")
+    far, mark, run = tmp_path / "far.git", tmp_path / "ran", tmp_path / "pack.sh"
+    subprocess.run(["git", "-C", str(far), "config", "uploadpack.allowFilter", "true"], check=True)
+    subprocess.run(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", "-b", "main", f"file://{far}", str(tmp_path / "part")], check=True)
+    run.write_text(f"#!/bin/sh\ntouch {mark}\nexec git-upload-pack \"$@\"\n")
+    run.chmod(0o755)
+    git(tmp_path / "part", "config", "remote.origin.uploadpack", str(run))
+    d = ask("git commit -m x", tmp_path / "part")
+    assert d and d[0] == "ask" and "没有检查" in d[1] and not mark.exists()
+
+
+# ---------- ordinary commits pass, weak signs are a question ----------
+
+JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+
+
+@pytest.mark.parametrize("name,text", [
+    ("docker-compose.yml", "DATABASE_URL: postgres://postgres:postgres@localhost:5432/app\nCACHE: redis://:devpass@redis:6379\n"), ("ci.yml", "url: postgresql://user:secret@localhost/db\n"),
+    (".env.example", "REDIS_URL=redis://:devpass@localhost:6379\nAPI_KEY=put-your-key-here\n"), ("README.md", "mysql://root:root@127.0.0.1/app\nhttps://ann:Hunter2-abc@git.example.com/x\n"), ("oidc.py", "form = urlencode({'client_id': client_id, 'client_secret': client_secret}).encode()\n"), ("tests/test_jwt.py", f"TOKEN = '{JWT}'\n"),
+    ("Login.vue", "api.post('/login', {password: password.value})\nconst f = {password: formData.password}\nthis.password = password;\n"), ("a.ts", "const access_token = data.access_token\n"),
+    ("main.tf", "password = var.db_password\n"), ("tests/test_a.py", "login(password='password123')\nheaders = {'Authorization': 'Bearer test-token-abc'}\n"), ("en.json", '{"password": "Password is required"}\n'),
+    ("a.css", "#password:focus-visible { outline: none }\n"), ("pem.py", 'if "-----BEGIN PRIVATE KEY-----" in text:\n    raise ValueError\n')])
+def test_ordinary_files_pass(repo, name, text):
+    (repo / name).parent.mkdir(exist_ok=True)
+    (repo / name).write_text(text)
+    assert ask("git add -A && git commit -m x", repo) is None
+
+
+@pytest.mark.parametrize("name,text,rule", [
+    ("a.yml", "url: postgres://app:Tr0ub4dor-3x@db.corp.internal/app\n", "url_password"), ("a.yml", "url: postgres://app:Xk29-Lq81z@localhost/app\n", "url_password"), ("a.env", "DB_PASSWORD=correct.horse.battery\n", "assigned_secret"),
+    ("a.py", "conn = 'host=db user=app password=Hunter2.xyz port=5432'\n", "assigned_secret"), ("tests/test_a.py", "api_key = 'q8Zr2Lw9Xv4Tn6Bc1Md7Pf3K'\n", "assigned_secret"),
+    ("a.py", f"T = '{JWT.replace('MTIzNDU2', 'OTg3NjU0').replace('IxMjM0', 'k4NzY1')}'\n", "jwt"), ("a.http", "Authorization: Bearer 9f8e7d6c5b4a39281706f5e4\n", "auth_header")])
+def test_no_format_of_a_vendor_is_a_question(repo, name, text, rule):
+    (repo / name).parent.mkdir(exist_ok=True)
+    (repo / name).write_text(text)
+    d = ask("git add -A && git commit -m x", repo)
+    assert d and d[0] == "ask" and f"SEC-{rule}" in d[1], d
+
+
+def test_a_real_private_key_is_refused(repo):
+    (repo / "k.pem").write_text("-----BEGIN " + "PRIVATE KEY-----\n" + ("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj" + "\n") * 4 + "-----END PRIVATE KEY-----\n")
+    d = ask("git add -A && git commit -m x", repo)
+    assert d[0] == "deny" and "SEC-private_key" in d[1]
+
+
+def test_the_comment_that_switches_the_check_off_is_a_question(repo):
+    (repo / "app.py").write_text(f"KEY = '{KEY}'  # adss:allow-secret\n")
+    d = ask("git commit -am x", repo)
+    assert d[0] == "ask" and "关闭了密钥检查" in d[1] and "app.py:1" in d[1] and KEY not in d[1]
+    (repo / "app.py").write_text("KEY = os.environ['KEY']  # adss:allow-secret\n")
+    assert ask("git commit -am x", repo) is None
+    (repo / "app.py").write_text(LINE)
+    assert "allow-secret" not in refused("git commit -am x", repo), "it teaches nobody the way around"
+
+
+# ---------- the repair in the same line ----------
+
+def test_a_key_that_the_line_takes_out_of_the_index(repo):
+    (repo / "k.py").write_text(LINE)
+    git(repo, "add", "k.py")
+    for fine in ("git reset HEAD k.py && git commit --allow-empty -m x", "git reset -q k.py; git commit --allow-empty -m x", "git restore --staged k.py && git commit -m x", "git rm --cached -q k.py && git commit -m x", "git reset && git commit --allow-empty -m x",
+                 "echo k.py >> .gitignore && git rm --cached k.py && git add .gitignore && git commit -m x"):
+        assert ask(fine, repo) is None, fine
+    for bad in ("git reset app.py && git commit -m x", "git reset k.py && git add k.py && git commit -m x", "git reset && git add -A && git commit -m x", "git restore k.py && git commit -m x"):
+        refused(bad, repo, "k.py:1")
+    git(repo, "commit", "-qm", "two")
+    (repo / "k.py").write_text("x = 1\n" + LINE.replace(KEY, KEY[::-1].replace("_phg", "") + "xx") + f"b = '{KEY[:-1]}z'\n")
+    git(repo, "add", "k.py")
+    refused("git reset k.py && git commit -am x", repo, "k.py:3")
+
+
+def test_a_commit_that_the_line_replaces_before_the_push(repo):
+    (repo / "app.py").write_text(LINE)
+    git(repo, "commit", "-qam", "two")
+    (repo / "app.py").write_text("import os\n")
+    for fine in ("git add app.py && git commit --amend --no-edit && git push", "git commit -a --amend --no-edit && git push --force-with-lease", "git reset --soft origin/main && git commit -am x && git push", "git reset --hard HEAD~1 && git push -f"):
+        assert ask(fine, repo) is None, fine
+    for bad in ("git push && git commit -a --amend --no-edit", "git commit --amend -m y && git push", "git commit -am y && git push", "git reset --soft HEAD~1 && git commit -m y && git push"):
+        refused(bad, repo)
+
+
+# ---------- other everyday lines that take a key along ----------
+
+@pytest.fixture
+def ignored(repo):
+    (repo / ".gitignore").write_text(".env\n")
+    git(repo, "add", "."), git(repo, "commit", "-qm", "ignore"), git(repo, "push", "-q")
+    (repo / ".env").write_text(f"KEY={KEY}\n")
+    return repo
+
+
+@pytest.mark.parametrize("command", [
+    "cp .env app.py && git commit -am x", "cp .env app.py && git add -u && git commit -m x", "cat .env | tee s.txt && git add -A && git commit -m x", "tee s.txt < .env && git add -A && git commit -m x", "ln .env s.txt && git add s.txt && git commit -m x",
+    "sed -i '' 's/1/\"{key}\"/' app.py && git commit -am x", "python3 -c \"open('app.py','w').write('K={key}')\" && git commit -am x", "rm .gitignore && git add -A && git commit -m x", "echo node_modules > .gitignore && git add -A && git commit -m x"])
+def test_a_key_that_the_line_puts_into_a_file(ignored, command):
+    d = ask(command.replace("{key}", KEY), ignored)
+    assert d and d[0] in ("deny", "ask") and ("SEC-github_token" in d[1] or "没有检查" in d[1]) and KEY not in d[1], d
+
+
+def test_lines_that_leave_the_ignored_file_where_it_is(ignored):
+    (ignored / ".env.example").write_text("KEY=\n")
+    for fine in ("cp .env.example .env && git add -A && git commit -m x", "cp .env .env.bak && git add app.py && git commit -m x", "echo a | tee note.txt && git add -A && git commit -m x", "npm test | tee /tmp/t.log && git add -A && git commit -m x",
+                 "echo '*.log' >> .gitignore && git add -A && git commit -m x", "cat app.py > .env && git add -A && git commit -m x", "ln -s .env link && git add link && git commit -m x", "sed -i '' 's/1/2/' app.py && git commit -am x"):
+        assert ask(fine, ignored) is None, fine
+
+
+def test_the_content_of_another_commit(repo):
+    (repo / "app.py").write_text(LINE)
+    git(repo, "diff", "--output=p.diff")
+    git(repo, "stash")
+    git(repo, "checkout", "-qb", "t"), (repo / "app.py").write_text(LINE), git(repo, "commit", "-qm", "bad", "--", "app.py"), git(repo, "checkout", "-q", "main")
+    for command in ("git stash pop && git commit -am x", "git apply p.diff && git commit -am x", "git merge --squash t && git commit -m x", "git cherry-pick -n t && git commit -m x", "git checkout t -- app.py && git commit -m x",
+                    "git restore --source t app.py && git commit -am x", "git am p.diff && git push"):
+        d = ask(command, repo)
+        assert d and "SEC-github_token" in d[1], command
+    git(repo, "checkout", "-qb", "clean"), (repo / "sub/b.py").write_text("print(3)\n"), git(repo, "commit", "-qm", "fine", "--", "sub/b.py"), git(repo, "checkout", "-q", "main"), git(repo, "stash", "drop")
+    (repo / "sub/b.py").write_text("print(4)\n")
+    git(repo, "stash")
+    for fine in ("git stash pop && git commit -am x", "git merge --squash clean && git commit -m x", "git checkout clean -- sub/b.py && git commit -m x", "git stash; git commit --allow-empty -m x"):
+        assert ask(fine, repo) is None, fine
+
+
+@pytest.mark.parametrize("command", ["(cd ../other && git status); git commit -am x", "cd ../other && git pull -q; cd - && git commit -am x", "pushd ../other && git status && popd && git commit -am x", "(cd {tmp} && ls); git commit -am x", "x=$(cd ../other && pwd); git commit -am x",
+                                     "cd {tmp} && env -C {repo} git commit -am x", "cd sub && cd \"$(git rev-parse --show-toplevel)\" && git commit -am x", "cd sub && cd $(git rev-parse --show-toplevel) && git commit -am x", "cd $PWD && git add -A && git commit -m x",
+                                     "git -C \"$(git rev-parse --show-toplevel)\" commit -am x"])
+def test_the_folder_where_the_commit_runs(repo, tmp_path, command):
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "far.git"), str(tmp_path / "other")], check=True)
+    command = command.replace("{tmp}", str(tmp_path)).replace("{repo}", str(repo))
+    assert ask(command, repo) is None
+    (repo / "app.py").write_text(LINE)
+    refused(command, repo, "app.py:1")
+
+
+@pytest.mark.parametrize("command", ["git add app.py new.py && sh -c 'git commit -m x'", "bash -c 'git add app.py new.py' && git commit -m x", "find . -name '*.py' -exec git add {} + && git commit -m x", "find . -name '*.py' -exec git add {} \\; && git commit -m x",
+                                     "git update-index --add app.py new.py && git commit -m x", "git commit -p -m x", "git commit --al -m x", "git ci -am x", "git add {app,new}.py && git commit -m x"])
+def test_staged_in_another_way(repo, command):
+    git(repo, "config", "alias.ci", "commit")
+    assert ask(command, repo) is None
+    (repo / "app.py").write_text(LINE)
+    refused(command, repo, "app.py:1")
+
+
+def test_a_file_that_may_stay_out_is_a_question(repo):
+    (repo / "scratch.txt").write_text(LINE)
+    assert ask("git add {app,b}.py && git commit -m x", repo) is None
+    d = ask("git add $FILES && git commit -m x", repo)
+    assert d[0] == "ask" and "scratch.txt:1" in d[1] and "不能确定" in d[1]
+    refused("git add {app.py,scratch.txt} && git commit -m x", repo, "scratch.txt:1")
+
+
+@pytest.mark.parametrize("command", ["tar xzf x.tgz -C /tmp && git add -A && git commit -m x", "unzip x.zip -d /tmp/y && git add -A && git commit -m x", "git worktree add ../wt -b f && cd ../wt && git commit --allow-empty -m x"])
+def test_ordinary_lines_need_nobody(repo, command):
+    assert ask(command, repo) is None
+
+
+# ---------- what a push sends besides the current branch ----------
+
+def test_settings_send_other_branches(repo):
+    git(repo, "checkout", "-qb", "t"), (repo / "app.py").write_text(LINE), git(repo, "commit", "-qam", "bad"), git(repo, "checkout", "-q", "main")
+    assert ask("git push", repo) is None
+    git(repo, "config", "push.default", "matching")
+    refused("git push", repo, "app.py:1")
+    git(repo, "config", "push.default", "simple"), git(repo, "config", "remote.origin.push", "refs/heads/*:refs/heads/*")
+    refused("git push", repo, "app.py:1")
+    assert ask("git push origin main", repo) is None
+
+
+def test_a_mirror_sends_the_stash_and_the_notes(repo):
+    (repo / "app.py").write_text(LINE)
+    git(repo, "stash")
+    assert ask("git push", repo) is None and ask("git push --all", repo) is None
+    refused("git push --mirror", repo, "app.py:1")
+    git(repo, "stash", "drop"), git(repo, "notes", "add", "-m", LINE)
+    refused("git push --mirror", repo)
+
+
+def test_the_original_of_a_replaced_commit(repo):
+    (repo / "app.py").write_text(LINE)
+    git(repo, "commit", "-qam", "two"), git(repo, "replace", "HEAD", "HEAD~1")
+    refused("git push", repo, "app.py:1")
+
+
+def test_messages_leave_too(repo):
+    (repo / "msg.txt").write_text(f"fix\n\nused {KEY}\n")
+    refused("git commit --allow-empty -F msg.txt", repo)
+    refused(f"git tag -a v1 -m {KEY} && git push origin v1", repo)
+    git(repo, "tag", "-a", "v1", "-m", KEY)
+    refused("git push origin v1", repo), refused("git push --tags", repo)
+    assert ask("git push", repo) is None
+    git(repo, "commit", "-q", "--allow-empty", "-F", "msg.txt")
+    refused("git push", repo, "提交说明:3")
+
+
+def test_from_one_remote_to_another(repo, tmp_path):
+    (repo / "app.py").write_text(LINE)
+    git(repo, "commit", "-qam", "two"), git(repo, "push", "-q")
+    subprocess.run(["git", "init", "-q", "--bare", str(tmp_path / "public.git")], check=True)
+    git(repo, "remote", "add", "public", str(tmp_path / "public.git"))
+    assert ask("git push", repo) is None and ask("git push origin main", repo) is None and ask(f"git push {tmp_path / 'far.git'} main", repo) is None
+    for command in ("git push public main", f"git push {tmp_path / 'public.git'} main", "git push https://git.example/x.git main"):
+        d = ask(command, repo)
+        assert d and d[0] == "ask" and "另一个远程仓库" in d[1] and "app.py:1" in d[1], command
+    git(repo, "push", "-q", "public", "main")
+    assert ask("git push public main", repo) is None
+
+
+@pytest.mark.parametrize("command,free", [
+    ("tool-gateway policy verify --accept rotated", False), ("script -q /dev/null tool-gateway policy verify --accept rotated", False), ("tool-gateway policy verify --acc=rotated", False), ("python -m tool_gateway policy verify --accept x", False),
+    ("python3 -c 'from inspection_runtime.state_store import forget_audit; forget_audit()'", False), ("python3 -c 'from tool_gateway.call_gateway import accept_log; accept_log(a, 1)'", False),
+    ("tool-gateway policy verify", True), ("tool-gateway policy verify && git commit --allow-empty -m 'accept the plan'", True)])
+def test_only_a_person_accepts_a_log_that_was_cut(repo, command, free):
+    d = ask(command, repo)
+    assert d is None if free else d[0] == "deny" and "用户本人" in d[1]
