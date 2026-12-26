@@ -85,7 +85,7 @@ configuration-checks repository <仓库>   # 部署文件和 AI 网关配置，�
 - **R3 操作要两步**：先由员工申请、安全人员批准临时权限（`nonhuman-identity agent request-jit …`、`nonhuman-identity agent approve-jit …`），再调用工具并在网页批准这一次的参数。
 - **停止**：`tool-gateway policy kill <Agent>` 停一个，`tool-gateway policy kill '*'` 停全部。`docker compose stop` 会让全部工具不可用，不会放行。
 - **备份**：`docker compose stop` 之后打包 `data` 卷。它含有密钥库和签名密钥，按 L4 保管。
-- **审计**：`tool-gateway policy verify` 检查日志的哈希链。日志在 `data` 卷的 `audit.jsonl`，每天复制到另一台主机。
+- **审计**：`tool-gateway policy verify` 检查日志的哈希链，以及上次校验时的最后一条在不在。有意轮换日志以后，加 `--accept <原因> --by <人员>` 运行一次。日志在 `data` 卷的 `audit.jsonl`，每天复制到另一台主机。
 - **退出试点**：把员工电脑上的 MCP 地址改回去，吊销 `mcp-hub` 的身份，在提供方吊销放进密钥库的全部密钥，再删除卷。
 
 ## 8. 已经验证和没有验证

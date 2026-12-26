@@ -172,7 +172,7 @@ const IDS = { cases: new Set(['UC-00', ...UC]), risks: new Set(risks.keys()), th
 for (const x of [...DASHED, ...PLAIN]) if (x.ids) need(IDS[x.ids], 2, `${x.name}的编号（${x.source}）`, 'handbook/tools/codes.mjs', '来源的格式变了，读不出编号。改回原来的格式，或者更新 check.mjs 中的 IDS');
 for (const x of DASHED) for (const k of x.prefixes) expect(!byPrefix[k], `前缀 ${k} 既是控制，又登记为${x.name}`, () => near(join(HB, 'tools/codes.mjs'), `'${k}'`), '给控制换一个前缀，或者从 codes.mjs 中删除');
 for (const p of sources.concat(join(ROOT, 'README.md'))) {
-  const s = read(p).replace(/^> 停用的编号：.*$/gm, blank);
+  const s = read(p).replace(/^> 停用的编号：.*$/gm, blank).replace(/\bGHSA(-[0-9a-z]{4}){3}\b/g, blank);  // a whole advisory number can begin with two digits
   // Any prefix, so that a misspelled one is found too
   for (const m of s.matchAll(/(?<![A-Za-z-])([A-Z]{2,4})-\d{2}(?!\d)/g)) {
     if (defs.has(m[0])) continue;

@@ -21,12 +21,12 @@ uv run reviewer-directory add me --name 我 --role admin --phone 010-1          
 uv run component-trust package refuse npm:demo-bad-mcp --reason 演示 --by me              # 禁用一个包：要登录，再输入一次口令
 uv run component-trust package lookup npm:demo-bad-mcp@1.0.0                              # 查它能不能装：禁用，退出码 2
 uv run ai-asset-registry add examples/agent-card.yaml                                     # 登记一个 Agent，得到编号 AI-AGT-0001 和还缺的检查
-uv run component-trust scan samples/benign/changelog --llm off --format json > demo-state/scan.json
+uv run component-trust scan samples/benign/changelog --llm off --format json > demo-state/scan.json   # 规则没有发现问题，但是没有让大模型判断：要人看，退出码 1
 uv run ai-asset-registry record-check AI-AGT-0001 scan demo-state/scan.json               # 把检查结果记到这个 Agent 上
 uv run ai-asset-registry show AI-AGT-0001                                                 # 卡片、定级和检查结果
 ```
 
-第 4 行和第 5 行要在终端中输入口令，不能放进脚本。登录只在一条命令中有效，见[登录、退出和忘记口令](#登录退出和忘记口令)。看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多。
+第 4 行和第 5 行要在终端中输入口令，不能放进脚本。登录只在一条命令中有效，见[登录、退出和忘记口令](#登录退出和忘记口令)。看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多，所以最好的结果是"需要人看"（退出码 1）。脚本只想拦住"拒绝"时，加 `--fail-on reject`。
 
 ## 安装
 
@@ -51,7 +51,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | `ai-asset-registry` | AI 资产的登记、定级和准入批准 | 登记资产并定级 | — | — |
 | `coding-agent-hooks` | 供 Claude Code 和 Codex 的 Hook 调用 | 检查编码 Agent 将要执行的命令，再按编码规范检查它写的代码 | — | `component-trust`：扫描将要安装、写入或使用的 Skill 和 MCP；没有它时，这些操作被阻断 |
 | `component-trust` | 扫描、登记和安装 Skill、MCP 与模型文件 | 扫描 Skill，给出裁决 | — | `ai-asset-registry`：registry bom：列出已批准的模型<br>`execution-isolation`：registry submit：动态测试；没有它时，报告写明没有测试 |
-| `configuration-checks` | 检查终端、云端、部署、工作流和网关的配置 | 检查部署文件，生成编码 Agent 的托管基线 | — | `execution-isolation`：runtime：在沙箱中探测隔离是否有效 |
+| `configuration-checks` | 检查终端、云端、部署、工作流和网关的配置 | 检查部署文件，生成编码 Agent 的托管基线 | — | `execution-isolation`：runtime：在沙箱中探测隔离是否有效<br>`component-trust`：model-gateway 和 repository：检查 LiteLLM 后面的 MCP Server；没有它时，转人工 |
 | `content-labeling` | 为 AI 生成的内容加标识，并检查标识 | 为文件加 AI 生成标识，再检查它 | — | — |
 | `content-protection` | 检查进出模型的内容，控制检索范围，识别敏感数据 | 检查一段文字，拦截密钥和注入 | — | — |
 | `credential-management` | 保管、轮换和审计密钥 | 扫描代码中的密钥 | — | `ai-asset-registry`：audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对 |
@@ -201,7 +201,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | K26 | AI 部署与行为基线检查 | `configuration-checks repository`、`configuration-checks deployment`、`configuration-checks component-vulnerabilities`、`configuration-checks behaviour-drift` | `configuration_checks/behaviour_drift.py`、`configuration_checks/component_versions.py`、`configuration_checks/component_vulnerabilities.py`、`configuration_checks/deployment_boundary.py`、`configuration_checks/repair_advice.py`、`configuration_checks/repository_baseline.py`、`configuration_checks/repository_reports.py`、`configuration_checks/repository_review.py`、`configuration_checks/service_authentication.py`、`configuration_checks/untrusted_files.py`、`configuration_checks/version_order.py`、`configuration_checks/vulnerability_records.py`、`configuration_checks/vulnerability_update.py` |
 | K27 | 工作流编排审计 | `configuration-checks workflow` | `configuration_checks/workflow_review.py` |
 | K28 | 外部 Agent 准入 | `agent-assessment admission` | `agent_assessment/external_agent_review.py` |
-| K29 | AI 网关配置审计 | `configuration-checks model-gateway` | `configuration_checks/agentgateway_configuration.py`、`configuration_checks/gateway_configuration.py`、`configuration_checks/guardrail_settings.py`、`configuration_checks/higress_configuration.py`、`configuration_checks/model_upstreams.py`、`configuration_checks/relay_content.py`、`security_policies/model_pinning.py` |
+| K29 | AI 网关配置审计 | `configuration-checks model-gateway` | `configuration_checks/agentgateway_configuration.py`、`configuration_checks/gateway_configuration.py`、`configuration_checks/gateway_mcp_servers.py`、`configuration_checks/guardrail_settings.py`、`configuration_checks/higress_configuration.py`、`configuration_checks/model_upstreams.py`、`configuration_checks/relay_content.py`、`security_policies/model_pinning.py` |
 | K30 | AI 账号与浏览器管控 | `configuration-checks baseline`、`configuration-checks client-access` | `configuration_checks/client_access.py`、`configuration_checks/managed_baseline.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/provider_catalog.py` |
 | K31 | Agent 运行环境体检 | `configuration-checks runtime` | `configuration_checks/environment_probe.py`、`configuration_checks/runtime_assessment.py` |
 | K32 | 云端研发环境检查 | `configuration-checks cloud-development` | `configuration_checks/cloud_development.py` |
@@ -257,7 +257,7 @@ uv run configuration-checks runtime                          # 当前环境能�
 | `ADSS_GENERATED_CODE` | Hook 发现恶意代码时：`observe`（默认）只记录，`enforce` 拒绝 |
 | `HOOK_ON_FAULT` | Hook 自己出错，或者调用的事件缺少字段、不能判断时：`block`（默认）阻断，`ask` 由本人决定（Codex 不能询问，按阻断处理），`continue` 按客户端自己的权限继续并提示。用基线文件的 `hook_on_fault` 下发 |
 | `RESULT_OUTLET` | 结果出口的配置文件，写绝对路径。Hook 的事件也从这里送出。用基线文件的 `result_outlet` 下发给 Claude Code；Codex 由设备管理另外设置 |
-| `TOOL_CALL_NORMS` | Hook 使用的动作规范文件，例子是 `examples/norms.yaml`。没有设置时，只记录看不出目标的动作 |
+| `TOOL_CALL_NORMS` | Hook 使用的动作规范文件，例子是 `examples/norms.yaml`。没有设置时，只记录看不出目标的动作。用基线文件的 `tool_call_norms` 下发给 Claude Code；Codex 由设备管理另外设置 |
 | `KNOWN_ANSWER_BLOCKS` | 网关管理员核对过、可以放行的内容类型，用逗号分隔。只在 `enforce` 模式下需要 |
 | `ADSS_LITELLM_URL`、`ADSS_LITELLM_ADMIN_KEY` | `model-gateway gateway-key` 连接的 LiteLLM。管理密钥只能写成 `vault://<名称>` |
 
@@ -435,7 +435,7 @@ uv run tool-gateway policy pending                              # 查看等待�
 uv run tool-gateway policy approve <编号>                       # 只能由本人在终端中批准
 uv run tool-gateway policy drills                               # 审批人拦住了多少测试请求
 uv run tool-gateway policy kill refund-assistant                # 立即停止
-uv run tool-gateway policy verify                               # 校验审计日志
+uv run tool-gateway policy verify                               # 校验审计日志：链条，以及上次校验时的最后一条还在不在
 ```
 
 接入网关后，删除客户端中直连这些 Server 的配置，否则 Agent 可以绕过网关。
@@ -762,6 +762,14 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `configuration-checks client-access check --gateway <地址>` 按字段判断 Codex 的托管文件：要有 `allowed_chatgpt_workspaces`，并且 `allowed_login_methods = ["chatgpt"]`。以前文件中有 `chatgpt` 这个词就算通过 | 用这个命令检查 Codex 的电脑 | 用 `configuration-checks baseline compile …` 重新生成并下发 `requirements.toml` |
 | `configuration-checks cloud-development …` 提醒仓库改变了模型的请求地址（I022，中级，退出码 1） | 仓库中写了网关地址的项目 | 确认地址是公司网关；把它写进托管配置，仓库中不写 |
 | 设置了 `RESULT_OUTLET` 时，`incident-response detection run` 也送出告警 | 已经配置出口的检测主机 | 接收端按 `tool` 区分：告警是 `incident-response` |
+| `component-trust scan … --llm off` 没有发现问题时，结果是"需要人看"（退出码 1），以前是 0。`component-trust install …` 和 `tool-gateway policy pin …` 加 `--llm off` 时，要由本人在终端中确认 | 关闭大模型的脚本和流水线 | 配置模型；或者加 `--fail-on reject`，只拦住"拒绝" |
+| `configuration-checks model-gateway …` 按网关项目自己的公告比较每一段受影响的版本，也查 Portkey、agentgateway 和 ContextForge。以前 LiteLLM 1.112.2 等版本能通过，还会作为升级目标。`--versions` 只补充自带的表，不再代替它 | 自建网关的团队 | 按报告中的升级目标更新 |
+| LiteLLM 把设置放进数据库（`STORE_MODEL_IN_DB`）时转人工；配置中的 `mcp_servers` 会检查，没有安装 `component-trust` 时转人工 | 使用 LiteLLM 的团队 | 在管理界面核对数据库中的设置；安装 `configuration-checks[scanner]` |
+| `configuration-checks deployment …` 检查任意资源中的 Pod，例如 RayCluster、InferenceService 和 Argo Workflow；读不出 Pod 的种类转人工（B028） | 用 Kubernetes 运行 AI 的团队 | 按提示修正；把引用的 WorkflowTemplate 和 ServingRuntime 放在同一目录检查 |
+| 基线文件中的 `extra` 和最外层的 `bedrock` 报错（退出码 3）。以前接受，但是没有作用 | 写过这两项的管理员 | 删除 `extra`，把其中的设置另外下发；把 `bedrock` 移到 `login` 中 |
+| `development-review prototype …` 也用编码规范检查，把模型回答交给 Shell 或 SQL 时不通过 | 检查原型的团队 | 按文件和行修改 |
+| Agent 运行 `git commit` 和 `git push` 之前，Hook 检查将要发出的新增内容。有已知格式的密钥时拒绝；不确定时询问，Codex 不能询问，所以拒绝 | 使用 `coding-agent-hooks` 的开发者 | 从文件和还没有推送的提交中去掉密钥。没有检查完时，分成几条命令运行 |
+| 审计日志的末尾被删掉、文件被清空或换成旧的副本时，校验不通过（退出码 2），检测产生严重告警 UC-00，标题改为"审计日志被修改或缺少记录" | 保存审计日志的主机；按标题匹配告警的系统 | 有意轮换或恢复以后，由管理员或安全人员在终端运行 `tool-gateway policy verify --accept <原因> --by <人员>` |
 | 检查命令读到空内容时不再回答"通过"：空文件和空的标准输入报错（退出码 3），空目录写"没有内容可检查"（退出码仍是 0） | 用这些命令的脚本 | 先确认文件已经生成；空目录的结果不能用于 `ai-asset-registry record-check …` |
 | 两个提交之间没有改动时，`development-review changes …` 和 `development-review merge-request run …` 报错（退出码 3），以前是 0；`incident-response detection ingest …` 读到空文件时也报错 | 用这些命令的流水线和定时任务 | 先取到最新的目标分支。没有外部事件时，不运行导入 |
 | 误报申诉在结果出口中的 `id` 以 `-D` 结尾；没有申诉的编号是判定本身。Hook 的每次拒绝和询问也会送出 | 设置了 `RESULT_OUTLET` 的开发者电脑 | 接收端按 `tool` 和 `events` 区分。不想收 Hook 的事件时，不在这些电脑上设置变量 |

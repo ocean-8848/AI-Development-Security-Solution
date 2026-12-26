@@ -163,7 +163,7 @@ uv run tool-gateway approvals serve examples/approval-rules.yaml                
 uv run tool-gateway policy drills                                                             # 测试请求的拦截率
 uv run tool-gateway policy kill <Agent>                                                       # 退出码 0 已确认生效，1 待验证
 uv run tool-gateway policy stop-status <Agent>                                                # 再核实一次
-uv run tool-gateway policy verify                                                             # 校验审计日志
+uv run tool-gateway policy verify                                                             # 校验审计日志：链条，以及上次校验时的最后一条还在不在
 uv run tool-gateway shared-mcp check examples/shared-mcp-gateway.yaml                         # 每个角色能用哪些内部工具
 uv run tool-gateway shared-mcp serve examples/shared-mcp-gateway.yaml                         # 以 HTTP 运行多人网关
 uv run tool-gateway shared-mcp task <任务> --by <本人> --client <客户端编号>                     # 登记任务，得到任务凭证。编号是登录令牌中的编号。继续旧任务写 --from，核对过来源再写 --checked

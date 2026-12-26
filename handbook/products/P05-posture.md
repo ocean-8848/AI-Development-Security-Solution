@@ -71,7 +71,7 @@ MVP 能做到：
 - 把 Claude Code、Chrome 和 Edge 的设置另外生成 plist，供 Jamf Pro 这类 MDM 作为配置描述文件下发。检查本机时，Claude Code 的描述文件优先于托管文件。
 - 生成 npm、pip 和 Homebrew 的全机配置：公司镜像、冷静期、不运行安装脚本。
 - 生成 Squid 的出站示例：只放行写明的域名，其余全部拒绝。
-- 写明 Hook 自己出错时怎样处理（`hook_on_fault`），以及 Hook 的事件送到哪里（`result_outlet`）。两项写进 Claude Code 的托管设置；Codex 要由设备管理另外设置变量。
+- 写明 Hook 自己出错时怎样处理（`hook_on_fault`），Hook 的事件送到哪里（`result_outlet`），以及公司的动作规范（`tool_call_norms`，规范文件一起下发）。三项写进 Claude Code 的托管设置；Codex 要由设备管理另外设置变量。基线中不认识的字段报错，不会悄悄忽略。
 - 只读比对本机配置，列出与基线不同的地方。
 - 用一份安全编码规范生成各工具的指令文件：14 条规则，其中 11 条每次加载；4 种语言有示例。
 - 把规范写进仓库，只改自己的标记段。检查电脑和仓库中的规范是否缺失、过期或被覆盖。
@@ -221,11 +221,12 @@ MVP 能做到：
 - 一条命令检查整个仓库（`configuration-checks repository`）：找出 Dockerfile、Compose、Kubernetes 清单、Helm 和 AI 网关配置，合成一份结果。不修改被检查的目录，不显示密钥，列出没有检查的文件。有没检查的文件时，结果是"需要人看"，不是通过。默认不联网；管理员配置了结果出口时，结果会送到那里。
 - 输出文本、JSON、SARIF、GitLab 和 HTML 报告。已有的发现可以登记负责人、理由和到期日，流水线只拦新增的问题。流水线模板在 `tools/ci/`。
 - 找出关闭了鉴权或使用默认口令的 AI 服务，以及没有只读根文件系统或没有丢弃能力的容器。
-- 查 AI 组件的已知漏洞（`configuration-checks component-vulnerabilities`）：61 个常用的 AI 组件，2,766 条公开记录，数据来自 OSV，截至 2026 年 12 月 26 日。从 Compose、Dockerfile、Kubernetes、Helm、依赖文件和锁文件中读取版本，不联网。
+- 查 AI 组件的已知漏洞（`configuration-checks component-vulnerabilities`）：62 个常用的 AI 组件，2,827 条公开记录，数据来自 OSV 和四个网关项目自己的公告，截至 2026 年 12 月 26 日。从 Compose、Dockerfile、Kubernetes、Helm、依赖文件和锁文件中读取版本，不联网。
 - 版本浮动、读不出版本、没有数据或数据超过 30 天时，结论是"无法判断"，不是"没有漏洞"。两个数据库的范围不一致时，请人确认。
 - 找出已知被投毒的版本。
 - 找出特权容器、主机目录、明文密钥、没有锁定的镜像和执行远程代码的模型加载。
 - 找出对外开放的 AI 服务，以及没有出站限制的工作负载。
+- 在任意 Kubernetes 资源中找 Pod 并逐个检查，包括 RayCluster、InferenceService、PyTorchJob 和 Argo Workflow。读不出 Pod 的种类写明名称，转人工。
 - 把声明的域名、工具、模型和调用频率与审计日志比对，列出超出声明的行为。
 
 ```bash
@@ -297,7 +298,9 @@ MVP 能做到：
 - 检查 LiteLLM 和 Higress 的护栏是否真的拦截：只记录、出错放行、没有默认启用、只检查请求，都会报告。
 - 找出没有鉴权的 Portkey 日志控制台。真实的 Portkey 1.15.2 默认启动时，不带凭证就能读到其他人的提示词。
 - 检查中转服务有没有改动内容（`--content`）：发送已知答案的请求，比较命令是否被改写、内容是否被截断、有没有加入隐藏的提示、流式回答是否完整、模型名称是否一致。
-- 识别有公开漏洞或被植入恶意代码的 LiteLLM、Higress、One API 和 New API 版本。版本表是数据文件，写明截止日期；超过 30 天没有更新时提醒。用 `--versions <文件>` 换成自己的表。
+- 识别有公开漏洞或被植入恶意代码的 LiteLLM、Higress、One API、New API、Portkey、agentgateway 和 ContextForge 版本。除了 OSV，还比较网关项目自己的公告，因为有些公告 OSV 没有收录。这份表是数据文件，由人更新，写明截止日期；超过 30 天没有更新时提醒。用 `--versions <文件>` 补充自己的表。
+- LiteLLM 把设置放进数据库时，写明数据库中的模型和护栏没有检查，转人工。
+- 检查 LiteLLM 后面的 MCP Server：没有锁定的启动命令、明文密钥、不认证调用方，以及对所有密钥开放。没有安装 `component-trust` 时转人工。
 - 找出写在文件中的主密钥、未批准的上游、正文日志、透传和外部回调。
 - 对自己管理的网关在线测试：没有凭证能否访问，调用方能否指定上游。最多发送 5 个小请求，不尝试口令。
 
@@ -315,7 +318,7 @@ uv run configuration-checks model-gateway --probe <中转地址> --content --tok
 | 部分做到的控制 | [MDL-12](../chapters/09-model-security.md)：找出通配模型和名称中没有日期或版本编号的模型；只报告，不阻断<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：查四种网关的版本、LiteLLM 的弱口令，以及 LiteLLM、Higress 和 agentgateway 的鉴权；不查公网暴露、SSO 和镜像哈希<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：找出写在文件中的密钥；不查虚拟密钥的预算、有效期和模型范围<br>[CLD-37](../chapters/21-cloud-deployment-external-ai.md)：查正文日志、保留期、外部回调、LiteLLM 的调试模式和 Portkey 的日志控制台；不抽查数据库中的记录<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：按白名单检查 LiteLLM 和 Higress 的上游，检测中转有没有改写内容；不查 One API 和 New API 的渠道<br>[CLD-39](../chapters/21-cloud-deployment-external-ai.md)：查透传、自带上游（包括 Portkey 的自定义上游）和接口文档；不查插件和管理接口 |
 | 设计参考 | 项目加固文档和安全公告 |
 | 验证 | 自动化测试；本机网关，包括真实的 Portkey 1.15.2。agentgateway 和 New API 的新规则依据官方文档的摘要，没有打开原文〔二手〕。中转检查只用自己写的假中转测过，**没有**测过真实的中转服务和正在运行的 Higress |
-| 局限 | 只认识六种网关，其中 Portkey 和 agentgateway 不查版本漏洞；其他网关只能在线测试；中转可以只对部分用户或部分请求改动内容，一次检查通过不能证明它可信；模型名称一致也不能证明用的是这个模型；版本表由人更新，不自动查询公告 |
+| 局限 | 只认识六种网关，ContextForge 只比较版本，不检查设置；网关项目的公告表由人更新，`component-vulnerabilities update` 不更新它；其他网关只能在线测试；中转可以只对部分用户或部分请求改动内容，一次检查通过不能证明它可信；模型名称一致也不能证明用的是这个模型；版本表由人更新，不自动查询公告 |
 | 引入的风险 | **审计需要管理权限，自己也接触密钥。** 审计工具读取网关配置，可能看到密钥。在线测试会产生真实调用和费用。 |
 | 实现难点 | **版本和漏洞变化太快。** 网关项目更新频繁，漏洞公告与版本号对不上。同一个选项在开源版和企业版中含义不同。插件让每个部署都不一样。 |
 | 降低方法 | 只读权限运行，输出不写密钥的值。订阅项目的安全公告。公告发布后 72 小时内（建议值）确认是否受影响 |

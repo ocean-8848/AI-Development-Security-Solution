@@ -27,6 +27,8 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 
 基线没有写 `login.gateway` 时，没有 `codex-managed_config.toml`，不运行最后一行。
 
+基线写了 `tool_call_norms` 时，`out/baseline/` 中多一个 `tool-call-norms.yaml`。描述文件不能写入文件，所以用软件包把它放到基线中 `path` 写的位置，并且先于托管设置下发。文件缺失时，违反规范的动作没有记录，每条命令产生一条 Hook 故障记录。
+
 ## 2. 下发托管设置
 
 在 Computers > Configuration profiles 新建描述文件，选 Application & Custom Settings 中的 Upload [来源](https://learn.jamf.com/r/en-US/technical-articles/Deploying_Custom_Computer_Configuration_Profiles_Using_the_Application_and_Custom_Settings_Payload)。每个描述文件只放一个 PLIST。文件名去掉 `.plist` 就是首选项域：
