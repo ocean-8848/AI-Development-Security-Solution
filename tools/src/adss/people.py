@@ -13,7 +13,8 @@ from .store import db, emit, rows
 ROLES = {"admin", "security", "reviewer", "finance", "helpdesk", "business", "employee"}
 SCHEMA = """CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,
  active INTEGER DEFAULT 1);
-CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);"""
+CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS people_left(id TEXT PRIMARY KEY, at REAL);"""
 
 
 class PeopleError(ValueError):
@@ -53,8 +54,17 @@ def listing() -> list[dict]:
 
 def deactivate(pid: str) -> None:
     with db(SCHEMA) as c:
-        c.execute("UPDATE people SET active=0 WHERE id=?", (pid,))
+        # Only the first time counts: doing it again must not start a new grace period for the person's agents (K12).
+        if c.execute("UPDATE people SET active=0 WHERE id=? AND active=1", (pid,)).rowcount:
+            c.execute("INSERT OR REPLACE INTO people_left VALUES(?,?)", (pid, time.time()))
     emit("person_deactivated", "people", user=pid)
+
+
+def left_at(pid: str) -> float | None:
+    """When the person left. None for an active person; 0 when the time is unknown or the person was never here."""
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT active, at FROM people LEFT JOIN people_left USING(id) WHERE id=?", (pid,)).fetchone()
+    return None if r and r["active"] else (r["at"] or 0.0) if r else 0.0
 
 
 def authenticate(pid: str, passphrase: str) -> dict | None:
@@ -145,6 +155,9 @@ def register(sub) -> None:
         elif a.action == "deactivate":
             admin(a.by)
             deactivate(a.id)
+            from . import identity
+            for r in identity.owned_by(a.id):
+                print(f"⚠️ {r['id']} 的负责人是 {a.id}：{r['owner_note']}")
         else:
             for r in listing():
                 print(f"{r['id']:<14}{r['name']:<12}{r['role']:<10}{r['phone']:<18}{'' if r['active'] else '已停用'}")
