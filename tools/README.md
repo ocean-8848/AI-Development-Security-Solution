@@ -766,7 +766,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 门禁模式下，没有完成的审计写成失败 | 用 `gate` 模式、没有配置模型的合并请求审计 | 配置模型；急需合并时由安全人员运行 `development-review merge-request accept-gaps …` |
 | `scp`、`rsync` 传到别的机器也算上传；认不准的收款地址要人工确认 | 使用 `norms` 的网关和 LiteLLM 插件；策略网关 | 把公司的机器写进规范的 `allowed_targets`；用 `content-protection intent payment-address add` 登记公司的地址 |
 | 服务停着时，到期的会话记录不会清理 | 不是一直运行的网关 | 安装 `deploy/conversation-purge.plist` 或 `deploy/conversation-purge.cron` |
-| 凭证代理是独立的工具 `credential-proxy`，不再是 `execution-isolation` 的子命令，旧写法不转发。令牌的受众 `adss-cred-proxy` 和日志中的组件名 `credproxy` 没有改：已有的授权、密钥库条目和审计日志继续有效 | 运行凭证代理的服务器；用到这条命令的脚本和镜像 | 安装 `credential-proxy[identity,vault]`，把 `execution-isolation credential-proxy …` 改成 `credential-proxy …`。身份和密钥不用重新登记 |
+| 凭证代理是独立的工具 `credential-proxy`，不再是 `execution-isolation` 的子命令，旧写法不转发。令牌的受众 `adss-cred-proxy` 和日志中的组件名 `credproxy` 没有改：已有的授权、密钥库条目和审计日志继续有效 | 运行凭证代理的服务器；用到这条命令的脚本和镜像 | 安装 `credential-proxy[identity,vault]`，命令前面不再写 `execution-isolation`，参数不变，例如 `credential-proxy serve <配置>`。身份和密钥不用重新登记 |
 | Jamf 示例脚本先检查目录的所有者和权限，不满足就退出 | 用 `deploy/jamf/install-standard-policy.sh` 下发规范的企业 | 目录、文件和每一级上级目录改为属于 root，其他用户不能写 |
 
 ## 样本
