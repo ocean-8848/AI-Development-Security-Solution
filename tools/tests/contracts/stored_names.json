@@ -6,6 +6,8 @@
   "alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL)",
   "alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT)",
   "appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL)",
+  "application_grant_imports(digest TEXT PRIMARY KEY, provider TEXT, tenant TEXT, kind TEXT, at REAL, mark TEXT, gaps TEXT, by TEXT)",
+  "application_grants(provider TEXT, tenant TEXT, item TEXT, client TEXT, name TEXT, publisher TEXT, person TEXT, scopes TEXT, path TEXT,\nseen REAL, asked REAL, gone REAL, returned INTEGER DEFAULT 0, PRIMARY KEY(provider, tenant, item))",
   "approval_basis(asset TEXT, person TEXT, basis TEXT, PRIMARY KEY(asset, person))",
   "approved_collectors(digest TEXT PRIMARY KEY, version TEXT, by TEXT, at REAL)",
   "approved_standards(hook TEXT PRIMARY KEY, claude TEXT, codex TEXT, version TEXT, owner TEXT, by TEXT, at REAL)",
@@ -168,6 +170,22 @@
   [
    "alert_response",
    "siem"
+  ],
+  [
+   "application_grants_checked",
+   "identity"
+  ],
+  [
+   "application_grants_imported",
+   "identity"
+  ],
+  [
+   "application_grants_read",
+   "identity"
+  ],
+  [
+   "application_grants_removal",
+   "identity"
   ],
   [
    "approval_notice_failed",

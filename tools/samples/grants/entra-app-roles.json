@@ -1,0 +1,13 @@
+{
+  "value": [
+    {
+      "id": "example-role-1",
+      "appRoleId": "00000021-0000-4000-8000-000000000000",
+      "principalId": "00000003-0000-4000-8000-000000000000",
+      "principalType": "ServicePrincipal",
+      "principalDisplayName": "Example AI Notes",
+      "resourceId": "00000001-0000-4000-8000-000000000000",
+      "resourceDisplayName": "Microsoft Graph"
+    }
+  ]
+}

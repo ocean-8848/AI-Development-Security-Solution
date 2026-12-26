@@ -1,0 +1,383 @@
+"""K12 grants that people gave to outside applications (OAuth, cloud to cloud): which AI applications may read mail and files without an approval, and is a removed grant gone.
+
+Nothing here talks to Google or Microsoft. An administrator exports, removes, and exports again. A grant is gone only when a later export speaks about it: for Google, a list
+that has this person in it without the application; for Entra, the answer 404 to the question for this one grant, because a Graph list does not say whom it leaves out.
+Everything else stays "not checked". The time of an export is what the person who imports it says; a file is refused when it contradicts that."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import shlex
+import sys
+import time
+from datetime import date
+from pathlib import Path
+from urllib.parse import quote
+
+from human_approval import reviewers
+from inspection_runtime import config_files
+from inspection_runtime.data_types import existing, printable
+from inspection_runtime.finding_output import read
+from inspection_runtime.state_store import db, emit, now_iso, rows, sha, timestamp, today
+from .application_access import ACCESS, HIGH, access, recognise
+
+# `person` "" is everybody. `asked`: when somebody wanted it removed. `gone`: when an export showed that it is
+SCHEMA = """CREATE TABLE IF NOT EXISTS application_grants(provider TEXT, tenant TEXT, item TEXT, client TEXT, name TEXT, publisher TEXT, person TEXT, scopes TEXT, path TEXT,
+seen REAL, asked REAL, gone REAL, returned INTEGER DEFAULT 0, PRIMARY KEY(provider, tenant, item));
+CREATE TABLE IF NOT EXISTS application_grant_imports(digest TEXT PRIMARY KEY, provider TEXT, tenant TEXT, kind TEXT, at REAL, mark TEXT, gaps TEXT, by TEXT);"""
+DECIDERS = ("security", "admin")
+GRAPH = "https://graph.microsoft.com/v1.0"
+GRAPH_APP = "00000003-0000-0000-c000-000000000000"  # Microsoft Graph has this appId in every tenant, and another object id in each: it tells tenants apart
+BATCH = 20  # requests in one JSON batch, Microsoft Graph documentation
+SLACK = 60  # seconds between two clocks
+STATES = {"returned": "删除后又出现", "still": "要求删除后仍在", "unchecked": "要求删除后没有核对", "gone": "已确认删除"}
+GROUPS = {"unapproved": "⛔ 没有批准的 AI 应用", "expired": "🟡 批准已过复核日期", "excess": "🟡 权限超出批准", "unknown": "🟡 不认识的应用，权限高或不认识，交人工判断", "pending": "🟡 其他要求删除、还没有确认的应用"}
+GOOGLE_EXPORT = "gam config csv_output_users_audit true redirect csv tokens.csv all users print tokens"
+PREVENT = "预防：确认员工不能自己授权。Google 看管理控制台的“API 控件”，Entra 看“用户同意设置”"
+
+
+# ---------- reading an export ----------
+
+def _start(provider: str, kind: str, tenant: str, files: list[Path], at: float) -> str:
+    """Refuse a file whose time cannot be true, or that was here before. Returns its digest."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,99}", tenant):
+        raise ValueError("--tenant 只含字母、数字、点和连字符")
+    if at > time.time() + SLACK:
+        raise ValueError("--exported-at 在将来。写明时区，例如 2026-12-26T10:30+08:00")
+    if at > min(f.stat().st_mtime for f in files) + SLACK:
+        raise ValueError("文件的修改时间早于 --exported-at，时间不对，或者拿错了文件")
+    digest = sha("".join(sorted(sha(f.read_bytes()) for f in files)))
+    with db(SCHEMA) as c:
+        if old := c.execute("SELECT at FROM application_grant_imports WHERE digest=?", (digest,)).fetchone():
+            raise ValueError(f"和 {now_iso(old['at'])[:16]} UTC 的导出完全相同，不能当作新的导出")
+        last = c.execute("SELECT max(at) FROM application_grant_imports WHERE provider=? AND tenant=? AND kind=?", (provider, tenant, kind)).fetchone()[0]
+    if last and at <= last:
+        raise ValueError(f"这份导出比已经导入的更早（{now_iso(last)[:16]} UTC）")
+    return digest
+
+
+def _word(x: object, what: str) -> str:
+    """An id that goes into a command later. Hostile text is quoted there; what no provider writes is refused here."""
+    if not isinstance(x, str) or not re.fullmatch(r"[\x21-\x7e]{1,400}", x) or x.startswith("-"):
+        raise ValueError(f"不能识别的{what}：{printable(str(x), 80)}")
+    return x
+
+
+def _keep(digest: str, provider: str, tenant: str, at: float, found: dict[str, dict], covered: set[str], gaps: list[str], by: str, mark: str = "") -> dict:
+    """`covered`: the people about whom this list says everything. What it does not name of anybody else stays as it was."""
+    with db(SCHEMA) as c:
+        known = {r["item"]: r for r in rows(c.execute("SELECT * FROM application_grants WHERE provider=? AND tenant=?", (provider, tenant)))}
+        back = [i for i in found if i in known and known[i]["gone"]]
+        for i, g in found.items():
+            c.execute("INSERT INTO application_grants(provider, tenant, item, client, name, publisher, person, scopes, path, seen) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET "
+                      "name=excluded.name, publisher=excluded.publisher, scopes=excluded.scopes, path=excluded.path, seen=excluded.seen",
+                      (provider, tenant, i, g["client"], g["name"], g["publisher"], g["person"], g["scopes"], g["path"], at))
+        c.executemany("UPDATE application_grants SET gone=NULL, asked=NULL, returned=returned+1 WHERE provider=? AND tenant=? AND item=?", [(provider, tenant, i) for i in back])
+        gone = [i for i, g in known.items() if i not in found and not g["gone"] and g["person"] in covered and at > max(g["seen"], g["asked"] or 0)]
+        c.executemany("UPDATE application_grants SET gone=? WHERE provider=? AND tenant=? AND item=?", [(at, provider, tenant, i) for i in gone])
+        c.execute("INSERT INTO application_grant_imports VALUES(?,?,?,'list',?,?,?,?)", (digest, provider, tenant, at, mark, json.dumps(gaps, ensure_ascii=False), by))
+        out = {"grants": len(found), "gone": len(gone), "returned": len(back)}
+        emit("application_grants_imported", "identity", provider=provider, tenant=tenant, user=by, **out)
+    return {**out, "gaps": gaps}
+
+
+def import_google(path: Path, tenant: str, at: float, by: str) -> dict:
+    """CSV of GAM `print tokens`: one row for each person and application. `tenant` is a domain of the company."""
+    reviewers.require(by, "导入应用授权", *DECIDERS)
+    with config_files.naming(path):
+        digest = _start("google", "list", tenant, [path], at)
+        try:
+            table = csv.DictReader(io.StringIO(path.read_text("utf-8-sig"), newline=""), strict=True)
+            head, lines = table.fieldnames or [], list(table)
+        except csv.Error as e:
+            raise ValueError(f"不是合法的 CSV：{e}") from e
+        if not lines:
+            raise ValueError("没有内容。一份空的名单不能证明没有授权")
+        if "users" in head or "tokenCount" in head:
+            raise ValueError("这是汇总。要每人一行的名单，不加 aggregateusersby 和 usertokencounts")
+        if lack := {"user", "clientId", "displayText", "scopes"} - set(head):
+            raise ValueError(f"缺少列：{'、'.join(sorted(lack))}")
+        people, found = set(), {}
+        for r in lines:
+            person = _word(r["user"], "人员").lower()
+            people.add(person)
+            if r["clientId"]:
+                client = _word(r["clientId"], "应用编号")
+                g = found.setdefault(f"{client} {person}", {"client": client, "name": r["displayText"] or "", "publisher": "", "person": person, "scopes": "", "path": ""})
+                g["scopes"] = f"{g['scopes']} {' '.join(re.split(r'[\s,;|]+', r['scopes'] or ''))}".strip()  # GAM lets the administrator choose what stands between them
+        if not any(p.endswith("@" + tenant.lower()) for p in people):
+            raise ValueError(f"没有一个人属于 {tenant}：这是另一个租户的导出，或者 --tenant 不是公司的域名")
+        # With `clientid …`, GAM leaves out everybody without that application, and the rows of the others say nothing about a second one. Then the file has one application and no empty row
+        whole = len({g["client"] for g in found.values()}) > 1 or any(not r["clientId"] for r in lines)
+        gaps = [] if whole else ["名单中只有一个应用，可能是筛选过的，没有用它确认任何删除"]
+        if not any(not r["clientId"] for r in lines):
+            gaps.append("没有“无授权人员”的行：删掉唯一授权的人不会出现在名单里，只能算没有核对")
+        return _keep(digest, "google", tenant, at, found, people if whole else set(), gaps, by)
+
+
+def _pages(files: list[Path]) -> tuple[list[dict], bool]:
+    """The objects of all pages of one Graph list, and whether its last page is among them."""
+    out, end = [], False
+    for f in files:
+        with config_files.naming(f):
+            page = json.loads(read(f, 100_000_000))
+            if not isinstance(page, dict) or not isinstance(page.get("value"), list) or not all(isinstance(x, dict) for x in page["value"]):
+                raise ValueError("要 Microsoft Graph 的原始回答：有 value 列表的 JSON")
+            out += page["value"]
+            end = end or not page.get("@odata.nextLink")
+    return out, end
+
+
+def import_entra(grants: list[Path], principals: list[Path], roles: list[Path], tenant: str, at: float, by: str) -> dict:
+    """The pages of GET /oauth2PermissionGrants, /servicePrincipals and /servicePrincipals/{resource}/appRoleAssignedTo."""
+    reviewers.require(by, "导入应用授权", *DECIDERS)
+    digest = _start("entra", "list", tenant, [*grants, *principals, *roles], at)
+    (given, end), (sps, sps_end), (assigned, roles_end) = _pages(grants), _pages(principals), _pages(roles)
+    apps = {x["id"]: x for x in sps}
+    assigned = [x for x in assigned if x["principalType"] == "ServicePrincipal"]  # a user or a group in such a list may only log in to the application
+    if lack := {i for g in given for i in (g["clientId"], g["resourceId"])}.union(i for x in assigned for i in (x["principalId"], x["resourceId"])) - apps.keys():
+        raise ValueError(f"服务主体的名单不完整，缺 {len(lack)} 个。导出 /servicePrincipals 的全部页")
+    mark = _tenant_mark([x["id"] for x in sps if x.get("appId") == GRAPH_APP], tenant)
+    found = {}
+
+    def add(kind: str, client: str, resource: str, person: str, right: str, scopes: str, path: str) -> None:
+        a = apps[client]
+        app = _word(a.get("appId"), "应用编号").lower()
+        # The item is what was granted, not the id of the grant: a new consent for the same thing is the old grant come back
+        found[f"{kind} {app} {resource} {person or '*'} {right}".strip()] = {
+            "client": app, "name": a.get("displayName") or "", "publisher": (a.get("verifiedPublisher") or {}).get("displayName") or "", "person": person, "scopes": scopes, "path": path}
+    with config_files.naming("Microsoft Graph 的导出"):
+        for g in given:
+            if g["consentType"] not in ("Principal", "AllPrincipals"):
+                raise ValueError(f"不认识的 consentType：{printable(str(g['consentType']), 40)}")
+            person = _word(g["principalId"], "人员") if g["consentType"] == "Principal" else ""
+            add("delegated", g["clientId"], g["resourceId"], person, "", g.get("scope") or "", f"/oauth2PermissionGrants/{quote(_word(g['id'], '授权编号'), safe='')}")
+        for x in assigned:
+            names = {r["id"]: r.get("value") or "" for r in apps[x["resourceId"]].get("appRoles") or []}
+            add("role", x["principalId"], x["resourceId"], "", x["appRoleId"], names.get(x["appRoleId"]) or f"role:{x['appRoleId']}",
+                f"/servicePrincipals/{quote(_word(x['resourceId'], '资源编号'), safe='')}/appRoleAssignedTo/{quote(_word(x['id'], '授权编号'), safe='')}")
+    gaps = [] if end and sps_end and (roles_end or not roles) else ["后面还有没有导入的页（@odata.nextLink）"]
+    gaps.append("应用权限只含导入的这些 API" if roles else "没有读应用权限：管理员直接给应用的权限，不经过员工，可能覆盖全公司的邮件。导出 appRoleAssignedTo 后加 --app-roles")
+    return _keep(digest, "entra", tenant, at, found, set(), gaps, by, mark)
+
+
+def _tenant_mark(ids: list[str], tenant: str) -> str:
+    """The object id of Microsoft Graph in this tenant; it has to be the one from the first import."""
+    if len(ids) != 1:
+        raise ValueError("服务主体的名单中没有 Microsoft Graph，不能确认是哪个租户。导出 /servicePrincipals 的全部页")
+    with db(SCHEMA) as c:
+        old = c.execute("SELECT mark FROM application_grant_imports WHERE provider='entra' AND tenant=? AND kind='list' LIMIT 1", (tenant,)).fetchone()
+    if old and old["mark"] != ids[0]:
+        raise ValueError(f"这是另一个租户的导出，不是 {tenant}")
+    return ids[0]
+
+
+# ---------- removing ----------
+
+def remove(provider: str, tenant: str, client: str, by: str) -> list[str]:
+    """Write down that the grants of this application shall go. Returns the lines for the administrator: shell commands of GAM, or requests to Graph."""
+    reviewers.require(by, "要求删除应用授权", *DECIDERS)
+    client = client.lower() if provider == "entra" else client
+    with db(SCHEMA) as c:
+        found = rows(c.execute("SELECT * FROM application_grants WHERE provider=? AND tenant=? AND client=? AND gone IS NULL ORDER BY path, person", (provider, tenant, client)))
+        if not found:
+            raise ValueError(f"没有这个应用的授权：{printable(client, 100)}。用 application-grants list 核对应用编号和租户")
+        c.executemany("UPDATE application_grants SET asked=? WHERE provider=? AND tenant=? AND item=?", [(time.time(), provider, tenant, g["item"]) for g in found])
+        emit("application_grants_removal", "identity", provider=provider, tenant=tenant, client=printable(client), grants=len(found), user=by)
+    return [shlex.join(["gam", "user", g["person"], "delete", "token", "clientid", client]) if provider == "google" else f"DELETE {GRAPH}{g['path']}" for g in found]
+
+
+def check_request(tenant: str) -> tuple[dict, int]:
+    """The body for POST $batch that asks for each grant that shall be gone, and how many did not fit. The first question shows which tenant answers."""
+    with db(SCHEMA) as c:
+        found = rows(c.execute("SELECT path FROM application_grants WHERE provider='entra' AND tenant=? AND asked IS NOT NULL AND gone IS NULL ORDER BY seen, path", (tenant,)))
+    if not found:
+        raise ValueError(f"{printable(tenant)} 没有等待核对的删除")
+    now = found[:BATCH - 1]
+    return {"requests": [{"id": "tenant", "method": "GET", "url": f"/servicePrincipals(appId='{GRAPH_APP}')?$select=id"},
+                         *({"id": g["path"].rpartition("/")[2], "method": "GET", "url": g["path"]} for g in now)]}, len(found) - len(now)
+
+
+def _answered(body: object, at: float) -> float:
+    """The time of an answer. An error of Graph has its own date (UTC), and the earlier one counts."""
+    e = body.get("error") if isinstance(body, dict) else None
+    inner = (e.get("innerError") or e.get("innererror")) if isinstance(e, dict) else None
+    try:
+        return min(at, timestamp(inner["date"]))
+    except (KeyError, TypeError, ValueError):
+        return at
+
+
+def import_check(path: Path, tenant: str, at: float, by: str) -> dict:
+    """The answer to check_request(). Only 404 says that a grant is gone; 403 or 429 say nothing."""
+    reviewers.require(by, "导入应用授权", *DECIDERS)
+    with config_files.naming(path):
+        digest = _start("entra", "check", tenant, [path], at)
+        answers = {r["id"]: r for r in json.loads(read(path))["responses"]}
+        control = answers.pop("tenant", {})
+        if control.get("status") != 200:
+            raise ValueError("没有“tenant”这一条的回答，不能确认是哪个租户。用 application-grants check-request 的完整内容重新查询")
+        mark = _tenant_mark([control["body"]["id"]], tenant)
+        out = {"gone": 0, "still": 0, "unchecked": 0}
+        with db(SCHEMA) as c:
+            for g in rows(c.execute("SELECT * FROM application_grants WHERE provider='entra' AND tenant=? AND asked IS NOT NULL AND gone IS NULL", (tenant,))):
+                r = answers.get(g["path"].rpartition("/")[2], {})
+                when, status = _answered(r.get("body"), at), r.get("status")
+                fresh = when > max(g["seen"], g["asked"])
+                what = {404: "gone", 200: "still"}.get(status, "unchecked") if fresh else "unchecked"
+                out[what] += 1
+                if what != "unchecked":
+                    c.execute(f"UPDATE application_grants SET {'gone' if what == 'gone' else 'seen'}=? WHERE provider='entra' AND tenant=? AND item=?", (when, tenant, g["item"]))
+            c.execute("INSERT INTO application_grant_imports VALUES(?,'entra',?,'check',?,?,'[]',?)", (digest, tenant, at, mark, by))
+            emit("application_grants_checked", "identity", tenant=tenant, user=by, **out)
+    return out
+
+
+# ---------- the report ----------
+
+def approved(path: Path) -> dict[tuple[str, str], set[str] | None]:
+    """{(provider, client id): access}. None: past its date, so somebody has to look again (USE-14)."""
+    out = {}
+    with config_files.naming(path):
+        for x in config_files.mapping(path)["applications"]:
+            allowed, until = set(x["access"]), x["until"]
+            if x["provider"] not in ("google", "entra") or type(until) is not date or allowed - (ACCESS.keys() - {"other"}):
+                raise ValueError(f"{printable(str(x['name']))}：provider 写 google 或 entra，until 写日期，access 从这些中选：{'、'.join(k for k in ACCESS if k != 'other')}")
+            out[(x["provider"], str(x["client-id"]).lower())] = allowed if until >= today() else None
+    return out
+
+
+def _state(g: dict) -> str:
+    if g["gone"]:
+        return "gone"
+    if g["asked"]:
+        return "still" if g["seen"] > g["asked"] else "unchecked"
+    return "returned" if g["returned"] else ""
+
+
+def applications(ok: Path) -> list[dict]:
+    """One entry for each application of a tenant. `people` are identifiers of accounts only behind `who`."""
+    allowed, out = approved(ok), {}
+    with db(SCHEMA) as c:
+        found = rows(c.execute("SELECT * FROM application_grants ORDER BY provider, tenant, client, seen, item"))
+        last = {(r["provider"], r["tenant"]): r["at"] for r in c.execute("SELECT provider, tenant, max(at) AS at FROM application_grant_imports WHERE kind='list' GROUP BY provider, tenant")}
+    for g in found:
+        a = out.setdefault((g["provider"], g["tenant"], g["client"]), {"provider": g["provider"], "tenant": g["tenant"], "client": g["client"], "known": "", "who": set(), "everyone": False,
+                                                                        "access": set(), "state": {}, "old": 0, "open": 0})
+        a["name"], a["publisher"] = g["name"], g["publisher"]  # of the newest
+        a["known"] = a["known"] or recognise(g["provider"], g["client"], g["name"], g["publisher"])
+        if s := _state(g):
+            a["state"][s] = a["state"].get(s, 0) + 1
+        if g["gone"]:
+            continue
+        a["open"] += 1
+        a["old"] += g["seen"] < last[(g["provider"], g["tenant"])]
+        may = set().union(*(access(g["provider"], s) for s in g["scopes"].split())) if g["scopes"].split() else {"other"}
+        if g["person"]:
+            a["who"].add(g["person"])
+        else:
+            a["everyone"] = True
+            may |= {"everyone"} if may else set()
+        a["access"] |= may
+    for (provider, _, client), a in out.items():
+        have = allowed.get((provider, client.lower()))
+        beyond = a["access"] - (have or set())
+        a["group"] = "expired" if (provider, client.lower()) in allowed and have is None else ("excess" if beyond else "approved") if have is not None \
+            else "unapproved" if a["known"] else "unknown" if a["access"] & (HIGH | {"other"}) else "low"
+        if a["group"] in ("approved", "low") and a["state"].keys() & {"still", "unchecked"}:
+            a["group"] = "pending"
+        a |= {"people": len(a["who"]), "who": sorted(a["who"]), "access": [k for k in ACCESS if k in a["access"]], "beyond": [k for k in ACCESS if k in beyond] if have is not None else []}
+    return sorted(out.values(), key=lambda a: (not a["everyone"], -a["people"], a["provider"], a["tenant"], a["client"]))
+
+
+def imports() -> list[dict]:
+    with db(SCHEMA) as c:
+        return [{**r, "gaps": json.loads(r["gaps"])} for r in rows(c.execute("SELECT provider, tenant, max(at) AS at, gaps FROM application_grant_imports WHERE kind='list' GROUP BY provider, tenant"))]
+
+
+def text(found: list[dict], read_from: list[dict], names: bool) -> str:
+    out = [f"{r['provider']}  {r['tenant']}  {now_iso(r['at'])[:16]} UTC 的导出" + "".join(f"\n   [没有核对] {g}" for g in r["gaps"]) for r in read_from]
+    for group, title in GROUPS.items():
+        here = [a for a in found if a["group"] == group and a["open"]]
+        out.append(f"{title}：{len(here)} 个")
+        for a in here:
+            by = {"id": "，厂商公布的编号", "guess": "，按名称猜测"}.get(a["known"], "")
+            who = "、".join(x for x in ("全体员工" if a["everyone"] else "", f"{a['people']} 人" if a["people"] else "") if x)
+            out.append(f"   {printable(a['name'], 80) or '（没有名称）'}{by}  {who}  权限：{'、'.join(ACCESS[k] for k in a['access']) or '只有基本资料'}"
+                       + (f"  超出：{'、'.join(ACCESS[k] for k in a['beyond'])}" if a["beyond"] else ""))
+            out.append(f"      {a['provider']} {a['tenant']} {printable(a['client'], 400)}" + "".join(f"  {STATES[s]} {n}" for s, n in a["state"].items())
+                       + (f"  最新的导出没有提到 {a['old']} 项" if a["old"] else ""))
+            if names and a["who"]:
+                out.append(f"      {'、'.join(printable(p) for p in a['who'])}")
+    n = lambda g: sum(a["group"] == g and a["open"] > 0 for a in found)
+    out.append(f"其他：已批准 {n('approved')} 个；不像 AI 应用、权限低 {n('low')} 个；已确认删除 {sum(a['state'].get('gone', 0) for a in found)} 项授权")
+    return "\n".join([*out, PREVENT])
+
+
+def arguments(p) -> None:
+    s = p.add_subparsers(dest="action", required=True)
+
+    def importing(name: str, about: str):
+        x = s.add_parser(name, help=about)
+        x.add_argument("--tenant", required=True, help="Google 写公司的域名；Entra 写自己取的名称，每次相同")
+        x.add_argument("--exported-at", required=True, metavar="时间", help="开始导出的时间，例如 2026-12-26T10:30+08:00。不写时区算 UTC")
+        x.add_argument("--by", required=True, help="办理的安全人员或管理员")
+        return x
+    importing("import-google", f"导入 GAM 的名单：{GOOGLE_EXPORT}").add_argument("file", type=Path)
+    x = importing("import-entra", "导入 Microsoft Graph 的名单，每页一个文件")
+    x.add_argument("--grants", type=Path, nargs="+", required=True, help="GET /oauth2PermissionGrants"), x.add_argument("--principals", type=Path, nargs="+", required=True, help="GET /servicePrincipals")
+    x.add_argument("--app-roles", type=Path, nargs="+", default=[], help="GET /servicePrincipals/{资源}/appRoleAssignedTo，至少导出 Microsoft Graph 的")
+    importing("import-check", "导入 check-request 的回答：只有它能确认 Entra 的授权已经删除").add_argument("file", type=Path)
+    x = s.add_parser("list", help="没有批准的 AI 应用、超出批准的权限和要人工判断的应用；有任何一个时返回 1")
+    x.add_argument("--approved", type=Path, required=True, help=f"批准的应用，见 tools/examples/approved-applications.yaml。access 可以写：{'、'.join(f'{k}（{v}）' for k, v in ACCESS.items() if k != 'other')}")
+    x.add_argument("--format", choices=["text", "json"], default="text"), x.add_argument("--names", action="store_true", help="列出人员。要写 --by"), x.add_argument("--by", help="security 或 admin，在终端登录")
+    x = s.add_parser("remove", help="登记要删除的应用，并写出管理员要运行的命令。本工具不连接 Google 和 Microsoft")
+    x.add_argument("client", help="应用编号"), x.add_argument("--provider", choices=["google", "entra"], required=True), x.add_argument("--tenant", required=True), x.add_argument("--by", required=True, help="办理的安全人员或管理员")
+    s.add_parser("check-request", help="写出核对 Entra 删除结果的查询").add_argument("--tenant", required=True)
+
+    def show(a) -> int:
+        if a.names:
+            if not a.by:
+                raise ValueError("--names 要同时写 --by，并在终端登录")
+            reviewers.login(a.by)
+            reviewers.require(a.by, "查看人员", *DECIDERS)
+        found, read_from = applications(a.approved), imports()
+        if not read_from:
+            raise ValueError("还没有导入任何名单。先运行 application-grants import-google 或 import-entra")
+        if a.names:
+            emit("application_grants_read", "identity", user=a.by, names=True)
+        if a.format == "json":
+            print(json.dumps({"imports": read_from, "applications": [{k: v for k, v in x.items() if k != "who" or a.names} for x in found]}, ensure_ascii=False, indent=2))
+        else:
+            print(text(found, read_from, a.names))
+        return 1 if any(x["group"] in GROUPS and x["open"] for x in found) else 0
+
+    def go(a) -> int:
+        if a.action == "list":
+            return show(a)
+        if a.action == "check-request":
+            ask, left = check_request(a.tenant)
+            print(json.dumps(ask, ensure_ascii=False, indent=2))
+            print(f"用 POST {GRAPH}/$batch 发送，把回答存成文件，再运行 import-check。" + (f"还有 {left} 项，导入后再运行一次" if left else ""), file=sys.stderr)
+            return 0
+        for f in [a.file] if a.action in ("import-google", "import-check") else [*a.grants, *a.principals, *a.app_roles] if a.action == "import-entra" else []:
+            existing(f)
+        try:
+            at = timestamp(a.exported_at) if a.action != "remove" else 0
+        except ValueError:
+            raise ValueError("--exported-at 不是时间。例如 2026-12-26T10:30+08:00") from None
+        reviewers.login(a.by)
+        if a.action == "remove":
+            print("\n".join(remove(a.provider, a.tenant, a.client, a.by)))
+            # Not beside the commands: the whole output may be pasted into a shell, and there a `#` is not always a comment
+            print("由管理员核对后运行。这些命令含人员账号，不要转发。运行后：" + (f"{GOOGLE_EXPORT}，再运行 import-google" if a.provider == "google" else "application-grants check-request。已经发出的访问令牌在到期前仍然有效"), file=sys.stderr)
+            return 0
+        r = import_google(a.file, a.tenant, at, a.by) if a.action == "import-google" else import_check(a.file, a.tenant, at, a.by) if a.action == "import-check" \
+            else import_entra(a.grants, a.principals, a.app_roles, a.tenant, at, a.by)
+        print(f"确认删除 {r['gone']}，仍在 {r['still']}，没有核对 {r['unchecked']}" if a.action == "import-check" else f"读到 {r['grants']} 项授权，确认删除 {r['gone']}，删除后又出现 {r['returned']}")
+        for g in r.get("gaps", []):
+            print(f"[没有核对] {g}")
+        return 1 if r.get("returned") or r.get("still") or r.get("unchecked") else 0
+    p.set_defaults(fn=go)

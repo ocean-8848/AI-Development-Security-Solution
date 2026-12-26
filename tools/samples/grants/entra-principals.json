@@ -1,0 +1,46 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#servicePrincipals",
+  "value": [
+    {
+      "id": "00000001-0000-4000-8000-000000000000",
+      "appId": "00000003-0000-0000-c000-000000000000",
+      "displayName": "Microsoft Graph",
+      "verifiedPublisher": {
+        "displayName": null
+      },
+      "appRoles": [
+        {
+          "id": "00000021-0000-4000-8000-000000000000",
+          "value": "Mail.Read"
+        }
+      ]
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000000",
+      "appId": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+      "displayName": "M365 MCP Client for Claude",
+      "verifiedPublisher": {
+        "displayName": null
+      },
+      "appRoles": []
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000000",
+      "appId": "00000103-0000-4000-8000-000000000000",
+      "displayName": "Example AI Notes",
+      "verifiedPublisher": {
+        "displayName": "Example Notes Inc."
+      },
+      "appRoles": []
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000000",
+      "appId": "00000104-0000-4000-8000-000000000000",
+      "displayName": "Example CRM",
+      "verifiedPublisher": {
+        "displayName": "Example CRM Inc."
+      },
+      "appRoles": []
+    }
+  ]
+}
