@@ -880,7 +880,7 @@ def command(a) -> int:
             print("请求不存在或已过期", file=sys.stderr)
             return 2
         if person and (why := state.why_not(item, person) if a.action == "approve" else state.why_hidden(item, person)):
-            audit.write(event="approval_refused", component="gate", id=a.id, user=person, approve=a.action == "approve", reason=why)
+            emit("approval_refused", "gate", id=a.id, user=person, approve=a.action == "approve", reason=why)
             print(why, file=sys.stderr)
             return 2
 

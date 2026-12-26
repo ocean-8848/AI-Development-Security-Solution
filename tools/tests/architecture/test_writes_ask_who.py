@@ -73,7 +73,10 @@ NO_DECISION = {
     "inspection_runtime.state_store.db": "the transaction itself", "inspection_runtime.state_files.update": "the way for files itself",
     "tool_gateway.call_gateway.import_old_state": "an older version", "model_gateway.model_routing.handle": "a call",
     **{f"tool_gateway.call_gateway.State.{x}": "a call uses what a person approved" for x in ("allow_repeats", "consume", "repeat", "reserve", "end_repeats", "finish_drill")},
-    "tool_gateway.call_gateway.State.lower_source": "only downwards", "tool_gateway.call_gateway.State.stop_effect": "the effect of a stop",
+    "tool_gateway.call_gateway.State.lower_source": "only downwards", "tool_gateway.call_gateway.State.lower": "which call lowered the trust, for the approver",
+    "tool_gateway.approval_notices.Notifier.once": "which notices were sent",
+    **{f"tool_gateway.platform_decisions.PlatformGate.{x}": "the state of a session on another platform; the platform signs who it is" for x in ("decide", "observe")},
+    "tool_gateway.call_gateway.State.stop_effect": "the effect of a stop",
 }
 # Part of a step of another function. The test looks at every caller: it asks, or it is a stop.
 BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verification.out_of_band.redeem_for_budget", "execution_control.stop_reasons.add",

@@ -37,11 +37,16 @@
   "fp(hash INTEGER, doc INTEGER, PRIMARY KEY(hash, doc)) WITHOUT ROWID",
   "fp_docs(id INTEGER PRIMARY KEY, name TEXT UNIQUE, level TEXT, kind TEXT, total INTEGER)",
   "gate_approvals(id TEXT PRIMARY KEY, session TEXT, digest TEXT, detail TEXT, created REAL, status TEXT,\n UNIQUE(session, digest, created))",
+  "gate_decisions(id TEXT PRIMARY KEY, person TEXT, approved INTEGER, day TEXT, at REAL)",
   "gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT)",
   "gate_killed(agent TEXT PRIMARY KEY, reason TEXT)",
+  "gate_lowered(session TEXT PRIMARY KEY, tool TEXT, trust TEXT, injected INTEGER)",
+  "gate_notices(id TEXT, channel TEXT, tries INTEGER, done INTEGER, next REAL, PRIMARY KEY(id, channel))",
   "gate_order(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, id TEXT)",
   "gate_repeats(approval TEXT PRIMARY KEY, agent TEXT, until REAL, left INTEGER)",
+  "gate_rules(one INTEGER PRIMARY KEY CHECK(one=1), rules TEXT, person TEXT, at REAL)",
   "gate_running(id TEXT PRIMARY KEY, agent TEXT, kind TEXT, host TEXT, pid INTEGER, started REAL)",
+  "gate_sessions(agent TEXT, session TEXT, state TEXT, PRIMARY KEY(agent, session))",
   "gate_sources(kind TEXT, name TEXT, trust TEXT, detail TEXT, PRIMARY KEY(kind, name))",
   "gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool))",
   "gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL)",
@@ -159,6 +164,22 @@
    "siem"
   ],
   [
+   "approval_notice_failed",
+   "gate"
+  ],
+  [
+   "approval_refused",
+   "gate"
+  ],
+  [
+   "approval_rules",
+   "gate"
+  ],
+  [
+   "approvals_login",
+   "gate"
+  ],
+  [
    "asset_added",
    "assets"
   ],
@@ -257,6 +278,10 @@
   [
    "drill_opened",
    "phish"
+  ],
+  [
+   "drill_result",
+   "gate"
   ],
   [
    "egress",
@@ -699,6 +724,10 @@
    "registry"
   ],
   [
+   "reject",
+   "gate"
+  ],
+  [
    "removal_mark",
    "shadow"
   ],
@@ -952,6 +981,7 @@
   "<!-- adss:code-standard end -->",
   "Bearer adss-invalid",
   "CREATE TABLE killed(moved_to_adss_db TEXT)",
+  "__Host-adss_",
   "adss",
   "adss-",
   "adss-box-",
@@ -976,7 +1006,9 @@
   "adss:kind",
   "adss:level",
   "adss:reviewer",
+  "adss_",
   "adss_policy",
+  "x-adss-agent-token",
   "x-adss-client",
   "x-adss-device",
   "x-adss-session",
