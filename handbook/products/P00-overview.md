@@ -22,7 +22,7 @@ ADSS 产品有三个用途：
 2. 选型时作为对照。采购产品至少要做到 MVP 做到的事。
 3. 在没有采购之前，先用来检查文件和配置。
 
-MVP 覆盖控制的程度：323 条控制中，32 条至少有一个产品完全做到，200 条只做到一部分，91 条没有产品。每个产品差什么，见产品页的"部分做到的控制"。2026 年 12 月由 AI 逐条对照代码核对，没有第三方复核。
+MVP 覆盖控制的程度：323 条控制中，32 条至少有一个产品完全做到，202 条只做到一部分，89 条没有产品。每个产品差什么，见产品页的"部分做到的控制"。2026 年 12 月由 AI 逐条对照代码核对，没有第三方复核。
 
 单项控制的实现声明，不代表部署条件成立，也不代表相关业务风险已经得到端到端控制。整条路径的情况见第 1.1 节，没有产品的控制见第 1.2 节。
 
@@ -54,11 +54,11 @@ MVP 覆盖控制的程度：323 条控制中，32 条至少有一个产品完全
 
 ### 1.2 没有产品的控制由谁落实
 
-没有产品的 91 条控制分成四类：由组织流程落实 50 条，依赖企业已有基础设施 26 条，MVP 明确不实现 15 条，有计划但未完成 0 条。没有产品不等于不需要做。
+没有产品的 89 条控制分成四类：由组织流程落实 48 条，依赖企业已有基础设施 26 条，MVP 明确不实现 15 条，有计划但未完成 0 条。没有产品不等于不需要做。
 
 | 类别 | 含义 | 怎样查证据 | 控制 |
 |---|---|---|---|
-| 由组织流程落实 | 由人决定、签署、培训或复盘 | 章程、工单、签字、会议记录 | GOV-05、GOV-09、GOV-13、CMP-01、CMP-02、CMP-03、CMP-04、CMP-06、CMP-07、CMP-08、CMP-09、CMP-10、CMP-11、USE-02、USE-05、USE-10、USE-11、USE-14、USE-15、USE-17、DEV-19、DEV-21、AGT-22、AGT-25、BIZ-03、MDL-02、MDL-17、DAT-02、DAT-04、DAT-16、SCM-02、SCM-09、OUT-01、AUD-03、AUD-14、AUD-15、AUD-16、AUD-18、AUD-19、DET-01、DET-14、DET-18、PPL-01、PPL-02、PPL-03、PPL-06、PPL-07、PDL-03、PDL-23、CLD-45 |
+| 由组织流程落实 | 由人决定、签署、培训或复盘 | 章程、工单、签字、会议记录 | GOV-05、GOV-09、GOV-13、CMP-01、CMP-02、CMP-03、CMP-04、CMP-06、CMP-07、CMP-08、CMP-09、CMP-10、CMP-11、USE-02、USE-10、USE-11、USE-15、USE-17、DEV-19、DEV-21、AGT-22、AGT-25、BIZ-03、MDL-02、MDL-17、DAT-02、DAT-04、DAT-16、SCM-02、SCM-09、OUT-01、AUD-03、AUD-14、AUD-15、AUD-16、AUD-18、AUD-19、DET-01、DET-14、DET-18、PPL-01、PPL-02、PPL-03、PPL-06、PPL-07、PDL-03、PDL-23、CLD-45 |
 | 依赖企业已有基础设施 | 在已有的平台中配置，例如 SIEM、存储、发布平台、代码平台和终端管理 | 平台的配置和日志 | USE-13、DEV-03、DEV-13、DEV-16、DEV-17、APP-03、APP-18、MDL-11、MDL-19、DAT-10、DAT-14、SCM-11、SCM-19、OUT-16、IAM-02、AUD-11、DET-07、DET-08、PDL-18、PDL-20、PDL-22、CLD-05、CLD-08、CLD-18、CLD-22、CLD-46 |
 | MVP 明确不实现 | 可以写成程序，但是要写在具体的业务应用、数据管道或测试中，MVP 不做 | 应用的代码、测试和评估报告 | APP-08、APP-11、AGT-15、AGT-16、BIZ-04、MDL-07、DAT-09、DAT-12、DAT-13、OUT-02、OUT-04、OUT-06、AUD-23、DET-03、DET-06 |
 | 有计划但未完成 | 已经写明由哪个产品实现，还没有做完 | 计划和完成日期 | 没有。现在没有任何一条写明了实现计划 |
@@ -148,7 +148,7 @@ flowchart TB
 | K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model`、`component-trust package` |
 | K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` |
 | K28 | [外部 Agent 准入](P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
-| K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` |
+| K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` |
 
 ### 3.4 运行时产品
 
@@ -162,7 +162,7 @@ flowchart TB
 | K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
 | K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |
 | K11 | [密钥管理与密钥扫描](P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | 约束、响应 | `credential-management` |
-| K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`incident-response agent-risk` |
+| K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` |
 | K14 | [一次性沙箱](P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `execution-isolation sandbox` |
 | K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress`、`credential-proxy` |
 

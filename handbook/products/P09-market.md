@@ -47,7 +47,7 @@ flowchart TB
 | 组件 | 海外商业产品 | 国内商业产品 | 开源项目 | 市场成熟度 |
 |---|---|---|---|---|
 | K01 资产与准入平台 | ServiceNow AI Control Tower、OneTrust AI Governance、Credo AI | 各 GRC 厂商的 AI 治理模块 | — | 中：治理流程可买，S 等级规则需自己配置 |
-| K02 影子 AI 发现 | Netskope、Zscaler、Microsoft Defender for Cloud Apps、Palo Alto AI Access Security、Cato（Aim）、SentinelOne（Prompt Security） | 各 SASE / 上网行为管理厂商的 AI 应用识别 | — | 高 |
+| K02 影子 AI 发现 | Netskope、Zscaler、Microsoft Defender for Cloud Apps、Palo Alto AI Access Security、Cato（Aim）、SentinelOne（Prompt Security） | 各 SASE / 上网行为管理厂商的 AI 应用识别 | Fleet（终端查询，基于 osquery；`ee/` 目录另有许可证） | 高 |
 | K03 AI 组件准入扫描器 | Snyk Agent Scan、Prisma AIRS 模型扫描、HiddenLayer 模型扫描、JFrog 模型扫描 | 腾讯朱雀 AI-Infra-Guard（开源，可私有化） | Cisco mcp-scanner、modelscan、picklescan、fickling、GuardDog、AI-Infra-Guard | 中：MCP 与模型文件扫描已有产品；Skill、规则文件、IDE 插件的覆盖仍不完整 |
 | K04 内部制品仓库与 MCP 注册中心 | JFrog Artifactory（含模型仓库）、Sonatype Nexus、各云厂商的私有 MCP 目录 | 各云厂商的模型与插件市场私有化版本 | Harbor、官方 MCP Registry、CycloneDX | 中：制品仓库成熟；MCP 注册中心多为早期产品 |
 | K05 红队与评估 | Prisma AIRS 红队、F5 AI Red Team（CalypsoAI）、Zscaler（SPLX）、Check Point（Lakera Red）、Mindgard、HiddenLayer | 绿盟、360、奇安信、蚂蚁集团（蚁天鉴）等的大模型安全评测产品 | garak、PyRIT、promptfoo、AI-Infra-Guard | 高：攻击样本库可买；企业自己的事故样本需自建 |
@@ -57,7 +57,7 @@ flowchart TB
 | K09 RAG 安全层 | 部分 AI-SPM 产品检查向量库配置；Microsoft Purview 对 Copilot 检索的标签控制 | — | 向量库元数据过滤 | **低**：按用户身份检索、来源标签和 T4 隔离必须自研 |
 | K10 DLP 与敏感数据识别 | Microsoft Purview DSPM for AI、Netskope、Zscaler、Cyera、Varonis、Nightfall | 各数据安全厂商的 AI 场景 DLP | Presidio | 高 |
 | K11 密钥管理与扫描 | HashiCorp Vault、云 KMS / Secrets Manager、GitGuardian | 各云厂商 KMS | gitleaks、TruffleHog | 高 |
-| K12 身份与短期凭证 | Microsoft Entra Agent ID、Okta for AI Agents、CyberArk Secure AI Agents、Astrix、Aembit、Amazon Bedrock AgentCore Identity | 各 IAM / 4A 厂商的非人类身份模块 | SPIFFE / SPIRE | 中：Agent 身份产品 2025–2026 年刚进入正式发布阶段 |
+| K12 身份与短期凭证 | Microsoft Entra Agent ID、Okta for AI Agents、CyberArk Secure AI Agents、Astrix、Aembit、Amazon Bedrock AgentCore Identity；Microsoft Defender for Cloud Apps 的应用治理（外部应用的授权） | 各 IAM / 4A 厂商的非人类身份模块 | SPIFFE / SPIRE；GAM（导出 Google Workspace 的授权） | 中：Agent 身份产品 2025–2026 年刚进入正式发布阶段 |
 | K13 研发 Agent 基线管理 | 各 AI 研发工具的企业托管配置 | 同左 | — | 中：依赖各工具厂商提供的管控能力 |
 | K14 一次性沙箱 | E2B、Daytona、各云厂商的 Agent 运行时沙箱 | 各云厂商的函数计算与容器沙箱 | gVisor、Firecracker、Dev Containers | 高 |
 | K15 出站控制与终端检测 | 各 EDR 厂商（CrowdStrike、SentinelOne、Microsoft Defender） | 各 EDR 厂商 | — | 中：AI 工具专项检测规则需自己补充 |

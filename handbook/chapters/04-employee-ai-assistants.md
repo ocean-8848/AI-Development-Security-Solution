@@ -135,15 +135,15 @@ DLP 处理规则：
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | USE-05、USE-14、USE-16 |
 | [K30 AI 账号与浏览器管控](../products/P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | — | USE-04、USE-06、USE-08 |
 | [K02 影子 AI 发现](../products/P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | — | USE-08、USE-12 |
 | [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | USE-07、USE-09 |
 | [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | USE-07、USE-09 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | USE-01 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | USE-16 |
 | [K28 外部 Agent 准入](../products/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | — | USE-03 |
 
-MVP 没有覆盖的控制：USE-02、USE-05、USE-10、USE-11、USE-13、USE-14、USE-15、USE-17。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：USE-02、USE-10、USE-11、USE-13、USE-15、USE-17。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

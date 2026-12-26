@@ -175,7 +175,7 @@ sequenceDiagram
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
 | [K09 RAG 安全层](../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | APP-17 | APP-02、APP-05、APP-06、APP-07、APP-13、APP-14、APP-15 |
-| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | APP-04、APP-19 |
+| [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | APP-04、APP-05、APP-19 |
 | [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | APP-09、APP-10 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | APP-01 | — |
 | [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | APP-12 |

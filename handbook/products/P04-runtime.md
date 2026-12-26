@@ -336,6 +336,10 @@ MVP 能做到：
 - 审计清单：负责人、共用、超期、负责人离职和没有消费上限的密钥。
 - 检查应用代码：前端密钥、写入日志或提示、没有登录检查的模型代理接口。
 - 扫描仓库和提交历史。把提供方用量与网关日志对账，找出网关之外的使用。
+- 在 OpenAI 或 Anthropic 吊销密钥（`credential-management revoke-at-provider`）。先从提供方读取密钥并显示，由办理人输入编号或名称确认，再调用，然后读回状态。
+- 只有提供方显示密钥已永久失效，才记为"已吊销"。超时、报错或状态不符时，写"没有确认"，这一条留在待办中。
+- 登记密钥用在哪个平台、什么用途、由谁负责。开始吊销以后，每个登记的位置都等待更换，由人逐个确认。同一个密钥用别的名称保存时，它的位置也列出来。
+- 开始吊销的密钥不能回滚，也不能用新的名称再次保存。
 
 ```bash
 uv run credential-management put <名称> --agent <Agent> --owner <负责人> --provider <提供方>   # 值从终端读取
@@ -346,18 +350,22 @@ uv run credential-management app-check samples/appkeys/bad
 uv run credential-management scan <仓库> --history
 uv run credential-management reconcile samples/appkeys/usage.csv
 uv run credential-management disable <名称> --reason <原因>                                    # 先停用，再调查
+uv run credential-management pending-revocations                                              # 还没有在提供方吊销的旧值
+uv run credential-management revoke-at-provider <编号或已停用条目的名称> --by <人员>              # 管理密钥放在 OPENAI_ADMIN_KEY 或 ANTHROPIC_ADMIN_KEY 中
+uv run credential-management add-place <名称> --platform dify --purpose 客服问答 --owner <负责人> --by <人员>
+uv run credential-management places --open                                                    # 吊销后还没有更换的位置
 ```
 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 集中托管密钥；短期令牌签发；扫描代码、提示模板、知识库、日志、训练集中的密钥；AI 应用的密钥清单、轮换、客户密钥隔离和用量对账 |
-| 怎样起作用 | 检查、记录。前提：由 CI 阻止合并，由人在提供方吊销密钥并导出用量 |
+| 怎样起作用 | 检查、记录。前提：由 CI 阻止合并，由人在终端确认吊销，OpenAI 和 Anthropic 以外的提供方由人在控制台吊销；由人导出用量 |
 | 完全做到的控制 | [IAM-22](../chapters/13-identity-access-secrets.md) |
-| 部分做到的控制 | [DEV-10](../chapters/05-ai-assisted-development.md)：加密保存并按 Agent 授权取用；不签发短期令牌，租约到期后值仍有效<br>[DAT-07](../chapters/10-data-security-privacy.md)：扫描文本文件中的密钥；跳过 2 MB 以上的文件，不阻止写入<br>[OUT-07](../chapters/12-ai-output-security.md)：扫描密钥和密钥的用法；不做通用的静态安全扫描<br>[IAM-04](../chapters/13-identity-access-secrets.md)：发现共用的密钥和未登记的上限；不检查账号或项目是否分开<br>[IAM-09](../chapters/13-identity-access-secrets.md)：在调用时注入，并检查写进提示的密钥；知识库中的密钥由 K09 剔除<br>[IAM-10](../chapters/13-identity-access-secrets.md)：提示超期并跟踪未吊销的旧值；不验证旧值在提供方已失效<br>[IAM-11](../chapters/13-identity-access-secrets.md)：扫描文本文件和 Git 历史，并列出没有扫描的文件；不读 Office 文档<br>[IAM-15](../chapters/13-identity-access-secrets.md)：停用库中的密钥并列出使用者；不在提供方吊销<br>[IAM-16](../chapters/13-identity-access-secrets.md)：登记各项信息并检查缺项；缺少提供方密钥编号时不提示<br>[IAM-17](../chapters/13-identity-access-secrets.md)：发现客户端密钥和无登录的代理；不检查用户限额，不签发临时令牌<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现日志、网址和子进程中的密钥；不检查追踪平台和工作负载身份<br>[IAM-19](../chapters/13-identity-access-secrets.md)：提示没有登记消费上限的模型密钥；不检查提供方的其他限制<br>[IAM-20](../chapters/13-identity-access-secrets.md)：按客户加密、隔离和删除；客户编号由调用方传入，没有接入登录会话<br>[IAM-21](../chapters/13-identity-access-secrets.md)：发现负责人离职的密钥；不按供应商或组件事件列出密钥，不计时<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：扫描文件并由网关注入；不扫描镜像和快照，注入的是长期密钥<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：加密保存上游密钥；自己不签发虚拟密钥。调用方的令牌和有效期由 K12 签发，模型范围和令牌预算由 K06 的调用方配置执行 |
+| 部分做到的控制 | [DEV-10](../chapters/05-ai-assisted-development.md)：加密保存并按 Agent 授权取用；不签发短期令牌，租约到期后值仍有效<br>[DAT-07](../chapters/10-data-security-privacy.md)：扫描文本文件中的密钥；跳过 2 MB 以上的文件，不阻止写入<br>[OUT-07](../chapters/12-ai-output-security.md)：扫描密钥和密钥的用法；不做通用的静态安全扫描<br>[IAM-04](../chapters/13-identity-access-secrets.md)：发现共用的密钥和未登记的上限；不检查账号或项目是否分开<br>[IAM-09](../chapters/13-identity-access-secrets.md)：在调用时注入，并检查写进提示的密钥；知识库中的密钥由 K09 剔除<br>[IAM-10](../chapters/13-identity-access-secrets.md)：提示超期并跟踪未吊销的旧值；OpenAI 和 Anthropic 的旧值可以由程序吊销并读回状态；不自动轮换，不用旧值调用一次来验证它已失效<br>[IAM-11](../chapters/13-identity-access-secrets.md)：扫描文本文件和 Git 历史，并列出没有扫描的文件；不读 Office 文档<br>[IAM-15](../chapters/13-identity-access-secrets.md)：停用库中的密钥并列出使用者；在 OpenAI 和 Anthropic 吊销并读回状态，没有确认的列为待办；不支持其他提供方，不检查泄露期间的使用日志<br>[IAM-16](../chapters/13-identity-access-secrets.md)：登记各项信息、使用平台和用途，并检查缺项；缺少提供方密钥编号时不提示；使用位置由人登记，没有登记的发现不了，不与提供方的密钥列表比对<br>[IAM-17](../chapters/13-identity-access-secrets.md)：发现客户端密钥和无登录的代理；不检查用户限额，不签发临时令牌<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现日志、网址和子进程中的密钥；不检查追踪平台和工作负载身份<br>[IAM-19](../chapters/13-identity-access-secrets.md)：提示没有登记消费上限的模型密钥；不检查提供方的其他限制<br>[IAM-20](../chapters/13-identity-access-secrets.md)：按客户加密、隔离和删除；客户编号由调用方传入，没有接入登录会话<br>[IAM-21](../chapters/13-identity-access-secrets.md)：发现负责人离职的密钥；不按供应商或组件事件列出密钥，不计时<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：扫描文件并由网关注入；不扫描镜像和快照，注入的是长期密钥<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：加密保存上游密钥；自己不签发虚拟密钥。调用方的令牌和有效期由 K12 签发，模型范围和令牌预算由 K06 的调用方配置执行 |
 | 设计参考 | Vault 的租约；OWASP 密钥管理指南 |
-| 验证 | 自动化测试；真实的 HashiCorp Vault 2.2.3 开发模式。生产模式和高可用的 Vault、Vault Agent **没有**测试 |
-| 局限 | 不调用提供商接口：吊销由人完成并确认，用量文件由人导出；Vault 只支持 KV v2，不支持动态密钥；没有工作负载身份联合；主密钥是本机的明文文件（使用外部 Vault 时，密钥的值不在本机），没有 KMS 或 HSM，也没有主密钥轮换和全库重新加密；租约只记录时间，值交出后到期也不会失效，要靠提供方吊销；`disable` 不要求登录，日志记下操作系统账号，短时间内大量停用由 UC-39 告警；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；代码检查会漏报和误报 |
-| 引入的风险 | **密钥集中在一处；轮换造成中断。** 密钥库失守等于全部密钥失守。扫描结果中有密钥位置，需要严格限制访问。自动吊销会让没有登记的应用停止。 |
+| 验证 | 自动化测试；真实的 HashiCorp Vault 2.2.3 开发模式。生产模式和高可用的 Vault、Vault Agent **没有**测试。在提供方吊销，只按官方文档（2026 年 12 月 26 日查阅）在本机的模拟服务上测过，**没有**用真实的 OpenAI 或 Anthropic 账号试过 |
+| 局限 | 只能吊销 OpenAI 的项目密钥和 Anthropic 的 API Key，其他提供方由人在控制台吊销，再运行 `confirm-revocation`；"已吊销"的依据是管理接口显示的状态，没有用旧值调用一次；不创建新密钥，不删除服务账号，不支持经过代理访问提供方；程序看不到各个平台，位置有没有更换由人确认；用量文件由人导出；Vault 只支持 KV v2，不支持动态密钥；没有工作负载身份联合；主密钥是本机的明文文件（使用外部 Vault 时，密钥的值不在本机），没有 KMS 或 HSM，也没有主密钥轮换和全库重新加密；租约只记录时间，值交出后到期也不会失效，要靠提供方吊销；`disable` 不要求登录，日志记下操作系统账号，短时间内大量停用由 UC-39 告警；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；代码检查会漏报和误报 |
+| 引入的风险 | **密钥集中在一处；轮换造成中断。** 密钥库失守等于全部密钥失守。扫描结果中有密钥位置，需要严格限制访问。吊销会让没有登记的应用停止。管理密钥能停用全公司的密钥，比普通密钥更危险。 |
 | 实现难点 | **不知道谁还在用旧密钥。** 很多提供商只有长期密钥，不支持短期凭证。应用一旦拿到密钥，库就管不到它的去向。"第一个密钥"从哪里来没有完美答案。 |
 | 降低方法 | 优先使用工作负载身份，不发密钥。由网关注入，应用看不到值。轮换时新旧并存，确认无人使用后再吊销 |
 | 生产选择 | 采购或开源。示例：HashiCorp Vault、云 KMS / Secrets Manager；gitleaks、TruffleHog |
@@ -386,6 +394,11 @@ MVP 能做到：
 - 误报撤销时（K17 的 `undo`），这次处置吊销的身份一并恢复，并签发新的密钥。旧的密钥和令牌仍然无效。身份还有其他停止原因时不恢复。
 - 按人列出名下的身份、密钥和定时任务，逐项移交、停用或批准限时的例外（最多 30 天）。移交身份时更换客户端凭证。
 - 同时列出依赖此人批准的记录：批准过的限时例外、风险接受、没有完成的复核、等待放行的核验、允许自动关闭告警的授权。人员停用后这些批准立即不再计入。调岗后，新角色无权批准的也不再计入。每一项写明由谁重新确认；用 `nonhuman-identity offboarding stop …` 结束不再需要的。
+- 查员工授权给外部应用的权限（`nonhuman-identity application-grants`）。这类数据从云到云，不经过员工的电脑。导入 Google Workspace 的名单（GAM 导出）和 Microsoft Entra 的名单（Graph 导出）。
+- 与批准清单比较，只按应用编号认应用。列出没有批准的 AI 应用、超出批准的权限、过了复核日期的批准，以及权限高但不认识的应用。不认识的权限转人工。
+- 报告只写人数。查看人员要由安全人员或管理员登录，并写入审计日志。不检查员工用这些应用做了什么。
+- 写出管理员要运行的删除命令，自己不连接 Google 和 Microsoft。删除后用新的导出核对：Google 要在后来的完整名单中有这个人、没有这个应用；Entra 要对每项授权单独查询，得到 404。其他情况写"没有核对"。
+- 要求删除的授权又出现时，重新列出并返回 1。应用已经批准、权限低时也一样。
 
 ```bash
 uv run nonhuman-identity agent create <Agent> --asset <资产> --owner <负责人> --mode obo --grant crm-api=read
@@ -400,6 +413,10 @@ uv run nonhuman-identity offboarding add-task <任务> --agent <Agent> --owner <
 uv run nonhuman-identity offboarding may-run <任务>   # 调度器在每次运行前调用
 uv run nonhuman-identity offboarding list <人员>      # 名下的每一项和状态
 uv run nonhuman-identity offboarding transfer identity <Agent> --to <新负责人> --by <人员>
+uv run nonhuman-identity application-grants import-google <名单.csv> --tenant <公司域名> --exported-at <导出时间> --by <人员>
+uv run nonhuman-identity application-grants list --approved examples/approved-applications.yaml   # 有要处理的应用时返回 1
+uv run nonhuman-identity application-grants remove <应用编号> --provider google --tenant <公司域名> --by <人员>   # 登记，并写出管理员要运行的命令
+uv run nonhuman-identity application-grants check-request --tenant <租户>    # 核对 Entra 删除结果的查询；回答用 import-check 导入
 ```
 
 | 项目 | 内容 |
@@ -407,10 +424,10 @@ uv run nonhuman-identity offboarding transfer identity <Agent> --to <新负责�
 | 完整产品的能力 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 |
 | 怎样起作用 | 拦截、记录。前提：下游资源调用令牌校验；对接企业 SSO |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产，签发令牌时核对资产的批准，复审到期有宽限期和告警；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时，可以用平台签发的短期令牌代替客户端凭证；旧的客户端凭证仍可使用，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众，多人网关（K07）用它换取下游令牌；其他 MCP Server 要自己接入<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权要求本人登录，不限制角色，也不核对这个人是不是这个系统的负责人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发、委托和拒绝的全部字段，凭证代理（K15）记录每次使用；其他资源方的使用不记录<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止使用，并列出 90 天未用的身份；90 天未用的不自动停用，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证、工作负载绑定和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户、Agent 和最多 3 级的委托链，权限只能缩小；负责人离职后没有核销的，拒绝签发令牌和运行任务；没有群聊规则和触发来源<br>[AGT-17](../chapters/07-agent-automation.md)：下一个 Agent 只得到委托方权限的一部分；不给 Agent 之间的消息标信任等级，不验证其他组织的 Agent<br>[AGT-23](../chapters/07-agent-automation.md)：停止一个 Agent 后，经过它的委托链全部失效；停止状态不跨主机<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁<br>[USE-16](../chapters/04-employee-ai-assistants.md)：人员停用时列出名下的身份、密钥和定时任务，逐项移交、停用或批准例外，没有核销的任务不能运行；列出此人批准的例外和风险接受、没有完成的复核和核验、自动关闭告警的授权，停用后不再计入；这部分只看 ADSS 自己的记录；不停用 AI 账号，不撤销外部平台的连接器令牌，不转移共享资产<br>[IAM-07](../chapters/13-identity-access-secrets.md)：提权按单次任务申请，经人工批准，最长 15 分钟，到期自动失效，一次提权只换一个令牌；不知道哪些范围属于 R3，创建身份时仍可以授予常驻的高权限 |
+| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产，签发令牌时核对资产的批准，复审到期有宽限期和告警；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时，可以用平台签发的短期令牌代替客户端凭证；旧的客户端凭证仍可使用，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众，多人网关（K07）用它换取下游令牌；其他 MCP Server 要自己接入<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权要求本人登录，不限制角色，也不核对这个人是不是这个系统的负责人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发、委托和拒绝的全部字段，凭证代理（K15）记录每次使用；其他资源方的使用不记录<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止使用，并列出 90 天未用的身份；90 天未用的不自动停用，不分析范围；外部应用的授权可以列出来复核，但没有应用的负责人，也不判断是否长期不用<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证、工作负载绑定和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户、Agent 和最多 3 级的委托链，权限只能缩小；负责人离职后没有核销的，拒绝签发令牌和运行任务；没有群聊规则和触发来源<br>[AGT-17](../chapters/07-agent-automation.md)：下一个 Agent 只得到委托方权限的一部分；不给 Agent 之间的消息标信任等级，不验证其他组织的 Agent<br>[AGT-23](../chapters/07-agent-automation.md)：停止一个 Agent 后，经过它的委托链全部失效；停止状态不跨主机<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁<br>[USE-16](../chapters/04-employee-ai-assistants.md)：人员停用时列出名下的身份、密钥和定时任务，逐项移交、停用或批准例外，没有核销的任务不能运行；列出此人批准的例外和风险接受、没有完成的复核和核验、自动关闭告警的授权，停用后不再计入；这部分只看 ADSS 自己的记录；不停用 AI 账号，不撤销外部平台的连接器令牌，不转移共享资产<br>[IAM-07](../chapters/13-identity-access-secrets.md)：提权按单次任务申请，经人工批准，最长 15 分钟，到期自动失效，一次提权只换一个令牌；不知道哪些范围属于 R3，创建身份时仍可以授予常驻的高权限<br>[USE-05](../chapters/04-employee-ai-assistants.md)：列出每个外部应用实际得到的权限，并与批准的范围比较；没有审批流程，批准清单由人维护；看不到 AI 工具内部的连接器配置<br>[USE-14](../chapters/04-employee-ai-assistants.md)：列出授权，提示过了复核日期的批准，记录要求删除和核对的结果；没有季度提醒，不看授权是否长期不用，不包括浏览器扩展 |
 | 设计参考 | RFC 8693；MCP 授权规范 |
-| 验证 | 自动化测试；真实的 Dex 2.45.0 网页登录，k3s 1.34.1 的服务账号令牌。**没有**接过 Keycloak、Entra ID、Okta 和真实的 CI 令牌 |
-| 局限 | 资产的批准只在签发令牌时检查，批准失效以前签发的令牌，到期前（最长 1 小时）仍然可用，要立即停止时由人吊销；修改资产会使它回到待批准，它的身份随即不能取得令牌，所以先准备好评审再修改；只支持一个公司登录提供方，不同步企业目录，人员要先在人员目录中登记；不检查多因素认证，没有单点登出；平台令牌在有效期内可以重复使用；用公钥文件时，集群换密钥后要人工更新；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，只有资源方调用 `authorise()` 时才与用户的权限求交集；下一个 Agent 用自己的服务身份取令牌时，委托链在那里断开，看不出来；定时任务由人登记，没有登记的任务看不到，调度器不调用 `offboard may-run` 时也拦不住；`may-run` 只核对负责人和身份，不核对资产的批准，资产暂停后任务仍可能启动，但是取不到新令牌；负责人离职后，他名下的密钥只列为未核销，仍可取用；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
+| 验证 | 自动化测试；真实的 Dex 2.45.0 网页登录，k3s 1.34.1 的服务账号令牌。**没有**接过 Keycloak、Entra ID、Okta 和真实的 CI 令牌。外部应用的授权只用编造的名单测过，**没有**用真实的 Google 或 Entra 租户试过 |
+| 局限 | 资产的批准只在签发令牌时检查，批准失效以前签发的令牌，到期前（最长 1 小时）仍然可用，要立即停止时由人吊销；修改资产会使它回到待批准，它的身份随即不能取得令牌，所以先准备好评审再修改；只支持一个公司登录提供方，不同步企业目录，人员要先在人员目录中登记；不检查多因素认证，没有单点登出；平台令牌在有效期内可以重复使用；用公钥文件时，集群换密钥后要人工更新；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，只有资源方调用 `authorise()` 时才与用户的权限求交集；下一个 Agent 用自己的服务身份取令牌时，委托链在那里断开，看不出来；定时任务由人登记，没有登记的任务看不到，调度器不调用 `offboard may-run` 时也拦不住；`may-run` 只核对负责人和身份，不核对资产的批准，资产暂停后任务仍可能启动，但是取不到新令牌；负责人离职后，他名下的密钥只列为未核销，仍可取用；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查。外部应用的授权：能按编号确认的 AI 应用只有 3 个，都在 Entra；Google 上只能按名称猜测，可能漏掉，也可能猜错；导出时间由导入的人填写，有意写错时发现不了；名单被手工删过行，或按行筛选过时，不一定能发现；GAM 不加 `csv_output_users_audit true` 时不列出没有授权的人，删掉唯一授权的人只能写"没有核对"；已停用或删除的员工不在名单中，他们的授权一直是"没有核对"；Entra 的应用权限要另外导出，只包括导出的那些 API；要阻止新的授权，在 Google 的"API 控件"和 Entra 的"用户同意设置"中配置 |
 | 引入的风险 | **签发服务失守可以冒充任何 Agent。** 身份服务是新的信任根。代表用户的令牌带着用户的权限，高权限用户的 Agent 风险最大。身份数量快速增长，没有人清理。 |
 | 实现难点 | **谁在操作，难以说清。** 很多 SaaS 的令牌只记录用户，不记录 Agent。多个 Agent 层层委托后，原始操作人容易丢失。Agent 的任务事先不确定，最小权限难以定义。 |
 | 降低方法 | 权限取用户与 Agent 的交集。令牌同时写明用户和 Agent。没有明确操作人的触发方式按 IAM-23 处理 |
