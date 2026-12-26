@@ -203,8 +203,7 @@ class Hub:
         if d.action == "deny":
             raise HubError(f"ADSS 拒绝：{'；'.join(d.reasons)}")
         if d.action == "needs_approval":
-            raise HubError(f"ADSS 等待 {person['id']} 本人确认（{'；'.join(d.reasons)}）。请在终端运行：adss gate approve {d.approval}，"
-                           "然后用相同的参数重试")
+            raise HubError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。{self.state.how_to_approve(d.approval)}，然后用相同的参数重试")
         headers, ref = self.credentials(person, token, tool, agent_token)
         t = self.cat.tools[tool]
         own = [w for k, v in headers.items() if k != "X-ADSS-User" for w in v.split()[-1:] if len(w) >= 8]

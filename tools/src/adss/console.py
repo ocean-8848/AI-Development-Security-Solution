@@ -94,7 +94,7 @@ def page() -> str:
         ("等待批准的工具调用", _table(
             ["编号", "Agent", "工具", "信任 × 风险"],
             [[i, d["agent"], d["tool"], f"{d['trust']} × {d['risk']}"] for i, d, _ in pend],
-            "没有等待批准的调用。批准在终端中完成。")),
+            "没有等待批准的调用。在终端或审批网页中批准。")),
         ("AI 资产", _table(
             ["编号", "名称", "等级", "状态", "下次复审"],
             [[a["id"], a["name"], a["level"], _state(a["state"], "approved", "warn"), a["next_review"] or "-"] for a in ass],
@@ -119,7 +119,7 @@ def page() -> str:
             "还没有记录。")),
     ]
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ADSS 控制台</title><style>{CSS}</style><main>
-<h1>ADSS 控制台</h1><p><a href="/fleet">Agent Security · 打开资产分析中心 →</a></p><p>只读。批准、处置和恢复在终端中由本人完成。</p><div class="nums">{"".join(f'<div class="num"><b class="{c}">{v}</b><span>{t}</span></div>' for t, v, c in nums)}</div>
+<h1>ADSS 控制台</h1><p><a href="/fleet">Agent Security · 打开资产分析中心 →</a></p><p>只读。批准在终端或审批网页中完成，处置和恢复在终端中由本人完成。</p><div class="nums">{"".join(f'<div class="num"><b class="{c}">{v}</b><span>{t}</span></div>' for t, v, c in nums)}</div>
 {"".join(f"<section><h2>{t}</h2>{b}</section>" for t, b in parts)}</main></html>"""
 
 

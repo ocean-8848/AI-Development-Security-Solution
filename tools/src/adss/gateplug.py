@@ -137,7 +137,7 @@ class Gate:
             d = e.decide(tool, args or {})
             why = "；".join(d.reasons)
             if d.action == "needs_approval":
-                return Answer(False, f"ADSS 等待人工确认（{why}）。请用户本人在终端运行：adss gate approve {d.approval}。"
+                return Answer(False, f"ADSS 等待人工确认（{why}）。{e.state.how_to_approve(d.approval)}。"
                                      "批准后，用完全相同的参数重试。不要尝试自行批准。", d.action)
             if d.action == "deny":
                 hint = "。需要时，请用户在新会话中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
