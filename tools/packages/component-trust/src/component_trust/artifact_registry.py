@@ -20,7 +20,7 @@ from cryptography.exceptions import InvalidSignature
 
 from human_approval import reviewers
 from inspection_runtime import local_keys, state_files
-from .archive_paths import stays_inside
+from .archive_paths import refused, stays_inside
 from inspection_runtime.data_types import Report, Severity, Verdict
 from inspection_runtime.state_store import canonical, db, emit, new_id, now_iso, rows, sha, today
 from inspection_runtime.tool_links import MissingTool
@@ -28,7 +28,7 @@ from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.package_reference import package_of
 from security_policies.redaction import redact_object, redact_sensitive
 from security_policies.text_security import near, scan_text
-from .bundled_servers import MCP, SERVERS, SKILL, RegistryError, servers
+from .bundled_servers import MCP, SERVERS, SKILL, RegistryError, said, servers
 from .client_config import scan_mcp_servers
 from .component_kinds import describe, kind_of, server_file, tool_names
 from .component_scan import NOT_JUDGED, by_rules, scan_path
@@ -61,17 +61,23 @@ def _add(z: zipfile.ZipFile, name: str, data: bytes, runs: bool = False) -> None
 
 
 def pack(src: Path) -> bytes:
-    """Deterministic zip. Symbolic links are refused, not followed. An MCP server is one file: its entry, and nothing else of the file that was handed in."""
+    """Deterministic zip. Symbolic links are refused, not followed. Only the `.git` of the folder itself stays out: whatever else is left out, the reviewer has to hear about. An MCP server is one file: its entry, and nothing else of the file that was handed in."""
     buf, total = io.BytesIO(), 0
     if src.is_file():
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             _add(z, SERVERS, server_file(src).encode())
         return buf.getvalue()
+    paths = [p for p in sorted(src.rglob("*")) if p.relative_to(src).parts[0] != ".git"]
+    for p in paths:
+        if p.is_symlink():
+            raise RegistryError(f"不允许符号链接：{said(p.relative_to(src))}")
+        if not p.is_dir() and not p.is_file():  # reading a pipe waits forever
+            raise RegistryError(f"不是普通文件：{said(p.relative_to(src))}")
+    if why := refused(p.relative_to(src).as_posix() for p in paths):
+        raise RegistryError(f"文件名不能接收。{said(why, 400)}")
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for p in sorted(src.rglob("*")):
-            if p.is_symlink():
-                raise RegistryError(f"不允许符号链接：{p.relative_to(src)}")
-            if p.is_dir() or ".git" in p.relative_to(src).parts:
+        for p in paths:
+            if p.is_dir():
                 continue
             total += p.stat().st_size
             if total > MAX_BYTES:
@@ -101,6 +107,12 @@ def _data(digest: str) -> bytes:
 def _files(data: bytes) -> dict[str, str]:
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         return {i.filename: sha(z.read(i)) for i in z.infolist()}
+
+
+def _names_refused(name: str, data: bytes) -> str:
+    """For what was approved before the names had a rule. A person hands it in again, or revokes it."""
+    why = refused(f"{name}/{n}" for n in _files(data))
+    return f"文件名不能分发，修改后提交新版本。{said(why, 400)}" if why else ""
 
 
 def changes(c, name: str, data: bytes, head: dict, hooks: list[str]) -> dict | None:
@@ -314,6 +326,8 @@ def _place(r: dict, dest: Path, device: str, user: str = "") -> Path:
     name = r["name"]
     data = _data(r["digest"])
     m = verify(r["manifest"], r["sig"], data)
+    if why := _names_refused(name, data):
+        raise RegistryError(why)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{name}-"))
     unpack(data, tmp)
@@ -458,7 +472,7 @@ def rescan(llm: str = "off") -> tuple[list[dict], list[str]]:
         if any(f.severity >= Severity.HIGH for f in rep.findings):
             revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})), scan)
             out.append({"name": r["name"], "version": r["version"], "rules": sorted({f.rule for f in rep.findings})})
-        elif rep.findings or by_rules(rep).gaps:
+        elif rep.findings or by_rules(rep).gaps or _names_refused(r["name"], _data(r["digest"])):
             look.append(f"{r['name']} {r['version']}")
     emit("registry_rescan", "registry", scan=scan, looked=len(live), revoked=len(out), account=reviewers.account())
     return out, look
@@ -489,6 +503,8 @@ def approved(audience: str = EVERYONE) -> tuple[list[dict], list[dict]]:
             continue
         if m.get("review_by", float("inf")) < time.time():
             no("expired", "已过复审日期")
+        elif why := _names_refused(name, data):
+            no("refused", why)
         elif not {EVERYONE, audience} & set(m.get("audience", [EVERYONE])):
             no("audience", f"只给 {'、'.join(m['audience'])} 使用")
         else:

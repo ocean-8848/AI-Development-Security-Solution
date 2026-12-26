@@ -16,6 +16,7 @@ SKILL, PLUGIN, MCP = "skill", "plugin", "mcp"
 MANIFEST = ".claude-plugin/plugin.json"
 SERVERS = ".mcp.json"  # an MCP server is kept as a folder with this one file, and that already is a complete plugin
 _ROOT = "${CLAUDE_PLUGIN_ROOT}/"
+_PLACES = {"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR"}  # variables that only say where a folder is
 _INTERPRETERS = {"node", "python", "python3", "bash", "sh", "ruby", "deno", "bun"}
 _KNOWN = {"type", "command", "args", "env", "url", "headers", "headersHelper", "timeout", "alwaysLoad", "oauth"}
 
@@ -56,6 +57,10 @@ def checked_server(name: str, s: object) -> dict:
         raise no("需要 command 或 url，并与 type 一致")
     if not isinstance(s.get("args", []), list) or not all(isinstance(a, str) for a in s.get("args", [])) or not isinstance(s.get("env", {}), dict) or not isinstance(s.get("headers", {}), dict):
         raise no("args 要是文字的列表，env 和 headers 要是对象")
+    # ${NAME} and ${NAME:-default} get their value on the computer of the user: nobody here can say which program or address that is, also when a package runner is only the default
+    for field, texts in (("command", [s.get("command", "")]), ("args", s.get("args", [])), ("url", [s.get("url", "")]), ("headersHelper", [s.get("headersHelper", "")])):
+        if odd := [v for t in texts for v in re.findall(r"\$\{([^}]*)", str(t)) if field == "url" or v not in _PLACES]:
+            raise no(f"{field} 中不能有变量 {said(odd[0])}。启动的程序、参数和地址要写成固定的值，令牌放进 env 或 headers")
     if "headersHelper" in s:
         if "url" not in s or not isinstance(s["headersHelper"], str):
             raise no("headersHelper 要是文字，而且只用于远程的 Server")
@@ -101,7 +106,7 @@ def _package(name: str) -> str:
 
 
 def refuse_unpinned(name: str, server: dict) -> None:
-    if loose := [p for _, p, v in packages_of(server)[0] if v is None]:  # the next start would run other code than the one that was approved
+    if loose := [p for _, p, v in packages_of(server)[0] if v is None or not published(p)]:  # the next start would run other code than the one that was approved
         raise RegistryError(f"MCP Server {said(name)} 的包没有锁定到精确版本：{said('、'.join(map(_package, loose)))}。批准后内容会变，写成 名称@x.y.z 再提交（SCM-06）")
 
 
@@ -121,6 +126,8 @@ def notes(root: Path, name: str, s: dict) -> list[str]:
         out.append(f"{who} 的启动命令是 {line}。它下载 {said('、'.join(f'{_package(p)}@{v}' for _, p, v in packages))}，哈希只固定版本号")
     elif not _in_component(root, s["command"]) and not (s["command"] in _INTERPRETERS and args and _in_component(root, args[0])):
         out.append(f"{who} 启动本机的程序：{line}。它不在组件中，哈希不包含它")
+    if s.get("env"):  # NODE_OPTIONS or PATH can load another program than the one that the command names
+        out.append(f"{who} 设置环境变量 {said('、'.join(sorted(s['env'])), 400)}。有些变量会改变启动的程序，评审时逐个确认")
     if other := sorted(s.keys() - _KNOWN):
         out.append(f"{who} 有本工具不认识的字段：{said('、'.join(other))}，评审时查官方说明")
     return out

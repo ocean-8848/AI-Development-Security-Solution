@@ -10,6 +10,7 @@ import yaml
 
 from inspection_runtime.data_types import existing
 from inspection_runtime.state_store import canonical
+from .archive_paths import refused
 from .bundled_servers import MANIFEST, MCP, PLUGIN, SKILL, RegistryError, checked_server, notes, read_json, refuse_unpinned, said, servers
 from .client_config import servers_in
 
@@ -32,6 +33,8 @@ def kind_of(src: Path) -> str:
 def checked_name(name, what: str) -> str:
     if not isinstance(name, str) or not _NAME.fullmatch(name) or len(name) > 64:
         raise RegistryError(f"{what} 需要有效的 name，也就是名称：小写字母、数字和连字符，最多 64 个字符")
+    if why := refused([name]):
+        raise RegistryError(f"{what} 的 name 不能用。{why}")
     return name
 
 

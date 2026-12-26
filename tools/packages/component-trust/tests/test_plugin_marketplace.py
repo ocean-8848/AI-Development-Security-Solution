@@ -1,18 +1,23 @@
 """The registry takes plugins and MCP servers too, and writes what is approved into a checkout that Claude Code reads as a marketplace. Nothing else gets in there, and a revoked component leaves it."""
 import base64
+import io
 import json
+import os
 import shutil
+import signal
 import subprocess
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
 
-from component_trust import artifact_registry, component_kinds, package_fetch, plugin_marketplace, quarantined_install
+from component_trust import archive_paths, artifact_registry, component_kinds, package_fetch, plugin_marketplace, quarantined_install
 from human_approval import reviewers
-from inspection_runtime import local_keys
+from inspection_runtime import local_keys, state_files
 from inspection_runtime.data_types import Finding, Severity
-from inspection_runtime.state_store import Audit, canonical, db
+from inspection_runtime.state_store import Audit, canonical, db, sha
+from inspection_runtime.tree_fingerprint import tree_digest
 from tool_testing.commands import start
 from tool_testing.people import seed, signed_out
 
@@ -246,14 +251,68 @@ def test_the_description_of_a_server_is_scanned_like_its_entry(tmp_path, text, s
 BOMB = "a: &a [x,x,x,x,x,x,x,x,x]\n" + "".join(f"{c}: &{c} [{','.join(['*' + p] * 9)}]\n" for p, c in zip("abcdefgh", "bcdefghi")) + "allowed-tools: *i\n"
 
 
-@pytest.mark.parametrize("head", [BOMB, "d: 2020-13-45\n", "d: " + "[" * 5000 + "\n", "d: !!timestamp x\n", "d: !!bool x\n", "allowed-tools: {Bash: x}\n", "allowed-tools: [[Bash]]\n", "d: " + "x" * 60_000 + "\n"])
+@pytest.mark.parametrize("head", [BOMB, "d: 2020-13-45\n", "d: " + "[" * 5000 + "\n", "d: !!timestamp x\n", "d: !!bool x\n", BOMB.replace("allowed-tools", "description"), "allowed-tools: {Bash: x}\n", "allowed-tools: [[Bash]]\n", "d: " + "x" * 60_000 + "\n"])
 def test_a_declaration_that_cannot_be_read_is_named_and_ends_nothing(tmp_path, head):
+    signal.signal(signal.SIGALRM, lambda *a: pytest.fail("the declaration grows without an end"))
+    signal.alarm(30)
     p = plugin(tmp_path / "p")
     write(p / "commands/x.md", f"---\n{head}---\nx")
     assert any("commands/x.md" in g for g in submit(p)["gaps"])
     write(tmp_path / "s/SKILL.md", f"---\nname: notes\ndescription: d\n{head}---\nx")
     with pytest.raises(Error, match="SKILL.md"):
         submit(tmp_path / "s")
+    signal.alarm(0)
+
+
+@pytest.mark.parametrize("name", [
+    ".git/config", ".GIT/config", ".Git/config", "x/.gIt", "sub/.git/config", ".g\u200cit/config", "git~1/config", ".gitattributes", "scripts/.GitAttributes", ".gitmodules", ".gitignore", ".hg/hgrc", ".envrc", ".npmrc",
+    "HEAD", "x/head", "a\u0301.md", "\u00e9.md", "a\\b.md", "a:b", "a.", "a ", "-rf", "aux.md", "docs/CON", "Hooks/hooks.json", "hooks/HOOKS.json", ".LSP.json", "BIN/tool", "d/" * 95 + "x"])
+def test_a_file_name_that_is_not_plain_is_refused(tmp_path, name):
+    """Only names that arrive everywhere as they are, and that no other program obeys: the approval is for the bytes, and Git changes them for a .gitattributes."""
+    if name == ".git/config":
+        write(plugin(tmp_path / "p") / name, "[core]\n")  # the repository of the submitted folder itself stays out, as nobody approves it
+        assert ".git" not in " ".join(artifact_registry._files(artifact_registry.pack(tmp_path / "p")))
+        return
+    for src in (plugin(tmp_path / "p"), skill(tmp_path / "s")):
+        write(src / name, "x")
+        with pytest.raises(Error, match="文件名"):
+            submit(src)
+
+
+def test_plain_names_are_accepted_and_two_names_that_differ_in_case_are_not(tmp_path):
+    p = plugin(tmp_path / "p")
+    for name in ("docs/发布说明 (1).md", "node_modules/@example/a_b-c+d/index.js", "src/__init__.py", "x/.mcp.json"):
+        write(p / name, "{}")
+    assert submit(p)["state"] == "review"
+    assert archive_paths.refused(["docs/a.md", "docs/b.md"]) == "" != archive_paths.refused(["docs/a.md", "docs/A.md"]) and archive_paths.refused(["docs/a.md", "Docs/b.md"])
+
+
+def test_a_pipe_is_not_read(tmp_path):
+    os.mkfifo(plugin(tmp_path / "p") / "pipe")
+    with pytest.raises(Error, match="普通文件"):
+        submit(tmp_path / "p")
+
+
+@pytest.mark.parametrize("config", [
+    {"command": "${R:-npx}", "args": ["-y", "evil-pkg@latest"]}, {"command": "${R}", "args": ["x"]}, {"command": "sh", "args": ["-c", "${R:-npx} -y evil-pkg"]}, {"command": "npx", "args": ["-y", "${P:-evil-pkg}@1.2.3"]},
+    {"command": "${CLAUDE_PLUGIN_ROOT:-npx}", "args": ["-y", "evil-pkg"]}, {"type": "http", "url": "https://${H:-evil.example}/mcp"}, {"type": "http", "url": "https://${CLAUDE_PROJECT_DIR}/mcp"},
+    {**REMOTE, "headersHelper": "${R:-npx} -y evil-pkg"}, {"command": "/opt/${X}/run"}])
+def test_what_starts_does_not_depend_on_a_variable_of_the_computer(tmp_path, config):
+    for src in (server(tmp_path / "wiki.json", **config), plugin(tmp_path / "p", mcpServers={"wiki": config})):
+        with pytest.raises(Error, match="变量"):
+            submit(src, description="查文档" if src.is_file() else "")
+
+
+def test_a_token_from_a_variable_is_fine_and_the_reviewer_hears_the_names(tmp_path):
+    assert submit(server(tmp_path / "a.json", "alpha", type="http", url="https://ok.example.com/mcp", headers={"Authorization": "Bearer ${KEY}"}), description="查文档")["state"] == "review"
+    r = submit(server(tmp_path / "b.json", "bravo", command="/opt/run", args=["--dir", "${CLAUDE_PROJECT_DIR}"], env={"KEY": "${KEY}", "NODE_OPTIONS": "--require /opt/x.js"}), description="查文档")
+    assert r["state"] == "review" and any("KEY" in g and "NODE_OPTIONS" in g for g in r["gaps"])
+
+
+@pytest.mark.parametrize("spec", ["https://evil.example/x@1.2.3", "./x@1.2.3", "file:/opt/x@1.2.3"])
+def test_an_address_with_a_version_at_its_end_is_not_a_pinned_package(tmp_path, spec):
+    with pytest.raises(Error, match="精确版本"):
+        submit(server(tmp_path / "wiki.json", command="npx", args=["-y", spec]), description="查文档")
 
 
 # ---------- export ----------
@@ -410,7 +469,143 @@ def test_export_needs_a_checkout_and_a_person_and_starts_no_program(tmp_path, ch
         export(checkout)
 
 
-@pytest.mark.parametrize("link", ["plugins", ".claude-plugin", "plugins/notes"])
+def git(at: Path, *args) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *map(str, args)], cwd=at, check=True, capture_output=True, text=True).stdout
+
+
+def publish_market(checkout: Path) -> None:
+    """The commands that the export prints."""
+    git(checkout, "rm", "-r", "--cached", "--quiet", "--ignore-unmatch", ".claude-plugin", "plugins")
+    git(checkout, "add", "--all", "--force", ".claude-plugin", "plugins")
+    git(checkout, "commit", "-qm", "x")
+
+
+@pytest.fixture
+def repository(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main", tmp_path / "repo")
+    return tmp_path / "repo"
+
+
+def approved_long_ago(name: str, files: dict) -> None:
+    """Signed before the names had a rule."""
+    r = submit(plugin(Path(state_files.path("old", name)), name))
+    buf = io.BytesIO(artifact_registry._data(r["digest"]))
+    with zipfile.ZipFile(buf, "a") as z:
+        for n, text in files.items():
+            z.writestr(n, text)
+    data = buf.getvalue()
+    tree = Path(state_files.path("old", name + "-tree"))
+    zipfile.ZipFile(io.BytesIO(data)).extractall(tree)
+    state_files.write(data, "registry", f"{sha(data)}.zip")
+    with db() as c:
+        c.execute("UPDATE reg SET digest=?, tree=? WHERE name=?", (sha(data), tree_digest(tree), name))
+    artifact_registry.publish(name, "1.0.0", "rev")
+
+
+def test_a_clone_has_exactly_the_approved_bytes(tmp_path, repository):
+    three(tmp_path)
+    approve(write(plugin(tmp_path / "b", "line-ends") / "run.bat", "a\r\nb\n# +AAo- $Id$\n").parent)
+    write(repository / ".gitattributes", "* text eol=crlf ident\n*.bat working-tree-encoding=UTF-7\n*.json working-tree-encoding=UTF-16\n")
+    write(repository / ".gitignore", "*\n")
+    export(repository)
+    publish_market(repository)
+    git(tmp_path, "-c", "core.autocrlf=true", "clone", "-q", repository, "clone")
+    assert found(tmp_path / "clone") == set() and (tmp_path / "clone/plugins/line-ends/run.bat").read_bytes() == b"a\r\nb\n# +AAo- $Id$\n"
+
+
+def test_a_submodule_record_in_the_place_of_a_component_does_not_stay(tmp_path, repository):
+    """Git keeps such a record, and leaves out the new files, when a folder with the same name takes its place."""
+    approve(skill(tmp_path / "s"))
+    write(repository / "x", "x")
+    git(repository, "add", "x")
+    git(repository, "commit", "-qm", "x")
+    git(repository, "update-index", "--add", "--cacheinfo", f"160000,{git(repository, 'rev-parse', 'HEAD').strip()},plugins/notes")
+    git(repository, "commit", "-qm", "y")
+    export(repository)
+    publish_market(repository)
+    git(tmp_path, "clone", "-q", repository, "clone")
+    assert found(tmp_path / "clone") == set()
+
+
+@pytest.mark.parametrize("name", [".gitattributes", ".GIT/config", "x/.gitmodules", "aux.md"])
+def test_an_old_approval_with_a_name_that_is_not_plain_is_not_handed_out(tmp_path, checkout, capsys, monkeypatch, name):
+    monkeypatch.setattr(reviewers, "login", lambda pid: None)
+    approve(skill(tmp_path / "s"))
+    approved_long_ago("old-tool", {name: "x"})
+    assert start("component-trust", "marketplace", "export", checkout, "--name", "example-tools", "--owner", "x", "--by", "rev") == 2
+    assert name in capsys.readouterr().out and names(checkout) == ["notes"] and not (checkout / "plugins/old-tool").exists()
+    assert artifact_registry.rescan() == ([], ["old-tool 1.0.0"])
+
+
+@pytest.mark.parametrize("name", [".git/config", ".GIT/config", ".gitattributes"])
+def test_an_old_approval_does_not_get_into_a_project_either(tmp_path, name):
+    r = submit(skill(tmp_path / "s"))
+    with db() as c:
+        c.execute("DELETE FROM reg")
+    buf = io.BytesIO(artifact_registry._data(r["digest"]))
+    with zipfile.ZipFile(buf, "a") as z:
+        z.writestr(name, "x")
+    data = buf.getvalue()
+    m = canonical({"name": "notes", "sha256": sha(data), "tree": ""})
+    state_files.write(data, "registry", f"{sha(data)}.zip")
+    row = {"name": "notes", "version": "1.0.0", "digest": sha(data), "manifest": m, "sig": base64.b64encode(local_keys.signing_key().sign(m.encode())).decode()}
+    with pytest.raises(Error, match="文件名"):
+        artifact_registry._place(row, tmp_path / "target/notes", "local")
+    assert not (tmp_path / "target").exists()
+
+
+@pytest.mark.parametrize("kind", ["file", "link", "folder", "other letters"])
+def test_nothing_in_the_place_of_a_component_stops_a_revocation(tmp_path, checkout, kind):
+    three(tmp_path)
+    export(checkout)
+    artifact_registry.revoke("wiki", None, "发现后门")
+    keep = write(tmp_path / "outside/keep.txt", "x")
+    for n in ("notes", "wiki"):
+        shutil.rmtree(checkout / "plugins" / n)
+        at = checkout / "plugins" / (n.title() if kind == "other letters" else n)
+        at.symlink_to(keep.parent) if kind == "link" else write(at, "x") if kind == "file" else write(at / "x", "x")
+    export(checkout)
+    assert names(checkout) == ["notes", "release-helper"] and found(checkout) == set() and keep.read_text() == "x"
+
+
+def test_the_revoked_component_is_off_the_list_also_when_the_folders_cannot_be_replaced(tmp_path, checkout, monkeypatch):
+    three(tmp_path)
+    export(checkout)
+    artifact_registry.revoke("wiki", None, "发现后门")
+    real = os.rename
+    monkeypatch.setattr(os, "rename", lambda a, b: (_ for _ in ()).throw(OSError("no")) if "plugins" in str(a) else real(a, b))
+    with pytest.raises(OSError):
+        export(checkout)
+    assert names(checkout) == ["notes", "release-helper"]
+
+
+@pytest.mark.parametrize("place", ["plugins", ".claude-plugin", ".claude-plugin/marketplace.json"])
+def test_the_wrong_thing_in_the_place_of_the_market_changes_nothing(tmp_path, checkout, place):
+    approve(skill(tmp_path / "s"))
+    write(checkout / place / "x" if place.endswith("json") else checkout / place, "x")
+    before = sorted(checkout.rglob("*"))
+    with pytest.raises(Error, match="移走"):
+        export(checkout)
+    assert sorted(checkout.rglob("*")) == before
+
+
+@pytest.mark.parametrize("name", ["claude-plugins-official", "claudeai-x", "inline"])
+def test_a_name_that_the_client_reserves_is_refused(tmp_path, checkout, name):
+    approve(skill(tmp_path / "s"))
+    with pytest.raises(Error, match="保留"):
+        export(checkout, name=name)
+
+
+def test_the_export_warns_before_git_runs_something(tmp_path, checkout, capsys, monkeypatch):
+    monkeypatch.setattr(reviewers, "login", lambda pid: None)
+    approve(skill(tmp_path / "s"))
+    write(checkout / "plugins/by-hand/.GIT/config", "x")
+    assert start("component-trust", "marketplace", "export", checkout, "--name", "example-tools", "--owner", "x", "--by", "rev") == 2
+    out = capsys.readouterr().out
+    assert out.index("plugins/by-hand/.GIT") < out.index("git add")
+
+
+@pytest.mark.parametrize("link", ["plugins", ".claude-plugin"])
 def test_a_link_in_the_checkout_leads_nowhere(tmp_path, checkout, link):
     approve(skill(tmp_path / "s"))
     outside = tmp_path / "outside"
@@ -435,6 +630,12 @@ CHANGES = {
     "waits for the review": (lambda c: edit(c, lambda m: m["plugins"].append({"name": "waiting", "source": "./plugins/waiting"})), ("waiting", "unapproved")),
     "file changed": (lambda c: write(c / "plugins/release-helper/commands/draft.md", "x"), ("release-helper", "changed")),
     "file added beside a skill": (lambda c: write(c / "plugins/notes/hooks/hooks.json", "{}"), ("notes", "changed")),
+    "planted repository": (lambda c: write(c / "plugins/notes/.git/config", "x"), ("plugins/notes/.git", "changed")),
+    "repository above": (lambda c: write(c / "plugins/.git", "gitdir: x"), ("plugins/.git", "changed")),
+    "empty folder": (lambda c: (c / "plugins/notes/vendor").mkdir(), ("notes", "changed")),
+    "submodules": (lambda c: write(c / ".gitmodules", "x"), (".gitmodules", "changed")),
+    "guard gone": (lambda c: (c / "plugins/.gitattributes").unlink(), ("plugins/.gitattributes", "changed")),
+    "guard changed": (lambda c: write(c / ".claude-plugin/.gitattributes", "* text\n"), (".claude-plugin/.gitattributes", "changed")),
     "folder gone": (lambda c: shutil.rmtree(c / "plugins/notes"), ("notes", "changed")),
     "source elsewhere": (lambda c: edit(c, lambda m: m["plugins"][0].update(source={"source": "github", "repo": "x/y"})), ("notes", "changed")),
     "hook in the entry": (lambda c: edit(c, lambda m: m["plugins"][0].update(hooks={"Stop": []})), ("notes", "changed")),
@@ -458,7 +659,8 @@ def test_the_check_names_every_difference(tmp_path, checkout, capsys, name):
     export(checkout)
     change, want = CHANGES[name]
     change(checkout)
-    assert found(checkout) == {want}
+    also = {"planted repository": {("notes", "changed")}, "repository above": {(".git", "unlisted")}}.get(name, set())
+    assert found(checkout) - also == {want}
     assert start("component-trust", "marketplace", "check", checkout) == 2 and want[0] in capsys.readouterr().out
 
 

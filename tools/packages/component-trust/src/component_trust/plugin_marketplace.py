@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -23,7 +22,13 @@ from .artifact_registry import EVERYONE
 from .component_kinds import SKILL, RegistryError, checked_name
 
 FILE, PLUGINS = ".claude-plugin/marketplace.json", "plugins"
+# In each folder that we write. The nearest file wins, so no rule elsewhere in the repository, and no setting for line ends on a computer, changes the bytes of a clone
+GUARD, GUARD_TEXT = ".gitattributes", "* -text -eol -ident -filter -working-tree-encoding\n"
 DOCS = "https://code.claude.com/docs/en/plugins/org 和 https://code.claude.com/docs/en/plugins/host-marketplace（2026-12-27 查阅）"
+# https://code.claude.com/docs/en/plugins/marketplace-reference#reserved-names, read on 2026-12-27
+RESERVED = set("""claude-code-marketplace claude-code-plugins claude-plugins-official anthropic-marketplace anthropic-plugins agent-skills anthropic-agent-skills life-sciences knowledge-work-plugins
+ claude-for-legal claude-for-financial-services financial-services-plugins first-party-plugins claude-tag-plugins claude-community claude-plugins-community healthcare anthropic-plugin-directory
+ claude-plugin-directory inline builtin skills-dir synced claude-plugin-test constructor""".split())
 WITHDRAWN = ("revoked", "expired")
 # What each market was given. The file in the checkout cannot say that: whoever can change the entries can change its name and owner too
 SCHEMA = "CREATE TABLE IF NOT EXISTS market_exports(name TEXT, audience TEXT, owner TEXT, offered TEXT, PRIMARY KEY(name, audience));"
@@ -34,6 +39,8 @@ def _checked(checkout: Path) -> Path:
         raise RegistryError(f"{checkout} 不是 Git 检出目录的最上层。先克隆公司的市场仓库，再写它的路径")
     if link := next((p for p in (checkout / ".claude-plugin", checkout / FILE, checkout / PLUGINS) if p.is_symlink()), None):
         raise RegistryError(f"{link} 是符号链接，会写到仓库之外。请人检查")
+    if odd := next((p for p in (checkout / ".claude-plugin", checkout / PLUGINS) if p.exists() and not p.is_dir()), None) or (checkout / FILE if (checkout / FILE).is_dir() else None):
+        raise RegistryError(f"{odd} 不是应有的{'文件' if odd.is_dir() else '目录'}，什么都没有写。请人检查并移走它，再重新导出。在这之前，已撤销的组件还在市场中")
     return checkout
 
 
@@ -80,7 +87,26 @@ def _lay_out(c: dict, dest: Path) -> None:
 
 
 def _folders(checkout: Path) -> list[str]:
-    return sorted(p.name for p in (checkout / PLUGINS).iterdir()) if (checkout / PLUGINS).is_dir() else []
+    return sorted(p.name for p in (checkout / PLUGINS).iterdir() if p.name != GUARD) if (checkout / PLUGINS).is_dir() else []
+
+
+def _git_reads(checkout: Path) -> list[tuple[str, str]]:
+    """(name, why) for what makes Git run a command, bring other files, or give a clone other bytes than the ones here. The fingerprint of a folder leaves `.git` out, so it cannot see this."""
+    out = []
+    for d in (".claude-plugin", PLUGINS):
+        p = checkout / d / GUARD
+        if p.is_symlink() or not p.is_file() or p.read_bytes() != GUARD_TEXT.encode():
+            out.append((f"{d}/{GUARD}", "缺少或被修改。没有它，Git 会在其他电脑上改变文件内容"))
+        for cur, dirs, files in os.walk(checkout / d):
+            here = Path(cur)
+            out += [((here / n).relative_to(checkout).as_posix(), "Git 会读取它，它能运行命令或改变内容。先删除，再运行 git") for n in sorted(dirs + files) if n.lower().startswith(".git") and here / n != p]
+            dirs[:] = [n for n in dirs if not n.lower().startswith(".git")]
+    for p in sorted(checkout.iterdir()):
+        if p.name.lower() == ".gitmodules":
+            out.append((p.name, "其他电脑会按它下载子模块，内容没有批准。先删除"))
+        elif p.name.lower() in (PLUGINS, ".claude-plugin") and p.name not in (PLUGINS, ".claude-plugin"):
+            out.append((p.name, "大小写不对，在有些电脑上会与正确的目录混在一起。先删除"))
+    return out
 
 
 def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVERYONE) -> dict:
@@ -98,13 +124,14 @@ def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVER
     if there and name != there and (there in known_names or name not in known_names):  # the other case puts a changed name right again
         raise RegistryError(f"这个目录的市场名称是 {printable(there)}。改名后，各台电脑收不到更新和撤销")
     checked_name(name, "市场")
+    if not before["owner"] and (name in RESERVED or name.startswith("claudeai-")):
+        raise RegistryError(f"Claude Code 保留了名称 {name}，不能用作市场的名称")
     components, withheld = artifact_registry.approved(audience)
     folders, live = _folders(checkout), {c["name"] for c in components}
     known = live | {w["name"] for w in withheld}
     offered = before["offered"] | live
     hidden = len(withheld) - len(withheld := _offered(withheld, offered))
-    if link := next((n for n in folders if n in known and (checkout / PLUGINS / n).is_symlink()), None):
-        raise RegistryError(f"{checkout / PLUGINS / link} 是符号链接，请人检查")
+    replaced = [n for n in folders if n.casefold() in known]  # in any letter case: some computers take `Notes` for `notes`
     doc = _document(name, owner, components, withheld)
     with tempfile.TemporaryDirectory(dir=checkout, prefix=".marketplace-") as d:  # beside the place, so that a folder is replaced as a whole
         stage = Path(d)
@@ -113,17 +140,27 @@ def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVER
         (stage / "marketplace.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
         with db(SCHEMA) as c:  # before the files: a name too many does no harm, a missing one hides a revocation
             c.execute("INSERT OR REPLACE INTO market_exports VALUES(?,?,?,?)", (name, audience, owner, json.dumps(sorted(offered))))
-        for n in sorted(known & set(folders)):
-            shutil.rmtree(checkout / PLUGINS / n)
-        (checkout / PLUGINS).mkdir(exist_ok=True)
+        for folder in (PLUGINS, ".claude-plugin"):
+            (checkout / folder).mkdir(exist_ok=True)
+        os.replace(stage / "marketplace.json", checkout / FILE)  # before the folders: whatever stops the rest, the revoked components are no longer listed
+        away = stage / "old.d"  # no component has a dot in its name
+        away.mkdir()
+        for n in replaced:  # moved and not deleted in place: that works in one step for a folder, a file and a link, and never follows the link
+            os.rename(checkout / PLUGINS / n, away / n)
         for n in live:
             (stage / n).rename(checkout / PLUGINS / n)
-        (checkout / FILE).parent.mkdir(exist_ok=True)
-        os.replace(stage / "marketplace.json", checkout / FILE)
+        for folder in (PLUGINS, ".claude-plugin"):
+            if os.path.lexists(guard := checkout / folder / GUARD):
+                os.rename(guard, away / f"{folder}{GUARD}")
+            guard.write_text(GUARD_TEXT, "utf-8", newline="\n")
     listed = {str(e.get("name")) if isinstance(e, dict) else str(e) for e in old.get("plugins", [])}
     emit("marketplace_export", "registry", marketplace=name, user=who, audience=audience, components=[f"{c['name']}@{c['version']}" for c in components], withheld=[f"{w['name']}: {w['state']}" for w in withheld])
-    return {"name": name, "exported": [f"{c['name']} {c['version']}" for c in components], "removed": sorted((listed | known & set(folders)) - live), "withheld": withheld, "never_offered": hidden,
-            "unknown": [n for n in folders if n not in known]}
+    return {"name": name, "exported": [f"{c['name']} {c['version']}" for c in components], "removed": sorted((listed | set(replaced)) - live), "withheld": withheld, "never_offered": hidden,
+            "unknown": [n for n in folders if n not in replaced], "git": _git_reads(checkout)}
+
+
+def _below(root: Path) -> set[str]:
+    return {(Path(cur) / d).relative_to(root).as_posix() for cur, dirs, _ in os.walk(root) for d in dirs}
 
 
 def _same_folder(c: dict, there: Path) -> bool:
@@ -131,7 +168,8 @@ def _same_folder(c: dict, there: Path) -> bool:
         return False
     with tempfile.TemporaryDirectory() as d:
         _lay_out(c, Path(d) / "x")
-        return tree_digest(Path(d) / "x") == tree_digest(there)
+        # The folders too: Git keeps no empty one, so an empty one can be a submodule, which the other computers fill
+        return tree_digest(Path(d) / "x") == tree_digest(there) and _below(Path(d) / "x") == _below(there)
 
 
 def _same(a, b) -> bool:
@@ -159,6 +197,8 @@ def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
         fields.append("renames")
     if fields:
         add("marketplace.json", "changed", f"字段与导出的不同：{'、'.join(map(printable, fields))}")
+    for n, why in _git_reads(checkout):
+        add(n, "changed", why)
     seen: set[str] = set()
     for e in doc["plugins"]:
         name = e["name"] if isinstance(e, dict) and isinstance(e.get("name"), str) else ""
@@ -198,8 +238,12 @@ def _show(r: dict, checkout: Path) -> None:
         print(f"另有 {r['never_offered']} 个已撤销或过期的组件从未进入这个市场，这里不写名称。用 component-trust registry list 查看")
     if r["unknown"]:
         print(f"登记库不认识的目录，没有列入市场，也没有删除，请人处理：{'、'.join(map(printable, r['unknown']))}")
+    for n, why in r["git"]:
+        print(f"⛔ {printable(n)}：{why}")
     print("没有提交，也没有推送。推送以后，其他电脑才能收到。下一步，在这个目录中：")
-    print("  1. claude plugin validate .\n  2. git add --all --force .claude-plugin plugins（--force：忽略规则不能漏掉已批准的文件）\n  3. git diff --cached，核对后提交并推送")
+    print("  1. claude plugin validate .\n  2. git rm -r --cached --quiet --ignore-unmatch .claude-plugin plugins（只清除 Git 的旧记录，不删除文件。留下的子模块记录会让 Git 漏掉新文件）\n"
+          "  3. git add --all --force .claude-plugin plugins（--force：忽略规则不能漏掉已批准的文件）\n  4. git diff --cached，核对后提交并推送\n"
+          "  5. 推送后，在另一个新目录中重新克隆，对它运行 component-trust marketplace check。其他电脑收到的是克隆的内容，不是这个目录")
     print("管理员的托管设置（managed settings）合并下面的内容，已撤销的组件才会在各台电脑上移除：")
     print(json.dumps(managed_settings(r["name"], r["withheld"]), ensure_ascii=False, indent=2))
     print("- 市场文件中的 forceRemoveDeletedPlugins 让 Claude Code 在下次启动会话时卸载已删除的条目。电脑先要更新市场的副本，autoUpdate 负责更新\n"
@@ -226,10 +270,10 @@ def arguments(p) -> None:
             reviewers.login_as(a.by)
             r = export(a.checkout, a.name, a.owner, a.audience)
             _show(r, a.checkout)
-            return 2 if any(w["state"] == "changed" for w in r["withheld"]) else 1 if r["unknown"] else 0
+            return 2 if r["git"] or any(w["state"] in ("changed", "refused") for w in r["withheld"]) else 1 if r["unknown"] else 0
         found = compare(a.checkout, a.audience)
         for f in found:
             print(f"{'🟡' if f['state'] in ('missing', 'unlisted') else '⛔'} {printable(f['name'])}：{printable(f['why'], 300)}")
-        print(f"有 {len(found)} 处与登记库不同" if found else "与登记库一致。只核对了这个目录中的文件，没有核对已推送的内容和各台电脑")
+        print(f"有 {len(found)} 处与登记库不同" if found else "与登记库一致。只核对了这个目录中的文件，没有核对已推送的内容和各台电脑。推送后重新克隆，再核对一次")
         return 0 if not found else 1 if all(f["state"] in ("missing", "unlisted") for f in found) else 2
     p.set_defaults(fn=run)
