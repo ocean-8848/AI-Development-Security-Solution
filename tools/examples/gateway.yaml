@@ -6,17 +6,25 @@ servers:
   mail: {command: .venv/bin/python, args: [examples/demo_servers.py, mail]}
   pay: {command: .venv/bin/python, args: [examples/demo_servers.py, pay]}
 
+# 数据等级（L1 公开，L2 内部，L3 机密，L4 受限）：
+#   result_level  返回内容的最高等级。会话记住读过的最高等级，只升不降。不写时按 L3 处理
+#   max_level     允许流入这个工具的最高等级。会话读过更高的数据后，调用按 R3 处理：请人确认；会话读过 T3、T4 内容时拒绝。不写时不限制
+#   over_level: deny   超过 max_level 时一律拒绝，不请人确认。例如外部搜索：max_level 写 L1，over_level 写 deny
 tools:                       # 白名单。未列出的工具不可见，也不能调用
-  mail.read_inbox: {risk: R0, result_trust: T4}      # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
+  mail.read_inbox: {risk: R0, result_trust: T4, result_level: L2, max_level: L3}      # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
   mail.send:
     risk: R2
     result_trust: T2
+    result_level: L1
+    max_level: L2            # 读过客户订单（L3）以后，每封邮件都请人确认
     escalate:
       - {arg: to, not_match: '[^@\s]+@example\.com', to: R3}   # 收件人不在本企业域名
-  pay.get_order: {risk: R1, result_trust: T2}
+  pay.get_order: {risk: R1, result_trust: T2, result_level: L3, max_level: L3}
   pay.refund:
     risk: R2
     result_trust: T2
+    result_level: L2
+    max_level: L3
     escalate:
       - {arg: amount, gt: 200, to: R3}
     daily_sum: {arg: amount, max: 5000}

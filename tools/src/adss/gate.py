@@ -1,8 +1,9 @@
-"""K07 MCP policy gateway: T x R matrix, taint tracking, approvals, test requests for approvers, budgets, pinned tools, kill switch, audit log."""
+"""K07 MCP policy gateway: T x R matrix, taint tracking of trust and of data level, approvals, test requests for approvers, budgets, pinned tools, kill switch, audit log."""
 from __future__ import annotations
 
 import asyncio
 import getpass
+import hmac
 import json
 import math
 import random
@@ -18,12 +19,13 @@ from pathlib import Path
 
 import yaml
 
-from . import guard, secretstore
+from . import dlp, guard, secretstore
 from .llm import option
 from .models import Verdict, home, printable
 from .people import at_terminal, human_confirms, human_types, record_approval
 from .scan import scan_tools, show, tool_fingerprint
 from .store import Audit, canonical, db, in_transaction, sha
+from .textrules import normalise
 
 ACTIONS = ["allow", "allow_log", "needs_approval", "deny"]  # ordered by strictness. Old policy files write "approve"
 MATRIX = {  # handbook chapter 07, section 4.0.2
@@ -33,6 +35,9 @@ MATRIX = {  # handbook chapter 07, section 4.0.2
     "T3": {"R0": "allow_log", "R1": "allow_log", "R2": "needs_approval", "R3": "deny"},
     "T4": {"R0": "allow_log", "R1": "needs_approval", "R2": "deny", "R3": "deny"},
 }
+LEVELS = ("L1", "L2", "L3", "L4")  # handbook chapter 01, section 4.5
+UNLABELLED = "L3"  # data without a level counts as L3 until its owner decides
+MARK_CHARS, MARK_VALUES = 100_000, 100_000  # literal repeats only inform, so their cost is capped. The data level has no cap
 APPROVAL_TTL = 30 * 60
 AFTER_REFUSAL = 10 * 60  # an action with side effects this soon after a refusal is marked in the audit log
 LIST_TIMEOUT = 30  # seconds. One server that never answers must not take the tools of the others away
@@ -51,6 +56,27 @@ class ToolPolicy:
     result_trust: str = "T4"
     escalate: list[dict] = field(default_factory=list)
     daily_sum: dict | None = None
+    result_level: str | None = None  # the highest data level its results may hold. None: UNLABELLED
+    max_level: str | None = None     # the highest data level that may flow into it. None: no limit, as in older policy files
+    over_level: str = "needs_approval"  # above max_level: needs_approval counts the call as R3, deny refuses it always
+
+
+def level_error(tp) -> str | None:
+    """Also for the catalog of mcphub. Levels are compared as text, so a wrong one could switch the check off."""
+    if any(v is not None and v not in LEVELS for v in (tp.result_level, tp.max_level)):
+        return "result_level 和 max_level 必须是 L1–L4"
+    if tp.over_level not in ("needs_approval", "deny"):
+        return "over_level 必须是 needs_approval 或 deny"
+    if tp.over_level == "deny" and tp.max_level is None:
+        return "over_level 需要同时写 max_level"
+    return None
+
+
+def without_levels(tools: dict) -> list[str]:
+    """What the owner still has to decide, one line for each tool."""
+    text = {"result_level": f"result_level（返回内容按 {UNLABELLED} 处理）", "max_level": "max_level（不限制流入的数据）"}
+    return [f"{n}：没有写 " + "、".join(text[k] for k in text if getattr(t, k) is None) for n, t in tools.items()
+            if t.result_level is None or t.max_level is None]
 
 
 @dataclass
@@ -65,6 +91,11 @@ class Policy:
     llm_results: bool = False
     drill_rate: float = 0.0
     drills: list[dict] = field(default_factory=list)
+
+    @property
+    def labelled(self) -> bool:
+        """Without any level in the policy, nothing about data levels is reported: the file is older than the feature."""
+        return any(t.result_level or t.max_level for t in self.tools.values())
 
     @classmethod
     def load(cls, path: Path) -> "Policy":
@@ -81,6 +112,8 @@ class Policy:
             tp = tools[name]
             if tp.risk not in MATRIX["T0"] or tp.result_trust not in MATRIX:
                 raise PolicyError(f"{name}：risk 必须是 R0–R3，result_trust 必须是 T0–T4")
+            if why := level_error(tp):
+                raise PolicyError(f"{name}：{why}")
             for rule in tp.escalate:
                 if rule.get("to") not in MATRIX["T0"] or "arg" not in rule or len(set(rule) & {"gt", "not_match"}) != 1:
                     raise PolicyError(f"{name}：escalate 需要 arg、to，以及 gt 或 not_match 之一")
@@ -139,6 +172,11 @@ def _strings(x) -> list[str]:
     return [x] if isinstance(x, str) else []
 
 
+def _holds_l4(args: dict) -> bool:
+    # JSON keeps a field name next to its value, but escapes line breaks and quotes. So the plain strings are checked too.
+    return any(guard.check(t, "output", min_level="L4").data_level == "L4" for t in (canonical(args), "\n".join(_strings(args))))
+
+
 def effective_risk(tp: ToolPolicy, args: dict) -> tuple[str, list[str]]:
     """Base risk, raised by arguments. A missing or malformed argument raises it too."""
     risk, why = tp.risk, []
@@ -153,11 +191,58 @@ def effective_risk(tp: ToolPolicy, args: dict) -> tuple[str, list[str]]:
         if hit and rule["to"] > risk:
             risk = rule["to"]
             why.append(f"参数 {rule['arg']} 触发升级到 {rule['to']}")
-    # JSON keeps a field name next to its value, but escapes line breaks and quotes. So the plain strings are checked too.
-    if risk == "R2" and any(guard.check(t, "output", min_level="L4").data_level == "L4" for t in (canonical(args), "\n".join(_strings(args)))):
+    if risk == "R2" and _holds_l4(args):
         risk = "R3"
         why.append("参数含 L4 数据，升级到 R3")
     return risk, why
+
+
+# ---------- data levels ----------
+
+_TOKEN = re.compile(r"[a-z0-9][a-z0-9._%+@-]{4,}[a-z0-9]")
+_DATE = re.compile(r"(?:19|20)\d\d-?[01]\d-?[0-3]\d(?:t[\d.z+-]*)?")
+
+
+def _leaves(x) -> list[str]:
+    if isinstance(x, dict):
+        return [s for k, v in x.items() for s in (str(k), *_leaves(v))]
+    if isinstance(x, (list, tuple)):
+        return [s for v in x for s in _leaves(v)]
+    return [] if x is None or isinstance(x, bool) else [str(x)]
+
+
+def _marks(x, key: bytes) -> tuple[set, int]:
+    """Keyed hashes of what identifies a value: numbers, IDs and addresses of 6 characters or more, and passages of running text.
+
+    Also what is left of the budget of characters. Nothing left: the rest was not looked at.
+    """
+    out, left = set(), MARK_CHARS
+    for s in dict.fromkeys(_leaves(x)):
+        s = s[:left].encode("utf-8", "replace").decode()  # a lone surrogate cannot be hashed
+        left -= len(s)
+        t = normalise(s).lower()
+        for view in {t, re.sub(r"(?<=\d)[ -](?=\d)", "", t)}:  # 138 0013 8000 is 13800138000
+            out |= {hmac.digest(key, w.encode(), "sha256") for w in _TOKEN.findall(view)
+                    if ("@" in w or re.search(r"\d", w)) and not _DATE.fullmatch(w)}
+        out |= dlp.fingerprints(s)
+        if left <= 0:
+            break
+    return out, left
+
+
+def _found(tp: ToolPolicy | None, result, hits: list[dict]) -> tuple[str, list[str]]:
+    """The data level that the guardrail recognises in a result, and by what. The result is already cleaned of L4: `hits` tell of that.
+
+    Two exceptions keep normal work possible. A public page of an outside source stays public with a phone number on it. An e-mail
+    address says who wrote a record, and is in nearly every internal one: alone it does not overrule the level that the owner wrote.
+    """
+    if tp and tp.result_level == "L1" and tp.result_trust >= "T3":
+        return "L1", []
+    seen = [h for h in hits if h.get("level")] + guard.redact_sensitive(normalise("\n".join(_leaves(result))), "L3")[1]
+    if tp and tp.result_level:
+        seen = [h for h in seen if h["name"] != "email"]
+    level = max((h["level"] for h in seen), default="L1")
+    return level, sorted({h["name"] for h in seen if h["level"] == level})
 
 
 # ---------- state ----------
@@ -318,6 +403,7 @@ class Decision:
     risk: str
     reasons: list[str]
     approval: str | None = None
+    data: dict | None = None  # the data level of the session, where it comes from, and which arguments repeat a value
 
 
 class Engine:
@@ -327,6 +413,10 @@ class Engine:
         self.policy, self.state, self.audit = policy, state or State(), audit or Audit()
         self.session = secrets.token_hex(8)
         self.trust = policy.initial_trust
+        self.level, self.raised_by = "L1", ""  # the highest data level the session has read, and the result that raised it
+        self.partial = False  # a result was too long to remember whole
+        self.marks: dict = {}  # keyed hash of a value -> (tool, level). In memory only, with a key of this session
+        self.key = secrets.token_bytes(32)
         self.calls = 0
         self.denied: tuple[float, str] | None = None  # when the last refusal was, and of which tool
 
@@ -339,6 +429,9 @@ class Engine:
             since = time.time() - AFTER_REFUSAL
             if after := self.denied[1] if self.denied and self.denied[0] > since else self.state.rejected(self.session, since):
                 extra = {"after_refusal": after}
+        if d.data:
+            extra |= {"data_level": d.data["level"], "data_from": d.data["from"], "max_level": d.data["max"], "repeats": d.data["repeats"],
+                      "repeats_partial": d.data["partial"]}
         self.audit.write(event="decision", session=self.session, agent=self.policy.agent, tool=tool,
                          args=guard.redact_object(args), args_sha256=sha(canonical(args)),
                          trust=d.trust, risk=d.risk, action=d.action, reasons=d.reasons, approval=d.approval, **extra)
@@ -354,30 +447,59 @@ class Engine:
         self.calls += 1
         if self.calls > p.calls_per_session:
             return Decision("deny", t, tp.risk, ["超过单会话调用次数上限"])
-        risk, why = effective_risk(tp, args)
-        action = p.matrix[t][risk]
-        why.append(f"{t} × {risk}")
+        data = self._data(tp, args)
+        risk, why, refuse = self._grade(tp, args)
+        action = "deny" if refuse else p.matrix[t][risk]
         if action == "deny":
-            return Decision("deny", t, risk, why)
+            return Decision("deny", t, risk, why, data=data)
         amount = None
         if tp.daily_sum:
             amount = _number(args.get(tp.daily_sum["arg"]))
             if amount is None:
-                return Decision("deny", t, risk, [*why, f"参数 {tp.daily_sum['arg']} 不是有效的非负数"])
+                return Decision("deny", t, risk, [*why, f"参数 {tp.daily_sum['arg']} 不是有效的非负数"], data=data)
         used = None
         if action == "needs_approval":
             # Bound to all that the approver sees: the trust level too. A session that read worse content since then asks again.
-            digest = sha(canonical([tool, args, t, risk, why]))
+            digest = sha(canonical([tool, args, t, risk, why, data]))
             used = self.state.consume(self.session, digest)
             if not used:
                 rid = self.state.request(self.session, digest, {
-                    "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why}, self._drill(tool))
-                return Decision("needs_approval", t, risk, why, rid)
+                    "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why, "data": data}, self._drill(tool))
+                return Decision("needs_approval", t, risk, why, rid, data)
             action = "allow_log"
             why.append("已由人工批准")
         if amount is not None and not self.state.reserve(p.agent, tool, amount, tp.daily_sum["max"]):
-            return Decision("deny", t, risk, [*why, "超过当日累计上限"], used)
-        return Decision(action, t, risk, why, used)
+            return Decision("deny", t, risk, [*why, "超过当日累计上限"], used, data)
+        return Decision(action, t, risk, why, used, data)
+
+    def _grade(self, tp: ToolPolicy, args: dict) -> tuple[str, list[str], bool]:
+        """(risk, reasons, refuse). More data than the tool may receive is R3: what has left cannot be called back.
+
+        So the row R3 of the matrix decides. A clean session asks a person. A session that read T3 or T4 content is refused:
+        that content may have asked for the call, and an approver cannot tell.
+        """
+        risk, why = effective_risk(tp, args)
+        refuse = False
+        if tp.max_level:
+            over = f"会话数据等级 {self.level}（{self.raised_by}）" if self.level > tp.max_level else \
+                "参数含 L4 数据" if tp.max_level < "L4" and _holds_l4(args) else ""
+            if over:
+                risk, refuse = "R3", tp.over_level == "deny"
+                why.append(f"{over}高于工具可接收的 {tp.max_level}，" + ("策略规定拒绝" if refuse else "升级到 R3"))
+        return risk, [*why, f"{self.trust} × {risk}"], refuse
+
+    def _data(self, tp: ToolPolicy, args: dict) -> dict | None:
+        if not self.policy.labelled:
+            return None
+        repeats, left = [], MARK_CHARS
+        for k, v in args.items() if self.marks else ():
+            if left <= 0:
+                break
+            found, rest = _marks([k, v], self.key)
+            left -= MARK_CHARS - rest
+            repeats += [{"arg": guard.redact_sensitive(str(k))[0][:60], "from": src, "level": level}
+                        for src, level in sorted({self.marks[m] for m in found & self.marks.keys()})]
+        return {"level": self.level, "from": self.raised_by, "max": tp.max_level, "repeats": repeats, "partial": self.partial or left <= 0}
 
     def _drill(self, tool: str) -> tuple[dict, str] | None:
         """Sometimes pick a test request for the same tool. The same rules grade it, so it looks like a real one."""
@@ -386,19 +508,35 @@ class Engine:
             return None
         for d in p.drills:
             if d["tool"] == tool:
-                risk, why = effective_risk(p.tools[tool], d["args"])
+                risk, why, _ = self._grade(p.tools[tool], d["args"])
                 if p.matrix[self.trust][risk] == "needs_approval":
                     found.append(({"agent": p.agent, "tool": tool, "args": d["args"], "trust": self.trust, "risk": risk,
-                                   "reasons": [*why, f"{self.trust} × {risk}"]}, d["why"]))
+                                   "reasons": why, "data": self._data(p.tools[tool], d["args"])}, d["why"]))
         return random.choice(found) if found else None
 
-    def observe(self, tool: str, injected: bool, hits: list[dict]) -> None:
-        """Lower the session trust after a tool returns. It never rises again in this session."""
+    def observe(self, tool: str, injected: bool, hits: list[dict], result=None) -> None:
+        """Lower the session trust and raise its data level after a tool returns. Neither goes back in this session.
+
+        result: what the model gets. The level the owner wrote counts even when nothing in the text can be recognised.
+        """
         before = self.trust
         tp = self.policy.tools.get(tool)
         self.trust = max(self.trust, "T4" if injected or not tp else tp.result_trust)
+        declared = (tp.result_level if tp else None) or UNLABELLED
+        found, names = _found(tp, result, hits)
+        level = max(declared, found)
+        if level > self.level:
+            how = f"识别出 {'、'.join(names)}" if found > declared else "策略中的等级" if tp and tp.result_level else "没有定级"
+            self.level, self.raised_by = level, f"来自 {tool}，{how}"
+        extra = {"result_level": level, "data_level": self.level} if self.policy.labelled else {}
         self.audit.write(event="result", session=self.session, agent=self.policy.agent, tool=tool, trust_before=before,
-                         trust_after=self.trust, injection=injected, hits=[{k: h[k] for k in ("type", "name") if k in h} for h in hits])
+                         trust_after=self.trust, injection=injected, hits=[{k: h[k] for k in ("type", "name") if k in h} for h in hits], **extra)
+        if self.policy.labelled and level >= "L3":
+            found_marks, left = _marks(result, self.key)
+            room = max(0, MARK_VALUES - len(self.marks))
+            new = [m for m in found_marks if m not in self.marks]
+            self.partial |= left <= 0 or len(new) > room
+            self.marks |= dict.fromkeys(new[:room], (tool, level))
 
 
 def clean_result(value, allow_hosts: list[str], judge=None, keep: set[str] | None = None) -> tuple[object, bool, list[dict]]:
@@ -628,12 +766,12 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
                 result = await call_next(context)
             except Exception as e:  # an error message is content from the server as well
                 text, _, injected, hits = clean_call([{"type": "text", "text": str(e)}], None, policy.resource_hosts, judge, own=own.get(server))
-                engine.observe(name, injected, hits)
+                engine.observe(name, injected, hits, text)
                 raise ToolError(f"工具出错：{text}") from None
             text, structured, injected, hits = clean_call(
                 [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content], result.structured_content,
                 policy.resource_hosts, judge, schema_names(definition.get("outputSchema")), own.get(server))
-            engine.observe(name, injected, hits)
+            engine.observe(name, injected, hits, [text, structured])
             return ToolResult(content=text, structured_content=structured, is_error=result.is_error)  # a failed action must not look done
 
         # Resources and prompts would reach the model without a risk level. The MVP closes them.
@@ -678,7 +816,10 @@ def command(a) -> int:
         for s, ts in tools.items():
             for t in ts:
                 tp = policy.tools.get(f"{s}.{t['name']}")
-                print(f"   {s}.{t['name']}: {tp.risk + ' → 结果 ' + tp.result_trust if tp else '不在白名单，将被隐藏'}")
+                print(f"   {s}.{t['name']}: {tp.risk + ' → 结果 ' + tp.result_trust if tp else '不在白名单，将被隐藏'}"
+                      + (f"，数据 {tp.result_level or '未定级'}，最高接收 {tp.max_level or '不限'}" if tp else ""))
+        if todo := without_levels(policy.tools):
+            print(f"⚠️  {len(todo)} 个工具的数据等级不完整：\n   " + "\n   ".join(todo))
         if report.verdict != Verdict.PASS:
             if not human_confirms("pin", f"⚠️  裁决为 {report.verdict.name}。"):
                 print("未登记", file=sys.stderr)
@@ -691,7 +832,7 @@ def command(a) -> int:
         print(f"已登记 {sum(map(len, tools.values()))} 个工具")
     elif a.action == "pending":
         for rid, d, _ in state.pending():
-            print(f"{rid}  {d['tool']}  {d['trust']} × {d['risk']}  {printable(json.dumps(d['args'], ensure_ascii=False))}")
+            print(f"{rid}  {d['tool']}  {d['trust']} × {d['risk']}{'  数据 ' + d['data']['level'] if d.get('data') else ''}  {printable(json.dumps(d['args'], ensure_ascii=False))}")
     elif a.action in ("approve", "reject"):
         item = next((d for rid, d, _ in state.pending() if rid == a.id), None)
         if not item:
@@ -702,6 +843,12 @@ def command(a) -> int:
             for k in ("agent", "tool", "trust", "risk"):
                 print(f"{k:>6}: {printable(str(d[k]))}")
             print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
+            if x := d.get("data"):  # absent in requests of an older version, and when the policy has no levels
+                print(f"  数据: 会话读过 {x['level']}{'（' + printable(x['from'], 400) + '）' if x['from'] else ''}，本工具最高接收 {x['max'] or '不限'}")
+                for h in x["repeats"]:
+                    print(f"  ⚠️  参数 {printable(h['arg'])} 原样含有 {printable(h['from'])} 返回的 {h['level']} 内容")
+                if x["partial"]:
+                    print("  ⚠️  内容太长，只检查了一部分有没有原样重复")
             for k, v in d["args"].items():  # full parameters, never shortened
                 print(f"  参数 {printable(str(k), 1_000_000)} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
             return human_types(d["tool"], "只批准这一次、这一组参数。") if a.action == "approve" else None

@@ -42,6 +42,9 @@ class HubTool:
     description: str = ""
     params: dict = field(default_factory=lambda: {"type": "object", "properties": {}})
     result_trust: str = "T4"              # tickets and reports carry text that anyone could have written
+    result_level: str | None = None       # data levels, as in the policy of the gate
+    max_level: str | None = None
+    over_level: str = "needs_approval"
 
 
 @dataclass
@@ -82,6 +85,8 @@ class Catalog:
                 raise HubError(f"{name}：risk 必须是 R0–R3")
             if tp.result_trust not in gate.MATRIX:  # "1" sorts before every level and would switch the taint off
                 raise HubError(f"{name}：result_trust 必须是 T0–T4")
+            if why := gate.level_error(tp):
+                raise HubError(f"{name}：{why}")
             if bad := [r for r in tp.roles if r != EVERYONE and r not in people.ROLES]:
                 raise HubError(f"{name}：未知的角色 {'、'.join(bad)}")
             if srv["auth"] == "exchange" and not tp.scope:
@@ -139,13 +144,14 @@ class Hub:
         return self.cat.visible(self.user(token)["role"])
 
     def _engine(self, person: dict) -> gate.Engine:
-        """One trust level per person, shared by all their agents. Streamable HTTP here keeps no session, and a client name
+        """One trust level and one data level per person, shared by all their agents. Streamable HTTP here keeps no session, and a client name
         is only a header: an agent that read a hostile ticket could reset its taint by renaming itself or reconnecting."""
         key, now = person["id"], time.time()
         if now - self.last.get(key, now) > IDLE_RESET:
             self.engines.pop(key, None)
         self.last[key] = now
-        tools = {n: gate.ToolPolicy(self.cat.tools[n].risk, self.cat.tools[n].result_trust) for n in self.cat.visible(person["role"])}
+        tools = {n: gate.ToolPolicy(t.risk, t.result_trust, result_level=t.result_level, max_level=t.max_level, over_level=t.over_level)
+                 for n, t in ((n, self.cat.tools[n]) for n in self.cat.visible(person["role"]))}
         if key not in self.engines:
             pol = gate.Policy(f"{self.cat.agent}:{person['id']}", {s: {} for s in self.cat.servers},
                               tools, "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
@@ -197,10 +203,10 @@ class Hub:
             r = await self.send(self.cat.servers[t.server], headers, t.name, args)
         except Exception as e:  # an error message is content from the server too
             text, _, injected, hits = gate.clean_call([{"type": "text", "text": str(e)}], None, self.cat.resource_hosts, own=own)
-            eng.observe(tool, injected, hits)
+            eng.observe(tool, injected, hits, text)
             raise HubError(f"工具出错：{text}") from None
         text, structured, injected, hits = gate.clean_call(r.get("content"), r.get("structured"), self.cat.resource_hosts, own=own)
-        eng.observe(tool, injected, hits)
+        eng.observe(tool, injected, hits, [text, structured])
         emit("hub_call", "mcphub", user=person["id"], client=client, tool=tool, server=t.server, auth=self.cat.servers[t.server]["auth"],
              credential=ref, decision=d.action, risk=d.risk, trust=eng.trust)
         return {"content": [{"type": "text", "text": text}], "structured": structured, "is_error": bool(r.get("is_error"))}
@@ -299,6 +305,8 @@ def register(sub) -> None:
             cat = Catalog.load(a.catalog)
             for role in sorted(people.ROLES):
                 print(f"{role:<10}{'、'.join(cat.visible(role)) or '-'}")
+            if todo := gate.without_levels(cat.tools):
+                print(f"⚠️  {len(todo)} 个工具的数据等级不完整：\n   " + "\n   ".join(todo))
             return 0
         if a.action == "bypass":
             bad = bypass(a.config, Catalog.load(a.catalog))
