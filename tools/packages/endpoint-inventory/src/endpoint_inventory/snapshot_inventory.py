@@ -42,6 +42,7 @@ class Asset(Record):
     source: Literal['desktop','cli','trace','import','local','config','fleet'] = 'import'
     scan: Literal['PASS','REVIEW','REJECT','UNSCANNED'] = 'UNSCANNED'
     rules: list[Label] = Field(default_factory=list)
+    fleet: dict[Literal['ai_tools', 'chrome_extensions', 'vscode_extensions'], Moment] = Field(default_factory=dict)  # which tables of Fleet have it, and from when
 
 
 class Problem(Record):
@@ -113,6 +114,8 @@ def inventory(raw: dict) -> dict:
             except ValidationError as e:
                 wrong.append(dict(device=snap.device, client='', kind='', item=f'第 {i} 项', reason=f'字段不对：{fields_of(e)}'))
         problems += wrong
+        # A table of Fleet without an answer takes nothing from what the snapshot itself has read: fleetdm_sightings.absent() asks for each table
+        wrong = [p for p in wrong if (p['client'], p['kind']) != ('Fleet', 'table')]
         devices[snap.device] = 'partial' if wrong and snap.coverage == 'complete' else snap.coverage
         for asset in assets.values():
             key = f'{asset.kind}:{asset.name}@{asset.version}'
@@ -122,7 +125,7 @@ def inventory(raw: dict) -> dict:
                 status = 'review'
             rows.append(dict(device=snap.device, user=snap.user, client=asset.client, key=key, status=status,
                              source=asset.source, scan=asset.scan, rules=asset.rules, controls=asset.controls,
-                             checks=asset.model_dump()['checks'], config=asset.config))
+                             checks=asset.model_dump()['checks'], config=asset.config, **({'fleet': asset.fleet} if asset.fleet else {})))
     return dict(devices=devices, observations=rows,
                 impact={k: sorted(v) for k, v in index.items()}, problems=problems,
                 unknown=[d for d, state in devices.items() if state != 'complete'],

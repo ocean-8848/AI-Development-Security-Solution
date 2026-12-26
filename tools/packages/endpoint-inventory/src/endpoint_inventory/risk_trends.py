@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 from inspection_runtime.state_store import db
-from . import snapshot_history
+from . import fleetdm_sightings, snapshot_history
 from .component_inventory import read_text, unique_object
 from .snapshot_inventory import PRIORITY, signals
 
@@ -37,7 +37,7 @@ def attach(raw, specs):
 
 
 def report(selected=None):
-    active, seen = {}, set()
+    active, seen, sightings = {}, set(), {}
     with db(write=False):  # one moment for all three questions
         latest = snapshot_history.newest()
         target = latest if selected is None else selected
@@ -62,7 +62,7 @@ def report(selected=None):
                     gone.append(dict(item, trend='设备已退出'))
                     continue
                 if row is None:
-                    known = data['devices'][identity[0]] == 'complete'
+                    known = fleetdm_sightings.absent(data, sightings[identity[:3]])
                 elif source == 'K03':
                     known = row.get('scan', 'UNSCANNED') != 'UNSCANNED'
                 else:
@@ -72,6 +72,7 @@ def report(selected=None):
                 else:
                     current[identity] = dict(item, trend='待补查')
             active = current
+            sightings |= observed
             seen.update(active)
         tickets = {(r['device'],r['asset']):r for r in snapshot_history.open_tickets()}
     items = sorted([*active.values(), *gone], key=lambda x:(x['trend'] in ('本次消失','设备已退出'),x['priority'],x['device'],x['client'],x['asset'],x['source'],x['rule']))

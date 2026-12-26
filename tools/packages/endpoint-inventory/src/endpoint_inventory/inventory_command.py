@@ -35,7 +35,7 @@ def _import_batch(args) -> int:
         return 3
     print(json.dumps(result, indent=2))
     print(*notes, sep='\n', end='\n' if notes else '', file=sys.stderr)
-    return int(bool(notes or result['unknown']) or any(snapshot_inventory.needs_review(r) for r in result['observations']))
+    return int(bool(notes or result['unknown'] or result['problems']) or any(snapshot_inventory.needs_review(r) for r in result['observations']))
 
 
 def arguments(p) -> None:

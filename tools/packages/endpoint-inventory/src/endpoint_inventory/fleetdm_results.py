@@ -15,6 +15,7 @@ from pathlib import Path
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import now_iso, sha, timestamp
 from security_policies.package_reference import package_name, package_of, published
+from .browser_extensions import stored
 from .component_inventory import unique_object
 from .device_registry import FRESH_HOURS
 from .snapshot_history import BatchRefused
@@ -57,7 +58,7 @@ def _answers(path: Path) -> tuple[list[tuple[str, str | None, dict]], int]:
                 raise ValueError("columns")
     except BatchRefused:
         raise
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):  # OverflowError: a count of Infinity
         raise BatchRefused(f"{path} 不是能读懂的 Fleet 结果。{QUERIES}") from None
     return [(h, t, {k: v or "" for k, v in x.items()}) for h, t, x in found], failed
 
@@ -76,7 +77,7 @@ def _asset(client: str, kind: str, name: str, version: str) -> dict:
 
 
 def _browser(browser: str, identifier: str, version: str) -> dict:
-    return _asset(_client(browser), "extension", _name(f"browser:{identifier.strip('{}')}"), version)  # Firefox writes some of them in braces
+    return _asset(_client(browser), "extension", stored(identifier), version)
 
 
 def _read(x: dict) -> tuple[dict | None, str]:
@@ -113,7 +114,7 @@ def _read(x: dict) -> tuple[dict | None, str]:
 def merge(raw: dict, files: list[Path], observed: str | None) -> list[str]:
     """Add the results to the snapshots of a batch, and return what a person has to know. What a snapshot has already stays as it is: it says more than Fleet."""
     now = timestamp(observed) if observed else timestamp(now_iso())
-    found: dict[str, dict[str, tuple[list[str], list[dict]]]] = {}
+    found: dict[str, dict[str, list[tuple[str, dict]]]] = {}
     failed, nameless, ignored = 0, set(), 0
     for path in files:
         answers, n = _answers(path)
@@ -129,45 +130,45 @@ def merge(raw: dict, files: list[Path], observed: str | None) -> list[str]:
                 raise BatchRefused(f"{path}：last_fetched 不是时间") from None
             if seen and seen > now:
                 raise BatchRefused(f"{path} 中有晚于 --observed 的结果。--observed 写导出的时间")
-            times, xs = found.setdefault(serial, {}).setdefault(x["source_table"], ([], []))
-            times.append(now_iso(seen) if seen else "")
-            xs.append(x)
+            found.setdefault(serial, {}).setdefault(x["source_table"], []).append((now_iso(seen) if seen else "", x))
     if outside := sorted(found.keys() - set(raw["expected"])):
         raise BatchRefused(f"Fleet 有 {len(outside)} 台设备不在 expected 中：{'、'.join(outside[:20])}。在范围内的写进 expected，其他的在 Fleet 中按 fleet_id 筛掉")
     given = {t for tables in found.values() for t in tables}
     snapshots = {s["device"]: s for s in raw["snapshots"]}
     for device, tables in sorted(found.items()):
-        own = device not in snapshots
-        if own:
+        if device not in snapshots:
             raw["snapshots"].append(snapshots.setdefault(device, dict(device=device, coverage="partial", assets=[])))
         s = snapshots[device]
         problems = s.setdefault("problems", [])
-        s["fleet"] = {t: min(times) for t, (times, _) in sorted(tables.items())}  # the oldest: never newer than it is
+        s["fleet"] = {t: min(at for at, _ in xs) for t, xs in sorted(tables.items())}  # the oldest: never newer than it is
         same = lambda a: (a["client"], a["kind"], a["name"])
-        there: dict[tuple, set[str]] = {}
+        there: dict[tuple, dict[str, list[dict]]] = {}
         for a in s["assets"]:
             if isinstance(a, dict) and {"client", "kind", "name", "version"} <= a.keys():  # inventory() reports the others
-                there.setdefault(same(a), set()).add(a["version"])
-        assets = []
-        for x in (x for _, xs in tables.values() for x in xs):
+                a.pop("fleet", None)  # only this import says what Fleet has seen
+                there.setdefault(same(a), {}).setdefault(a["version"], []).append(a)
+        assets, told = [], set()
+        for t, at, x in ((t, at, x) for t, xs in tables.items() for at, x in xs):
             a, why = _read(x)
             if a:
-                assets.append(a)
+                assets.append((a, t, at))
             elif why == "ignored":
                 ignored += 1
-            elif why and (p := dict(client="Fleet", kind="agent" if why == "unsure-agent" else "extension", item=_name(x.get("name") or "unknown"), reason=why)) not in problems:
-                problems.append(p)
-        for a in sorted(assets, key=lambda a: a["version"] == "unknown"):  # a row that knows the version comes first
-            versions = there.setdefault(same(a), set())
+            elif why and (item := (_name(x.get("name") or "unknown"), why)) not in told:
+                told.add(item)
+                problems.append(dict(client="Fleet", kind="agent" if why == "unsure-agent" else "extension", item=item[0], reason=why))
+        for a, t, at in sorted(assets, key=lambda x: x[0]["version"] == "unknown"):  # a row that knows the version comes first
+            versions = there.setdefault(same(a), {})
             if a["version"] not in versions and not (versions and a["version"] == "unknown"):
-                versions.add(a["version"])
+                versions[a["version"]] = [a]
                 s["assets"].append(a)
                 s["coverage"] = "partial"
-        if own:
-            for t in sorted(given | {"ai_tools"}):
-                seen = s["fleet"].get(t)
-                if why := "no-result" if seen is None else "no-time" if not seen else "old-result" if now - timestamp(seen) > FRESH_HOURS * 3600 else "":
-                    problems.append(dict(client="Fleet", kind="table", item=t, reason=why))
+            for has in versions.get(a["version"]) or [y for x in versions.values() for y in x]:  # each sighting keeps its own time: two tables are asked at different times
+                has.setdefault("fleet", {})[t] = max(has.get("fleet", {}).get(t, ""), at)
+        for t in sorted(given | {"ai_tools"}):
+            seen = s["fleet"].get(t)
+            if why := "no-result" if seen is None else "no-time" if not seen else "old-result" if now - timestamp(seen) > FRESH_HOURS * 3600 else "":
+                problems.append(dict(client="Fleet", kind="table", item=t, reason=why))
     return [text for n, text in ((failed, f"{failed} 台设备在 Fleet 中出错或没有返回行，仍算不知道。在文件中按 host 查是哪些"),
                                  (len(nameless), f"{len(nameless)} 台设备没有可用的序列号，没有导入"), (ignored, f"{ignored} 行是不导入的类型，已略过"),
                                  (len(FLEET_TABLES) - len(given), f"没有 {'、'.join(t for t in FLEET_TABLES if t not in given)} 的结果，这部分不知道")) if n]

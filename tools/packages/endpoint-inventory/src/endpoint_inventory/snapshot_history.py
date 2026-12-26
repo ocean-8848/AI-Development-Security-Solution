@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 from pydantic import TypeAdapter
 
 from human_approval import reviewers
-from inspection_runtime.state_store import canonical, db, emit, rows, sha, timestamp
+from inspection_runtime.state_store import canonical, db, emit, rows, sha
+from . import fleetdm_sightings
 from .snapshot_inventory import Label, inventory, needs_review, signals
 
 ROLES = ("security", "admin")
@@ -87,18 +88,9 @@ def fleet_sightings():
     An item that is not in the last result can still be there, so it is kept, with `last` False."""
     with db(SCHEMA, write=False) as con:
         devices = latest(con)[1].get('devices', {})
-        found, items = {}, {}
-        for (payload,) in con.execute("SELECT payload FROM fleet_batches WHERE json_extract(payload,'$.fleet') IS NOT NULL ORDER BY id"):
-            data = json.loads(payload)
-            found |= data['fleet']
-            for item in items.values():
-                item['last'] = item['last'] and item['device'] not in data['fleet']
-            for r in data['observations']:
-                if r['device'] in data['fleet']:  # also what a snapshot of the same batch said: Fleet does not repeat it
-                    seen = min(timestamp(t) if t else 0 for t in data['fleet'][r['device']].values())
-                    ref = r['device'], r['client'], r['key']
-                    items[ref] = dict(device=r['device'], user=r['user'] or '', client=r['client'], key=r['key'], first=items.get(ref, {}).get('first') or seen, seen=seen, last=True)
-    return {d: found.get(d, {}) for d in devices} if found else {}, list(items.values())
+        found, items = fleetdm_sightings.collect(json.loads(payload) for (payload,) in con.execute(
+            "SELECT payload FROM fleet_batches WHERE json_extract(payload,'$.fleet') IS NOT NULL ORDER BY id"))
+    return {d: found.get(d, {}) for d in devices} if found else {}, items
 
 
 def open_tickets():
@@ -124,6 +116,14 @@ def assign(device, key, owner, due):
         return ticket
 
 
+def _last_sightings(con, device, key):
+    """How each client had this item the last time. The item of a ticket was seen, so there is one at least."""
+    found = {}
+    for (payload,) in con.execute('SELECT payload FROM fleet_batches WHERE instr(payload,?) ORDER BY id', (canonical(key),)):
+        found |= {r['client']: r for r in json.loads(payload)['observations'] if (r['device'], r['key']) == (device, key)}
+    return list(found.values())
+
+
 def retest(ticket, reviewer):
     reviewers.require(reviewer, '复测移除工单', *ROLES)
     TypeAdapter(Label).validate_python(reviewer)
@@ -137,7 +137,7 @@ def retest(ticket, reviewer):
             result = 'stale'
         elif device in report['impact'].get(row['asset'], []):
             result = 'present'
-        elif report['devices'].get(device) != 'complete':
+        elif not all(fleetdm_sightings.absent(report, r) for r in _last_sightings(con, device, row['asset'])):
             result = 'unknown'
         else:
             result = 'verified'
@@ -163,11 +163,11 @@ def dashboard(selected=None):
         if batch > 1:
             prev = json.loads(con.execute('SELECT payload FROM fleet_batches WHERE id=?', (batch-1,)).fetchone()[0])
             def links(data):
-                return {(r['device'], r['client'], r['key']) for r in data['observations']}
+                return {(r['device'], r['client'], r['key']): r for r in data['observations']}
             old, current = links(prev), links(report)
-            report['changes'] = [(*link, '新观察') for link in sorted(current-old)] + [
-                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if report['devices'][link[0]] == 'complete' else '待补查')
-                for link in sorted(old-current)]
+            report['changes'] = [(*link, '新观察') for link in sorted(current.keys()-old.keys())] + [
+                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if fleetdm_sightings.absent(report, old[link]) else '待补查')
+                for link in sorted(old.keys()-current.keys())]
         return dict(batch=batch, history=history, tickets=tickets, **report)
 
 

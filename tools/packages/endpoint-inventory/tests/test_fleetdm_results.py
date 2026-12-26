@@ -187,3 +187,196 @@ def test_the_collector_does_not_read_browsers_so_it_says_no_about_none(fleet, tm
     assert set(unknown(EXT)) == {"M-1", "M-2", "M-3"} == set(unknown(f"browser:{EXT}")) and unknown("npm:nothing") == {}
     bring(tmp_path, capsys, [row("M-1", "chrome_extensions", browser_type="edge", identifier=EXT, version="1")], expected=["M-1", "M-2"])
     assert rows(EXT) == [("M-1", "present", "确定")] and set(unknown(EXT)) == {"M-2", "M-3"} and "浏览器" in unknown(EXT)["M-3"]
+
+
+# ---------- one time for each table and computer ----------
+
+ALL = ("M-1", "M-2", "M-3")
+ON_CURSOR = dict(client="Cursor", place="~/.cursor/mcp.json")
+
+
+def chrome(serial, ago=1.0, identifier=EXT, version="1"):
+    return row(serial, "chrome_extensions", ago, browser_type="edge", identifier=identifier, version=version)
+
+
+def no_chrome(serial, ago=1.0):
+    return row(serial, "chrome_extensions", ago, browser_type="", identifier="")
+
+
+def test_an_old_result_of_another_table_does_not_hide_a_new_sighting(fleet, tmp_path, capsys, monkeypatch):  # noqa: F811
+    fleet.send(data("M-1", [item(**ON_CURSOR)], 8))
+    fleet.send(data("M-1", [], 5))
+    for d in ("M-2", "M-3"):
+        fleet.send(data(d, []))
+    monkeypatch.setattr(removal_cases.reviewers, "require", lambda *a, **k: None)
+    with monkeypatch.context() as m:  # never undo() here: that also gives back the real ADSS_HOME
+        m.setattr(removal_cases.time, "time", lambda real=time.time: real() - 6 * H)
+        case = removal_cases.start("npm:postmark-mcp", "", "sec")
+    for i, other in enumerate(([], [no_chrome("M-1", 10)], [no_chrome("M-1", 90)])):
+        bring(tmp_path, capsys, [row("M-1", ago=1 - i / 10, **MAIL)], other, expected=ALL, ago=0.5 - i / 10)
+        q = impact_query.affected("npm:postmark-mcp")
+        assert {(x["device"], x["state"]) for x in q["rows"]} == {("M-1", "removed"), ("M-1", "present")} and impact_query.code(q) == 2
+        assert [(x["device"], x["state"]) for x in removal_cases.progress(case)["devices"]] == [("M-1", "present")]
+
+
+def test_a_new_result_of_another_table_does_not_make_an_old_sighting_new(fleet, tmp_path, capsys):  # noqa: F811
+    fleet.send(data("M-1", [item(**ON_CURSOR)], 8))
+    fleet.send(data("M-1", [], 5))
+    bring(tmp_path, capsys, [row("M-1", ago=7, **MAIL)], [no_chrome("M-1", 1)], expected=ALL)
+    assert rows("npm:postmark-mcp") == [("M-1", "removed", "确定")], "the collector looked after Fleet"
+
+
+def test_two_results_of_one_table_each_keep_their_time(fleet, tmp_path, capsys):  # noqa: F811
+    fleet.send(data("M-1", [item(**ON_CURSOR)], 8))
+    fleet.send(data("M-1", [], 5))
+    bring(tmp_path, capsys, [row("M-1", ago=10)], [row("M-1", ago=1, **MAIL)], expected=ALL)
+    assert ("M-1", "present", "确定") in rows("npm:postmark-mcp")
+
+
+def test_a_sighting_before_the_last_report_of_a_silent_collector_is_not_news(fleet, tmp_path, capsys):  # noqa: F811
+    fleet.send(data("M-1", [item(**ON_CURSOR)], 60))
+    bring(tmp_path, capsys, [row("M-1", ago=61, **MAIL)], expected=ALL)
+    answer = {x["device"]: x for x in impact_query.affected("npm:postmark-mcp", 100)["rows"]}
+    assert answer["M-1"]["state"] == "present" and answer["M-1"]["note"] == ""
+    fleet.send(data("M-1", [], 0.1, sources={}))  # the place was not read
+    assert [(x["state"], x["note"][:2]) for x in impact_query.affected("npm:postmark-mcp", 100)["rows"]] == [("unsure", "最近")]
+
+
+def test_an_import_of_another_table_says_nothing_about_this_one(tmp_path, capsys):
+    bring(tmp_path, capsys, [row("W-1", ago=5, **MAIL)], ago=4)
+    bring(tmp_path, capsys, [no_chrome("W-1", 2)], ago=1.5)
+    assert rows("npm:postmark-mcp") == [("W-1", "present", "确定")] and "没有 ai_tools" not in unknown("npm:nothing")["W-1"]
+    bring(tmp_path, capsys, [row("W-1", ago=9)], ago=1)
+    assert rows("npm:postmark-mcp") == [("W-1", "present", "确定")], "an older export says nothing about a newer sighting"
+    bring(tmp_path, capsys, [row("W-1", ago=0.7)], ago=0.6)
+    assert rows("npm:postmark-mcp") == [("W-1", "unsure", "确定")]
+
+
+def test_the_newest_sighting_counts_whatever_the_order_of_the_imports(fleet, tmp_path, capsys):  # noqa: F811
+    fleet.send(data("M-1", [item(**ON_CURSOR)], 8))
+    fleet.send(data("M-1", [], 5))
+    for ago, at in ((7, 6), (2, 1), (9, 0.5)):
+        bring(tmp_path, capsys, [row("M-1", ago=ago, **MAIL)], expected=ALL, ago=at)
+    assert ("M-1", "present", "确定") in rows("npm:postmark-mcp")
+
+
+def test_an_item_of_two_tables_is_as_new_as_its_newest_sighting(tmp_path, capsys):
+    ai = row("W-1", ago=90, type="browser_extension", identifier=EXT, source="edge", version="1")
+    bring(tmp_path, capsys, [ai], [chrome("W-1", 1)])
+    assert rows(EXT) == [("W-1", "present", "确定")]
+
+
+def test_a_table_is_as_old_as_its_oldest_result(tmp_path, capsys):
+    bring(tmp_path, capsys, [row("W-1", ago=90)], [row("W-1", ago=1)])
+    assert "ai_tools 结果太旧" in unknown("npm:nothing")["W-1"]
+
+
+def test_what_only_a_snapshot_has_was_not_seen_by_fleet(tmp_path, capsys):
+    own = dict(client="Cursor", kind="mcp", name="npm:other", version="1.0.0", source="local", fleet={"ai_tools": now_iso()})
+    bring(tmp_path, capsys, [row("W-1", **MAIL)], snapshots=[dict(device="W-1", coverage="complete", assets=[own])])
+    assert rows("npm:other") == [] and "W-1" in unknown("npm:other")
+
+
+def test_one_new_item_of_fleet_makes_a_snapshot_incomplete(tmp_path, capsys):
+    _, r, _ = bring(tmp_path, capsys, [row("W-1", **MAIL)], expected=["W-1"], snapshots=[dict(device="W-1", coverage="complete", assets=[])])
+    assert r["devices"] == {"W-1": "partial"} and r["problems"] == []
+
+
+COMPLETE = [dict(device="W-1", coverage="complete", assets=[])]
+KEY = f"extension:browser:{EXT}@1"
+
+
+@pytest.fixture
+def ticket(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(snapshot_history.reviewers, "require", lambda *a, **k: None)
+    monkeypatch.setattr(snapshot_history.reviewers, "here", lambda *a, **k: "sec")
+    bring(tmp_path, capsys, [chrome("W-1", 5)], expected=["W-1"], ago=4)
+    return snapshot_history.assign("W-1", KEY, "ops", "2030-01-01")
+
+
+def after(ticket):
+    return snapshot_history.retest(ticket, "sec"), risk_trends.report()["items"][0]["trend"], snapshot_history.dashboard()["changes"][-1][-1]
+
+
+@pytest.mark.parametrize("files", [[], [[row("W-1")]], [[row("W-1")], [no_chrome("W-1", 6)]]], ids=["no Fleet", "another table", "an older export"])
+def test_nobody_looked_at_browsers_so_the_ticket_stays_open(ticket, tmp_path, capsys, files):
+    code, r, _ = bring(tmp_path, capsys, *files, expected=["W-1"], snapshots=COMPLETE)
+    assert r["devices"] == {"W-1": "complete"} and after(ticket) == ("unknown", "待补查", "待补查")
+    assert code == bool(files) and snapshot_history.open_tickets()
+
+
+def test_the_table_that_saw_it_was_asked_again(ticket, tmp_path, capsys):
+    bring(tmp_path, capsys, expected=["W-1"], snapshots=COMPLETE, ago=3)
+    assert risk_trends.report()["items"][0]["trend"] == "待补查"
+    bring(tmp_path, capsys, [no_chrome("W-1")], expected=["W-1"], snapshots=COMPLETE)
+    assert snapshot_history.retest(ticket, "sec") == "verified" and risk_trends.report()["items"][0]["trend"] == "本次消失"
+
+
+def test_a_missing_table_of_a_computer_with_a_snapshot_is_shown(tmp_path, capsys):
+    two = [row("W-1")], [chrome("W-2")], [row("W-1", "vscode_extensions", name="")]
+    code, r, _ = bring(tmp_path, capsys, *two, expected=["W-1"] + ["W-2"], snapshots=COMPLETE)
+    assert ("W-1", "chrome_extensions", "no-result") in {(p["device"], p["item"], p["reason"]) for p in r["problems"]} and r["devices"]["W-1"] == "complete" and code == 1
+
+
+# ---------- identifiers of Firefox ----------
+
+GUID = "d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d"
+
+
+@pytest.mark.parametrize("ref", ["Helper@corp.example", "browser:helper@corp.example", "extension:browser:helper@corp.example", "helper@corp.example@1.2", "helper@163.com", "jid1-abc@jetpack", "@containers", GUID, f"{{{GUID}}}", f"{GUID}@1.2"])
+def test_an_identifier_of_firefox_never_gets_a_no(fleet, tmp_path, capsys, ref):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    assert set(unknown(ref)) == set(ALL) and impact_query.code(impact_query.affected(ref)) == 1
+    identifier = {"H": "helper@corp.example", "b": "helper@corp.example", "e": "Helper@corp.example"}.get(ref[0]) or (f"{{{GUID.upper()}}}" if GUID in ref else ref.removesuffix("@1.2"))
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", name="Chat Helper", identifier=identifier, source="firefox", version="1.2")], expected=ALL)
+    q = impact_query.affected(ref)
+    assert [(x["device"], x["state"], x["match"]) for x in q["rows"]] == [("M-1", "present", "确定")] and {x["device"] for x in q["unknown"]} == {"M-2", "M-3"} and impact_query.code(q) == 2
+
+
+def test_another_version_of_an_extension_of_firefox(tmp_path, capsys):
+    bring(tmp_path, capsys, [row("W-1", type="browser_extension", identifier="helper@corp.example", source="firefox", version="1.2")])
+    q = impact_query.affected("helper@corp.example@2.0")
+    assert q["rows"] == [] and q["other_versions"] == ["1.2"]
+
+
+def test_a_component_with_a_version_is_no_extension(fleet):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    for ref in ("mail@1.0.16", "mail@v2", "mail@1.x", "mail@^1.0", "mail@1.0.0-beta.rc", "mail@0a1b2c3d4e5f", "mcp:mail@next", "npm:@corp/mail", "@corp/mail", "plugin:formatter@market"):
+        q = impact_query.affected(ref)
+        assert impact_query.code(q) == 0, ref
+
+
+def test_a_display_name_is_not_searched_and_the_answer_says_so(fleet):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    q = impact_query.affected("Chat Helper")
+    assert impact_query.code(q) == 1 and {x["device"] for x in q["unknown"]} == set(ALL) and "显示名称" in impact_query.text(q)
+    assert "显示名称" in impact_query.text(impact_query.affected("Grammarly")) and "显示名称" not in impact_query.text(impact_query.affected("npm:mail"))
+
+
+# ---------- many computers, and strange files ----------
+
+def test_the_join_with_the_collectors_looks_at_each_computer_once(tmp_path, capsys, monkeypatch):
+    n, compared = 400, []
+    names = [f"D-{i}" for i in range(n)]
+    bring(tmp_path, capsys, [row(d, **MAIL) for d in names], expected=names)
+    span = dict(client="Cursor", kind="mcp", name="npm:postmark-mcp", version="1.0.16", digest="", first=1.0, last=time.time(), gone=None, installed="", installed_basis="", place="p", account="")
+    monkeypatch.setattr(impact_query.report_store, "spans", lambda *a: [span | dict(device=d) for d in names])
+    monkeypatch.setattr(impact_query.device_registry, "devices", lambda *a: {d: dict(device=d, person="p", state="fresh", last=0.0, enrolled=1) for d in names})
+    monkeypatch.setattr(impact_query.collector_health, "unconfirmed", lambda known: set())
+    monkeypatch.setattr(impact_query, "label", lambda name, digest: compared.append(1) or name)
+    assert len(impact_query.affected("npm:postmark-mcp")["rows"]) == n and len(compared) < 5 * n
+
+
+def test_a_count_that_is_no_number_names_the_file(tmp_path, capsys):
+    code, _, err = bring(tmp_path, capsys, '{"report_clipped": false, "count": Infinity, "results": []}')
+    assert code == 3 and "0.json" in err
+
+
+def test_many_rows_that_cannot_be_judged(tmp_path, capsys):
+    guesses = [row("W-1", type="agents", name=f"guess-{i % 9000}", confidence="50") for i in range(18000)]
+    began = time.process_time()
+    _, r, _ = bring(tmp_path, capsys, guesses)
+    assert len(r["problems"]) == 9000 and time.process_time() - began < 3
