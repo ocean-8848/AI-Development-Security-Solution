@@ -13,14 +13,14 @@ from .agent_files import PROTECTED, Deadline, fold, head, is_config, is_rule, is
 _MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention, also inside interpreter code
 # `tool-gateway` and `tool_gateway` are the command and the module.
 _SELF_APPROVE = re.compile(r"(?:\btool[-_]gateway\b(?!\s+shared-mcp)[\s\S]{0,120}?)"
-                                r"[\s\S]{0,80}?\b(?:approve|pin|resume|store-empty|(?<!-)task)\b|"
+                                r"[\s\S]{0,80}?(?:\b(?:approve|pin|resume|store-empty|(?<!-)task)\b|\bverify\b[\s\S]{0,80}?--a(?:cc?e?p?t?)?(?![\w-]))|"
                                 r"\bcomponent[-_]trust\b[\s\S]{0,120}?--accept-risk|\bcoding[-_]agent[-_]hooks\b[\s\S]{0,120}?--dispute", re.I)
 # Code that imports these packages and calls a step that needs a person. The step asks who it is as well; this only says no earlier. Names that are put together
 # from pieces, code in a file that is started later and compiled code are not seen here: see handbook P03.
 _PACKAGES = r"(?:tool_gateway|execution_control|human_approval|nonhuman_identity|incident_response|credential_management|content_protection|ai_asset_registry|component_trust|action_verification|" \
             r"model_gateway|inspection_runtime|security_policies|decision_review|phishing_response|conversation_records)"
 _SENSITIVE = r"(?:resolve|write_pins|resume|start_task|end_task|empty_store|restore|end_revocation|approve(?:_jit)?|release(?:_batch)?|change_role|deactivate|add|_enter|transfer|" \
-             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback|bind_workload|grant_user|link_external)"
+             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback|bind_workload|grant_user|link_external|start_audit_again|accept_log)"
 _CALLS_INTERFACE = re.compile(rf"(?:\bimport\s+{_PACKAGES}\b|\bfrom\s+{_PACKAGES}\b|(?:import_module|__import__|run_module)\s*\(\s*['\"]{_PACKAGES})[\s\S]*?\b{_SENSITIVE}\s*\(|"
                               rf"\b{_PACKAGES}(?:\.\w+)*\b[\s\S]*?\bgetattr\s*\(|\bstate_store\b[\s\S]*?\bdb\s*\(")
 DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
@@ -96,7 +96,7 @@ def generated(text: str, tool: str) -> list[tuple]:
     return out
 
 
-def _run_script(path: str, cwd: Path, depth: int, seen: frozenset) -> list[tuple]:
+def _run_script(path: str, cwd: Path, depth: int, seen: frozenset, leaving: outgoing_secrets.Leaving) -> list[tuple]:
     """A shell script is a command too. The text can come from anywhere, so nothing in it is refused outright: a person looks."""
     p = Path(os.path.normpath(resolve(path, cwd)))
     if skill := skill_of(path, cwd):
@@ -109,14 +109,15 @@ def _run_script(path: str, cwd: Path, depth: int, seen: frozenset) -> list[tuple
         text = p.read_text("utf-8", "replace")
     except (OSError, ValueError):
         return []
-    found = check_bash(text, cwd, depth + 1, seen | {p})
+    found = check_bash(text, cwd, depth + 1, seen | {p}, leaving)
     return [("ask", f"要运行的脚本 {p.name} 中有：{a[1]}") if a[0] in ("deny", "ask") else a for a in found]
 
 
-def check_bash(command: str, cwd: Path, depth: int = 0, seen: frozenset = frozenset()) -> list[tuple]:
+def check_bash(command: str, cwd: Path, depth: int = 0, seen: frozenset = frozenset(), leaving: outgoing_secrets.Leaving | None = None) -> list[tuple]:
     """Return actions: ('deny', reason) | ('ask', reason) | ('scan', path, component) | ('text', text for a rules file, name).
 
     Default deny for what cannot be read: too long, too deeply nested, or not parseable while it names a protected place.
+    `leaving`: what the command around this one has staged.
     """
     if len(command) > _MAX_COMMAND or depth > _MAX_DEPTH and not seen:
         return [("deny", "命令过长或嵌套过深，无法检查")]
@@ -137,7 +138,7 @@ def check_bash(command: str, cwd: Path, depth: int = 0, seen: frozenset = frozen
         return actions
     for text in subs:
         actions += check_bash(text, cwd, depth + 1, seen)
-    return actions + _Line(segs, plain, docs, bool(subs), cwd, depth, seen).check()
+    return actions + _Line(segs, plain, docs, bool(subs), cwd, depth, seen, leaving).check()
 
 
 def _whole_text(folded: str) -> list[tuple]:
@@ -187,46 +188,82 @@ class _Command:
 class _Line:
     """The commands of one line, in their order. An earlier one may change the directory or the files that a later one uses."""
 
-    def __init__(self, segs, plain: str, docs: list[str], substitutes: bool, cwd: Path, depth: int, seen: frozenset) -> None:
+    def __init__(self, segs, plain: str, docs: list[str], substitutes: bool, cwd: Path, depth: int, seen: frozenset,
+                 leaving: outgoing_secrets.Leaving | None) -> None:
         self.segs, self.plain, self.docs, self.substitutes, self.cwd, self.depth, self.seen = segs, plain, docs, substitutes, cwd, depth, seen
         self.actions: list[tuple] = []
         self.changed = False  # an earlier command may have changed files, so a scan now does not hold later
         self.printed = self.before = ""  # what this command and the one before it write with echo
         self.made: list[str] = []  # files this line writes; their text is in it
-        self.leaving = outgoing_secrets.Leaving()
-        self.texts = [*docs, *(" ".join(w for w in s[1:] if not w.startswith("-")) for _, s in segs if s[0] in ("echo", "printf"))]
+        self.last, self.outside, self.pushed = cwd, [], []  # for `cd -`, for the end of ( ... ), for popd
+        self.texts = [*docs, *(" ".join(w for w in s[1:] if not w.startswith("-")) for _, s in segs if s[:1] in (["echo"], ["printf"]))]
+        self.leaving = leaving or outgoing_secrets.Leaving()
+        self.leaving.texts += self.texts
+        self.leaving.line += "\n".join([plain, *docs, ""])
 
     def check(self) -> list[tuple]:
-        for op, raw in self.segs:
+        for n, (op, raw) in enumerate(self.segs):
             Deadline.check()
+            if op in ("(", "<(", ">("):  # a shell of its own: its cd ends with the bracket
+                self.outside.append((self.cwd, self.last))
+            elif op == ")" and self.outside:
+                self.cwd, self.last = self.outside.pop()
+            if not raw:
+                continue
+            if raw[-1] == "$" and raw[0] in ("cd", "pushd") and [w for _, s in self.segs[n + 1:n + 2] for w in s][:3] == ["git", "rev-parse", "--show-toplevel"]:
+                raw = [*raw[:-1], "$(git rev-parse --show-toplevel)"]  # without quotes it came apart
             if any(re.match(r"(CLAUDE_CONFIG_DIR|CODEX_HOME|ADSS_HOME)=", w) for w in raw):
                 self.ask("命令改变 Agent 或 adss 的配置目录，Hook 会因此失效")
+            here = self.cwd, self.last
             self._command(_Command(op, raw))
+            if next((o for o, _ in self.segs[n + 1:n + 2]), "") in ("|", "|&"):  # in a pipe each command has a shell of its own
+                self.cwd, self.last = here
         return self.actions
 
     def ask(self, why: str) -> None:
         self.actions.append(("ask", why))
 
     def _nested(self, text: str) -> None:
-        self.actions += check_bash(text, self.cwd, self.depth + 1, self.seen)
+        self.actions += check_bash(text, self.cwd, self.depth + 1, self.seen, self.leaving)
 
     def _fresh(self, path: str) -> bool:
         return os.path.normpath(resolve(path, self.cwd)) in self.made
 
     def _command(self, c: _Command) -> None:
+        if inside := shell_reading.folder(c.raw):  # env -C: for this command only
+            before, self.cwd = self.cwd, Path(os.path.normpath(resolve(inside, self.cwd)))
+            self._one(c)
+            self.cwd = before
+        else:
+            self._one(c)
+
+    def _moves(self, c: _Command) -> None:
+        """Later commands run in the new directory. A cd that fails is assumed to succeed."""
+        target = c.words[0] if c.words else "~"
+        if c.exe == "popd":
+            new = self.pushed.pop() if self.pushed else self.cwd
+        elif target == "-" or "-" in c.args:
+            new = self.last
+        else:
+            new = Path(os.path.normpath(resolve(target, self.cwd)))
+        if c.exe == "pushd":
+            self.pushed.append(self.cwd)
+        self.last, self.cwd = self.cwd, new
+
+    def _one(self, c: _Command) -> None:
         self.before, self.printed = self.printed, " ".join(c.words) if c.exe in ("echo", "printf") else ""
-        if c.exe in ("cd", "pushd", "chdir"):
-            # Later commands run in the new directory. A failed cd is assumed to succeed: that errs on the safe side.
-            target = c.words[0] if c.words else "~"
-            if target != "-":
-                self.cwd = Path(os.path.normpath(resolve(target, self.cwd)))
+        if c.exe in ("cd", "pushd", "popd", "chdir"):
+            self._moves(c)
             return
         if is_state(str(self.cwd), self.cwd):
             self.actions.append(("deny", "Agent 不能在 adss 的状态目录中执行命令"))
         if c.exe == "git":
-            self.actions += self.leaving.git(c, self.cwd, self.texts)
+            self.actions += self.leaving.git(c, self.cwd)
+        elif c.exe == "find" and (at := next((i for i, a in enumerate(c.args) if a in ("-exec", "-execdir") and Path((c.args[i + 1:] or [""])[0]).name == "git"), None)) is not None:
+            self.actions += self.leaving.git(_Command("", [w for w in c.args[at + 1:] if w not in ("+", ";")]), self.cwd)
         if c.exe != "git" or c.writes:
-            self.leaving.writes(c, self.cwd, c.exe in ("echo", "printf") or c.exe in ("cat", "tee", ":") and not c.reads and bool(self.docs or c.strings) and (c.exe != "cat" or not c.words))
+            given = self.docs or c.strings or c.exe == "tee" and c.op in ("|", "|&") and self.before
+            self.leaving.writes(c, self.cwd, c.exe in ("echo", "printf") or c.exe in ("cat", "tee", ":") and not c.reads and bool(given) and (c.exe != "cat" or not c.words))
         if c.exe == "eval" and c.args:
             self._nested(" ".join(c.args))
             return
@@ -276,7 +313,7 @@ class _Line:
             for t in self.texts:
                 self._nested(t.replace("\\n", "\n"))
         elif script:
-            self.actions += _run_script(script, self.cwd, self.depth, self.seen)
+            self.actions += _run_script(script, self.cwd, self.depth, self.seen, self.leaving)
 
     def _interpreter(self, c: _Command, in_skill: bool) -> None:
         """Code in another language. It can build any path, so a mention of a protected place is enough for a question."""

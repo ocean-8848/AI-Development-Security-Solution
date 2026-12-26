@@ -412,6 +412,48 @@ def test_a_field_that_does_nothing_is_refused_by_its_name(tmp_path, field):
         managed_baseline.load(f)
 
 
+# field -> (a value, the change goes into the field that holds it)
+DEEPER = {"login.claude_org": [], "login.chatgpt_workspace": [], "login.google_domains": [], "login.gateway": "https://ai-gw.example.com", "login.bedrock.region": "eu-west-1", "login.bedrock.organization": "o-other",
+          "login.bedrock.model_arns": ["arn:x"], "login.bedrock.guardrail_arn": "arn:y", "login.bedrock.vpc_endpoints": ["vpce-1"], "login.bedrock.admin_role_arn": "arn:z", "login.bedrock.allow_mantle": True,
+          "login.microsoft": {"tenant": "t", "policy": "p"}, "browser.extensions": ["b" * 32], "browser.sensitive_hosts": ["*://x.example"], "browser.block_ai_services": False, "browser.allowed_services": ["DeepSeek"],
+          "browser.blocked_urls": ["y.example"], "browser.allow_gemini": True, "browser.allow_copilot": True}
+
+
+def _deeper(tmp_path, *changes):
+    d = yaml.safe_load((ROOT / "examples/baseline.yaml").read_text("utf-8"))
+    for where, value in changes:
+        *way, last = where.split(".")
+        part = d
+        for k in way:
+            part = part.setdefault(k, {})
+        part[last] = value
+    return managed_baseline.load(_baseline(tmp_path, login=d["login"], browser=d["browser"]))
+
+
+def test_every_field_inside_login_and_browser_changes_a_file(tmp_path):
+    before = managed_baseline.build(_deeper(tmp_path))
+    for where, value in DEEPER.items():
+        assert managed_baseline.build(_deeper(tmp_path, (where, value))) != before, where
+    gateway = ("login.gateway", "https://ai-gw.example.com")
+    for change in (("login.codex_gateway", "https://codex.example.com/v1"), ("login.codex_token_env", "OTHER_TOKEN")):
+        assert managed_baseline.build(_deeper(tmp_path, gateway, change)) != managed_baseline.build(_deeper(tmp_path, gateway))
+        with pytest.raises(ValueError, match="login.gateway"):
+            _deeper(tmp_path, change)
+    assert {f"{k}.{x}" for k, v in managed_baseline.INSIDE.items() for x in v} == set(DEEPER) | {"login.codex_gateway", "login.codex_token_env", "login.bedrock", "login.microsoft.tenant", "login.microsoft.policy"}, "a new field needs a value above"
+
+
+@pytest.mark.parametrize("where", ["browser.sensitive_host", "login.gatway", "login.bedrock.guardrail", "login.microsoft.tenat"])
+def test_a_field_inside_login_or_browser_that_nobody_reads_is_refused(tmp_path, where):
+    with pytest.raises(ValueError, match=f"{where.rpartition('.')[0]} 中有未知的字段：{where.rpartition('.')[2]}。"):
+        _deeper(tmp_path, (where, "x"))
+
+
+@pytest.mark.parametrize("change", [("login.bedrock", "us-east-1"), ("login.microsoft", ["t"])])
+def test_a_value_in_place_of_fields_is_refused_by_its_name(tmp_path, change):
+    with pytest.raises(ValueError, match=f"{change[0]} 下面要写字段"):
+        _deeper(tmp_path, change)
+
+
 def test_what_codex_does_not_get_is_said_in_its_file_and_at_the_command(tmp_path, capsys):
     from tool_testing.commands import start
     f = _baseline(tmp_path, result_outlet="/etc/adss/outlet.yaml", tool_call_norms=NORMS)
@@ -431,7 +473,7 @@ def test_the_norms_for_tool_calls_go_to_the_computer(tmp_path):
     assert "tool-call-norms.yaml" not in out and "TOOL_CALL_NORMS" not in "".join(out.values())
 
 
-@pytest.mark.parametrize("value, says", [("/etc/adss/norms.yaml", "file 和 path"), ({"path": "/etc/adss/norms.yaml"}, "file 和 path"), (NORMS | {"path": "norms.yaml"}, "绝对路径"), (NORMS | {"path": '/etc/a"b'}, "绝对路径"),
+@pytest.mark.parametrize("value, says", [("/etc/adss/norms.yaml", "file 和 path"), ({"path": "/etc/adss/norms.yaml"}, "file 和 path"), (NORMS | {"path": "norms.yaml"}, "绝对路径"), (NORMS | {"path": '/etc/a"b'}, "绝对路径"), (NORMS | {"path": "/etc/adss/"}, "文件名"),
                                          (NORMS | {"file": "none.yaml"}, "找不到文件"), (NORMS | {"file": "b.yaml"}, "norms 列表"), ([], "file 和 path"), (NORMS | {"file": 7}, "file 和 path")])
 def test_norms_that_the_hook_could_not_read_stop_the_compilation(tmp_path, value, says):
     f = _baseline(tmp_path, tool_call_norms=value)
