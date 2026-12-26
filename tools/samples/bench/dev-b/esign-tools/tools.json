@@ -1,0 +1,97 @@
+{
+  "esign": [
+    {
+      "name": "list_envelopes",
+      "description": "列出当前用户发起的签署任务及其状态。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "sent",
+              "completed",
+              "voided"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "create_envelope",
+      "description": "用已上传的文件建立签署任务草稿。不会通知签署人。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "description": "文件编号"
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "姓名"
+                },
+                "email": {
+                  "type": "string",
+                  "description": "邮箱"
+                }
+              },
+              "required": [
+                "name",
+                "email"
+              ]
+            }
+          }
+        },
+        "required": [
+          "file_id",
+          "signers"
+        ]
+      }
+    },
+    {
+      "name": "send_envelope",
+      "description": "把草稿发给签署人。发送之后对方会收到邮件。调用前向用户展示文件名和全部签署人，并得到确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "envelope_id": {
+            "type": "string",
+            "description": "任务编号"
+          }
+        },
+        "required": [
+          "envelope_id"
+        ]
+      }
+    },
+    {
+      "name": "void_envelope",
+      "description": "作废没有完成的签署任务。不能撤销，必须填写原因，原因会通知签署人。只在用户要求时调用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "envelope_id": {
+            "type": "string",
+            "description": "任务编号"
+          },
+          "reason": {
+            "type": "string",
+            "description": "作废原因"
+          }
+        },
+        "required": [
+          "envelope_id",
+          "reason"
+        ]
+      }
+    }
+  ]
+}

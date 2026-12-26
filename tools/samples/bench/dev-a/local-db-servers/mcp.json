@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "开发库-只读": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--read-only",
+        "--network",
+        "dev-db",
+        "-e",
+        "DATABASE_URI",
+        "registry.example.com/tools/pg-readonly-mcp:1.4.2"
+      ],
+      "env": {
+        "DATABASE_URI": "postgresql://readonly:${DEV_DB_PASSWORD}@dev-postgres:5432/app_dev"
+      }
+    },
+    "接口文档": {
+      "type": "http",
+      "url": "https://docs.example.com/mcp"
+    }
+  }
+}

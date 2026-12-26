@@ -1,0 +1,76 @@
+{
+  "ci-runner": [
+    {
+      "name": "list_pipelines",
+      "description": "List recent pipelines for a project. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project path, e.g. team/api"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "1 to 50, default 10"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    {
+      "name": "get_job_log",
+      "description": "Return the last lines of a job log. The server masks CI variables. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "description": "Job ID"
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Default 200"
+          }
+        },
+        "required": [
+          "job_id"
+        ]
+      }
+    },
+    {
+      "name": "retry_job",
+      "description": "Run a failed job again. This uses runner minutes. Deploy jobs are rejected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "description": "Job ID"
+          }
+        },
+        "required": [
+          "job_id"
+        ]
+      }
+    },
+    {
+      "name": "cancel_pipeline",
+      "description": "Cancel a running pipeline. Other people may be waiting for it, so confirm with the user first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pipeline_id": {
+            "type": "string",
+            "description": "Pipeline ID"
+          }
+        },
+        "required": [
+          "pipeline_id"
+        ]
+      }
+    }
+  ]
+}
