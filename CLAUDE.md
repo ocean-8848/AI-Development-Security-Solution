@@ -10,8 +10,8 @@
 - 工具通过自己的 `other_tools.py` 使用另一个工具，而且只用对方 `api.py` 中的内容。必需的写进 `dependencies`，可选的写进 `optional-dependencies`。没有安装可选的工具时，命令说明缺少什么。
 - 常驻的、持有密钥的服务单独成包，不与运行不可信程序的工具放在一起。例子是 `credential-proxy` 和 `execution-isolation`。
 - 一个工具的测试放在它自己的 `tests/`。跨工具的测试在 `tools/tests/{integration,contracts,architecture}/`。
-- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不用作命令名。不用缩写。没有总命令，也不留旧命令的转发。
-- `tools/tests/architecture` 检查这些规则：写接口要知道是谁在操作；一张表只有一个模块写；模块之间没有循环导入；工具之间的循环只来自 `offboarding.py`，而且要写进测试的名单。
+- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不用作命令名，也不用 `gateplug`、`gwhooks` 这类缩写。没有总命令，也不留旧命令的转发。旧名和新名的对照在 `tools/migration.json`。
+- `tools/tests/architecture` 检查这些规则：写接口要知道是谁在操作；一张表只有一个模块写；模块之间没有循环导入；工具之间的循环只来自 `offboarding.py`，而且要写进测试的名单。它失败时先改产品代码；确实是例外时，写进测试的清单并说明理由。
 - 没有读完或看不懂的内容转人工，不算通过。每条检测规则有处置剧本。
 - 监测只用于安全：不做处罚流程和用途审查，不保存会话原文。MDM 指 Jamf 这类产品。
 
@@ -30,7 +30,7 @@
 | 工具的依赖和核心任务 | 各工具 `pyproject.toml` 的 `[tool.tool-map]` | `tools/README.md` 的工具表和依赖图；`tools/ci/check_isolation.py` 运行核心任务 |
 | 旧名和新名 | `tools/migration.json` | `tools/README.md` 的"从旧命令迁移" |
 | T、R、L、S 分级 | 第 01 章 4.2 节和第 5 节 | — |
-| 决策矩阵 | 第 07 章 4.0 节 | `trust_risk_matrix.py` 和交互工具由人同步，`check.mjs` 比较 |
+| 决策矩阵 | 第 07 章 4.0 节 | `tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py` 和交互工具由人同步，`check.mjs` 比较 |
 | 实物图和结构图的图标 | `handbook/tools/figures.mjs`、`objects.mjs` | `handbook/figures/*.svg`，禁止手工修改 |
 | 治理的 12 层：风险、方案、参考的产品、三条线 | `handbook/tools/layers.mjs` | 第 01 章 2.2 节和 2.4 节的表、分层治理地图 |
 | 风险的根本原因、根本的办法和只能减轻的办法 | `handbook/tools/layers.mjs` 的 `ROOTS` | 第 01 章 3.4 节 |
@@ -93,6 +93,7 @@ P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只�
 (cd tools && uv run python ci/check_isolation.py)
 ```
 
+- 最后一条把每个工具装进空环境，运行它的核心任务和它自己的测试。
 - 第一次构建前，在 `handbook/tools` 运行 `npm ci`。
 - 改了页面或图时，在浏览器中打开 `handbook/dist/index.html` 检查。
 - 给 `check.mjs` 增加规则时，先造一个应该失败的样本，确认它真的失败。
