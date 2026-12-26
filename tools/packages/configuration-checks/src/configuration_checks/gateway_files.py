@@ -15,7 +15,7 @@ from .compose_environment import environment
 from .deployment_boundary import ODD, kube_env, manifests
 from .untrusted_files import YAML, Other, read_text
 
-NAMES = ("STORE_MODEL_IN_DB", "DATABASE_URL")  # the variables that decide whether a part of the settings is in a database
+NAMES = ("STORE_MODEL_IN_DB", "DATABASE_URL", "DATABASE_HOST")  # the variables that decide whether a part of the settings is in a database
 
 
 class Place(NamedTuple):

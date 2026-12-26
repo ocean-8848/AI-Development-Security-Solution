@@ -1,5 +1,6 @@
 """K26 every pod that a manifest describes is checked, whatever the kind is called. A kind that cannot be read goes to a person."""
 import json
+import time
 
 import pytest
 import yaml
@@ -275,6 +276,30 @@ def test_ephemeral_containers_and_the_volumes_of_an_argo_template_are_checked(tm
     assert [f.rule for f in check(tmp_path, argo({"container": box(), "volumes": [{"name": "v", "hostPath": {"path": "/"}}]}), POLICY)] == ["B013"]
 
 
+# Whoever refers to a template may be the template itself, or another one that it refers to
+def looping(name, to, **more):
+    return doc("argoproj.io/v1alpha1", "WorkflowTemplate", flow(**more) | {"templates": [{"name": "loop", "steps": [[{"name": "s", "templateRef": {"name": to, "template": "build"}}]]}, {"name": "build", "container": box("")}]}, name=name)
+
+
+@pytest.mark.parametrize("names", [["lib"], ["a", "b"], ["a", "b", "c"]], ids=["itself", "two", "three"])
+def test_templates_that_only_refer_to_each_other_run_in_their_own_namespace(tmp_path, names):
+    ring = lambda **more: [looping(n, to, podMetadata=None, **more) for n, to in zip(names, [*names[1:], names[0]])]
+    assert check(tmp_path, *ring(), POLICY) == []
+    assert [(x.rule, "default" in x.evidence) for x in check(tmp_path, *ring())] == [("B017", True)] * len(names)
+    f = [x for x in check(tmp_path, *ring(automountServiceAccountToken=True), POLICY) if x.rule == "B020"]
+    assert len(f) == len(names)
+
+
+def test_a_template_that_refers_to_itself_changes_no_other_pods(tmp_path):
+    assert check(tmp_path, looping("lib", "lib"), POLICY) == []
+    # a cluster template is used by a template that refers to itself, and by a workflow in another namespace
+    both = looping("lib", "lib") | {"metadata": {"name": "lib", "namespace": "x"}}
+    both["spec"]["templates"].append({"name": "c", "steps": [[{"name": "s", "templateRef": {"name": "shared", "template": "build", "clusterScope": True}}]]})
+    both["spec"].pop("podMetadata"), both["spec"].pop("automountServiceAccountToken")
+    f = check(tmp_path, both, CLUSTER_LIB | {"metadata": {"name": "shared"}}, uses_lib({"name": "shared", "clusterScope": True}, {"namespace": "y"}))
+    assert {x.evidence.split()[-1] for x in f if x.rule == "B017" and "/shared" in x.evidence} == {"x", "y"}
+
+
 # ---------- limits, and the files next to the workloads ----------
 
 def test_a_small_file_that_repeats_its_pods_does_not_stall_the_check(tmp_path):
@@ -282,6 +307,15 @@ def test_a_small_file_that_repeats_its_pods_does_not_stall_the_check(tmp_path):
     (tmp_path / "bomb.yaml").write_text("\n".join(["apiVersion: example.com/v1", "kind: X", "metadata: {name: b}", *lines]))
     f = deployment_boundary.check(tmp_path)[0]
     assert len(f) < 5000 and [x.evidence for x in f if x.rule == "B028"] == [f"X/b: Pod 超过 {kubernetes_pods.MOST} 个，没有全部检查"]
+
+
+def test_many_workflows_with_many_policies_do_not_stall_the_check():
+    lib = doc("argoproj.io/v1alpha1", "WorkflowTemplate", flow() | {"templates": [{"name": f"t{i}", "container": box("")} for i in range(100)]}, name="lib")
+    users = [doc("argoproj.io/v1alpha1", "Workflow", {"workflowTemplateRef": {"name": "lib"}}, name=f"w{i}") for i in range(300)]
+    policies = [doc("networking.k8s.io/v1", "NetworkPolicy", {"podSelector": {}, "policyTypes": ["Egress"], "egress": []}, name=f"p{i}") for i in range(300)]
+    start = time.perf_counter()
+    assert deployment_boundary.kubernetes([(d, "f", "") for d in (lib, *users, *policies)]) == []
+    assert time.perf_counter() - start < 2
 
 
 @pytest.mark.parametrize("field", ["leaderTemplate", "workerTemplate"])
@@ -347,3 +381,87 @@ def test_a_policy_of_another_shape_does_not_end_the_check(tmp_path, change):
     assert [x.file for x in f if x.rule == "B000"] == ["odd.yaml"] and "B010" in {x.rule for x in f}
     r = repository_review.scan(tmp_path)
     assert "B010" in {x["rule"] for x in r["findings"]} and "odd.yaml" in str(r["unchecked"])
+
+
+def test_a_kustomization_in_a_kustomization_is_not_opened(tmp_path):
+    text = yaml.safe_dump(kustomization(patches=[{"patch": inline({"template": template(BAD)})}]))
+    for _ in range(7):
+        rows = ["- patch: &a |", *("    " + line for line in text.splitlines()), *["- patch: *a"] * 6]
+        text = "\n".join(["apiVersion: kustomize.config.k8s.io/v1beta1", "kind: Kustomization", "patches:", *rows, ""])
+    (tmp_path / "kustomization.yaml").write_text(text)
+    start = time.perf_counter()
+    f = deployment_boundary.check(tmp_path)[0]
+    assert time.perf_counter() - start < 2 and [(x.rule, x.severity) for x in f if x.rule[0] == "B"] == [("B028", MED)] * 7
+
+
+def test_the_patches_of_a_kustomization_have_a_limit(tmp_path):
+    change = "\n".join("    " + x for x in inline({"template": {"spec": {"containers": [{"name": f"c{i}", **BAD} for i in range(20)]}}}).splitlines())
+    (tmp_path / "kustomization.yaml").write_text("\n".join(["patches:", "- patch: &a |", change, *["- patch: *a"] * 3000]))
+    start = time.perf_counter()
+    f = deployment_boundary.check(tmp_path)[0]
+    assert time.perf_counter() - start < 5 and [f"超过 {kubernetes_pods.MOST} 个" in x.evidence for x in f if x.rule == "B028"] == [True] and "B010" in {x.rule for x in f}
+
+
+ROOT = {"securityContext": {"runAsNonRoot": False, "runAsUser": 0}}
+
+
+@pytest.mark.parametrize("pod,rule", [({"automountServiceAccountToken": True}, "B020"), ({"serviceAccountName": "admin"}, "B028"), ({"serviceAccount": "admin"}, "B028"), (ROOT, "B006"), ({"securityContext": {"runAsUser": 0}}, "B006")])
+@pytest.mark.parametrize("more", [{}, {"containers": [{"name": "c"}]}], ids=["", "container"])
+def test_a_patch_of_the_settings_of_a_pod_is_reported(tmp_path, pod, rule, more):
+    for change in (inline({"template": {"spec": pod | more}}), yaml.safe_dump(doc("v1", "Pod", pod | more)), yaml.safe_dump(doc("batch/v1", "CronJob", {"jobTemplate": {"spec": {"template": {"spec": pod | more}}}})),
+                   yaml.safe_dump(doc("serving.kserve.io/v1beta1", "InferenceService", {"predictor": pod | more}))):
+        f = check(tmp_path, kustomization(patches=[{"patch": change}]), DEPLOYMENT, POLICY)
+        assert [x.rule for x in f] == [rule] and "patches[0]" in f[0].evidence
+
+
+@pytest.mark.parametrize("change", [{"template": {"metadata": {"labels": {"app": "b"}}}}, {"template": {"metadata": {"labels": {"app": "b"}}, "spec": {"containers": [{"name": "c"}]}}}])
+def test_a_patch_of_the_labels_of_a_pod_goes_to_a_person(tmp_path, change):
+    assert [x.rule for x in check(tmp_path, kustomization(patches=[{"patch": inline(change)}]), DEPLOYMENT, POLICY)] == ["B028"]
+
+
+def test_a_patch_of_the_settings_of_a_workflow_goes_to_a_person(tmp_path):
+    of = lambda change: [x.rule for x in check(tmp_path, kustomization(patches=[{"patch": yaml.safe_dump(doc("argoproj.io/v1alpha1", "Workflow", change))}]), DEPLOYMENT, POLICY)]
+    assert of({"serviceAccountName": "admin"}) == of({"podSpecPatch": "hostNetwork: true"}) == ["B028"] and of({"ttlStrategy": {"secondsAfterCompletion": 60}}) == []
+
+
+@pytest.mark.parametrize("change", [
+    {"automountServiceAccountToken": False}, {"automountServiceAccountToken": False, "serviceAccountName": "web"}, {"securityContext": {"runAsNonRoot": True, "runAsUser": 1000, "fsGroup": 1000}},
+    {"nodeSelector": {"disk": "ssd"}}, {"containers": [{"name": "c", "image": "x/app:1.2.4"}]}], ids=["token", "account", "user", "node", "image"])
+def test_a_patch_that_weakens_nothing_is_quiet(tmp_path, change):
+    d = {"template": {"metadata": {"annotations": {"a": "b"}}, "spec": change}}
+    assert check(tmp_path, kustomization(patches=[{"patch": inline(d)}]), DEPLOYMENT, POLICY) == []
+
+
+def test_the_workers_of_kserve_as_root_are_reported(tmp_path):
+    runtime = RUNTIME | {"spec": {**RUNTIME["spec"], "workerSpec": spec()}}
+    assert [(x.rule, "predictor.workerSpec" in x.evidence) for x in check(tmp_path, isvc({"runtime": "vllm"}, workerSpec=ROOT), runtime, POLICY)] == [("B006", True)]
+
+
+def doubling(n, text=""):
+    return "\n".join([f"    apiVersion: apps/v1\n    kind: Deployment\n    metadata: {{name: w{text}}}\n    a0: &a0 []", *[f"    a{i + 1}: &a{i + 1} [*a{i}, *a{i}]" for i in range(n)]])
+
+
+@pytest.mark.parametrize("rows", [["- &p", "  patch: |", doubling(15), *["- *p"] * 400], [x for i in range(100) for x in ("- patch: |", doubling(14, i))]])
+def test_patches_without_a_pod_do_not_stall_the_check(tmp_path, rows):
+    (tmp_path / "kustomization.yaml").write_text("\n".join(["patches:", *rows, ""]))
+    start = time.perf_counter()
+    f = deployment_boundary.check(tmp_path)[0]
+    assert time.perf_counter() - start < 10 and any("没有全部检查" in x.evidence for x in f if x.rule == "B028")
+
+
+def test_fifty_ordinary_patches_are_all_read(tmp_path):
+    (tmp_path / "kustomization.yaml").write_text(yaml.safe_dump({"patches": [{"patch": inline({"replicas": i})} for i in range(50)]}))
+    assert deployment_boundary.check(tmp_path)[0] == []
+
+
+@pytest.mark.parametrize("egress", ["x", 5, [{"to": "x"}]])
+def test_a_bad_policy_does_not_hide_a_workload_in_the_same_file(tmp_path, egress):
+    odd = doc("networking.k8s.io/v1", "NetworkPolicy", {"podSelector": {"matchLabels": {"no": "one"}}, "policyTypes": ["Egress"], "egress": egress}, namespace="x")
+    f = check(tmp_path, odd, doc("apps/v1", "Deployment", {"template": template(BAD)}, namespace="x"))
+    assert {"B000", "B010"} <= {x.rule for x in f}
+
+
+@pytest.mark.parametrize("entry,far", [("gitlab.corp.example/a/b.git", True), ("git.example.com/a/b//base", True), ("host.example:a/b.git", True), ("../base", False), ("./a.b/c.yaml", False), ("deploy.yaml", False)])
+def test_a_resource_on_another_git_host_goes_to_a_person(tmp_path, entry, far):
+    (tmp_path / "kustomization.yaml").write_text(yaml.safe_dump({"resources": [entry]}))
+    assert [x.rule for x in deployment_boundary.check(tmp_path)[0]] == ["B028"] * far

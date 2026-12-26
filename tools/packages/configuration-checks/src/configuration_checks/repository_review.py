@@ -162,6 +162,7 @@ class Folder:
                 f += more
             if manifests or kind == "Compose":
                 for img, env, cmd, name, ln, complete, unread in gateway_configuration.running(d, text, place):
+                    img = component_versions.expand(img, gateway_configuration.host_values(place)) if kind == "Compose" else img
                     if gateway_configuration.GATEWAY_IMAGE.search(img):
                         # deploy and gwaudit both report a sample password; the versions come from the vulnerability data
                         f += [x for x in gateway_configuration.image(img, env, rel, name, ln, cmd, complete, {"malicious": [], "minimum": "", "data": self.data}, unread) if x.rule not in ("G021", "G022")]
