@@ -7,6 +7,7 @@ from fastmcp import Client
 
 from inspection_runtime.state_store import db
 from security_policies import tool_call_policy
+from security_policies.model_review import Judgement
 from security_policies.tool_call_policy import ToolPolicy
 from tool_gateway import call_gateway
 from tool_testing.answers import KNOWN
@@ -49,7 +50,9 @@ def test_an_agent_does_not_replace_a_registration(policy, person, monkeypatch): 
     async def fetch(_):
         return {"mail": [{"name": "send", "description": "Send an e-mail.", "inputSchema": {"type": "object"}}]}
     monkeypatch.setattr(call_gateway, "fetch_tools", fetch)
-    argv = ("tool-gateway", "policy", "pin", "examples/tool-call-policy.yaml", "--llm", "off")
+    argv = ("tool-gateway", "policy", "pin", "examples/tool-call-policy.yaml")
+    assert person(*argv, "--llm", "off", tty=False)[0] == 2 and call_gateway.read_pins(policy) == {}, "no model looked at the tools, so a person does"
+    monkeypatch.setattr("component_trust.component_scan.judge", lambda kind, files: (Judgement(verdict="benign", summary="ok", findings=[]), "fake"))
     assert person(*argv, tty=False)[0] == 0 and person(*argv, tty=False)[0] == 0, "the first registration, and the same one again"
     pins = call_gateway.read_pins(policy)
     pins["mail"]["send"] = "another"

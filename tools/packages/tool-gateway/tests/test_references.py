@@ -72,7 +72,7 @@ def test_claimed_levels_are_in_the_log(person, monkeypatch):
         return {"mail": [{"name": "send", "description": "Send an e-mail.", "inputSchema": {"type": "object"}}]}
     monkeypatch.chdir(TOOLS)
     monkeypatch.setattr(call_gateway, "fetch_tools", fetch)
-    assert person("tool-gateway", "policy", "pin", "examples/tool-call-policy.yaml", "--llm", "off", tty=False)[0] == 0
+    assert person("tool-gateway", "policy", "pin", "examples/tool-call-policy.yaml", "--llm", "off", types=["pin"])[0] == 0
     e = next(e for e in call_gateway.Audit().read() if e["event"] == "pin")
     assert e["claims"]["pay.refund"] == "T2" and "mail.read_inbox" not in e["claims"] and e["user"]
 

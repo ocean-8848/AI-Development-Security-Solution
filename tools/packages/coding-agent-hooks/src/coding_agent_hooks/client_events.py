@@ -159,20 +159,29 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
     return _with_reports(result, reasons, reports)
 
 
+RULES_ONLY = "组件只用规则检查过，没有让大模型判断"
+
+
 def _with_reports(result: str, reasons: list[str], reports: list) -> tuple[str, str]:
     """The decision after the scans. A copy that somebody approved passes, unless it has something in .git: the fingerprint does not cover that."""
     from inspection_runtime.data_types import Verdict
     rank = {"allow": 0, "ask": 1, "deny": 2}
+    rules_only = False
     approved = {v["digest"] for v in components().lock_load().values()} if reports else set()
     for r in reports:
         if r.verdict == Verdict.PASS or r.digest in approved and not any(".git" in Path(f.file).parts for f in r.findings):
+            continue
+        # --llm off is a choice for speed: then the rules decide, and the message says that they did it alone
+        full, r = r, components().by_rules(r)
+        rules_only |= full != r
+        if r.verdict == Verdict.PASS:
             continue
         result = max(result, "deny" if r.verdict == Verdict.REJECT else "ask", key=rank.get)
         top = sorted(r.findings, key=lambda f: -f.severity)[:3]
         # Rule titles only: evidence is attacker text and must not reach the model through this message.
         what = "；".join(f"{f.rule} {f.title if f.engine == 'rules' else '大模型判定有风险'}（{f.file}:{f.line}）" for f in top) or "；".join(r.gaps[:2])
         reasons.append(f"扫描裁决 {r.verdict.name}：{what}。用 component-trust scan 查看详情")
-    return result, "\n".join(dict.fromkeys(reasons))
+    return result, "\n".join(dict.fromkeys([*reasons, *([RULES_ONLY] if rules_only else [])]))
 
 
 def standard_state() -> str:
@@ -198,7 +207,7 @@ def _components_state(cwd: Path) -> str:
     for s in found:
         if s["state"] == "ok":
             continue
-        r = components().scan_path(s["path"], "skill", "off")  # rules only: start-up must stay fast
+        r = components().by_rules(components().scan_path(s["path"], "skill", "off"))  # rules only: start-up must stay fast
         if s["state"] == "changed" or r.verdict == Verdict.REJECT:
             lines.append(f"- {printable(s['path'].name, 64)}：{'内容与登记版本不一致' if s['state'] == 'changed' else '未登记'}，规则扫描 {r.verdict.name}")
     return "以下已安装的 Skill 需要复核，复核前不要使用：\n" + "\n".join(lines[:20]) if lines else ""
@@ -344,6 +353,8 @@ def main(client: str, llm: str) -> int:
         except Exception as e:  # noqa: BLE001 - it only writes down; the check above has its answer
             _fault(e, client, "note_actions", "continue")
         if not d or d[0] == "allow":
+            if d and d[1] == RULES_ONLY:
+                print(json.dumps({"systemMessage": f"ADSS：{RULES_ONLY}"}, ensure_ascii=False))
             return 0  # no decision: the normal permission flow continues
         decision, reason = d
         if client == "codex" and decision == "ask":

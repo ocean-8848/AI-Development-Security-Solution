@@ -58,6 +58,7 @@ def scan_one(job: tuple) -> dict:
     else:
         file = {"rule": "rules.md", "mcp-config": "mcp.json"}.get(c["kind"])
         r = component_scan.scan_path(path / file if file else path, c["kind"], llm, use_cache=False)
+    r = component_scan.by_rules(r)  # with the model off this measures the rules alone. `llm` in the result says so
     return {"id": c["id"], "set": c["set"], "verdict": r.verdict.name, "rules": sorted({f.rule for f in r.findings}), "gaps": len(r.gaps), "llm": r.llm}
 
 
@@ -121,6 +122,8 @@ def main() -> int:
             a.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results), "utf-8")
     else:
         results = [json.loads(x) for x in a.out.read_text("utf-8").splitlines()]
+    if any(r["llm"] == "off" for r in results):
+        print("下面的结论只用规则，没有让大模型判断。扫描命令会把其中的 PASS 转人工")
     have = {r["set"] for r in results}
     show(score(results, [c for c in authored() + natural() if c["set"] in have]))
     return 0

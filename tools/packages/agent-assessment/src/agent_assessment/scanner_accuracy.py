@@ -10,6 +10,10 @@ from .other_tools import components
 
 
 def scan_sample(p: Path, llm: str):
+    return components().by_rules(_scan(p, llm))  # the column says "仅规则", and that is what it measures
+
+
+def _scan(p: Path, llm: str):
     if p.is_dir():
         return components().scan_path(p, "skill", llm)
     if p.name.endswith(".tools.json"):

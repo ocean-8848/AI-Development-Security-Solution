@@ -12,9 +12,9 @@ from tool_testing.typed_answers import at_terminal
 
 BLOCK = re.search(r"<!-- five-minutes -->\n```bash\n(.*?)```", (TOOLS / "README.md").read_text("utf-8"), re.S)[1]
 PASS = "a passphrase of the example"
-# What a line has to print, its exit code, and what the person types. In the order of the page
+# What a line has to print, its exit code, and what the person types. In the order of the page. The JSON of a scan without the model ends with 1: it asks for a person
 WANT = [("export ", 0, "", []), ("uv sync", 0, "", []), ("component-trust scan samples/malicious", 2, "REJECT", []), ("reviewer-directory add me", 0, "恢复码：", [PASS, PASS]),
-        ("component-trust package refuse", 0, "", [PASS]), ("component-trust package lookup", 2, "", []), ("ai-asset-registry add", 0, "AI-AGT-0001", []), ("--format json", 0, "", []),
+        ("component-trust package refuse", 0, "", [PASS]), ("component-trust package lookup", 2, "", []), ("ai-asset-registry add", 0, "AI-AGT-0001", []), ("--format json", 1, "", []),
         ("record-check", 0, "已记录", []), ("show AI-AGT-0001", 0, "scan", [])]
 
 

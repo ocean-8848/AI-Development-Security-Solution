@@ -13,7 +13,7 @@ def scan(tmp_path, files, scripts=None):
         (d / name).parent.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(text)
     r = component_scan.scan_path(d, "package", "off", use_cache=False)
-    return r.verdict, {f.rule for f in r.findings}
+    return component_scan.by_rules(r).verdict, {f.rule for f in r.findings}
 
 
 BAD = {

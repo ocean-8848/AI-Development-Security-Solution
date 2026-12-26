@@ -117,6 +117,8 @@ def run(args):
     print(f"批次 {batch} · {len({r['client'] for r in rows})} 类产品或痕迹 · {len(rows)} 条观察 · 部分覆盖")
     for r in rows:
         print(r['status'], r['key'], r['scan'], ','.join(r['rules']))
+    if args.skill_dir:
+        print('Skill 只用规则检查，没有让大模型判断')
     for x in report['problems']:
         print('没有检查', x['kind'], x['item'], x['reason'])
     if args.console:

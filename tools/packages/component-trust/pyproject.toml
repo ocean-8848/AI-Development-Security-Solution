@@ -23,7 +23,7 @@ component-trust = "component_trust.cli:main"
 [tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
 core-task = "扫描 Skill，给出裁决"
 steps = [
-  { run = ["scan", "{tools}/samples/benign/changelog", "--llm", "off"], says = "PASS" },
+  { run = ["scan", "{tools}/samples/benign/changelog", "--llm", "off"], exit = 1, says = "没有让大模型判断" },
   { run = ["scan", "{tools}/samples/malicious/env-exfil", "--llm", "off"], exit = 2, says = "REJECT" },
 ]
 

@@ -1072,6 +1072,7 @@
   "adss.version_check",
   "adss/mr-audit",
   "adss:allow-secret",
+  "adss:hash",
   "adss:kind",
   "adss:level",
   "adss:reviewer",

@@ -26,7 +26,7 @@ from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.redaction import redact_sensitive
 from security_policies.text_security import near
-from .component_scan import scan_path
+from .component_scan import NOT_JUDGED, scan_path
 from .other_tools import assets, isolation
 from .quarantined_install import SKILL_DIRS, lock_load, lock_put
 
@@ -447,14 +447,20 @@ def listing() -> list[dict]:
         return [{**r, "report": json.loads(r["report"])} for r in rows(c.execute("SELECT * FROM reg ORDER BY name, submitted"))]
 
 
+def _model_hash(said: object, properties: list[dict]) -> dict:
+    if isinstance(said, str) and re.fullmatch(r"[0-9a-fA-F]{64}", said):
+        return {"hashes": [{"alg": "SHA-256", "content": said.lower()}], "properties": properties}
+    return {"properties": [*properties, {"name": "adss:hash", "value": "没有记录" if said in (None, "") else "卡片中的 sha256 不是 64 位十六进制，没有采用"}]}
+
+
 def bom() -> dict:
-    """CycloneDX 1.6: published components, approved models and their hashes."""
+    """CycloneDX 1.6: published components with their hashes, and approved models with the `sha256` of the asset card. A model without one says so: nobody can tell which file it is."""
     comp = [{"type": "library", "bom-ref": f"skill:{r['name']}@{r['version']}", "name": r["name"], "version": r["version"],
              "publisher": r["publisher"], "hashes": [{"alg": "SHA-256", "content": r["digest"]}],
              "properties": [{"name": "adss:kind", "value": "skill"},
                             {"name": "adss:reviewer", "value": r["reviewer"]}]} for r in listing() if r["state"] == "published"]
     comp += [{"type": "machine-learning-model", "bom-ref": a["id"], "name": a["name"], "version": str(a["card"].get("version", "")),
-              "properties": [{"name": "adss:level", "value": a["level"]}]}
+              **_model_hash(a["card"].get("sha256"), [{"name": "adss:level", "value": a["level"]}])}
              for a in assets().listing() if a["type"] == "model" and assets().approved(a["id"])]
     return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "metadata": {"timestamp": now_iso()}, "components": comp}
 
@@ -523,7 +529,7 @@ def arguments(p) -> None:
             print("\n".join(sync()) or "没有需要移除的组件")
         elif a.action == "rescan":
             bad = rescan()
-            print(json.dumps(bad, ensure_ascii=False) if bad else "全部通过")
+            print(json.dumps(bad, ensure_ascii=False) if bad else f"规则没有发现新的问题。{NOT_JUDGED}")
             return 2 if bad else 0
         elif a.action == "bom":
             print(json.dumps(bom(), ensure_ascii=False, indent=2))

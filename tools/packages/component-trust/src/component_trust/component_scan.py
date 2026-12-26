@@ -6,6 +6,7 @@ import os
 import re
 import time
 import zlib
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from urllib.parse import quote
@@ -50,6 +51,7 @@ _JS_SPLIT = re.compile(r"""(["'`])\s*\+\s*["'`]""")
 _JS_ESCAPE = re.compile(r"\\u\{?([0-9a-fA-F]{2,6})\}?|\\x([0-9a-fA-F]{2})")
 # Packages that are known to fetch their program while they are installed, and from where. It changes the words of a finding, never the result: anybody can give a package this name.
 KNOWN_DOWNLOADS = {"esbuild": ("registry.npmjs.org",), "puppeteer": ("storage.googleapis.com",), "cypress": ("download.cypress.io",), "electron": ("github.com",)}
+NOT_JUDGED = "没有让大模型判断"
 _CAREFUL = "同一文件既从网络读取，又能执行代码或启动程序"
 
 
@@ -277,8 +279,12 @@ def _scan_file(p: Path, rel: str, component: str, report: Report, at_install: bo
 # ---------- LLM ----------
 
 def review_component(report: Report, files: dict[str, str], mode: str) -> None:
-    """mode: on (unavailable => review) or off. The judge adds findings; it never removes one."""
-    if mode == "off" or not files:
+    """mode: on (unavailable => review) or off (review as well: the model finds what no rule can say). The judge adds findings; it never removes one.
+    Without `files` there is nothing that the model would have read, so nothing was left out."""
+    if not files:
+        return
+    if mode == "off":
+        report.gaps.append(NOT_JUDGED)
         return
     batches, cur, size = [], {}, 0
     for name, text in files.items():
@@ -314,6 +320,11 @@ def review_component(report: Report, files: dict[str, str], mode: str) -> None:
             report.findings.append(Finding("LLM-other", sev, printable(j.summary, 200), "-", 1, "", "SCM-03", "llm"))
 
 
+def by_rules(report: Report) -> Report:
+    """The same report as an answer to "what do the rules say". For a caller that never asks the model, on purpose: it has to say so in its own output."""
+    return replace(report, gaps=[g for g in report.gaps if g != NOT_JUDGED])
+
+
 # ---------- directories ----------
 
 def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: bool = True) -> Report:
@@ -335,7 +346,8 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     else:
         files, complete = _read_directory(path, component, programs, others, report)
     files = dict(sorted(files.items(), key=lambda kv: (Path(kv[0]).name not in ("SKILL.md", "package.json"), kv[0])))
-    review_component(report, files, llm)
+    if component != "readme" or llm != "off":  # see `arguments`: the model is not meant to read these, and `show` says that only the rules did
+        review_component(report, files, llm)
     if report.llm != "unavailable" and complete:
         state_files.write(json.dumps(report.to_dict(), ensure_ascii=False), "cache", cache.name)
     return report
@@ -440,7 +452,7 @@ ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
 
 def show(r: Report) -> None:
     v = r.verdict.name
-    print(f"{ICON[v]} {v}  {r.kind}  {printable(r.target)}")
+    print(f"{ICON[v]} {v}  {r.kind}  {printable(r.target)}{'  （只用规则，说明文件不交给大模型）' if r.kind == 'readme' and r.llm == 'off' else ''}")
     if r.kind == COVERAGE:
         for k, name in instruction_files.NAMES.items():
             some = [printable(p) for p in r.covered if instruction_files.kind_of(p) == k]
@@ -473,16 +485,22 @@ def sarif(reports: list[Report], root: Path) -> dict:
                 uri = path.name
             results.append({"ruleId": f.rule, "level": level[int(f.severity)], "message": {"text": f"{f.title}：{f.evidence}（{f.control}）"},
                             "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(uri)}, "region": {"startLine": f.line}}}]})
-    more = {"properties": {"instructionFiles": c.covered, "skippedDirectories": c.skipped}} if (c := next((r for r in reports if r.kind == COVERAGE), None)) else {}
+    said = {"instructionFiles": c.covered, "skippedDirectories": c.skipped} if (c := next((r for r in reports if r.kind == COVERAGE), None)) else {}
+    if notes := _gaps(reports):  # a list of results without a line about the rest would read like a pass
+        said["notChecked"] = notes
+    more = {"properties": said} if said else {}
     return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results, **more}]}
 
 
+def _gaps(reports: list[Report]) -> list[str]:
+    return [f"{r.target}：{g}" if len(reports) > 1 else g for r in reports for g in r.gaps]
+
+
 def combined(path: Path, reports: list[Report]) -> dict:
     """One result for the whole path, in the form of every check. `reports` has the parts: digest, verdict and gaps of each target."""
-    several = len(reports) > 1
     return outcome(str(path), max((r.verdict for r in reports), default=Verdict.PASS), [f for r in reports for f in r.findings],
-                   [f"{r.target}：{g}" if several else g for r in reports for g in r.gaps], reports=[r.to_dict() for r in reports])
+                   _gaps(reports), reports=[r.to_dict() for r in reports])
 
 
 def arguments(p) -> None:
@@ -508,7 +526,7 @@ def arguments(p) -> None:
         else:
             targets = discover(a.path, skipped := [])
             cover = [coverage(a.path, targets, skipped, a.no_instruction_files)]
-        # A README is for people, and there are many of them: rules only, no model
+        # A README is for people, and there are many of them: rules only, no model, also with --llm on. So "off" leaves nothing out here, and no person is asked for each one
         reports = [scan_path(path, kind, "off" if kind == "readme" else a.llm, not a.no_cache) for path, kind in targets] + cover
         if a.format == "json":
             print(json.dumps(combined(a.path, reports), ensure_ascii=False, indent=2))

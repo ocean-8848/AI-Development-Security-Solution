@@ -55,7 +55,7 @@ def test_every_program_starts_from_another_folder(installed, tmp_path, env):
         assert (r.returncode, r.stderr) == (0, "") and program in r.stdout, program
     # These read the data files of several packages
     good = TOOLS / "samples/benign/changelog"
-    for words, said in ((("component-trust", "scan", good, "--llm", "off"), "PASS"), (("incident-response", "detection", "run"), "0 条新告警"),
+    for words, said in ((("component-trust", "scan", good, "--llm", "off"), "没有让大模型判断"), (("incident-response", "detection", "run"), "0 条新告警"),
                         (("development-review", "coding-standard", "compile", "--out", tmp_path / "out"), ""), (("configuration-checks", "runtime"), "")):
         r = run(installed[0] / words[0], *words[1:], cwd=tmp_path, env=env)
         assert "Traceback" not in r.stderr and r.returncode in (0, 1, 2) and said in r.stdout, (words, r.stderr)

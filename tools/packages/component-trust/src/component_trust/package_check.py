@@ -16,7 +16,7 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.bounded_download import PackageError
 from inspection_runtime.cli_support import llm_option
-from inspection_runtime.data_types import Report, Verdict, printable
+from inspection_runtime.data_types import Report, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
 from security_policies.package_reference import exact, package_name, split_spec
 from . import package_fetch
@@ -98,8 +98,6 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
     with db(SCHEMA) as con:
         if digest and con.execute("SELECT 1 FROM package_content_verdicts WHERE package=? AND version=? AND source=? AND digest NOT IN (?,'')", (package, version, source, digest)).fetchone():
             r.gaps.append("同一来源的同一版本以前是另一份内容。由人核对为什么变了")
-    if llm == "off" and r.verdict == Verdict.PASS:
-        r.gaps.append("没有让大模型判断")
     reasons = sorted({f"{f.rule} {f.title}" for f in r.findings if f.severity > 1}) + [printable(g) for g in r.gaps[:10]]
     with db(SCHEMA) as con:
         con.execute("INSERT OR REPLACE INTO package_content_verdicts VALUES(?,?,?,?,?,?,?,?,?)", (package, version, digest, source, r.verdict.name, canonical(reasons), r.llm, revision(), time.time()))

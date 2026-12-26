@@ -69,7 +69,7 @@ def render(params, console=False):
                 add([*describe(key), a['device'], a['client'], STATUS[a['status']], len(d['impact'][key])],
                     url(asset=key, batch=selected))
     elif view == 'components':
-        heads = ['组件与指纹前 12 位', '设备', '客户端', '企业策略', '静态检查', '规则编号']
+        heads = ['组件与指纹前 12 位', '设备', '客户端', '企业策略', '静态检查（只用规则）', '规则编号']
         for a in assets:
             key = a['key']
             if key.split(':')[0] in CODE:
