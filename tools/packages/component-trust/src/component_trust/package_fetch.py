@@ -21,7 +21,7 @@ from inspection_runtime.data_types import Finding, Severity
 MAX_DOWNLOAD = 50_000_000
 MAX_UNPACKED = 200_000_000
 NEW_DAYS = 30
-
+SOURCES = {"npm": "https://registry.npmjs.org", "pypi": "https://pypi.org"}
 
 
 def _unpack(data: bytes, filename: str, dest: Path) -> None:
@@ -49,14 +49,14 @@ def fetch(eco: str, name: str, version: str | None, dest: Path) -> tuple[str, st
     ref = f"{eco}:{name}"
     try:
         if eco == "npm":
-            meta = json.loads(download(f"https://registry.npmjs.org/{name.replace('/', '%2F')}", 80_000_000))
+            meta = json.loads(download(f"{SOURCES['npm']}/{name.replace('/', '%2F')}", 80_000_000))
             version = version or meta["dist-tags"]["latest"]
             dist = meta["versions"][version]["dist"]
             url, created = dist["tarball"], meta["time"]["created"]
             algo, want = dist["integrity"].split()[0].split("-", 1)
             check = lambda d: base64.b64encode(hashlib.new(algo, d).digest()).decode() == want
         else:
-            meta = json.loads(download(f"https://pypi.org/pypi/{name}/json", 80_000_000))
+            meta = json.loads(download(f"{SOURCES['pypi']}/pypi/{name}/json", 80_000_000))
             version = version or meta["info"]["version"]
             files = meta["releases"][version]
             pick = next((f for f in files if f["packagetype"] == "sdist"), files[0])

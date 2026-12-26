@@ -34,7 +34,7 @@ DISTRIBUTION = {"yaml": "pyyaml", "jwt": "pyjwt", "PIL": "pillow"}
 SHARED_TABLES = {t: "conversation_records.conversation_sessions" for t in ("sess", "sess_heads", "sess_seen", "sess_turns", "sess_records", "sess_calls", "sess_withheld", "intents", "evidence")} | \
     {t: "execution_control.agent_stop" for t in ("gate_killed", "gate_running", "gate_stops", "gate_order", "killed")} | {"stop_reasons": "execution_control.stop_reasons"} | \
     {t: "human_approval.reviewers" for t in ("people", "login_failures", "owner_exceptions")} | {"payment_addresses": "security_policies.generated_code_inspection"} | {"statements": "inspection_runtime.state_store"} | \
-    {t: "inspection_runtime.result_outlet" for t in ("result_outbox", "result_findings")}
+    {t: "inspection_runtime.result_outlet" for t in ("result_outbox", "result_findings", "result_outlet_trouble")}
 
 
 def bare(requirement: str) -> str:

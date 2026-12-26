@@ -2,9 +2,15 @@ import pytest
 
 from endpoint_inventory import snapshot_history
 from security_dashboard.read_only_console import page
+from tool_testing.people import seed
 
 KEY = 'mcp:docs@1'
 ASSET = dict(client='Cursor', kind='mcp', name='docs', version='1')
+
+
+@pytest.fixture(autouse=True)
+def staff():
+    seed("sec", "sec", "security", "1", "correct horse battery")
 
 
 def batch(state='complete', present=True):

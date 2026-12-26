@@ -14,15 +14,17 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from human_approval import reviewers
 from inspection_runtime import result_outlet
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, rows
-from .merge_request_audit import HEAD, code, last_of, markdown
+from .merge_request_audit import HEAD, accepted, code, last_of, markdown, unfinished
 from .repository_history import run_git
 
 MARK = "<!-- adss-mr-audit -->"
 FINDING = re.compile(r"<!-- adss-finding:([0-9a-f]{20}) -->")
 STATUS = "adss/mr-audit"
+UNFINISHED = "⚠️ 审计没有完成"
 QUEUE = """CREATE TABLE IF NOT EXISTS mr_jobs(project TEXT, iid INTEGER, sha TEXT, state TEXT, tries INTEGER DEFAULT 0, due REAL, note TEXT, PRIMARY KEY(project, iid, sha));"""
 MAX_THREADS, MAX_BODY, MAX_TRIES, CLOCK = 20, 2_000_000, 3, 300
 
@@ -136,14 +138,24 @@ def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True, ga
                     raise
                 gl.call("POST", f"{mr}/discussions", {"body": _thread(x) + f"\n\n位置：{code(x['file'] + ':' + str(x['line']))}"})
         gap = hashlib.sha256(f"incomplete|{r['head']}".encode()).hexdigest()[:20]  # a person decides about an audit that did not finish; it must not look finished
-        if r["ai"] in ("failed", "partial") and gap not in have:
+        if unfinished(r) and gap not in have:
             gl.call("POST", f"{mr}/discussions", {"body": f"<!-- adss-finding:{gap} -->\n**代码安全审计没有完成**\n\n" + "\n".join(f"- {code(g, 300)}" for g in r["gaps"]) + "\n\n由评审人补做安全评审，再解决这个讨论。"})
         said = f"报告：{gl.url}，讨论 {note['id']}，新增 {min(len(new), MAX_THREADS)} 个讨论" + (f"，另有 {len(new) - MAX_THREADS} 条只在报告中" if len(new) > MAX_THREADS else "")
     else:
         said = "合并请求已有更新的提交，没有写报告"
-    if status and gate:  # models open threads; only rules fail the status, because the author can always correct those
-        gl.status(str(project), r["head"], "failed" if r["conclusion"] == "blocked" else "success", HEAD[r["conclusion"]])
+    if status and gate:
+        tell(gl, str(project), r)
     return said
+
+
+def tell(gl: GitLab, project: str, r: dict) -> None:
+    """The status of the commit. Findings of models open threads; only two things fail it: a rule, because the author can correct that, and an audit that did not finish, because nobody has read the change."""
+    if r["conclusion"] == "blocked":
+        gl.status(project, r["head"], "failed", HEAD["blocked"])
+    elif unfinished(r) and not accepted(r["id"]):
+        gl.status(project, r["head"], "failed", f"{UNFINISHED}。重新打开合并请求可以重试，或由安全人员补审后运行 merge-request accept-gaps {r['id']}")
+    else:
+        gl.status(project, r["head"], "success", "🟡 安全人员已补审没有完成的部分" if unfinished(r) else HEAD[r["conclusion"]])
 
 
 # ---------- switch it on for many projects ----------
@@ -195,8 +207,12 @@ def _batch(projects: list[str], one, say) -> list[str]:
     return out
 
 
+ROLES = ("security", "admin")  # who may switch the audit on or off
+
+
 def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, gate: bool = True, say=lambda line: None) -> list[str]:
     """Webhook, and with `gate` the merge checks. Only the old values of the settings that this changes are kept, so that `undo` puts back nothing else."""
+    who = reviewers.here("修改代码平台的设置", *ROLES) if apply else ""
     if not hook.startswith("https://") or not hook.endswith("/gitlab/webhook"):
         raise ValueError("Webhook 地址要用 https，并以 /gitlab/webhook 结尾")
     if len(secret) < 16:
@@ -222,7 +238,7 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, 
         if todo:
             _remember(p, {k: old[k] for k in todo})
             gl.call("PUT", path, {k: CHECKS[k] for k in todo})
-        emit("mr_audit_setup", "mraudit", project=p, changed=todo)
+        emit("mr_audit_setup", "mraudit", project=p, changed=todo, user=who)
         return said
     return _batch(projects, one, say)
 
@@ -235,6 +251,8 @@ def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False, 
     """Put back the merge checks that we changed, and delete the webhook. A check that someone changed after us stays as it is.
 
     A record of an older version does not say what we changed. Then a person decides, and `keep_checks` finishes the work without touching the checks."""
+    who = reviewers.here("撤销代码平台的设置", *ROLES)
+
     def one(p: str) -> str:
         path = f"/projects/{quote(p, safe='')}"
         if (rec := _record(p)) is None:
@@ -253,7 +271,7 @@ def undo(gl: GitLab, projects: list[str], hook: str, keep_checks: bool = False, 
         with db(BEFORE) as c:
             c.execute("DELETE FROM mr_setup WHERE project=?", (p,))
         left = [k for k in changed if k not in back]
-        emit("mr_audit_undo", "mraudit", project=p, restored=list(back), left=left)
+        emit("mr_audit_undo", "mraudit", project=p, restored=list(back), left=left, user=who)
         return f"{p}：{'已恢复 ' + '、'.join(back) if back else '没有修改合并检查'}{'；安装后有人改过 ' + '、'.join(left) + '，保留现在的值' if left else ''}；已删除 Webhook"
     return _batch(projects, one, say)
 
@@ -292,7 +310,8 @@ def merged(event: dict) -> tuple[str, int, str] | None:
 def note_merge(project: str, iid: int, sha: str) -> None:
     """What the audit had said about the commit when it was merged. Nobody is stopped here: the detection rules read it."""
     r = last_of(sha)
-    emit("mr_merged", "mraudit", project=r["project"] if r and r["project"] else project, mr=iid, head=sha, conclusion=r["conclusion"] if r else "not_audited", audit=r["id"] if r else "",
+    said = "not_audited" if not r else "incomplete" if r["conclusion"] != "blocked" and unfinished(r) and not accepted(r["id"]) else "accepted" if r["conclusion"] == "incomplete" else r["conclusion"]
+    emit("mr_merged", "mraudit", project=r["project"] if r and r["project"] else project, mr=iid, head=sha, conclusion=said, audit=r["id"] if r else "",
          must_fix=sum(x["handling"] == "block" for x in r["findings"]) if r else 0)
 
 
@@ -370,7 +389,8 @@ def step(gl: GitLab, run, now: float | None = None, gate: bool = True) -> bool:
     if not (j := claim(now)):
         return False
     try:
-        _finish(j, "done", process(gl, j, run, gate))
+        said, r = process(gl, j, run, gate), last_of(j["sha"])
+        _finish(j, "failed" if r and unfinished(r) else "done", said)  # a failed job runs again when somebody opens the merge request again
     except Exception as e:  # the service goes on with the next job
         why, last = printable(f"{type(e).__name__}: {e}", 300), j["tries"] + 1 >= MAX_TRIES
         _finish(j, "failed" if last else "queued", why, now + 30 * 2 ** j["tries"])

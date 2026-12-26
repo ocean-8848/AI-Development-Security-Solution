@@ -1,6 +1,6 @@
 """K02 The collector on a computer: which plugins, Skills, MCP servers, extensions and packages are installed, and which model address the AI clients use.
 
-It reads files, starts no program that it finds, and changes nothing. With --status it writes one small file of its own. It sends names, versions, fingerprints and times: no key, no header, no value of a
+It reads files, starts no program that it finds, and changes nothing. With --status it writes one small file of its own. It sends names, versions, fingerprints and times, and that a credential is stored in a file: no key, no header, no value of a
 variable, no text of a Skill, no path of a project. MDM delivers it as one file, see collector_package.py. Standard library only, Python 3.11 or newer.
 
     python3 -I -S endpoint-collector.pyz --config <file with the device credential> --send
@@ -20,13 +20,14 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
+from fnmatch import fnmatch
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from inspection_runtime.tree_fingerprint import tree_digest
+from inspection_runtime.tree_fingerprint import git_programs, tree_digest
 from security_policies import client_settings
-from security_policies.package_reference import package_name, package_of
-from security_policies.provider_catalog import BASE_VARS, KEY_VARS, RC_FILES, assignments, provider_key
+from security_policies.package_reference import package_name, package_of, published
+from security_policies.provider_catalog import BASE_VARS, CREDENTIAL_FILES, KEY_VARS, RC_FILES, assignments, provider_key, stored_credentials
 
 REPORT_VERSION = 1
 MAX_FILES, MAX_BYTES = 5_000, 200_000_000  # of one component
@@ -40,8 +41,20 @@ PLACES = {
 USER_NPM = [".npm-global/lib/node_modules", ".nvm/versions/node/*/lib/node_modules", ".local/share/fnm/node-versions/*/installation/lib/node_modules", ".bun/install/global/node_modules"]
 USER_PYTHON = ["Library/Python", ".local/lib", ".local/share/uv/tools", ".local/pipx/venvs"]
 EXTENSIONS = {"VS Code": ".vscode/extensions", "Cursor": ".cursor/extensions", "Windsurf": ".windsurf/extensions"}
+SHELL_FILES = [*RC_FILES, ".codex/auth.json"]
 RULES_FILE = "secure_coding_standard.yaml"  # deploy/install-standard.sh puts it next to CLAUDE.md
 BLOCK = re.compile(r"<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->", re.S)
+
+
+HOMES = "homes"  # the list of home directories itself: an account that is missing then is a removed one
+
+
+def fixed_sources(platform: str, shared: bool) -> set[str]:
+    """The places that the report of every computer names, whatever is installed. The central service compares: a place that is not named was not read."""
+    if shared:
+        return {f"{kind}:{p}" for kind in ("npm", "python", "brew") for p in PLACES.get(platform, {}).get(kind, [])}
+    return {"clients", "Claude Code:plugins", "npx", *(f"{x}:extensions" for x in EXTENSIONS), *(f"shell:{rc}" for rc in SHELL_FILES), *(f"credential:~/{p}" for p in CREDENTIAL_FILES), *(f"npm:~/{p}" for p in USER_NPM),
+            *(f"python:~/{p}" for p in USER_PYTHON), *(f"{c.name}:~/{p}" for c in client_settings.CLIENTS for p in (*c.user, *c.skills))}
 
 
 def sha(text: str | bytes) -> str:
@@ -107,9 +120,27 @@ class Collection:
 def fingerprint(path: Path) -> tuple[str, str]:
     """(digest, problem)."""
     try:
-        return tree_digest(path, MAX_FILES, MAX_BYTES), ""
+        digest = tree_digest(path, MAX_FILES, MAX_BYTES)
+        return digest, "git-programs-not-in-digest" if path.is_dir() and git_programs(path) else ""
     except (OSError, ValueError) as e:
         return "", "too-large" if str(e) == "too-large" else type(e).__name__
+
+
+def is_there(path: Path) -> bool:
+    """False only when it does not exist. pathlib answers False too for what may not be read, and then a component would look removed."""
+    try:
+        path.stat()
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def below(root: Path, pattern: str) -> list[Path]:
+    """The directories that match, with an error for one that may not be read: glob() leaves it out without a word."""
+    found = [root]
+    for part in pattern.split("/"):
+        found = [x for d in found for x in ((y for y in sorted(d.iterdir()) if fnmatch(y.name, part)) if "*" in part else (d / part,)) if is_there(x) and x.is_dir()]
+    return found
 
 
 def _json(path: Path) -> dict:
@@ -123,11 +154,19 @@ def _json(path: Path) -> dict:
 
 def skills(c: Collection, client: str, root: Path, scope: str, source: str = "") -> None:
     for d in sorted(root.iterdir()):
-        if (d / "SKILL.md").exists():
+        if is_there(d / "SKILL.md"):
             digest, problem = fingerprint(d.resolve())
             c.add(client, "skill", d.name, d, version=digest[:16] or "unknown", digest=digest, scope=scope, source=source or ("link" if d.is_symlink() else ""), problem=problem)
         elif d.is_symlink() and not d.exists():
             c.add(client, "skill", d.name, d, scope=scope, problem="broken-link")
+
+
+def host_of(url: str) -> str:
+    """Only the host: the rest of an address can hold a name and a token."""
+    try:
+        return re.sub(r"[^\w.:-]", "", urlsplit(url).hostname or "")[:100] or "unknown"
+    except ValueError:
+        return "unknown"
 
 
 def servers(c: Collection, client: str, found: list[tuple[str, dict, str]], path: Path, scope: str, source: str = "") -> None:
@@ -135,11 +174,12 @@ def servers(c: Collection, client: str, found: list[tuple[str, dict, str]], path
         # The same identity as component_inventory.py: the package and its version, and apart from it how this computer is set up
         what = {k: x[k] for k in ("command", "args", "url", "httpUrl", "type") if k in x}
         setup = sha(canonical(what))
-        if package := package_of(x):
+        package = package_of(x)
+        if package and published(package[1]):
             c.add(client, "mcp", package_name(package[0], package[1]), path, version=package[2] or "unpinned", config=setup, scope="project" if project else scope, source=source, project=project)
         else:
-            url = str(x.get("url") or x.get("httpUrl") or "")
-            c.add(client, "mcp", name, path, version=setup[:16], digest=setup, config=setup, scope="project" if project else scope, source=source or (f"host:{urlsplit(url).hostname}" if url else "local"), project=project)
+            url = str(x.get("url") or x.get("httpUrl") or next((a for a in map(str, x.get("args") or []) if package and "://" in a), ""))
+            c.add(client, "mcp", name, path, version=setup[:16], digest=setup, config=setup, scope="project" if project else scope, source=source or (f"host:{host_of(url)}" if url else "local"), project=project)
 
 
 def claude_plugins(c: Collection) -> None:
@@ -157,7 +197,9 @@ def claude_plugins(c: Collection) -> None:
             for e in entries if isinstance(entries, list) else [entries]:
                 root = Path(str(e.get("installPath") or base / "missing"))
                 digest, problem = fingerprint(root) if root.is_dir() else ("", "directory-missing")
-                source = str(where.get("repo") or where.get("url") or market) if isinstance(where, dict) else market
+                where = where if isinstance(where, dict) else {}
+                repo = str(where.get("repo") or "")
+                source = repo if re.fullmatch(r"[\w.-]+/[\w./-]+", repo) else f"host:{host_of(str(where['url']))}" if where.get("url") else market
                 c.add("Claude Code", "plugin", f"{market}/{name}" if market else name, root, version=e.get("version") or "unknown", digest=digest, scope=str(e.get("scope") or "user"), source=source,
                       installed=str(e.get("installedAt") or ""), problem=problem)
                 if (root / "skills").is_dir():
@@ -175,7 +217,10 @@ def opencode_plugins(c: Collection, s: client_settings.Setting) -> None:
         spec = x.get("package") if isinstance(x, dict) else x[0] if isinstance(x, list) and x else x
         if isinstance(spec, str):
             m = re.fullmatch(r"(@?[^@]+)(?:@(.+))?", spec)
-            c.add("OpenCode", "plugin", f"npm:{m[1]}" if m and not spec.startswith((".", "/", "file:")) else spec.rsplit("/", 1)[-1], s.path, version=m[2] or "unpinned" if m else "unknown", scope=s.scope)
+            if m and published(m[1]) and not spec.startswith((".", "/", "file:")):
+                c.add("OpenCode", "plugin", package_name("npm", m[1]), s.path, version=m[2] if m[2] and published(m[2]) else "unpinned", scope=s.scope)
+            else:  # an address or a path: its last part without a query
+                c.add("OpenCode", "plugin", re.sub(r"[^\w.-].*", "", spec.rsplit("/", 1)[-1]) or "unnamed", s.path, scope=s.scope, source=f"host:{host_of(spec)}" if "://" in spec else "local")
 
 
 # ---------- addresses and keys ----------
@@ -219,7 +264,7 @@ def client_files(c: Collection, project_dirs: list[Path], managed: dict[str, Pat
 
 
 def shell_files(c: Collection) -> None:
-    for rc in [*RC_FILES, ".codex/auth.json"]:
+    for rc in SHELL_FILES:
         def read(p=c.home / rc) -> None:
             text = p.read_text("utf-8", "replace") if p.stat().st_size < 4_000_000 else ""
             pairs = {k: v for k, v in json.loads(text).items()} if p.suffix == ".json" else assignments(text)
@@ -228,6 +273,19 @@ def shell_files(c: Collection) -> None:
                     address(c, "shell", p, v, "user")
             keys(c, "Codex" if p.suffix == ".json" else "shell", p, pairs.items(), "user")
         c.source(f"shell:{rc}", c.home / rc, read)
+
+
+def credentials(c: Collection) -> None:
+    """That a credential is stored in readable text, in which file and for which host. Never the value, and a file that is not in the list is not looked at."""
+    places = [(c.home / p, p) for p in CREDENTIAL_FILES] + [(d / ".npmrc", ".npmrc") for d in c.projects]
+    for path, kind in places:
+        def read(path=path, kind=kind) -> None:
+            if not path.is_file() or path.stat().st_size > client_settings.LIMIT:
+                raise ValueError("unreadable")
+            for name, host in sorted(stored_credentials(kind, path.read_text("utf-8", "replace"))):
+                helper = name == "git-credential-helper"
+                c.add("files", "credential", name, path, version=(host or "other-command") if helper else "stored", source=f"host:{host}" if host and not helper else "", scope="user" if c.home in path.parents and not any(d in path.parents for d in c.projects) else "project")
+        c.source(f"credential:{c.place(path)}", path, read)
 
 
 # ---------- extensions and packages ----------
@@ -253,9 +311,9 @@ def npm_packages(c: Collection, root: Path, client: str = "npm", only: set[str] 
         if d.name.startswith(".") or not (d / "package.json").is_file() or (only is not None and name not in only):
             continue
         try:
-            c.add(client, "package", f"npm:{name}", d, version=_json(d / "package.json").get("version"), scope="global")
+            c.add(client, "package", package_name("npm", name), d, version=_json(d / "package.json").get("version"), scope="global")
         except (OSError, ValueError):
-            c.add(client, "package", f"npm:{name}", d, scope="global", problem="invalid-manifest")
+            c.add(client, "package", package_name("npm", name), d, scope="global", problem="invalid-manifest")
 
 
 def npx_packages(c: Collection) -> None:
@@ -271,7 +329,7 @@ def npx_packages(c: Collection) -> None:
 
 def python_packages(c: Collection, root: Path) -> None:
     for pattern in ("*/site-packages", "*/lib/python/site-packages", "*/lib/python*/site-packages"):
-        for site in sorted(root.glob(pattern)):
+        for site in below(root, pattern):
             for d in sorted(site.glob("*.dist-info")):
                 if m := re.fullmatch(r"(.+)-([^-]+)\.dist-info", d.name):
                     c.add("python", "package", package_name("pypi", m[1]), d, version=m[2], scope="global")
@@ -286,9 +344,21 @@ def brew_packages(c: Collection, root: Path) -> None:
 
 # ---------- the whole computer ----------
 
+def standard_field(rules: str, name: str) -> str:
+    """The version or the owner that a rules file gives itself. For the eye of a person only: it proves nothing."""
+    return (re.search(rf"""^{name}:[ \t]*["']?([^"'#\n]{{1,100}}?)["']?[ \t]*(?:#.*)?$""", rules, re.M) or ["", ""])[1]
+
+
+def standard_digest(client: str, text: str) -> str:
+    """The fingerprint of what one client reads, "" when nothing of the company is there. The service makes the approved ones in the same way."""
+    if client == "codex":  # the person's own text around our part does not count
+        text = (BLOCK.search(text) or [""])[0]
+    return sha(text if client == "hook" else text.strip()) if text.strip() else ""
+
+
 def standard(c: Collection, managed: Path) -> dict:
-    """The state of the company's coding standard, with the fields of `development-review coding-standard check --host --format json`: which rules file is installed, and for each place
-    whether it is there. No YAML and no template here, so a text counts as `current` when it names the version and owner of the rules file; its digest lets the central service see other texts."""
+    """What is there of the company's coding standard, with the fields of `development-review coding-standard check --host --format json`. A computer cannot say that its own copy is the approved
+    one, so a place with a text is `installed` and carries a fingerprint. approved_standard.py in the central service makes `current`, `outdated` or `changed` of it."""
     about, found, unreadable = {"version": "", "sha256": "", "origin": "example", "owner": ""}, {}, set()
 
     def text(client: str, path: Path, pick: Callable[[Path], str]) -> str:
@@ -301,29 +371,27 @@ def standard(c: Collection, managed: Path) -> dict:
 
     plain = lambda p: p.read_text("utf-8", "replace")
     if rules := text("hook", managed / RULES_FILE, plain):
-        field = lambda k: (re.search(rf"""^{k}:[ 	]*["']?([^"'#
-]{{1,100}}?)["']?[ 	]*(?:#.*)?$""", rules, re.M) or ["", ""])[1]
-        about = {"version": field("version"), "sha256": hashlib.sha256((managed / RULES_FILE).read_bytes()).hexdigest(), "origin": "managed", "owner": field("owner")}
+        about = {"version": standard_field(rules, "version"), "sha256": hashlib.sha256((managed / RULES_FILE).read_bytes()).hexdigest(), "origin": "managed", "owner": standard_field(rules, "owner")}
     if not text("claude", managed / "CLAUDE.md", plain).strip() and "claude" not in unreadable:
         text("claude", client_settings.claude_managed(managed), lambda p: str(client_settings.parse(p).get("claudeMd") or ""))  # the baseline puts the same text here
-    agents = c.home / ".codex/AGENTS.md"  # there, but without our part: somebody took it out, which counts as changed
+    agents = c.home / ".codex/AGENTS.md"  # there, but without our part: somebody took it out. Then it has no fingerprint, which counts as changed
     text("codex", agents, lambda p: (BLOCK.search(plain(p)) or [""])[0])
     places = []
     for client in ("claude", "hook", "codex"):
         said = re.search(r"规范（([^，）]{1,40})，([^）]{1,100})）", found[client]) if client != "hook" else None
         version = said[1] if said else about["version"] if client == "hook" else ""
-        state = "unreadable" if client in unreadable else "missing" if not found[client].strip() and (client != "codex" or not agents.is_file()) else \
-            "current" if client == "hook" or said and about["version"] and (said[1], said[2]) == (about["version"], about["owner"]) else "changed"
+        state = "unreadable" if client in unreadable else "missing" if not found[client].strip() and (client != "codex" or not agents.is_file()) else "installed"
         if client == "codex" and (c.home / ".codex/AGENTS.override.md").is_file():
             state = "overridden"
-        places.append({"client": client, "state": state, "version": version, "digest": sha(found[client]) if found[client].strip() else ""})
+        places.append({"client": client, "state": state, "version": version, "digest": standard_digest(client, found[client])})
     return {**about, "places": places}
 
 
 def collect_home(home: Path, managed: Path, client_managed: dict[str, Path] | None = None) -> dict:
     """Everything below one home directory. In a daemon it runs with the rights of the person whose directory it is."""
     c = Collection(home, sha(home.name)[:12])
-    c.projects = client_settings.projects(home)
+    here, gone = client_settings.named_projects(home)
+    c.projects = here + gone  # each place in one that is gone is reported as absent, so what was in it counts as removed
     c.source("clients", home, lambda: [c.add(x.name, "client", x.name.replace(" ", "-"), next(home / m for m in x.markers if (home / m).exists())) for x in client_settings.present(home)])
     claude_plugins(c)
     for client in client_settings.CLIENTS:
@@ -332,21 +400,25 @@ def collect_home(home: Path, managed: Path, client_managed: dict[str, Path] | No
                 c.source(f"{client.name}:{c.place(base / s)}", base / s, lambda n=client.name, r=base / s, k=scope: skills(c, n, r, k))
     client_files(c, c.projects, client_managed)
     shell_files(c)
+    credentials(c)
     extensions(c)
     npx_packages(c)
     for pattern in USER_NPM:
-        for root in sorted(home.glob(pattern)) or [home / pattern]:
-            c.source(f"npm:{c.place(root)}", root, lambda r=root: npm_packages(c, r))
+        # One source for all versions of node: when a version is gone, its packages are gone too
+        c.source(f"npm:~/{pattern}", home / pattern.split("/*/")[0], lambda p=pattern: [npm_packages(c, r) for r in below(home, p)])
     for place in USER_PYTHON:
         c.source(f"python:~/{place}", home / place, lambda r=home / place: python_packages(c, r))
     return {"account": c.account, "items": c.items, "sources": c.sources, "standard": standard(c, managed)}
 
 
-def collect_shared(places: dict) -> dict:
+def collect_shared(places: dict, listed: bool = False) -> dict:
+    """`listed`: the report has an entry for every home directory of this computer."""
     c = Collection(Path("/nonexistent"), "shared")
     for kind, read in (("npm", npm_packages), ("python", python_packages), ("brew", brew_packages)):
         for p in places[kind]:
             c.source(f"{kind}:{p}", Path(p), lambda r=Path(p), f=read: f(c, r))
+    if listed:
+        c.sources[HOMES] = {"state": "read", "reason": ""}
     return {"account": "shared", "items": c.items, "sources": c.sources, "standard": None}
 
 
@@ -375,12 +447,13 @@ def report(device: str, home: Path | None = None) -> dict:
     if home:
         accounts.append(collect_home(home, Path(places["standard"])))
     else:
-        for h in homes(Path(places["homes"])) if os.geteuid() == 0 else [Path.home()]:
+        everybody = os.geteuid() == 0
+        for h in homes(Path(places["homes"])) if everybody else [Path.home()]:
             try:
                 accounts.append(as_owner(h))
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:  # one person's directory does not stop the others
                 accounts.append({"account": sha(h.name)[:12], "items": [], "sources": {"home": {"state": "failed", "reason": type(e).__name__}}, "standard": None})
-        accounts.append(collect_shared(places))
+        accounts.append(collect_shared(places, everybody))
     return {"report_version": REPORT_VERSION, "device": device, "collected": now(), "platform": sys.platform, "accounts": accounts}
 
 

@@ -8,18 +8,19 @@ import code_map
 import pytest
 import write_functions
 
+from component_trust import artifact_registry
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from execution_control.agent_stop import StopControl
 from human_approval import reviewers
-from incident_response import event_detection
+from incident_response import containment, event_detection
 from inspection_runtime.state_store import Audit
 from model_gateway import model_routing
 from nonhuman_identity import agent_identities, offboarding
 from tool_gateway.call_gateway import State
 from tool_testing.people import seed, signed_out
 
-# 有意不要求登录. Only what stops something: in an emergency, anybody must be able to do it. Each of them writes the account and the time, and UC-60 counts them.
+# 有意不要求登录. Only what stops something: in an emergency, anybody must be able to do it. Each of them writes the account and the time, and UC-39 counts them.
 STOPS = {
     "content_protection.retrieval_access.take_down": "a wrong document leaves the search; only release() brings it back",
     "credential_management.credential_vault.disable": "a leaked secret stops; only enable() or a new value starts it again",
@@ -28,19 +29,9 @@ STOPS = {
     "model_gateway.model_routing.disable_model": "a model stops; only enable_model() starts it again",
     "nonhuman_identity.agent_identities.revoke_agent": "an identity stops; only end_revocation() starts it again",
     "ai_asset_registry.asset_intake.close_risk": "takes back an acceptance, the gap is open again",
+    "component_trust.artifact_registry.revoke": "a component stops; the same version never comes back, and only rollback() puts an older one on a device",
     "decision_review.decision_records.drop_reviews": "discards what people who left began; the decision waits for somebody else",
     "incident_response.alert_triage.lower": "takes back the leave to close alerts; only set_level() gives it",
-}
-# Fixed in batch b, 待 b 批修复. Remove a line after the merge, then the function has to ask or to be in STOPS.
-WAITS_FOR_BATCH_B = {
-    *(f"component_trust.artifact_registry.{x}" for x in ("install", "publish", "renew", "submit", "transfer")),  # they look the name up, without a login
-    "component_trust.artifact_registry.revoke",  # a stop, but its event has no account
-    "component_trust.package_check.accept", "component_trust.package_check.refuse",
-    *(f"development_review.code_audit.{x}" for x in ("accept_gaps", "judge", "sign")),
-    *(f"development_review.gitlab_adapter.{x}" for x in ("setup", "undo")),
-    *(f"endpoint_inventory.device_registry.{x}" for x in ("add_reader", "enroll", "remove_reader", "replace", "revoke")),
-    *(f"endpoint_inventory.snapshot_history.{x}" for x in ("assign", "retest")),
-    "inspection_runtime.result_outlet.again",
 }
 # Nobody can ask at this place, and nothing is granted or resumed here. The value says why
 NO_DECISION = {
@@ -56,7 +47,7 @@ NO_DECISION = {
     "phishing_response.mail_reports.fell": "signed mark of the drill", "tool_gateway.call_gateway.State.request": "a request", "component_trust.package_check.check": "a result of the check",
     # does part of its work without a person, and that part only makes things stricter: the tests below
     "content_protection.retrieval_access.ingest": "new content waits in quarantine", "content_protection.retrieval_access.sync_acl": "only takes readers away",
-    "component_trust.artifact_registry.sync": "takes from a device what was revoked",
+    "component_trust.artifact_registry.sync": "takes from a device what was revoked, and puts back only what a person who logged in named in rollback()",
     # what the products write down while they run
     "content_protection.retrieval_access.answer": "where an answer came from", "content_protection.retrieval_access.remember": "memory of one person", "content_protection.retrieval_access.forget": "memory of one person",
     "content_protection.retrieval_access.waiting": "moves marks of an older version",
@@ -81,7 +72,7 @@ FOUND = write_functions.read(code_map.sources())
 
 
 def unasked(found: dict[str, dict]) -> set[str]:
-    return {k for k, v in found.items() if not v["asks"]} - STOPS.keys() - WAITS_FOR_BATCH_B - NO_DECISION.keys() - BEHIND
+    return {k for k, v in found.items() if not v["asks"]} - STOPS.keys() - NO_DECISION.keys() - BEHIND
 
 
 def test_every_function_that_writes_asks_who_or_says_why_not():
@@ -91,7 +82,7 @@ def test_every_function_that_writes_asks_who_or_says_why_not():
 def test_no_list_names_a_function_that_asks_or_is_gone():
     lists = [STOPS.keys(), NO_DECISION.keys(), BEHIND]
     assert not {k for names in lists for k in names if k not in FOUND or FOUND[k]["asks"]}
-    assert all(k in FOUND for k in WAITS_FOR_BATCH_B) and sum(map(len, [*lists, WAITS_FOR_BATCH_B])) == len(set().union(*lists, WAITS_FOR_BATCH_B))
+    assert sum(map(len, lists)) == len(set().union(*lists))
 
 
 @pytest.mark.parametrize("name", sorted(BEHIND))
@@ -192,6 +183,7 @@ ORDERS = {
     "content_protection.retrieval_access.take_down": lambda i: retrieval_access.take_down("D-1", "x"), "credential_management.credential_vault.disable": lambda i: credential_vault.disable("k", "x"),
     "execution_control.agent_stop.StopControl.kill": lambda i: StopControl().kill(f"bot{i}", "x"), "tool_gateway.call_gateway.State.kill": lambda i: State().kill(f"bot{i}", "x"),
     "model_gateway.model_routing.disable_model": lambda i: model_routing.disable_model(f"m{i}", "x"),
+    "component_trust.artifact_registry.revoke": lambda i: artifact_registry.revoke(f"c{i}", None, "x"),
 }
 
 
@@ -212,7 +204,7 @@ def test_every_stop_writes_the_account():
 
 def test_many_stops_in_a_few_minutes_are_an_alert_and_a_containment_case_is_not(alone):
     def alerts():
-        return [a for a in event_detection.run() if a["rule"] == "UC-60"]
+        return [a for a in event_detection.run() if a["rule"] == "UC-39"]
     for i in range(4):
         model_routing.disable_model(f"m{i}", "x")
     for i in range(6):
@@ -220,3 +212,17 @@ def test_many_stops_in_a_few_minutes_are_an_alert_and_a_containment_case_is_not(
     assert not alerts()
     State().kill("bot", "x")
     assert [(a["group"], a["count"]) for a in alerts()] == [(reviewers.account(), 5)]
+
+
+def test_components_revoked_in_containment_cases_do_not_count_and_others_do(alone, monkeypatch):
+    def alerts():
+        return [(a["group"], a["count"]) for a in event_detection.run() if a["rule"] == "UC-39"]
+    monkeypatch.setattr(containment, "_in_registry", lambda name: True)
+    reviewers.sign_in("sec", "correct horse battery")
+    for i in range(6):
+        containment.run("bad-component", {"component": f"c{i}"}, "sec")
+    revoked = [e for e in Audit().read() if e["event"] == "registry_revoke"]
+    assert len(revoked) == 6 and all(e["case"].startswith("CASE") for e in revoked) and not alerts()
+    for i in range(5):
+        artifact_registry.revoke(f"d{i}", None, "x")
+    assert alerts() == [(reviewers.account(), 5)]

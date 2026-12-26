@@ -11,6 +11,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from conversation_records.conversation_sessions import pseudonym
 from inspection_runtime.finding_output import HIGH, LOW, MED, Found
 from inspection_runtime.state_store import Audit, timestamp
 from security_policies.service_catalog import service
@@ -20,8 +21,9 @@ CODING = {"Claude Code", "Codex", "Gemini CLI", "OpenCode", "Qwen Code", "Cursor
 RULES = ("B001", "B002", "B003")
 
 
-def usage(days: float, file: Path | None = None) -> tuple[Counter, str]:
-    """Requests of each person. From the audit log of our gateway, or from the export of another one: CSV with user and, if there is one, requests."""
+def usage(days: float, file: Path | None = None) -> tuple[Counter, str, set[str]]:
+    """(requests of each person, where that comes from, pseudonyms in the records that belong to nobody in the list of devices).
+    From the audit log: calls of our own gateway, which names the person, and imported records of LiteLLM, which have a pseudonym. Or from an export: CSV with user and, if there is one, requests."""
     if file:
         r = csv.DictReader(io.StringIO(file.read_text("utf-8-sig")))
         if "user" not in (r.fieldnames or []):
@@ -32,9 +34,21 @@ def usage(days: float, file: Path | None = None) -> tuple[Counter, str]:
             if not n.isdigit():
                 raise ValueError(f"{file} 第 {r.line_num} 行的 requests 不是整数")
             out[(x["user"] or "").strip().lower()] += int(n)
-        return +out, str(file)
+        return +out, str(file), set()
     since = time.time() - days * 86400
-    return Counter(str(e.get("user") or "").lower() for e in Audit().read() if e.get("event") == "model_call" and e.get("component") == "modelgw" and timestamp(e["time"]) >= since), "本机的审计日志"
+    # The pseudonym is made with the key of this state directory, so only here it can be made again for the people that we know. Whoever the others are, nobody can say
+    people = {pseudonym(form): p.lower() for d in device_registry.devices().values() if (p := d["person"]) for form in (p, p.lower())}
+    out, strangers = Counter(), set()
+    for e in Audit().read():
+        if e.get("event") == "model_call" and e.get("component") == "modelgw" and timestamp(e["time"]) >= since:
+            out[str(e.get("user") or "").lower()] += 1
+        elif e.get("event") == "gateway_use" and e.get("component") == "gwlog" and timestamp(e.get("called_at") or e["time"]) >= since:
+            who = str(e.get("subject") or "")
+            if who in people:
+                out[people[who]] += 1
+            else:
+                strangers.add(who)
+    return out, "本机的审计日志（自研网关和导入的 LiteLLM 记录）", strangers
 
 
 def _local(host: str) -> bool:
@@ -44,8 +58,9 @@ def _local(host: str) -> bool:
         return host == "localhost"
 
 
-def check(gateways: list[str], used: Counter, source: str, fresh_hours: float = device_registry.FRESH_HOURS) -> tuple[Found, list[str], list[dict]]:
-    """`gateways`: every address of the company gateway. (findings, notes, the same findings for the alerts)."""
+def check(gateways: list[str], used: Counter, source: str, fresh_hours: float = device_registry.FRESH_HOURS, strangers: set[str] = frozenset()) -> tuple[Found, list[str], list[dict]]:
+    """`gateways`: every address of the company gateway. (findings, notes, the same findings for the alerts).
+    `strangers`: pseudonyms that belong to nobody we know. While there are some, a person without records may be one of them, so the answer is "not known" and not "never used it"."""
     ours = {(urlsplit(g if "://" in g else f"https://{g}").hostname or "").lower() for g in gateways}
     if "" in ours:
         raise ValueError("网关地址无效")
@@ -70,7 +85,10 @@ def check(gateways: list[str], used: Counter, source: str, fresh_hours: float = 
             on.setdefault(d, set()).add(r["client"])
     for d, clients in sorted(on.items()):
         if known[d]["state"] == "fresh" and not used[(known[d]["person"] or "").lower()]:
-            add("B003", MED, "装有编码 Agent，但网关没有这个人的使用记录", d, "、".join(sorted(clients)), "CLD-42")
+            if strangers:
+                f.add("B005", MED, "装有编码 Agent，不能确定有没有经过网关", d, f"{known[d]['person']}：{'、'.join(sorted(clients))}。有 {len(strangers)} 个假名对不上人员代号", "CLD-42")
+            else:
+                add("B003", MED, "装有编码 Agent，但网关没有这个人的使用记录", d, "、".join(sorted(clients)), "CLD-42")
     people = {(d["person"] or "").lower() for d in known.values()}
     if strange := sorted(u for u in used if u and u not in people):
         f.add("B004", LOW, "网关有使用记录，但没有这个人的设备", "-", f"{len(strange)} 人：{'、'.join(strange[:10])}", "CLD-42")

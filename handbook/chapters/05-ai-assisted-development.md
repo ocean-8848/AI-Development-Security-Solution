@@ -379,7 +379,7 @@ flowchart TB
 | `use` | 调用什么 | `corp_sign.verify(request, app_id)` |
 | `doc` | 文档在哪里 | 内部文档的地址 |
 | `checks` | 不该出现的写法 | 配置文件中的明文口令 |
-| `needs` | 该出现却没有的调用 | 回调函数中没有 `corp_sign.verify` |
+| `needs` | 该出现却没有的调用。Python 要写 `module`，只承认从这个模块导入的函数；其他语言只匹配文字 | 回调函数中没有 `corp_sign.verify` |
 
 写代码前的提示、Hook 和合并请求审计读取同一个文件。完整的例子在仓库的 `tools/examples/company-standard/`：`standard.md` 是文档，`rules.yaml` 是由它写成的规则。`needs` 只看一个函数或一个文件。调用写在别处时会误报，所以它交给人判断，不阻断合并。
 

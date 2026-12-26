@@ -91,7 +91,7 @@ flowchart TB
     end
     subgraph D["④ 观测与响应"]
         direction TB
-        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-38、UC-60"]
+        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-40"]
         d2["✋ 处置 K17<br/>停用 ② 中的对象"]
         d3["只读控制台"]
     end

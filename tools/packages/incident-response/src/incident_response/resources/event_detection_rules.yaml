@@ -161,7 +161,10 @@
 - {id: UC-37, title: 带着必须修复的问题合并，或没有完成审计就合并, severity: high, type: match, group: [project, mr],
    where: {event: mr_merged, conclusion: [blocked, incomplete, not_audited]}}
 - {id: UC-38, title: 检查结果没有送到接收端, severity: medium, type: match, group: [sink], where: {event: result_undelivered}}
-# UC-60: to stop something needs no login, so that anybody can do it in an emergency. Whoever stops much in a few minutes wants to put a team out of work,
+# UC-39: to stop something needs no login, so that anybody can do it in an emergency. Whoever stops much in a few minutes wants to put a team out of work,
 # or handles an incident that the others have to know about. A containment case is one decision of a person who logged in, and does not count.
-- {id: UC-60, title: 短时间内大量停用, severity: high, type: count, group: [account], count: 5, window: 600,
+- {id: UC-39, title: 短时间内大量停用, severity: high, type: count, group: [account], count: 5, window: 600,
    where: {event: [kill, secret_disabled, identity_revoked, model_disabled, rag_take_down, registry_revoke], case: ["", null]}}
+# An audit that did not finish says nothing about the change. Somebody looks why, before many changes wait or are merged unread.
+- {id: UC-40, title: 合并请求的安全审计没有完成, severity: medium, type: match, group: [project, mr],
+   where: {any: [{event: mr_audit, unfinished: true}, {event: mr_audit_error, last: true}, {event: pipeline_audit, conclusion: incomplete}]}}

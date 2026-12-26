@@ -107,7 +107,7 @@ def test_a_receiver_that_is_away_does_not_change_the_audit(repo, tmp_path, monke
     r, commit, _ = repo
     commit({"api.py": SQLI})
     cfg = tmp_path / "outlet.yaml"
-    cfg.write_text(yaml.safe_dump({"webhook": {"url": "http://127.0.0.1:9/x", "secret_env": "RESULT_OUTLET_SECRET"}}), "utf-8")
+    cfg.write_text(yaml.safe_dump({"internal_hosts": ["127.0.0.1"], "webhook": {"url": "http://127.0.0.1:9/x", "secret_env": "RESULT_OUTLET_SECRET"}}), "utf-8")
     monkeypatch.setenv("RESULT_OUTLET", str(cfg)), monkeypatch.setenv("RESULT_OUTLET_SECRET", "a-secret-of-the-test")
     assert person("development-review", "merge-request", "run", "main", "--repo", str(r), "--no-ai")[0] == 2
     assert [(x["sink"], x["state"], x["n"]) for x in result_outlet.status()] == [("webhook", "waiting", 1)]
@@ -324,7 +324,7 @@ def test_a_missing_call_is_found_in_the_change_and_goes_to_a_person(repo):
     commit({"pay.py": entry})
     a = audit(r, std=coding_rules.load(COMPANY), ai=False)
     assert [(x["rule"], x["line"], x["handling"]) for x in a["findings"]] == [("CS20", 1, "person")] and a["conclusion"] == "needs_person"
-    commit({"pay.py": entry.replace("    return", "    corp_sign.verify(request, APP)\n    return")})
+    commit({"pay.py": "import corp_sign\n" + entry.replace("    return", "    corp_sign.verify(request, APP)\n    return")})
     assert audit(r, std=coding_rules.load(COMPANY), ai=False)["findings"] == []
 
 

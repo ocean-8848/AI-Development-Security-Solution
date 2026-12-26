@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from endpoint_inventory import collector_package, device_registry
+from tool_testing.people import somebody
 from tool_testing.places import TOOLS
 
 TOOL = TOOLS / "deploy/install-collector.sh"
@@ -15,7 +16,7 @@ TOOL = TOOLS / "deploy/install-collector.sh"
 @pytest.fixture
 def install(tmp_path):
     collector_package.build(tmp_path / "c.pyz")
-    conf = device_registry.enroll("M-1", "wang", "https://inv.corp.example", tmp_path / "out")
+    conf = device_registry.enroll("M-1", "wang", "https://inv.corp.example", tmp_path / "out", somebody("admin"))
     root = tmp_path / "root"
     return root, lambda py=sys.executable: subprocess.run(["sh", str(TOOL), str(tmp_path / "c.pyz"), str(conf), py], env={**os.environ, "INVENTORY_TEST_ROOT": str(root)}, capture_output=True, text=True)
 

@@ -100,7 +100,7 @@ def _take_down(case: str, target: str):
 
 
 def _revoke_component(case: str, name: str):
-    return f"已撤销 {name}，需要清理 {len(components().revoke(name, None, case))} 处安装", None
+    return f"已撤销 {name}，需要清理 {len(components().revoke(name, None, case, case))} 处安装", None
 
 
 def _snapshot(case: str, **_):

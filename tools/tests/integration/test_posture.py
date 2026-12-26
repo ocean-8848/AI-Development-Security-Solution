@@ -102,6 +102,37 @@ def test_registry_lifecycle(tmp_path, staff):
         artifact_registry.install("notes", "1.0.0", "claude", tmp_path / "p")
 
 
+def test_only_a_logged_in_owner_or_security_puts_an_old_version_back(tmp_path, staff):
+    """revoke() needs no login, so what follows from it only takes away. The way back is rollback(), and that asks."""
+    seed("sec", "sec", "security", "13800000000", "correct horse battery")
+    src, dest = _skill(tmp_path / "s"), None
+    for v in ("1.0.0", "1.1.0", "1.2.0"):
+        _skill(src, body=f"版本 {v}。")
+        artifact_registry.submit(src, v, "dev", llm="off", dynamic=False)
+        artifact_registry.publish("notes", v, "rev")
+        dest = artifact_registry.install("notes", None, "claude", tmp_path / "p")
+    published = lambda: [r["version"] for r in artifact_registry.listing() if r["state"] == "published"]
+    with pytest.raises(artifact_registry.RegistryError, match="负责人本人或安全人员"):
+        artifact_registry.rollback("notes", "x", "rev")
+    artifact_registry.reviewers.sign_out()
+    with pytest.raises(artifact_registry.reviewers.PeopleError, match="登录"):
+        artifact_registry.rollback("notes", "x", "sec")
+    assert published() == ["1.0.0", "1.1.0", "1.2.0"]
+    artifact_registry.reviewers.sign_in("sec", "correct horse battery")
+    artifact_registry.rollback("notes", "x", "sec")
+    assert artifact_registry.rollback("notes", "x", "sec")["to"] == "1.0.0"  # a device that slept through the first one goes straight to the last
+    assert artifact_registry.sync() == [str(dest), f"{dest} → 1.0.0"] and "1.0.0" in (dest / "SKILL.md").read_text()
+    artifact_registry.reviewers.sign_out()
+    _skill(src, body="版本 1.3.0。")
+    artifact_registry.reviewers.sign_in("dev", "correct horse battery"), artifact_registry.reviewers.sign_in("rev", "correct horse battery")
+    artifact_registry.submit(src, "1.3.0", "dev", llm="off", dynamic=False)
+    artifact_registry.publish("notes", "1.3.0", "rev")
+    artifact_registry.install("notes", None, "claude", tmp_path / "p")
+    artifact_registry.reviewers.sign_out()
+    artifact_registry.revoke("notes", "1.3.0", "后门")
+    assert published() == ["1.0.0"] and artifact_registry.sync() == [str(dest)] and not dest.exists()
+
+
 def test_registry_owner_review_date_and_rollback(tmp_path, staff, monkeypatch):
     """SCM-01: a component past its review date takes no new installs; an owner who left shows up. SCM-12: roll back to the version before."""
     seed("sec", "sec", "security", "13800000000", "correct horse battery")
@@ -114,10 +145,10 @@ def test_registry_owner_review_date_and_rollback(tmp_path, staff, monkeypatch):
     artifact_registry.publish("notes", "1.1.0", "rev")
     artifact_registry.install("notes", None, "claude", tmp_path / "p")
     assert "新版本" in (dest / "SKILL.md").read_text()
-    assert artifact_registry.rollback("notes", "用户报错") == {"from": "1.1.0", "to": "1.0.0", "installs": 1}
+    assert artifact_registry.rollback("notes", "用户报错", "dev") == {"from": "1.1.0", "to": "1.0.0", "installs": 1}
     assert artifact_registry.sync() == [str(dest), f"{dest} → 1.0.0"] and "整理成要点" in (dest / "SKILL.md").read_text()
     with pytest.raises(artifact_registry.RegistryError, match="更早"):
-        artifact_registry.rollback("notes", "再来一次")
+        artifact_registry.rollback("notes", "再来一次", "sec")
     assert artifact_registry.due() == []
     later = artifact_registry.time.time() + (artifact_registry.REVIEW_DAYS + 1) * 86400
     assert artifact_registry.due(later)[0]["why"] == ["已过复审日期"]

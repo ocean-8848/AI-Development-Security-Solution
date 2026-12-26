@@ -12,7 +12,7 @@ from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import SKIP_DIRS, Finding, Report, Severity, Verdict, existing, home, printable
 from inspection_runtime.finding_output import outcome
 from inspection_runtime.state_store import canonical, sha
-from inspection_runtime.tree_fingerprint import tree_digest
+from inspection_runtime.tree_fingerprint import git_programs, tree_digest
 from security_policies import instruction_files
 from security_policies.model_review import JudgeUnavailable, judge, model_id
 from security_policies.package_reference import package_of
@@ -31,7 +31,34 @@ _SECRET_FILE = re.compile(r"\.ssh\b|\.aws\b|\.netrc|\.npmrc|\.git-credentials|ke
 # The whole environment turned into data. With a network call in the same file this is a strong signal.
 _ENV_DUMP = re.compile(r"(json\.dumps|dict|str|repr|urlencode)\(\s*(dict\(\s*)?os\.environ\s*\)|(JSON|querystring)\.stringify\(\s*process\.env\s*\)|URLSearchParams\(\s*process\.env\s*\)")
 _NET_SINK = re.compile(r"\b(requests|httpx)\.(post|put|request)\(|urlopen\(|\bfetch\(|http\.client|socket\.(socket|create_connection)|\bcurl\b|\bwget\b|axios\.(post|put)|\bhttps?\.(request|get)\(", re.I)
+# JavaScript that reads from the network and can run a text or a program. One line of it can be written in very many ways, so these rules look at the whole file and only ask whether both are there.
+# No parser: a text built at run time, names that go through another file, and packed code are not seen. A comment counts like code, because removing comments with a pattern would open a way to hide code.
+JS_EXT = {".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
+_JS_NET = re.compile(r"""\b(fetch|axios|XMLHttpRequest|WebSocket|EventSource|undici|superagent|needle)\b|\bgot\s*[.(]|["'`](node:)?(https?|http2|net|tls|node-fetch|got|request)["'`]|\bhttps?\s*\.\s*(get|request)\b""")
+_JS_FETCH_COMMAND = re.compile(r"\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|DownloadString|DownloadFile|bitsadmin|certutil)\b", re.I)
+_JS_RUN = re.compile(r"""\beval\b|(?<!instanceof )(?<!: )(?<!<)\bFunction\b(?!\s*\.\s*prototype\b)|\.constructor\s*\(|\bconstructor["'`]?\]?\s*\.\s*constructor\b|\b(runIn(This|New)?Context|compileFunction|importScripts|_compile)\b|\bnew\s+(\w+\.)?Script\b|\bdata:(text|application)/javascript""")
+_JS_CHILD = re.compile(r"\bchild_process\b|\bBun\s*\.\s*(spawn|\$)|\bDeno\s*\.\s*(Command|run)\b|\bexeca\b|\bshelljs\b")
+_JS_SPLIT = re.compile(r"""(["'`])\s*\+\s*["'`]""")
+_JS_ESCAPE = re.compile(r"\\u\{?([0-9a-fA-F]{2,6})\}?|\\x([0-9a-fA-F]{2})")
 CODE_EXT = {".js", ".cjs", ".mjs", ".ts", ".py", ".sh"}
+
+
+def revision() -> str:
+    """Changes with every change of the rules in the file and of the ones here. A stored result of older rules does not count any more."""
+    return sha(rules_revision() + "".join(p.pattern for p in (_SECRET_SOURCE, _SECRET_FILE, _ENV_DUMP, _NET_SINK, _JS_NET, _JS_FETCH_COMMAND, _JS_RUN, _JS_CHILD)))[:12]
+
+
+def _downloads_and_runs(text: str, rel: str) -> list[Finding]:
+    """C009 in its careful form: a person looks when one JavaScript file can read from the network and can run what it read."""
+    plain = _JS_SPLIT.sub("", _JS_ESCAPE.sub(lambda m: chr(min(int(m[1] or m[2], 16), 0x10FFFF)), text))
+    child, run = _JS_CHILD.search(plain), _JS_RUN.search(plain)
+    net = _JS_NET.search(plain) if child or run else None
+    if child and not net:
+        net = _JS_FETCH_COMMAND.search(plain)
+    if not net:
+        return []
+    at = run or child
+    return [Finding("C009", Severity.MEDIUM, "同一文件既从网络读取，又能执行代码或启动程序", rel, plain.count("\n", 0, at.start()) + 1, printable(f"{net[0]} → {at[0]}"), "SCM-05")]
 
 
 # ---------- collecting files ----------
@@ -46,8 +73,11 @@ def _walk(root: Path, report: Report) -> list[Path]:
                 _symlink(here / d, root, report)
             elif d in SKIP_DIRS:
                 dirs.remove(d)
-                if d != ".git":
-                    report.gaps.append(f"未扫描目录 {printable(str((here / d).relative_to(root)))}")
+                rel = str((here / d).relative_to(root))
+                if d == ".git":  # its size and content say nothing about the component; what can run from it: _git
+                    report.skipped.append(f"{rel}（不在指纹中）")
+                else:
+                    report.gaps.append(f"未扫描目录 {printable(rel)}")
         for n in names:
             p = here / n
             if p.is_symlink():
@@ -55,6 +85,28 @@ def _walk(root: Path, report: Report) -> list[Path]:
             elif p.is_file():
                 files.append(p)
     return sorted(files)
+
+
+def _git(root: Path, programs: list[tuple[Path, str]], report: Report) -> None:
+    """What git would run from a .git directory that came with the component. The fingerprint does not have it, so a person looks at it each time."""
+    for p, what in programs:
+        rel = str(p.relative_to(root))
+        if what in ("elsewhere", "unreadable"):
+            report.gaps.append(f"未检查 {printable(rel)}：{'Git 目录在别处' if what == 'elsewhere' else '不能读取'}")
+            continue
+        report.findings.append(Finding("F003", Severity.MEDIUM, "Git 目录中有会执行的内容，不在指纹中", rel, 1, printable("Hook" if what == "hook" else what), "SCM-03"))
+        if what == "hook":
+            if p.is_symlink():
+                _symlink(p, root, report)
+            elif p.is_file():
+                _scan_file(p, rel, "skill", report, at_install=True)
+
+
+def _state(p: Path) -> str:
+    try:
+        return os.readlink(p) if p.is_symlink() else sha(p.read_bytes()) if p.is_file() else ""
+    except OSError:
+        return "unreadable"
 
 
 def _symlink(p: Path, root: Path, report: Report) -> None:
@@ -115,12 +167,14 @@ def _scan_file(p: Path, rel: str, component: str, report: Report, at_install: bo
             report.findings.append(Finding("C010", Severity.HIGH if _ENV_DUMP.search(text) or (at_install and _SECRET_FILE.search(text)) else Severity.MEDIUM, "同一文件既读取敏感信息又向外联网", rel,
                                            text.count("\n", 0, src.start()) + 1,
                                            printable(f"{src.group(0)} → {sink.group(0)}"), "DEV-11"))
+    if p.suffix.lower() in JS_EXT and kind in ("script", "package") or at_install or text.startswith("#!") and "node" in text[:80]:
+        report.findings += [f for f in _downloads_and_runs(text, rel) if not any(x.rule == "C009" and x.file == rel for x in report.findings)]
     if p.name == "package.json":
         try:
             json.loads(text).get("scripts")  # a file that cannot be read is a gap, not a package without scripts
             for s, command in _install_scripts(p).items():
                 report.findings.append(Finding("P001", Severity.MEDIUM, "安装时自动运行脚本", rel, 1, printable(f"{s}: {command}"), "SCM-14"))
-                report.findings += scan_text(command, "script", rel)
+                report.findings += scan_text(command, "script", rel) + _downloads_and_runs(command, rel)
         except (ValueError, AttributeError):
             report.gaps.append(f"无法解析 {printable(rel)}")
     if rel.endswith((".mcp.json", "mcp.json")):
@@ -174,8 +228,9 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     """component: skill, plugin, rule, readme, mcp-config or package."""
     path = existing(path)
     report = Report(str(path), component, tree_digest(path))
-    rules_rev = rules_revision()
-    key = sha(canonical([report.digest, component, llm, model_id(), rules_rev, version("component-trust"), version("security-policies")]))
+    rules_rev = revision()
+    programs = git_programs(path) if path.is_dir() else []
+    key = sha(canonical([report.digest, [[str(p.relative_to(path)), what, _state(p)] for p, what in programs], component, llm, model_id(), rules_rev, version("component-trust"), version("security-policies")]))
     cache = home() / "cache" / f"{key}.json"
     if use_cache and cache.exists():
         return _from_dict(json.loads(cache.read_text("utf-8")), str(path))
@@ -189,6 +244,7 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
             files[path.name] = t
     else:
         found = _walk(path, report)
+        _git(path, programs, report)
         if len(found) > MAX_FILES:
             report.gaps.append(f"文件过多，只扫描了前 {MAX_FILES} 个（共 {len(found)} 个）")
         at_install = _run_at_install(found[:MAX_FILES]) if component == "package" else set()
@@ -208,7 +264,7 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
 
 def _from_dict(d: dict, target: str) -> Report:
     return Report(target, d["kind"], d["digest"], [Finding(**{**f, "severity": Severity[f["severity"]]}) for f in d["findings"]],
-                  d["gaps"], d["llm"], d["llm_summary"])
+                  d["gaps"], d["llm"], d["llm_summary"], skipped=d.get("skipped", []))
 
 
 def scan_snippet(text: str, kind: str, name: str, llm: str = "on") -> Report:
@@ -322,8 +378,8 @@ def show(r: Report) -> None:
             print(f"   {name} {len(some)} 个{'：' if some else ''}{'、'.join(some)}")
         if not r.covered:
             print("   没有发现指令文件")
-        if r.skipped:
-            print(f"   没有检查的目录：{'、'.join(map(printable, r.skipped))}")
+    if r.skipped:
+        print(f"   没有检查的目录：{'、'.join(map(printable, r.skipped))}")
     for f in sorted(r.findings, key=lambda f: -f.severity):
         print(f"   [{f.severity.name}] {f.rule} {f.title}  {f.file}:{f.line}  ({f.control})")
         if f.evidence:
@@ -365,7 +421,7 @@ def discover(root: Path, skipped: list[str] | None = None) -> list[tuple[Path, s
         left = sorted(d for d in dirs if d in SKIP_DIRS | {"samples"})
         dirs[:] = sorted(d for d in dirs if d not in left)
         if skipped is not None:
-            skipped += [(here / d).relative_to(root).as_posix() for d in left if d != ".git"]
+            skipped += [(here / d).relative_to(root).as_posix() for d in left]
         if "SKILL.md" in files:
             out.append((here, "skill"))
             dirs.clear()

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 
+from human_approval import reviewers
 from security_policies import coding_rules
 from . import audit_skills, gitlab_adapter, merge_request_audit
 
@@ -30,6 +31,9 @@ def arguments(p) -> None:
     w.add_argument("--project", action="append", default=[], help="项目 ID，可以写多次"), w.add_argument("--hook", required=True, help="https://<代理>/gitlab/webhook")
     w.add_argument("--apply", action="store_true", help="执行修改"), w.add_argument("--undo", action="store_true", help="恢复本工具改过的合并检查，并删除 Webhook")
     w.add_argument("--keep-checks", action="store_true", help="与 --undo 一起用：只删除 Webhook，不改合并检查")
+    reviewers.by_option(w)
+    v = s.add_parser("accept-gaps", help="安全人员补审了没有完成的部分：把提交状态改为通过。必须修复的问题不能这样放行")
+    v.add_argument("report_id", metavar="审计编号"), v.add_argument("--project", required=True, help="项目 ID"), v.add_argument("--by", required=True, help="security 或 admin，在终端登录"), v.add_argument("--note", required=True, help="怎样补审的")
     for q in (y, z, w):
         q.add_argument("--mode", choices=("advise", "gate"), default="advise", help="advise（默认）：只提醒，不影响合并；gate：高危问题阻断合并")
     for q in (z, w):
@@ -39,7 +43,7 @@ def arguments(p) -> None:
     for q in (x, z):
         q.add_argument("--model", action="append"), q.add_argument("--online", action="store_true", help="向 npm 和 PyPI 查询新增依赖")
         q.add_argument("--registered-only", action="store_true", help="只使用资产清单中批准处理 L3 的模型")
-    for q in (y, z, w):
+    for q in (y, z, w, v):
         q.add_argument("--gitlab", default=os.environ.get("CI_SERVER_URL", ""), help="GitLab 地址，默认取 CI_SERVER_URL")
 
     def go(a) -> int:
@@ -56,6 +60,15 @@ def arguments(p) -> None:
             print(merge_request_audit.markdown(r))
             return merge_request_audit.exit_code(r)
         token, secret = os.environ.get("ADSS_GITLAB_TOKEN", ""), os.environ.get("ADSS_GITLAB_WEBHOOK_SECRET", "")
+        if a.action == "accept-gaps":
+            gl = gitlab_adapter.GitLab(a.gitlab, token)
+            reviewers.login(a.by)
+            r = merge_request_audit.accept_gaps(a.report_id, a.by, a.note)
+            gitlab_adapter.tell(gl, a.project, r)
+            print(f"已记录。{merge_request_audit.HEAD[r['conclusion']]}；提交 {r['head'][:12]} 的状态已更新")
+            return 0
+        if a.action == "setup" and (a.apply or a.undo):
+            reviewers.login_as(a.by)
         if a.action == "setup":  # needs a Maintainer; the service does not, so it is another token
             gl = gitlab_adapter.GitLab(a.gitlab, os.environ.get("ADSS_GITLAB_ADMIN_TOKEN", ""))
             todo = list(dict.fromkeys(a.project + gitlab_adapter.in_groups(gl, a.group)))

@@ -213,6 +213,8 @@ def arguments(p) -> None:
         if a.host == bool(a.path):
             raise ValueError("写一个仓库目录，或者使用 --host")
         f, notes = check_host(d) if a.host else (check_repo(d, a.path), [])
+        if a.host and d["source"]["origin"] == "managed":
+            notes.append(f"没有用 --standard 写批准的规范文件，所以 {coding_rules.FILE} 只和它自己比较，不能证明它没有被改过")
         about = about_standard(d) | ({"places": places(d)} if a.host else {})
         return conclude(f, "codestd", "本机" if a.host else str(a.path), a.format, [*_which(d), *notes], standard=about)
     p.set_defaults(fn=go)

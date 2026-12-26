@@ -89,13 +89,18 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 设置一个变量，检查类命令和合并请求审计的结果就会送出：
 
 ```bash
-export RESULT_OUTLET=$PWD/examples/result-outlet.yaml      # 写文件、签名的 Webhook、Kafka 或工单
+cp examples/result-outlet.yaml ~/result-outlet.yaml         # 先改成自己的出口：写文件、签名的 Webhook、Kafka 或工单
+export RESULT_OUTLET=$HOME/result-outlet.yaml
 uv run python -m inspection_runtime.result_outlet status   # 还没有送到的结果
 uv run python -m inspection_runtime.result_outlet send     # 补送；建议每 5 分钟运行一次
+uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修好后，重新发送被拒绝的结果；要本人登录
 ```
 
 - 每份结果写明谁检查的、对象、版本、发现、等级和建议的负责人。不含代码片段。
 - 接收端停止时，检查照常结束，退出码不变。结果留在本机，恢复后补送。接收端按 `id` 去重。
+- 出口的地址只来自管理员的配置文件。文件在被检查的仓库中时，不使用它。
+- 地址指向本机、私有网络或云的元数据服务时，拒绝发送。连接前按解析结果再检查一次。接收端在公司内网时，把主机名写进 `internal_hosts`。
+- 每个出口最多暂存 5000 条或 200 MB。放不下的不保存，只计数。放不下、等了一天或被拒绝时，写告警事件（UC-38）。
 - 工单通过 Webhook 建立，模板在 `examples/tickets-gitlab-issue.yaml` 和 `examples/tickets-generic-json.yaml`。复查时不再发现，才关闭。
 - 其他工具接入：用 `inspection_runtime.finding_output.conclude` 输出结果就会送出，不用另写代码。
 - 没有连接过真实的工单系统和 Kafka。Kafka 需要另外安装：`uv pip install "./frameworks/inspection-runtime[kafka]"`。
@@ -123,7 +128,7 @@ uv run python -m inspection_runtime.result_outlet send     # 补送；建议每 
 | 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_intake.py` |
-| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
+| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
 | K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`component_trust/package_check.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
@@ -264,10 +269,11 @@ uv run development-review coding-standard repositories               # 每个仓
 
 ```bash
 uv run endpoint-inventory collector-package --out endpoint-collector.pyz                    # 采集器，一个文件
-uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>
+uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
 sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>            # 在员工的 Mac 上，由 MDM 运行
 uv run endpoint-inventory serve                                                             # 中心服务，默认只监听本机
-uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 谁装了它，还在不在，哪些设备不知道
+uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 几台有它，还在不在，几台不知道；加 --names --by <安全人员> 列出是谁
+uv run endpoint-inventory approved-standard <规范目录> --by <管理员>                          # 批准一个版本的编码规范，中心服务用它判断是不是最新
 uv run endpoint-inventory coverage
 uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
 ```
@@ -323,13 +329,15 @@ uv run development-review merge-request run main --repo <仓库> --out <报告�
    uv run development-review merge-request setup --gitlab https://gitlab.example.com --group <群组编号> --hook https://<代理>/gitlab/webhook
    ```
 
-5. 确认后加 `--apply`。默认是旁路提醒：只给每个项目添加 Webhook，不改合并检查。服务没有响应时，它不做修改。处理多个项目时，逐个输出结果。中途失败就停止，列出已处理、失败和未处理的项目，退出码为 3；排除原因后用同一条命令再运行一次。完成后撤销这个令牌。
+5. 确认后加 `--apply --by <人员>`，由安全人员或管理员登录。人员目录为空时可以省略 `--by`。默认是旁路提醒：只给每个项目添加 Webhook，不改合并检查。服务没有响应时，它不做修改。处理多个项目时，逐个输出结果。中途失败就停止，列出已处理、失败和未处理的项目，退出码为 3；排除原因后用同一条命令再运行一次。完成后撤销这个令牌。
 6. 要退回时，用同一个状态目录运行，把 `--apply` 换成 `--undo`。它只恢复自己改过的合并检查；安装后有人改过的设置保留现在的值。旧版本留下的记录没有写明改过什么，这时它不修改，列出差异，退出码为 1。在 GitLab 中逐项处理后，再加 `--keep-checks` 运行一次。
 
 | 模式 | 写到 GitLab 的内容 | 影响合并吗 |
 |---|---|---|
 | `advise`（默认） | 一条报告；高危问题另开讨论。项目已经要求解决全部讨论时，只写报告。不写提交状态 | 不影响，服务停止时也不影响 |
 | `gate` | 报告、讨论和提交状态 | 高危问题和没有完成的审计阻断合并 |
+
+**审计没有完成时**：提交状态是失败，并告警（UC-40）。先重新打开合并请求，再审计一次。仍不能完成时，由安全人员补审，再在服务所在的机器上运行 `development-review merge-request accept-gaps <审计编号> --project <项目编号> --by <人员> --note <怎样补审的>`。门禁模式必须配置模型，否则每个合并请求都不能完成。
 
 **改成门禁**：先把 `mr-audit.env` 中的 `AUDIT_MODE` 改为 `gate` 并重启服务，再运行第 4 步的命令，加上 `--mode gate --apply`。后者打开 Pipelines must succeed 和 All threads must be resolved。
 
@@ -401,7 +409,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 
 ## 从旧命令迁移
 
-0.2.0 起，旧命令 `adss` 没有了，也不再转发。除了"需要重新登记的内容"中列出的变化，参数、输出和退出码不变。
+0.2.0 起，旧命令 `adss` 没有了，也不再转发。除了"需要重新登记的内容"和[会影响现有部署的变化](#会影响现有部署的变化)中列出的，参数、输出和退出码不变。
 
 升级：
 
@@ -409,6 +417,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 2. 在 `tools/` 目录运行 `uv sync`。用 `uv tool` 或 `pip` 装过旧包 `adss-tools` 时，先卸载它：名称不同，新包不会替换它。
 3. 按下面的表改脚本、流水线和客户端配置中的命令。
 4. 检查自己的配置文件中的路径，见"需要重新登记的内容"。
+5. 逐行看[会影响现有部署的变化](#会影响现有部署的变化)。已经用过 0.2.0 早期版本的，也要做这一步。
 
 下表由 `handbook/tools/sync.mjs` 从 `migration.json` 生成。
 
@@ -592,6 +601,46 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 <!-- /sync -->
 
 从 `src/adss/gate.py` 拆出 `frameworks/security-policies/src/security_policies/trust_risk_matrix.py`、`frameworks/security-policies/src/security_policies/tool_call_policy.py` 和 `frameworks/inspection-runtime/src/inspection_runtime/statistics.py`；从 `src/adss/guard.py` 拆出 `frameworks/security-policies/src/security_policies/content_inspection.py`；从 `src/adss/secretstore.py` 拆出 `frameworks/security-policies/src/security_policies/secret_detection.py`；从 `src/adss/proto.py` 拆出 `frameworks/security-policies/src/security_policies/application_source_rules.py`；从 `src/adss/modelgw.py` 拆出 `frameworks/security-policies/src/security_policies/model_pinning.py`；从 `src/adss/aiclient.py` 拆出 `frameworks/security-policies/src/security_policies/provider_catalog.py`；从 `src/adss/shadow.py` 拆出 `frameworks/security-policies/src/security_policies/service_catalog.py`；从 `src/adss/install.py` 拆出 `packages/component-trust/src/component_trust/installed_components.py`；从 `src/adss/deploy.py` 拆出 `packages/configuration-checks/src/configuration_checks/behaviour_drift.py`。仓库的 CI 工作流 adss.yml 改名为 `.github/workflows/scan-and-publish-handbook.yml`。
+
+## 会影响现有部署的变化
+
+从 2026 年 12 月起，开始、放行或改变一件事的步骤都要本人登录。只写人员代号不能证明是本人。只让一件事停下来的步骤不用登录，日志记下操作系统账号。
+
+**登录和参数**
+
+| 变化 | 受影响的部署 | 怎样改 |
+|---|---|---|
+| `--by` 必填，并在终端输入口令：`component-trust package refuse …`、`component-trust package accept …`、`component-trust registry rollback …`、`endpoint-inventory enroll …`、`endpoint-inventory revoke-device …`、`endpoint-inventory expected-devices …`、`endpoint-inventory reader …` | 调用这些命令的脚本 | 由有权限的人在终端运行，加上 `--by <人员>` |
+| `endpoint-inventory expected-devices …` 要管理员登录 | 每天自动导入设备总表的定时任务 | 改为管理员定期办理。没有无人值守的办法；不更新时，新设备不在覆盖率的总数中 |
+| 人员目录不为空时要登录：`component-trust registry install …`、`content-protection retrieval load …`（登记数据源、增加成员组时）、`content-protection sensitive-data register …` 和 `content-protection sensitive-data register-table …`（替换已登记的内容时）、`credential-management put …`、`credential-management rollback …`、`credential-management confirm-revocation …`、`credential-management purge-tenant …`、`decision-review define …`、`development-review merge-request setup …` 的 `--apply` 和 `--undo`、`endpoint-inventory assign …`、`nonhuman-identity agent create …`、`nonhuman-identity offboarding add-task …`、`phishing-response drill …` | 没有写 `--by` 的脚本和定时任务 | 加 `--by <人员>`，由本人在终端输入口令。人员目录为空时不用登录，但要有人在终端前运行 |
+| `endpoint-inventory retest …` 的复核人要在人员目录中，并登录 | 用任意名字复测的做法 | 先用 `reviewer-directory add …` 登记复核人 |
+| `component-trust package accept …` 必须写 `--days`，最多 90 天；放行一份需要评审的内容时，还要写 `--digest` | 长期放行的包 | 按 `component-trust package check …` 给出的哈希重新放行，到期前再看一次 |
+| `component-trust registry revoke …` 只移除组件，不再装回旧版本 | 用撤销代替回滚的做法；升级前已经回滚、还没有同步的设备 | 停用用 `revoke`，装回旧版本用 `component-trust registry rollback …`。没有同步的设备重新安装一次 |
+| 直接调用批准、处置、签发等函数的 Python 代码也要登录 | 自己写的集成脚本 | 先在同一个进程中调用 `human_approval.reviewers.sign_in` |
+
+**凭证和接口**
+
+| 变化 | 受影响的部署 | 怎样改 |
+|---|---|---|
+| 任务凭证绑定登录令牌中的客户端编号（`azp` 或 `client_id`），不看请求头 | 使用 `tool-gateway shared-mcp task …` 的客户端 | 把 `--client` 换成登录平台中的编号，重新登记任务。平台不提供编号时，在配置中写 `task_client: label`；这时编号可以伪造 |
+| 读取令牌有范围。旧令牌没有范围，请求被拒绝 | 读取 `/v1/affected` 和 `/v1/coverage` 的仪表盘和工单系统 | 用 `endpoint-inventory reader <名称> --scope <范围> --by <管理员>` 重新签发 |
+| `endpoint-inventory affected …` 和 `endpoint-inventory coverage …` 默认不含人名、设备编号和位置 | 读取这些列的脚本 | 命令加 `--names --by <安全人员>`；接口的令牌加范围 `names` |
+| `/v1/telemetry` 的每一批必须写 `batch` 和 `sent`。发送时间相差 10 分钟以上时拒绝；7 天以前的事件不保存；不认识的字段丢弃并计数 | 自己写的上报程序 | 每批用一个新的 `batch`，重发时不变；校准设备的时钟 |
+| 旧的中心服务不认识新采集器的报告，会拒绝其中一部分；旧采集器没有写到的位置算"这次没有读到" | 已经下发的采集器 | 先升级中心服务，再下发新采集器。换完之前，这些设备列为"不能确定" |
+| 编码规范是不是最新，与中心登记的批准版本比较 | `endpoint-inventory coverage …` 的使用者 | 用 `endpoint-inventory approved-standard <规范目录> --by <管理员>` 登记一次 |
+
+**定时任务和配置**
+
+| 变化 | 受影响的部署 | 怎样改 |
+|---|---|---|
+| 没有人登录时，新的或改过的知识库文档进隔离区；权限同步只减少读者，不增加 | 每晚自动导入知识库的任务 | 安排人用 `content-protection retrieval release-batch …` 放行 |
+| 结果出口的配置要写绝对路径，放在被检查的仓库之外，不能让所有用户都可写；默认不发往内网和本机 | 设置了 `RESULT_OUTLET` 的电脑和流水线 | 移动文件；内网接收端写进 `internal_hosts`。重新发送被拒绝的结果改用 `python -m human_approval.result_retry --by <人员>` |
+| 编码规范的 `needs` 规则，Python 必须写 `module` | 有自己的规范文件的企业 | 每条规则加上模块名，例子在 `examples/company-standard/rules.yaml` |
+| `component-trust package lookup …` 没有写 `--digest` 时，不会回答"通过" | 自己写的安装检查 | 传入将要安装的文件的 SHA-256 |
+| 门禁模式下，没有完成的审计写成失败 | 用 `gate` 模式、没有配置模型的合并请求审计 | 配置模型；急需合并时由安全人员运行 `development-review merge-request accept-gaps …` |
+| `scp`、`rsync` 传到别的机器也算上传；认不准的收款地址要人工确认 | 使用 `norms` 的网关和 LiteLLM 插件；策略网关 | 把公司的机器写进规范的 `allowed_targets`；用 `content-protection intent payment-address add` 登记公司的地址 |
+| 服务停着时，到期的会话记录不会清理 | 不是一直运行的网关 | 安装 `deploy/conversation-purge.plist` 或 `deploy/conversation-purge.cron` |
+| Jamf 示例脚本先检查目录的所有者和权限，不满足就退出 | 用 `deploy/jamf/install-standard-policy.sh` 下发规范的企业 | 目录、文件和每一级上级目录改为属于 root，其他用户不能写 |
 
 ## 样本
 

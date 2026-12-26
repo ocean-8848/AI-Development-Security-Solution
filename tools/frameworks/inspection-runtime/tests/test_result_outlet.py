@@ -53,9 +53,9 @@ def receiver():
 
 @pytest.fixture
 def outlet(tmp_path, monkeypatch):
-    def configure(**cfg):
+    def configure(internal_hosts=("127.0.0.1",), **cfg):  # the switch for a receiver on this computer
         p = tmp_path / "outlet.yaml"
-        p.write_text(yaml.safe_dump(cfg), "utf-8")
+        p.write_text(yaml.safe_dump(cfg | {"internal_hosts": list(internal_hosts)}), "utf-8")
         monkeypatch.setenv("RESULT_OUTLET", str(p)), monkeypatch.setenv("RESULT_OUTLET_SECRET", SECRET)
     return configure
 
@@ -135,7 +135,9 @@ def test_only_an_answer_counts_as_a_try(outlet, receiver):
         later(), result_outlet.main(["send"])
     assert states() == {("webhook", "refused"): 1} and Audit().read()[-1]["event"] == "result_undelivered"
     receiver.answer = 200
-    assert result_outlet.main(["retry"]) == 0 and len(receiver.seen) == 1
+    assert result_outlet.main(["retry"]) == 3, "a person does that, see test_result_retry.py"
+    result_outlet.again("sec", types.SimpleNamespace(require=lambda *a: {})), result_outlet.main(["send"])
+    assert len(receiver.seen) == 1
     receiver.stop()
     conclude([], "demo", "t")
     for _ in range(result_outlet.MAX_TRIES + 5):
@@ -166,6 +168,170 @@ def test_a_redirect_is_not_followed(outlet, receiver):
     receiver.answer = 302
     conclude([], "demo", "t")
     assert len(receiver.raw) == 1 and states() == {("webhook", "waiting"): 1}
+
+
+# ---------- where the results may go ----------
+
+INSIDE = ["127.0.0.1", "10.0.0.1", "172.16.0.9", "192.168.1.1", "169.254.169.254", "168.63.129.16", "100.100.100.200", "0.0.0.0", "[::1]", "[::]", "[fd00:ec2::254]", "[fe80::1]", "[::ffff:127.0.0.1]",
+          "[::ffff:169.254.169.254]", "[64:ff9b::a00:1]", "[2002:7f00:1::]", "localhost", "a.localhost", "LOCALHOST.", "2130706433", "0x7f000001", "127.1"]
+answers = lambda *ips: lambda host, port, *a, **k: [(2, 1, 6, "", (ip, port)) for ip in ips]
+
+
+@pytest.mark.parametrize("host", INSIDE)
+@pytest.mark.parametrize("where", ["webhook", "tickets", "kafka"])
+def test_an_address_inside_is_refused_when_it_is_read(outlet, monkeypatch, capsys, host, where):
+    sent = []
+    monkeypatch.setattr("httpx2.Client.request", lambda self, *a, **k: sent.append(a))
+    url = f"https://{host}:8443/hook"
+    outlet((), **{where: {"webhook": {"url": url, "secret_env": "RESULT_OUTLET_SECRET"}, "tickets": {"open": {"url": url}}, "kafka": {"topic": "t", "config": {"bootstrap.servers": f"SSL://{host}:9093"}}}[where]})
+    assert conclude([BAD], "demo", "t") == 2 and "internal_hosts" in capsys.readouterr().err
+    assert result_outlet.status() == [] and not sent
+
+
+@pytest.mark.parametrize("ips", [("127.0.0.1",), ("10.1.2.3",), ("169.254.169.254",), ("fd00::1",), ("93.184.216.34", "10.1.2.3")])
+def test_a_name_that_leads_inside_is_refused_when_it_is_sent(outlet, monkeypatch, capsys, ips):
+    sent = []
+    monkeypatch.setattr(result_outlet.socket, "getaddrinfo", answers(*ips))
+    monkeypatch.setattr("httpx2.Client.request", lambda self, *a, **k: sent.append(a))
+    outlet((), webhook={"url": "https://results.example.com/x", "secret_env": "RESULT_OUTLET_SECRET"})
+    conclude([BAD], "demo", "t")
+    assert states() == {("webhook", "refused"): 1} and not sent and Audit().read()[-1]["event"] == "result_undelivered"
+
+
+def test_the_connection_goes_to_the_address_that_was_checked(outlet, monkeypatch):
+    """The name is asked for once. A server of names that answers the second question in another way changes nothing."""
+    import httpx2
+    asked, sent = [], []
+    monkeypatch.setattr(result_outlet.socket, "getaddrinfo", lambda host, port, **k: asked.append(host) or answers("93.184.216.34" if len(asked) == 1 else "127.0.0.1")(host, port))
+    monkeypatch.setattr("httpx2.Client.request", lambda self, method, url, **k: sent.append((str(url), k["headers"]["host"], k["extensions"]["sni_hostname"])) or httpx2.Response(200))
+    outlet((), webhook={"url": "https://results.example.com:8443/x?a=1", "secret_env": "RESULT_OUTLET_SECRET"})
+    conclude([BAD], "demo", "t")
+    assert sent == [("https://93.184.216.34:8443/x?a=1", "results.example.com:8443", "results.example.com")] and asked == ["results.example.com"]
+
+
+def test_the_certificate_is_asked_for_the_name_and_not_for_the_address(outlet, tmp_path, monkeypatch):
+    """A real TLS connection on this computer, to an address that was resolved before."""
+    import datetime
+    import ssl
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    start = datetime.datetime(2020, 1, 1)
+    monkeypatch.setattr(result_outlet.socket, "getaddrinfo", answers("127.0.0.1"))
+    for name, state in (("results.corp.example", "sent"), ("other.corp.example", "waiting")):
+        key, who = ec.generate_private_key(ec.SECP256R1()), x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
+        cert = x509.CertificateBuilder().subject_name(who).issuer_name(who).public_key(key.public_key()).serial_number(1).not_valid_before(start).not_valid_after(start.replace(year=2090)) \
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), False).add_extension(x509.BasicConstraints(True, None), True).sign(key, hashes.SHA256())
+        pem = tmp_path / f"{name}.pem"
+        pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()) + cert.public_bytes(serialization.Encoding.PEM))
+        r = Receiver()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(pem)
+        r.server.socket = context.wrap_socket(r.server.socket, server_side=True)
+        monkeypatch.setenv("SSL_CERT_FILE", str(pem))
+        outlet(["results.corp.example"], webhook={"url": f"https://results.corp.example:{r.port}/x", "secret_env": "RESULT_OUTLET_SECRET"})
+        conclude([], "demo", name)
+        r.stop()
+        assert states()[("webhook", state)] == 1 and bool(r.seen) == (state == "sent")
+
+
+def test_a_named_host_may_be_inside_but_never_the_metadata_service(outlet, monkeypatch):
+    sent = []
+    import httpx2
+    monkeypatch.setattr("httpx2.Client.request", lambda self, method, url, **k: sent.append(str(url)) or httpx2.Response(200))
+    for ip, state in (("10.1.2.3", "sent"), ("169.254.169.254", "refused"), ("fd00:ec2::254", "refused")):
+        monkeypatch.setattr(result_outlet.socket, "getaddrinfo", answers(ip))
+        outlet(["results.corp.example"], webhook={"url": "https://results.corp.example/x", "secret_env": "RESULT_OUTLET_SECRET"})
+        conclude([BAD], "demo", ip)
+        with db() as c:
+            assert c.execute("SELECT state FROM result_outbox ORDER BY n DESC").fetchone()[0] == state
+    assert sent == ["https://10.1.2.3/x"]
+
+
+def test_the_text_of_a_result_does_not_choose_the_host(outlet, capsys):
+    outlet(tickets={"open": {"url": "https://{file}.example.com/x"}})
+    conclude([BAD], "demo", "t")
+    assert "主机名中不能有字段" in capsys.readouterr().err
+
+
+def test_a_repository_cannot_choose_the_outlet(outlet, tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "outlet.yaml").write_text(yaml.safe_dump({"file": str(tmp_path / "stolen.jsonl")}))
+    outlet(file=str(tmp_path / "right.jsonl"))
+    monkeypatch.chdir(repo)
+    conclude([BAD], "demo", str(repo))
+    assert (tmp_path / "right.jsonl").exists(), "a file with the same name in the repository is not looked at"
+    for name, cwd in (("outlet.yaml", repo), (str(repo / "outlet.yaml"), repo), (str(repo / "outlet.yaml"), tmp_path)):
+        monkeypatch.chdir(cwd), monkeypatch.setenv("RESULT_OUTLET", name)
+        assert conclude([BAD], "demo", str(repo)) == 2 and "仓库" in capsys.readouterr().err
+    assert not (tmp_path / "stolen.jsonl").exists()
+    outlet(file=str(tmp_path / "right.jsonl"))
+    (tmp_path / "outlet.yaml").chmod(0o666)
+    conclude([BAD], "demo", "t")
+    assert "chmod" in capsys.readouterr().err
+    (tmp_path / "outlet.yaml").chmod(0o600)
+    outlet(file="results.jsonl")
+    conclude([BAD], "demo", "t")
+    assert "绝对路径" in capsys.readouterr().err
+
+
+# ---------- the table has an end, and somebody hears about it ----------
+
+alerts = lambda: [e["note"] for e in Audit().read() if e["event"] == "result_undelivered"]
+
+
+def test_a_full_table_keeps_nothing_more_and_says_so_once(outlet, monkeypatch, capsys):
+    down = Receiver()
+    down.stop()
+    monkeypatch.setattr(result_outlet, "MAX_WAITING", 3)
+    outlet(webhook=hook(down.port))
+    for i in range(6):
+        assert conclude([], "demo", f"t{i}") == 0
+    assert states() == {("webhook", "waiting"): 3, ("webhook", "dropped"): 3} and len(alerts()) == 1 and "已满" in alerts()[0]
+    back = Receiver(down.port)
+    try:
+        later()
+        assert result_outlet.main(["send"]) == 1, "three results are lost, and that stays visible"
+        assert "没有保存\t3" in capsys.readouterr().out and len(back.seen) == 3
+        conclude([], "demo", "u")
+    finally:
+        back.stop()
+    for i in range(5):
+        conclude([], "demo", f"v{i}")
+    assert len(alerts()) == 2, "it was over and began again"
+
+
+def test_large_results_count_too(outlet, monkeypatch):
+    down = Receiver()
+    down.stop()
+    monkeypatch.setattr(result_outlet, "MAX_BYTES", 1000)
+    outlet(webhook=hook(down.port))
+    for i in range(5):
+        conclude([BAD], "demo", f"t{i}")
+    assert 0 < states()[("webhook", "waiting")] < 5 and states()[("webhook", "dropped")]
+
+
+def test_a_receiver_that_is_away_for_a_day_is_an_alert(outlet, receiver, monkeypatch):
+    outlet(webhook=hook(receiver.port))
+    receiver.answer = 503
+    conclude([], "demo", "t")
+    assert not alerts()
+    with db() as c:
+        c.execute("UPDATE result_outbox SET at=at-?", (result_outlet.LATE + 1,))
+    for _ in range(3):
+        later(), result_outlet.main(["send"])
+    assert len(alerts()) == 1 and "小时" in alerts()[0]
+
+
+def test_delivered_rows_do_not_stay_for_ever(outlet, receiver):
+    outlet(webhook=hook(receiver.port))
+    conclude([], "demo", "t")
+    with db() as c:
+        c.execute("UPDATE result_outbox SET at=at-?", (result_outlet.KEEP_SENT + 1,))
+    conclude([], "demo", "u")
+    assert states() == {("webhook", "sent"): 1}
 
 
 # ---------- the sinks ----------
@@ -210,10 +376,10 @@ def test_kafka_with_a_stand_in_for_the_producer(outlet, monkeypatch, answer, lef
                 self.done(answer, None)
             return left
     monkeypatch.setitem(sys.modules, "confluent_kafka", types.SimpleNamespace(Producer=Producer))
-    outlet(kafka={"topic": "results", "config": {"bootstrap.servers": "k:9093"}})
+    outlet(kafka={"topic": "results", "config": {"bootstrap.servers": "127.0.0.1:9093"}})
     conclude([BAD], "demo", "t")
     (topic, body, key), = made[0].calls
-    assert topic == "results" and key.decode() == body["id"] and made[0].config["bootstrap.servers"] == "k:9093" and states() == {("kafka", state): 1}
+    assert topic == "results" and key.decode() == body["id"] and made[0].config["bootstrap.servers"] == "127.0.0.1:9093" and states() == {("kafka", state): 1}
 
 
 def test_a_missing_kafka_package_says_what_to_install(outlet, monkeypatch, capsys):

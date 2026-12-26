@@ -50,6 +50,8 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
    ```
 
 2. 上传 `install-standard-policy.sh`。需要换目录时，用参数 4。
+
+   策略以 root 运行这个目录中的 `install-standard.sh`。所以目录、其中的全部文件和每一级上级目录必须属于 root，普通用户不能写。否则员工改一个文件，就能以 root 运行自己的命令。脚本先检查这一点，不满足就退出，不安装。不要把目录放在 `/Users`、`/tmp` 或 `/usr/local` 下。`pkgbuild` 默认把文件的所有者写成 root。
 3. 新建策略：Packages 中加入软件包，Scripts 中加入脚本，顺序在软件包之后 [来源](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Running_Scripts_Using_a_Policy)。脚本由 root 运行 [来源](https://learn.jamf.com/r/en-US/jamf-100-course-current/Lesson_25)。
 4. 触发条件和频率：建议每天一次，被改动的文件会恢复。
 
@@ -62,7 +64,7 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 | 推荐 | 用策略运行一次安装脚本。脚本安装每 6 小时运行一次的 LaunchDaemon | `../install-collector.sh`、`../endpoint-collector.plist` |
 | 另一种 | 用策略运行脚本：触发条件 Recurring Check-in，频率 [Once every day](https://learn.jamf.com/r/en-US/jamf-pro-documentation-11.21.0/Execution_Frequency_for_Policies)。参数 4 写 Python 路径 | `run-collector.sh` |
 
-覆盖率的总数来自[设备清单 API](https://developer.jamf.com/jamf-pro/reference/get_v4-computers-inventory)：`endpoint-inventory expected-devices --jamf <地址>`。API 的路径随版本改变，默认是 v4。旧版本用 `--token-path` 和 `--inventory-path` 指定。
+覆盖率的总数来自[设备清单 API](https://developer.jamf.com/jamf-pro/reference/get_v4-computers-inventory)：`endpoint-inventory expected-devices --jamf <地址> --by <管理员>`。API 的路径随版本改变，默认是 v4。旧版本用 `--token-path` 和 `--inventory-path` 指定。
 
 ## 5. 查看每台电脑的状态
 

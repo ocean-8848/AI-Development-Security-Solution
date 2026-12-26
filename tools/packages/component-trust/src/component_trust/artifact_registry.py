@@ -33,7 +33,8 @@ from .quarantined_install import SKILL_DIRS, lock_load, lock_put
 SCHEMA = """CREATE TABLE IF NOT EXISTS reg(name TEXT, version TEXT, publisher TEXT, digest TEXT, tree TEXT, state TEXT, submitted REAL, reviewer TEXT, report TEXT, manifest TEXT, sig TEXT, reason TEXT,
  PRIMARY KEY(name, version));
 CREATE TABLE IF NOT EXISTS reg_owners(name TEXT PRIMARY KEY, owner TEXT);
-CREATE TABLE IF NOT EXISTS reg_installs(name TEXT, version TEXT, device TEXT, path TEXT, at REAL, PRIMARY KEY(name, device, path));"""
+CREATE TABLE IF NOT EXISTS reg_installs(name TEXT, version TEXT, device TEXT, path TEXT, at REAL, PRIMARY KEY(name, device, path));
+CREATE TABLE IF NOT EXISTS reg_rollbacks(name TEXT, version TEXT, target TEXT, by_ TEXT, at REAL, PRIMARY KEY(name, version));"""
 MAX_BYTES = 20_000_000
 COOLDOWN = {"internal": 0, "external": 7 * 86400}   # external code waits: most malicious releases are found in the first days
 REVIEW_DAYS = 180                                    # SCM-01: a published component is reviewed again within this time
@@ -154,7 +155,7 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
            audience: list[str] | None = None) -> dict:
     """Scan and keep the exact bytes that were scanned. REJECT ends here; everything else waits for a person.
     audience: the roles that may install it (SCM-21), or ["all"]."""
-    reviewers.get(publisher)
+    reviewers.require(publisher, "提交组件")
     audience = sorted(set(audience or [EVERYONE]))
     if bad := [x for x in audience if x != EVERYONE and x not in reviewers.ROLES]:
         raise RegistryError(f"适用范围写角色（{'、'.join(sorted(reviewers.ROLES))}）或 {EVERYONE}：{'、'.join(bad)}")
@@ -230,8 +231,8 @@ def _get(c, name: str, version: str | None = None) -> dict:
 
 
 def publish(name: str, version: str, reviewer: str) -> dict:
-    """Review by a second person, then sign. The caller has authenticated the reviewer."""
-    who = reviewers.get(reviewer)
+    """Review by a second person, then sign."""
+    who = reviewers.require(reviewer, "发布组件")
     with db(SCHEMA) as c:
         r = _get(c, name, version)
         if r["state"] != "review":
@@ -268,7 +269,8 @@ def verify(manifest: str, sig: str, data: bytes) -> dict:
 
 
 def install(name: str, version: str | None, client: str, base: Path, device: str = "local", user: str | None = None) -> Path:
-    """user: who installs. Checked against the audience the reviewer signed (SCM-21)."""
+    """user: who installs, logged in. Checked against the audience the reviewer signed (SCM-21). Without a name it is whoever is here: an agent alone installs nothing."""
+    who = reviewers.require(user, "安装组件")["id"] if user else reviewers.here("安装组件")
     with db(SCHEMA) as c:
         r = _get(c, name, version)
     if r["state"] != "published":
@@ -285,10 +287,10 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
     dest = base / SKILL_DIRS[client] / name
     if dest.exists() and f"skill:{dest}" not in lock_load():
         raise RegistryError(f"目标已存在且不是由 adss 安装：{dest}")
-    return _place(r, dest, device)
+    return _place(r, dest, device, who)
 
 
-def _place(r: dict, dest: Path, device: str) -> Path:
+def _place(r: dict, dest: Path, device: str, user: str = "") -> Path:
     name = r["name"]
     data = _blob(r["digest"]).read_bytes()
     m = verify(r["manifest"], r["sig"], data)
@@ -306,35 +308,52 @@ def _place(r: dict, dest: Path, device: str) -> Path:
                                "files": {str(p.relative_to(dest)): sha(p.read_bytes()) for p in sorted(dest.rglob("*")) if p.is_file()}})
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO reg_installs VALUES(?,?,?,?,?)", (name, r["version"], device, str(dest), time.time()))
-    emit("registry_install", "registry", name=name, version=r["version"], device=device)
+    emit("registry_install", "registry", name=name, version=r["version"], device=device, **({"user": user} if user else {}))
     return dest
 
 
-def revoke(name: str, version: str | None, reason: str) -> list[dict]:
-    """Returns the installs to remove. `sync` on each device does the removal."""
+def revoke(name: str, version: str | None, reason: str, case: str = "") -> list[dict]:
+    """Returns the installs to remove. `sync` on each device does the removal. It only stops something, so it asks nobody and writes down the account. `case`: the containment case it belongs to."""
     with db(SCHEMA) as c:
         c.execute("UPDATE reg SET state='revoked', reason=? WHERE name=? AND state IN ('published','review')" + (" AND version=?" if version else ""),
                   (reason, name, version) if version else (reason, name))
         hit = rows(c.execute("SELECT * FROM reg_installs WHERE name=?" + (" AND version=?" if version else ""), (name, version) if version else (name,)))
-    emit("registry_revoke", "registry", name=name, version=version or "*", reason=reason, installs=len(hit))
+    emit("registry_revoke", "registry", name=name, version=version or "*", reason=reason, installs=len(hit), account=reviewers.account(), case=case)
     return hit
 
 
-def rollback(name: str, reason: str) -> dict:
-    """Revoke the newest published version. `sync` on each device then puts back the version before it (SCM-12)."""
+def rollback(name: str, reason: str, by: str) -> dict:
+    """Revoke the newest published version. `sync` on each device then puts back the version before it (SCM-12).
+    That brings an old version online, so the owner or security logs in. In an emergency, revoke() stops the component and asks nobody."""
+    who = reviewers.require(by, "回滚组件")
     with db(SCHEMA) as c:
+        owner = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()
+        if who["role"] not in ("security", "admin") and by != (owner and owner[0]):
+            raise RegistryError("只有负责人本人或安全人员可以回滚")
         r = _get(c, name)
         live = rows(c.execute("SELECT version FROM reg WHERE name=? AND state='published' AND version<>?", (name, r["version"])))
     if not live:
         raise RegistryError(f"{name} 没有更早的已发布版本，只能撤销")
     prev = max((x["version"] for x in live), key=lambda v: tuple(map(int, v.split("."))))
     hit = revoke(name, r["version"], f"回滚到 {prev}：{reason}")
+    with db(SCHEMA) as c:  # sync() reads it: only a rollback puts something back, a revocation alone does not
+        c.execute("INSERT OR REPLACE INTO reg_rollbacks VALUES(?,?,?,?,?)", (name, r["version"], prev, by, time.time()))
+    emit("registry_rollback", "registry", name=name, version=r["version"], target=prev, reason=reason, user=by)
     return {"from": r["version"], "to": prev, "installs": len(hit)}
+
+
+def _rolled_back_to(c, name: str, version: str) -> dict | None:
+    """The version to put back. It may have been rolled back itself since; one that was revoked ends the search."""
+    while r := c.execute("SELECT target FROM reg_rollbacks WHERE name=? AND version=?", (name, version)).fetchone():  # always to an older version, so it ends
+        version = r[0]
+        if (old := _get(c, name, version))["state"] == "published":
+            return old
+    return None
 
 
 def sync(device: str = "local") -> list[str]:
     """Move revoked components out of the agent's reach. They go to quarantine for the investigation, not to the bin.
-    When an earlier version is still published, it is installed in the same place: that is a rollback."""
+    After a rollback, the version that a logged-in person named is installed in the same place. After a revocation nothing is: nobody logged in for that."""
     with db(SCHEMA) as c:
         bad = rows(c.execute("SELECT i.* FROM reg_installs i JOIN reg r ON r.name=i.name AND r.version=i.version WHERE r.state='revoked' AND i.device=?", (device,)))
     out = []
@@ -347,10 +366,7 @@ def sync(device: str = "local") -> list[str]:
             out.append(str(p))
         with db(SCHEMA) as c:
             c.execute("DELETE FROM reg_installs WHERE name=? AND device=? AND path=?", (i["name"], device, i["path"]))
-            try:
-                prev = _get(c, i["name"])
-            except RegistryError:
-                prev = None
+            prev = _rolled_back_to(c, i["name"], i["version"])
         emit("registry_removed", "registry", name=i["name"], version=i["version"], device=device)
         if prev and not p.exists():
             _place(prev, p, device)
@@ -360,7 +376,7 @@ def sync(device: str = "local") -> list[str]:
 
 def transfer(name: str, to: str, by: str) -> None:
     """Give a component a new owner, e.g. on the day the owner leaves (SCM-01). The owner or security may do it."""
-    who, new = reviewers.get(by), reviewers.get(to)
+    who, new = reviewers.require(by, "移交组件"), reviewers.get(to)
     with db(SCHEMA) as c:
         old = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()
         if not old:
@@ -373,7 +389,7 @@ def transfer(name: str, to: str, by: str) -> None:
 
 def renew(name: str, reviewer: str) -> dict:
     """Review a published component again and sign a new review date. Not by its owner."""
-    who = reviewers.get(reviewer)
+    who = reviewers.require(reviewer, "复审组件")
     with db(SCHEMA) as c:
         r = _get(c, name)
         owner = c.execute("SELECT owner FROM reg_owners WHERE name=?", (name,)).fetchone()[0]
@@ -454,11 +470,11 @@ def arguments(p) -> None:
     x = s.add_parser("install")
     x.add_argument("name"), x.add_argument("--version"), x.add_argument("--client", choices=list(SKILL_DIRS), default="claude")
     x.add_argument("--scope", choices=["user", "project"], default="project")
-    x.add_argument("--by", help="安装人；组件限定了适用范围时必填")
+    x.add_argument("--by", help="安装人，本人在终端登录。人员目录为空时可以省略，由终端前的人办理；组件限定了适用范围时必填")
     x = s.add_parser("revoke")
     x.add_argument("name"), x.add_argument("--version"), x.add_argument("--reason", required=True)
     x = s.add_parser("rollback", help="撤销最新版本；每台设备 sync 时装回上一个版本")
-    x.add_argument("name"), x.add_argument("--reason", required=True)
+    x.add_argument("name"), x.add_argument("--reason", required=True), x.add_argument("--by", required=True, help="负责人或安全人员，本人在终端登录。紧急时用 revoke")
     x = s.add_parser("transfer", help="移交负责人")
     x.add_argument("name"), x.add_argument("--to", required=True), x.add_argument("--by", required=True)
     x = s.add_parser("renew", help="复审并签发新的复审日期")
@@ -468,6 +484,7 @@ def arguments(p) -> None:
 
     def run(a) -> int:
         if a.action == "submit":
+            reviewers.login(a.by)
             r = submit(a.path, a.version, a.by, a.origin, a.llm, audience=[x.strip() for x in a.audience.split(",") if x.strip()])
             print(f"{r['name']} {r['version']}  扫描 {r['verdict']}  状态 {r['state']}  运行了 {r['scripts_run']} 个脚本")
             for f in r["findings"]:
@@ -479,13 +496,13 @@ def arguments(p) -> None:
             reviewers.login(a.by)
             print(json.dumps(publish(a.name, a.version, a.by), ensure_ascii=False))
         elif a.action == "install":
-            if a.by:
-                reviewers.login(a.by)
+            reviewers.login_as(a.by)
             print("已安装：", install(a.name, a.version, a.client, Path.home() if a.scope == "user" else Path.cwd(), user=a.by))
         elif a.action == "revoke":
             print(f"已撤销。需要清理的安装：{len(revoke(a.name, a.version, a.reason))}")
         elif a.action == "rollback":
-            r = rollback(a.name, a.reason)
+            reviewers.login(a.by)
+            r = rollback(a.name, a.reason, a.by)
             print(f"已撤销 {r['from']}，设备同步后装回 {r['to']}。需要处理的安装：{r['installs']}")
         elif a.action == "transfer":
             reviewers.login(a.by)
