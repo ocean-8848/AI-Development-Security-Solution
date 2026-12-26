@@ -1,6 +1,9 @@
 """The hash chain does not see that the last lines are gone. The state database keeps how far the log went at the last verification."""
+import sqlite3
+
 import pytest
 
+from inspection_runtime import state_store
 from inspection_runtime.state_store import Audit, db, emit, home
 
 
@@ -93,3 +96,60 @@ def test_lines_that_come_while_another_one_verifies_are_no_loss(monkeypatch):
     monkeypatch.setattr(Audit, "seen", slow)
     assert Audit().verify() == (6, None) and Audit().seen()[0] == 5  # the place that changed in between is left alone
     assert Audit().verify() == (6, None) and Audit().seen()[0] == 6
+
+
+def test_a_new_start_needs_the_yes_of_a_person_in_the_log():
+    lines(5)
+    Audit().verify()
+    was = Audit().seen()
+    keep(2)
+    yes = {"kind": "audit_log", "approver": "sec", "expected": was[0], "tail": was[1]}
+    for event, fields in (("probe", yes), ("human_approval", {**yes, "expected": 4}), ("human_approval", {**yes, "tail": "0" * 64}), ("human_approval", {**yes, "kind": "pin"})):
+        emit(event, "test", **fields)
+        with pytest.raises(ValueError, match="没有记录"):
+            state_store.start_audit_again()
+    assert Audit().verify()[1] == 5
+    emit("human_approval", "test", **yes)
+    state_store.start_audit_again()
+    assert Audit().verify() == (7, None) and Audit().seen()[0] == 7
+    keep(6)
+    with pytest.raises(ValueError, match="没有记录"):  # that yes was for the older place
+        state_store.start_audit_again()
+
+
+def test_a_finished_check_is_not_lost_while_another_program_writes(monkeypatch):
+    lines(3)
+    Audit().verify()
+    lines(2, 3)
+    monkeypatch.setattr(state_store, "LOCK_SECONDS", 0.05)
+    other = sqlite3.connect(home() / "adss.db", isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    assert Audit().verify() == (5, None) and Audit().seen()[0] == 3  # the older place stays, which hides nothing that it knew
+    keep(2)
+    assert Audit().verify() == (2, 3)
+    other.execute("ROLLBACK")
+    other.close()
+
+
+def test_another_error_of_the_database_is_not_swallowed(monkeypatch):
+    def full(*a):
+        raise sqlite3.OperationalError("disk I/O error")
+    lines(3)
+    monkeypatch.setattr(state_store, "_remember", full)
+    with pytest.raises(sqlite3.OperationalError):
+        Audit().verify()
+
+
+def test_a_slower_verification_does_not_move_the_stored_place_back(monkeypatch):
+    lines(3)
+    Audit().verify()
+    lines(2, 3)
+    remember = state_store._remember
+
+    def slow(*a):
+        monkeypatch.setattr(state_store, "_remember", remember)
+        lines(4, 5)
+        assert Audit().verify() == (9, None)  # another program is faster
+        remember(*a)
+    monkeypatch.setattr(state_store, "_remember", slow)
+    assert Audit().verify() == (5, None) and Audit().seen()[0] == 9

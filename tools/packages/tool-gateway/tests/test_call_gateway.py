@@ -99,6 +99,8 @@ def test_verify_says_that_the_end_of_the_log_is_gone(capsys):
 
 
 def test_a_shorter_log_is_not_whole_until_a_person_says_why(monkeypatch, capsys):
+    asked, answers = [], iter(["", "accept"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or next(answers))
     for i in range(5):
         Audit().write(event="x", component="test", i=i)
     assert policy_command("verify") == 0 and "第一次校验" in capsys.readouterr().out
@@ -116,6 +118,8 @@ def test_a_shorter_log_is_not_whole_until_a_person_says_why(monkeypatch, capsys)
     monkeypatch.setattr(reviewers, "at_terminal", lambda: True)
     with pytest.raises(reviewers.PeopleError, match="写明"):
         policy_command("verify", "--accept", " ")
+    assert not asked and policy_command("verify", "--accept", "轮换") == 2 and "未接受" in capsys.readouterr().err  # a terminal alone is no yes: script(1) gives an agent one
+    assert "上次校验时有 5 条，现在有 0 条" in asked[0] and Audit().verify() == (0, 5) and not Audit().read()
     assert policy_command("verify", "--accept", "轮换，旧文件已归档") == 0
     e, = Audit().read()
     assert e["kind"] == "audit_log" and (e["entries"], e["expected"], e["reason"]) == (0, 5, "轮换，旧文件已归档")
@@ -128,6 +132,7 @@ def test_a_broken_chain_cannot_be_accepted(monkeypatch):
     assert Audit().verify() == (3, None)
     Audit().path.write_text(Audit().path.read_text().replace('"i":1', '"i":9'))
     monkeypatch.setattr(reviewers, "at_terminal", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("nobody is asked about what cannot be accepted"))
     with pytest.raises(reviewers.PeopleError, match="不能接受"):
         policy_command("verify", "--accept", "没事")
     assert Audit().verify()[1] == 3 and Audit().seen()[0] == 3 and not approvals()  # nothing was forgotten

@@ -19,7 +19,7 @@ from execution_control.agent_stop import Stopped, covers
 from inspection_runtime import state_files
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Verdict, home, printable
-from inspection_runtime.state_store import Audit, broken_text, canonical, db, emit, forget_audit, sha, today
+from inspection_runtime.state_store import Audit, broken_text, canonical, db, emit, sha, start_audit_again, today
 from inspection_runtime.statistics import catch_rate
 from security_policies import generated_code_inspection
 from security_policies.redaction import redact_object, redact_sensitive
@@ -840,19 +840,22 @@ def _confirm(state: State, audit: Audit, agent: str, wait: float | None = None) 
 
 
 def accept_log(audit: Audit, reason: str) -> str:
-    """After a rotation or a restore: the log that is there now is the one to compare with. A chain that is broken inside the file stays broken."""
+    """After a rotation or a restore: the log that is there now is the one to compare with. A chain that is broken inside the file stays broken.
+    "" when the person does not agree. A terminal alone is no yes, script(1) gives one to an agent, so a person reads both counts and types a word.
+    On a computer without a directory of people a program that also types the word gets through. There only the hook stops an agent, and the entry in the log stays."""
     who = reviewers.here("接受变短或换过的审计日志", "admin", "security")
     was, bad = audit.seen(), audit.verify(remember=False)[1]
     if not reason.strip():
         raise reviewers.PeopleError("写明为什么审计日志变短或换过，例如轮换，或从备份恢复")
     if not bad:
         raise reviewers.PeopleError("审计日志没有缺少记录，不需要接受")
-    with db():
-        forget_audit()
-        n, broken = audit.verify(remember=False)  # now the chain alone
-        if broken:
-            raise reviewers.PeopleError(f"审计日志{broken_text(n, broken)}。文件里的链条断裂不能接受：先换成完整的副本，或者移走这个文件")
-        reviewers.record_approval("audit_log", "audit.jsonl", who, "gate", entries=n, expected=was[0], tail=was[1], reason=printable(reason, 400))
+    n, broken = audit.verify(compare=False)  # bad says that it is not the log of the last time; this is the chain alone
+    if broken:
+        raise reviewers.PeopleError(f"审计日志{broken_text(n, broken)}。文件里的链条断裂不能接受：先换成完整的副本，或者移走这个文件")
+    if not reviewers.human_confirms("accept", f"⚠️  审计日志上次校验时有 {was[0]} 条，现在有 {n} 条，缺少或换过的记录以后不再报告。原因：{printable(reason, 400)}"):
+        return ""
+    reviewers.record_approval("audit_log", "audit.jsonl", who, "gate", entries=n, expected=was[0], tail=was[1], reason=printable(reason, 400))
+    start_audit_again()
     return printable(reason, 400)
 
 
@@ -1000,7 +1003,10 @@ def command(a) -> int:
         first = audit.seen() is None
         if a.accept is not None:
             reviewers.login_as(a.by)
-            print(f"已接受现在的审计日志。原因已写入日志：{accept_log(audit, a.accept)}")
+            if not (why := accept_log(audit, a.accept)):
+                print("未接受", file=sys.stderr)
+                return 2
+            print(f"已接受现在的审计日志。原因已写入日志：{why}")
         n, bad = audit.verify()
         print(f"审计日志{broken_text(n, bad)}" if bad else f"审计日志 {n} 条，链条完整" + ("。这是第一次校验，看不出以前有没有删掉末尾的记录" if first and n else ""))
         return 2 if bad else 0
