@@ -23,6 +23,14 @@ def absent(report: dict, row: dict) -> bool:
     return bool(seen) and all(t in now and moment(now[t]) > moment(at) for t, at in seen.items())
 
 
+def newest(before: dict | None, row: dict) -> dict:
+    """This row, with the newest time of each table that ever saw the item: an older export can be imported later."""
+    times = dict((before or {}).get("fleet") or {})
+    for t, at in (row.get("fleet") or {}).items():
+        times[t] = max(times.get(t, ""), at, key=moment)
+    return row | ({"fleet": times} if times else {})
+
+
 def collect(reports: Iterable[dict]) -> tuple[dict[str, dict[str, str]], list[dict]]:
     """({computer: {table: time of its newest result}}, every item that Fleet has seen). `last`: a table that saw it has no newer result without it. `seen`: the newest time for which that is so."""
     tables: dict[str, dict[str, str]] = defaultdict(dict)

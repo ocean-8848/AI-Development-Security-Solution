@@ -72,7 +72,7 @@ def report(selected=None):
                 else:
                     current[identity] = dict(item, trend='待补查')
             active = current
-            sightings |= observed
+            sightings |= {ref: fleetdm_sightings.newest(sightings.get(ref), row) for ref, row in observed.items()}
             seen.update(active)
         tickets = {(r['device'],r['asset']):r for r in snapshot_history.open_tickets()}
     items = sorted([*active.values(), *gone], key=lambda x:(x['trend'] in ('本次消失','设备已退出'),x['priority'],x['device'],x['client'],x['asset'],x['source'],x['rule']))

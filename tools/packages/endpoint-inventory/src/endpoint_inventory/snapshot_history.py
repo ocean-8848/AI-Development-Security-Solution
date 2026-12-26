@@ -116,12 +116,14 @@ def assign(device, key, owner, due):
         return ticket
 
 
-def _last_sightings(con, device, key):
-    """How each client had this item the last time. The item of a ticket was seen, so there is one at least."""
+def _last_sightings(last, wanted):
+    """{(device, client, key): how it was seen last, with the newest time of each table} of every link that is `wanted`, in the batches up to this one."""
     found = {}
-    for (payload,) in con.execute('SELECT payload FROM fleet_batches WHERE instr(payload,?) ORDER BY id', (canonical(key),)):
-        found |= {r['client']: r for r in json.loads(payload)['observations'] if (r['device'], r['key']) == (device, key)}
-    return list(found.values())
+    for _, data in batches(last):
+        for r in data['observations']:
+            if wanted(link := (r['device'], r['client'], r['key'])):
+                found[link] = fleetdm_sightings.newest(found.get(link), r)
+    return found
 
 
 def retest(ticket, reviewer):
@@ -137,7 +139,7 @@ def retest(ticket, reviewer):
             result = 'stale'
         elif device in report['impact'].get(row['asset'], []):
             result = 'present'
-        elif not all(fleetdm_sightings.absent(report, r) for r in _last_sightings(con, device, row['asset'])):
+        elif not all(fleetdm_sightings.absent(report, r) for r in _last_sightings(batch, lambda x: (x[0], x[2]) == (device, row['asset'])).values()):
             result = 'unknown'
         else:
             result = 'verified'
@@ -165,9 +167,11 @@ def dashboard(selected=None):
             def links(data):
                 return {(r['device'], r['client'], r['key']): r for r in data['observations']}
             old, current = links(prev), links(report)
-            report['changes'] = [(*link, '新观察') for link in sorted(current.keys()-old.keys())] + [
-                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if fleetdm_sightings.absent(report, old[link]) else '待补查')
-                for link in sorted(old.keys()-current.keys())]
+            new, lost = sorted(current.keys()-old.keys()), old.keys()-current.keys()
+            seen = _last_sightings(batch-1, lost.__contains__) if lost else {}
+            report['changes'] = [(*link, '新观察') for link in new] + [
+                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if fleetdm_sightings.absent(report, seen[link]) else '待补查')
+                for link in sorted(lost)]
         return dict(batch=batch, history=history, tickets=tickets, **report)
 
 

@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from endpoint_inventory import device_registry, impact_query, investigation_view, removal_cases, risk_trends, snapshot_history
+from endpoint_inventory import device_registry, fleetdm_sightings, impact_query, investigation_view, removal_cases, risk_trends, snapshot_history
 from inspection_runtime.state_store import now_iso
 from tool_testing.places import TOOLS
 from tool_testing.scenes.endpoint_inventory import data, fleet, item, run  # noqa: F401 - a fixture
@@ -312,6 +312,36 @@ def test_the_table_that_saw_it_was_asked_again(ticket, tmp_path, capsys):
     assert snapshot_history.retest(ticket, "sec") == "verified" and risk_trends.report()["items"][0]["trend"] == "本次消失"
 
 
+def test_an_older_export_does_not_make_the_newest_sighting_older(ticket, tmp_path, capsys):
+    bring(tmp_path, capsys, [chrome("W-1", 7)], expected=["W-1"], ago=3)  # taken before the sighting of the ticket, imported after it
+    bring(tmp_path, capsys, [no_chrome("W-1", 6)], expected=["W-1"], snapshots=COMPLETE, ago=2)
+    assert rows(EXT) == [("W-1", "present", "确定")] and after(ticket) == ("unknown", "待补查", "待补查")
+    bring(tmp_path, capsys, [no_chrome("W-1", 1)], expected=["W-1"], snapshots=COMPLETE)
+    assert snapshot_history.retest(ticket, "sec") == "verified" and risk_trends.report()["items"][0]["trend"] == "本次消失"
+
+
+def test_the_changes_of_a_newer_result_say_that_it_is_gone(ticket, tmp_path, capsys):
+    bring(tmp_path, capsys, [chrome("W-1", 7)], expected=["W-1"], ago=3)
+    bring(tmp_path, capsys, [no_chrome("W-1", 1)], expected=["W-1"], snapshots=COMPLETE)
+    assert after(ticket) == ("verified", "本次消失", "本次未见")
+
+
+def test_an_item_of_fleet_without_a_table_is_never_gone():
+    report = dict(devices={"W-1": "complete"}, fleet={"W-1": {"ai_tools": now_iso()}})
+    assert not fleetdm_sightings.absent(report, dict(device="W-1", source="fleet"))
+
+
+def test_an_older_empty_result_does_not_replace_a_newer_one(tmp_path, capsys):
+    for i, result in enumerate((chrome("W-1", 9), no_chrome("W-1", 5), no_chrome("W-1", 8), chrome("W-1", 7))):
+        bring(tmp_path, capsys, [result], ago=4 - i)
+    assert rows(EXT) == [("W-1", "unsure", "确定")]
+
+
+def test_two_rows_of_one_item_keep_the_newer_time(tmp_path, capsys):
+    _, r, _ = bring(tmp_path, capsys, [chrome("W-1", 1)], [chrome("W-1", 90)])
+    assert time.time() - fleetdm_sightings.moment(r["observations"][0]["fleet"]["chrome_extensions"]) < 2 * H
+
+
 def test_a_missing_table_of_a_computer_with_a_snapshot_is_shown(tmp_path, capsys):
     two = [row("W-1")], [chrome("W-2")], [row("W-1", "vscode_extensions", name="")]
     code, r, _ = bring(tmp_path, capsys, *two, expected=["W-1"] + ["W-2"], snapshots=COMPLETE)
@@ -334,6 +364,31 @@ def test_an_identifier_of_firefox_never_gets_a_no(fleet, tmp_path, capsys, ref):
     assert [(x["device"], x["state"], x["match"]) for x in q["rows"]] == [("M-1", "present", "确定")] and {x["device"] for x in q["unknown"]} == {"M-2", "M-3"} and impact_query.code(q) == 2
 
 
+@pytest.mark.parametrize("prefix", ["", "browser:", "extension:", "Extension:"])
+@pytest.mark.parametrize("identifier", ["addon@7-zip.org", "x@24-7.example", "x@deadbeef", "x@1.0.0-evil.example", "x@1.0.0-evil.xn--p1ai", "x@1.0.0-beta.rc"])
+def test_an_identifier_that_looks_like_a_version_never_gets_a_no(fleet, tmp_path, capsys, prefix, identifier):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    assert set(unknown(prefix + identifier)) == set(ALL)
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", identifier=identifier, source="firefox", version="1.2")], expected=ALL)
+    for ref in (prefix + identifier, f"{prefix}{identifier}@1.2"):
+        q = impact_query.affected(ref)
+        assert [(x["device"], x["state"], x["match"]) for x in q["rows"]] == [("M-1", "present", "确定")] and {x["device"] for x in q["unknown"]} == {"M-2", "M-3"}
+
+
+@pytest.mark.parametrize("version", ["1.0.16", "v2", "latest"])
+def test_an_identifier_that_is_like_a_name_with_a_version(fleet, tmp_path, capsys, version):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    assert set(unknown(f"browser:addon@{version}")) == set(ALL) == set(unknown(f"extension:browser:addon@{version}"))
+    if version != "latest":  # that is no version, so without `browser:` it is refused
+        assert set(unknown(f"extension:addon@{version}")) == set(ALL)
+        assert "browser:" in impact_query.affected(f"addon@{version}")["note"], "it is read as a version, and the answer says how to ask for an extension"
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", identifier=f"addon@{version}", source="firefox", version="1.2")], expected=ALL)
+    for ref in (f"browser:addon@{version}", *([f"addon@{version}"] * (version != "latest"))):
+        assert rows(ref) == [("M-1", "present", "确定")] and set(unknown(ref)) == {"M-2", "M-3"}
+
+
 def test_another_version_of_an_extension_of_firefox(tmp_path, capsys):
     bring(tmp_path, capsys, [row("W-1", type="browser_extension", identifier="helper@corp.example", source="firefox", version="1.2")])
     q = impact_query.affected("helper@corp.example@2.0")
@@ -343,7 +398,7 @@ def test_another_version_of_an_extension_of_firefox(tmp_path, capsys):
 def test_a_component_with_a_version_is_no_extension(fleet):  # noqa: F811
     for d in ALL:
         fleet.send(data(d, []))
-    for ref in ("mail@1.0.16", "mail@v2", "mail@1.x", "mail@^1.0", "mail@1.0.0-beta.rc", "mail@0a1b2c3d4e5f", "mcp:mail@next", "npm:@corp/mail", "@corp/mail", "plugin:formatter@market"):
+    for ref in ("mail@1.0.16", "mail@v2", "mail@1.x", "mail@^1.0", "mail@1.0.0-beta.2", "mail@1.0.0-rc1", "npm:mail@1.0.0-beta.rc", "mcp:mail@0a1b2c3d4e5f", "mcp:mail@next", "extension:corp.helper", "extension:corp.helper@1.2.0", "npm:@corp/mail", "@corp/mail", "plugin:formatter@market"):
         q = impact_query.affected(ref)
         assert impact_query.code(q) == 0, ref
 
@@ -354,6 +409,21 @@ def test_a_display_name_is_not_searched_and_the_answer_says_so(fleet):  # noqa: 
     q = impact_query.affected("Chat Helper")
     assert impact_query.code(q) == 1 and {x["device"] for x in q["unknown"]} == set(ALL) and "显示名称" in impact_query.text(q)
     assert "显示名称" in impact_query.text(impact_query.affected("Grammarly")) and "显示名称" not in impact_query.text(impact_query.affected("npm:mail"))
+
+
+@pytest.mark.parametrize("ref", ["extension:Grammarly", "extension:Chat Helper", "extension: Grammarly", "Extension:Grammarly", "extension:Chat Helper@1.2", "browser:Grammarly", "browser:Chat Helper"])
+def test_a_display_name_with_a_prefix_gets_no_pass(fleet, tmp_path, capsys, ref):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", name="Grammarly", identifier="helper@corp.example", source="firefox", version="1.2")], expected=ALL)
+    q = impact_query.affected(ref)
+    assert impact_query.code(q) == 1 and {x["device"] for x in q["unknown"]} == set(ALL) and "显示名称" in q["note"] and impact_query.as_check(q)["result"] != "pass"
+
+
+def test_a_display_name_can_look_like_an_extension_of_an_editor(fleet):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    assert "显示名称" in impact_query.affected("extension:Node.js")["note"]
 
 
 # ---------- many computers, and strange files ----------
