@@ -1,0 +1,17 @@
+# Portkey Gateway 接入 ADSS 护栏。用 npm 包 @portkey-ai/gateway 1.15.2 验证过 /v1/chat/completions 和 /v1/messages。
+# 1. 启动：ADSS_HOOKS_TOKEN=<至少 16 个字符> adss guard-hooks serve examples/norms.yaml
+# 2. 把下面的内容转成 JSON，作为请求头 x-portkey-config。
+# 开源版的配置来自请求头：能直接访问 Portkey 的客户端可以不带它，也就没有护栏。
+# 要由前面的反向代理写入这个请求头，删除客户端自己带的 x-portkey-* 请求头，并禁止客户端直接访问 Portkey。
+# 流式请求会被拒绝：Portkey 不能拦截流式回答。Portkey 对 /v1/responses 不运行护栏，要在反向代理上关闭这个路径。
+provider: openai
+api_key: <模型的密钥>
+custom_host: https://model.example.com/v1
+input_guardrails: &adss
+  - default.webhook:
+      webhookURL: http://127.0.0.1:8798/portkey
+      headers: {Authorization: Bearer <ADSS_HOOKS_TOKEN 的值>}
+      timeout: 10000        # 毫秒，默认 3000
+      failOnError: true     # 必须写。默认是 false：ADSS 停止或超时的时候放行
+    deny: true              # 必须写。默认只标记，不拦截
+output_guardrails: *adss

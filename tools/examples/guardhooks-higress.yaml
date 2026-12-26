@@ -1,0 +1,16 @@
+# Higress 的 qwen3guard 插件接入 ADSS 护栏：ADSS 按 Qwen3Guard 的格式回答。只运行过插件自己的 Go 代码，没有运行过完整的 Higress。
+# 1. 启动：ADSS_HOOKS_TOKEN=<至少 16 个字符> adss guard-hooks serve examples/norms.yaml
+# 2. ADSS 只监听本机。Higress 在别的机器或容器中时，在 ADSS 前面放一个带 TLS 的反向代理，把 Host 改写为 127.0.0.1:8798
+# 这是辅助信号，不是边界：ADSS 停止、超时的时候，插件总是放行，没有设置可以改变。插件只送文字，工具调用不检查。
+# 下面是插件的配置。
+serviceSource: dns
+serviceName: adss-guard
+domain: guard.corp.example
+servicePort: 443
+apiKey: <ADSS_HOOKS_TOKEN 的值>
+model: adss-guard
+timeoutMs: 5000             # 默认 2000。超时就放行，所以写长一些
+checkRequest: true
+checkResponse: true
+riskLevelBar: unsafe        # 写 controversial 时，低等级的提示注入也拦截
+denyCode: 403               # 默认 200：客户端把拦截说明当作模型的回答
