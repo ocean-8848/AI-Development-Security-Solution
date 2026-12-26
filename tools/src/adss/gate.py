@@ -848,7 +848,7 @@ def command(a) -> int:
                 for h in x["repeats"]:
                     print(f"  ⚠️  参数 {printable(h['arg'])} 原样含有 {printable(h['from'])} 返回的 {h['level']} 内容")
                 if x["partial"]:
-                    print("  ⚠️  内容太长，只检查了一部分有没有原样重复")
+                    print("  ⚠️  只检查了一部分内容有没有原样重复")
             for k, v in d["args"].items():  # full parameters, never shortened
                 print(f"  参数 {printable(str(k), 1_000_000)} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
             return human_types(d["tool"], "只批准这一次、这一组参数。") if a.action == "approve" else None

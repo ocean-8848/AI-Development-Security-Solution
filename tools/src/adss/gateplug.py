@@ -10,13 +10,16 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from .gate import MATRIX, Engine, Policy, State, clean_call, schema_names
+from .gate import LEVELS, MATRIX, Engine, Policy, State, clean_call, schema_names
 from .keys import derive
 from .store import Audit, canonical, db
 
 LOG = logging.getLogger("adss.gateplug")
 SCHEMA = "CREATE TABLE IF NOT EXISTS gate_sessions(agent TEXT, session TEXT, state TEXT, PRIMARY KEY(agent, session))"
 SHARED = {"policy", "state", "audit"}  # the parts of an Engine that do not belong to one session
+# Never saved: with the key beside them, the hashes of short values such as phone numbers could be reversed. The level is what decides;
+# these two only tell the approver about literal repeats.
+MEMORY_ONLY = {"key", "marks"}
 MAX_ARGS = 200_000  # characters. The checks run inside one database transaction, and all sessions wait for it
 
 
@@ -55,18 +58,19 @@ def _unpack(v):
 
 def _fields(e: Engine) -> dict:
     """Every session field, by listing the object and not by name: a field that K07 gets later is saved too."""
-    return {k: v for k, v in vars(e).items() if k not in SHARED}
+    return {k: v for k, v in vars(e).items() if k not in SHARED | MEMORY_ONLY}
 
 
 def _restore(e: Engine, saved: str) -> None:
     fresh, old = _fields(e), {k: _unpack(v) for k, v in json.loads(saved).items()}
     # A state of another version, or a damaged one, must not become a fresh and trusted session.
-    if old.keys() != fresh.keys() or old["session"] != e.session or old["trust"] not in MATRIX:
+    if old.keys() != fresh.keys() or old["session"] != e.session or old["trust"] not in MATRIX or old["level"] not in LEVELS:
         raise ValueError("无法识别保存的会话状态")
     for k, v in old.items():
         if fresh[k] is not None and type(v) is not type(fresh[k]):
             raise ValueError("无法识别保存的会话状态")
         setattr(e, k, v)
+    e.partial |= e.level >= "L3"  # the approver must not read "no repeats found" as "checked"
 
 
 class _Tagged(Audit):
@@ -168,7 +172,7 @@ class Gate:
 
         def work(e: Engine) -> Answer:
             e.audit.extra["phase"] = "seen"
-            e.observe(tool, injected, hits)
+            e.observe(tool, injected, hits, None if text is None else [text, structured])
             if text is None:
                 return Answer(False, "ADSS：无法检查工具的返回内容，已扣留", "error")
             if not whole:

@@ -65,6 +65,27 @@ def test_a_result_that_will_not_be_shown_counts_as_injected(worker):
     assert worker().decide("s", "mail.send", OK).code == "deny"
 
 
+def test_the_data_level_reaches_the_next_worker_and_the_approver(tmp_path):
+    p = tmp_path / "levels.yaml"
+    tool = {"risk": "R0", "result_trust": "T1"}
+    p.write_text(yaml.safe_dump(POLICY | {"tools": {
+        "hr.salary": tool | {"result_level": "L1"}, "hr.table": tool | {"result_level": "L3", "max_level": "L4"},
+        "web.search": tool | {"result_level": "L1", "max_level": "L1"}}, "servers": {"hr": {}, "web": {}}}), "utf-8")
+    new = lambda: gateplug.Gate(p, "x")
+    assert new().decide("clean", "web.search", {"q": "weather"}).allow
+    assert new().decide("s", "hr.table", {}).allow
+    a = new().decide("s", "web.search", {"q": "wages, in other words"})
+    assert a.code == "needs_approval"
+    (rid, d, _), = State().pending()
+    assert d["data"]["level"] == "L3" and d["data"]["partial"]  # no literal comparison across workers, and the approver is told so
+    assert "key" not in saved() and "marks" not in saved()
+    assert State().resolve(rid, True)
+    assert new().decide("s", "web.search", {"q": "wages, in other words"}).allow
+    # found in the result, although the owner wrote L1
+    assert new().decide("t", "hr.salary", {}).allow and new().observe("t", "hr.salary", "call 13800138000").allow
+    assert new().decide("t", "web.search", {"q": "x"}).code == "needs_approval"
+
+
 def test_a_new_engine_field_is_kept(worker, monkeypatch):
     init, observe = gate.Engine.__init__, gate.Engine.observe
 
