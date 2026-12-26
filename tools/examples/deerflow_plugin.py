@@ -6,7 +6,7 @@
 没有配置 ToolGatewayResults 时，ToolGatewayGuardrail 把每个返回内容都当作含有注入：第一次调用工具后，会话降为 T4。
 
 安装：DeerFlow 使用 mcp 1.x，与 tool-gateway 的 fastmcp 依赖冲突。用 pip install --no-deps 安装 tool-gateway 和它用到的本仓库的包
-（pyproject.toml 中的 dependencies），再装 pyyaml、pyjwt 和 cryptography。这个装法没有在移植后重新验证。
+（pyproject.toml 中的 dependencies），再装 pyyaml、pyjwt 和 cryptography。在 DeerFlow 2.3.0-dev 中测试时，本仓库的包从源码目录加载（PYTHONPATH），没有用 pip 安装。
 策略中的名称：内置工具写 deerflow.<工具名>，MCP 工具写 <server>.<工具名>。会话编号使用服务端的 thread_id，子 Agent 与主 Agent 共用。
 """
 import asyncio
