@@ -1,0 +1,41 @@
+# 包代理的配置，Verdaccio 6.11.5。管理员改这个文件；容器读取的是 conf/config.yaml，由 component-trust package-proxy-rules 生成，见 README.md。
+storage: /verdaccio/storage/data
+
+filters:
+  '@verdaccio/package-filter':
+    minAgeDays: 7        # 发布不满 7 天的版本看不到，也下载不到
+    # 只加公司自己的 scope。allow 优先于冷静期和禁用名单，不能用通配符：
+    # allow:
+    #   - scope: '@公司的scope'
+    # 单个包不写在这里：用 component-trust package refuse 禁用。这里只能写整个 scope：
+    # block:
+    #   - scope: '@恶意的scope'
+
+# 只做代理。没有账号，不能注册，也没有默认口令。
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1        # 关闭注册
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+
+packages:
+  '@*/*':
+    access: $all         # 能连到代理的人都能安装。用网络限制谁能连接
+    publish: []          # 空：没有人能发布。没有写 unpublish 时，删除也按这一项判断
+    proxy: npmjs
+  '**':
+    access: $all
+    publish: []
+    proxy: npmjs
+
+web:
+  enable: false          # 不开网页。源码读取的是 enable
+
+middlewares:
+  audit:
+    enabled: true        # npm audit 照常可用，请求转到 npmjs
+
+log: {type: stdout, format: json, level: http}

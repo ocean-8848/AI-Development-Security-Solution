@@ -1,0 +1,62 @@
+# 包代理部署
+
+员工和 CI 从这台代理安装 npm 包。冷静期（发布不满 7 天的版本看不到）和禁用名单在服务器上执行，员工改不了。使用 Verdaccio 6.11.5 自带的过滤器，不另写服务。
+
+**没有启动过这个镜像。** 镜像摘要在 2026-12-27 从 Docker Hub 的接口核对，配置的键对照了源码。上线前先做第 3 节的检查。
+
+## 1. 生成配置
+
+```bash
+cd tools/deploy/package-proxy
+component-trust package refuse npm:<名称>@<版本> --reason <公告编号> --by <人员>     # 禁用一个版本；不写版本时禁用整个包
+component-trust package-proxy-rules --config config.yaml --out conf/config.yaml
+```
+
+- 人工禁用的包和扫描不通过的版本写成规则。同一份名单每次生成的文件相同。
+- 不能写成规则的、被 `allow` 放过的、需要评审但没有人决定的，都逐条列出，返回 1。它们**没有**被阻断。
+- 新文件阻断得更少时不写入，由安全人员加 `--by` 确认。用错状态目录时名单是空的，这一步防止误放开。
+- 冷静期和公司自己的 scope 在 `config.yaml` 中改，不改 `conf/config.yaml`。
+
+## 2. 启动
+
+在 `.env` 写 `PACKAGE_PROXY_URL=https://npm.<公司域名>`，前面放公司的 HTTPS 反向代理。默认只在本机的 4873 端口。
+
+```bash
+docker compose up -d --wait
+docker compose logs package-proxy | grep package-filter     # 必须有 "successfully loaded (filter)"
+```
+
+名单变化后，或暂停的禁用到期后，重新生成并运行 `docker compose restart package-proxy`。可以每天定时运行一次；返回 1 时通知安全人员。
+
+员工电脑和 CI 的 `.npmrc` 写 `registry=https://npm.<公司域名>/`，由 Jamf 这类产品下发。
+
+## 3. 上线前的检查
+
+```bash
+R=https://npm.<公司域名>
+npm view <禁用的包> versions --registry $R                                      # 没有禁用的版本
+curl -s -o /dev/null -w '%{http_code}\n' $R/<包>/-/<包>-<禁用的版本>.tgz         # 404
+npm view <今天有新版本的包> time --registry $R                                   # 没有 7 天内的版本
+npm publish --registry $R                                                       # 在一个空的测试包中运行，必须失败
+npm install <普通的包> --registry $R                                             # 成功
+```
+
+## 4. 没有覆盖什么
+
+| 没有覆盖 | 怎么办 |
+|---|---|
+| 直接访问 `registry.npmjs.org` 或其他镜像 | **必须**在出口防火墙禁止员工网段和 CI 访问公共仓库，只允许这台代理。没有这条规则，改一行 `.npmrc` 就能绕过 |
+| PyPI | Verdaccio 只有 npm。可以另外部署 devpi 和 devpi-constrained：它能按版本阻断，文档中没有找到冷静期。pip 26.0 起有 `--uploaded-prior-to=P7D`，但是设在客户端，员工能改 |
+| 已经在电脑的 npm 缓存、`node_modules` 中的包 | 不会再问代理。禁用后，用资产清单查找并清理 |
+| 锁文件中已有的包 | 地址指向 Git 或其他仓库时不经过代理。经过代理时，6.11.5 的源码会再过滤下载的文件，但过滤器的说明写"已下载或缓存的文件不受影响"，这里没有实测。用 `component-trust package lookup` 检查锁文件中的版本 |
+| 过滤器处理一个包时出错 | Verdaccio 返回没有过滤的内容，例如上游没有给出发布时间。上游只用 npmjs，不换成不给时间的镜像 |
+| 发布已满 7 天、还没有人发现的恶意包 | 冷静期只能减轻。仍要扫描 |
+
+规则按包名和版本阻断，不比较文件内容。名称按大小写两种写法都阻断。紧急修复不满 7 天时，由管理员在 `config.yaml` 的 `allow` 中写这个包和精确版本，生成时加 `--by`，满 7 天后删除。
+
+## 5. 依据（2026-12-27 打开）
+
+- 过滤器的键 `minAgeDays`、`block`、`allow`：[@verdaccio/package-filter 13.3.2](https://github.com/verdaccio/verdaccio/tree/52e6f41e49009e924553967ec035f0a771dc0f96/packages/plugins/package-filter)，`src/config/parser.ts`、`src/filtering/matcher.ts`。6.11.5 的 [package.json](https://github.com/verdaccio/verdaccio/blob/v6.11.5/package.json) 依赖这个版本
+- 下载文件时也过滤，出错时放过：[storage.ts](https://github.com/verdaccio/verdaccio/blob/v6.11.5/src/lib/storage.ts) 的 `_isTarballAllowedByFilters` 和 `_applyFilters`
+- `max_users: -1` 关闭注册：同一提交的 `packages/plugins/htpasswd/src/utils.ts`。`publish` 为空时没有人能发布：`packages/auth/src/utils.ts` 的 `allow_action`
+- [devpi-constrained](https://pypi.org/project/devpi-constrained/)；[pip 的 `--uploaded-prior-to`](https://pip.pypa.io/en/stable/user_guide/)

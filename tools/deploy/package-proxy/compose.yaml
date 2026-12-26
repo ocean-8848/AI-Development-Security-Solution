@@ -1,0 +1,23 @@
+# npm 的包代理：冷静期和禁用名单在服务器上执行。先读 README.md，生成 conf/config.yaml 后再启动。
+services:
+  package-proxy:
+    # 6.11.5，2026-12-17 发布。锁定 6.x：7.x 对已缓存的包处理不同
+    image: verdaccio/verdaccio:6.11.5@sha256:f403915a0c8b3e943cb81ca590c265baf6b5ca016d8e83233b7f53a66a99423b
+    restart: unless-stopped
+    environment:
+      VERDACCIO_PUBLIC_URL: "${PACKAGE_PROXY_URL:?写员工使用的 HTTPS 地址}"   # 写进下载地址
+    ports: ["${PACKAGE_PROXY_BIND:-127.0.0.1}:4873:4873"]   # 前面放公司的 HTTPS 反向代理
+    volumes:
+      - ./conf:/verdaccio/conf:ro     # 挂载目录：只挂载文件时，替换后容器中还是旧文件
+      - storage:/verdaccio/storage
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:4873/-/ping"]
+      interval: 30s
+volumes:
+  storage:
