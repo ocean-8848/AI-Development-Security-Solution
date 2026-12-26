@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 from pydantic import TypeAdapter
 
 from human_approval import reviewers
-from inspection_runtime.state_store import canonical, db, emit, rows, sha
+from inspection_runtime.state_store import canonical, db, emit, rows, sha, timestamp
 from .snapshot_inventory import Label, inventory, needs_review, signals
 
 ROLES = ("security", "admin")
@@ -80,6 +80,25 @@ def batches(last):
     with db(SCHEMA, write=False) as con:
         for batch, payload in con.execute('SELECT id,payload FROM fleet_batches WHERE id<=? ORDER BY id', (last,)):
             yield batch, json.loads(payload)
+
+
+def fleet_sightings():
+    """What Fleet has seen, for the question who has a component: ({device: {table: time}} of every computer in the scope, {} for one without a result; every item, also one that the last result does not have).
+    An item that is not in the last result can still be there, so it is kept, with `last` False."""
+    with db(SCHEMA, write=False) as con:
+        devices = latest(con)[1].get('devices', {})
+        found, items = {}, {}
+        for (payload,) in con.execute("SELECT payload FROM fleet_batches WHERE json_extract(payload,'$.fleet') IS NOT NULL ORDER BY id"):
+            data = json.loads(payload)
+            found |= data['fleet']
+            for item in items.values():
+                item['last'] = item['last'] and item['device'] not in data['fleet']
+            for r in data['observations']:
+                if r['device'] in data['fleet']:  # also what a snapshot of the same batch said: Fleet does not repeat it
+                    seen = min(timestamp(t) if t else 0 for t in data['fleet'][r['device']].values())
+                    ref = r['device'], r['client'], r['key']
+                    items[ref] = dict(device=r['device'], user=r['user'] or '', client=r['client'], key=r['key'], first=items.get(ref, {}).get('first') or seen, seen=seen, last=True)
+    return {d: found.get(d, {}) for d in devices} if found else {}, list(items.values())
 
 
 def open_tickets():

@@ -1,0 +1,12 @@
+{
+  "expected": [
+    "WIN-0001",
+    "WIN-0002",
+    "WIN-0003"
+  ],
+  "approved": [],
+  "denied": [
+    "mcp:npm:postmark-mcp@1.0.16"
+  ],
+  "snapshots": []
+}

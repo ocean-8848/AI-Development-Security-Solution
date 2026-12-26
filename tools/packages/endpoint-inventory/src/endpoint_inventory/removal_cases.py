@@ -89,6 +89,8 @@ def progress(case: str) -> dict:
     by_device: dict[str, list[dict]] = {}
     for x in r["rows"]:
         by_device.setdefault(x["device"], []).append(x)
+    for device, found in by_device.items():  # only Fleet has seen it: no collector has answered, so nothing says that the component is gone
+        known.setdefault(device, {"state": "never", "last": None, "received": None, "person": found[0]["person"]})
     out = []
     for device, found in sorted(by_device.items()):
         here = [x for x in found if not x["removed"]]

@@ -1,0 +1,2 @@
+{"host": "demo-a", "rows": [{"hardware_serial": "WIN-0001", "source_table": "chrome_extensions", "browser_type": "edge", "identifier": "abcdefghijklmnopabcdefghijklmnop", "version": "3.2.1"}, {"hardware_serial": "WIN-0001", "source_table": "chrome_extensions", "browser_type": "chrome", "identifier": "ponmlkjihgfedcbaponmlkjihgfedcba", "version": "1.0"}]}
+{"host": "demo-b", "rows": [{"hardware_serial": "WIN-0002", "source_table": "chrome_extensions", "browser_type": "", "identifier": "", "version": ""}]}

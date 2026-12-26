@@ -52,7 +52,7 @@ def render(params, console=False):
             if params.get('device') and device != params['device']:
                 continue
             add([key, device, a.get('user') or '—', a['client'],
-                 {'desktop':'桌面应用','cli':'命令行','trace':'仅配置痕迹','local':'指定组件','config':'模型配置'}.get(a.get('source'),'导入'), COVER[devices[device]], STATUS[a['status']],
+                 {'desktop':'桌面应用','cli':'命令行','trace':'仅配置痕迹','local':'指定组件','config':'模型配置','fleet':'Fleet 的结果'}.get(a.get('source'),'导入'), COVER[devices[device]], STATUS[a['status']],
                  len(d['impact'][key])], url(asset=key, batch=selected))
     elif view == 'risks':
         from .risk_trends import report
