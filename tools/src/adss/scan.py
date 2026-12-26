@@ -29,7 +29,7 @@ MAX_FILES = 2_000
 LLM_BATCH = 150_000
 LLM_MAX_BATCHES = 6
 MAX_SECONDS = 120  # the hook has 240 s with the LLM judge; a scan that does not end in time must say so, not be killed
-RULE_FILES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", ".cursorrules"}
+RULE_FILES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "MEMORY.md", "SOUL.md", ".cursorrules"}
 DOC_EXT = {".md", ".mdx", ".txt", ".rst"}
 # What a data file starts with. A name proves nothing: only a file with the right start is taken as data.
 _FTYP = lambda b: b[4:8] == b"ftyp"

@@ -18,7 +18,7 @@ from .llm import option
 _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
 _CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$|" \
           r"\.claude/(?:hooks|plugins)/"  # the code of the guards themselves
-_RULES = r"(?:^|/)(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?)\.md$|\.claude/(?:rules|commands|agents)/"
+_RULES = r"(?:^|/)(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?|MEMORY|SOUL)\.md$|\.claude/(?:rules|commands|agents|projects/[^/]+/memory)/"
 _STATE = r"(?:^|/)\.adss(?:/|$)"
 # Case-insensitive: macOS and Windows file systems are, so .ADSS/lock.json is the same file as .adss/lock.json.
 PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]), re.I)

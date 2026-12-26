@@ -50,6 +50,8 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-16": [{"event": "token_denied", "time": at(1), "agent": "a"}] * 5,
         "UC-17": [{"event": "key_usage_gap", "time": at(1), "key": "llm/prod", "billed": 90000, "gateway": 0}],
         "UC-18": [{"event": "insight_case", "component": "insight", "time": at(1), "case": "CASE-1", "level": "high"}],
+        "UC-19": [{"event": "content_policy", "time": at(1), "agent": "a", "user": "u", "action": "block"}] * 10,
+        "UC-20": [{"event": "decision", "time": at(1), "session": "s20", "trust": "T1", "risk": "R2", "action": "needs_approval", "after_refusal": "mail.send"}],
     }
     assert set(cases) == {r["id"] for r in siem.load()}
     for uc, ev in cases.items():

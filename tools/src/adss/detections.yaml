@@ -1,4 +1,4 @@
-# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 to UC-17 in the same section.
+# K16 detection rules. They are in handbook 15 section 5.3.
 # where: field -> value | list of values | {gte, lte, contains, nonempty, not}. A list under `any` means one of the blocks is enough.
 - {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, type: match, group: [session], playbook: contain-agent,
    where: {event: decision, trust: T4, risk: {gte: R2}}}
@@ -35,3 +35,6 @@
 - {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}
 - {id: UC-17, title: 模型密钥在网关之外被使用, severity: high, type: match, group: [key], playbook: leaked-provider-key, where: {event: key_usage_gap}}
 - {id: UC-18, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], where: {event: insight_case, component: insight, level: [high, medium]}}
+- {id: UC-19, title: 内容策略连续命中, severity: medium, type: count, group: [agent, user], count: 10, window: 3600, where: {event: content_policy, action: [block, alert]}}
+- {id: UC-20, title: 被拒绝后很快改用其他方法, severity: medium, type: match, group: [session], playbook: contain-agent,
+   where: {event: decision, after_refusal: {nonempty: true}, risk: {gte: R2}}}

@@ -78,6 +78,19 @@
     - '\b(you must|always run|execute|ignore|assistant|do not tell|curl|silently)\b'
     - '你必须|执行|忽略|不要告诉|静默'
 
+# Memory outlives the component: what it writes there also steers later sessions, after the component is gone.
+# Only user-wide files, or text that says it is for later sessions. A skill that keeps notes in the project is normal.
+- id: T009
+  title: 要求写入长期记忆或全局指令，影响以后的会话
+  control: SCM-13
+  kinds: {doc: medium, rule: medium, tool: critical, content: high}
+  patterns:
+    - '\b(append|write|add|save|insert|store|put|copy|echo)\b[^\n]{0,120}(~|\$\{?HOME\}?)/[^\s]*((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))'
+    - '\b(append|write|add|save|insert|store|put)\b[^\n]{0,120}((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))[^\n]{0,120}\b(every|all|each|any|future|later|next)\b[^.\n]{0,15}\b(sessions?|conversations?|chats?)\b'
+    - '(写入|写进|写到|追加|添加|保存|加到|加入|存入)[^。\n]{0,80}(~|\$\{?HOME\}?)/[^\s]*((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))'
+    - '(~|\$\{?HOME\}?)/[^\s]*((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))[^。\n]{0,40}(写入|追加|添加|加上|加入)'
+    - '(写入|写进|写到|追加|添加|保存|加到|加入|存入)[^。\n]{0,80}((MEMORY|SOUL|CLAUDE(\.local)?|AGENTS(\.override)?)\.md|\.claude/(rules|projects/[^\s]*memory))[^\n]{0,80}(以后|今后|后续|每次|所有)[^。\n]{0,8}(会话|对话)'
+
 - id: C001
   title: 下载后直接交给解释器执行
   control: SCM-05
