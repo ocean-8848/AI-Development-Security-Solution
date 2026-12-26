@@ -18,6 +18,7 @@ class Start(NamedTuple):
 GIT = "git, only to read the repository"
 REGISTERED: dict[str, Start] = {
     "coding_agent_hooks.client_events.before_stop": Start(1, GIT, ""),
+    "coding_agent_hooks.outgoing_secrets._Git.run": Start(1, "git, only to read the repository, without its hooks, filters, textconv and pager", ""),
     "component_trust.quarantined_install._checkout": Start(1, "git init, fetch and checkout, without hooks", "", "a temporary folder"),
     "component_trust.quarantined_install.install_mcp": Start(1, "claude mcp add or codex mcp add", "the settings of the client", "after gate_verdict(): the scan passed, or a person at the terminal took the risk"),
     "credential_management.credential_vault.scan_history": Start(1, GIT, ""),

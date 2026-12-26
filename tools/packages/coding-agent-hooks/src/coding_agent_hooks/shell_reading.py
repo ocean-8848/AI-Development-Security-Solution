@@ -186,3 +186,11 @@ def redirections(seg: list[str]) -> tuple[list[str], list[str], list[str], list[
         words.append(t)
         i += 1
     return words, writes, reads, strings
+
+
+def git_parts(args: list[str]) -> tuple[list[str], list[str]]:
+    """(global options, the subcommand and its arguments). A value of a global option (-C status) is not a subcommand."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env") else 1
+    return args[:i], args[i:]

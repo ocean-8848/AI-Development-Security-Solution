@@ -7,7 +7,7 @@ from pathlib import Path
 
 from inspection_runtime.shell_syntax import SHELLS, inline_code
 from security_policies import generated_code_inspection
-from . import shell_reading
+from . import outgoing_secrets, shell_reading
 from .agent_files import PROTECTED, Deadline, fold, head, is_config, is_rule, is_shell, is_state, lands, matches, path_is, path_views, protected, resolve, skill_of, state_dirs, watched
 
 _MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention, also inside interpreter code
@@ -53,14 +53,6 @@ _DIRS = re.compile(r"(?:^|/)\.(?:claude|agents|codex)/?$")
 _CODE_INSTALLS = re.compile(r"\b(?:claude|codex)\b[\s\S]{0,80}?\b(?:mcp\W{1,8}add|plugins?\W{1,8}(?:install|marketplace\W{1,8}add))\b")
 _FIND_WRITES = {"-exec", "-execdir", "-delete", "-ok", "-fprint", "-fprintf", "-fls"}
 _RUNS_TEXT = {"script", "su", "runuser", "watch", "parallel", "tmux", "screen", "ssh", "expect", "at", "batch", "env"}  # run a command given as one string
-
-
-def _git_command(args: list[str]) -> str:
-    """The subcommand. A value of a global option (-C status) is not one."""
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env") else 1
-    return args[i] if i < len(args) else ""
 
 
 def _client_installs(seg: list[str]) -> list[tuple]:
@@ -173,7 +165,7 @@ class _Command:
         self.exe = Path(words[0]).name
         self.words = [a for a in self.args if not a.startswith("-")]
         self.own = self.exe in OWN_COMMANDS or self.exe in ("uv", "uvx", "pipx") and bool(OWN_COMMANDS & set(self.words[:3]))
-        self.sub = _git_command(self.args) if self.exe == "git" else ""
+        self.sub = next(iter(shell_reading.git_parts(self.args)[1]), "") if self.exe == "git" else ""
         edits = self.exe in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in self.args)
         self.changes = self.exe in _WRITERS and not (self.exe in ("sed", "perl") and not edits) and not (self.exe == "git" and self.sub in _GIT_READS)
         self.into = self._destinations() if self.exe in _COPIES else []
@@ -201,6 +193,7 @@ class _Line:
         self.changed = False  # an earlier command may have changed files, so a scan now does not hold later
         self.printed = self.before = ""  # what this command and the one before it write with echo
         self.made: list[str] = []  # files this line writes; their text is in it
+        self.leaving = outgoing_secrets.Leaving()
         self.texts = [*docs, *(" ".join(w for w in s[1:] if not w.startswith("-")) for _, s in segs if s[0] in ("echo", "printf"))]
 
     def check(self) -> list[tuple]:
@@ -230,6 +223,10 @@ class _Line:
             return
         if is_state(str(self.cwd), self.cwd):
             self.actions.append(("deny", "Agent 不能在 adss 的状态目录中执行命令"))
+        if c.exe == "git":
+            self.actions += self.leaving.git(c, self.cwd, self.texts)
+        if c.exe != "git" or c.writes:
+            self.leaving.writes(c, self.cwd, c.exe in ("echo", "printf") or c.exe in ("cat", "tee", ":") and not c.reads and bool(self.docs or c.strings) and (c.exe != "cat" or not c.words))
         if c.exe == "eval" and c.args:
             self._nested(" ".join(c.args))
             return
