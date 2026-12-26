@@ -1,0 +1,20 @@
+# K07 审批服务的示例：tool-gateway approvals serve examples/approval-rules.yaml。地址和名称都是虚构的。
+# 第一次启动前，以及每次改规则之后，由 admin 或 security 运行 tool-gateway approvals activate <本文件> --by <管理员>。
+url: http://127.0.0.1:8799          # 员工打开的地址。正式使用时写 https 地址，由反向代理终止 TLS 并保留 Host 请求头
+daily_limit: 20                     # 每人每天最多批准多少次（AGT-14）
+max_chars: 20000                    # 参数超过这个长度时不能批准：没有人能认真读完
+# passphrase: false                 # 只允许公司统一登录
+approve:                            # 哪些角色可以批准哪个风险等级。没有写的等级，没有人可以批准
+  R1: {roles: [employee, business, reviewer, security], self: true}   # self：发起人可以自己批准
+  R2: {roles: [employee, business, reviewer, security], self: true}
+  R3: {roles: [reviewer, security]}  # 永远由另一个人批准。不知道发起人时，没有人可以批准
+requesters:                         # 只为一个人工作的 Agent：Agent 名称和使用人的人员编号
+  refund-assistant: alice
+person_in_agent: [mcp-hub]          # 多人共用的网关（tool-gateway shared-mcp serve <目录文件>）：Agent 名称的形式是 mcp-hub:<人员编号>
+notify: []                          # 只发送链接、工具、风险等级和 Agent，不发送参数
+# notify:                           # 先保存：credential-management put approvals/feishu-url --agent approvals
+#   - {type: feishu, url: vault://approvals/feishu-url, secret: vault://approvals/feishu-sign}
+#   - {type: dingtalk, url: vault://approvals/dingtalk-url, secret: vault://approvals/dingtalk-sign}
+#   - {type: wecom, url: vault://approvals/wecom-url}
+#   - {type: slack, url: vault://approvals/slack-url}
+#   - {type: generic, url: https://hooks.corp.example/adss, secret: vault://approvals/generic-hmac}

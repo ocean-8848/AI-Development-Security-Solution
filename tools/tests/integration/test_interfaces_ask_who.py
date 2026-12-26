@@ -62,6 +62,8 @@ ANYBODY = {
     "development-review code judge": lambda who: code_audit.judge("x", who, True, "x"),
 }
 IN_A_ROLE = {
+    "tool-gateway approvals activate": lambda who: call_gateway.State().set_rules({"approve": {}, "daily_limit": 1}, who),
+    "tool-gateway approvals off": lambda who: call_gateway.State().set_rules(None, who),
     "development-review code accept-gaps": lambda who: code_audit.accept_gaps("x", who, "x"),
     "development-review code sign": lambda who: code_audit.sign("x", who),
     "development-review merge-request accept-gaps": lambda who: merge_request_audit.accept_gaps("x", who, "x"),
@@ -135,6 +137,8 @@ OTHERS = {
     "action-verification budget submit": "with the token of the reservation", "action-verification budget report": "reads",
     "ai-asset-registry add": "a declaration, a person approves it", "content-protection retrieval search": "reads with the rights of this person",
     "content-protection retrieval ask": "reads with the rights of this person", "phishing-response report": "anybody reports",
+    "tool-gateway policy reject": "without approval rules anybody refuses a call; with them see packages/tool-gateway/tests/test_approval_page.py",
+    "tool-gateway platform-decisions session": "a number for a new conversation, for a user that the platform knows; it gives no right",
     # A name must be logged in; without one the function asks who is here. The tests are below
     **{x: "reviewers.here()" for x in ("component-trust registry install", "development-review merge-request setup", "endpoint-inventory assign")},
     **{f"component-trust registry {x}": "the component must exist first, see below" for x in ("publish", "renew")},

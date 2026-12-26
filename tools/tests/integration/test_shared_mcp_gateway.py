@@ -3,12 +3,17 @@ import json
 
 import jwt
 import pytest
+import yaml
 from fastmcp import Client
 
-from nonhuman_identity import agent_identities, offboarding
+from ai_asset_registry import asset_intake
+from nonhuman_identity import agent_identities, api, offboarding
 from tool_gateway import call_gateway, shared_mcp_gateway
-from tool_testing.scenes.combined import hub  # noqa: F401 - fixtures
+from tool_testing.scenes.combined import CARD, EXAMPLE, hub  # noqa: F401 - fixtures
 from tool_testing.people import somebody
+
+
+needs_agent_rights = pytest.mark.skipif("authorise" not in api.__all__, reason="nonhuman-identity has no rights of agent and person yet")
 
 
 def login(pid):
@@ -147,3 +152,79 @@ async def test_a_repeat_on_the_shared_gateway_needs_the_same_version(hub):  # no
     assert one["build"] and one != await hub._versions(person, login("dev"), "release.deploy_test", {"build": "7"})
     t.references = {"build": "none"}
     assert await hub._versions(person, login("dev"), "release.deploy_test", {"build": "7"}) == {}
+
+
+# ---------- data levels, and the rights of the agent ----------
+
+async def test_shared_gateway_uses_the_same_fields(hub, tmp_path):
+    raw = yaml.safe_load(EXAMPLE.read_text("utf-8"))
+    raw["tools"]["jira.search_issues"] |= {"result_trust": "T2", "store": "none", "result_level": "L3", "max_level": "L3"}
+    raw["tools"]["release.list"] |= {"result_trust": "T2", "result_level": "L1", "max_level": "L1", "over_level": "deny"}
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), "utf-8")
+    hub.cat = shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml")
+    shared_mcp_gateway.put_personal(hub.cat, "jira", "dev", "dev-jira-pat-abcdefghijklmnop")
+    await hub.call(login("dev"), "x", "release.list", {})
+    await hub.call(login("dev"), "x", "jira.search_issues", {})
+    with pytest.raises(shared_mcp_gateway.HubError, match="会话数据等级 L3（来自 jira.search_issues"):
+        await hub.call(login("dev"), "x", "release.list", {})
+    raw["tools"]["release.list"]["max_level"] = "low"
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), "utf-8")
+    with pytest.raises(shared_mcp_gateway.HubError, match="release.list"):
+        shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml")
+
+
+def test_catalog_check_tells_which_tools_have_no_level(person):
+    code, out = person("tool-gateway", "shared-mcp", "check", str(EXAMPLE))
+    assert code == 0 and "jira.search_issues：没有写 result_level" in out
+
+
+
+
+@needs_agent_rights
+async def test_agent_and_person_must_both_have_the_tool(hub):
+    aid = asset_intake.add({**CARD, "name": "coder"})
+    asset_intake.approve(aid, "sec")
+    secret = agent_identities.create("coder", aid, "sec", {shared_mcp_gateway.HUB_AUD: ["release.list", "analytics.query"]})
+
+    def agent(pid, tool):
+        return agent_identities.issue("coder", secret, shared_mcp_gateway.HUB_AUD, [tool], subject_token=agent_identities.user_token(pid))
+    await hub.call(login("dev"), "says-anything", "release.list", {}, agent_token=agent("dev", "release.list"))
+    seen = jwt.decode(hub.sent[-1]["headers"]["Authorization"][7:], options={"verify_signature": False})
+    assert seen["sub"] == "dev" and seen["act"]["sub"] == "mcp-hub" and seen["act"]["act"]["sub"] == "coder"  # the server sees who called
+    n = len(hub.sent)
+    for pid, tool, token, why in (("dev", "release.deploy_test", agent("dev", "release.list"), "Agent coder 没有权限"),   # only the person may
+                                  ("dev", "analytics.query", agent("dev", "analytics.query"), "角色"),                     # only the agent may
+                                  ("dev", "release.list", agent("dev2", "release.list"), "不是同一个人"),
+                                  ("dev", "release.list", "x.y.z", "令牌无效")):
+        with pytest.raises(shared_mcp_gateway.HubError, match=why):
+            await hub.call(login(pid), "claude-code", tool, {}, agent_token=token)
+    old = agent("dev", "release.list")
+    agent_identities.revoke_agent("coder", "test")
+    with pytest.raises(shared_mcp_gateway.HubError):
+        await hub.call(login("dev"), "claude-code", "release.list", {}, agent_token=old)
+    hub.cat.require_agent = True
+    with pytest.raises(shared_mcp_gateway.HubError, match="没有 Agent 令牌"):
+        await hub.call(login("dev"), "claude-code", "release.list", {})
+    assert len(hub.sent) == n
+
+
+def test_require_agent_is_read_from_the_catalog(tmp_path):
+    text = EXAMPLE.read_text("utf-8")
+    for value, ok in (("true", True), ("yes please", False)):
+        (tmp_path / "c.yaml").write_text(text + f"\nrequire_agent: {value}\n", "utf-8")
+        if ok:
+            assert shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml").require_agent is True
+        else:
+            with pytest.raises(shared_mcp_gateway.HubError, match="require_agent"):
+                shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml")
+    assert shared_mcp_gateway.Catalog.load(EXAMPLE).require_agent is False
+
+
+@needs_agent_rights
+async def test_agent_token_travels_in_its_own_header(hub, monkeypatch):
+    monkeypatch.setattr(shared_mcp_gateway, "_bearer", lambda: login("dev"))
+    import fastmcp.server.dependencies as deps
+    monkeypatch.setattr(deps, "get_http_headers", lambda include=None: {"x-adss-agent-token": "x.y.z"} if include == {"x-adss-agent-token"} else {})
+    async with Client(shared_mcp_gateway.build(hub)) as c:
+        r = await c.call_tool("release_list", {}, raise_on_error=False)
+    assert r.is_error and "令牌无效" in r.content[0].text and not hub.sent

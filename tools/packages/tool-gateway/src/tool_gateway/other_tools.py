@@ -17,3 +17,14 @@ def identities():
     with optional("nonhuman-identity"):
         from nonhuman_identity import api
     return api
+
+
+def company_login():
+    """Login with the identity provider of the company, or None when nonhuman-identity or this part of it is not there: then nobody can log in that way."""
+    try:
+        from nonhuman_identity import company_login_api
+    except ImportError as e:
+        if e.name != "nonhuman_identity":  # an error inside the tool stays what it is
+            raise
+        return None
+    return company_login_api

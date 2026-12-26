@@ -7,7 +7,7 @@ servers:
   pay: {command: .venv/bin/python, args: [examples/demo_servers.py, pay]}
 
 tools:                       # 白名单。未列出的工具不可见，也不能调用
-  mail.read_inbox: {risk: R0, result_trust: T4}      # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
+  mail.read_inbox: {risk: R0, result_trust: T4, result_level: L2, max_level: L3}      # 外部人员写的来信；示例信箱不含机密，含机密时定为 R1
   # 下面几个字段说明工具做什么。没有写的按较高风险处理，见第 07 章 4.0.4
   #   external 是否写到企业外部；reversible 能不能撤销；change 是否删除、改结构或改权限；production 是否生产环境
   #   store 工具读写哪个 Agent 能写入的存储（例如长期记忆），none 表示没有。没有写时，返回内容按 T4
@@ -16,6 +16,10 @@ tools:                       # 白名单。未列出的工具不可见，也不�
   #     没有写、名称像引用的参数按 none 处理。说不出版本时，repeatable 不生效
   #   free_text 返回内容中由其他人写的字段，例如 [comment, description]。结果里有这些字段时，按 T4 处理
   #   result_trust 是写策略的人的声明，不是证明。登记工具清单时，声明高于 T4 的工具和登记人写入审计日志
+  # 数据等级（L1 公开，L2 内部，L3 机密，L4 受限）：
+  #   result_level 返回内容的最高等级。会话记住读过的最高等级，只升不降。不写时按 L3 处理
+  #   max_level 允许流入这个工具的最高等级。会话读过更高的数据后，调用按 R3 处理：请人确认；会话读过 T3、T4 内容时拒绝。不写时不限制
+  #   over_level: deny 超过 max_level 时一律拒绝，不请人确认。例如外部搜索：max_level 写 L1，over_level 写 deny
   mail.send:
     risk: R2
     result_trust: T2
@@ -23,9 +27,11 @@ tools:                       # 白名单。未列出的工具不可见，也不�
     reversible: true         # 内部邮件可以撤回。发到外部的由下面的 escalate 升为 R3
     change: none
     store: none
+    result_level: L1
+    max_level: L2            # 读过客户订单（L3）以后，每封邮件都请人确认
     escalate:
       - {arg: to, not_match: '[^@\s]+@example\.com', to: R3}   # 收件人不在本企业域名
-  pay.get_order: {risk: R1, result_trust: T2, external: false, store: none}
+  pay.get_order: {risk: R1, result_trust: T2, external: false, store: none, result_level: L3, max_level: L3}
   pay.refund:
     risk: R2
     result_trust: T2
@@ -34,11 +40,15 @@ tools:                       # 白名单。未列出的工具不可见，也不�
     change: none
     store: none
     amount_arg: amount       # 与 limits.amount_per_call 比较
+    result_level: L2
+    max_level: L3
     daily_sum: {arg: amount, max: 5000}
 
 limits: {calls_per_session: 100, amount_per_call: 200, repeat_minutes: 10, repeat_uses: 2}   # records_per_call 没有写时是 100，工具用 records_arg 指明参数
 resource_hosts: [example.com]   # 返回内容中，这些域名的图片可以保留。不控制网络出站
 llm_results: false           # true：工具返回内容再由大模型检测注入（更慢，会产生费用）
+
+# trial_until: 2027-01-31    # 试运行：到这一天为止（最多 60 天之后），R0–R2 中矩阵要求确认或拒绝的调用只记录，不拦。R3、数据等级、清单、额度和停止照常。用 policy trial 看报告
 
 drills:                      # 测试审批人有没有看参数。先告知审批人会有测试。测试请求永远不会执行
   rate: 0.1                  # 每个新的确认请求，有 10% 的可能先显示一条同一工具的测试请求（示例）

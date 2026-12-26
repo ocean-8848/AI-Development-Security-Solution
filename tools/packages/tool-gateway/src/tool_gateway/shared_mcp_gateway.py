@@ -7,10 +7,12 @@ never passed through (IAM-06).
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -23,7 +25,8 @@ from inspection_runtime.local_keys import public_key
 from inspection_runtime.state_store import db, emit, sha
 from security_policies import content_inspection, tool_call_policy
 from . import call_gateway
-from .other_tools import components, identities, vault
+from .other_tools import company_login, components, identities, vault
+from .result_cleaning import clean_call
 
 HUB_AUD = "adss-mcp-hub"          # the audience of the tokens the company OAuth platform issues to the gateway
 AUTH = ("exchange", "personal", "service")
@@ -64,6 +67,9 @@ class HubTool:
     repeatable: bool = False
     references: dict = field(default_factory=dict)
     free_text: list[str] = field(default_factory=list)
+    result_level: str | None = None       # data levels, as in the policy of one agent
+    max_level: str | None = None
+    over_level: str = "needs_approval"
 
     def policy(self) -> tool_call_policy.ToolPolicy:
         return tool_call_policy.ToolPolicy(self.risk, self.result_trust, **{k: getattr(self, k) for k in tool_call_policy.DECLARED})
@@ -79,15 +85,19 @@ class Catalog:
     repeat_minutes: float = tool_call_policy.REPEAT_MINUTES
     repeat_uses: int = tool_call_policy.REPEAT_USES
     task_client: str = CLIENT_FROM[0]
+    trial_until: date | None = None       # up to and including this day, what the matrix says about R0-R2 is only recorded
+    require_agent: bool = False           # every call needs the agent's own token too: a right counts only when both have it
 
     @classmethod
     @config_files.named
     def load(cls, path: Path) -> "Catalog":
         raw = config_files.mapping(path)
-        if unknown := set(raw) - {"agent", "servers", "tools", "limits", "resource_hosts", "task_client"}:
+        if unknown := set(raw) - {"agent", "servers", "tools", "limits", "resource_hosts", "task_client", "require_agent", "trial_until"}:
             raise HubError(f"未知的字段：{', '.join(sorted(unknown))}")
         if raw.get("task_client", CLIENT_FROM[0]) not in CLIENT_FROM:
             raise HubError(f"task_client 必须是 {'、'.join(CLIENT_FROM)} 之一")
+        if not isinstance(raw.get("require_agent", False), bool):
+            raise HubError("require_agent 必须是 true 或 false")
         servers = raw.get("servers") or {}
         for n, s in servers.items():
             if s.get("auth") not in AUTH:
@@ -124,14 +134,16 @@ class Catalog:
                 raise HubError(f"{name}：{'；'.join([*why, bad])}")
             tp.name = tp.name or name.partition(".")[2]
             tools[name] = tp
+        if len({n.replace(".", "_") for n in tools}) != len(tools):
+            raise HubError("工具对外名称冲突")
         limits = raw.get("limits") or {}
         try:
             tool_call_policy.check_references(tools)
-            repeats = tool_call_policy.repeat_limits(limits)
+            repeats, trial = tool_call_policy.repeat_limits(limits), tool_call_policy.trial_end(raw.get("trial_until"))
         except tool_call_policy.PolicyError as e:
             raise HubError(str(e)) from e
         return cls(str(raw.get("agent", "")), servers, tools, int(limits.get("calls_per_session", 300)),
-                   content_inspection.resource_hosts(raw, "resource_hosts"), *repeats, raw.get("task_client", CLIENT_FROM[0]))
+                   content_inspection.resource_hosts(raw, "resource_hosts"), *repeats, raw.get("task_client", CLIENT_FROM[0]), trial, raw.get("require_agent", False))
 
     def visible(self, role: str) -> list[str]:
         return sorted(n for n, t in self.tools.items() if EVERYONE in t.roles or role in t.roles)
@@ -198,7 +210,8 @@ def task_of(credential: str, person: str, client: str) -> str:
 
 
 class Hub:
-    def __init__(self, catalog: Catalog, secret: str, send=None, state: call_gateway.State | None = None):
+    def __init__(self, catalog: Catalog, secret, send=None, state: call_gateway.State | None = None):
+        """secret: the gateway's client secret, or a function that returns its current workload token (K12)."""
         self.cat, self.secret, self.send = catalog, secret, send or _send
         self.state = state or call_gateway.State()
         self.engines: dict[str | tuple[str, str], call_gateway.Engine] = {}
@@ -208,6 +221,11 @@ class Hub:
         """The token comes from the company OAuth platform, issued to this gateway. A person who has left is refused at once."""
         if not token:
             raise HubError("没有登录：请先通过公司统一登录获取令牌")
+        if company := self._company(token):
+            try:
+                return company.mcp_user(token) | {"client": _client_in(token)}
+            except company.OidcError as e:
+                raise HubError(str(e)) from e
         try:
             t = jwt.decode(token, public_key(), ["EdDSA"], audience=HUB_AUD, issuer=identities().ISSUER, options={"require": ["exp", "sub", "aud"]})
         except jwt.PyJWTError as e:
@@ -219,11 +237,17 @@ class Hub:
         except reviewers.PeopleError as e:
             raise HubError(str(e)) from e
 
+    @staticmethod
+    def _company(token: str):
+        """The company login, when the token says that it is from there. Only a choice of the check, not a check."""
+        company = company_login()
+        return company if company and company.issuer_of(token) not in (None, identities().ISSUER) else None
+
     def tools(self, token: str | None) -> list[str]:
         return self.cat.visible(self.user(token)["role"])
 
     def _engine(self, person: dict, task: str | None = None) -> call_gateway.Engine:
-        """One trust level for each registered task, and one per person for everything without a task, shared by all their agents. Streamable HTTP
+        """One trust level and one data level for each registered task, and one per person for everything without a task, shared by all their agents. Streamable HTTP
         here keeps no session, and a client name is only a header: an agent that read a hostile ticket could reset its taint by renaming itself or
         reconnecting. The level of a task is stored, so neither a pause nor a restart raises it.
         The policy is made anew for each call, from the catalog and the role of now. Only the trust level, the session and the count of calls last."""
@@ -233,28 +257,35 @@ class Hub:
         self.last[key] = now
         pol = tool_call_policy.Policy(f"{self.cat.agent}:{person['id']}", self.cat.servers, {n: self.cat.tools[n].policy() for n in self.cat.visible(person["role"])},
                           "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts,
-                          repeat_minutes=self.cat.repeat_minutes, repeat_uses=self.cat.repeat_uses)
+                          repeat_minutes=self.cat.repeat_minutes, repeat_uses=self.cat.repeat_uses, trial_until=self.cat.trial_until)
         if key not in self.engines:
             self.engines[key] = call_gateway.Engine(pol, self.state, task=task)
         self.engines[key].policy = pol
         return self.engines[key]
 
-    def credentials(self, person: dict, token: str, tool: str, risk: str) -> tuple[dict, str]:
+    def credentials(self, person: dict, token: str, tool: str, risk: str, via: str | None = None) -> tuple[dict, str]:
         """Headers for the internal server, and what to write in the log. `risk` is the level of this very call, after all upgrades: it decides
-        which credential is enough. The person's own token never goes out."""
+        which credential is enough. The person's own token never goes out. `via`: the token of the calling agent. An exchanged token then names it, so the
+        internal server sees the whole chain."""
         t = self.cat.tools[tool]
         s, uid = self.cat.servers[t.server], person["id"]
         if why := unfit(s["auth"], risk):
             raise HubError(f"ADSS 拒绝：{why}")
         try:
             if s["auth"] == "exchange":
-                tok = identities().issue(self.cat.agent, self.secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD, elevated=risk == "R3")
+                if self._company(token):  # user() has checked it; K12 gets its own statement of who the person is
+                    token = identities().user_token(uid, 60, HUB_AUD)
+                secret = self.secret() if callable(self.secret) else self.secret
+                tok = identities().issue(self.cat.agent, secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD, elevated=risk == "R3",
+                                         **({"via": via} if via else {}))
                 return {"Authorization": f"Bearer {tok}"}, jwt.decode(tok, options={"verify_signature": False})["jti"]
             if s["auth"] == "personal":
                 lid, val = vault().lease(s["token"].format(user=uid), self.cat.agent, ttl=60)
                 return {s.get("header", "Authorization"): f"{s.get('prefix', 'Bearer')} {val}".strip()}, lid
             lid, val = vault().lease(s["token"], self.cat.agent, ttl=60)
             return {s.get("header", "Authorization"): f"{s.get('prefix', 'Bearer')} {val}".strip(), "X-ADSS-User": uid}, lid
+        except (OSError, UnicodeError) as e:
+            raise HubError(f"读不出网关自己的凭证：{type(e).__name__}") from e
         except identities().IdentityError as e:
             if risk == "R3":
                 raise HubError(f"{e}。R3 操作要先申请临时权限：nonhuman-identity agent request-jit {self.cat.agent} --audience {s['audience']} "
@@ -280,24 +311,30 @@ class Hub:
                 out[arg] = call_gateway.version_of([r.get("content"), r.get("structured")])
         return out
 
-    async def call(self, token: str | None, client: str, tool: str, args: dict, task: str | None = None) -> dict:
+    async def call(self, token: str | None, client: str, tool: str, args: dict, task: str | None = None, agent_token: str | None = None) -> dict:
         """client: the name that the agent gives itself, only a label for the log. When the login token says which client it was issued to, that one counts.
-        task: the credential of a registered task; without one, the call counts to the person."""
+        task: the credential of a registered task; without one, the call counts to the person.
+        agent_token: proves which agent calls. It must work for the same person."""
         person = self.user(token)
         person["client"] = person["client"] or (client if self.cat.task_client == "label" else "")
         client = person["client"] or client
         name = task_of(task, person["id"], person["client"]) if task else None
         with self.state.running(f"{self.cat.agent}:{person['id']}", "工具调用"):
-            return await self._call(person, token, client, tool, args, name, task)
+            return await self._call(person, token, client, tool, args, name, task, agent_token)
 
-    async def _call(self, person: dict, token: str | None, client: str, tool: str, args: dict, task: str | None, credential: str | None) -> dict:
+    async def _call(self, person: dict, token: str | None, client: str, tool: str, args: dict, task: str | None, credential: str | None, agent_token: str | None) -> dict:
         if why := self.state.killed(self.cat.agent):  # one switch stops the gateway for everyone (AGT-23)
             raise HubError(f"ADSS 拒绝：网关已停用：{why}")
         if tool not in self.cat.visible(person["role"]):
             emit("hub_denied", "mcphub", user=person["id"], client=client, tool=tool, reason="role")
             raise HubError(f"{tool} 不在你的角色（{person['role']}）可用的工具中")
+        if agent_token or self.cat.require_agent:
+            try:
+                client = identities().authorise(agent_token, tool, HUB_AUD, person["id"], lambda p: self.cat.visible(p["role"]))["agent"]
+            except ValueError as e:
+                raise HubError(str(e)) from e
         eng = self._engine(person, task)
-        risk, why = eng.policy.risk(tool, args)
+        risk, why, _ = eng.grade(tool, args)
         if bad := unfit(self.cat.servers[self.cat.tools[tool].server]["auth"], risk):  # before anybody is asked to confirm a call that cannot go out
             emit("hub_denied", "mcphub", user=person["id"], client=client, tool=tool, reason="credential", risk=risk)
             raise HubError(f"ADSS 拒绝：{'；'.join([*why, bad])}")
@@ -310,26 +347,25 @@ class Hub:
                         + ("" if task else f"。与读过的内容无关的工作，登记为新任务：tool-gateway shared-mcp task <任务编号> --by {person['id']} --client <客户端>"))
             raise HubError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
         if d.action == "needs_approval":
-            raise HubError(f"ADSS 等待 {person['id']} 本人确认（{'；'.join(d.reasons)}）。请在终端运行：tool-gateway policy approve {d.approval}，"
-                           "然后用相同的参数重试")
-        headers, ref = self.credentials(person, token, tool, d.risk)
+            raise HubError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。{self.state.how_to_approve(d.approval)}，然后用相同的参数重试")
+        headers, ref = self.credentials(person, token, tool, d.risk, agent_token)
         t = self.cat.tools[tool]
         if why := self.state.killed(eng.policy.agent):  # last look before something goes out
             raise HubError(f"ADSS 拒绝：Kill Switch 已启用：{why}")
         if credential:  # it may have ended while the call was judged. What went out after this line cannot be called back
             task_of(credential, person["id"], person["client"])
+        own = [w for k, v in headers.items() if k != "X-ADSS-User" for w in v.split()[-1:] if len(w) >= 8]
         try:
             r = await self.send(self.cat.servers[t.server], headers, t.name, args)
         except Exception as e:  # an error message is content from the server too
-            text, injected, hits = call_gateway.clean_result(str(e), self.cat.resource_hosts)
-            eng.observe(tool, injected, hits)
+            text, _, injected, hits = clean_call([{"type": "text", "text": str(e)}], None, self.cat.resource_hosts, own=own)
+            eng.observe(tool, injected, hits, text)
             raise HubError(f"工具出错：{text}") from None
-        content, inj, hits = call_gateway.clean_result(r.get("content"), self.cat.resource_hosts)
-        structured, inj2, hits2 = call_gateway.clean_result(r.get("structured"), self.cat.resource_hosts)
-        eng.observe(tool, inj or inj2, hits + hits2, [b.get("text") for b in content or [] if isinstance(b, dict)] + [structured])
+        text, structured, injected, hits = clean_call(r.get("content"), r.get("structured"), self.cat.resource_hosts, own=own)
+        eng.observe(tool, injected, hits, [text, structured], [*(b.get("text") for b in r.get("content") or []), r.get("structured")])
         emit("hub_call", "mcphub", user=person["id"], client=client, tool=tool, server=t.server, auth=self.cat.servers[t.server]["auth"],
              credential=ref, decision=d.action, risk=d.risk, trust=eng.trust, task=task or "")
-        return {"content": content, "structured": structured, "is_error": bool(r.get("is_error"))}
+        return {"content": [{"type": "text", "text": text}], "structured": structured, "is_error": bool(r.get("is_error"))}
 
 
 def put_personal(catalog: Catalog, server: str, user: str, value: str) -> str:
@@ -374,6 +410,37 @@ def _client_name() -> str:
     return re.sub(r"[^\w./ -]", "", h.get("x-adss-client") or h.get("user-agent") or "unknown")[:60]
 
 
+def _agent_token() -> str | None:
+    from fastmcp.server.dependencies import get_http_headers
+    return get_http_headers(include={"x-adss-agent-token"}).get("x-adss-agent-token") or None
+
+
+def _client_in(token: str) -> str:
+    """The client that a login token names. Only for a token whose signature was checked."""
+    t = jwt.decode(token, options={"verify_signature": False})
+    return str(t.get("azp") or t.get("client_id") or "")
+
+
+def _login(hub: Hub):
+    """Over HTTP, a request without a valid login gets 401. With a company provider, the answer also says where to log in, as the MCP
+    authorization specification asks: WWW-Authenticate names the protected resource metadata (RFC 9728), which names the provider."""
+    from fastmcp.server.auth import AccessToken, RemoteAuthProvider, TokenVerifier
+
+    class Login(TokenVerifier):
+        async def verify_token(self, token):
+            try:
+                who = await asyncio.to_thread(hub.user, token)
+            except HubError:
+                return None
+            return AccessToken(token=token, client_id=who["id"], subject=who["id"], scopes=[])  # one session belongs to one person
+
+    m = company.mcp() if (company := company_login()) else None
+    if not m:
+        return Login()
+    u = urlparse(m["resource"])
+    return RemoteAuthProvider(Login(), [m["issuer"]], f"{u.scheme}://{u.netloc}", scopes_supported=m["scopes"], challenge_scopes=m["scopes"])
+
+
 def _task() -> str | None:
     from fastmcp.server.dependencies import get_http_headers
     return get_http_headers(include={"x-adss-task"}).get("x-adss-task") or None
@@ -391,11 +458,10 @@ def build(hub: Hub):
     class Proxied(Tool):
         async def run(self, arguments):
             try:
-                r = await hub.call(_bearer(), _client_name(), public[self.name], arguments or {}, _task())
+                r = await hub.call(_bearer(), _client_name(), public[self.name], arguments or {}, _task(), _agent_token())
             except HubError as e:
                 raise ToolError(str(e)) from None
-            texts = [b["text"] if b.get("type") == "text" else f"[ADSS：已省略 {b.get('type')} 类型的内容]" for b in r["content"] or []]
-            return ToolResult(content="\n".join(texts), structured_content=r["structured"])
+            return ToolResult(content=r["content"][0]["text"], structured_content=r["structured"], is_error=r["is_error"])
 
     class Visible(Middleware):
         async def on_list_tools(self, context, call_next):
@@ -405,7 +471,7 @@ def build(hub: Hub):
                 return []
             return [t for t in await call_next(context) if public.get(t.name) in mine]
 
-    srv = FastMCP("adss-mcp-hub")
+    srv = FastMCP("adss-mcp-hub", auth=_login(hub))
     for pub, n in public.items():
         t = hub.cat.tools[n]
         srv.add_tool(Proxied(name=pub, description=t.description or n, parameters=t.params))
@@ -449,12 +515,15 @@ def arguments(p) -> None:
     x.add_argument("task"), x.add_argument("--by", required=True, help="登记任务的本人或安全人员，在终端登录")
     x = s.add_parser("serve", help="以 HTTP 运行网关")
     x.add_argument("catalog", type=Path), x.add_argument("--host", default="127.0.0.1"), x.add_argument("--port", type=int, default=8765)
+    x.add_argument("--token-file", type=Path, help="网关自己的工作负载令牌（例如 Kubernetes 投射的文件），代替客户端凭证")
 
     def run(a) -> int:
         if a.action == "check":
             cat = Catalog.load(a.catalog)
             for role in sorted(reviewers.ROLES):
                 print(f"{role:<10}{'、'.join(cat.visible(role)) or '-'}")
+            if todo := tool_call_policy.without_levels(cat.tools):
+                print(f"⚠️  {len(todo)} 个工具的数据等级不完整：\n   " + "\n   ".join(todo))
             return 0
         if a.action == "bypass":
             bad = bypass(a.config, Catalog.load(a.catalog))
@@ -476,9 +545,11 @@ def arguments(p) -> None:
         import getpass
         identities()  # without it nobody can log in: say so before the first call, not at each one
         cat = Catalog.load(a.catalog)
-        hub = Hub(cat, getpass.getpass(f"网关身份 {cat.agent} 的客户端凭证："))
+        # The platform renews the file, so it is read for every token.
+        hub = Hub(cat, (lambda: a.token_file.read_text("utf-8").strip()) if a.token_file else getpass.getpass(f"网关身份 {cat.agent} 的客户端凭证："))
         emit("result_trust_claims", "mcphub", agent=cat.agent, claims=call_gateway.trust_claims(cat.tools))
-        build(hub).run(transport="http", host=a.host, port=a.port)
+        m = company.mcp() if (company := company_login()) else None
+        build(hub).run(transport="http", host=a.host, port=a.port, path=urlparse(m["resource"]).path if m else None)
         return 0
     p.set_defaults(fn=run)
 
