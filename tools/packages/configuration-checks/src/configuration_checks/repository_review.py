@@ -52,7 +52,7 @@ def _configmap(d: dict, file: str, text: str, approved: list[str]) -> Found:
     """A gateway configuration inside a ConfigMap, as a rendered chart has it."""
     f = Found()
     for body in (d.get("data") or {}).values() if d.get("kind") == "ConfigMap" else ():
-        if isinstance(body, str) and re.search(r"(?m)^(model_list|binds|gateways|llm):", body):
+        if isinstance(body, str) and re.search(r"(?m)^(model_list|mcp_servers|binds|gateways|llm):", body):
             line = line_of(text, next(x.strip() for x in body.splitlines() if x.strip()))
             for c in yaml_docs(body):
                 for x in _gateway(c, body, file, approved):
@@ -62,7 +62,11 @@ def _configmap(d: dict, file: str, text: str, approved: list[str]) -> Found:
 
 
 def _gateway(d: dict, text: str, file: str, approved: list[str]) -> Found:
-    return gateway_configuration.litellm(d, text, file, approved) if isinstance(d.get("model_list"), list) else agentgateway(d, text, file) if is_agentgateway(d) else Found()
+    return gateway_configuration.litellm(d, text, file, approved) if _is_litellm(d) else agentgateway(d, text, file) if is_agentgateway(d) else Found()
+
+
+def _is_litellm(d: dict) -> bool:
+    return isinstance(d.get("model_list"), list) or "model_list" not in d and gateway_configuration.is_litellm(d)
 
 
 def _is_compose(d: dict) -> bool:
@@ -79,6 +83,7 @@ class Folder:
         self.approved, self.charts = approved, _charts(self.files)
         self.found, self.k8s, self.plugins, self.uses, self.seen = Found(), [], [], [], set()
         self.kinds, self.templates, self.odd = Counter(), Counter(), 0
+        self.data = vulnerability_records.load(None if state_outside(self.root) else vulnerability_records.SHIPPED)
 
     def run(self) -> None:
         for p in self.files:
@@ -119,7 +124,7 @@ class Folder:
             f = deployment_boundary.dockerfile(text, rel)
             return f + self.secrets(text, rel, f)
         text = read_text(p)
-        if name.endswith(".json") and not re.search(r'"(apiVersion|services|model_list|binds|gateways)"\s*:', text):
+        if name.endswith(".json") and not re.search(r'"(apiVersion|services|model_list|mcp_servers|binds|gateways)"\s*:', text):
             return Found()
         chart = next((c for c in self.charts if p.is_relative_to(c / "templates")), None)
         if chart and re.search(r"(?m)^[^#\n]*\{\{", text):  # {{ in a comment does not make it a template
@@ -157,11 +162,11 @@ class Folder:
                 for img, env, cmd, name, ln, complete in gateway_configuration.running(d, text):
                     if gateway_configuration.GATEWAY_IMAGE.search(img):
                         # deploy and gwaudit both report a sample password; the versions come from the vulnerability data
-                        f += [x for x in gateway_configuration.image(img, env, rel, name, ln, cmd, complete) if x.rule not in ("G021", "G022")]
+                        f += [x for x in gateway_configuration.image(img, env, rel, name, ln, cmd, complete, {"malicious": [], "minimum": "", "data": self.data}) if x.rule not in ("G021", "G022")]
         if not kind and (re.search(r"(^|[-_.])values([-_.]|$)", p.stem) or p.stem.startswith("values")) and p.suffix in YAML:
             kind = "Helm values"
             f += values(docs, text, rel)
-        if not kind and not any(isinstance(d.get("model_list"), list) or is_agentgateway(d) for d in docs):
+        if not kind and not any(_is_litellm(d) or is_agentgateway(d) for d in docs):
             return f  # some other YAML
         self.kinds[kind or "网关配置"] += 1
         self.uses += component_versions.read_yaml(text, rel, p.parent)
@@ -205,13 +210,13 @@ class Folder:
             self.missed.append((".", "全部 Kubernetes 清单" + ("：超过时间" if isinstance(e, Slow) else "：结构和预期不同")))
 
     def vulnerabilities(self) -> None:
-        data = vulnerability_records.load(None if state_outside(self.root) else vulnerability_records.SHIPPED)
+        data = self.data
         uses = list(dict.fromkeys(self.uses))
         for u in uses:
             self.found += component_vulnerabilities.summary(u, data)
         if vague := component_vulnerabilities.unread(uses, data):
             self.notes.append(f"没有比较漏洞：{'、'.join(sorted(vague))}（版本不固定、读不出来或没有数据）")
-        self.notes.append(component_vulnerabilities.old(data) or f"漏洞数据日期 {data['date'][:10]}")
+        self.notes += [component_vulnerabilities.old(data) or f"漏洞数据日期 {data['date'][:10]}", *component_vulnerabilities.old_advisories(component_vulnerabilities.names_of(uses), data)]
 
 
 def state_outside(target: Path) -> bool:

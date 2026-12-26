@@ -489,16 +489,20 @@ dependencies = [
 sandbox = [
     { name = "execution-isolation" },
 ]
+scanner = [
+    { name = "component-trust" },
+]
 
 [package.metadata]
 requires-dist = [
+    { name = "component-trust", marker = "extra == 'scanner'", editable = "packages/component-trust" },
     { name = "execution-isolation", marker = "extra == 'sandbox'", editable = "packages/execution-isolation" },
     { name = "httpx2", specifier = ">=2" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "security-policies", editable = "frameworks/security-policies" },
 ]
-provides-extras = ["sandbox"]
+provides-extras = ["sandbox", "scanner"]
 
 [[package]]
 name = "confluent-kafka"

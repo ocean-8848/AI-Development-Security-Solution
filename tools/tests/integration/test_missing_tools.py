@@ -150,12 +150,18 @@ def test_events_are_judged_without_the_inventory(without):
     assert code == 0 and not err
 
 
+def test_a_gateway_check_without_the_scanner_goes_to_a_person(without, files):
+    (files / "config.yaml").write_text("model_list: []\ngeneral_settings: {master_key: os.environ/K, disable_env_credential_login: true, maximum_spend_logs_retention_period: 30d}\nmcp_servers: {notes: {command: notes-mcp}}\n")
+    code, out, err = without("component-trust", "configuration-checks", "model-gateway", files / "config.yaml")
+    assert code == 1 and "G037" in out and told("component-trust") in out and not err
+
+
 def test_every_declared_tool_is_covered_here():
     """A new optional tool needs a line in this file."""
     covered = {(c.split()[0], t) for t, c in STOPS} | {("incident-response", t) for *_, t in STEPS} | {("incident-response", "ai-asset-registry")}
     covered |= {("nonhuman-identity", t) for t in ("action-verification", "credential-management", "decision-review", "incident-response")}
     covered |= {("reviewer-directory", "nonhuman-identity"), ("component-trust", "execution-isolation"), ("credential-management", "ai-asset-registry"),
-                ("coding-agent-hooks", "component-trust"), ("endpoint-inventory", "ai-asset-registry")}
+                ("coding-agent-hooks", "component-trust"), ("configuration-checks", "component-trust"), ("endpoint-inventory", "ai-asset-registry")}
     declared = set()
     for p in (TOOLS / "packages").glob("*/pyproject.toml"):
         d = tomllib.loads(p.read_text("utf-8"))["project"]

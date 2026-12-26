@@ -7,3 +7,9 @@ def isolation():
     with optional("execution-isolation"):
         from execution_isolation import api
     return api
+
+
+def components():
+    with optional("component-trust"):
+        from component_trust import api
+    return api

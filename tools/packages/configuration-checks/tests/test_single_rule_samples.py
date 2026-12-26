@@ -33,10 +33,10 @@ def test_one_mistake_in_a_gateway_configuration(rule, change):
 
 
 @pytest.mark.parametrize("rule,image,env", [
-    ("G020", "berriai/litellm:v1.82.7", {}), ("G021", "berriai/litellm:v1.90.0", {}), ("G022", "berriai/litellm:latest", {}), ("G023", "berriai/litellm:v1.110.0", {"LITELLM_SALT_KEY": ""}),
-    ("G024", "berriai/litellm:v1.110.0", {"NO_DOCS": "false"}), ("G027", "berriai/litellm:v1.110.0", {"DB_PASSWORD": "123456"})])
+    ("G020", "berriai/litellm:v1.82.7", {}), ("G021", "berriai/litellm:v1.90.0", {}), ("G022", "berriai/litellm:latest", {}), ("G023", "berriai/litellm:v1.115.1", {"LITELLM_SALT_KEY": ""}),
+    ("G024", "berriai/litellm:v1.115.1", {"NO_DOCS": "false"}), ("G027", "berriai/litellm:v1.115.1", {"DB_PASSWORD": "123456"})])
 def test_one_mistake_in_a_gateway_container(rule, image, env):
-    assert rules(gateway_configuration.image("berriai/litellm:v1.110.0", IMAGE_ENV, "f", "n", 1)) == set()
+    assert rules(gateway_configuration.image("berriai/litellm:v1.115.1", IMAGE_ENV, "f", "n", 1)) == set()
     assert rules(gateway_configuration.image(image, {**IMAGE_ENV, **env}, "f", "n", 1)) == {rule}
 
 
@@ -91,16 +91,16 @@ def compose(tmp_path, version):
 
 
 def test_a_production_gateway_passes_and_a_malicious_version_is_refused(person, tmp_path):
-    code, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.110.0")))
-    assert code == 0 and "版本表截至 2026-12-07" in out
+    code, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.115.1")))
+    assert code == 0 and f"版本表截至 {gateway_configuration.load_versions()['as_of']}" in out
     code, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.82.7")))
     assert code == 2 and "G020" in out
 
 
 def test_the_table_of_versions_is_data(person, tmp_path):
-    ours = versions(tmp_path, litellm={"malicious": ["1.110.0"], "minimum": "1.109.0", "minimum_reason": "x"})
+    ours = versions(tmp_path, litellm={"malicious": ["1.120.0"], "minimum": "1.119.0"})
     check = lambda v: person("configuration-checks", "model-gateway", str(compose(tmp_path, v)), "--versions", str(ours))
-    assert "G020" in check("1.110.0")[1] and "G021" in check("1.108.30")[1] and check("1.111.0")[0] == 0
+    assert "G020" in check("1.120.0")[1] and "G021" in check("1.118.0")[1] and check("1.121.0")[0] == 0
 
 
 @pytest.mark.parametrize("age,says", [(30, False), (31, True)])
@@ -109,8 +109,8 @@ def test_an_old_table_says_so(person, tmp_path, age, says):
 
     from inspection_runtime.state_store import today
     ours = versions(tmp_path, as_of=today() - timedelta(age), stale_after_days=30)
-    _, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.110.0")), "--versions", str(ours))
-    assert ("没有更新" in out) == says
+    _, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.115.1")), "--versions", str(ours))
+    assert [("没有更新" in x) for x in out.splitlines() if "versions.yaml：" in x] == [says]
 
 
 @pytest.mark.parametrize("change,says", [({"as_of": "soon"}, "as_of"), ({"stale_after_days": 0}, "stale_after_days"), ({"litellm": {"malicious": ["x"], "minimum": "1.0.0"}}, "版本号"), ({"litellm": None}, "litellm")])

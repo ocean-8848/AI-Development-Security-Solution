@@ -283,9 +283,9 @@ def test_update_for_every_check_is_logged_with_the_source(tmp_path, data, person
 def test_the_newer_of_two_data_files_is_used(tmp_path, data):
     mine, target = json.loads((tmp_path / "vulns.json").read_text()), state_files.path("ai_vulns.json")
     target.write_text(json.dumps(mine | {"date": "2020-01-01T00:00:00+00:00"}))
-    assert len(vulnerability_records.load()["vulns"]) > 1000
+    assert len(vulnerability_records.load_osv()["vulns"]) > 1000
     target.write_text(json.dumps(mine | {"date": datetime.now(timezone.utc).isoformat()}))
-    assert len(vulnerability_records.load()["vulns"]) == len(mine["vulns"])
+    assert len(vulnerability_records.load_osv()["vulns"]) == len(mine["vulns"])
     target.write_text("{}")
     with pytest.raises(ValueError, match="无效"):
         vulnerability_records.load()

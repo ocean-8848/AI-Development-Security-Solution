@@ -26,6 +26,9 @@ components:
   One API: {order: semver, packages: {Go: [github.com/songquanpeng/one-api], GIT: [songquanpeng/one-api]}, images: [one-api]}
   New API: {order: semver, packages: {Go: [github.com/QuantumNous/new-api, github.com/Calcium-Ion/new-api], GIT: [quantumnous/new-api]}, images: [new-api]}
   Higress: {order: semver, packages: {Go: [github.com/alibaba/higress, github.com/alibaba/higress/v2], GIT: [higress-group/higress, alibaba/higress]}, images: [higress/all-in-one, higress/gateway, higress/higress, higress/pilot]}
+  Portkey: {order: semver, packages: {npm: ['@portkey-ai/gateway'], GIT: [portkey-ai/gateway]}, images: [portkeyai/gateway]}
+  agentgateway: {order: semver, packages: {GIT: [agentgateway/agentgateway]}, images: [agentgateway]}
+  ContextForge: {order: pep440, packages: {PyPI: [mcp-contextforge-gateway], GIT: [ibm/mcp-context-forge]}, images: [mcp-context-forge, mcpgateway/mcpgateway]}
   # agent and workflow platforms
   Dify: {order: semver, packages: {GIT: [langgenius/dify]}, images: [dify-api, dify-web]}
   Dify Sandbox: {order: semver, packages: {GIT: [langgenius/dify-sandbox]}, images: [dify-sandbox]}
