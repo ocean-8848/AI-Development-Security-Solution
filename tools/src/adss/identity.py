@@ -191,6 +191,11 @@ def _for_person(t: dict, chain: list) -> bool:
     return t.get("sub_kind") == "user" or t["sub"] != chain[-1][0]
 
 
+def for_person(t: dict) -> bool:
+    """Does this checked token act for a person, or for an agent that works on its own?"""
+    return _for_person(t, _actors(t))
+
+
 def _alive(t: dict, strict: bool = True) -> list[tuple[str, int]]:
     """Every agent in the chain still works and has not been revoked since, and the person is still here. Returns the chain."""
     chain = _actors(t)

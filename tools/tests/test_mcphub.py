@@ -168,3 +168,51 @@ async def test_served_gateway_lists_and_calls_by_the_bearer(hub, monkeypatch):
         assert "T4 × R2" in (await c.call_tool("release_deploy_test", {"build": "666"}, raise_on_error=False)).content[0].text
         who["token"] = None
         assert await c.list_tools() == []
+
+
+async def test_agent_and_person_must_both_have_the_tool(hub):
+    aid = assets.add({**CARD, "name": "coder"})
+    assets.approve(aid, "sec")
+    secret = identity.create("coder", aid, "sec", {mcphub.HUB_AUD: ["release.list", "analytics.query"]})
+
+    def agent(pid, tool):
+        return identity.issue("coder", secret, mcphub.HUB_AUD, [tool], subject_token=identity.user_token(pid))
+    await hub.call(login("dev"), "says-anything", "release.list", {}, agent("dev", "release.list"))
+    seen = jwt.decode(hub.sent[-1]["headers"]["Authorization"][7:], options={"verify_signature": False})
+    assert seen["sub"] == "dev" and seen["act"]["sub"] == "mcp-hub" and seen["act"]["act"]["sub"] == "coder"  # the server sees who called
+    n = len(hub.sent)
+    for pid, tool, token, why in (("dev", "release.deploy_test", agent("dev", "release.list"), "Agent coder 没有权限"),   # only the person may
+                                  ("dev", "analytics.query", agent("dev", "analytics.query"), "角色"),                     # only the agent may
+                                  ("dev", "release.list", agent("dev2", "release.list"), "不是同一个人"),
+                                  ("dev", "release.list", "x.y.z", "令牌无效")):
+        with pytest.raises(mcphub.HubError, match=why):
+            await hub.call(login(pid), "claude-code", tool, {}, token)
+    old = agent("dev", "release.list")
+    identity.revoke_agent("coder", "test")
+    with pytest.raises(mcphub.HubError):
+        await hub.call(login("dev"), "claude-code", "release.list", {}, old)
+    hub.cat.require_agent = True
+    with pytest.raises(mcphub.HubError, match="没有 Agent 令牌"):
+        await hub.call(login("dev"), "claude-code", "release.list", {})
+    assert len(hub.sent) == n
+
+
+def test_require_agent_is_read_from_the_catalog(tmp_path):
+    text = EXAMPLE.read_text("utf-8")
+    for value, ok in (("true", True), ("yes please", False)):
+        (tmp_path / "c.yaml").write_text(text + f"\nrequire_agent: {value}\n", "utf-8")
+        if ok:
+            assert mcphub.Catalog.load(tmp_path / "c.yaml").require_agent is True
+        else:
+            with pytest.raises(mcphub.HubError, match="require_agent"):
+                mcphub.Catalog.load(tmp_path / "c.yaml")
+    assert mcphub.Catalog.load(EXAMPLE).require_agent is False
+
+
+async def test_agent_token_travels_in_its_own_header(hub, monkeypatch):
+    monkeypatch.setattr(mcphub, "_bearer", lambda: login("dev"))
+    import fastmcp.server.dependencies as deps
+    monkeypatch.setattr(deps, "get_http_headers", lambda include=None: {"x-adss-agent-token": "x.y.z"} if include == {"x-adss-agent-token"} else {})
+    async with Client(mcphub.build(hub)) as c:
+        r = await c.call_tool("release_list", {}, raise_on_error=False)
+    assert r.is_error and "令牌无效" in r.content[0].text and not hub.sent

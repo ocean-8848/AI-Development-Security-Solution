@@ -54,12 +54,15 @@ class Catalog:
     tools: dict[str, HubTool]
     calls_per_session: int = 300
     resource_hosts: list[str] = field(default_factory=list)
+    require_agent: bool = False           # every call needs the agent's own token too: a right counts only when both have it
 
     @classmethod
     def load(cls, path: Path) -> "Catalog":
         raw = yaml.safe_load(Path(path).read_text("utf-8")) or {}
-        if unknown := set(raw) - {"agent", "servers", "tools", "limits", "resource_hosts"}:
+        if unknown := set(raw) - {"agent", "servers", "tools", "limits", "resource_hosts", "require_agent"}:
             raise HubError(f"未知的字段：{', '.join(sorted(unknown))}")
+        if not isinstance(raw.get("require_agent", False), bool):
+            raise HubError("require_agent 必须是 true 或 false")
         servers = raw.get("servers") or {}
         for n, s in servers.items():
             if s.get("auth") not in AUTH:
@@ -102,7 +105,7 @@ class Catalog:
         if len({n.replace(".", "_") for n in tools}) != len(tools):
             raise HubError("工具对外名称冲突")
         return cls(str(raw.get("agent", "")), servers, tools, int((raw.get("limits") or {}).get("calls_per_session", 300)),
-                   guard.resource_hosts(raw, "resource_hosts"))
+                   guard.resource_hosts(raw, "resource_hosts"), raw.get("require_agent", False))
 
     def visible(self, role: str) -> list[str]:
         return sorted(n for n, t in self.tools.items() if EVERYONE in t.roles or role in t.roles)
@@ -159,13 +162,14 @@ class Hub:
         self.engines[key].policy.tools = tools  # the role can change; the trust level stays
         return self.engines[key]
 
-    def credentials(self, person: dict, token: str, tool: str) -> tuple[dict, str]:
-        """Headers for the internal server, and what to write in the log. The person's own token never goes out."""
+    def credentials(self, person: dict, token: str, tool: str, via: str | None = None) -> tuple[dict, str]:
+        """Headers for the internal server, and what to write in the log. The person's own token never goes out.
+        via: the token of the calling agent. An exchanged token then names it, so the internal server sees the whole chain."""
         t = self.cat.tools[tool]
         s, uid = self.cat.servers[t.server], person["id"]
         try:
             if s["auth"] == "exchange":
-                tok = identity.issue(self.cat.agent, self.secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD)
+                tok = identity.issue(self.cat.agent, self.secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD, via=via)
                 return {"Authorization": f"Bearer {tok}"}, jwt.decode(tok, options={"verify_signature": False})["jti"]
             if s["auth"] == "personal":
                 lid, val = secretstore.lease(s["token"].format(user=uid), self.cat.agent, ttl=60)
@@ -181,14 +185,19 @@ class Hub:
             hint = f"。请先在网关登记你的个人令牌：adss mcphub token-put {t.server} --by {uid}" if s["auth"] == "personal" else ""
             raise HubError(f"{e}{hint}") from e
 
-    async def call(self, token: str | None, client: str, tool: str, args: dict) -> dict:
-        """client: the agent's name, for the log only."""
+    async def call(self, token: str | None, client: str, tool: str, args: dict, agent_token: str | None = None) -> dict:
+        """client: the agent's name, for the log only. agent_token: proves which agent calls. It must work for the same person."""
         person = self.user(token)
         if why := self.state.killed(self.cat.agent):  # one switch stops the gateway for everyone (AGT-23)
             raise HubError(f"ADSS 拒绝：网关已停用：{why}")
         if tool not in self.cat.visible(person["role"]):
             emit("hub_denied", "mcphub", user=person["id"], client=client, tool=tool, reason="role")
             raise HubError(f"{tool} 不在你的角色（{person['role']}）可用的工具中")
+        if agent_token or self.cat.require_agent:
+            try:
+                client = identity.authorise(agent_token, tool, HUB_AUD, person["id"], lambda p: self.cat.visible(p["role"]))["agent"]
+            except ValueError as e:
+                raise HubError(str(e)) from e
         eng = self._engine(person)
         d = eng.decide(tool, args)
         if d.action == "deny":
@@ -196,7 +205,7 @@ class Hub:
         if d.action == "needs_approval":
             raise HubError(f"ADSS 等待 {person['id']} 本人确认（{'；'.join(d.reasons)}）。请在终端运行：adss gate approve {d.approval}，"
                            "然后用相同的参数重试")
-        headers, ref = self.credentials(person, token, tool)
+        headers, ref = self.credentials(person, token, tool, agent_token)
         t = self.cat.tools[tool]
         own = [w for k, v in headers.items() if k != "X-ADSS-User" for w in v.split()[-1:] if len(w) >= 8]
         try:
@@ -249,6 +258,11 @@ def _bearer() -> str | None:
     return h[7:] if h.lower().startswith("bearer ") else None
 
 
+def _agent_token() -> str | None:
+    from fastmcp.server.dependencies import get_http_headers
+    return get_http_headers(include={"x-adss-agent-token"}).get("x-adss-agent-token") or None
+
+
 def _client_name() -> str:
     from fastmcp.server.dependencies import get_http_headers
     h = get_http_headers(include={"user-agent", "x-adss-client"})
@@ -267,7 +281,7 @@ def build(hub: Hub):
     class Proxied(Tool):
         async def run(self, arguments):
             try:
-                r = await hub.call(_bearer(), _client_name(), public[self.name], arguments or {})
+                r = await hub.call(_bearer(), _client_name(), public[self.name], arguments or {}, _agent_token())
             except HubError as e:
                 raise ToolError(str(e)) from None
             return ToolResult(content=r["content"][0]["text"], structured_content=r["structured"], is_error=r["is_error"])

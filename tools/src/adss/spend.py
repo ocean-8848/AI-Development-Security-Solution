@@ -46,7 +46,7 @@ def _get(c, gid):
 
 def _check(c, gid, token, requester):
     g = _get(c, gid)
-    claims = identity.check(token, 'adss-spend', 'spend:request')
+    claims = identity.check(token, 'adss-spend', 'spend:request', strict=True)
     if claims['act']['sub'] != g['agent'] or claims.get('sub') not in (g['agent'], requester):
         raise ValueError('代理或委托人不匹配')
     if g['revoked'] or time.time() >= g['expires'] or verify._frozen(c, g['payee']):

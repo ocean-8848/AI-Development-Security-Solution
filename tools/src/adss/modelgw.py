@@ -502,6 +502,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         except (identity.IdentityError, ValueError) as e:
             raise Refused(401, str(e)) from e
         agent = claims["act"]["sub"]
+        person = identity.for_person(claims)  # an agent that works on its own can hand work to another: then sub is an agent as well
         log |= {"agent": agent, "user": claims["sub"]}
         if reason := State().killed(agent):
             raise Refused(403, f"Kill Switch 已启用：{reason}")
@@ -518,7 +519,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         given, extra = body["messages"], {k: v for k, v in body.items() if k in PASS}
         if cfg.policy:  # on the original text: _inspect would already have removed the secrets a rule can block
             try:
-                content = _Content(cfg.policy, cfg.policy.who(claims["sub"] if claims["sub"] != agent else "", agent, alias))
+                content = _Content(cfg.policy, cfg.policy.who(claims["sub"] if person else "", agent, alias))
             except ValueError as e:  # deactivated since the token was checked
                 raise Refused(403, str(e)) from e
             given = content.request(given, ("rules",))
@@ -542,7 +543,7 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         limit = min(asked, int(caller.get("max_output", 4096)))
         estimate = max(1, len(json.dumps(messages, ensure_ascii=False)) // 2 + limit)
         who = {agent: (caller.get("rpm", 30), caller.get("daily_tokens", 200_000))}
-        if claims["sub"] != agent:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
+        if person:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
             who[f"{agent}|{claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
         _limits(who, estimate)
         used, data, errors = 0, None, []

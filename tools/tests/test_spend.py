@@ -9,7 +9,7 @@ from adss import spend, people, verify
 def grant(monkeypatch):
     for pid in ('req','a1','a2','a3'):
         people.add(pid,pid,'business' if pid=='req' else 'finance','010-'+pid,'DemoPassphrase123!')
-    monkeypatch.setattr(spend.identity,'check',lambda token, aud, scope: {'act':{'sub':token},'sub':token})
+    monkeypatch.setattr(spend.identity,'check',lambda token, aud, scope, strict: {'act':{'sub':token},'sub':token})
     return spend.grant('a1','bot','vendor','ACC','USD',10,7,int(time.time())+600)
 
 

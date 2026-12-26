@@ -327,6 +327,16 @@ def test_gateway_department_of_the_person_and_not_of_the_request(gw):
     assert [gw("演示禁词", tok=tok[u], department="finance", user="li").status_code for u in ("li", "biz")] == [200, 403]
 
 
+def test_gateway_an_agent_that_hands_on_its_own_work_is_not_taken_for_a_person(gw):
+    gw.cfg.policy = policy({"detect": ["category:demo"], "action": "block"}, categories=WORDS)
+    grants = {modelgw.AUDIENCE: ["model:invoke"]}
+    batch, web = (identity.create(n, "qa", "dev", grants, "service") for n in ("batch", "web"))
+    gw.cfg.callers["web"] = {"models": ["general"]}
+    work = identity.delegate("batch", batch, "web", modelgw.AUDIENCE, ["model:invoke"])
+    tok = identity.issue("web", web, modelgw.AUDIENCE, ["model:invoke"], work, ttl=60)
+    assert [gw(t, tok=tok).status_code for t in ("hello", "演示禁词")] == [200, 403]
+
+
 def test_gateway_classifier_runs_after_the_limits_on_redacted_text(gw, judge):
     gw.cfg.policy = policy({"detect": ["category:harm"], "action": "block"}, categories=CLASSIFIED)
     gw.cfg.callers["qa"]["rpm"] = 2
