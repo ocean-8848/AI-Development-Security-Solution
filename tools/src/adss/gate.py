@@ -34,6 +34,8 @@ MATRIX = {  # handbook chapter 07, section 4.0.2
     "T4": {"R0": "allow_log", "R1": "needs_approval", "R2": "deny", "R3": "deny"},
 }
 APPROVAL_TTL = 30 * 60
+AFTER_REFUSAL = 10 * 60  # an action with side effects this soon after a refusal is marked in the audit log
+LIST_TIMEOUT = 30  # seconds. One server that never answers must not take the tools of the others away
 MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
 
 
@@ -129,6 +131,14 @@ def _number(v) -> float | None:
     return n if math.isfinite(n) and n >= 0 else None
 
 
+def _strings(x) -> list[str]:
+    if isinstance(x, dict):
+        return [s for k, v in x.items() for s in (str(k), *_strings(v))]
+    if isinstance(x, list):
+        return [s for v in x for s in _strings(v)]
+    return [x] if isinstance(x, str) else []
+
+
 def effective_risk(tp: ToolPolicy, args: dict) -> tuple[str, list[str]]:
     """Base risk, raised by arguments. A missing or malformed argument raises it too."""
     risk, why = tp.risk, []
@@ -143,7 +153,8 @@ def effective_risk(tp: ToolPolicy, args: dict) -> tuple[str, list[str]]:
         if hit and rule["to"] > risk:
             risk = rule["to"]
             why.append(f"参数 {rule['arg']} 触发升级到 {rule['to']}")
-    if risk == "R2" and guard.check(canonical(args), "output", min_level="L4").data_level == "L4":
+    # JSON keeps a field name next to its value, but escapes line breaks and quotes. So the plain strings are checked too.
+    if risk == "R2" and any(guard.check(t, "output", min_level="L4").data_level == "L4" for t in (canonical(args), "\n".join(_strings(args)))):
         risk = "R3"
         why.append("参数含 L4 数据，升级到 R3")
     return risk, why
@@ -252,6 +263,13 @@ class State:
                             (session, digest, time.time() - APPROVAL_TTL)).fetchone()
             return row[0] if row else None
 
+    def rejected(self, session: str, since: float) -> str | None:
+        """The tool of the last request of this session that a person refused."""
+        with db(write=False) as c:
+            row = c.execute("SELECT detail FROM gate_approvals WHERE session=? AND status='denied' AND created>? ORDER BY created DESC LIMIT 1",
+                            (session, since)).fetchone()
+            return json.loads(row[0])["tool"] if row else None
+
     def reserve(self, agent: str, tool: str, amount: float, limit: float) -> bool:
         """Book the amount before the call, so parallel calls cannot exceed the limit together."""
         with db() as c:
@@ -310,12 +328,20 @@ class Engine:
         self.session = secrets.token_hex(8)
         self.trust = policy.initial_trust
         self.calls = 0
+        self.denied: tuple[float, str] | None = None  # when the last refusal was, and of which tool
 
     def decide(self, tool: str, args: dict) -> Decision:
         d = self._decide(tool, args)
+        extra = {}
+        if d.action == "deny":
+            self.denied = time.time(), tool
+        elif d.risk >= "R2":  # an agent that looks for a way around a refusal. A signal for detection, not a reason to block
+            since = time.time() - AFTER_REFUSAL
+            if after := self.denied[1] if self.denied and self.denied[0] > since else self.state.rejected(self.session, since):
+                extra = {"after_refusal": after}
         self.audit.write(event="decision", session=self.session, agent=self.policy.agent, tool=tool,
                          args=guard.redact_object(args), args_sha256=sha(canonical(args)),
-                         trust=d.trust, risk=d.risk, action=d.action, reasons=d.reasons, approval=d.approval)
+                         trust=d.trust, risk=d.risk, action=d.action, reasons=d.reasons, approval=d.approval, **extra)
         return d
 
     def _decide(self, tool: str, args: dict) -> Decision:
@@ -340,7 +366,8 @@ class Engine:
                 return Decision("deny", t, risk, [*why, f"参数 {tp.daily_sum['arg']} 不是有效的非负数"])
         used = None
         if action == "needs_approval":
-            digest = sha(canonical([tool, args]))
+            # Bound to all that the approver sees: the trust level too. A session that read worse content since then asks again.
+            digest = sha(canonical([tool, args, t, risk, why]))
             used = self.state.consume(self.session, digest)
             if not used:
                 rid = self.state.request(self.session, digest, {
@@ -374,8 +401,10 @@ class Engine:
                          trust_after=self.trust, injection=injected, hits=[{k: h[k] for k in ("type", "name") if k in h} for h in hits])
 
 
-def clean_result(value, allow_hosts: list[str], judge=None) -> tuple[object, bool, list[dict]]:
+def clean_result(value, allow_hosts: list[str], judge=None, keep: set[str] | None = None) -> tuple[object, bool, list[dict]]:
     """Apply the guardrail to every string in a result, keys included.
+
+    keep: the field names that survive when the result is blanked. None keeps all: only for names that the server did not choose.
 
     The injection check also runs once on the joined text: an attack split over several fields must not pass.
     """
@@ -419,18 +448,52 @@ def clean_result(value, allow_hosts: list[str], judge=None) -> tuple[object, boo
     injected = blocked or any(h["type"] == "injection" for h in hits)
     if blocked:
         # One field with an injection makes the whole result untrusted: blank every field, not only the one that matched.
-        cleaned = _blank(cleaned, "[内容已拦截：检测到提示注入]")
+        cleaned = _blank(cleaned, "[内容已拦截：检测到提示注入]", keep)
     return cleaned, injected, hits
 
 
-def _blank(x, note: str):
+def _blank(x, note: str, keep: set[str] | None):
     if isinstance(x, str):
         return note
     if isinstance(x, list):
-        return [_blank(v, note) for v in x]
-    if isinstance(x, dict):
-        return {k: v if k == "type" else _blank(v, note) for k, v in x.items()}
+        return [_blank(v, note, keep) for v in x]
+    if isinstance(x, dict):  # the server chose the names: they can carry the text as well as the values can
+        return {k if keep is None or k in keep else f"字段{i}": _blank(v, note, keep) for i, (k, v) in enumerate(x.items(), 1)}
     return x
+
+
+def clean_call(content: list[dict] | None, structured, allow_hosts: list[str], judge=None, keep: set[str] | frozenset[str] = frozenset(),
+               own: list[str] | None = None) -> tuple[str, object, bool, list[dict]]:
+    """One tool result: (text, structured content, injected, hits).
+
+    The model gets the text blocks and the structured content together, so they are judged together, and the text also in the joined
+    form that the model reads. `own`: credentials of the gateway, removed when a server repeats them.
+    """
+    def mask(x):
+        if isinstance(x, str):
+            for v in own or []:
+                x = x.replace(v, "[已脱敏:gateway_credential]")
+            return x
+        if isinstance(x, list):
+            return [mask(v) for v in x]
+        if isinstance(x, dict):
+            return {mask(str(k)): mask(v) for k, v in x.items()}
+        return x
+
+    texts = [b["text"] if b.get("type") == "text" else f"[ADSS：已省略 {b.get('type')} 类型的内容]" for b in content or []]
+    parts = mask(["\n".join(texts), texts if len(texts) > 1 else [], structured])
+    (text, _, structured), injected, hits = clean_result(parts, allow_hosts, judge, set(keep))
+    return text, structured, injected, hits
+
+
+def schema_names(schema) -> set[str]:
+    """Field names that a JSON schema declares, at any depth."""
+    if isinstance(schema, list):
+        return set().union(*map(schema_names, schema))
+    if not isinstance(schema, dict):
+        return set()
+    props = schema.get("properties")
+    return (set(props) if isinstance(props, dict) else set()).union(*map(schema_names, schema.values()))
 
 
 # ---------- pinned tool lists ----------
@@ -445,6 +508,8 @@ def check_pins(server: str, tools: list[dict], pins: dict) -> str | None:
     if want is None:
         return "Server 未登记，先运行 adss gate pin"
     have = {t["name"]: tool_fingerprint(t) for t in tools}
+    if len(have) != len(tools):  # clients show the first one, a dict keeps the last one
+        return "工具清单中有重名的工具"
     if have == want:
         return None
     changed = sorted(n for n in have if n in want and have[n] != want[n])
@@ -454,9 +519,24 @@ def check_pins(server: str, tools: list[dict], pins: dict) -> str | None:
 # ---------- MCP server ----------
 
 def _client(cfg: dict, agent: str):
-    """vault:// references in env and headers become values here, so the policy file holds no secret (IAM-09)."""
+    """vault:// references in env and headers become values here, so the policy file holds no secret (IAM-09).
+
+    A server reaches the agent by its checked results only. Log text and progress messages are dropped. The server cannot ask the
+    user, the model or the client's roots: such a request has no risk level and no taint.
+    """
     from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
-    from fastmcp.server.providers.proxy import ProxyClient
+    from fastmcp.server.dependencies import get_context
+    from fastmcp.server.providers.proxy import ProxyClient as Base
+
+    async def drop(message) -> None:
+        pass
+
+    async def progress(done: float, total: float | None, message: str | None) -> None:
+        await get_context().report_progress(done, total)  # the numbers keep a long call alive
+
+    def ProxyClient(transport, **kw):
+        return Base(transport, log_handler=drop, progress_handler=progress, roots=None, sampling_handler=None, elicitation_handler=None, **kw)
+
     if "url" in cfg:
         return ProxyClient(StreamableHttpTransport(cfg["url"], headers=secretstore.resolve(cfg.get("headers") or {}, agent)), forward_incoming_headers=False)
     return ProxyClient(StdioTransport(cfg["command"], [str(a) for a in cfg.get("args") or []], env=secretstore.resolve(cfg.get("env") or {}, agent)))
@@ -465,6 +545,15 @@ def _client(cfg: dict, agent: str):
 def _as_dict(tool) -> dict:
     t = tool.to_mcp_tool() if hasattr(tool, "to_mcp_tool") else tool
     return t.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+def _own_secrets(cfg: dict, agent: str) -> list[str]:
+    """The values that vault:// references of this server stand for."""
+    out = []
+    for part in (cfg.get("headers") or {}, cfg.get("env") or {}):
+        refs = {k: v for k, v in part.items() if "vault://" in str(v)}
+        out += [w for k, v in secretstore.resolve(refs, agent).items() for w in v.split() if len(w) >= 8 and w not in refs[k].split()]
+    return out
 
 
 async def fetch_tools(policy: Policy) -> dict[str, list[dict]]:
@@ -480,7 +569,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
     from fastmcp import FastMCP
     from fastmcp.exceptions import ToolError
     from fastmcp.server.middleware import Middleware
-    from fastmcp.tools import ToolResult
+    from fastmcp.tools import Tool, ToolResult
 
     engine = engine or Engine(policy)
     if pins is None:
@@ -489,29 +578,42 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
     if len(public) != len(policy.tools):
         raise PolicyError("工具对外名称冲突")
 
-    async def refused(server: str) -> str | None:
-        try:
+    own = {s: _own_secrets(cfg, policy.agent) for s, cfg in policy.servers.items()}
+
+    async def checked(server: str) -> tuple[dict[str, dict], str | None]:
+        """The tools of a server as they are now, or the reason to refuse it."""
+        async def fetch() -> list[dict]:
             async with _client(policy.servers[server], policy.agent) as c:
-                tools = [_as_dict(t) for t in await c.list_tools()]
+                return [_as_dict(t) for t in await c.list_tools()]
+        try:
+            tools = await asyncio.wait_for(fetch(), LIST_TIMEOUT)
         except Exception as e:
-            return f"无法连接 Server：{type(e).__name__}"
+            return {}, f"无法连接 Server：{type(e).__name__}"
         reason = check_pins(server, tools, pins)
         if reason:
             engine.audit.write(event="server_refused", session=engine.session, agent=policy.agent, server=server, reason=reason)
-        return reason
+            return {}, reason
+        return {t["name"]: t for t in tools}, None
 
     class Gate(Middleware):
         async def on_list_tools(self, context, call_next):
-            tools = [t for t in await call_next(context) if t.name in public]
-            bad = {s for s in {public[t.name].partition(".")[0] for t in tools} if await refused(s)}
-            return [t for t in tools if public[t.name].partition(".")[0] not in bad]
+            """Show the definitions that were checked, not a second answer of the server. Fields without a pin (icons, _meta) stay out."""
+            names = sorted({n.partition(".")[0] for n in policy.tools})
+            lists = dict(zip(names, await asyncio.gather(*map(checked, names))))
+            found = [(pub, lists[n.partition(".")[0]][0].get(n.partition(".")[2])) for pub, n in public.items()]
+            return [Tool(name=pub, title=t.get("title"), description=t.get("description"), parameters=t["inputSchema"],
+                         output_schema=t.get("outputSchema"), annotations=t.get("annotations")) for pub, t in found if t]
 
         async def on_call_tool(self, context, call_next):
             name = public.get(context.message.name, context.message.name)
             args = context.message.arguments or {}
             server = name.partition(".")[0]
-            if name in policy.tools and (why := await refused(server)):
-                raise ToolError(f"ADSS 拒绝：{why}")
+            definition = {}
+            if name in policy.tools:
+                tools, why = await checked(server)
+                if why:
+                    raise ToolError(f"ADSS 拒绝：{why}")
+                definition = tools.get(name.partition(".")[2], {})
             d = engine.decide(name, args)
             if d.action == "deny":
                 hint = "。需要时，请用户在新会话中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
@@ -525,15 +627,14 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
             try:
                 result = await call_next(context)
             except Exception as e:  # an error message is content from the server as well
-                text, injected, hits = clean_result(str(e), policy.resource_hosts, judge)
+                text, _, injected, hits = clean_call([{"type": "text", "text": str(e)}], None, policy.resource_hosts, judge, own=own.get(server))
                 engine.observe(name, injected, hits)
                 raise ToolError(f"工具出错：{text}") from None
-            blocks, injected, hits = clean_result(
-                [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content], policy.resource_hosts, judge)
-            structured, inj2, hits2 = clean_result(result.structured_content, policy.resource_hosts, judge)
-            engine.observe(name, injected or inj2, hits + hits2)
-            texts = [b["text"] if b.get("type") == "text" else f"[ADSS：已省略 {b.get('type')} 类型的内容]" for b in blocks]
-            return ToolResult(content="\n".join(texts), structured_content=structured)
+            text, structured, injected, hits = clean_call(
+                [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content], result.structured_content,
+                policy.resource_hosts, judge, schema_names(definition.get("outputSchema")), own.get(server))
+            engine.observe(name, injected, hits)
+            return ToolResult(content=text, structured_content=structured, is_error=result.is_error)  # a failed action must not look done
 
         # Resources and prompts would reach the model without a risk level. The MVP closes them.
         async def on_list_resources(self, context, call_next):
@@ -554,7 +655,10 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
     from fastmcp.server import create_proxy
     gate = FastMCP("adss-gate")
     for name, cfg in policy.servers.items():
-        gate.mount(create_proxy(_client(cfg, policy.agent), name=name), namespace=name)
+        proxy = create_proxy(_client(cfg, policy.agent), name=name)
+        # Only this server's own listed tools. Else tool b_c of server a answers for tool c of server a_b.
+        proxy.enable(names={n.partition(".")[2] for n in policy.tools if n.partition(".")[0] == name}, components={"tool"}, only=True)
+        gate.mount(proxy, namespace=name)
     gate.add_middleware(Gate())
     return gate
 
@@ -599,7 +703,7 @@ def command(a) -> int:
                 print(f"{k:>6}: {printable(str(d[k]))}")
             print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
             for k, v in d["args"].items():  # full parameters, never shortened
-                print(f"  参数 {printable(str(k))} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
+                print(f"  参数 {printable(str(k), 1_000_000)} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
             return human_types(d["tool"], "只批准这一次、这一组参数。") if a.action == "approve" else None
 
         # Without a terminal this may be the agent. It must not see the test: it could tell the approver.

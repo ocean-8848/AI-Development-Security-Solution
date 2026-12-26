@@ -80,6 +80,8 @@ class Catalog:
                 raise HubError(f"{name}：没有对应的 Server")
             if tp.risk not in RISKS:
                 raise HubError(f"{name}：risk 必须是 R0–R3")
+            if tp.result_trust not in gate.MATRIX:  # "1" sorts before every level and would switch the taint off
+                raise HubError(f"{name}：result_trust 必须是 T0–T4")
             if bad := [r for r in tp.roles if r != EVERYONE and r not in people.ROLES]:
                 raise HubError(f"{name}：未知的角色 {'、'.join(bad)}")
             if srv["auth"] == "exchange" and not tp.scope:
@@ -92,6 +94,8 @@ class Catalog:
                 raise HubError(f"{name}：R3 工具只能经令牌交换调用，才能按次提权")
             tp.name = tp.name or name.partition(".")[2]
             tools[name] = tp
+        if len({n.replace(".", "_") for n in tools}) != len(tools):
+            raise HubError("工具对外名称冲突")
         return cls(str(raw.get("agent", "")), servers, tools, int((raw.get("limits") or {}).get("calls_per_session", 300)),
                    guard.resource_hosts(raw, "resource_hosts"))
 
@@ -141,12 +145,12 @@ class Hub:
         if now - self.last.get(key, now) > IDLE_RESET:
             self.engines.pop(key, None)
         self.last[key] = now
+        tools = {n: gate.ToolPolicy(self.cat.tools[n].risk, self.cat.tools[n].result_trust) for n in self.cat.visible(person["role"])}
         if key not in self.engines:
-            names = self.cat.visible(person["role"])
             pol = gate.Policy(f"{self.cat.agent}:{person['id']}", {s: {} for s in self.cat.servers},
-                              {n: gate.ToolPolicy(self.cat.tools[n].risk, self.cat.tools[n].result_trust) for n in names},
-                              "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
+                              tools, "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
             self.engines[key] = gate.Engine(pol, self.state)
+        self.engines[key].policy.tools = tools  # the role can change; the trust level stays
         return self.engines[key]
 
     def credentials(self, person: dict, token: str, tool: str) -> tuple[dict, str]:
@@ -188,18 +192,18 @@ class Hub:
                            "然后用相同的参数重试")
         headers, ref = self.credentials(person, token, tool)
         t = self.cat.tools[tool]
+        own = [w for k, v in headers.items() if k != "X-ADSS-User" for w in v.split()[-1:] if len(w) >= 8]
         try:
             r = await self.send(self.cat.servers[t.server], headers, t.name, args)
         except Exception as e:  # an error message is content from the server too
-            text, injected, hits = gate.clean_result(str(e), self.cat.resource_hosts)
+            text, _, injected, hits = gate.clean_call([{"type": "text", "text": str(e)}], None, self.cat.resource_hosts, own=own)
             eng.observe(tool, injected, hits)
             raise HubError(f"工具出错：{text}") from None
-        content, inj, hits = gate.clean_result(r.get("content"), self.cat.resource_hosts)
-        structured, inj2, hits2 = gate.clean_result(r.get("structured"), self.cat.resource_hosts)
-        eng.observe(tool, inj or inj2, hits + hits2)
+        text, structured, injected, hits = gate.clean_call(r.get("content"), r.get("structured"), self.cat.resource_hosts, own=own)
+        eng.observe(tool, injected, hits)
         emit("hub_call", "mcphub", user=person["id"], client=client, tool=tool, server=t.server, auth=self.cat.servers[t.server]["auth"],
              credential=ref, decision=d.action, risk=d.risk, trust=eng.trust)
-        return {"content": content, "structured": structured, "is_error": bool(r.get("is_error"))}
+        return {"content": [{"type": "text", "text": text}], "structured": structured, "is_error": bool(r.get("is_error"))}
 
 
 def put_personal(catalog: Catalog, server: str, user: str, value: str) -> str:
@@ -260,8 +264,7 @@ def build(hub: Hub):
                 r = await hub.call(_bearer(), _client_name(), public[self.name], arguments or {})
             except HubError as e:
                 raise ToolError(str(e)) from None
-            texts = [b["text"] if b.get("type") == "text" else f"[ADSS：已省略 {b.get('type')} 类型的内容]" for b in r["content"] or []]
-            return ToolResult(content="\n".join(texts), structured_content=r["structured"])
+            return ToolResult(content=r["content"][0]["text"], structured_content=r["structured"], is_error=r["is_error"])
 
     class Visible(Middleware):
         async def on_list_tools(self, context, call_next):
