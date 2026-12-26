@@ -144,3 +144,59 @@ def test_the_scan_gets_stricter_and_never_softer(tmp_path, capsys, monkeypatch):
     out = json.loads(capsys.readouterr().out)["runs"][0]["results"]
     assert [x["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for x in out] == ["changelog/SKILL.md"]
     assert start("component-trust", "scan", GOOD, "--other-scanner-sarif", tmp_path / "missing") == 3
+
+
+@pytest.mark.parametrize("refer", [{"ruleIndex": 1}, {"rule": {"id": "X"}}, {"rule": {"index": 1}}, {"ruleId": "X/1"}, {"ruleId": "X"}, {"rule": {"index": 0, "toolComponent": {"index": 0}}}, {}, {"ruleId": "unknown"}])
+@pytest.mark.parametrize("where", ["driver", "extensions"])
+def test_a_result_without_a_level_takes_that_of_its_rule_however_it_names_it(read, refer, where):
+    r = {k: v for k, v in result().items() if k not in ("level", "ruleId")} | refer
+    doc = cisco()
+    rules = [{"id": "Y", "defaultConfiguration": {"level": "note"}}, {"id": "X", "defaultConfiguration": {"level": "error"}}]
+    tool = doc["runs"][0]["tool"]
+    doc["runs"][0]["results"] = [r]
+    if where == "driver":
+        tool["driver"]["rules"] = rules
+    else:
+        tool["extensions"] = [{"name": "more", "rules": rules}]
+    assert read(doc).verdict == Verdict.REJECT, "a rule that is not clear counts as the strictest one"
+
+
+def test_a_level_that_the_run_changed(read):
+    r = result("note", rule="Y")
+    del r["level"]
+    doc = cisco(r)
+    doc["runs"][0]["tool"]["driver"]["rules"] = [{"id": "Y", "defaultConfiguration": {"level": "note"}}]
+    assert read(doc).verdict == Verdict.PASS
+    doc["runs"][0]["invocations"][0]["ruleConfigurationOverrides"] = [{"descriptor": {"id": "Y"}, "configuration": {"level": "error"}}]
+    assert read(doc).verdict == Verdict.REJECT
+
+
+def test_two_rules_with_one_name_count_as_the_stricter(read):
+    r = result(rule="Y")
+    del r["level"]
+    doc = cisco(r)
+    doc["runs"][0]["tool"]["driver"]["rules"] = [{"id": "Y", "defaultConfiguration": {"level": x}} for x in ("error", "note")]
+    assert read(doc).verdict == Verdict.REJECT
+
+
+def test_a_file_that_is_too_large_is_not_a_check(read, monkeypatch):
+    monkeypatch.setattr(other_scanner_results, "MAX_BYTES", 10)
+    r = read(cisco(result("note")))
+    assert r.verdict == Verdict.REVIEW and "过大" in r.gaps[0]
+
+
+def test_every_file_is_read(tmp_path):
+    files = []
+    for i, level in enumerate(("note", "error")):
+        files += ["--other-scanner-sarif", tmp_path / f"{i}.sarif"]
+        files[-1].write_text(json.dumps(cisco(result(level))), "utf-8")
+    assert start("component-trust", "scan", GOOD, *files) == 2
+    assert start("component-trust", "scan", GOOD, *files[2:], *files[:2]) == 2
+
+
+def test_a_result_that_is_no_failure_needs_no_level(read):
+    """SARIF 2.1.0, 3.27.10: without a level it has the level none, whatever the rule says."""
+    for kind, want in (("pass", Verdict.PASS), ("review", Verdict.REVIEW), ("open", Verdict.REVIEW), ("strange", Verdict.REJECT), ("fail", Verdict.REJECT)):
+        r = result(kind=kind)
+        del r["level"]
+        assert read(cisco(r)).verdict == want

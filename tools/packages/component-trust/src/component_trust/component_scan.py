@@ -52,6 +52,8 @@ _JS_ESCAPE = re.compile(r"\\u\{?([0-9a-fA-F]{2,6})\}?|\\x([0-9a-fA-F]{2})")
 # Packages that are known to fetch their program while they are installed, and from where. It changes the words of a finding, never the result: anybody can give a package this name.
 KNOWN_DOWNLOADS = {"esbuild": ("registry.npmjs.org",), "puppeteer": ("storage.googleapis.com",), "cypress": ("download.cypress.io",), "electron": ("github.com",)}
 NOT_JUDGED = "没有让大模型判断"
+NO_ANSWER = "大模型判定不可用"
+TIME_OVER = f"超过 {MAX_SECONDS} 秒"
 RULES_ONLY = "只用规则，说明文件不交给大模型"
 _CAREFUL = "同一文件既从网络读取，又能执行代码或启动程序"
 
@@ -309,7 +311,7 @@ def review_component(report: Report, files: dict[str, str], mode: str) -> None:
             j, backend = judge(report.kind, batch)
         except JudgeUnavailable as e:
             report.llm = "unavailable"
-            report.gaps.append(f"大模型判定不可用：{e}")
+            report.gaps.append(f"{NO_ANSWER}：{e}")
             return
         report.llm = backend
         report.llm_summary = " ".join(filter(None, [report.llm_summary, printable(j.summary, 300)]))
@@ -331,7 +333,18 @@ def by_rules(report: Report) -> Report:
     return replace(report, gaps=[g for g in report.gaps if g != NOT_JUDGED])
 
 
+def unfinished(gap: str) -> bool:
+    """Whether this reason only says that somebody has to look again, and nothing about the content."""
+    return gap == NOT_JUDGED or gap.startswith((NO_ANSWER, TIME_OVER))
+
+
 # ---------- directories ----------
+
+def shared_digest(path: Path, imported: dict[str, Path] | None = None) -> str:
+    """The digest under which computers exchange a verdict. It is the same wherever the same content lies: without anything that git put beside it, and with the content of imported files but not their paths."""
+    digest = tree_digest(path, git_file=False)
+    return sha(canonical([digest, sorted(sha(p.read_bytes()) for p in imported.values())])) if imported else digest
+
 
 def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: bool = True) -> Report:
     """component: skill, plugin, rule, readme, mcp-config or package."""
@@ -345,19 +358,24 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     git = [[str(p.relative_to(path)), what, _state(p)] for p, what in [*programs, *((p, "") for p in others)]]
     key = sha(canonical([report.digest, git, path.name if path.is_file() else "", report.gaps, component, llm, model_id(), revision(), version("component-trust"), version("security-policies")]))
     cache = state_files.path("cache", f"{key}.json")
+    shared, about_git = shared_digest(path, imported), Report(str(path), component, "")
     if use_cache and cache.exists():
-        return imported_verdicts.add_to(_from_dict(json.loads(cache.read_text("utf-8")), str(path)))
+        return imported_verdicts.add_to(_from_dict(json.loads(cache.read_text("utf-8")), str(path)), shared)
     if path.is_file():
         files, complete = _read_file(path, component, imported, report), True
     else:
-        files, complete = _read_directory(path, component, programs, others, report)
+        files, complete = _read_directory(path, component, programs, others, report, about_git)
     files = dict(sorted(files.items(), key=lambda kv: (Path(kv[0]).name not in ("SKILL.md", "package.json"), kv[0])))
     if component != "readme" or llm != "off":  # see `arguments`: the model is not meant to read these, and `show` says that only the rules did
         review_component(report, files, llm)
-    if report.llm != "unavailable" and complete:
-        # The last three only for own_verdicts(). `git`: what lies in a .git directory is not in the digest, so this verdict is not about the digest alone
-        state_files.write(json.dumps(report.to_dict() | {"rules": revision(), "at": time.time(), "git": bool(git)}, ensure_ascii=False), "cache", cache.name)
-    return imported_verdicts.add_to(report)  # after the cache: a verdict of somebody else is not a result of this computer
+    # For own_verdicts(): what this scan says about the shared digest alone. What lies in .git is not in that digest, so it does not count there
+    content = replace(report, findings=[f for f in report.findings if f.engine == "llm" or path.is_file() or Path(f.file).name != EXCLUDED])
+    known = {"rules": revision(), "at": time.time(), "shared": {"digest": shared, **_said(content)}}
+    report.findings, report.gaps = about_git.findings + report.findings, about_git.gaps + report.gaps
+    # A scan that did not end is no answer for the next time, so it has another name. But what it refused is refused
+    ended = report.llm != "unavailable" and complete
+    state_files.write(json.dumps(report.to_dict() | known, ensure_ascii=False), "cache", cache.name if ended else key + UNFINISHED)
+    return imported_verdicts.add_to(report, shared)  # after the cache: a verdict of somebody else is not a result of this computer
 
 
 def _read_file(path: Path, component: str, imported: dict[str, Path], report: Report) -> dict[str, str]:
@@ -380,18 +398,18 @@ def _read_file(path: Path, component: str, imported: dict[str, Path], report: Re
         return {}
 
 
-def _read_directory(path: Path, component: str, programs: list[tuple[Path, str]], others: list[Path], report: Report) -> tuple[dict[str, str], bool]:
-    """Scan every file. Returns the texts for the model, and False when the time was over before the end."""
+def _read_directory(path: Path, component: str, programs: list[tuple[Path, str]], others: list[Path], report: Report, about_git: Report) -> tuple[dict[str, str], bool]:
+    """Scan every file. What is found in .git goes into a report of its own. Returns the texts for the model, and False when the time was over before the end."""
     files: dict[str, str] = {}
     started, complete = time.monotonic(), True
     found = _walk(path, report)
-    _git(path, programs, others, report)
+    _git(path, programs, others, about_git)
     if len(found) > MAX_FILES:
         report.gaps.append(f"文件过多，只扫描了前 {MAX_FILES} 个（共 {len(found)} 个）")
     at_install = _run_at_install(found[:MAX_FILES]) if component == "package" else set()
     for i, p in enumerate(found[:MAX_FILES]):
         if time.monotonic() - started > MAX_SECONDS:
-            report.gaps.append(f"超过 {MAX_SECONDS} 秒，只扫描了 {i} 个文件（共 {len(found)} 个）")
+            report.gaps.append(f"{TIME_OVER}，只扫描了 {i} 个文件（共 {len(found)} 个）")
             complete = False
             break
         rel = str(p.relative_to(path))
@@ -417,25 +435,58 @@ def scan_snippet(text: str, kind: str, name: str, llm: str = "on") -> Report:
     r = Report(name, kind, sha(text))
     r.findings = merged(scan_source(text, text.encode("utf-8", "replace"), name, component), _config(text, p, name, component, r))
     review_component(r, {name: text}, llm)
-    return r
+    return imported_verdicts.add_to(r, r.digest)
 
 
-def own_verdicts() -> list[dict]:
-    """What the scans on this computer said, one for each content, to give it to others. A result of older rules counts only when it was a refusal and nobody looked again.
-    Not in it: what waits only for the model, and results without the fields that say when and with which rules."""
-    best: dict[str, tuple] = {}
-    for p in state_files.path("cache").glob("*.json"):
-        d = json.loads(p.read_text("utf-8"))
-        if "rules" not in d or d["git"]:
+UNFINISHED = ".unfinished.json"
+WAITS = "WAITS"  # no verdict: only an answer of the model or time is missing
+
+
+def _said(r: Report) -> dict:
+    """The verdict for others, and which rules it is from."""
+    rest = replace(r, gaps=[g for g in r.gaps if not unfinished(g)])
+    return {"verdict": WAITS if rest.verdict == Verdict.PASS != r.verdict else rest.verdict.name, "found": sorted({f.rule for f in r.findings if f.severity > Severity.LOW})}
+
+
+def _stored(p: Path) -> dict | None:
+    """One result of the cache with the fields that own_verdicts() needs. None: a scan that did not end, and a later one answered the same question to the end."""
+    d = json.loads(p.read_text("utf-8"))
+    r = _from_dict(d, d["target"])
+    if "shared" not in d:  # the version before. It has no date and no rules, and a refusal needs neither
+        d |= {"rules": "", "at": p.stat().st_mtime, "shared": {"digest": r.digest, **_said(replace(r, findings=[f for f in r.findings if f.engine == "llm" or EXCLUDED not in Path(f.file).parts]))}}
+    ended = not p.name.endswith(UNFINISHED)
+    if not ended:
+        later = p.with_name(p.name.removesuffix(UNFINISHED) + ".json")
+        if later.exists() and json.loads(later.read_text("utf-8"))["at"] >= d["at"]:
+            return None
+    return {"kind": r.kind, "target": r.target, "all": r.verdict, "digest": d["shared"]["digest"], "verdict": d["shared"]["verdict"], "found": d["shared"]["found"], "model": r.llm not in ("off", "unavailable"),
+            "rules": d["rules"], "at": d["at"], "now": d["rules"] == revision(), "ended": ended}
+
+
+def own_verdicts() -> tuple[list[dict], list[str], int]:
+    """What the scans on this computer said, one verdict for each content, to give it to others. Then the refusals that are not in it, in words for this computer, and how many contents only wait for somebody to look again.
+    A refusal of older rules counts until a scan with the current ones came to another verdict, with the model when the model had refused."""
+    known, missing, broken = [], {}, 0
+    for p in sorted(state_files.path("cache").glob("*.json")):
+        try:
+            known += [x] if (x := _stored(p)) else []
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            broken += 1
+    best: dict[str, dict] = {}
+    for x in known:
+        if x["verdict"] == WAITS or x["verdict"] == "PASS" and x["all"] != Verdict.PASS or not x["now"] and x["verdict"] != "REJECT":
             continue
-        r, now = _from_dict(d, ""), d["rules"] == revision()
-        if by_rules(r).verdict != Verdict.PASS or r.verdict == Verdict.PASS:
-            if now or r.verdict == Verdict.REJECT:
-                rank = (now, r.verdict, r.llm != "off", d["at"])
-                if r.digest not in best or rank > best[r.digest][0]:
-                    best[r.digest] = rank, {"kind": "component", "digest": r.digest, "verdict": r.verdict.name, "model_looked": r.llm != "off", "rules": d["rules"], "at": d["at"],
-                                            "found": sorted({f.rule for f in r.findings if f.severity > Severity.LOW})}
-    return [best[k][1] for k in sorted(best)]
+        if not x["now"] and any(y["now"] and y["ended"] and y["digest"] == x["digest"] and y["kind"] == x["kind"] and y["verdict"] in ("PASS", "REVIEW") and (y["model"] or not x["model"]) for y in known):
+            continue
+        rank = lambda y: (Verdict[y["verdict"]], y["now"], y["model"], y["at"])
+        if x["digest"] not in best or rank(x) > rank(best[x["digest"]]):
+            best[x["digest"]] = x
+    for x in known:
+        if x["all"] == Verdict.REJECT and x["verdict"] != "REJECT" and best.get(x["digest"], x)["verdict"] != "REJECT":
+            missing[x["target"]] = f"{printable(x['target'])}：不通过的原因在 .git 目录中，不属于内容本身"
+    waits = {x["digest"] for x in known if x["all"] != Verdict.PASS and x["verdict"] != "REJECT"} - best.keys()
+    out = [{"kind": "component", "digest": k, "verdict": x["verdict"], "model_looked": x["model"], "rules": x["rules"] or "没有记录", "at": x["at"], "found": x["found"]} for k, x in sorted(best.items())]
+    return out, list(missing.values()) + ([f"{broken} 个以前的扫描结果读不懂，不知道是不是不通过。重新扫描"] if broken else []), len(waits)
 
 
 # ---------- MCP tool lists ----------

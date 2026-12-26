@@ -28,6 +28,10 @@ def _text(x: object, limit: int = 200) -> str:
     return printable(x, limit) if isinstance(x, str) else ""
 
 
+def _severity(level: object) -> Severity:
+    return LEVELS.get(level, Severity.MEDIUM) if isinstance(level, str) else Severity.MEDIUM
+
+
 def _place(uri: str, base: Path, cwd: Path) -> str | None:
     """The file below `base` that a result is about. The other program writes the path from its own working directory or from the component."""
     try:
@@ -44,7 +48,19 @@ def _place(uri: str, base: Path, cwd: Path) -> str | None:
 def _run(run: dict, root: Path, report: Report) -> None:
     driver = _dict(_dict(run.get("tool")).get("driver"))
     name = _text(driver.get("name"), 40) or "没有写名称的扫描器"
-    default = {r["id"]: _dict(r.get("defaultConfiguration")).get("level") for r in map(_dict, _list(driver.get("rules"))) if isinstance(r.get("id"), str)}
+    # A result without a level has that of its rule. It can name the rule by its place, by a longer name or in an extension, and the run can change the level.
+    # So only the plain name counts as clear, and otherwise the strictest level that the file has for any rule
+    levels: dict[str, Severity] = {}
+    parts = [driver, *map(_dict, _list(_dict(run.get("tool")).get("extensions")))]
+    strictest = Severity.MEDIUM
+    for r in (_dict(r) for p in parts for r in _list(p.get("rules"))):
+        level = _severity(_dict(r.get("defaultConfiguration")).get("level", "warning"))
+        strictest = max(strictest, level)
+        if isinstance(r.get("id"), str):
+            levels[r["id"]] = max(level, levels.get(r["id"], level))
+    changed = [_severity(_dict(_dict(o).get("configuration")).get("level", "warning")) for c in _list(run.get("invocations")) for o in _list(_dict(c).get("ruleConfigurationOverrides"))]
+    if changed:
+        levels, strictest = {}, max(strictest, *changed)
     results, calls = run.get("results"), run.get("invocations", [])
     gap = lambda why: report.gaps.append(f"{name} 没有检查，或者没有检查完：{why}")
     if not isinstance(calls, list) or any(_dict(c).get("executionSuccessful") is not True for c in calls):
@@ -74,9 +90,11 @@ def _run(run: dict, root: Path, report: Report) -> None:
         if not isinstance(r, dict):
             gap("有一条结果读不懂")
             continue
-        rule = r.get("ruleId") if isinstance(r.get("ruleId"), str) else ""
-        level = r.get("level", default.get(rule) or "warning")
-        severity = LEVELS.get(level, Severity.MEDIUM) if isinstance(level, str) else Severity.MEDIUM
+        rule = next((x for x in (r.get("ruleId"), _dict(r.get("rule")).get("id")) if isinstance(x, str)), "")
+        if "level" in r:
+            severity = _severity(r["level"])
+        else:  # 3.27.10: without a level, what is not a failure has the level none. Below, "review" and "open" still go to a person
+            severity = Severity.LOW if r.get("kind", "fail") in (*DECIDED[1:], "review", "open") else levels.get(rule, strictest)
         if r.get("kind", "fail") not in DECIDED:  # "review" and "open", always with the level "none": the tool leaves the decision to a person
             severity = max(severity, Severity.MEDIUM)
         if r.get("suppressions") and severity > Severity.LOW:  # its policy may come from the repository that is checked. A person decides, and not that file

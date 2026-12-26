@@ -59,8 +59,8 @@ def _entry(v: object, made: float) -> dict:
     return dict.fromkeys(TEXTS, "") | {"model_looked": False, "found": []} | v
 
 
-def _open(text: str, public_key: str) -> tuple[float, list[dict]]:
-    """(when it was made, the verdicts) of a file with a good signature of this key."""
+def _open(text: str, public_key: str) -> tuple[float, list[dict], int]:
+    """(when it was made, the verdicts, how many refusals its computer could not write into it) of a file with a good signature of this key."""
     key = _public_key(public_key)
     if len(text) > MAX_BYTES:
         raise ValueError("文件过大，没有导入")
@@ -77,7 +77,9 @@ def _open(text: str, public_key: str) -> tuple[float, list[dict]]:
         raise ValueError("不是完整的签名结论文件：没有签名、被截断，或者格式不同。没有导入") from None
     if not isinstance(inside, dict) or type(inside.get("made")) not in (int, float) or not 0 <= inside["made"] <= CLOCK_END or not isinstance(inside.get("verdicts"), list):
         raise ValueError("文件中没有导出时间或结论。没有导入")
-    return inside["made"], [_entry(v, inside["made"]) for v in inside["verdicts"]]
+    if type(left := inside.get("left_out", 0)) is not int or left < 0:
+        raise ValueError("文件中的遗漏数量读不懂。没有导入")
+    return inside["made"], [_entry(v, inside["made"]) for v in inside["verdicts"]], left
 
 
 def take(text: str, public_key: str, name: str) -> dict:
@@ -85,7 +87,7 @@ def take(text: str, public_key: str, name: str) -> dict:
     What an older file of the same key refused stays, also when the new one is silent about it: the other computer may have lost its state."""
     if not name.strip() or len(name) > 60 or printable(name) != name:
         raise ValueError("--from 写清楚这是谁的结论，例如 安全组，最多 60 个字符")
-    made, verdicts = _open(text, public_key)
+    made, verdicts, left = _open(text, public_key)
     now, content = time.time(), sha(text)
     if made > now + CLOCK_SECONDS:
         raise ValueError("文件的导出时间在将来。核对两台电脑的时钟。没有导入")
@@ -106,7 +108,7 @@ def take(text: str, public_key: str, name: str) -> dict:
             (public_key, name, *key(v), v["verdict"], int(v["model_looked"]), v["rules"], json.dumps(v["found"][:20], ensure_ascii=False), v["reason"], v["at"]) for v in new.values()])
         con.execute("UPDATE imported_verdicts SET name=? WHERE issuer=?", (name, public_key))
         con.execute("INSERT OR REPLACE INTO verdict_imports VALUES(?,?,?,?)", (public_key, made, content, now))
-        out = {s.lower(): sum(v["verdict"] == s for v in new.values()) for s in STRICT} | {"kept": len(held.keys() - new.keys())}
+        out = {s.lower(): sum(v["verdict"] == s for v in new.values()) for s in STRICT} | {"kept": len(held.keys() - new.keys()), "left_out": left}
         emit("verdicts_imported", "registry", issuer=public_key, name=name, made=now_iso(made), **out)
     return out
 
@@ -159,8 +161,8 @@ def says(r: dict) -> str:
     return f"{r['name']} 在 {now_iso(r['at'])[:10]} 的结论：{SAYS[r['verdict']]}（规则 {printable(r['rules'], 20)}，{'大模型看过' if r['model_looked'] else '大模型没有看过'}{f'；{found}' if found else ''}）"
 
 
-def add_to(report: Report) -> Report:
-    """A finding for what others refused or sent to a person. A good verdict adds nothing: the scan here looked itself."""
-    for r in _select("digest<>'' AND digest=? AND verdict<>'PASS'", report.digest):
+def add_to(report: Report, digest: str) -> Report:
+    """`digest`: component_scan.shared_digest of what was scanned. A finding for what others refused or sent to a person. A good verdict adds nothing: the scan here looked itself."""
+    for r in _select("digest<>'' AND digest=? AND verdict<>'PASS'", digest):
         report.findings.append(Finding("I001", Severity.HIGH if r["verdict"] == "REJECT" else Severity.MEDIUM, f"另一台电脑的结论：{says(r)}", "-", 1, "", "SCM-03", "imported"))
     return report

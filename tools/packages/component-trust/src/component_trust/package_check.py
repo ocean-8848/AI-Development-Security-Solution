@@ -18,10 +18,9 @@ from inspection_runtime.bounded_download import PackageError
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Report, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
-from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.package_reference import exact, package_name, split_spec
 from . import imported_verdicts, package_fetch
-from .component_scan import NOT_JUDGED, revision, scan_path
+from .component_scan import revision, scan_path, shared_digest, unfinished
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version));
 CREATE TABLE IF NOT EXISTS package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version));
@@ -123,7 +122,7 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
         _, digest, findings = package_fetch.fetch(eco, name, version, Path(tmp))
         if digest:  # before the early answer: others may have refused the same files in another archive, or as a folder
             with db(SCHEMA) as con:
-                con.execute("INSERT OR IGNORE INTO package_unpacked_contents VALUES(?,?)", (digest, tree_digest(Path(tmp))))
+                con.execute("INSERT OR IGNORE INTO package_unpacked_contents VALUES(?,?)", (digest, shared_digest(Path(tmp))))
         if digest and _own(eco, name, version, digest, source)["state"] != "unchecked":  # a review of another computer does not replace the scan here
             return lookup(eco, name, version, digest, source)
         r = scan_path(Path(tmp), "package", llm) if digest else Report(package, "package", "")
@@ -180,20 +179,24 @@ def known() -> list[dict]:
                                 "UNION ALL SELECT package, version, 'accepted', '到 ' || date(until, 'unixepoch') || '，' || person, at FROM package_acceptances ORDER BY package, version, at"))
 
 
-def own_verdicts() -> list[dict]:
+def own_verdicts() -> tuple[list[dict], list[str], int]:
     """The results and refusals of this computer, to give them to others. Without who refused, and without a refusal that a person suspended.
-    A result of older rules counts only when it was a refusal. What waits only for the model is no result."""
+    A result of older rules counts only when it was a refusal. What waits only for the model or for more time is no result.
+    Then the names of the suspended refusals, and how many reviews are not in it."""
     with db(SCHEMA) as con:
         found = rows(con.execute("SELECT * FROM package_content_verdicts ORDER BY package, version, at"))
         no = rows(con.execute("SELECT * FROM package_refusals ORDER BY package, version"))
     out = [{"kind": "refusal", "package": r["package"], "version": r["version"], "verdict": "REJECT", "reason": r["reason"], "at": r["at"]} for r in no if not _accepted(r["package"], r["version"], ANY)]
+    waits = 0
     for r in found:
         reasons = json.loads(r["reasons"])
-        if r["verdict"] == "REJECT" or r["rules"] == revision() and r["llm"] != "unavailable" and reasons != [NOT_JUDGED]:
+        if r["verdict"] == "REJECT" or r["rules"] == revision() and (r["verdict"] == "PASS" or not all(map(unfinished, reasons))):
             ids = sorted({m[0] for x in reasons if (m := re.match(r"[A-Z]\d{3}(?= )|LLM-\w+(?= )", x))})
             out.append({"kind": "package", "package": r["package"], "version": r["version"], "digest": r["digest"], "source": r["source"], "verdict": r["verdict"], "model_looked": r["llm"] not in ("off", "unavailable"),
                         "rules": r["rules"], "at": r["at"], "found": ids})
-    return out
+        else:
+            waits += r["verdict"] == "REVIEW"
+    return out, [f"{r['package']}@{r['version']}" for r in no if _accepted(r["package"], r["version"], ANY)], waits
 
 
 def reference(text: str) -> tuple[str, str, str | None]:
