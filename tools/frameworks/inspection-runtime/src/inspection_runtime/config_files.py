@@ -1,4 +1,6 @@
-"""Files that a person writes: an error names the file, the line when it is known, and what to do. The tools read them through here."""
+"""Files that a person writes: an error names the file, the line when it is known, and what to do. The tools read them through here.
+
+documents() is for the files of others, such as a repository that is checked: it has limits for a text that is made to stop the reader."""
 from __future__ import annotations
 
 import functools
@@ -58,6 +60,58 @@ def named(load):
 @contextmanager
 def _nothing():
     yield
+
+
+# ---------- YAML that somebody else wrote ----------
+
+MAX_NODES = 500_000  # after every alias is written out. More than any real manifest has
+
+
+def _bounded(root: yaml.Node) -> None:
+    """Refuse a document whose aliases repeat themselves or grow without end."""
+    size: dict[int, int] = {}
+
+    def count(n: yaml.Node) -> int:
+        if id(n) in size:
+            if not size[id(n)]:
+                raise yaml.YAMLError("别名引用了自己")
+            return size[id(n)]
+        size[id(n)] = 0  # in progress
+        parts = [x for pair in n.value for x in pair] if isinstance(n, yaml.MappingNode) else n.value if isinstance(n, yaml.SequenceNode) else ()
+        size[id(n)] = total = 1 + sum(map(count, parts))
+        if total > MAX_NODES:
+            raise yaml.YAMLError("别名展开后过大")
+        return total
+    count(root)
+
+
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    """The safe loader, which also reads local tags as plain data: Compose has !reset and !override, GitLab has !reference."""
+
+
+def _plain(loader, _suffix: str, node: yaml.Node):
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    return loader.construct_sequence(node, deep=True) if isinstance(node, yaml.SequenceNode) else node.value if node.value not in ("null", "~") else None
+
+
+_Loader.add_multi_constructor("!", _plain)
+
+
+def documents(text: str, bounded: bool = True) -> list[dict]:
+    """Every document of a text that is a mapping. Depth and expanded size have a limit. `bounded=False` only for a caller that visits a repeated node once."""
+    out, loader = [], _Loader(text)
+    try:
+        while loader.check_node():
+            node = loader.get_node()
+            if bounded:
+                _bounded(node)
+            out.append(loader.construct_document(node))
+    except RecursionError:
+        raise yaml.YAMLError("嵌套过深") from None
+    finally:
+        loader.dispose()
+    return [d for d in out if isinstance(d, dict)]
 
 
 def mapping(path: Path | str) -> dict:

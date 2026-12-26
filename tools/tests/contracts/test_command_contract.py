@@ -24,7 +24,7 @@ def have():
 
 
 def test_the_record_is_complete():
-    assert len(COMMANDS) == 49 and len(WANT) == 298
+    assert len(COMMANDS) == 51 and len(WANT) == 303
     assert shape.text(WANT) == shape.FILE.read_text("utf-8")
 
 
@@ -42,7 +42,7 @@ def test_arguments_and_what_the_code_gets(have, command):
 def test_help_of_every_action(capsys, command):
     for words in (c.split(" ") for c in WANT if f"{c} ".startswith(f"{command} ")):
         assert start(*words, "--help") == 0
-        assert capsys.readouterr().out.startswith(f"usage: {' '.join(words)} ")
+        assert " ".join(capsys.readouterr().out.split()).startswith(f"usage: {' '.join(words)} ")  # a long name moves the options to the next line
 
 
 @pytest.mark.parametrize("program", PROGRAMS)

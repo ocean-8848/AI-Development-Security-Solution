@@ -3,11 +3,13 @@ from inspection_runtime import cli_support
 
 COMMANDS = {
     "deployment": ("deployment_boundary", "K26 AI 应用部署边界检查（Dockerfile、Compose、Kubernetes）"),
+    "component-vulnerabilities": ("component_vulnerabilities", "K26 AI 组件的公开漏洞：按版本匹配本地的 OSV 数据"),
+    "repository": ("repository_review", "K26 一次检查一个仓库的全部部署文件和网关配置：只读，默认只报告"),
     "behaviour-drift": ("behaviour_drift", "K26 对比声明的行为基线与审计日志"),
     "workflow": ("workflow_review", "K27 工作流审计（Dify DSL、n8n 导出文件）"),
     "runtime": ("runtime_assessment", "K31 Agent 运行环境体检"),
     "cloud-development": ("cloud_development", "K32 云端研发环境检查（云 IDE 自动执行配置、CI 中的 AI Agent）"),
-    "model-gateway": ("gateway_configuration", "K29 自建模型网关检查（LiteLLM、One API、New API 和在线测试）"),
+    "model-gateway": ("gateway_configuration", "K29 自建模型网关检查（LiteLLM、One API、New API、Higress、Portkey、agentgateway 和在线测试）"),
     "baseline": ("managed_baseline", "K13 编码 Agent 安全基线；K30 公司账号、浏览器和云模型平台策略"),
     "client-access": ("client_access", "K30 检查这台电脑能不能绕过公司 AI 网关"),
 }

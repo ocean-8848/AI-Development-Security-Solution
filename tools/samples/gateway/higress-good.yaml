@@ -1,0 +1,37 @@
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: ai-proxy, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/ai-proxy:1.0.0
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  matchRules:
+  - ingress: [chat]
+    config: {provider: {type: qwen, apiTokens: ["${secret.qwen}"]}}
+---
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: key-auth, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/key-auth:2.0.1
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  defaultConfig: {global_auth: true, keys: [Authorization], in_header: true, consumers: [{name: app, credential: "${secret.app}"}]}
+---
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: guard, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/ai-security-guard:2.0.4
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  defaultConfig:
+    {action: MultiModalGuard, checkRequest: true, checkResponse: true, contentModerationLevelBar: high, promptAttackLevelBar: medium, sensitiveDataLevelBar: S3,
+     requestContentJsonPath: messages, accessKey: "${secret.ak}", secretKey: "${secret.sk}"}
+---
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: tools, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/mcp-server:2.0.3
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  matchRules:
+  - ingress: [search]
+    config: {server: {name: quark-search}, allowTools: [web_search]}

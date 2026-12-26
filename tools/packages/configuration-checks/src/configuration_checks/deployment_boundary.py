@@ -6,9 +6,24 @@ from pathlib import Path
 
 import yaml
 
-from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, files, line_of, path_check, read, yaml_docs
-from security_policies.secret_detection import scan_lines
-from .compose_environment import environment
+from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, files, line_of, path_check, read, service_line, yaml_docs
+from security_policies.secret_detection import PLACEHOLDER, scan_lines
+from .component_versions import expand, joined_lines
+from .component_vulnerabilities import brief
+from .compose_environment import environment, words
+from .service_authentication import JUPYTER_OPEN, JUPYTER_PASSWORD, authentication
+
+KEYLIKE = r"(?i)(secret|token|password|api_?key|master_key|salt)"
+# Names that contain such a word and hold a setting, a path or a name. The etcd variables are an identifier of the cluster and the kind of token.
+NOT_SECRET = re.compile(r"(?i)tokens|tokenizer|tiktoken|_(file|path|dir|url|uri|name|id|users?|enabled|required|algorithm|expir\w*|ttl|length|limit|encoding\w*)$|^ETCD_(AUTH|INITIAL_CLUSTER)_TOKEN$")
+SETTING = re.compile(r"(?i)(true|false|yes|no|on|off|none|null|/\S*|\d{1,3})")
+SAMPLE = re.compile(PLACEHOLDER.pattern + r"|xxx|replace_?with|for-?build")
+
+
+def is_secret(name: str, value: str) -> bool:
+    """A literal value, at least 4 characters, in a variable that holds a secret."""
+    return bool(re.search(KEYLIKE, name)) and not NOT_SECRET.search(name) and len(value) >= 4 and not value.startswith("$") and not SETTING.fullmatch(value) \
+        and not (value.isdigit() and re.search(r"(?i)token", name))
 
 # Services of an AI stack that have no authentication by default, or whose admin API must not be public.
 AI_SERVICES = [(re.compile(p), n, port) for p, n, port in (
@@ -18,8 +33,8 @@ AI_SERVICES = [(re.compile(p), n, port) for p, n, port in (
     (r"langgenius/dify-(api|web|sandbox|plugin-daemon)|ssrf_proxy", "Dify", 5001), (r"n8nio/n8n|n8n-io", "n8n", 5678),
     (r"flowise", "Flowise", 3000), (r"langflow", "Langflow", 7860), (r"open-webui", "Open WebUI", 8080), (r"comfyui", "ComfyUI", 8188),
     (r"qdrant", "Qdrant", 6333), (r"chroma", "Chroma", 8000),
-    (r"milvus", "Milvus", 19530), (r"weaviate", "Weaviate", 8080), (r"jupyter", "Jupyter", 8888), (r"mlflow", "MLflow", 5000),
-    (r"openclaw", "OpenClaw", 18789))]
+    (r"milvus", "Milvus", 19530), (r"(^|/)weaviate([:@]|$)", "Weaviate", 8080), (r"jupyter", "Jupyter", 8888), (r"mlflow", "MLflow", 5000),
+    (r"openclaw", "OpenClaw", 18789), (r"mcp-context-forge|mcpgateway/mcpgateway", "ContextForge", 4444), (r"portkeyai/gateway", "Portkey", 8787), (r"agentgateway/agentgateway", "agentgateway", 3000))]
 DANGEROUS_CAPS = {"ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "NET_ADMIN", "DAC_READ_SEARCH", "BPF"}
 HOST_PATHS = re.compile(r"^(/|/etc|/root|/home|/var/run|/var/lib/(docker|kubelet)|/proc|/sys|~|\$HOME|\$\{HOME\})/?$|docker\.sock|containerd\.sock|crio\.sock|/\.ssh|/\.aws|/\.kube|/\.claude|/\.codex")
 
@@ -35,75 +50,98 @@ def _image(f: Found, image: str, file: str, where: str, line: int = 1) -> None:
     if not image or "@sha256:" in image:
         return
     tag = image.rsplit("/", 1)[-1].partition(":")[2]
-    if tag in ("", "latest", "main", "nightly", "dev", "edge") and "${" not in image:
+    if tag in ("", "latest", "main", "nightly", "dev", "edge") and not re.search(r"\$|__\w+__", image):  # a variable or a placeholder is not known here
         f.add("B001", MED, "镜像没有锁定版本", file, f"{where}: {image}", "CLD-13", line)
 
 
 def dockerfile(text: str, file: str) -> Found:
     f = Found()
-    user, stages = "", set()
-    for n, raw in enumerate(re.sub(r"\\\n", "  ", text).splitlines(), 1):
+    user, stages, env = "", {}, {}  # stages: name → its user, which the next stage inherits
+    for n, raw in enumerate(joined_lines(text), 1):
         word, _, rest = raw.strip().partition(" ")
         word, rest = word.upper(), rest.strip()
         if word == "FROM":
-            parts = [p for p in rest.split() if not p.startswith("--")]
-            user = ""
-            if parts and parts[0] not in stages and parts[0] != "scratch":
+            parts = [expand(p, env) for p in rest.split() if not p.startswith("--")]
+            base = parts[0].lower() if parts else ""
+            user = stages.get(base, "")
+            if base and base not in stages and base != "scratch":
                 _image(f, parts[0], file, "FROM", n)
             if len(parts) == 3:
-                stages.add(parts[2])
+                stages[parts[2].lower()] = user
+                name = parts[2].lower()
+            else:
+                name = ""
         elif word == "USER":
             user = rest
-        elif word in ("ENV", "ARG") and re.search(r"(?i)(secret|token|password|api_?key)\w*[= ]\s*[\"']?[^\s\"'$]{8,}", rest):
-            f.add("B002", HIGH, "镜像层中有密钥", file, re.sub(r"=.*", "=…", rest), "CLD-02", n)
+            if stages and name:
+                stages[name] = user
+        elif word in ("ENV", "ARG"):
+            env |= {k: expand(v.strip("\"'"), env) for k, v in re.findall(r"(\w+)=(\"[^\"]*\"|'[^']*'|\S+)", rest)}
+            pairs = re.findall(r"(\w+)=(?:\"([^\"]*)\"|'([^']*)'|(\S+))", rest) or re.findall(r"^(\w+)\s+(\S+)()()$", rest)
+            for var in [k for k, *v in pairs if len(max(v)) >= 8 and is_secret(k, max(v)) and not SAMPLE.search(max(v))]:
+                f.add("B002", HIGH, "镜像层中有密钥", file, var, "CLD-02", n)
         elif word == "RUN" and re.search(r"(curl|wget)[^|;&]*\|\s*(sudo\s+)?(ba|z)?sh", rest):
-            f.add("B003", MED, "构建时下载脚本并直接执行", file, rest, "SCM-06", n)
-        elif word in ("COPY", "ADD") and re.search(r"(^|\s|/)\.env(\s|$)|\.aws|\.ssh|\.claude|\.codex|\.git(\s|/|$)", rest):
-            f.add("B004", HIGH, "把凭证、Agent 配置或 Git 历史复制进镜像", file, rest, "CLD-02", n)
+            f.add("B003", MED, "构建时下载脚本并直接执行", file, "、".join(re.findall(r"https?://(?:[^/\s@]*@)?([^\s\"'|?#]+)", rest)), "SCM-06", n)
+        elif word in ("COPY", "ADD") and re.search(r"(^|\s|/)\.env(\s|$)|\.aws|\.ssh|\.claude|\.codex|\.git(\s|/|$)", what := re.sub(r"--[\w-]+(=\S+)?\s+", "", rest)):
+            f.add("B004", HIGH, "把凭证、Agent 配置或 Git 历史复制进镜像", file, what, "CLD-02", n)
         elif word in ("CMD", "ENTRYPOINT") and re.search(r"trust[-_]remote[-_]code", rest):
-            f.add("B005", HIGH, "加载模型时执行远程代码", file, rest, "MDL-04", n)
+            f.add("B005", HIGH, "加载模型时执行远程代码", file, "trust_remote_code", "MDL-04", n)
+        if word in ("CMD", "ENTRYPOINT", "RUN") and JUPYTER_OPEN.search(rest) and not JUPYTER_PASSWORD.search(rest):
+            f.add("B025", HIGH, "Jupyter 关闭了鉴权", file, "token 为空", "CLD-09", n)
     if user.split(":")[0] in ("", "root", "0"):
-        f.add("B006", MED, "容器以 root 运行", file, user or "没有 USER", "CLD-11")
+        f.add("B006", MED, "容器以 root 运行" if user else "没有指定非 root 用户，通常以 root 运行", file, user or "没有 USER", "CLD-11")
     return f
+
+
+def _hardening(read_only: bool, dropped: list) -> str:
+    return "、".join(x for x, ok in (("没有只读根文件系统", read_only), ("没有丢弃全部能力", "ALL" in {str(c).upper() for c in dropped})) if not ok)
 
 
 def compose(text: str, file: str) -> Found:
     f = Found()
-    data = yaml.safe_load(text) or {}
-    nets = {n for n, c in (data.get("networks") or {}).items() if isinstance(c, dict) and c.get("internal")}
-    for name, svc in (data.get("services") or {}).items():
+    docs = yaml_docs(text)
+    nets = {n for d in docs for n, c in (d.get("networks") or {}).items() if isinstance(c, dict) and c.get("internal")}
+    for name, svc in [x for d in docs for x in (d.get("services") or {}).items()]:
         if not isinstance(svc, dict):
             continue
         image = str(svc.get("image", ""))
-        ln = line_of(text, f"{name}:")
+        ln = service_line(text, str(name))
         add = lambda r, s, t, ev, c: f.add(r, s, t, file, f"{name}: {ev}", c, ln)
-        _image(f, image, file, name, ln)
+        if not svc.get("build"):  # with build, this is only the name of the result
+            _image(f, image, file, name, ln)
         if svc.get("privileged"):
             add("B010", CRIT, "特权容器", "privileged: true", "CLD-11")
         for k in ("network_mode", "pid", "ipc"):
             if svc.get(k) == "host":
                 add("B011", HIGH, "共用主机命名空间", f"{k}: host", "CLD-11")
+        whole = bool(image or svc.get("build"))  # otherwise this file only changes a service of another file
+        if whole and not svc.get("privileged") and (gap := _hardening(svc.get("read_only") is True, svc.get("cap_drop") or [])):
+            add("B024", LOW, "容器没有收紧到最小权限", gap, "CLD-11")
         if caps := DANGEROUS_CAPS & {str(c).upper().removeprefix("CAP_") for c in svc.get("cap_add") or []}:
             add("B012", HIGH, "高危能力", "、".join(sorted(caps)), "CLD-11")
         for v in svc.get("volumes") or []:
             src = str(v.get("source", "") if isinstance(v, dict) else str(v).split(":")[0])
             if HOST_PATHS.search(src):
-                add("B013", CRIT if "sock" in src or src == "/" else HIGH, "挂载主机敏感路径", v, "CLD-11")
+                add("B013", CRIT if "sock" in src or src == "/" else HIGH, "挂载主机敏感路径", src, "CLD-11")
         ai = ai_service(image, name)
         for port in svc.get("ports") or []:
             spec = f"{port.get('host_ip', '')}:{port.get('published', '')}:{port.get('target', '')}" if isinstance(port, dict) else str(port)
             if ai and not re.match(r"(127\.0\.0\.1|localhost|\[::1\]):", spec):
                 add("B014", HIGH, f"{ai[0]} 的端口对所有网卡开放", spec, "CLD-09")
+        cmd = words(svc.get("entrypoint"), svc.get("command"))
+        done = authentication(add, image, environment(svc), cmd, not svc.get("env_file") and not svc.get("extends"), str(svc.get("volumes")) + str(svc.get("configs")))
         for k, v in environment(svc).items():
-            if re.search(r"(?i)(secret|token|password|api_?key|master_key|salt)", k) and len(v) >= 4 and not v.startswith("$") and not re.search(r"_FILE$", k):
+            if k in done:
+                continue
+            if is_secret(k, v):
                 add("B015", HIGH, "部署文件中有明文密钥或默认口令", k, "CLD-02")
             elif m := re.search(r"\$\{\w+:-([^}]{4,})\}", v):
-                if re.search(r"(?i)(secret|token|password|api_?key|master_key|salt)", k):
-                    add("B016", HIGH, "密钥带公开的默认值：没有配置时就用默认值", f"{k} 默认 {m[1][:3]}…", "CLD-34")
-        if ai and not ({*(svc.get("networks") or [])} & nets) and svc.get("network_mode") != "none":
+                if is_secret(k, m[1]):
+                    add("B016", HIGH, "密钥带公开的默认值：没有配置时就用默认值", f"{k}（默认值 {len(m[1])} 个字符）", "CLD-34")
+        if ai and whole and not ({*(svc.get("networks") or [])} & nets) and svc.get("network_mode") != "none":
             add("B017", MED, "没有接入 internal 网络，容器可以访问任意外部地址", f"networks: {list(svc.get('networks') or ['default'])}", "CLD-10")
         if re.search(r"trust[-_]remote[-_]code|OLLAMA_ORIGINS=\*", f"{svc.get('command', '')} {' '.join(f'{k}={v}' for k, v in environment(svc).items())}"):
-            add("B005", HIGH, "加载远程代码或放开跨域来源", svc.get("command") or "OLLAMA_ORIGINS=*", "MDL-04")
+            add("B005", HIGH, "加载远程代码或放开跨域来源", "trust_remote_code 或 OLLAMA_ORIGINS=*", "MDL-04")
     return f
 
 
@@ -160,7 +198,7 @@ def _open_egress(rule: dict) -> str | None:
     return None
 
 
-def _pod(d: dict) -> tuple[dict, dict]:
+def pod_of(d: dict) -> tuple[dict, dict]:
     """(pod spec, labels) of a Pod, of a CronJob, or of any workload with a template. ({}, {}) for another kind."""
     spec = d.get("spec") or {}
     if d.get("kind") == "Pod":
@@ -177,21 +215,30 @@ def _limits_egress(policy: dict, ns: str, labels: dict) -> bool:
     return "Egress" in spec["policyTypes"] if spec.get("policyTypes") else "egress" in spec
 
 
+def kube_env(c: dict) -> dict[str, str]:
+    """The variables of a container. A value from a Secret is only marked as present."""
+    return {str(e.get("name")): "$ref" if e.get("valueFrom") else str(e.get("value") or "") for e in c.get("env") or []}
+
+
 def _container(add, c: dict, pod: dict) -> None:
-    """The settings of one container. `add` reports with the name and the line of the workload."""
-    sc, psc = c.get("securityContext") or {}, pod.get("securityContext") or {}
+    """The settings of one container. `add` reports with the name and the line of the workload.
+    Without an image it is a patch for another manifest: only what it sets is reported, not what it leaves out."""
+    sc, psc, whole = c.get("securityContext") or {}, pod.get("securityContext") or {}, bool(c.get("image"))
     if sc.get("privileged"):
         add("B010", CRIT, "特权容器", c.get("name"), "CLD-11")
-    if sc.get("allowPrivilegeEscalation") is not False:
+    if whole and sc.get("allowPrivilegeEscalation") is not False:
         add("B022", LOW, "没有禁止提升权限", c.get("name"), "CLD-11")
-    if not (sc.get("runAsNonRoot") or psc.get("runAsNonRoot")):
+    if whole and not (sc.get("runAsNonRoot") or psc.get("runAsNonRoot")):
         add("B006", MED, "没有要求非 root 运行", c.get("name"), "CLD-11")
     if caps := DANGEROUS_CAPS & {str(x).upper() for x in (sc.get("capabilities") or {}).get("add") or []}:
         add("B012", HIGH, "高危能力", "、".join(sorted(caps)), "CLD-11")
-    if not (c.get("resources") or {}).get("limits"):
+    if whole and not sc.get("privileged") and (gap := _hardening(sc.get("readOnlyRootFilesystem") is True, (sc.get("capabilities") or {}).get("drop") or [])):
+        add("B024", LOW, "容器没有收紧到最小权限", f"{c.get('name')}：{gap}", "CLD-11")
+    if whole and not (c.get("resources") or {}).get("limits"):
         add("B023", LOW, "没有资源上限", c.get("name"), "CLD-11")
+    done = authentication(lambda r, s, t, ev, ctl: add(r, s, t, f"{c.get('name')}：{ev}", ctl), str(c.get("image", "")), kube_env(c), words(c.get("command"), c.get("args")), not c.get("envFrom"), str(c.get("volumeMounts")))
     for e in c.get("env") or []:
-        if re.search(r"(?i)(secret|token|password|api_?key)", str(e.get("name"))) and len(str(e.get("value") or "")) >= 4:
+        if e.get("name") not in done and is_secret(str(e.get("name")), str(e.get("value") or "")):
             add("B015", HIGH, "清单中有明文密钥", e["name"], "CLD-02")
 
 
@@ -200,8 +247,10 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
     f = Found()
     policies = [d for d, _, _ in docs if d.get("kind") == "NetworkPolicy"]
     services = [(d, file) for d, file, _ in docs if d.get("kind") in ("Service", "Ingress")]
+    no_token = {(_namespace(d), _name(d)) for d, _, _ in docs if d.get("kind") == "ServiceAccount" and d.get("automountServiceAccountToken") is False}
+    bound = {(s.get("namespace") or _namespace(d), s.get("name")) for d, _, _ in docs if d.get("kind") in ("RoleBinding", "ClusterRoleBinding") for s in d.get("subjects") or [] if s.get("kind") == "ServiceAccount"}
     for d, file, text in docs:
-        pod, labels = _pod(d)
+        pod, labels = pod_of(d)
         if "containers" not in pod:
             continue
         kind, meta = d.get("kind"), d.get("metadata") or {}
@@ -215,13 +264,15 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
             if (hp := (v.get("hostPath") or {}).get("path")) is not None:
                 sev = CRIT if "sock" in hp or hp == "/" else HIGH if HOST_PATHS.search(hp) else MED
                 add("B013", sev, "挂载主机路径", hp, "CLD-11")
-        if pod.get("automountServiceAccountToken") is not False:
-            add("B020", MED, "自动挂载集群令牌，被注入的 Agent 可以调用集群 API", "automountServiceAccountToken 不是 false", "CLD-11")
+        account = (ns, pod.get("serviceAccountName") or pod.get("serviceAccount") or "default")
+        if pod.get("automountServiceAccountToken") is not False and (pod.get("automountServiceAccountToken") or account not in no_token):
+            used = account in bound  # an operator needs its token, so a person only checks the permissions
+            add("B020", LOW if used else MED, "挂载集群令牌，并且绑定了权限：确认只有需要的权限" if used else "自动挂载集群令牌，被注入的 Agent 可以调用集群 API", "automountServiceAccountToken 不是 false", "CLD-11")
         agentic = any("agent" in str(x).lower() or "sandbox" in str(x).lower() for x in [name, *labels.values()])
         if agentic and not pod.get("runtimeClassName"):
             add("B021", MED, "运行 Agent 的 Pod 没有使用隔离运行时（gVisor、Kata）", "没有 runtimeClassName", "CLD-14")
         for c in (pod.get("containers") or []) + (pod.get("initContainers") or []):
-            image = str(c.get("image", ""))
+            image = str(c.get("image") or "")
             _image(f, image, file, f"{kind}/{name}", ln)
             _container(add, c, pod)
             if ai := ai_service(image, name):
@@ -235,6 +286,19 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
                 if why := _open_egress(r):
                     add("B018", HIGH, "出站策略等于没有限制", f"{p['metadata']['name']}：{why}", "CLD-10")
     return f
+
+
+# One manifest is tried together with this workload, so that a shape no check expects shows before all of them are read together
+PROBE = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "probe", "labels": {"a": "b"}}, "spec": {"containers": [{"name": "c", "image": "ollama/ollama:1"}]}}
+ODD = (AttributeError, TypeError, KeyError, ValueError, IndexError)  # what the checks raise for a value of another type, such as a number in place of a list
+
+
+def manifests(docs: list[dict]) -> list[dict]:
+    """`kind: List` holds other manifests."""
+    out = []
+    for d in docs:
+        out += manifests([x for x in d.get("items") or [] if isinstance(x, dict)]) if d.get("kind") == "List" else [d]
+    return out
 
 
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
@@ -253,16 +317,25 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
                 else:
                     f.add("B000", MED, "无法解析的 YAML", rel, "", "CLD-12")
                 continue
-            if any("apiVersion" in d and "kind" in d for d in docs):
-                k8s += [(d, rel, text) for d in docs if d.get("kind")]
-            elif any("services" in d for d in docs):
-                f += compose(text, rel)
-            else:
-                continue
+            try:
+                docs = manifests(docs)
+                if any("apiVersion" in d and "kind" in d for d in docs):
+                    new = [(d, rel, text) for d in docs if d.get("kind")]
+                    for one in new:
+                        kubernetes([(PROBE, rel, ""), one])
+                    k8s += new
+                elif any("services" in d for d in docs):
+                    f += compose(text, rel)
+                else:
+                    continue
+            except ODD:  # one such file must not hide what is wrong in the others
+                f.add("B000", MED, "结构和预期不同，没有检查", rel, "对照 Compose 或 Kubernetes 的格式修正", "CLD-12")
         n += 1
         f += [x for x, _ in scan_lines(text, rel)]
     f += kubernetes(k8s)
-    return f, [f"检查了 {n} 个部署文件", *notes]
+    found, vague = brief(path)
+    f += found
+    return f, [f"检查了 {n} 个部署文件", *notes, *vague]
 
 
 def arguments(p) -> None:

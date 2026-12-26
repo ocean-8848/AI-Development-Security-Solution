@@ -3,10 +3,14 @@ services:
   ollama:
     image: ollama/ollama@sha256:0000000000000000000000000000000000000000000000000000000000000000
     networks: [inner]
+    read_only: true
+    cap_drop: [ALL]
   gateway:
     image: registry.example.com/adss-gateway:0.3.0
     ports: ["127.0.0.1:8791:8791"]
     networks: [inner, edge]
+    read_only: true
+    cap_drop: [ALL]
 networks:
   inner: {internal: true}
   edge: {}

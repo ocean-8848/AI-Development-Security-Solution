@@ -1,0 +1,10 @@
+model_list: []
+general_settings: {master_key: os.environ/LITELLM_MASTER_KEY, disable_env_credential_login: true, maximum_spend_logs_retention_period: 30d}
+guardrails:
+  - guardrail_name: company-guard
+    litellm_params:
+      guardrail: generic_guardrail_api
+      mode: [pre_call, post_call]
+      api_base: http://127.0.0.1:8793
+      default_on: true
+      streaming_buffer_until_moderated: true
