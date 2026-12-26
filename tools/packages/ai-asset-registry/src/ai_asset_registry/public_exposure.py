@@ -7,6 +7,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import posixpath
+import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -22,43 +23,64 @@ TITLES = {"unregistered": "没有登记的公网服务", "internal": "登记为�
 NO_ACTION = ("expected", "not_seen")
 
 
+class Unreadable(ValueError):
+    """The text is ours, so it can be printed. The messages of the standard library repeat what they could not read, and that can be a password."""
+
+
+def _port(value: object) -> int | None:
+    """Of a field of its own. nuclei and httpx write text."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not re.fullmatch(r"[0-9]{1,5}", str(value)) or not 0 < int(value) < 65536:
+        raise Unreadable("端口无效")
+    return int(value)
+
+
 def address(text: object, port: object = None) -> tuple[str, int | None, str]:
-    """(host, port, path) in one way of writing. ValueError when the text is no address. `port`: for a text that has none."""
+    """(host, port, path) in one way of writing. Unreadable when the text is no address. `port`: for a text that has none."""
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("没有地址")
-    text = text.strip()
+        raise Unreadable("没有地址")
+    text, port = text.strip(), _port(port)
     try:
-        return str(ipaddress.ip_address(text)), int(port) if port else None, "/"  # an IPv6 address without brackets
+        return str(ipaddress.ip_address(text)), port, "/"  # an IPv6 address without brackets
     except ValueError:
         pass
-    u = urlsplit(text if "://" in text else "//" + text)
-    host = (u.hostname or "").rstrip(".")
+    try:
+        u = urlsplit(text if "://" in text else "//" + text)
+        host, written = (u.hostname or "").rstrip("."), u.port
+    except ValueError:
+        raise Unreadable("主机名或端口无效") from None
+    if ":" in u.netloc and "@" not in u.netloc and "@" in text:  # a password with / ? or # in it: what looks like host and port is a part of the login
+        raise Unreadable("地址中的 @ 在路径里，分不清主机名和密码")
     try:
         host = str(ipaddress.ip_address(host))
     except ValueError:
-        host = host.encode("idna").decode("ascii").lower()
+        try:
+            host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            host = ""
         if not host or not all(c.isalnum() or c in "-_." for c in host):
-            raise ValueError("不是主机名") from None
-    number = u.port or (int(port) if port else PORTS.get(u.scheme))
-    if number is not None and not 0 < number < 65536:
-        raise ValueError("端口无效")
+            raise Unreadable("不是主机名") from None
+    if written == 0:
+        raise Unreadable("端口无效")
+    number = written or port or PORTS.get(u.scheme)
     return host, number, posixpath.normpath("/" + unquote(u.path).lstrip("/"))
 
 
 def _service(d: object) -> tuple[str, int, str, str] | None:
-    """(host, port, path, what was seen) of one line. None: the scanner says that nothing answered. ValueError: a person has to look."""
+    """(host, port, path, what was seen) of one line. None: the scanner says that nothing answered. Unreadable: a person has to look."""
     if not isinstance(d, dict):
-        raise ValueError("不是 JSON 对象")
+        raise Unreadable("不是 JSON 对象")
     nuclei = "template-id" in d
     if not nuclei and not ("url" in d and "status_code" in d):
-        raise ValueError("不是 nuclei 或 httpx 的结果")
+        raise Unreadable("不是 nuclei 或 httpx 的结果")
     hit = d.get("matcher-status", True) if nuclei else not d["failed"] if isinstance(d.get("failed"), bool) else None
     if not isinstance(hit, bool):
-        raise ValueError("看不出有没有命中")
+        raise Unreadable("看不出有没有命中")
     if not hit:
         return None
     if nuclei and d.get("type") not in ANSWERED:
-        raise ValueError(f"{printable(str(d.get('type')), 40)} 类型的结果不能说明有服务")
+        raise Unreadable(f"{printable(str(d.get('type')), 40)} 类型的结果不能说明有服务")
     host, port, path = address(d.get("url") or (d.get("host") if nuclei else None), d.get("port"))
     if nuclei and d.get("matched-at"):
         # A template can use a port of its own, so the place of the match is more exact. On another host it is where a redirect went, often the login page of somebody else
@@ -69,7 +91,7 @@ def _service(d: object) -> tuple[str, int, str, str] | None:
         if at[0] == host:
             port, path = at[1] or port, at[2]
     if port is None:
-        raise ValueError("没有端口")
+        raise Unreadable("没有端口")
     info = d.get("info") if isinstance(d.get("info"), dict) else {}
     seen = [d["template-id"], info.get("name")] if nuclei else [d.get("title"), *(d["tech"] if isinstance(d.get("tech"), list) else [])]
     return host, port, path, " ".join(printable(x, 60) for x in seen[:6] if isinstance(x, str) and x)
@@ -83,8 +105,8 @@ def read(text: str) -> tuple[dict, list[str], int]:
             continue
         try:
             found = _service(json.loads(line))
-        except (ValueError, TypeError, RecursionError) as e:
-            unclear.append(f"第 {n} 行：{'不是合法的 JSON' if isinstance(e, (json.JSONDecodeError, RecursionError)) else printable(str(e), 200)}")
+        except (ValueError, TypeError, OverflowError, RecursionError) as e:
+            unclear.append(f"第 {n} 行：{e if isinstance(e, Unreadable) else '不是合法的 JSON，或字段的格式不对'}")
             continue
         if found is None:
             silent += 1
@@ -97,6 +119,11 @@ def read(text: str) -> tuple[dict, list[str], int]:
 
 def _written(host: str, port: int | None) -> str:
     return (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
+
+
+def _without_login(x: object) -> str:
+    """An address that nobody could read, to be printed: without what may be a password or a token."""
+    return re.split(r"[?#]", x.rpartition("@")[2])[0] if isinstance(x, str) else "（不是文字）"
 
 
 def _covers(path: str, below: str) -> bool:
@@ -123,7 +150,7 @@ def compare(services: dict, assets: list[dict]) -> dict[str, list[dict]]:
             try:
                 known.append((*address(x), a))
             except ValueError:
-                out["bad_endpoint"].append({"asset": a["id"], "name": a["name"], "address": str(x)})
+                out["bad_endpoint"].append({"asset": a["id"], "name": a["name"], "address": _without_login(x)})
     for (host, port), s in sorted(services.items()):
         row = {"address": _written(host, port), "paths": sorted(s["paths"]), "seen": sorted(filter(None, s["seen"]))}
         here = [(path, a) for h, p, path, a in known if h == host and (p == port or p is None and port in (80, 443))]

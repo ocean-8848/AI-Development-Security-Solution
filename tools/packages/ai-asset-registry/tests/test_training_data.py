@@ -144,3 +144,70 @@ def test_the_lineage_names_the_models_that_were_trained_on_the_data():
     data = asset_intake.add(DATA)
     asset_intake.add(MODEL), asset_intake.add({**MODEL, "name": "by number", "training_data": [{"dataset": data, "digest": A}]})
     assert asset_intake.lineage(data)["used_by"] == ["tuned", "by number"] and asset_intake.lineage("tuned")["training_data"] == ["tickets"]
+
+
+def test_a_number_means_that_asset_also_when_another_one_has_it_as_a_name():
+    first = asset_intake.add(DATA)
+    with db() as c:  # a card from before add() refused such names
+        c.execute("UPDATE assets SET name='AI-DST-0002' WHERE id=?", (first,))
+    asset_intake.approve(first, "sec")
+    second = asset_intake.add(DATA)
+    assert second == "AI-DST-0002" and asset_intake.get(second)["id"] == second and not asset_intake.approved(second)
+    model = asset_intake.add({**MODEL, "training_data": [{"dataset": second, "digest": A}]})
+    refused(model, "AI-DST-0002 尚未批准")
+
+
+@pytest.mark.parametrize("order", [("L3", "L1"), ("L1", "L3")])
+def test_a_source_named_by_its_number_or_by_a_shared_name_keeps_its_level(order):
+    ids = [asset_intake.add({**DATA, "max_data_level": x}) for x in order]
+    high, low = ids[order.index("L3")], ids[order.index("L1")]
+    with db() as c:
+        c.execute("UPDATE assets SET name=? WHERE id=?", (high, low))
+    for name in (high, "tickets"):
+        with pytest.raises(asset_intake.AssetError, match="DAT-11"):
+            asset_intake.add({**DATA, "name": "derived", "max_data_level": "L1", "derived_from": [name]})
+    with db() as c:
+        c.execute("UPDATE assets SET name='tickets'")
+    with pytest.raises(asset_intake.AssetError, match="DAT-11"):
+        asset_intake.add({**DATA, "name": "derived", "max_data_level": "L1", "derived_from": ["tickets"]})
+
+
+@pytest.mark.parametrize("name", ["AI-DST-0002", " ai-mdl-0001 ", "AI-KB-10000", "ＡＩ-DST-0002"])
+def test_a_name_in_the_form_of_a_number_is_refused(name):
+    with pytest.raises(asset_intake.AssetError, match="编号"):
+        asset_intake.add({**DATA, "name": name})
+
+
+@pytest.mark.parametrize("field", ["source", "right_to_use"])
+@pytest.mark.parametrize("text", ["待定", "Unknown", "n/a", "见合同", "TBD."])
+def test_a_text_that_says_nothing_is_no_answer(field, text):
+    refused(asset_intake.add({**DATA, field: text}), field)
+
+
+def test_withdrawn_data_is_found_through_what_is_made_from_it():
+    base = asset_intake.add({**DATA, "name": "base"})
+    asset_intake.approve(base, "sec")
+    derived = asset_intake.add({**DATA, "derived_from": ["base"]})
+    second = asset_intake.add({**DATA, "name": "second", "derived_from": [derived]})
+    model, tuned = asset_intake.add(MODEL), asset_intake.add({**MODEL, "name": "ft", "training_data": [], "derived_from": ["tuned"]})
+    for x in (derived, second, model, tuned):
+        assert asset_intake.approve(x, "sec") == "approved"
+    asset_intake.set_state(base, "retired", "sec")
+    for x in (derived, second, model, tuned):
+        refused(x, f"来源.*{base} 尚未批准")
+
+
+def test_sources_that_name_each_other_have_an_end():
+    one = asset_intake.add(DATA)
+    two = asset_intake.add({**DATA, "name": "two", "derived_from": [one]})
+    asset_intake.change(one, derived_from=[two])
+    refused(one, f"{two} 尚未批准")
+
+
+def test_the_list_reads_the_registry_once(person, monkeypatch):
+    asset_intake.approve(asset_intake.add(DATA), "sec")
+    for n in range(4):
+        asset_intake.approve(asset_intake.add({**MODEL, "name": f"m{n}"}), "sec")
+    calls, real = [], asset_intake.listing
+    monkeypatch.setattr(asset_intake, "listing", lambda: calls.append(1) or real())
+    assert "⛔" not in person("ai-asset-registry", "list")[1] and len(calls) == 1

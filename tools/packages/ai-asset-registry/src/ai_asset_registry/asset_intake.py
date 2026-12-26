@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import getpass
 import json
+import re
 import time
+import unicodedata
 from collections import namedtuple
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -19,6 +21,7 @@ from security_policies import tool_call_policy
 from . import training_data
 
 TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV", "dataset": "DST"}
+NUMBER = re.compile(r"\s*AI-[A-Z]+-\d+\s*", re.I)  # add() makes the numbers. A name of this form would read as another asset
 DATA, OPS = ["L1", "L2", "L3", "L4"], ["R0", "R1", "R2", "R3"]
 REVIEW_DAYS = {"S1": 365, "S2": 182, "S3": 91}          # GOV-11
 ACCEPT_DAYS = {"S1": 365, "S2": 365, "S3": 182}         # GOV-07
@@ -282,17 +285,18 @@ def check_gaps(a: dict) -> list[str]:
     return [f"必需的检查 {n} 没有结果" for n in map(str, need) if n not in have] + [p for p, _ in _open(a, _check_gaps(found))]
 
 
-def data_gaps(a: dict) -> list[str]:
-    """What stands against an approval because of data: of a data set itself, or of the training data that the card names. No risk acceptance covers it."""
+def data_gaps(a: dict, assets: list[dict] | None = None) -> list[str]:
+    """What stands against an approval because of data: of a data set itself, or of the training data that the card names. No risk acceptance covers it.
+    `assets`: listing(), for a caller that asks about many."""
     out = training_data.dataset_gaps(a["card"], today())
-    if "training_data" not in a["card"] and a["type"] != "model":
+    if "training_data" not in a["card"] and a["type"] not in ("model", "dataset"):
         return out
-    assets = listing()
-    out += training_data.training_gaps(a["card"], assets, validity)
+    assets = listing() if assets is None else assets
+    out += training_data.training_gaps(a["card"], assets, validity) + training_data.source_gaps(a, assets, validity)
     # The model keeps the level of the data that it can repeat, also when the data was registered after the model
     if found := [x["id"] for n, _ in training_data.named(a["card"]) for x in training_data.find(n, assets)]:
         try:
-            inherited({**a["card"], "derived_from": found})
+            inherited({**a["card"], "derived_from": found}, assets)
         except AssetError as e:
             out.append(str(e))
     return out
@@ -308,17 +312,16 @@ def _basis(a: dict) -> str:
     return sha(canonical([a["card"], [x["n"] for x in found], sorted(used), *([data] if named else [])]))
 
 
-def inherited(card: dict) -> str | None:
+def inherited(card: dict, assets: list[dict] | None = None) -> str | None:
     """Data and models made from other assets keep the highest level of their sources (DAT-11). A summary or redaction may lower it when
     the business owner of such a source signs off with a reason; a model also needs an extraction test, because redaction does not stop a
     model from repeating rare strings. Returns the inherited level, or None when the card has no sources."""
     src = card.get("derived_from") or []
     if not src:
         return None
-    found = {}
-    with db(SCHEMA) as c:
-        for r in rows(c.execute("SELECT id, name, card FROM assets")):
-            found[r["id"]] = found[r["name"]] = json.loads(r["card"])
+    assets = listing() if assets is None else assets
+    # A number means that asset, also when another one has it as a name. Of several with one name, the highest level counts
+    found = {r["name"]: r["card"] for r in sorted(assets, key=lambda r: r["card"].get("max_data_level", "L4"))} | {r["id"]: r["card"] for r in assets}
     if missing := [x for x in src if x not in found]:
         raise AssetError(f"来源未登记：{'、'.join(map(str, missing))}（DAT-11）")
     top = max(found[x].get("max_data_level", "L4") for x in src)
@@ -347,6 +350,8 @@ def add(card: dict, by: str = "") -> str:
     """`by` is a person whom the caller has authenticated. Without one, the account of the operating system is recorded."""
     if card.get("type") not in TYPES or not card.get("name"):
         raise AssetError(f"需要 name 和 type（{'、'.join(TYPES)}）")
+    if NUMBER.fullmatch(unicodedata.normalize("NFKC", str(card["name"]))):
+        raise AssetError("name 不能写成资产编号的形式（AI-XXX-0001），否则会与另一个资产混淆")
     card = _checked(card, by)
     inherited(card)
     level, why = grade(card)
@@ -360,7 +365,7 @@ def add(card: dict, by: str = "") -> str:
 
 def get(aid: str) -> dict:
     with db(SCHEMA) as c:
-        r = c.execute("SELECT * FROM assets WHERE id=? OR name=?", (aid, aid)).fetchone()
+        r = c.execute("SELECT * FROM assets WHERE id=? OR name=? ORDER BY id<>?, rowid", (aid, aid, aid)).fetchone()
         if not r:
             raise AssetError(f"资产未登记：{aid}")
         r = dict(r)
@@ -632,12 +637,12 @@ def arguments(p):
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
 
-    def lapsed(r: dict) -> str:
+    def lapsed(r: dict, assets: list[dict]) -> str:
         v = validity(r["id"])
         if r["state"] != "approved":
             return ""
         # Withdrawn training data does not stop a running model, but somebody has to decide about it
-        return f"  ⛔ {v.text}" if not v.ok else "".join(f"  ⛔ {x}" for x in data_gaps(r)[:1])
+        return f"  ⛔ {v.text}" if not v.ok else "".join(f"  ⛔ {x}" for x in data_gaps(r, assets)[:1])
 
     def show_checks(aid: str) -> None:
         for x in checks(aid):
@@ -704,8 +709,9 @@ def arguments(p):
             for r in due():
                 print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}  {day_ends(r['date'])}")
         else:
-            for r in listing():
-                print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}{lapsed(r)}")
+            assets = listing()
+            for r in assets:
+                print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}{lapsed(r, assets)}")
         return 0
     p.set_defaults(fn=run)
     return s

@@ -86,12 +86,14 @@ def test_nuclei_takes_the_port_that_answered_and_not_the_place_of_a_redirect():
 
 
 @pytest.mark.parametrize("line", ["not json", "[]", "7", '{"url": "https://a.example.com"}', json.dumps(nuclei("", type="dns", host="a.example.com")), json.dumps(httpx("https://")), json.dumps(httpx("https://a.example.com:99999")),
-                                  json.dumps(httpx(7)), json.dumps(httpx("https://a.example.com", failed="no")), '{"a":' * 100000])
+                                  json.dumps(httpx(7)), json.dumps(httpx("https://a.example.com", failed="no")),
+                                  '{"url": "a.example.com", "port": 1e999, "status_code": 200, "failed": false}', json.dumps(httpx("a.example.com", port=443.7)), json.dumps(httpx("a.example.com", port=True)), json.dumps(httpx("https://a.example.com:0")),
+                                  json.dumps(httpx("https://a\ud800.example.com")), '{"a":' * 100000])
 def test_a_line_that_cannot_be_judged_is_reported(scan, line, monkeypatch):
     card("open", public=True, endpoints=["https://ok.example.com"])
     monkeypatch.setattr(asset_intake, "validity", lambda *a: asset_intake.Validity(True, "valid", "有效"))
     code, out = scan(httpx("https://ok.example.com"), line)
-    assert code == 1 and "第 2 行" in out
+    assert code == 1 and "第 2 行" in out and "登记为公开，批准有效" in out
 
 
 def test_no_hit_is_not_a_service_and_an_empty_scan_proves_nothing(scan):
@@ -117,3 +119,21 @@ def test_a_retired_asset_that_still_answers(scan):
 def test_text_from_outside_cannot_steer_the_terminal(scan):
     code, out = scan(httpx("https://u:secret@x.example.com/a?token=secret", title="\x1b[2Jhi"))
     assert "\x1b" not in out and "secret" not in out
+
+
+@pytest.mark.parametrize("url", ["https://admin:hunter2#x@h.example.com/", "https://u:hunter2/ss@h.example.com", "https://u:2222/hunter2@h.example.com", "https://u:hunter2℀@h.example.com", "https://u:hunter2@[h.example.com", "https://u:hunter2@h.example.com:99999"])
+def test_no_part_of_a_password_is_printed(scan, url):
+    card("a", public=True, endpoints=[url]), card("b", public=True, endpoints=[{"url": url}])
+    out = scan(httpx(url), httpx("https://ok.example.com"))[1]
+    assert "第 1 行" in out and "地址看不懂" in out and "hunter2" not in out and "2222" not in out
+
+
+@pytest.mark.parametrize("said", ["internal", "partner"])
+def test_the_finer_answer_counts_as_internal_too(said):
+    card("a", exposure=said, endpoints=["https://a.example.com"])
+    assert list(buckets(httpx("https://a.example.com"))) == ["internal"]
+
+
+def test_the_path_of_a_redirect_is_not_the_path_of_the_service():
+    moved = nuclei("https://a.example.com/chat", **{"matched-at": "https://login.example.net:8443/start"})
+    assert [(x["address"], x["paths"]) for x in buckets(moved)["unregistered"]] == [("a.example.com:443", ["/chat"])]

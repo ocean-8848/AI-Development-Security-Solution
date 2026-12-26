@@ -6,6 +6,7 @@ from collections.abc import Callable
 from datetime import date
 
 from inspection_runtime.data_types import printable
+from .name_comparison import says_nothing
 
 # What an approver of a data set decides about (DAT-02). The sensitivity is max_data_level, as for every other asset
 ANSWERS = (("source", "来源"), ("right_to_use", "使用权（许可、合同或处理个人信息的依据）"))
@@ -22,7 +23,7 @@ def dataset_gaps(card: dict, day: date) -> list[str]:
     """Why this data set may not be used today. No risk acceptance covers one of them: nobody can sign for a right that nobody has written down."""
     if card.get("type") != "dataset":
         return []
-    out = [f"没有写{name}（{key}）" for key, name in ANSWERS if not isinstance(card.get(key), str) or not card[key].strip()]
+    out = [f"没有写明{name}（{key}）" for key, name in ANSWERS if says_nothing(card.get(key))]
     if "max_data_level" not in card:
         out.append("没有写敏感等级（max_data_level）")
     if not digest(card.get("digest")):
@@ -79,6 +80,27 @@ def training_gaps(card: dict, assets: list[dict], validity: Callable) -> list[st
             if {a["id"] for a in find(name, assets)} - ids:
                 out.append(f"来源 {printable(name, 100)} 是数据集，但没有写进 training_data")
     return [f"训练数据：{x}（MDL-07）" for x in out]
+
+
+def _sources(card: dict) -> list[object]:
+    src = card.get("derived_from") or []
+    return [*(src if isinstance(src, list) else [src]), *(name for name, _ in named(card))]
+
+
+def source_gaps(a: dict, assets: list[dict], validity: Callable) -> list[str]:
+    """Data sets behind the sources of this asset, at any distance, that may not be used now. training_gaps() judges those that the card names itself."""
+    out, seen, todo = [], {a["id"]}, _sources(a["card"])
+    direct = {x["id"] for name, _ in named(a["card"]) for x in find(name, assets)}
+    while todo:
+        name = todo.pop()
+        for x in [x for x in assets if x["id"] == name] or [x for x in assets if x["name"] == name]:
+            if x["id"] in seen:
+                continue
+            seen.add(x["id"])
+            todo += _sources(x["card"])
+            if x["type"] == "dataset" and x["id"] not in direct and not (v := validity(x["id"])).ok:
+                out.append(f"来源中的数据集不能使用：{v.text}（MDL-07）")
+    return out
 
 
 def lines(card: dict) -> list[str]:

@@ -42,13 +42,39 @@ def test_a_similar_name_goes_to_a_person(written, asked):
     assert impact(asked)["a"][0] == "similar"
 
 
+@pytest.mark.parametrize("written,asked", [("科大迅飞", "科大讯飞"), ("阿里雲", "阿里云"), ("騰訊云", "腾讯云"), ("騰訊雲計算有限公司", "腾讯云"), ("字节跳洞", "字节跳动"), ("字节跳洞科技", "字节跳动"), ("腾迅", "腾讯"),
+                                           ("Mata", "Meta"), ("Meat", "Meta"), ("Mta", "Meta"), ("Mata Platforms", "Meta"), ("AWZ", "AWS"), ("Аcme", "Acme"), ("Асме", "Acme"), ("Αсme Cloud", "Acme")])
+def test_one_slip_in_a_short_name_and_a_foreign_letter_go_to_a_person(written, asked):
+    card("a", supplier="Own team", sub_processors=[written])
+    assert impact(asked)["a"][0] == "similar" and impact(written)["a"][0] == "affected"
+
+
+@pytest.mark.parametrize("written,asked", [("阿里云", "腾讯云"), ("阿里云计算", "腾讯云"), ("百度", "腾讯"), ("IBM", "AWS"), ("Meta", "Acme"), ("騰訊", "Acme"), ("Lavson Data", "AWS")])
+def test_another_supplier_stays_another_supplier(written, asked):
+    card("a", supplier=written, sub_processors=[])
+    assert impact(asked)["a"][0] == "not_named"
+
+
+def test_the_group_that_does_not_name_it_shows_the_sub_processors(person):
+    card("a", supplier="Other", sub_processors=["Third", "Fourth"]), card("b", supplier=["One", "Two"], sub_processors=[])
+    out = ask(person, "Example Cloud")[1]
+    assert "供应商 Other；子处理者 Third、Fourth" in out and "供应商 One、Two；子处理者 无" in out
+
+
+@pytest.mark.parametrize("fields", [{}, {"supplier": "Exmaple Cloud", "sub_processors": []}])
+def test_unknown_or_similar_alone_is_no_success(person, fields):
+    card("a", **fields)
+    assert ask(person, "Example Cloud")[0] == 1
+
+
 def test_chinese_company_forms_and_several_names_of_one_supplier():
     card("a", supplier="示例云股份有限公司", sub_processors=[]), card("b", supplier="Example Cloud", sub_processors=[])
     assert {k: v[0] for k, v in impact("示例云", "Example Cloud").items()} == {"a": "affected", "b": "affected"}
 
 
 @pytest.mark.parametrize("fields", [{"supplier": "", "sub_processors": []}, {"supplier": "不知道", "sub_processors": []}, {"supplier": "Other", "sub_processors": None}, {"supplier": "Other", "sub_processors": ["TBD"]},
-                                    {"supplier": 7, "sub_processors": []}, {"supplier": "Other", "sub_processors": [{"who": "x"}]}, {"supplier": [], "sub_processors": []}, {"supplier": "Other", "sub_processors": "无"}])
+                                    {"supplier": 7, "sub_processors": []}, {"supplier": "Other", "sub_processors": [{"who": "x"}]}, {"supplier": [], "sub_processors": []}, {"supplier": "Other", "sub_processors": "无"},
+                                    {"supplier": "见合同", "sub_processors": []}, {"supplier": "Other", "sub_processors": ["详见合同附件二"]}, {"supplier": "third party", "sub_processors": []}, {"supplier": "See contract", "sub_processors": []}, {"supplier": "第三方", "sub_processors": []}])
 def test_an_answer_that_says_nothing_is_unknown(fields):
     card("a", **fields)
     assert impact("Example Cloud")["a"][0] == "unknown"
