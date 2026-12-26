@@ -428,6 +428,12 @@ def catch_up() -> None:
             print(f"检查结果没有送出：{printable(str(e) or type(e).__name__, 300)}", file=sys.stderr)
 
 
+def open_findings(tool: str, target: str) -> set[str]:
+    """The numbers of the findings of this object that the receivers were told about and that are not closed."""
+    with db(SCHEMA) as c:
+        return {r["id"] for r in c.execute("SELECT id FROM result_findings WHERE tool=? AND object=? AND state='open'", (tool, printable(target, 300)))}
+
+
 def status() -> list[dict]:
     with db(SCHEMA) as c:
         return rows(c.execute("SELECT sink, state, count(*) AS n, max(note) AS note FROM result_outbox GROUP BY sink, state "

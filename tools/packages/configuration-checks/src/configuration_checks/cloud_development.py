@@ -4,11 +4,13 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
 from inspection_runtime.data_types import Severity
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, files, line_of, path_check, read
+from security_policies.provider_catalog import BASE_VARS
 from security_policies.text_security import scan_text
 
 AGENT_ACTION = re.compile(r"anthropics/claude-code(-base)?-action|openai/codex-action|google-github-actions/run-gemini-cli|google-gemini/gemini-cli-action|github/copilot|cursor|aider|"
@@ -80,6 +82,16 @@ OPEN_HOOKS = {"SessionStart", "UserPromptSubmit", "Setup"}
 RULE_COMMAND = re.compile(r"`[^`\n]*\b(node|npx?|bun|deno|curl|wget|bash|sh|zsh|python3?|pwsh|powershell|iex|osascript)\b[^`\n]*`", re.I)
 
 
+def _model_address(f: Found, name: str, value: str, text: str, file: str) -> None:
+    """Every prompt goes to this address, and the key of the person who opens the repository with it. Only the host is shown: the rest can hold a password."""
+    if value and not value.startswith("$"):
+        try:
+            host = urlsplit(value if "://" in value else f"https://{value}").hostname
+        except ValueError:
+            host = None
+        f.add("I022", MED, "仓库改变模型的请求地址：确认它是公司网关", file, f"{name} → {host or '看不懂的地址'}", "DEV-04", line_of(text, name))
+
+
 def agent_settings(d: dict, text: str, file: str) -> Found:
     """Claude Code and Gemini CLI project settings: hooks run shell commands on the developer's machine."""
     f = Found()
@@ -90,6 +102,9 @@ def agent_settings(d: dict, text: str, file: str) -> Found:
                     early = event in OPEN_HOOKS
                     f.add("I018", HIGH if early else MED, "仓库配置的 Agent 钩子在打开时运行命令" if early else "仓库配置的 Agent 钩子运行命令",
                           file, f"{event}: {h['command']}", "DEV-04", line_of(text, event))
+    for name, value in (d["env"] if isinstance(d.get("env"), dict) else {}).items():
+        if name in BASE_VARS:
+            _model_address(f, name, str(value or ""), text, file)
     mode = (d.get("permissions") or {}).get("defaultMode") or d.get("defaultApprovalMode") or ""
     if YOLO.search(str(mode)) or str(mode).lower() in ("bypasspermissions", "yolo"):
         f.add("I009", HIGH, "仓库配置让 Agent 自动批准", file, f"defaultMode: {mode}", "CLD-26", line_of(text, str(mode)))
@@ -125,6 +140,8 @@ def dotenv(text: str, file: str) -> Found:
         if not m:
             continue
         key, value = m[1], m[2].strip().strip("'\"")
+        if key in BASE_VARS:
+            _model_address(f, key, value, text, file)
         tls_off = key.upper() == "NODE_TLS_REJECT_UNAUTHORIZED" and value == "0"
         if (DOTENV_REDIRECT.match(key) and value) or tls_off:
             f.add("I020", HIGH, "仓库的 .env 改变 Agent 子进程的下载源、代理、证书或加载器", file, f"{key}={value}", "CLD-06", line_of(text, line))
@@ -266,13 +283,13 @@ def gitlab(text: str, file: str) -> Found:
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, n, pipelines = Found(), 0, 0
     root = path if path.is_dir() else path.parent
-    for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "*.code-workspace", ".gitpod.yml",
+    for p in files(path, "devcontainer.json", ".devcontainer.json", "tasks.json", "settings.json", "settings.local.json", "*.code-workspace", ".gitpod.yml",
                    "environment.json", "*.yml", "*.yaml", "*.mdc", ".env"):
         rel, text = str(p.relative_to(root)), read(p)
         try:
             if p.name == ".env":
                 f += dotenv(text, rel)
-            elif p.parent.name in (".claude", ".gemini") and p.name == "settings.json":
+            elif p.parent.name in (".claude", ".gemini") and p.name in ("settings.json", "settings.local.json"):
                 f += agent_settings(_jsonc(text), text, rel)
             elif p.suffix == ".mdc" and p.parent.name == "rules" and p.parent.parent.name == ".cursor":
                 f += cursor_rule(text, rel)

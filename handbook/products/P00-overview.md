@@ -200,7 +200,7 @@ flowchart TB
 | `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描；修改流水线和控制 Agent 的设置之前询问；写完代码后按规范检查。`--dispute` 登记误报申诉 |
 | `security-dashboard` | 在本机网页中查看全部产品的状态，只读 |
 
-检查类命令的结果可以送到公司的系统。设置变量 `RESULT_OUTLET` 即可，做法见 `tools/README.md`。
+检查类命令的结果和检测告警可以送到公司的系统。设置变量 `RESULT_OUTLET` 即可，做法见 `tools/README.md`。
 
 采购还是自研，见 [P09 业界产品对照与选型](P09-market.md)第 5 节。
 
