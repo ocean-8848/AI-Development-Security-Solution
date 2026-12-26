@@ -1,0 +1,15 @@
+# ContextForge 的插件配置（PLUGINS_CONFIG_FILE）。核对过的版本：mcp-contextforge-gateway 1.1.4，cpex 0.1.5
+plugins:
+  - name: ToolGatewayPlugin
+    kind: contextforge_plugin.ToolGatewayPlugin
+    version: "1"
+    # 五个都要有。缺少任何一个，插件拒绝所有调用
+    hooks: [http_pre_request, tool_pre_invoke, tool_post_invoke, prompt_pre_fetch, resource_pre_fetch]
+    mode: sequential
+    on_error: fail
+    priority: 1000        # 最后运行：检查其他插件修改之后的参数。不要再使用 transform 模式的插件，它们在本插件之后修改参数
+    config:
+      policy: examples/contextforge-policy.yaml   # 相对于网关的工作目录
+      sessions: signed    # signed：没有平台签发的会话编号就拒绝。user：一个用户的所有调用是一个会话，信任等级不会恢复
+plugin_dirs: []
+plugin_settings: {}

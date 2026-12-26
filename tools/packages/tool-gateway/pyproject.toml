@@ -12,7 +12,10 @@ dependencies = [
     "component-trust",
     "credential-management",
     "fastmcp>=4.2,<5",
+    "httpx2>=2",
     "pyjwt>=2.10",
+    "starlette>=1",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]

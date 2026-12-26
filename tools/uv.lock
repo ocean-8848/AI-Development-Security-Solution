@@ -2294,10 +2294,13 @@ dependencies = [
     { name = "credential-management" },
     { name = "execution-control" },
     { name = "fastmcp" },
+    { name = "httpx2" },
     { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "pyjwt" },
     { name = "security-policies" },
+    { name = "starlette" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -2311,11 +2314,14 @@ requires-dist = [
     { name = "credential-management", editable = "packages/credential-management" },
     { name = "execution-control", editable = "frameworks/execution-control" },
     { name = "fastmcp", specifier = ">=4.2,<5" },
+    { name = "httpx2", specifier = ">=2" },
     { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
     { name = "nonhuman-identity", marker = "extra == 'identity'", editable = "packages/nonhuman-identity" },
     { name = "pyjwt", specifier = ">=2.10" },
     { name = "security-policies", editable = "frameworks/security-policies" },
+    { name = "starlette", specifier = ">=1" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["identity"]
 

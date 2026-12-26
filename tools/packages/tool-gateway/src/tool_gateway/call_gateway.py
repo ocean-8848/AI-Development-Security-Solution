@@ -163,8 +163,9 @@ class State(agent_stop.StopControl):
                     else:
                         emit("reject", "gate", id=rid, user=by, **info)
                 return True
-        except ApprovalError as e:
-            emit("approval_refused", "gate", id=rid, user=by, approve=approved, reason=str(e))
+        except (ApprovalError, reviewers.PeopleError) as e:
+            if isinstance(e, ApprovalError) or self.rules() is not None:
+                emit("approval_refused", "gate", id=rid, user=by, approve=approved, reason=str(e))
             raise
 
     def rules(self) -> dict | None:

@@ -1,0 +1,14 @@
+# 合并到 DeerFlow 的 config.yaml。核对过的版本：deerflow-harness 2.3.0-dev（main，2026-12，提交 48d4b7e）
+# 启动前：本目录在 PYTHONPATH 中；ADSS_HOME 指向同一台主机上所有进程共用的目录
+guardrails:
+  enabled: true
+  fail_closed: true
+  provider:
+    use: deerflow_plugin:ToolGatewayGuardrail
+    config: {policy: examples/deerflow-policy.yaml}
+
+extensions:
+  middlewares:
+    - class: deerflow_plugin:ToolGatewayResults
+      apply_to: both      # 不要改为 lead：子 Agent 的返回内容就不会检查
+      kwargs: {policy: examples/deerflow-policy.yaml}   # 与上面写成完全相同的路径
