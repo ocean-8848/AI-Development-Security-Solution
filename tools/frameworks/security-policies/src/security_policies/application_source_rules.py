@@ -16,6 +16,8 @@ AUTH_WORD = re.compile(r"(?i)auth|session|getUser|jwt|verify|clerk|passport|midd
 WRITE_ROUTE = re.compile(r"export\s+(async\s+)?(function|const)\s+(POST|PUT|PATCH|DELETE)\b|export\s+default\s+(async\s+)?function\s+handler"
                          r"|Deno\.serve\(|app\.(post|put|delete|patch)\(")
 
+HTML_OUT = re.compile(r"dangerouslySetInnerHTML|\bv-html=|\.innerHTML\s*=(?!\s*[\"'`]{2})|\{@html")
+
 
 def source(text: str, rel: str) -> Found:
     f = Found()
@@ -40,7 +42,7 @@ def source(text: str, rel: str) -> Found:
         add("V014", HIGH, "写接口中没有看到登录或权限检查", m)
     if m := re.search(r"(?i)(Access-Control-Allow-Origin[\"']?\s*[:,]\s*[\"']\*|cors\(\s*\)|origin:\s*[\"']\*[\"'])", text):
         add("V015", MED, "允许任何网站跨域调用", m)
-    if m := re.search(r"dangerouslySetInnerHTML|\bv-html=|\.innerHTML\s*=(?!\s*[\"'`]{2})|\{@html", text):
+    if m := HTML_OUT.search(text):
         add("V016", MED, "把内容当作 HTML 输出。内容来自模型或用户时会执行脚本", m, "OUT-03")
     if m := re.search(r"(?i)(execute|query|raw)\(\s*(f[\"']|`[^`]*\$\{|[\"'][^\"']*[\"']\s*\+)", text):
         add("V017", HIGH, "用字符串拼接 SQL", m)

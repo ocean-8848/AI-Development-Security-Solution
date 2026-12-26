@@ -4,8 +4,17 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from inspection_runtime.data_types import printable
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, files, path_check, read
-from security_policies.application_source_rules import source
+from security_policies import coding_rules
+from security_policies.application_source_rules import HTML_OUT, source
+from security_policies.redaction import redact_sensitive
+
+# The coding standard also has these. By the CWE of the rule, because a company numbers its own rules
+SAME = {"V016": "CWE-79", "V017": "CWE-89", "V010": "secret", "V019": "secret"}
+SCRIPT = re.compile(r"(?is)<script\b[^>]*>(.*?)(?:</script|\Z)")
+LONG = 2000  # characters in a line. Beyond it is a bundle: the rules need the square of the length, so they get it in pieces that end at a semicolon
+PIECE = re.compile(r".{500}[^;]{0,1500};?|.+")
 
 
 def sql(schema: dict[str, str]) -> Found:
@@ -36,11 +45,30 @@ def sql(schema: dict[str, str]) -> Found:
     return f
 
 
+def standard(d: dict, text: str, rel: str, found: Found, whole) -> list:
+    """The coding standard on the same file, with its own severities: the answer of a model in a shell, eval, SQL or HTML. Without the lines that `found` already reports for the same reason."""
+    lines, name = list(enumerate(text.splitlines(), 1)), rel
+    if rel.endswith(".html"):  # the standard has no language for a page. Its scripts are JavaScript; the text around them is not code
+        lines, name = [(n, t) for m in SCRIPT.finditer(text) for n, t in enumerate(m[1].splitlines(), text.count("\n", 0, m.start(1)) + 1)], f"{rel}.js"
+    language = coding_rules.language(d, name)
+    if not language:
+        return []
+    lines = [(n, x) for n, t in lines for x in (PIECE.findall(t) if len(t) > LONG else [t])]
+    cwe, known, out = {r["id"]: r.get("cwe") for r in d["rules"]}, {(x.line, SAME.get(x.rule)): x.severity for x in found}, []
+    for x in coding_rules.feedback(d, {name: lines}, LOW, whole if name == rel else lambda _: None):
+        kind = "secret" if x.rule.startswith("SEC-") else cwe.get(x.rule)
+        empties = kind == "CWE-79" and language == "javascript" and "innerHTML" in x.evidence and not HTML_OUT.search(x.evidence)  # el.innerHTML = "" puts nothing into the page
+        if not empties and (kind is None or known.get((x.line, kind), 0) < x.severity):
+            x.file, x.evidence = rel, printable(redact_sensitive(x.evidence)[0])  # the whole line: it can be a bundle, or hold a key
+            out.append(x)
+    return out
+
+
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
-    f, schema, n = Found(), {}, 0
+    f, schema, n, bundles, d = Found(), {}, 0, 0, coding_rules.load()
     root = path if path.is_dir() else path.parent
     for p in files(path, "*.sql", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.py", "*.rules", "*.rules.json", ".env",
-                   ".env.*", "*.env", limit=20_000):
+                   ".env.*", "*.env", *(g for gs in d["languages"].values() for g in gs), limit=20_000):
         rel = p.relative_to(root).as_posix()
         if p.name.endswith((".example", ".sample", ".template")):
             continue
@@ -52,11 +80,14 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
             f.add("V020", MED, "目录中有 .env 文件。确认它没有进入 Git 和发布包", rel, "", "PDL-07")
             f += source(text, rel)
         else:
-            f += source(text, rel)
+            found = source(text, rel)
+            bundles += any(len(t) > LONG for t in text.splitlines())
+            f += found + standard(d, text, rel, found, lambda name, rel=rel, text=text: text if name == rel else "" if (root / name).is_file() else None)
     f += sql(schema)
     if not any(p.name == ".gitignore" and ".env" in p.read_text("utf-8", "replace") for p in [root / ".gitignore"] if p.exists()) and path.is_dir():
         f.add("V021", LOW, ".gitignore 没有排除 .env", ".gitignore", "", "PDL-07")
-    return f, [f"检查了 {n} 个文件", "这个检查找常见的错误，不能代替越权测试：用两个账号互相访问对方的数据"]
+    return f, [f"检查了 {n} 个文件", *(x for x in (coding_rules.label(d), coding_rules.notice(d), f"{bundles} 个文件有很长的行，例如打包后的代码。编码规范分段检查了它们，可能漏掉跨段的写法" if bundles else "") if x),
+               "这个检查找常见的错误，不能代替越权测试：用两个账号互相访问对方的数据"]
 
 
 def arguments(p) -> None:
