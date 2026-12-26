@@ -20,7 +20,7 @@ from security_policies import instruction_files, package_reference, text_securit
 from security_policies.model_review import JudgeUnavailable, judge, model_id
 from security_policies.text_security import match_rules, near, rules_revision, scan_text
 from . import client_config, source_readings
-from .client_config import load_mcp_config, parse_config, redact_config, scan_mcp_servers, scan_settings, servers_in
+from .client_config import parse_config, redact_config, scan_mcp_servers, scan_settings, servers_in
 from .component_discovery import COVERAGE, coverage, discover, imported_files, is_skill
 from .source_readings import DOC_EXT, across_files, merged, scan_source, text_of
 

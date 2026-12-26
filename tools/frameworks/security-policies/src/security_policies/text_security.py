@@ -124,6 +124,16 @@ def hidden_characters(text: str, file: str) -> list[Finding]:
     return out
 
 
+def front_matter(text: str) -> dict:
+    """The YAML head of a Markdown file, {} when there is none or it is not valid."""
+    m = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text.replace("\r\n", "\n"), re.S)
+    try:
+        doc = yaml.safe_load(m[1]) if m else None
+    except (yaml.YAMLError, RecursionError, ValueError):
+        return {}  # the patterns still read the text
+    return {str(k): v for k, v in doc.items()} if isinstance(doc, dict) else {}
+
+
 RULES = Path(__file__).parent / "resources/text_security_rules.yaml"
 
 

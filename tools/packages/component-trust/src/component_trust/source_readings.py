@@ -5,11 +5,9 @@ import ast
 import re
 from pathlib import Path
 
-import yaml
-
 from inspection_runtime.data_types import Finding, Severity, printable
 from security_policies import instruction_files
-from security_policies.text_security import match_rules, scan_text
+from security_policies.text_security import front_matter, match_rules, scan_text
 from .client_config import allows_any_command
 
 DOC_EXT = {".md", ".mdc", ".mdx", ".txt", ".rst"}
@@ -114,15 +112,6 @@ def python_view(raw: bytes) -> list[tuple[int, str]] | None:
     except (RecursionError, ValueError, SyntaxError, MemoryError):
         return None
     return sorted(out)
-
-
-def front_matter(text: str) -> dict:
-    m = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text.replace("\r\n", "\n"), re.S)
-    try:
-        doc = yaml.safe_load(m[1]) if m else None
-    except (yaml.YAMLError, RecursionError, ValueError):
-        return {}  # the patterns still read the text
-    return {str(k): v for k, v in doc.items()} if isinstance(doc, dict) else {}
 
 
 # ---------- one file, read in every way ----------
