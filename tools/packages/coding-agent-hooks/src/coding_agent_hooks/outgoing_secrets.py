@@ -557,8 +557,6 @@ class Leaving:
         everything = "--mirror" in flags or settings.get(f"remote.{remote}.mirror", [""])[-1] == "true"
         wanted = ["--all"] if everything else ["--branches"] if {"--all", "--branches"} & flags or any("*" in s or s == "" for s in sources) else []  # --all has the stash and the notes too
         wanted += ["--tags"] if "--tags" in flags else []
-        if unknown := any(_open(s) for s in sources if "*" not in s):  # `for b in main t; do git push origin $b`
-            wanted += ["--branches", "--tags"]
         # A name that is no commit is one that the line makes: then it is what is checked out
         head = git.commit("HEAD")
         shas = [git.commit(s) or head for s in sources if s and "*" not in s] or [head]
@@ -574,7 +572,10 @@ class Leaving:
             for f, commit, why in _found([x for x in self._log(git, wanted, [f"--remotes={remote}"] if known else []) if x[0] not in had]):
                 if f.severity >= Severity.HIGH:
                     found.append((_weigh(f, "elsewhere"), commit, "elsewhere"))
-        return [(_weigh(f, "which"), commit, why or "which") for f, commit, why in found] if unknown else found
+        if any(_open(s) for s in sources if "*" not in s) and git.left >= 0:  # `for b in main t; do git push origin $b`. Mostly it is what is checked out, and that was judged above
+            had = {x[0] for x in fresh}
+            found += [(_weigh(f, "which"), commit, "which") for f, commit, _ in _found([x for x in self._log(git, ["--branches", "--tags"], ["--remotes"]) if x[0] not in had])]
+        return found
 
     @staticmethod
     def _remote(git: _Git, name: str, settings: dict[str, list[str]]) -> tuple[str, bool, bool]:

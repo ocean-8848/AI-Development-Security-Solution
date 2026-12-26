@@ -768,7 +768,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `configuration-checks model-gateway …` 单独检查没有漏洞的 ContextForge、agentgateway 镜像，或 Helm values 中的 LiteLLM 时，结果是通过，并说明只比较了版本。以前报错（退出码 3） | 按退出码判断的流水线 | 不把这个结果当作设置已经检查 |
 | LiteLLM 把设置放进数据库（`STORE_MODEL_IN_DB`）时转人工（G019）。变量写在 `env_file`、`.env`、同一目录的 ConfigMap 或 `environment_variables` 中也能看到；来源读不到或者是 Secret 时，写"无法判断" | 使用 LiteLLM 的团队 | 直接写明 `STORE_MODEL_IN_DB` 的值，可以消除"无法判断"。只关闭它不够：LiteLLM 仍然读取数据库中的 MCP Server 和搜索工具，要在管理界面核对 |
 | LiteLLM 的 `mcp_servers` 和 `include` 的文件会检查。没有安装 `component-trust`、文件读不到或结构不对时，只有这一部分转人工。明文凭证不论长短都报告（M003，高） | 使用 LiteLLM 的团队 | 安装 `configuration-checks[scanner]`；把凭证改为 `os.environ/<变量名>` |
-| G019、G038 和 MCP 发现的文字变了，已接受的条目可能重新出现 | 用 `configuration-checks repository --baseline` 的团队 | 看过后重新登记 |
+| G019、G038 和 MCP 发现的文字变了，已接受的条目可能重新出现 | 用 `configuration-checks repository <仓库> --baseline <文件>` 的团队 | 看过后重新登记 |
 | `configuration-checks deployment …` 检查任意资源中的 Pod，例如 RayCluster、InferenceService 和 Argo Workflow；读不出 Pod 的种类转人工（B028）。Workflow 改变所引用模板的 Pod，或者一个清单超过 500 个 Pod 时，也转人工 | 用 Kubernetes 运行 AI 的团队 | 按提示修正；把引用的 WorkflowTemplate 和 ServingRuntime 放在同一目录检查 |
 | `configuration-checks deployment …` 和 `configuration-checks repository` 读取 `kustomization.yaml`。其中的 Helm chart、远程资源和 JSON 补丁转人工（B028）。以前跳过，所以有的仓库从通过变为需要人看 | 使用 Kustomize 的团队 | 先运行 `kustomize build`，再检查输出的文件 |
 | 基线文件中的 `extra` 和最外层的 `bedrock` 报错（退出码 3）。以前接受，但是没有作用 | 写过这两项的管理员 | 删除 `extra`，把其中的设置另外下发；把 `bedrock` 移到 `login` 中 |
