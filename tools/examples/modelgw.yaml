@@ -12,3 +12,4 @@ callers:
 resource_hosts: [example.com]     # 输出中，这些域名的图片可以保留；*.example.com 表示全部子域名
 # norms: norms.yaml               # 每个工具调用写一条意图事件。启用前先告知员工（USE-17）
 # norms_mode: observe             # observe 只记录；enforce 拦截违反规范的回答。先观察 2 至 4 周，再改为 enforce
+# content_policy: contentpolicy.yaml   # 内容策略：系统提示泄露、内容类别、链接。范围可以是用户、部门、应用（callers 的名称）和模型（models 的别名）

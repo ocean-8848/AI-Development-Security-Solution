@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from . import assets, dlp, guard, identity, intent, secretstore
+from . import assets, contentpolicy, dlp, guard, identity, intent, secretstore
 from .store import db, emit, new_id
 
 AUDIENCE = "adss-model-gateway"
@@ -61,11 +61,12 @@ class Config:
     timeout: float = 120
     norms: intent.Norms | None = None  # set: write one intent event per tool call
     norms_mode: str = "observe"        # observe: record only. enforce: withhold an answer with a call that a norm blocks
+    policy: contentpolicy.Policy | None = None  # content policy for requests, tool results and answers; the checks below stay on
 
     @classmethod
     def load(cls, path: Path) -> "Config":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode", "content_policy"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -84,7 +85,8 @@ class Config:
                 raise ValueError(f"{name}：min_trust 必须是 T0–T4")
         return cls(models, raw["callers"], guard.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
                    intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None,
-                   raw.get("norms_mode", "observe"))
+                   raw.get("norms_mode", "observe"),
+                   contentpolicy.Policy.load(Path(path).parent / raw["content_policy"]) if raw.get("content_policy") else None)
 
 
 def disable_model(model: str, reason: str) -> None:
@@ -326,6 +328,148 @@ def _guard_output(x, allow: list[str], hits: list[dict]):
     return _walk(x, one)
 
 
+NOTICE = contentpolicy.BLOCKED + "]"
+
+
+class _Content:
+    """The content policy on one request. It keeps the findings of each stage for the log."""
+
+    def __init__(self, policy: contentpolicy.Policy, who: contentpolicy.Who):
+        self.policy, self.who = policy, who
+        self.found: dict[str, dict[tuple, dict]] = {}
+
+    def check(self, text: str, stage: str, **kw) -> contentpolicy.Decision:
+        d = contentpolicy.evaluate(self.policy, text, stage, self.who, **kw)
+        seen = self.found.setdefault(stage, {})
+        for f in d.findings:
+            old = seen.setdefault((f["detector"], f["rule"], f["via"]), f | {"count": 0})
+            old["count"] += f["count"]
+        return d
+
+    def _split(self, texts: list[str], pieces: list[contentpolicy.Decision], stage: str, **kw) -> str:
+        """Text cut into several parts: "" or the notice, when the joined text holds more than its parts and that is not allowed."""
+        if len(texts) < 2:
+            return ""
+        d = contentpolicy.evaluate(self.policy, "".join(texts), stage, self.who, use=("rules",), only=("category", "system_prompt"), **kw)
+        count = lambda ds, name: sum(f["count"] for x in ds for f in x.findings if f["detector"] == name)
+        new = [f | {"split": True} for f in d.findings if count([d], f["detector"]) > count(pieces, f["detector"])]
+        for f in new:
+            self.found.setdefault(stage, {})[(f["detector"], f["rule"], f["via"], "split")] = f
+        # It cannot be removed part by part, so `redact` blocks here.
+        return NOTICE if any(f["action"] in ("redact", "block") for f in new) else ""
+
+    def one(self, text: str, stage: str, use: tuple = ("rules",)) -> contentpolicy.Decision:
+        d = self.check(text, stage, use=use)
+        if d.action == "block" and stage != "tool":
+            raise Refused(403, d.text.strip("[]"))
+        return d
+
+    def request(self, messages: list, use: tuple) -> list:
+        """The messages with the policy applied. A blocked tool result is replaced, as an injection is: the conversation can go on."""
+        out, run = [], []  # run: neighbouring texts of one stage, (message, part or None, text, decision)
+
+        def flush(stage: str) -> None:
+            if notice := self._split([t for *_, t, _ in run], [d for *_, d in run], stage):
+                if stage != "tool":
+                    raise Refused(403, notice.strip("[]"))
+                for m, part, *_ in run:
+                    (m if part is None else part)["content" if part is None else "text"] = notice
+            run.clear()
+
+        last = ""
+        for m in messages:
+            if not isinstance(m, dict):  # _inspect refuses it
+                out.append(m)
+                continue
+            m = dict(m)
+            stage = {"system": "system", "developer": "system", "tool": "tool"}.get(m.get("role"), "input")
+            if stage != last:
+                flush(last)
+            last = stage
+            if isinstance(m.get("content"), str):
+                d = self.one(m["content"], stage, use)
+                run.append((m, None, m["content"], d))
+                m["content"] = d.text
+            elif isinstance(m.get("content"), list):
+                m["content"] = [dict(p) if isinstance(p, dict) else p for p in m["content"]]
+                for p in m["content"]:
+                    if isinstance(p, dict) and isinstance(p.get("text"), str):
+                        d = self.one(p["text"], stage, use)
+                        run.append((m, p, p["text"], d))
+                        p["text"] = d.text
+            if isinstance(m.get("tool_calls"), list):
+                m["tool_calls"] = [_call(t, lambda x: self.one(x, "input", use).text) for t in m["tool_calls"]]
+            out.append(m)
+        flush(last)
+        return out
+
+    def answer(self, msg: dict, messages: list) -> tuple[dict, bool]:
+        """(the answer of the model, False) or (a notice in its place, True)."""
+        text_of = lambda *roles: [t for m in messages if m["role"] in roles for t in _texts(m.get("content"))]
+        leak = self.policy.leak("\n".join(text_of("system", "developer")), text_of("user", "tool"))
+        decisions = []
+
+        def one(text: str) -> str:
+            decisions.append(self.check(text, "output", system_prompt=leak))
+            return decisions[-1].text
+
+        def fixed(text: str) -> str:
+            """A name or an id cannot be shortened: a change here withholds the answer."""
+            if one(text) != text and decisions[-1].action != "block":
+                decisions[-1].action, decisions[-1].text = "block", NOTICE
+            return text
+        out = {k: v for k, v in msg.items() if k != "tool_calls"}
+        if "content" in out:
+            out["content"] = _walk(out["content"], one)
+        if isinstance(msg.get("tool_calls"), list):
+            out["tool_calls"] = [_call(t, one, fixed) for t in msg["tool_calls"]]
+        blocked = next((d.text for d in decisions if d.action == "block"), "") or self._split(_said(msg), decisions, "output", system_prompt=leak)
+        return ({"role": "assistant", "content": blocked}, True) if blocked else (out, False)
+
+    def record(self, **fields) -> list[str]:
+        for stage, found in self.found.items():
+            contentpolicy.record(list(found.values()), stage, self.who, **fields)
+        return sorted({f"{stage}:{f['detector']}:{f['action']}" for stage, found in self.found.items() for f in found.values()})
+
+
+def _said(msg: dict) -> list[str]:
+    """Every value of the answer in order, without the field names, so that text cut over several fields reads as one."""
+    out = [v for _, v in _values(msg.get("content"))]
+    for key, v in _values(msg.get("tool_calls")):
+        if key == "arguments":
+            try:
+                out += [x for _, x in _values(json.loads(v))]
+                continue
+            except (ValueError, RecursionError):
+                pass
+        out.append(v)
+    return out
+
+
+def _call(call, value, other=None):
+    """Apply `value` to the arguments of a tool call, inside the JSON so that it stays valid, and `other` to every other string."""
+    if not isinstance(call, dict):
+        return _walk(call, other or value)
+    out = {}
+    for k, v in call.items():
+        if k == "function" and isinstance(v, dict):
+            v = _call(v, value, other)
+        elif k == "arguments" and isinstance(v, str):
+            try:
+                args = json.loads(v)
+            except (ValueError, RecursionError):
+                args = None
+            if isinstance(args, (dict, list)):
+                new = _walk(args, value)
+                v = json.dumps(new, ensure_ascii=False) if new != args else v
+            else:
+                v = value(v)
+        else:
+            v = _walk(v, other or value)
+        out[k] = v
+    return out
+
+
 def _session_trust(agent: str, session: str, seen: str) -> str:
     """The trust level of a session only gets worse. The caller reports it (X-ADSS-Trust) and can lie downwards, so the gateway keeps
     the worst level it has seen for the session, the caller's configured floor, and T4 once it has found an injection."""
@@ -350,6 +494,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
     claimed = trust if trust in TRUST else "T4"
     log = {"id": rid, "session": session, "trust": claimed, "trust_claimed": trust if trust in TRUST else "invalid", "agent": "", "user": "",
            "model": "", "data_level": "L1"}
+    content: _Content | None = None
+    withheld = False
     try:
         try:
             claims = identity.check(token, AUDIENCE, "model:invoke")
@@ -369,7 +515,15 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if not isinstance(body.get("messages"), list) or not body["messages"]:
             raise Refused(400, "需要 messages")
         pseudo = Pseudonyms() if caller.get("pseudonymize") else None
-        messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS}, pseudo)
+        given, extra = body["messages"], {k: v for k, v in body.items() if k in PASS}
+        if cfg.policy:  # on the original text: _inspect would already have removed the secrets a rule can block
+            try:
+                content = _Content(cfg.policy, cfg.policy.who(claims["sub"] if claims["sub"] != agent else "", agent, alias))
+            except ValueError as e:  # deactivated since the token was checked
+                raise Refused(403, str(e)) from e
+            given = content.request(given, ("rules",))
+            extra = _walk(extra, lambda t: content.one(t, "system").text)  # tool definitions: written by the application, like the system prompt
+        messages, extra, before, after, hits = _inspect(given, caller, extra, pseudo)
         log["trust"] = _session_trust(agent, session, max(claimed, caller.get("min_trust", "T1"),
                                                          "T4" if any(h["type"] == "injection" for h in hits) else "T0"))
         log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
@@ -391,9 +545,11 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if claims["sub"] != agent:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
             who[f"{agent}|{claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
         _limits(who, estimate)
-        sent = extra | {"messages": messages, "max_tokens": limit}
         used, data, errors = 0, None, []
         try:
+            if content:  # the classifier costs money: only after the limits, and it sees the redacted text
+                messages = content.request(messages, ("classifier",))
+            sent = extra | {"messages": messages, "max_tokens": limit}
             for t in targets:
                 log |= {"model": t.id, "key": t.api_key.removeprefix("vault://")}
                 try:
@@ -419,6 +575,10 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         out_hits: list[dict] = []
         if not isinstance(msg, dict):
             raise Refused(502, "上游模型返回的格式无效")
+        finish = data["choices"][0].get("finish_reason")
+        if content:
+            msg, withheld = content.answer({k: msg[k] for k in ("role", "content", "tool_calls") if k in msg}, messages)
+            finish = "content_filter" if withheld else finish
         msg = {k: _guard_output(msg[k], cfg.resource_hosts, out_hits) for k in ("role", "content", "tool_calls") if k in msg}
         if pseudo is not None:  # after the output check: the person's own data coming back is not a leak
             if isinstance(msg.get("content"), str):
@@ -429,9 +589,9 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
                     f["arguments"] = pseudo.restore(f["arguments"])
             log["pseudonyms"] = len(pseudo.back)
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
-                "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "allow"}
+                "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "decision": "withheld" if withheld else "allow"}
         clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
-                 "choices": [{"index": 0, "finish_reason": data["choices"][0].get("finish_reason"),
+                 "choices": [{"index": 0, "finish_reason": finish,
                               "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
         if cfg.norms:
             from . import session as sessions
@@ -448,6 +608,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         log |= {"decision": "deny", "reason": str(e), "status": e.status}
         raise
     finally:
+        if content:
+            log["policy_hits"] = content.record(id=rid, session=session)
         emit("model_call", "modelgw", **log, latency_ms=round((time.time() - start) * 1000))
 
 
@@ -701,8 +863,13 @@ def register(sub) -> None:
 
     def run(a) -> int:
         if a.action == "serve":
+            import sys
+
             import uvicorn
-            uvicorn.run(app(Config.load(a.config), a.port), host="127.0.0.1", port=a.port, log_level="warning")
+            cfg = Config.load(a.config)
+            for problem in cfg.policy.problems(cfg.callers, cfg.models) if cfg.policy else ():
+                print(f"内容策略：{problem}", file=sys.stderr)
+            uvicorn.run(app(cfg, a.port), host="127.0.0.1", port=a.port, log_level="warning")
         elif a.action == "disable":
             disable_model(a.model, a.reason)
         else:
