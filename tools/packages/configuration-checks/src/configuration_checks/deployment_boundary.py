@@ -11,6 +11,7 @@ from security_policies.secret_detection import PLACEHOLDER, scan_lines
 from .component_versions import expand, joined_lines
 from .component_vulnerabilities import brief
 from .compose_environment import environment, words
+from .kubernetes_pods import HOST, NO_POD, RUNTIMES, Pod, library, pods_of
 from .service_authentication import JUPYTER_OPEN, JUPYTER_PASSWORD, authentication
 
 KEYLIKE = r"(?i)(secret|token|password|api_?key|master_key|salt)"
@@ -199,12 +200,8 @@ def _open_egress(rule: dict) -> str | None:
 
 
 def pod_of(d: dict) -> tuple[dict, dict]:
-    """(pod spec, labels) of a Pod, of a CronJob, or of any workload with a template. ({}, {}) for another kind."""
-    spec = d.get("spec") or {}
-    if d.get("kind") == "Pod":
-        return spec, (d.get("metadata") or {}).get("labels") or {}
-    t = ((spec.get("jobTemplate") or {}).get("spec") or spec).get("template") or {}
-    return t.get("spec") or {}, (t.get("metadata") or {}).get("labels") or {}
+    """(pod spec, labels) of the first pod in a manifest. ({}, {}) when there is none. `pods_of` gives all of them."""
+    return next(((p.spec, p.labels) for p in pods_of(d)[0] if not p.part), ({}, {}))
 
 
 def _limits_egress(policy: dict, ns: str, labels: dict) -> bool:
@@ -220,10 +217,10 @@ def kube_env(c: dict) -> dict[str, str]:
     return {str(e.get("name")): "$ref" if e.get("valueFrom") else str(e.get("value") or "") for e in c.get("env") or []}
 
 
-def _container(add, c: dict, pod: dict) -> None:
+def _container(add, c: dict, pod: dict, part: bool = False) -> None:
     """The settings of one container. `add` reports with the name and the line of the workload.
-    Without an image it is a patch for another manifest: only what it sets is reported, not what it leaves out."""
-    sc, psc, whole = c.get("securityContext") or {}, pod.get("securityContext") or {}, bool(c.get("image"))
+    Without an image it is a patch for another manifest, and with `part` it is not all of a pod: only what it sets is reported, not what it leaves out."""
+    sc, psc, whole = c.get("securityContext") or {}, pod.get("securityContext") or {}, bool(c.get("image")) and not part
     if sc.get("privileged"):
         add("B010", CRIT, "特权容器", c.get("name"), "CLD-11")
     if whole and sc.get("allowPrivilegeEscalation") is not False:
@@ -236,7 +233,7 @@ def _container(add, c: dict, pod: dict) -> None:
         add("B024", LOW, "容器没有收紧到最小权限", f"{c.get('name')}：{gap}", "CLD-11")
     if whole and not (c.get("resources") or {}).get("limits"):
         add("B023", LOW, "没有资源上限", c.get("name"), "CLD-11")
-    done = authentication(lambda r, s, t, ev, ctl: add(r, s, t, f"{c.get('name')}：{ev}", ctl), str(c.get("image", "")), kube_env(c), words(c.get("command"), c.get("args")), not c.get("envFrom"), str(c.get("volumeMounts")))
+    done = authentication(lambda r, s, t, ev, ctl: add(r, s, t, f"{c.get('name')}：{ev}", ctl), str(c.get("image", "")), kube_env(c), words(c.get("command"), c.get("args")), not part and not c.get("envFrom"), str(c.get("volumeMounts")))
     for e in c.get("env") or []:
         if e.get("name") not in done and is_secret(str(e.get("name")), str(e.get("value") or "")):
             add("B015", HIGH, "清单中有明文密钥", e["name"], "CLD-02")
@@ -249,43 +246,57 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
     services = [(d, file) for d, file, _ in docs if d.get("kind") in ("Service", "Ingress")]
     no_token = {(_namespace(d), _name(d)) for d, _, _ in docs if d.get("kind") == "ServiceAccount" and d.get("automountServiceAccountToken") is False}
     bound = {(s.get("namespace") or _namespace(d), s.get("name")) for d, _, _ in docs if d.get("kind") in ("RoleBinding", "ClusterRoleBinding") for s in d.get("subjects") or [] if s.get("kind") == "ServiceAccount"}
-    for d, file, text in docs:
-        pod, labels = pod_of(d)
-        if "containers" not in pod:
-            continue
+    libraries = {x for d, _, _ in docs if (x := library(d))}
+    read = [(d, file, text, *pods_of(d, libraries)) for d, file, text in docs]
+    whole = {(d.get("kind"), _name(d)) for d, _, _, pods, _ in read if any(not p.part for p in pods)}
+    for d, file, text, pods, gaps in read:
         kind, meta = d.get("kind"), d.get("metadata") or {}
-        name, ns = meta.get("name", "?"), meta.get("namespace", "default")
+        name, ns = meta.get("name") or meta.get("generateName") or "?", meta.get("namespace", "default")
         ln = line_of(text, f"name: {name}")
-        add = lambda r, s, t, ev, c: f.add(r, s, t, file, f"{kind}/{name}: {ev}", c, ln)
-        for k in ("hostNetwork", "hostPID", "hostIPC"):
-            if pod.get(k):
-                add("B011", HIGH, "共用主机命名空间", k, "CLD-11")
-        for v in pod.get("volumes") or []:
-            if (hp := (v.get("hostPath") or {}).get("path")) is not None:
-                sev = CRIT if "sock" in hp or hp == "/" else HIGH if HOST_PATHS.search(hp) else MED
-                add("B013", sev, "挂载主机路径", hp, "CLD-11")
-        account = (ns, pod.get("serviceAccountName") or pod.get("serviceAccount") or "default")
-        if pod.get("automountServiceAccountToken") is not False and (pod.get("automountServiceAccountToken") or account not in no_token):
-            used = account in bound  # an operator needs its token, so a person only checks the permissions
-            add("B020", LOW if used else MED, "挂载集群令牌，并且绑定了权限：确认只有需要的权限" if used else "自动挂载集群令牌，被注入的 Agent 可以调用集群 API", "automountServiceAccountToken 不是 false", "CLD-11")
-        agentic = any("agent" in str(x).lower() or "sandbox" in str(x).lower() for x in [name, *labels.values()])
-        if agentic and not pod.get("runtimeClassName"):
-            add("B021", MED, "运行 Agent 的 Pod 没有使用隔离运行时（gVisor、Kata）", "没有 runtimeClassName", "CLD-14")
-        for c in (pod.get("containers") or []) + (pod.get("initContainers") or []):
-            image = str(c.get("image") or "")
-            _image(f, image, file, f"{kind}/{name}", ln)
-            _container(add, c, pod)
-            if ai := ai_service(image, name):
-                for how, s, sfile in _public(services, ns, labels):
-                    f.add("B014", HIGH, f"{ai[0]} 通过 {how} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
-        mine = [p for p in policies if _limits_egress(p, ns, labels)]
-        if not mine:
-            add("B017", HIGH, "没有限制出站的 NetworkPolicy", f"命名空间 {ns}", "CLD-10")
-        for p in mine:
-            for r in (p.get("spec") or {}).get("egress") or []:
-                if why := _open_egress(r):
-                    add("B018", HIGH, "出站策略等于没有限制", f"{p['metadata']['name']}：{why}", "CLD-10")
+        # A patch, for example only the number of replicas, of a workload that is in another manifest here
+        patch = (kind, _name(d)) in whole and all(p.part for p in pods) and "containers" not in str(d)
+        for where, why in gaps:
+            if not (patch and why == NO_POD):
+                f.add("B028", MED, "没有检查：读不出容器设置，请人工确认", file, f"{kind}/{name}{' ' * bool(where)}{where}: {why}", "CLD-11", ln)
+        for pod in pods:
+            _pod(f, pod, f"{kind}/{name}{' ' * bool(pod.where)}{pod.where}", (name, ns, file, ln), policies, services, no_token, bound, kind in RUNTIMES)
     return f
+
+
+def _pod(f: Found, found: Pod, title: str, place: tuple[str, str, str, int], policies: list[dict], services: list, no_token: set, bound: set, runtime: bool) -> None:
+    """One pod. `runtime`: a template of KServe; the InferenceService that uses it sets the account and the labels, and is checked for them."""
+    pod, labels, (name, ns, file, ln) = found.spec, found.labels, place
+    add = lambda r, s, t, ev, c: f.add(r, s, t, file, f"{title}: {ev}", c, ln)
+    for k in HOST:
+        if pod.get(k):
+            add("B011", HIGH, "共用主机命名空间", k, "CLD-11")
+    for v in pod.get("volumes") or []:
+        if (hp := (v.get("hostPath") or {}).get("path")) is not None:
+            sev = CRIT if "sock" in hp or hp == "/" else HIGH if HOST_PATHS.search(hp) else MED
+            add("B013", sev, "挂载主机路径", hp, "CLD-11")
+    for c in [c for k in ("containers", "initContainers", "ephemeralContainers") for c in pod.get(k) or []]:
+        image = str(c.get("image") or "")
+        _image(f, image, file, title, ln)
+        _container(add, c, pod, found.part)
+        if ai := ai_service(image, name):
+            for how, s, sfile in _public(services, ns, labels):
+                f.add("B014", HIGH, f"{ai[0]} 通过 {how} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
+    agentic = any("agent" in str(x).lower() or "sandbox" in str(x).lower() for x in [name, *labels.values()])
+    if agentic and not found.part and not pod.get("runtimeClassName"):
+        add("B021", MED, "运行 Agent 的 Pod 没有使用隔离运行时（gVisor、Kata）", "没有 runtimeClassName", "CLD-14")
+    if found.part or runtime:
+        return
+    account = (ns, pod.get("serviceAccountName") or pod.get("serviceAccount") or "default")
+    if pod.get("automountServiceAccountToken") is not False and (pod.get("automountServiceAccountToken") or account not in no_token):
+        used = account in bound  # an operator needs its token, so a person only checks the permissions
+        add("B020", LOW if used else MED, "挂载集群令牌，并且绑定了权限：确认只有需要的权限" if used else "自动挂载集群令牌，被注入的 Agent 可以调用集群 API", "automountServiceAccountToken 不是 false", "CLD-11")
+    mine = [p for p in policies if _limits_egress(p, ns, labels)]
+    if not mine:
+        add("B017", HIGH, "没有限制出站的 NetworkPolicy", f"命名空间 {ns}", "CLD-10")
+    for p in mine:
+        for r in (p.get("spec") or {}).get("egress") or []:
+            if why := _open_egress(r):
+                add("B018", HIGH, "出站策略等于没有限制", f"{p['metadata']['name']}：{why}", "CLD-10")
 
 
 # One manifest is tried together with this workload, so that a shape no check expects shows before all of them are read together
@@ -294,10 +305,15 @@ ODD = (AttributeError, TypeError, KeyError, ValueError, IndexError)  # what the 
 
 
 def manifests(docs: list[dict]) -> list[dict]:
-    """`kind: List` holds other manifests."""
+    """`kind: List` holds other manifests. In a typed list, such as a PodList, the items do not repeat their kind."""
     out = []
     for d in docs:
-        out += manifests([x for x in d.get("items") or [] if isinstance(x, dict)]) if d.get("kind") == "List" else [d]
+        kind = str(d.get("kind") or "")
+        if kind.endswith("List") and isinstance(d.get("items"), list) or kind == "List":
+            typed = {"apiVersion": d.get("apiVersion"), "kind": kind[:-4]} if kind != "List" else {}
+            out += manifests([typed | x for x in d.get("items") or [] if isinstance(x, dict)])
+        else:
+            out.append(d)
     return out
 
 
