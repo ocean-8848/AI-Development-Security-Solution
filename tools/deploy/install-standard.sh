@@ -15,9 +15,12 @@ case $(uname) in
 esac
 
 put() { # 来源 目标。已有不同的文件时，先留一份备份
+  [ ! -d "$2" ] || { echo "$2 是目录，不能放文件，没有安装" >&2; exit 1; }
   mkdir -p "$(dirname "$2")"
   if [ -f "$2" ] && ! cmp -s "$1" "$2"; then cp -p "$2" "$2.before-adss"; fi
-  cp "$1" "$2.new" && chmod 644 "$2.new" && mv "$2.new" "$2"
+  cp "$1" "$2.new"   # 分开写：用 && 连起来时，set -e 不会因为 cp 失败而停止
+  chmod 644 "$2.new"
+  mv "$2.new" "$2"
   echo "已安装 $2"
 }
 
@@ -30,8 +33,10 @@ fi
 put "$STD/claude/CLAUDE.md" "$CLAUDE/CLAUDE.md"
 put "$STD/$RULES" "$CLAUDE/$RULES"   # 写代码后的 Hook 从这里读规则，不需要设置变量
 if [ -n "$BASE" ]; then
-  if [ -f "$BASE/tool-call-norms.yaml" ]; then   # 托管设置中的 TOOL_CALL_NORMS 写明它放在哪里。先放文件，再放指向它的设置
-    NORMS=$(sed -n 's/^ *"TOOL_CALL_NORMS": "\(.*\)",\{0,1\}$/\1/p' "$BASE/claude-managed-settings.json")
+  # 托管设置中的 TOOL_CALL_NORMS 写明动作规范文件放在哪里。先放文件，再放指向它的设置
+  NORMS=$(sed -n 's/^ *"TOOL_CALL_NORMS": "\(.*\)",\{0,1\}$/\1/p' "$BASE/claude-managed-settings.json")
+  [ -z "$NORMS" ] || [ -f "$BASE/tool-call-norms.yaml" ] || { echo "基线目录中没有托管设置需要的 tool-call-norms.yaml，没有安装基线。重新生成基线目录" >&2; exit 1; }
+  if [ -f "$BASE/tool-call-norms.yaml" ]; then
     [ -n "$NORMS" ] || { echo "托管设置中没有 TOOL_CALL_NORMS，没有安装基线。清空基线目录后重新生成" >&2; exit 1; }
     put "$BASE/tool-call-norms.yaml" "$ROOT$NORMS"
   fi

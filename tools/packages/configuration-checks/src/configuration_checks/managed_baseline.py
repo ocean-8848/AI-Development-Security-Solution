@@ -26,6 +26,10 @@ LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-se
 CODEX_DEFAULTS = "/etc/codex/managed_config.toml"  # the same place on macOS and Linux
 # Every field here changes a file, and a test changes each of them. One that is only accepted looks like a setting that works
 FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "coding_standard", "plugins", "packages", "hook_on_fault", "result_outlet", "tool_call_norms"}
+# The same for the fields inside them
+INSIDE = {"login": {"claude_org", "chatgpt_workspace", "bedrock", "gateway", "codex_gateway", "codex_token_env", "google_domains", "microsoft"},
+          "login.bedrock": {"region", "model_arns", "organization", "guardrail_arn", "vpc_endpoints", "admin_role_arn", "allow_mantle"}, "login.microsoft": {"tenant", "policy"},
+          "browser": {"extensions", "sensitive_hosts", "block_ai_services", "allowed_services", "blocked_urls", "allow_gemini", "allow_copilot"}}
 USED_TO_PASS = {"extra": "extra 以前被接受，但是没有写进任何文件。删除它，把其中的设置另外下发", "bedrock": "bedrock 要写在 login 中，写在最外层没有作用"}
 NORMS_FILE = "tool-call-norms.yaml"  # the name in the output. deploy/install-standard.sh puts it where tool_call_norms.path says
 PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
@@ -36,7 +40,17 @@ def load(path: Path) -> dict:
     d = config_files.mapping(path)
     if bad := set(d) - FIELDS:
         raise ValueError("。".join([f"未知的基线字段：{'、'.join(sorted(map(str, bad)))}", *(USED_TO_PASS[k] for k in sorted(bad & set(USED_TO_PASS), key=str))]) + f"。可以写的字段：{'、'.join(sorted(FIELDS))}")
+    for where, known in INSIDE.items():
+        part = d
+        for k in where.split("."):
+            part = part.get(k) or {}
+        if not isinstance(part, dict):
+            raise ValueError(f"{where} 下面要写字段：{'、'.join(sorted(known))}")
+        if bad := set(part) - known:
+            raise ValueError(f"{where} 中有未知的字段：{'、'.join(sorted(map(str, bad)))}。可以写的字段：{'、'.join(sorted(known))}")
     login = d.get("login") or {}
+    if (bad := [k for k in ("codex_gateway", "codex_token_env") if login.get(k)]) and not login.get("gateway"):
+        raise ValueError(f"login.{bad[0]} 只和 login.gateway 一起使用，单独写没有作用")
     for k in ("claude_org", "chatgpt_workspace"):
         for u in login.get(k) or []:
             if not UUID.match(str(u)):
@@ -59,8 +73,8 @@ def load(path: Path) -> dict:
     if (tn := d.get("tool_call_norms")) is not None:
         if not isinstance(tn, dict) or set(tn) != {"file", "path"} or not all(isinstance(x, str) and x for x in tn.values()):
             raise ValueError("tool_call_norms 需要 file 和 path：file 是动作规范文件，从本文件所在的目录算起；path 是它在员工电脑上的绝对路径")
-        if not re.fullmatch(r'/[^\x00-\x1f\x7f"\\]+', tn["path"]):  # the installer reads it from the JSON, so nothing in it may need an escape
-            raise ValueError("tool_call_norms.path 写动作规范文件在员工电脑上的绝对路径，不含引号和反斜线，例如 /etc/adss/norms.yaml")
+        if not re.fullmatch(r'/[^\x00-\x1f\x7f"\\]*[^\x00-\x1f\x7f"\\/]', tn["path"]):  # a file and not a folder. The installer reads it from the JSON, so nothing in it may need an escape
+            raise ValueError("tool_call_norms.path 写动作规范文件在员工电脑上的绝对路径，要写到文件名，不含引号和反斜线，例如 /etc/adss/norms.yaml")
         if not (own := path.parent / tn["file"]).is_file():
             raise ValueError(f"{path}：tool_call_norms.file 找不到文件 {own}。相对路径从基线文件所在的目录算起。例子是 tools/examples/norms.yaml")
         Norms.load(own)  # the hook would fail with it at every command, and record nothing
