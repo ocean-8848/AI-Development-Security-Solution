@@ -55,7 +55,7 @@ def brief(path: Path) -> tuple[Found, list[str]]:
         f += summary(u, data)
     late = [note] if (note := old(data)) else []
     if vague := unread(found, data) + broken:
-        return f, [f"没有比较漏洞：{'、'.join(vague)}（版本不固定、读不出来或没有数据）。用 configuration-checks component-vulnerabilities check 查看", *late]
+        return f, [f"没有比较漏洞：{'、'.join(vague)}（版本不固定、读不出来或没有数据）。用 configuration-checks component-vulnerabilities check <目录> 查看", *late]
     return f, late
 
 

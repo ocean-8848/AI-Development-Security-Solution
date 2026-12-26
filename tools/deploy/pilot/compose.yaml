@@ -5,7 +5,7 @@ x-tools: &tools
   build:
     context: ../..
     dockerfile: deploy/Dockerfile
-    args: {TOOLS: ai-asset-registry credential-management execution-isolation nonhuman-identity reviewer-directory tool-gateway}
+    args: {TOOLS: "ai-asset-registry,credential-management,execution-isolation,nonhuman-identity,reviewer-directory,tool-gateway"}
   image: ${PILOT_IMAGE:-security-tools-pilot}
   restart: unless-stopped
   network_mode: service:caddy
@@ -53,5 +53,5 @@ services:
     tty: true
     command: [tool-gateway, --help]
 secrets:
-  mcp-hub: {file: ./secrets/mcp-hub}   # 网关身份的客户端凭证，由 nonhuman-identity agent create 显示一次
+  mcp-hub: {file: ./secrets/mcp-hub}   # 网关身份的客户端凭证，由 nonhuman-identity agent create … 显示一次
 volumes: {data: , caddy: }

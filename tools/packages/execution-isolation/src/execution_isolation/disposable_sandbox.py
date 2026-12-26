@@ -805,7 +805,7 @@ def arguments(p) -> None:
                 raise SandboxError("在 -- 之后写要运行的命令")
             cred = (a.credential_proxy, os.environ.get("ADSS_CRED_TOKEN", "")) if a.credential_proxy else None
             if cred and not (cred[1] and 1024 <= cred[0] < 65536 and cred[0] != 3128):
-                raise SandboxError("--credential-proxy 需要 1024 以上的端口（3128 除外），并把 execution-isolation credential-proxy token 的结果放进环境变量 ADSS_CRED_TOKEN")
+                raise SandboxError("--credential-proxy 需要 1024 以上的端口（3128 除外），并把 execution-isolation credential-proxy token … 的结果放进环境变量 ADSS_CRED_TOKEN")
             r = run(a.command, a.workdir, a.allow, a.timeout, cred=cred)
             # On a terminal, control codes could rewrite the result below or fill the clipboard. A file or a pipe gets the output as it is.
             safe = lambda text, to: "\n".join(printable(x, 1 << 30) for x in text.replace("\t", "    ").replace("\r\n", "\n").split("\n")) if to.isatty() else text

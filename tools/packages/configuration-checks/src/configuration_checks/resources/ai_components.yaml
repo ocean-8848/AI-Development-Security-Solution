@@ -1,4 +1,4 @@
-# K26: the AI components that `configuration-checks component-vulnerabilities` knows. One component = one line of version numbers.
+# K26: the AI components that the check of component vulnerabilities knows. One component = one line of version numbers.
 #   order     pep440 (PyPI rules) or semver (npm, Go, and Git tags; also build numbers such as b4719)
 #   packages  where the OSV export has the component: PyPI, npm, Go, or GIT (a source repository, for a program that is not in a package registry)
 #   images    container images whose tag is the version of the component. "a/b" compares the last two parts of the name, "b" the last part,

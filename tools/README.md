@@ -568,13 +568,13 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss gate run` | `tool-gateway mcp serve <策略文件>` |
 | `adss secrets retired` | `credential-management pending-revocations` |
 | `adss secrets revoked` | `credential-management confirm-revocation <编号>` |
-| `adss secrets link` | `credential-management link-external <名称>` |
+| `adss secrets link` | `credential-management link-external <名称> …` |
 | `adss secrets link-check` | `credential-management check-external` |
-| `adss id bind` | `nonhuman-identity agent bind-workload <Agent>` |
-| `adss id unbind` | `nonhuman-identity agent unbind-workload <Agent>` |
-| `adss id user-grant` | `nonhuman-identity person-rights grant <人员或角色>` |
-| `adss id transfer` | `nonhuman-identity offboarding transfer identity <Agent>` |
-| `adss id owner-grace` | `nonhuman-identity offboarding exempt identity <Agent>` |
+| `adss id bind` | `nonhuman-identity agent bind-workload <Agent> …` |
+| `adss id unbind` | `nonhuman-identity agent unbind-workload <Agent> …` |
+| `adss id user-grant` | `nonhuman-identity person-rights grant <人员或角色> …` |
+| `adss id transfer` | `nonhuman-identity offboarding transfer identity <Agent> …` |
+| `adss id owner-grace` | `nonhuman-identity offboarding exempt identity <Agent> …` |
 <!-- /sync -->
 
 **需要重新登记的内容**

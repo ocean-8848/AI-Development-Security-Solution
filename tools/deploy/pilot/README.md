@@ -40,7 +40,7 @@ reviewer-directory add root --name 管理员 --role admin --phone <回拨号码>
 reviewer-directory add ann  --name … --role employee --phone … --by root        # 每个参加的人
 credential-management put company-login/web --agent company-login         # 身份提供方给的 client_secret
 nonhuman-identity company-login check /config/company-login.yaml
-ai-asset-registry add /config/gateway-asset-card.yaml                    # 资产卡片，格式见 tools/examples/agent-card.yaml
+ai-asset-registry add /config/gateway-asset-card.yaml                    # 资产卡片，格式见 examples/agent-card.yaml
 ai-asset-registry approve <编号> --by <安全人员>
 nonhuman-identity agent create mcp-hub --asset <编号> --owner <人员> --grant https://release.corp.example=release:read
 tool-gateway shared-mcp check /config/shared-mcp-gateway.yaml
@@ -78,11 +78,11 @@ docker compose up -d --wait shared-mcp-gateway approvals credential-proxy    # �
 configuration-checks repository <仓库>   # 部署文件和 AI 网关配置，一份结果
 ```
 
-流水线模板在 `tools/ci/`。先只报告，两周后再拦截新增的问题。
+流水线模板在 `ci/`。先只报告，两周后再拦截新增的问题。
 
 ## 7. 日常
 
-- **R3 操作要两步**：先由员工申请、安全人员批准临时权限（`nonhuman-identity agent request-jit`、`nonhuman-identity agent approve-jit`），再调用工具并在网页批准这一次的参数。
+- **R3 操作要两步**：先由员工申请、安全人员批准临时权限（`nonhuman-identity agent request-jit …`、`nonhuman-identity agent approve-jit …`），再调用工具并在网页批准这一次的参数。
 - **停止**：`tool-gateway policy kill <Agent>` 停一个，`tool-gateway policy kill '*'` 停全部。`docker compose stop` 会让全部工具不可用，不会放行。
 - **备份**：`docker compose stop` 之后打包 `data` 卷。它含有密钥库和签名密钥，按 L4 保管。
 - **审计**：`tool-gateway policy verify` 检查日志的哈希链。日志在 `data` 卷的 `audit.jsonl`，每天复制到另一台主机。
@@ -91,5 +91,5 @@ configuration-checks repository <仓库>   # 部署文件和 AI 网关配置，�
 ## 8. 已经验证和没有验证
 
 - 已知问题：服务可以访问任意外部地址（`configuration-checks repository` 会报告 B017）。在主机防火墙上只开放身份提供方、内部系统和凭证代理的上游。
-- 已验证（2026-12-26）：Docker Compose、Caddy 2.10、Dex 2.45.0。从员工登录、调用工具、R3 由另一人批准、凭证代理，到停止开关，见 `tools/tests/integration/test_pilot_deployment.py`。
+- 已验证（2026-12-26）：Docker Compose、Caddy 2.10、Dex 2.45.0。从员工登录、调用工具、R3 由另一人批准、凭证代理，到停止开关，见 `tests/integration/test_pilot_deployment.py`。
 - 没有验证：用 `deploy/Dockerfile` 构建的镜像（测试镜像用同样的安装包，但不经过 uv 和 apt）；真实的企业身份提供方；真实的员工和业务系统；多台主机。

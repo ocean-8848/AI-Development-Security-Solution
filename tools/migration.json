@@ -61,13 +61,13 @@
   "gate run": "tool-gateway mcp serve <策略文件>",
   "secrets retired": "credential-management pending-revocations",
   "secrets revoked": "credential-management confirm-revocation <编号>",
-  "secrets link": "credential-management link-external <名称>",
+  "secrets link": "credential-management link-external <名称> …",
   "secrets link-check": "credential-management check-external",
-  "id bind": "nonhuman-identity agent bind-workload <Agent>",
-  "id unbind": "nonhuman-identity agent unbind-workload <Agent>",
-  "id user-grant": "nonhuman-identity person-rights grant <人员或角色>",
-  "id transfer": "nonhuman-identity offboarding transfer identity <Agent>",
-  "id owner-grace": "nonhuman-identity offboarding exempt identity <Agent>"
+  "id bind": "nonhuman-identity agent bind-workload <Agent> …",
+  "id unbind": "nonhuman-identity agent unbind-workload <Agent> …",
+  "id user-grant": "nonhuman-identity person-rights grant <人员或角色> …",
+  "id transfer": "nonhuman-identity offboarding transfer identity <Agent> …",
+  "id owner-grace": "nonhuman-identity offboarding exempt identity <Agent> …"
  },
  "files": {
   "src/adss/models.py": "frameworks/inspection-runtime/src/inspection_runtime/data_types.py",

@@ -508,7 +508,7 @@ class App:
                 self.failures = [t for t in self.failures if now - t < AUTH_WINDOW] + [now]
                 if len(self.failures) <= AUTH_LIMIT:
                     emit("cred_proxy_auth_failed", "credproxy", reason=str(e)[:200], last_logged=len(self.failures) == AUTH_LIMIT)
-            raise Refused(401, f"需要受众为 {AUDIENCE} 的有效令牌（execution-isolation credential-proxy token）") from None
+            raise Refused(401, f"需要受众为 {AUDIENCE} 的有效令牌（execution-isolation credential-proxy token …）") from None
         if not state["running"] or _killed(agent):
             raise Refused(403, network_egress.STOPPED)
         if bad:

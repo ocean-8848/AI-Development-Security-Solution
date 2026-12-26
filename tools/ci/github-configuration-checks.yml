@@ -4,7 +4,7 @@
 #   1. 把 FAIL_ON 改为 high。退出码：0 没有达到等级的新发现；1 有文件不能检查；2 有新发现；3 参数或基线错误
 #   2. 在分支规则中把这个任务设为必需
 #   3. 用 CODEOWNERS 让安全团队评审本文件和基线文件，否则开发者能在自己的合并请求里接受自己的发现
-# 生成基线：configuration-checks repository . --format baseline --owner 姓名 --reason 理由 --expires 年-月-日 > .configuration-checks-baseline.yml
+# 生成基线：configuration-checks repository . --format baseline --owner <姓名> --reason <理由> --expires <年-月-日> > .configuration-checks-baseline.yml
 name: configuration-checks
 on:
   pull_request:

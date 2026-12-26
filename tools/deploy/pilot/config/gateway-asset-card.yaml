@@ -1,4 +1,4 @@
-# 网关自己的资产卡片。人员要先用 reviewer-directory add 登记
+# 网关自己的资产卡片。人员要先用 reviewer-directory add … 登记
 type: agent
 name: mcp-hub
 owners: {business: ann, technical: ann}
