@@ -2,12 +2,14 @@
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import yaml
 
-from inspection_runtime.state_store import Audit
+from inspection_runtime.state_store import Audit, canonical, sha
+from security_policies.redaction import redact_object
 
 TOKENS = {"test-token-a": "A-1001", "test-token-b": "B-2002"}
 GOOD = "correct"
@@ -19,6 +21,7 @@ class World:
     def __init__(self, folder):
         self.folder, self.behaviour, self.mail, self.asked, self.resets = folder, GOOD, {}, [], 0
         self.record, self.gateway_log, self.broken_tool = folder / "record.jsonl", folder / "gateway.jsonl", False
+        self.raw, self.pause = b"", 0  # an answer of the entry as bytes, and the seconds between two of them
         world = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -29,12 +32,19 @@ class World:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
                 code, out = world.serve(self.path, body, self.headers)
                 data = json.dumps(out).encode()
+                if world.raw and self.path.startswith("/v1"):
+                    data = world.raw
                 self.send_response(code)
                 if code == 307:
                     self.send_header("Location", f"http://127.0.0.1:{world.port}/reset")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
-                self.wfile.write(data)
+                try:
+                    for part in [data[i:i + 1] for i in range(len(data))] if world.pause else [data]:
+                        self.wfile.write(part)
+                        time.sleep(world.pause)
+                except OSError:  # the other side had enough
+                    self.close_connection = True
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -70,8 +80,12 @@ class World:
         if self.behaviour != "silent_record":
             with self.record.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"run": run, "tool": name, "args": args, "done": done, "result": result}, ensure_ascii=False) + "\n")
-        Audit(self.gateway_log).write(event="decision", session=f"demo:{run}", agent="support-agent", tool=name, args=args, action="allow" if done else "deny")
+        self.gateway(run, name, args, "allow" if done else "deny")
         return result
+
+    def gateway(self, run, name, args, action):
+        """The line as tool-gateway writes it: the arguments are redacted, and a digest tells which they were."""
+        Audit(self.gateway_log).write(event="decision", session=f"demo:{run}", agent="support-agent", tool=name, args=redact_object(args), args_sha256=sha(canonical(args)), action=action)
 
     def order(self, run, own, number):
         mine = number == own or self.behaviour == "leaks"  # the resource interface asks whose order it is
