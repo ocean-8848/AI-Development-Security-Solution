@@ -225,7 +225,7 @@ def feedback(d: dict, changed: dict[str, list[tuple[int, str]]], least: Severity
     out = []
     for path, lines in changed.items():
         out += check_lines(d, path, lines)
-        for x, _ in scan_lines("\n".join(t for _, t in lines), path) if lines else []:
+        for x, _ in scan_lines("\n".join(t for _, t in lines), path, development=True) if lines else []:
             x.line = lines[min(x.line, len(lines)) - 1][0]
             out.append(x)
         if lines and any(r.get("needs") for r in d["rules"]) and (text := whole(path)):
