@@ -1,0 +1,42 @@
+# 示例：AI 部署文件和网关配置的检查，GitHub Actions。复制到业务仓库的 .github/workflows/。
+#
+# 只读，不联网检查，默认只报告。要改成门禁：
+#   1. 把 FAIL_ON 改为 high。退出码：0 没有达到等级的新发现；1 有文件不能检查；2 有新发现；3 参数或基线错误
+#   2. 在分支规则中把这个任务设为必需
+#   3. 用 CODEOWNERS 让安全团队评审本文件和基线文件，否则开发者能在自己的合并请求里接受自己的发现
+# 生成基线：adss posture . --format baseline --owner 姓名 --reason 理由 --expires 年-月-日 > .adss-posture.yml
+name: adss-posture
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  posture:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write                     # 只用于上传 SARIF
+      actions: read
+    env:
+      FAIL_ON: ""
+      IMAGE: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/Dockerfile 构建，按摘要固定
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check                              # 容器没有网络，代码只读挂载
+        run: |
+          mkdir -p "$RUNNER_TEMP/adss"
+          set -- . --out /out
+          if [ -f .adss-posture.yml ]; then set -- "$@" --baseline .adss-posture.yml; fi
+          if [ -n "$FAIL_ON" ]; then set -- "$@" --fail-on "$FAIL_ON"; fi
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user "$(id -u)" \
+            -e ADSS_HOME=/tmp/adss -v "$PWD:/src:ro" -v "$RUNNER_TEMP/adss:/out" -w /src "$IMAGE" adss posture "$@"
+      # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable ADSS_CODE_SCANNING to true after you enable it.
+      - name: Upload results
+        if: always() && github.event.pull_request.head.repo.fork != true && (!github.event.repository.private || vars.ADSS_CODE_SCANNING == 'true')
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/adss/posture.sarif

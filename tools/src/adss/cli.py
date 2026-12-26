@@ -10,7 +10,7 @@ from .models import printable
 # Each module has register(subparsers). They load when the command starts, so a broken one is found at once.
 COMPONENTS = ["scan", "install", "gate", "approvals", "gateplug", "mcphub", "guard", "gwhooks", "contentpolicy", "hook", "evaluate",
               "assets", "people", "shadow", "modelgw", "intent", "insight", "rag", "dlp", "secretstore", "identity", "oidc", "sandbox", "egress", "credproxy", "verify",
-              "deploy", "aivuln", "workflow", "runtime", "cloudenv", "admission", "modelfile", "registry", "gwaudit", "baseline", "codestd",
+              "deploy", "aivuln", "posture", "workflow", "runtime", "cloudenv", "admission", "modelfile", "registry", "gwaudit", "baseline", "codestd",
               "aiclient", "redteam", "prgate", "design", "proto", "auditai", "mraudit", "siem", "triage", "playbook", "decision", "label", "phish", "console"]
 
 

@@ -13,7 +13,7 @@ import tomllib
 import zlib
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import yaml
 
@@ -860,7 +860,7 @@ def sarif(reports: list[Report], root: Path) -> dict:
             except ValueError:
                 uri = path.name
             results.append({"ruleId": f.rule, "level": level[int(f.severity)], "message": {"text": f"{f.title}：{f.evidence}（{f.control}）"},
-                            "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": f.line}}}]})
+                            "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(uri)}, "region": {"startLine": f.line}}}]})
     return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results}]}
 

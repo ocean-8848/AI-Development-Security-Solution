@@ -221,9 +221,19 @@ class Use(NamedTuple):
 VAR = re.compile(r"\$\{(\w+)(?::?-([^{}]*))?[^{}]*\}|\$(\w+)")
 
 
+MAX_REF = 2000                                               # longer than any image name
+
+
 def expand(text: str, env: dict[str, str]) -> str:
     """Compose and Dockerfile variables: the known value, then the default in the text. Anything else stays as it is and is not a version."""
-    return VAR.sub(lambda m: env.get(m[1] or m[3]) or (m[2] if m[2] else m[0]), text)
+    if len(text) > MAX_REF:
+        return text
+    out = VAR.sub(lambda m: env.get(m[1] or m[3]) or (m[2] if m[2] else m[0]), text)
+    return out if len(out) <= MAX_REF else text              # ARG A=$A$A$A, repeated, doubles without end
+
+
+# The tag is the version of the publisher's own product (docker/Dockerfile of lmcache 0.5.9: LMCACHE_VERSION), so the version of vLLM is not known.
+OWN_VERSION = ("lmcache/vllm-openai",)
 
 
 def image_use(raw: str, env: dict[str, str], file: str, line: int) -> Use | None:
@@ -234,7 +244,7 @@ def image_use(raw: str, env: dict[str, str], file: str, line: int) -> Use | None
     c = by_image(f"{head}/{last}" if head else last)
     if not c:
         return Use(None, None, raw, file, line) if re.fullmatch(r"\$\{?\w+\}?", ref) else None
-    return Use(c, tag_version(tag, c.order), raw, file, line)
+    return Use(c, "" if named.partition(":")[0].endswith(OWN_VERSION) else tag_version(tag, c.order), raw, file, line)
 
 
 def _images(node):
@@ -264,7 +274,7 @@ def _dotenv(folder: Path) -> dict[str, str]:
 
 def read_yaml(text: str, file: str, folder: Path) -> list[Use]:
     try:
-        docs = yaml_docs(text)
+        docs = yaml_docs(text, bounded=False)                # _images visits a repeated node once
         found = [i for d in docs for i in _images(d)]
     except (yaml.YAMLError, RecursionError):                 # a template, for example a Helm chart: read the image lines as text
         found = [m[1].strip() for m in re.finditer(r"(?m)^\s*-?\s*image:\s*(\S.*)$", text)]
@@ -294,11 +304,25 @@ def _node(name: str, version: str, file: str, line: int) -> Use | None:
 INSTALL = re.compile(r"\b(?:(pip3?|uv\s+tool|uv)\s+(?:--?\S+\s+)*install|(npm|pnpm|yarn)\s+(?:global\s+|--?\S+\s+)*(?:install|i|add)|(npx|pnpx))\s+([^&|;]*)")
 
 
+def joined_lines(text: str) -> list[str]:
+    """Continued lines become one and keep their number: the line breaks move to the end of the instruction. A comment inside it is left out."""
+    out: list[str] = []
+    parts: list[str] = []
+    for raw in text.split("\n"):
+        if parts and raw.lstrip().startswith("#"):
+            parts.append("")
+            continue
+        more = raw.rstrip().endswith("\\")
+        parts.append(raw.rstrip()[:-1] if more else raw)
+        if not more:
+            out += [" ".join(x for x in parts if x), *[""] * (len(parts) - 1)]
+            parts = []
+    return out + ([" ".join(x for x in parts if x)] if parts else [])
+
+
 def _dockerfile(text: str, file: str) -> list[Use]:
     env, out, stages = {}, [], set()
-    # Joined lines keep their number: the line breaks move to the end of the instruction.
-    joined = re.sub(r"(?:[^\n]*\\\n)+[^\n]*", lambda m: m[0].replace("\\\n", " ") + "\n" * m[0].count("\\\n"), text)
-    for n, raw in enumerate(joined.splitlines(), 1):
+    for n, raw in enumerate(joined_lines(text), 1):
         word, _, rest = raw.strip().partition(" ")
         word = word.upper()
         if word in ("ARG", "ENV"):
@@ -322,16 +346,16 @@ def _dockerfile(text: str, file: str) -> list[Use]:
     return [u for u in out if u]
 
 
-def _requirements(path: Path, seen: set[Path]) -> list[Use]:
-    """A requirements file and the files that it includes with -r or -c."""
-    if path.resolve() in seen or not path.is_file():
+def _requirements(path: Path, seen: set[Path], root: Path) -> list[Use]:
+    """A requirements file and the files that it includes with -r or -c, but nothing outside `root`."""
+    if path.resolve() in seen or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
         return []
     seen.add(path.resolve())
     out, text = [], read(path)
     for n, raw in enumerate(text.splitlines(), 1):
         line = re.sub(r"(^|\s)#.*", "", raw).strip()
         if m := re.match(r"(?:-r|-c|--requirement|--constraint)[\s=]*(\S+)", line):
-            out += _requirements(path.parent / m[1], seen)
+            out += _requirements(path.parent / m[1], seen, root)
         elif line and (not line.startswith("-") or line.endswith(".whl")):
             out.append(_pip(line, str(path), n))
         elif m := re.search(r"#egg=([\w.-]+)", raw):
@@ -378,7 +402,7 @@ def _yarn(text: str, file: str) -> list[Use]:
 
 def _pnpm(text: str, file: str) -> list[Use]:
     out = []
-    for place in (yaml.safe_load(text) or {}).get("packages") or {}:
+    for place in (yaml_docs(text) or [{}])[-1].get("packages") or {}:
         if m := re.fullmatch(r"/?(@?[^@]+)[@/](\d[^()/]*)(?:\(.*)?", str(place)):
             out.append(_node(m[1], m[2], file, line_of(text, str(place))))
     return [u for u in out if u]
@@ -416,6 +440,29 @@ def _is_dockerfile(p: Path) -> bool:
     return "Dockerfile" in p.name or p.name.startswith("Containerfile")
 
 
+def _has_lock(p: Path) -> bool:
+    """The lock file beside it has the exact versions."""
+    locks = {"package.json": NODE_LOCKS, "pyproject.toml": PY_LOCKS}.get(p.name)
+    return bool(locks) and any((p.parent / x).exists() for x in locks)
+
+
+def file_uses(p: Path, rel: str, root: Path, seen: set[Path]) -> list[Use]:
+    """The AI components that one file names."""
+    if p.suffix == ".txt":
+        return [u._replace(file=os.path.relpath(u.file, root)) for u in _requirements(p, seen, root)]
+    if _is_dockerfile(p):
+        return _dockerfile(read(p), rel)
+    if p.name == "package.json":
+        return _package_json(read(p), rel)
+    if p.name == "pyproject.toml":
+        return _pyproject(read(p), rel)
+    if p.name in LOCKS:
+        return LOCKS[p.name](read(p), rel)
+    if p.suffix in (".yml", ".yaml", ".json"):               # JSON is YAML; a manifest can be JSON
+        return read_yaml(read(p), rel, p.parent)
+    raise ValueError(f"不认识的文件类型：{p.name}")
+
+
 def uses(path: Path) -> tuple[list[Use], int, list[str]]:
     """(every use of an AI component below this path, number of files read, files that could not be read)."""
     root = path if path.is_dir() else path.parent
@@ -424,24 +471,11 @@ def uses(path: Path) -> tuple[list[Use], int, list[str]]:
     if path.is_dir():                                        # requirements/base.txt
         paths += [p for p in files(path, "*.txt") if p.parent.name == "requirements" and p not in paths]
     for p in paths:
-        rel, around = str(p.relative_to(root)), {x.name for x in p.parent.iterdir()} if p.name in ("package.json", "pyproject.toml") else set()
-        if p.name == "package.json" and around & NODE_LOCKS or p.name == "pyproject.toml" and around & PY_LOCKS:
-            continue                                         # the lock file has the exact versions
+        rel = str(p.relative_to(root))
+        if _has_lock(p):
+            continue
         try:
-            if p.suffix == ".txt":
-                got = [u._replace(file=os.path.relpath(u.file, root)) for u in _requirements(p, seen)]
-            elif _is_dockerfile(p):
-                got = _dockerfile(read(p), rel)
-            elif p.name == "package.json":
-                got = _package_json(read(p), rel)
-            elif p.name == "pyproject.toml":
-                got = _pyproject(read(p), rel)
-            elif p.name in LOCKS:
-                got = LOCKS[p.name](read(p), rel)
-            elif p.suffix in (".yml", ".yaml", ".json"):     # JSON is YAML; a manifest can be JSON
-                got = read_yaml(read(p), rel, p.parent)
-            else:
-                raise ValueError(f"不认识的文件类型：{p.name}")
+            got = file_uses(p, rel, root, seen)
         except (ValueError, TypeError, AttributeError, RecursionError, yaml.YAMLError) as e:
             if path.is_file():
                 raise ValueError(f"无法解析 {rel}：{e}") from None

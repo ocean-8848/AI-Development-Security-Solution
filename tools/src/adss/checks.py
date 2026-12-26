@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -24,6 +25,13 @@ class Found(list):
 def line_of(text: str, needle: str) -> int:
     i = text.find(needle)
     return text.count("\n", 0, i) + 1 if i >= 0 else 1
+
+
+def service_line(text: str, name: str) -> int:
+    """The line where a Compose service starts, not an earlier volume or value with the same name."""
+    start = re.search(r"(?m)^services\s*:", text)
+    m = re.compile(rf"(?m)^[ \t]+[\"']?{re.escape(name)}[\"']?[ \t]*:").search(text, start.end() if start else 0)
+    return text.count("\n", 0, m.start()) + 1 if m else line_of(text, f"{name}:")
 
 
 def files(root: Path, *patterns: str, limit: int = 5000) -> list[Path]:
@@ -48,8 +56,54 @@ def read(p: Path, limit: int = 5_000_000) -> str:
     return p.read_text("utf-8", "replace")
 
 
-def yaml_docs(text: str) -> list[dict]:
-    return [d for d in yaml.safe_load_all(text) if isinstance(d, dict)]
+MAX_NODES = 500_000
+
+
+def _bounded(root: yaml.Node) -> None:
+    """Refuse a document whose aliases repeat themselves or grow into more nodes than any real manifest has."""
+    size: dict[int, int] = {}
+
+    def count(n: yaml.Node) -> int:
+        if id(n) in size:
+            if not size[id(n)]:
+                raise yaml.YAMLError("别名引用了自己")
+            return size[id(n)]
+        size[id(n)] = 0                                      # in progress
+        parts = [x for pair in n.value for x in pair] if isinstance(n, yaml.MappingNode) else n.value if isinstance(n, yaml.SequenceNode) else ()
+        size[id(n)] = total = 1 + sum(map(count, parts))
+        if total > MAX_NODES:
+            raise yaml.YAMLError("别名展开后过大")
+        return total
+    count(root)
+
+
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    """The safe loader, which also reads local tags as plain data: Compose has !reset and !override, GitLab has !reference."""
+
+
+def _plain(loader, _suffix: str, node: yaml.Node):
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    return loader.construct_sequence(node, deep=True) if isinstance(node, yaml.SequenceNode) else node.value if node.value not in ("null", "~") else None
+
+
+_Loader.add_multi_constructor("!", _plain)
+
+
+def yaml_docs(text: str, bounded: bool = True) -> list[dict]:
+    """Every document that is a mapping. Safe for hostile input: depth and expanded size have a limit."""
+    out, loader = [], _Loader(text)
+    try:
+        while loader.check_node():
+            node = loader.get_node()
+            if bounded:
+                _bounded(node)
+            out.append(loader.construct_document(node))
+    except RecursionError:
+        raise yaml.YAMLError("嵌套过深") from None
+    finally:
+        loader.dispose()
+    return [d for d in out if isinstance(d, dict)]
 
 
 def conclude(findings: list[Finding], component: str, target: str, fmt: str = "text", notes: list[str] = ()) -> int:

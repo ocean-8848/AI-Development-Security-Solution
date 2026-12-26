@@ -1,0 +1,513 @@
+[
+ {
+  "eco": "pypi",
+  "name": "litellm",
+  "version": "1.115.1",
+  "sha256": "819643f6804fe8cafce687a97890d0e8679e0c27afd91ce600acdb41b7a53573",
+  "url": "https://files.pythonhosted.org/packages/cd/41/4996d627ebcf9d65fb88abd4ffcd1cf73b09153ca6a0e5e5536453ca466b/litellm-1.115.1.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "open-webui",
+  "version": "0.14.3",
+  "sha256": "2df31dbd115d0b9691114929a920a6848a2eb871fe22ad5311d862df54d44d89",
+  "url": "https://files.pythonhosted.org/packages/e5/24/2ae900d1b00f5ebef49c9565c1205a98ad2841173832cc240a91cfe11881/open_webui-0.14.3.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "mlflow",
+  "version": "3.19.0",
+  "sha256": "3eb6abdb3e56723086f7ddf9f0e0718c0f2d97ce1ffc2ab7ac30bcfb3d4c0bde",
+  "url": "https://files.pythonhosted.org/packages/43/44/add4a3d6bb74bdc66b3e6f33fc8e6f75ae51fce18bd7334c19337f27a39d/mlflow-3.19.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "chromadb",
+  "version": "1.5.9",
+  "sha256": "5c20e62a455c28bacac927f26116a73fd8e1799e0d908be8e8a4f02197a54731",
+  "url": "https://files.pythonhosted.org/packages/92/d1/5e33b26985f0c7046a0be1cee2158ada1748ee700d2545057fde1468d74d/chromadb-1.5.9.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "lightrag-hku",
+  "version": "1.5.8",
+  "sha256": "4189ab2d082bfe8c340efbee7f377097004642140ead09c676cdd539e6642490",
+  "url": "https://files.pythonhosted.org/packages/b3/8f/abe48b71676adb54ec9488658839f85b44801a9d835cc4f4305c0ff244ea/lightrag_hku-1.5.8.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "skypilot",
+  "version": "0.15.0",
+  "sha256": "4aa6a13d33a7fa3742eaff8536eef870807f27062b6f61f0abff517e2c525466",
+  "url": "https://files.pythonhosted.org/packages/09/21/acfc6e0f85884310452a09893463aa6754e1aaf1f9ab361aa2fc4345dce3/skypilot-0.15.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "bentoml",
+  "version": "1.4.40",
+  "sha256": "e46c06da1577b669d178541873b5938ac772e3882339b942e138a0c8fb245abc",
+  "url": "https://files.pythonhosted.org/packages/36/79/755d94838da1750a62144d9f0fd9322459c9472cdf15f11990b8288d03f1/bentoml-1.4.40.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "openllm",
+  "version": "0.6.30",
+  "sha256": "50f521ba49e50ea5c8d4092abcb651e52305128f0e3f3c012cf0dbb97429f1da",
+  "url": "https://files.pythonhosted.org/packages/46/84/ffab34e1fb4045001a007d1bfcd3917f73b6f2c769f3780525829ff54fb2/openllm-0.6.30.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "xinference",
+  "version": "5.1.0",
+  "sha256": "358ba393fb57c518eb583b8d1efde9443124f371b2058b5f155264b0bec82598",
+  "url": "https://files.pythonhosted.org/packages/01/54/44fbb24cb216f615add8aae987064d8f9c2335c4f6e04f2a8aa3c9f23669/xinference-5.1.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "vllm",
+  "version": "0.36.0",
+  "sha256": "bed160ade6d9683b1001be352e5c8f23a32173185044aca96a8d0f23223f369a",
+  "url": "https://files.pythonhosted.org/packages/e6/fa/d71b25a51093fd3b03cbdcb998c65ebb38a4da1b1603610cef0c1744cf0a/vllm-0.36.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "arize-phoenix",
+  "version": "23.3.0",
+  "sha256": "8448c00ddeecde63708efa5ffa6d7a1dd168220e6da85320c5fc37b600dd6814",
+  "url": "https://files.pythonhosted.org/packages/6b/86/7932b266c156da50d0a015a325464b4f4c372f36bf5daf748d890e854faa/arize_phoenix-23.3.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "graphiti-core",
+  "version": "1.0.1",
+  "sha256": "3b88e110bb302d68c878fac6dca34757ba817fc4a92ea234f17106f1082006d0",
+  "url": "https://files.pythonhosted.org/packages/b6/3b/41f54529be5269ad5987e1f936cdc478d46b0460ab2af7eee55a6699660d/graphiti_core-1.0.1.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "cognee",
+  "version": "1.6.19",
+  "sha256": "8b1fa3cad99fe49b400ac06ad5c8df8933c4852d71dd5317edecb6a3307a308c",
+  "url": "https://files.pythonhosted.org/packages/e3/0d/1395e1cf056161f0b1c928576e92756f39fc939bc4604ca716e434c9abb2/cognee-1.6.19.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "hayhooks",
+  "version": "2.7.0",
+  "sha256": "2f1d1b510cf8ff45f2da6455c99a63f80d63c9ff8bcaf144485910c3de3113d1",
+  "url": "https://files.pythonhosted.org/packages/fd/2d/01ef908f2e7a02484982f27b102400e1f9cfa669c3c31374dedef65e0b49/hayhooks-2.7.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "llama-stack",
+  "version": "0.7.3",
+  "sha256": "5b1f04ec6758c88ab308cee1683bf6e2429aefc151cabd94fb05cc3a1d6ced63",
+  "url": "https://files.pythonhosted.org/packages/c5/6a/e948e6366612390901913a21423c121a4ab0a58fd3bc35819bcdcbf7676f/llama_stack-0.7.3.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "nemoguardrails",
+  "version": "0.25.0",
+  "sha256": "2d22dc2ba43df5ea42bb605ed663ce0fa1a1e57df169c7e683556d72021775ab",
+  "url": "https://files.pythonhosted.org/packages/2c/24/ca3120a6ff7eeebb1ae6e88bf33868019a567501e7efa9dec93875f1b0d7/nemoguardrails-0.25.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "autogenstudio",
+  "version": "0.4.2.2",
+  "sha256": "1cab6a4148ae7436c91090d5e229d3b02c9add6c8ab449b800b7fcc9204b2675",
+  "url": "https://files.pythonhosted.org/packages/14/0c/b73703ff023f4e8c6f4c7b0c2bd21bc54b590e71bc227d7776add3444acc/autogenstudio-0.4.2.2.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "agentscope",
+  "version": "2.0.13",
+  "sha256": "6a444e64de6f389b06fcc169931f82dc212b40b8e8f8a670276ca37c0aad08b8",
+  "url": "https://files.pythonhosted.org/packages/0d/9c/28d06c05b8ea9b236dbcb9a9d17cd61b6d71c547a2d103fb4cd5739ef7d3/agentscope-2.0.13.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "label-studio",
+  "version": "1.23.2",
+  "sha256": "9042672d30e7732f260f4de0ce751135d5da1c1e3ea67ed90dfd4af2056d6ac8",
+  "url": "https://files.pythonhosted.org/packages/43/a6/f7befb011650c342108b6a2a28a65c2992de8ffdbe71e489f1a6192a76dd/label_studio-1.23.2.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "r2r",
+  "version": "3.6.6",
+  "sha256": "f84c626e7fd9512ea312c75cc1d20221223a391222c382980a82100f25697258",
+  "url": "https://files.pythonhosted.org/packages/81/00/9b9953e9adf115ed245e4d52ce1a9d8cbc4ae2c037315b748a7f0e2f1f6e/r2r-3.6.6.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "embedchain",
+  "version": "0.1.128",
+  "sha256": "641cef036d4c2f4b2b2d26019156647dcaa1b6d98f5d16e3798a12f46499bb8f",
+  "url": "https://files.pythonhosted.org/packages/4f/18/63cdd649ff26dcc532f78ccfc565ee9b25fad2abcf82f04456f5ae7580d9/embedchain-0.1.128.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "fastmcp",
+  "version": "4.2.11",
+  "sha256": "85f89f73cc5fd942c7f7eb5f36716fc4addbe20d740c1e23886453eff46ec0b9",
+  "url": "https://files.pythonhosted.org/packages/bb/f7/b554f5a347bad7e96aa6b0d40211273314fc5e239d61c6f8d6a48d44a88e/fastmcp-4.2.11.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "jupyterhub",
+  "version": "6.3.0",
+  "sha256": "0cdca2d0acfe39c8f957d6a8b5c709b2d9e9706d3a38dedcbaab65dde55a3522",
+  "url": "https://files.pythonhosted.org/packages/a1/00/2f11fc0cc1305f9bf55e5c994f9eb33a9832a09f2c091117ba0537576867/jupyterhub-6.3.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "marimo",
+  "version": "0.26.1",
+  "sha256": "5c2401e473b8497579c1d4c8ff8f18db7cd0f0434f4d11e0df4c01f658779dd6",
+  "url": "https://files.pythonhosted.org/packages/76/b6/b2fb6fd3bdeb1b21ab92c5face5a19711ac225f38f29528b9f8c344a64dd/marimo-0.26.1.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "gradio",
+  "version": "6.34.0",
+  "sha256": "b775d7336bbd24a30deb3c17769a5fd6607771c2cc6e35df2ada153b36028f1f",
+  "url": "https://files.pythonhosted.org/packages/d1/08/9e2f1b37f448530bc9fa7ddae9e315a58940505575948ce099f454c987a6/gradio-6.34.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "feast",
+  "version": "0.69.0",
+  "sha256": "e03e969696205a11ac0a6b0d0b2294135edb76cb82a94db0bc313a2f6f62255c",
+  "url": "https://files.pythonhosted.org/packages/77/40/428fa7eb57a3c80e8dd2f4252ab02870572d810c55ed4fad6f2aec097b51/feast-0.69.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "crewai",
+  "version": "1.15.54",
+  "sha256": "130dc086d0980e74c8d21ed438192a86973673f9a866584bb79fa472533d065d",
+  "url": "https://files.pythonhosted.org/packages/a8/cb/c8a0079294c5f0b2ff75582d52b4976dcc1baa9a7dd85c61a508d2cc5eb3/crewai-1.15.54.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "aider-chat",
+  "version": "0.86.2",
+  "sha256": "f38a9d322f5609f0c13af82d50c6a11170185b3fdf26956e4a7e89ba19819159",
+  "url": "https://files.pythonhosted.org/packages/39/45/71111a018c653b7e743216188fb73cd640a86abbda56b7e430f65cd45d23/aider_chat-0.86.2.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "mcp-server-git",
+  "version": "2026.12.25",
+  "sha256": "30978685836de52eaed0576e35141fa9d9ae461597c070c3a92c276afe7196d5",
+  "url": "https://files.pythonhosted.org/packages/c8/3e/6db09ff07e2dd60f311f7f6f36b1098095f6271ca802a73b43ed83226953/mcp_server_git-2026.12.25.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "weaviate-client",
+  "version": "4.25.1",
+  "sha256": "cd279dca5b29d94103d4dd3454402e3364b4bcd2fe15ebcea20d9e6906e48cab",
+  "url": "https://files.pythonhosted.org/packages/44/b9/28e9b64201235eb986bfa6cc7ac03da2c794b976b849b6e68c82363cb323/weaviate_client-4.25.1.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "dagster",
+  "version": "1.13.35",
+  "sha256": "4b955fe22d2b9bb9be49d0bda235a38ee9c9d530ef3fd3d39bfbf095e9842a68",
+  "url": "https://files.pythonhosted.org/packages/07/b3/17ce80d8862064976871caa866b6e44228b11e9964bc6202f9d6976658c9/dagster-1.13.35.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "prefect",
+  "version": "3.9.9",
+  "sha256": "00dc00a34580fe92089d373fb5d02afb84b3b04ae82f01d34ea9ba85db993a92",
+  "url": "https://files.pythonhosted.org/packages/bc/70/b8e22dbd43890618ca3547ad12226c9fec1897436274c781b4c652ca1097/prefect-3.9.9.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "truss",
+  "version": "0.18.54",
+  "sha256": "79d5ab69bc4f2dd1aefd1389c39528e32ee81159fbeaf92f398eab38f541fae1",
+  "url": "https://files.pythonhosted.org/packages/87/30/e4f244ad867345d84a0b920bd04a6e09d10d890103540c23799654390d53/truss-0.18.54.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "paper-qa",
+  "version": "2026.8.12",
+  "sha256": "1120a4d233bb319477d07a62b5384d73beaa95c1cda31ed022804d27a16c23c4",
+  "url": "https://files.pythonhosted.org/packages/47/05/4b2fc02daafc33c690ba1b24930006b9a94016c5ea6aa4570025ce0d3bc2/paper_qa-2026.8.12.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "wandb",
+  "version": "0.32.0",
+  "sha256": "ac15e7fcc4c1e4003a5b4a1cd05fa82f2dfa8a33e499b57e8243f8746b153256",
+  "url": "https://files.pythonhosted.org/packages/8f/f9/7fc3f7bcf929c797a89dfa3bc29847af17610c6c00a4b4b9beca7154fb9c/wandb-0.32.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "garak",
+  "version": "0.18.0",
+  "sha256": "2b259c1f2fec71f085d89e9ca82306e4f086cab2f9c6c074f80442927a4e487b",
+  "url": "https://files.pythonhosted.org/packages/0d/47/1087d8f07442ddb0374a1ce3a88104ac515b71784cf5bb5837bfab65170c/garak-0.18.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "pyrit",
+  "version": "1.2.1",
+  "sha256": "52cbd9b68021b68a8fe1fef86a7606a066c4627cd2d24c28308316e6bd7fa3d5",
+  "url": "https://files.pythonhosted.org/packages/6d/c9/de2afe82cbc38ffbb10b1ff77560b89abd32c203fa990dbd1d2cf93d1b80/pyrit-1.2.1.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "ragas",
+  "version": "0.4.4",
+  "sha256": "0f74ce029dcabd39139a95d362bfc8265b3cf59347af6ba3914ba6ac195be256",
+  "url": "https://files.pythonhosted.org/packages/ec/26/493ce45d18df20077604e34ed1f347ca738e55ba38daa5095c625deb9c26/ragas-0.4.4.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "langsmith",
+  "version": "0.18.3",
+  "sha256": "6f5508d2a4851191174d67e0093de283352b7320354a8542ca62e44f428fba6c",
+  "url": "https://files.pythonhosted.org/packages/5f/e7/069a9e4843f3dc6f0948760a58dfa721d5135a7886e6951daff6d8208460/langsmith-0.18.3.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "strands-agents",
+  "version": "1.71.0",
+  "sha256": "3790db0a3e2d4eba9ca30210b45463df2945b81e3c8e04ab2ee6dbd36b8637da",
+  "url": "https://files.pythonhosted.org/packages/db/72/5890eae56711c027e5f2f967c66318148017a41990112058a136da4a9c31/strands_agents-1.71.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "a2a-sdk",
+  "version": "1.4.1",
+  "sha256": "46b43ed5610e6aa5b6a927404d88ab1c3d90a366a222f6bf98210351c6834fa6",
+  "url": "https://files.pythonhosted.org/packages/da/91/945751cf26550653fc500c20a04e1865c19a3ae5f84cd4bf3b5883004d15/a2a_sdk-1.4.1.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "mcp-atlassian",
+  "version": "0.24.11",
+  "sha256": "35ea94ef9f2eee9179c3e16438170efc52b33b266e47185bd12187186fb7af99",
+  "url": "https://files.pythonhosted.org/packages/de/13/c51ae04b1db6805b517bc3bdc589fa341bfcf8710ffab5b95c24543717b4/mcp_atlassian-0.24.11.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "mcpo",
+  "version": "0.0.23",
+  "sha256": "f60efc8a176440068913e6d4f317311678ff388d8a874d308137859d0e781786",
+  "url": "https://files.pythonhosted.org/packages/6b/ba/28eb0bbca932b13cbcb2f087816e3be2f39341e797d451d21043f713200d/mcpo-0.0.23.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "basic-memory",
+  "version": "1.1.0",
+  "sha256": "cd757dd4c20e619ac3f460c8c4b0861c8ee329e2b4ae953862f64e11edba4249",
+  "url": "https://files.pythonhosted.org/packages/24/ab/9274989abc8f82a695fe08c22609e3c055c7d35faa735ec704a89fc891b9/basic_memory-1.1.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "traceloop-sdk",
+  "version": "0.64.2",
+  "sha256": "1a1ad573be4666de9f79bd6b076294d881bed910d0e35dce0ce7cf2286ff6842",
+  "url": "https://files.pythonhosted.org/packages/b2/48/14c69e66d10ccbaf86336c771f441a1446ed8e6c63ab2f13bb8c2d982ed0/traceloop_sdk-0.64.2.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "langwatch",
+  "version": "2.3.0",
+  "sha256": "57d1a48e2acf85282a8f6bbc7ccc736580b724e63ffde338d915af35c3948806",
+  "url": "https://files.pythonhosted.org/packages/da/ed/4d54ba0e27745cf074a94dc2e59101bcaf52aced4958764ddabe5a3c931e/langwatch-2.3.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "agentops",
+  "version": "0.4.21",
+  "sha256": "47759c6dfd6ea58bad2f7764257e4778cb2e34ae180cef642f60f56adced6510",
+  "url": "https://files.pythonhosted.org/packages/0a/c4/023fe976169c57b1edd71f4c08d6dedaf66814f5b25ecf59b3a8540311ab/agentops-0.4.21.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "pyspur",
+  "version": "0.1.18",
+  "sha256": "149c4339512e04e5f48f051e637963debd8cf289f06281e18eed0c4120883287",
+  "url": "https://files.pythonhosted.org/packages/2a/74/b19dc0610895977130178f2ea591d42d9609e42cadf27a96c1025fd189a5/pyspur-0.1.18.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "solace-agent-mesh",
+  "version": "1.28.8",
+  "sha256": "646cedacbd2ffc848b77ebc42cf1416c69d4e33f0968296d2b3d02692df94ddb",
+  "url": "https://files.pythonhosted.org/packages/a1/cc/bcde4f8fbb0f67053ce5c67e7ab249003786bc3558f364ae224ecb9348e2/solace_agent_mesh-1.28.8.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "aibrix",
+  "version": "0.8.0",
+  "sha256": "8d293b620431755985bdabbc83836485bbbf676f8e1ddbc1f4eb5ef68f49c80e",
+  "url": "https://files.pythonhosted.org/packages/a3/3c/a550b3f91e2b7d564ef6704445743d408f4f675f4cc8218b63a80ac1cff5/aibrix-0.8.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "jina",
+  "version": "3.34.0",
+  "sha256": "2f7a485677ebe82c9592eb3d59e9777ffcbf3049b6b6d1a6f8cfdad1ee96e0a5",
+  "url": "https://files.pythonhosted.org/packages/ac/40/833ec94df33aa7f4725d0769ca076437d4f8992f0341808032ff10626fb5/jina-3.34.0.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "clip-server",
+  "version": "0.8.3",
+  "sha256": "256cf9386a59fdef604e39c096271c433d9a58e5669d165b17304d2dedcdc905",
+  "url": "https://files.pythonhosted.org/packages/18/66/c6f95d7530f3ae202d7a13c19e95b554020065477471520496bec63bba0a/clip-server-0.8.3.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "open-interpreter",
+  "version": "0.4.3",
+  "sha256": "cd81d0a6bc5bc9bed6a3f35010da71421b435dc9479f4ac867db80fdc29fa11b",
+  "url": "https://files.pythonhosted.org/packages/65/da/9142b8d28d7d586d66304311829cb8880dc8715afc5ef61717a12abc6b2f/open_interpreter-0.4.3.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "camel-ai",
+  "version": "0.2.90",
+  "sha256": "43f11673390cc8d4451d6b1bb2913ddef6131f411f47da02d16a3989c8096d02",
+  "url": "https://files.pythonhosted.org/packages/26/b3/da958646c69b42cfafd3fc081b77bb19bb625773766da6ffa2d77c9c66e0/camel_ai-0.2.90.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "langchain-cli",
+  "version": "0.0.37",
+  "sha256": "3787bba20fd2301949453055ab3f3edf117cacbe48563ff31ed01fdb7552bfc7",
+  "url": "https://files.pythonhosted.org/packages/7a/ba/9aabbf07b5686a9d8adc95aa098f3e30c8b73848027d73e8e3ce0e4c21fd/langchain_cli-0.0.37.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "mcp-contextforge-gateway",
+  "version": "1.1.4",
+  "sha256": "266ef4d9ed5c6b22a4e8072244e75118d6b19df6a25962c3ed6652ec8d3726bc",
+  "url": "https://files.pythonhosted.org/packages/39/ff/e479efe2591707e0873930e47046487f176c3b7f40b04255dbfb04a722eb/mcp_contextforge_gateway-1.1.4.tar.gz"
+ },
+ {
+  "eco": "pypi",
+  "name": "lmcache",
+  "version": "0.5.9",
+  "sha256": "226a729050a9163575af938a7bdd1feca174e3f4f5dfac2b3b3ba7925a71000b",
+  "url": "https://files.pythonhosted.org/packages/7d/6a/41e830eb812ff7c7961c8bd4d446aa9fa0c1a988630f6380b793ffe05f81/lmcache-0.5.9.tar.gz"
+ },
+ {
+  "eco": "npm",
+  "name": "n8n",
+  "version": "2.50.20",
+  "sha256": "39ee396c81712a5e719f1276f7ae1ec33177b1905a67069a62f02d5acd43ded4",
+  "url": "https://registry.npmjs.org/n8n/-/n8n-2.50.20.tgz"
+ },
+ {
+  "eco": "npm",
+  "name": "promptfoo",
+  "version": "0.128.0",
+  "sha256": "ea000ccdb429a93f0b8c38ab261c04534ce31a3c8870fa2aa4a89c69936498c4",
+  "url": "https://registry.npmjs.org/promptfoo/-/promptfoo-0.128.0.tgz"
+ },
+ {
+  "eco": "npm",
+  "name": "@elizaos/cli",
+  "version": "1.7.2",
+  "sha256": "1c13642de0eacd77e7fd8888b1a223be7832ce56ff95be369ff20dabcbe6e7ec",
+  "url": "https://registry.npmjs.org/@elizaos/cli/-/cli-1.7.2.tgz"
+ },
+ {
+  "eco": "npm",
+  "name": "@lobehub/chat",
+  "version": "1.143.3",
+  "sha256": "3d6a97b2371dc4530b8d70301e0b3e0f635c539503c72dcc937838aeb81b3f2e",
+  "url": "https://registry.npmjs.org/@lobehub/chat/-/chat-1.143.3.tgz"
+ },
+ {
+  "eco": "npm",
+  "name": "@helicone/helicone",
+  "version": "3.1.2",
+  "sha256": "35fe1e698c869cf3b2499bee7c995956be3058f1f5362288ff24916d7a234d73",
+  "url": "https://registry.npmjs.org/@helicone/helicone/-/helicone-3.1.2.tgz"
+ },
+ {
+  "eco": "npm",
+  "name": "openclaw",
+  "version": "2026.12.21",
+  "sha256": "de4f506e8d3b5377493e4a5bf1e2976df55b5b89b1c2f34edf2a320243cc124b",
+  "url": "https://registry.npmjs.org/openclaw/-/openclaw-2026.12.21.tgz"
+ },
+ {
+  "eco": "npm",
+  "name": "create-llama",
+  "version": "0.6.3",
+  "sha256": "ce9b05f391acc4ac07ce4f2c3a75c83f67247eda6e476b915e05a2e1dd78a37a",
+  "url": "https://registry.npmjs.org/create-llama/-/create-llama-0.6.3.tgz"
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/bitnamicharts/milvus",
+  "version": "16.0.1",
+  "sha256": "c35a06a7ebf4cfa4666fc7148d8ffaafdbaf03db2180643cba9b56ef892a7e60",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/bitnamicharts/mlflow",
+  "version": "5.1.17",
+  "sha256": "5b6ebeb0d12006d05d81119e9ef485d6f68b78328e04496b7661558b273fd080",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/bitnamicharts/jupyterhub",
+  "version": "10.0.5",
+  "sha256": "d4921d7d10bde5e313f1b4cdd79a6626b695eeea152b1eab3463fb59e2287123",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/bitnamicharts/kuberay",
+  "version": "1.4.29",
+  "sha256": "ea0554010eb8693dfb9737708a7ddd8964a95eb17067f443e6c7e1d613e321a2",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/envoyproxy/ai-gateway-helm",
+  "version": "1.3.0",
+  "sha256": "b13e805a8c5baac0e776e40e6436bd847d0127b501ddcf025cb26b6822958c97",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/envoyproxy/ai-gateway-crds-helm",
+  "version": "1.3.0",
+  "sha256": "9bf3abd79fb4314b949babe6e4b9d36fb3f344ec615e2b2d2012ade544127b10",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/arizephoenix/phoenix-helm",
+  "version": "15.0.2",
+  "sha256": "2adddbd29f1f366c0dbb960b7dafe3ffae62f0e0f83cd74cb13dc257895d42b4",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/bitnamicharts/pytorch",
+  "version": "5.10.14",
+  "sha256": "ecb670289842931f24d379180a97c5eda62201cfa19ad4f0673c3baac43e9c88",
+  "url": ""
+ },
+ {
+  "eco": "chart",
+  "name": "docker.io/bitnamicharts/deepspeed",
+  "version": "2.3.50",
+  "sha256": "016998d479ba803dbb445a273b86c25bcc4261cb11902987317928343663cdfa",
+  "url": ""
+ }
+]
