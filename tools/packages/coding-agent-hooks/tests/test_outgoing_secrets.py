@@ -566,3 +566,28 @@ def test_from_one_remote_to_another(repo, tmp_path):
 def test_only_a_person_accepts_a_log_that_was_cut(repo, command, free):
     d = ask(command, repo)
     assert d is None if free else d[0] == "deny" and "用户本人" in d[1]
+
+
+def test_a_finding_is_named_also_after_the_limit(repo, monkeypatch):
+    """A key, more text than is read, and a command before the push that rewrites."""
+    (repo / "app.py").write_text(LINE), git(repo, "commit", "-qam", "bad")
+    (repo / "big.txt").write_text("x = 1\n" * 1000), git(repo, "add", "."), git(repo, "commit", "-qm", "big")
+    monkeypatch.setattr(outgoing_secrets, "MOST", 3000)
+    for line in ("git checkout main && git push", "git pull --rebase && git push", "git commit --amend --no-edit && git push"):
+        d = ask(line, repo)
+        assert d[0] == "ask" and "ValueError" not in d[1] and "内容" in d[1], line
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    (repo / "z.txt").write_text("x = 1\n" * 1000), git(repo, "add", "."), git(repo, "commit", "-q", "--amend", "-m", "both")
+    for line in ("git checkout main && git push", "git pull --rebase && git push"):
+        d = ask(line, repo)
+        assert d[0] == "ask" and "SEC-github_token" in d[1] and "没有检查完" in d[1], (line, d)
+
+
+def test_a_branch_that_only_a_variable_names_is_a_question(repo):
+    for fine in ("B=main; git push origin $B", 'git push -u origin "$(git branch --show-current)"'):
+        assert ask(fine, repo) is None, fine
+    git(repo, "checkout", "-qb", "t"), (repo / "app.py").write_text(LINE), git(repo, "commit", "-qam", "bad"), git(repo, "checkout", "-q", "main")
+    for line in ("B=t; git push origin $B", "for b in main t; do git push origin $b; done"):
+        d = ask(line, repo)
+        assert d and d[0] == "ask" and "SEC-github_token" in d[1] and "变量" in d[1], (line, d)
+    assert ask("git push origin main", repo) is None
