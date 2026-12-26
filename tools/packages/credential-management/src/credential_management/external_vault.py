@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from inspection_runtime import config_files
 from inspection_runtime.data_types import home, printable
 from .secret_errors import BackendError
 
@@ -59,7 +60,7 @@ class Config:
         try:
             raw = yaml.safe_load(path.read_text("utf-8"))
         except yaml.YAMLError as e:
-            raise ValueError("external-vault.yaml 不是有效的 YAML") from e
+            raise ValueError(config_files.broken(e, path)) from e
         if not isinstance(raw, dict) or set(raw) - {"address", "auth", "namespace", "ca_file", "timeout"} or not isinstance(raw.get("auth"), dict):
             raise ValueError("external-vault.yaml 需要 address 和 auth，可以有 namespace、ca_file、timeout")
         u, auth = urlsplit(str(raw.get("address", ""))), dict(raw["auth"])

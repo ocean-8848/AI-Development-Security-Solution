@@ -39,6 +39,8 @@ REGISTERED: dict[str, Start] = {
     "tool_testing.containers._answers": Start(1, "docker info", ""),
     "tool_testing.https_service": Start(1, "git --exec-path", ""),
     "tool_testing.https_service.Upstream._git": Start(1, "git http-backend", "the repository that the test makes", "a temporary folder, and only the test calls it"),
+    "tool_testing.scenes.external_vault.RealVault.__init__": Start(1, "the vault program that TEST_VAULT_BINARY names, in dev mode", "", "dev mode keeps everything in memory, and only the test calls it"),
+    "tool_testing.scenes.external_vault.nowhere": Start(1, "grep, only to read the state directory of the test", ""),
     "tool_testing.typed_answers.at_terminal": Start(2, "a command of the product at a terminal of the test (fork and exec)", "whatever that command writes, in the state directory of the test", "the test types the answers, and the command asks by itself"),
 }
 

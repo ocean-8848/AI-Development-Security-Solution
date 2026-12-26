@@ -24,6 +24,7 @@ import jwt
 import yaml
 
 from human_approval import reviewers
+from inspection_runtime import config_files
 from inspection_runtime.data_types import home, printable
 from inspection_runtime.state_store import db, emit, sha
 from inspection_runtime.tool_links import MissingTool
@@ -149,7 +150,9 @@ def load(file: Path | None = None) -> Config:
         if (old := _loaded.get(file)) and old[0] == seen:
             return old[1]
         cfg = _parse(file)
-    except (OSError, yaml.YAMLError, UnicodeError) as e:
+    except yaml.YAMLError as e:
+        raise OidcError(config_files.broken(e, file)) from e
+    except (OSError, UnicodeError) as e:
         raise OidcError(f"读不出公司登录的配置 {file}：{type(e).__name__}") from e
     _loaded[file] = seen, cfg
     return cfg
