@@ -1,0 +1,21 @@
+# 研发和运维 Agent 的策略：读设计稿、日志和工单（PDL-08、PDL-21）。字段与 tool-call-policy.yaml 相同，说明也在那里。
+# 这三种内容都不是写给 Agent 的指令：图层名和评论由协作者写，浏览器标识和用户名由访问者填。
+# 分不清是谁写的，按 T4 登记。来源等级由登记的人声明，工具不核对设计文件的共享设置。
+agent: operations-agent
+initial_trust: T1
+
+servers:
+  design: {url: "https://design-mcp.example.com/mcp"}
+  logs: {url: "https://logs-mcp.example.com/mcp"}
+  tickets: {url: "https://tickets-mcp.example.com/mcp"}
+  deploy: {url: "https://deploy-mcp.example.com/mcp"}
+
+tools:
+  design.get_team_file: {risk: R0, result_trust: T3, external: false, store: none, free_text: [comments]}   # 只有员工能编辑；评论可能来自外部，按 T4
+  design.get_shared_file: {risk: R0, result_trust: T4, external: false, store: none}                        # 外部人员可以编辑
+  logs.query_job_logs: {risk: R0, result_trust: T3, external: false, store: none}                           # 内部批处理的日志
+  logs.query_access_logs: {risk: R0, result_trust: T4, external: false, store: none}                        # 含访问者填写的内容
+  tickets.read_customer_ticket: {risk: R0, result_trust: T4, external: false, store: none}
+  deploy.restart_service: {risk: R2, result_trust: T1, external: false, reversible: true, change: none, store: none}
+
+limits: {calls_per_session: 100}
