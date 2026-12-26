@@ -70,7 +70,7 @@ def test_the_other_command_is_really_broken():
 
 
 @pytest.mark.parametrize("argv,code", [(["configuration-checks", "deployment", "--help"], 0), (["reviewer-directory", "list"], 0), (["component-trust", "scan", "--help"], 0), (["content-protection", "guard", "--help"], 0),
-                                       (["component-trust", "scan", SAMPLES / "benign/changelog", "--llm", "off"], 0)])
+                                       (["component-trust", "scan", SAMPLES / "benign/changelog", "--llm", "off"], 1)])
 def test_a_wrong_model_setting_does_not_stop_a_command_that_asks_no_model(argv, code):
     r = run(*argv, ADSS_LLM_TIMEOUT="invalid")
     assert (r.returncode, r.stderr) == (code, "")

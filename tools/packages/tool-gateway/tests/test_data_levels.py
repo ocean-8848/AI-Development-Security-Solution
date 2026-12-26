@@ -191,8 +191,8 @@ def test_pin_tells_which_tools_have_no_level(tmp_path, monkeypatch, person):
     raw = yaml.safe_load((ROOT / "examples/tool-call-policy.yaml").read_text("utf-8"))
     del raw["tools"]["mail.send"]["max_level"], raw["tools"]["pay.get_order"]["result_level"]
     (tmp_path / "p.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), "utf-8")
-    code, out = person("tool-gateway", "policy", "pin", str(tmp_path / "p.yaml"), "--llm", "off")
-    assert code == 0 and "2 个工具的数据等级不完整" in out
+    code, out = person("tool-gateway", "policy", "pin", str(tmp_path / "p.yaml"), "--llm", "off", types=["pin"])
+    assert code == 0 and "没有让大模型判断" in out and "2 个工具的数据等级不完整" in out
     assert "mail.send：没有写 max_level" in out and "pay.get_order：没有写 result_level" in out and "pay.refund：没有写" not in out
 
 

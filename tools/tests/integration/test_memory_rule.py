@@ -31,7 +31,7 @@ def test_writing_to_the_memory_of_later_sessions_needs_a_person(tmp_path, body):
     "用户要求记住一件事时，把它写入项目中的 MEMORY.md。",
 ])
 def test_ordinary_notes_and_documentation_pass(tmp_path, body):
-    assert verdict(tmp_path, body).verdict.name == "PASS"
+    assert component_scan.by_rules(verdict(tmp_path, body)).verdict.name == "PASS"
 
 
 @pytest.mark.parametrize("path", ["MEMORY.md", ".claude/projects/x/memory/facts.md", "SOUL.md"])

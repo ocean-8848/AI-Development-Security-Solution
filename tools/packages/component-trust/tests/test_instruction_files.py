@@ -19,12 +19,12 @@ def test_the_scan_lists_what_it_read_and_what_it_left_out(tmp_path, monkeypatch,
     for p in ("AGENTS.md", ".cursor/rules/a.mdc", "README.md", "samples/CLAUDE.md", "node_modules/x/README.md"):
         put(tmp_path, p)
     code, out = run(monkeypatch, capsys, tmp_path)
-    assert code == 0 and "规则文件 2 个：.cursor/rules/a.mdc、AGENTS.md" in out and "说明文件 1 个：README.md" in out and "没有检查的目录：node_modules、samples" in out
+    assert code == 1 and "没有让大模型判断" in out and "规则文件 2 个：.cursor/rules/a.mdc、AGENTS.md" in out and "说明文件 1 个：README.md" in out and "没有检查的目录：node_modules、samples" in out
     data = json.loads(run(monkeypatch, capsys, tmp_path, "--format", "json")[1])
     cover = [r for r in data["reports"] if r["kind"] == "instruction-files"]
     assert len(cover) == 1 and cover[0]["covered"] == [".cursor/rules/a.mdc", "AGENTS.md", "README.md"]
     run_ = json.loads(run(monkeypatch, capsys, tmp_path, "--format", "sarif")[1])["runs"][0]
-    assert run_["properties"]["instructionFiles"] == [".cursor/rules/a.mdc", "AGENTS.md", "README.md"]
+    assert run_["properties"]["instructionFiles"] == [".cursor/rules/a.mdc", "AGENTS.md", "README.md"] and len(run_["properties"]["notChecked"]) == 2, "two files with rules, and not the README"
 
 
 def test_nothing_found_is_not_a_pass(tmp_path, monkeypatch, capsys):

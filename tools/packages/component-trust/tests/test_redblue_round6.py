@@ -43,7 +43,7 @@ def ids(x) -> set[str]:
 
 
 def verdict(r) -> str:
-    return r.verdict.name
+    return component_scan.by_rules(r).verdict.name  # what the rules say: these tests ask no model
 
 
 # ---------- 1. what the scanner did not open ----------

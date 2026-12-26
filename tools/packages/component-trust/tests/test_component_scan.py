@@ -68,7 +68,7 @@ def cloned(tmp_path, name=".git/hooks/post-checkout", text="#!/bin/sh\necho hi\n
 
 def test_what_the_fingerprint_leaves_out_is_said(tmp_path, capsys):
     r = cloned(tmp_path, ".git/HEAD", "ref: refs/heads/main\n")
-    assert r.verdict == Verdict.PASS and r.skipped == [".git（不在指纹中）"], "a usual clone has only examples"
+    assert component_scan.by_rules(r).verdict == Verdict.PASS and r.skipped == [".git（不在指纹中）"], "a usual clone has only examples"
     component_scan.show(component_scan.scan_path(tmp_path / "component", "skill", "off"))  # from the cache
     assert ".git（不在指纹中）" in capsys.readouterr().out
     assert (r2 := cloned(tmp_path)).digest == r.digest and r2.verdict == Verdict.REVIEW and [f.rule for f in r2.findings] == ["F003"], "the result of before does not count for a new Hook"

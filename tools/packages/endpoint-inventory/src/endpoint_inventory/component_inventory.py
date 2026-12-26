@@ -60,7 +60,8 @@ def _skills(client, root):
             if not folder.is_dir() or not (manifest.exists() or manifest.is_symlink()):
                 continue
             # A link to a directory is a usual way to share one Skill between clients. What counts is the directory behind it
-            report = components().scan_path(folder.resolve(), 'skill', llm='off')
+            # Rules only, for every Skill on every computer. The columns that show it say so
+            report = components().by_rules(components().scan_path(folder.resolve(), 'skill', llm='off'))
             yield record(client, 'skill', label(folder.name, sha(folder.name)), report.digest, report), None
         except MissingTool:  # not a problem of this item: nothing can be scanned
             raise

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import json
 import os
@@ -12,7 +13,7 @@ import unicodedata
 import zipfile
 from pathlib import Path
 
-from inspection_runtime.data_types import SKIP_DIRS, existing
+from inspection_runtime.data_types import SKIP_DIRS, existing, printable
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, path_check
 
 PICKLE_EXT = (".pkl", ".pickle", ".pt", ".pth", ".bin", ".ckpt", ".joblib", ".dill", ".npy", ".npz")
@@ -571,6 +572,7 @@ def archive(p: Path, rel: str) -> Found:
     return f
 
 
+MAX_HASHES = 20
 _WEIGHTS = (".safetensors", *PICKLE_EXT, ".h5", ".hdf5", ".keras", ".gguf")
 
 
@@ -631,7 +633,16 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
         notes.append("没有检查 .git 目录。加载模型不读它")
     if other and path.is_dir():
         notes.append(f"另有 {len(other)} 个文件不是能识别的模型格式，只确认它们不是 pickle 或压缩包：" + "、".join(str(p.relative_to(root)) for p in other[:5]))
-    return f, notes
+    return f, [*notes, "没有核对来源和签名：这里只看文件内容，不知道它是谁发布的。把下面的 SHA-256 和发布者公布的比较（MDL-04）", *_hashes(found, root)]
+
+
+def _hashes(found: list[Path], root: Path) -> list[str]:
+    """One line for each file, the weights first: publishers give the hash of a file, not of a folder. The hash comes first, so that a long path cannot push it out of a line that is cut."""
+    order, out = sorted(found, key=lambda p: not p.name.lower().endswith(_WEIGHTS)), []
+    for p in order[:MAX_HASHES]:
+        with p.open("rb") as b:
+            out.append(f"SHA-256 {hashlib.file_digest(b, 'sha256').hexdigest()}  {printable(str(p.relative_to(root)))}")
+    return out + ([f"另有 {len(order) - MAX_HASHES} 个文件没有列出 SHA-256。单独检查一个文件时会列出"] if len(order) > MAX_HASHES else [])
 
 
 def _json_file(f: Found, p: Path, rel: str, strict: bool) -> None:
