@@ -69,6 +69,7 @@ class Config:
     roles: dict = field(default_factory=dict)
     web: dict = field(default_factory=dict)
     mcp: dict = field(default_factory=dict)
+    gateway: dict = field(default_factory=dict)  # gateway_login.py
     workloads: dict[str, Source] = field(default_factory=dict)
 
 
@@ -165,7 +166,7 @@ def _parse(file: Path) -> Config:
         raise OidcError("allow_http_localhost 必须是 true 或 false")
     cfg = Config()
     if raw.get("login") is not None:
-        login = _fields(raw["login"], f"{_SOURCE} person roles web mcp", "login")
+        login = _fields(raw["login"], f"{_SOURCE} person roles web mcp gateway", "login")
         cfg.login = _source(login, "login", file.parent, local, skew)
         cfg.person = _fields(login.get("person"), "claim map same_id", "login.person")
         if cfg.person.get("same_id") is not True or "map" in cfg.person:
@@ -193,6 +194,10 @@ def _parse(file: Path) -> Config:
                 raise OidcError("login.mcp.resource 要写到网关的路径，例如 https://mcp-hub.corp.example/mcp")
             _texts(m.setdefault("audiences", [m["resource"]]), "login.mcp.audiences")
             _texts(m.setdefault("scopes", ["openid", "groups"]), "login.mcp.scopes")
+        if login.get("gateway") is not None:
+            cfg.gateway = _fields(login["gateway"], "client_id", "login.gateway")
+            if not _text(cfg.gateway.get("client_id")):
+                raise OidcError("login.gateway 需要 client_id")
     if not isinstance(raw.get("workload_issuers") or [], list):
         raise OidcError("workload_issuers 必须是列表")
     for i, w in enumerate(raw.get("workload_issuers") or []):
@@ -388,6 +393,21 @@ def mcp_user(token) -> dict:
     return _person(cfg, t)
 
 
+def _only_for(t: dict, client_id: str) -> None:
+    if t["aud"] != [client_id] or t.get("azp", client_id) != client_id:
+        raise OidcError("令牌无效：不是只签发给 AI 网关的")
+
+
+def gateway_user(token) -> dict:
+    """The person behind an ID token that the provider issued for the AI gateway, and for nobody else. gateway_login.py also asks whether this person is stopped."""
+    if not _present() or not (cfg := load()).gateway:
+        raise OidcError("没有配置 AI 网关的登录：login.gateway")
+    t = _decode(cfg.login, token, ("jwt",))
+    _only_for(t, cfg.gateway["client_id"])
+    _short(cfg.login, t)
+    return _person(cfg, t)
+
+
 def workload(token) -> dict:
     """Which workload holds this token: {issuer, audience, subject}. agent_identities decides which agent that is."""
     src = load().workloads.get(issuer_of(token) or "") if _present() else None
@@ -477,6 +497,28 @@ def _finish(code: str, state: str) -> dict:
     return who
 
 
+# ---------- login on the computer of an employee, see gateway_login.py ----------
+
+def public_source(issuer: str) -> Source:
+    """The provider that somebody named on the command line. There is no configuration on that computer."""
+    try:
+        local = _local(issuer)
+    except ValueError as e:
+        raise OidcError("--issuer 不是有效的地址") from e
+    return Source(_url(issuer, "--issuer", local), local=local)
+
+
+def redeem(src: Source, client_id: str, nonce: str, form: dict) -> tuple[str, float]:
+    """Change the code of a public client for its ID token: (token, end)."""
+    token = _http(src, _provider(src).endpoint("token_endpoint"), "换取登录令牌", {**form, "client_id": client_id}).get("id_token")
+    t = _decode(src, token, ("jwt",))
+    _only_for(t, client_id)
+    if not isinstance(t.get("nonce"), str) or not secrets.compare_digest(t["nonce"].encode("utf-8", "surrogatepass"), nonce.encode()):
+        raise OidcError("令牌无效：nonce 不对")
+    _short(src, t)
+    return token, t["exp"]
+
+
 # ---------- the check of the configuration ----------
 
 def check(file: Path | None = None) -> list[str]:
@@ -487,7 +529,7 @@ def check(file: Path | None = None) -> list[str]:
         try:
             if not any(k.get("kty") in {ASYMMETRIC[a] for a in src.algorithms} for k in p._keys.get()):
                 out.append(f"{src.issuer}：没有能用的公钥")
-            if src is cfg.login and (cfg.web or cfg.mcp) and "S256" not in (p.meta.get().get("code_challenge_methods_supported") or []):
+            if src is cfg.login and (cfg.web or cfg.mcp or cfg.gateway) and "S256" not in (p.meta.get().get("code_challenge_methods_supported") or []):
                 out.append(f"{src.issuer}：没有声明支持 PKCE S256，MCP 客户端会拒绝登录")
         except OidcError as e:
             out.append(f"{src.issuer}：{e}")

@@ -1,0 +1,71 @@
+# AI 网关部署
+
+员工用公司账号登录，取得 1 小时以内的令牌，再通过一个入口使用模型。提供方的密钥只在网关中。包含 LiteLLM、PostgreSQL、Caddy（TLS）、内容护栏（K08）和公司登录（K12）。
+
+**这是 MVP，只适合试点。** 只能运行在一台主机上，没有高可用。
+
+## 1. 准备
+
+| 准备什么 | 说明 |
+|---|---|
+| 一台内网 Linux 主机 | Docker 和 Compose。员工不能登录它：能读数据卷或 `.env` 的人可以绕过全部规则 |
+| 一个内网域名和证书 | 证书放到 `certs/cert.pem` 和 `certs/key.pem`。没有时用 Caddy 自己签发的，只用于试用 |
+| 身份提供方中的一个公开客户端 | 授权码加 PKCE，没有密钥。回调地址是 `http://127.0.0.1:18400/callback`。ID 令牌有效期不超过 1 小时，包含 `groups`。这个客户端只给 AI 网关使用 |
+| 提供方的一个密钥 | 只给这个网关使用，在提供方设置额度上限 |
+
+## 2. 配置
+
+1. `cp .env.example .env && chmod 600 .env`，填写全部空着的变量。缺少任何一个，`docker compose` 都不启动。
+2. 修改 `config/company-login.yaml`：身份提供方的地址、人员和组。
+3. 修改 `config/litellm.yaml` 的 `model_list`。
+4. 复制 `examples/norms.yaml`，改成自己公司的规范，在 `.env` 中用 `GATEWAY_NORMS` 指向它。不改时使用示例规范，其中的域名都是示例。
+5. 检查：`configuration-checks model-gateway deploy/ai-gateway`，结果应该没有发现。
+
+## 3. 启动
+
+```bash
+mkdir -p certs
+docker compose build
+docker compose run --rm admin reviewer-directory add root --name 管理员 --role admin --phone <回拨号码>
+docker compose run --rm admin reviewer-directory add ann --name … --role employee --phone … --by root
+docker compose run --rm admin nonhuman-identity company-login check
+docker compose up -d --wait
+```
+
+先做三个应该失败的检查：没有令牌时返回 401；用 `LITELLM_MASTER_KEY` 调用时返回 401；`/key/generate` 返回 404。然后在 `.env` 写 `GATEWAY_BIND=<内网地址>`，再启动一次。
+
+## 4. 员工怎样使用
+
+```bash
+export ANTHROPIC_BASE_URL=https://ai.corp.example ANTHROPIC_MODEL=claude-sonnet
+export ANTHROPIC_AUTH_TOKEN=$(nonhuman-identity company-login token --issuer https://login.corp.example/realms/staff --client-id ai-gateway-cli)
+```
+
+浏览器打开公司的登录页，登录后回到终端。令牌只写到标准输出，不保存到文件。到期后重新运行。
+
+放行的接口：`/v1/messages`、`/v1/messages/count_tokens`、`/v1/chat/completions`、`/v1/models`。没有 `/v1/responses`，所以只支持这个接口的客户端不能使用。原因是 LiteLLM 不把其中内置 shell 工具的调用交给护栏。
+
+## 5. 停用一个人
+
+两种办法都在下一次请求时生效，不等令牌到期：
+
+```bash
+docker compose run --rm admin model-gateway gateway-key block --user ann --by <安全人员> --reason <原因>    # 可以恢复
+docker compose run --rm admin reviewer-directory deactivate ann --by root                                  # 离职
+```
+
+第一条命令会提示没有配置 LiteLLM。这里不需要配置：这套部署不接受 LiteLLM 自己的密钥。
+
+## 6. 日常
+
+- **登录服务或护栏停止时**：请求被拒绝，不会放行。数据库停止时会怎样，没有测试。
+- **日志**：LiteLLM 的用量日志有人员编号、模型和 Token 数，没有提示词和回答，保留 30 天。登录被拒绝的记录在 `data` 卷的 `audit.jsonl`，护栏的记录在 `events` 卷。
+- **备份**：`docker compose stop` 之后打包 `data` 和 `database` 卷，并另外保存 `LITELLM_SALT_KEY`。
+- **升级 LiteLLM**：同时修改 `compose.yaml` 中的版本和摘要，运行第 2 节第 5 步，再运行一次真实容器的测试。
+
+## 7. 已经验证和没有验证
+
+- 已验证（2026-12-27）：第三方镜像的摘要与镜像仓库接口的回答相同；`docker compose config` 能读取，缺少密钥时拒绝；登录命令、登录服务和认证插件，用本机的假身份提供方测试；认证插件的接口对照了 LiteLLM 1.115.1 的文档和源代码。
+- **没有验证：整套容器还没有启动过。** 测试已经写好：在 `tools/` 目录运行 `TEST_AI_GATEWAY=1 uv run pytest tests/integration/test_ai_gateway_deployment.py`。`.github/workflows/test-ai-gateway-weekly.yml` 每周运行它，跳过算失败。
+- 没有验证：真实的身份提供方、真实的模型提供方和员工的客户端。
+- 已知问题：LiteLLM 可以访问任意外部地址。在主机防火墙上只开放身份提供方和模型提供方。

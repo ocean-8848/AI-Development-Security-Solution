@@ -1,0 +1,331 @@
+"""K12 the login for the AI gateway: a person gets a short-lived token from the company provider, and LiteLLM accepts nothing else. The provider is a small real issuer on this machine."""
+import asyncio
+import base64
+import hashlib
+import importlib.util
+import json
+import sys
+import threading
+import time
+import types
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
+
+import httpx2
+import jwt
+import pytest
+import yaml
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from execution_control import stop_reasons
+from human_approval import reviewers
+from inspection_runtime.state_store import db
+from nonhuman_identity import company_login, company_login_command, gateway_login
+from tool_testing.people import seed
+from tool_testing.places import TOOLS
+
+CLIENT = "ai-gateway-cli"
+KEY, OTHER = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+
+
+class Issuer:
+    """Discovery, the public key, a login page that says yes at once, and a token endpoint for a public client: PKCE and no secret."""
+
+    def __init__(self):
+        self.codes, self.claims, outer = {}, {}, self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def answer(self, body, code=200, **headers):
+                self.send_response(code)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self):
+                url = urlsplit(self.path)
+                if url.path == "/.well-known/openid-configuration":
+                    return self.answer({"issuer": outer.url, "jwks_uri": f"{outer.url}/keys", "authorization_endpoint": f"{outer.url}/auth", "token_endpoint": f"{outer.url}/token",
+                                        "code_challenge_methods_supported": ["S256"]})
+                if url.path == "/keys":
+                    return self.answer({"keys": [{**jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True), "kid": "k1", "use": "sig"}]})
+                q = {k: v[0] for k, v in parse_qs(url.query).items()}
+                assert q["response_type"] == "code" and q["code_challenge_method"] == "S256" and "openid" in q["scope"].split()
+                outer.codes["c1"] = q
+                self.answer({}, 302, Location=f"{q['redirect_uri']}?{urlencode({'code': 'c1', 'state': q['state']})}")
+
+            def do_POST(self):
+                form = dict(parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+                q = outer.codes.pop(form.get("code"), None)
+                proof = base64.urlsafe_b64encode(hashlib.sha256(form.get("code_verifier", "").encode()).digest()).rstrip(b"=").decode()
+                if not q or (q["code_challenge"], q["redirect_uri"], q["client_id"]) != (proof, form["redirect_uri"], form["client_id"]) or "client_secret" in form:
+                    return self.answer({"error": "invalid_grant"}, 400)
+                self.answer({"id_token": outer.token(**{"nonce": q["nonce"], **outer.claims}), "access_token": "not-for-the-gateway"})
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+        threading.Thread(target=self.srv.serve_forever, args=(0.02,), daemon=True).start()
+
+    def token(self, key=KEY, **claims):
+        now = int(time.time())
+        t = {"iss": self.url, "sub": "s-dev", "aud": CLIENT, "iat": now, "exp": now + 600, "groups": ["all-staff"], **claims}
+        return jwt.encode({k: v for k, v in t.items() if v is not None}, key, "RS256", headers={"kid": "k1"})
+
+
+@pytest.fixture
+def idp(monkeypatch, tmp_path):
+    i = Issuer()
+    monkeypatch.setattr(company_login, "_providers", {})
+    f = tmp_path / "company-login.yaml"
+    f.write_text(yaml.safe_dump({"allow_http_localhost": True, "login": {
+        "issuer": i.url, "person": {"claim": "sub", "map": {"s-dev": "dev"}}, "roles": {"claim": "groups", "map": {"all-staff": "employee"}}, "gateway": {"client_id": CLIENT}}}), "utf-8")
+    monkeypatch.setenv("COMPANY_LOGIN", str(f))
+    seed("dev", "dev", "employee", "010-0000", "correct horse battery")
+    seed("root", "root", "admin", "010-0000", "correct horse battery")
+    yield i
+    i.srv.shutdown()
+    i.srv.server_close()
+
+
+@pytest.fixture
+def service(idp):
+    s = gateway_login.service(0)
+    threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
+    yield f"http://127.0.0.1:{s.server_port}"
+    s.shutdown()
+    s.server_close()
+
+
+def browser(url):
+    """What the browser of the person does with the address: it follows the provider back to this computer."""
+    threading.Thread(target=lambda: httpx2.get(url, follow_redirects=True, trust_env=False), daemon=True).start()
+
+
+def free():
+    s = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    s.server_close()
+    return s.server_port
+
+
+# ---------- the token: what counts and what does not ----------
+
+BAD = {  # case: (token, why it is refused)
+    "expired": (lambda i: i.token(iat=int(time.time()) - 900, exp=int(time.time()) - 300), "ExpiredSignature"),
+    "for another service": (lambda i: i.token(aud="company-web"), "签发给"),
+    "for another service too": (lambda i: i.token(aud=[CLIENT, "company-web"], azp=CLIENT), "签发给"),
+    "given to another client": (lambda i: i.token(azp="company-web"), "签发给"),
+    "other key": (lambda i: i.token(key=OTHER), "InvalidSignature"),
+    "other issuer": (lambda i: i.token(iss="https://login.evil.example"), "签发方"),
+    "lives a day": (lambda i: i.token(exp=int(time.time()) + 86400), "max_lifetime"),
+    "without an end": (lambda i: i.token(exp=None), "MissingRequiredClaim"),
+    "nobody we know": (lambda i: i.token(sub="s-stranger"), "没有对应的人员"),
+    "wrong group": (lambda i: i.token(groups=["dept-security"]), "没有确认"),
+    "no signature": (lambda i: jwt.encode({"iss": i.url, "sub": "s-dev", "aud": CLIENT}, "", "none"), "算法"),
+    "a virtual key": (lambda i: "sk-1234", "签发方"),
+    "nothing": (lambda i: "", "签发方"),
+}
+
+
+def test_a_token_of_the_company_is_one_person(idp):
+    assert gateway_login.gateway_user(idp.token())["id"] == "dev"
+
+
+@pytest.mark.parametrize("case", BAD)
+def test_every_other_token_is_refused(idp, case):
+    make, why = BAD[case]
+    with pytest.raises(company_login.OidcError, match=why):
+        gateway_login.gateway_user(make(idp))
+
+
+def test_a_person_who_left_is_refused_while_the_token_still_runs(idp):
+    token = idp.token()
+    assert gateway_login.gateway_user(token)
+    reviewers.deactivate("dev", "root", lambda who: [])
+    with pytest.raises(company_login.OidcError, match="已停用"):
+        gateway_login.gateway_user(token)
+
+
+def test_a_person_whose_gateway_keys_are_stopped_is_refused(idp):
+    """The same stop that `model-gateway gateway-key block` writes. tests/integration/test_ai_gateway_deployment.py uses the command itself."""
+    with db(stop_reasons.SCHEMA):
+        stop_reasons.add("gateway_user", "dev", "a leaked token")
+    with pytest.raises(company_login.OidcError, match="安全人员停用"):
+        gateway_login.gateway_user(idp.token())
+
+
+def test_without_a_gateway_in_the_configuration_nobody_gets_in(idp, monkeypatch, tmp_path):
+    raw = yaml.safe_load((tmp_path / "company-login.yaml").read_text())
+    del raw["login"]["gateway"]
+    (tmp_path / "other.yaml").write_text(yaml.safe_dump(raw))
+    monkeypatch.setenv("COMPANY_LOGIN", str(tmp_path / "other.yaml"))
+    with pytest.raises(company_login.OidcError, match="gateway"):
+        gateway_login.gateway_user(idp.token())
+
+
+@pytest.mark.parametrize("gateway", [{}, {"client_id": ""}, {"client_id": 7}, {"client_id": "x", "audience": "y"}, []])
+def test_a_wrong_gateway_section_is_an_error(idp, tmp_path, gateway):
+    raw = yaml.safe_load((tmp_path / "company-login.yaml").read_text())
+    raw["login"]["gateway"] = gateway
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump(raw))
+    with pytest.raises(company_login.OidcError):
+        company_login.load(tmp_path / "bad.yaml")
+
+
+# ---------- the command of the employee ----------
+
+def command(*words):
+    import argparse
+    p = argparse.ArgumentParser()
+    company_login_command.arguments(p)
+    a = p.parse_args(words)
+    return a.fn(a)
+
+
+def test_the_command_prints_only_the_token_and_the_gateway_takes_it(idp, monkeypatch, capsys):
+    monkeypatch.setattr(gateway_login.webbrowser, "open", browser)
+    assert command("token", "--issuer", idp.url, "--client-id", CLIENT, "--port", str(free())) == 0
+    got = capsys.readouterr()
+    assert gateway_login.gateway_user(got.out.strip())["id"] == "dev" and got.out.count("\n") == 1
+    assert "分钟" in got.err and got.out.strip() not in got.err
+
+
+@pytest.mark.parametrize("claims,why", [({"nonce": "of-another-login"}, "nonce"), ({"nonce": None}, "nonce"), ({"aud": "company-web"}, "签发给"), ({"exp": int(time.time()) + 86400}, "max_lifetime")])
+def test_a_token_that_is_not_from_this_login_is_not_shown(idp, monkeypatch, claims, why):
+    idp.claims = claims
+    with pytest.raises(company_login.OidcError, match=why):
+        gateway_login.obtain(idp.url, CLIENT, port=free(), show=browser)
+
+
+def test_an_answer_with_another_state_does_not_end_the_login(idp):
+    port, codes = free(), []
+
+    def attacked(url):
+        def go():
+            for q in ("code=evil&state=guess", "code=evil", "error=access_denied&state=guess", "state=%ff"):
+                codes.append(httpx2.get(f"http://127.0.0.1:{port}/callback?{q}", trust_env=False).status_code)
+            codes.append(httpx2.get(f"http://127.0.0.1:{port}/else", trust_env=False).status_code)
+            browser(url)
+        threading.Thread(target=go, daemon=True).start()
+    assert gateway_login.gateway_user(gateway_login.obtain(idp.url, CLIENT, port=port, show=attacked)[0])["id"] == "dev"
+    assert codes == [400, 400, 400, 400, 404]
+
+
+def test_a_login_that_nobody_finishes_ends(idp):
+    with pytest.raises(company_login.OidcError, match="没有完成"):
+        gateway_login.obtain(idp.url, CLIENT, port=free(), show=lambda url: None, wait=0.2)
+
+
+def test_the_provider_says_no(idp):
+    def no(url):
+        q = parse_qs(urlsplit(url).query)
+        browser(f"{q['redirect_uri'][0]}?{urlencode({'error': 'access_denied', 'state': q['state'][0]})}")
+    with pytest.raises(company_login.OidcError, match="access_denied"):
+        gateway_login.obtain(idp.url, CLIENT, port=free(), show=no)
+
+
+def test_the_provider_must_use_https(idp):
+    with pytest.raises(company_login.OidcError, match="https"):
+        gateway_login.obtain("http://login.corp.example", CLIENT, port=free(), show=lambda url: None)
+
+
+# ---------- the service beside LiteLLM ----------
+
+def test_the_service_answers_for_one_token(idp, service):
+    ask = lambda **k: httpx2.post(f"{service}/check", trust_env=False, **k)
+    assert ask(json={"token": idp.token()}).json() == {"user": "dev"}
+    r = ask(json={"token": idp.token(key=OTHER)})
+    assert r.status_code == 401 and "user" not in r.json() and r.json()["reason"]
+    for body in (b"", b"{", b"[]", b'{"token": 7}', b'{"token": "' + b"x" * 100_000 + b'"}'):
+        assert ask(content=body).status_code in (400, 401, 413)
+    assert httpx2.get(f"{service}/healthz", trust_env=False).status_code == 200
+    assert httpx2.get(f"{service}/check", trust_env=False).status_code == 404
+
+
+def test_a_broken_directory_is_no_yes(idp, service, monkeypatch):
+    def broken(token):
+        raise OSError("disk")
+    monkeypatch.setattr(gateway_login, "gateway_user", broken)
+    r = httpx2.post(f"{service}/check", json={"token": idp.token()}, trust_env=False)
+    assert r.status_code == 503 and "disk" not in r.text
+
+
+# ---------- the hook of LiteLLM ----------
+# The two classes stand in for litellm.proxy._types of 1.115.1, where the hook gets them. They take only the fields that this version has.
+
+class ProxyException(Exception):
+    def __init__(self, message, type, param, code):
+        self.message, self.code = message, int(code)
+
+
+class UserAPIKeyAuth:
+    def __init__(self, *, api_key, user_id, user_role, allowed_routes, rpm_limit):
+        self.api_key, self.user_id, self.user_role, self.allowed_routes = api_key, user_id, user_role, allowed_routes
+
+
+@pytest.fixture
+def hook(service, monkeypatch):
+    kinds = types.ModuleType("litellm.proxy._types")
+    kinds.ProxyException, kinds.UserAPIKeyAuth = ProxyException, UserAPIKeyAuth
+    client = types.ModuleType("httpx")  # LiteLLM has httpx, this environment has its successor with the same functions
+    client.AsyncClient, client.HTTPError = httpx2.AsyncClient, httpx2.HTTPError
+    for name, m in {"litellm": types.ModuleType("litellm"), "litellm.proxy": types.ModuleType("litellm.proxy"), "litellm.proxy._types": kinds, "httpx": client}.items():
+        monkeypatch.setitem(sys.modules, name, m)
+    monkeypatch.setenv("GATEWAY_LOGIN_URL", f"{service}/check")
+    settings = yaml.safe_load((TOOLS / "deploy/ai-gateway/config/litellm.yaml").read_text("utf-8"))["general_settings"]
+    module, _, name = settings["custom_auth"].partition(".")  # LiteLLM looks for the module beside its configuration
+    spec = importlib.util.spec_from_file_location(module, TOOLS / "deploy/ai-gateway/config" / f"{module}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return lambda key: asyncio.run(getattr(m, name)(request=None, api_key=key))
+
+
+def test_litellm_learns_which_person_asks(idp, hook):
+    token = idp.token()
+    who = hook(token)
+    assert (who.user_id, who.user_role, who.allowed_routes) == ("dev", "internal_user", ["llm_api_routes"])
+    assert token not in who.api_key and hook(idp.token(exp=int(time.time()) + 900)).api_key == who.api_key  # limits do not start again with the next token
+
+
+@pytest.mark.parametrize("case", BAD)
+def test_the_hook_refuses_what_the_service_refuses(idp, hook, case):
+    make, why = BAD[case]
+    with pytest.raises(ProxyException) as e:
+        hook(make(idp))
+    assert e.value.code == 401 and why in e.value.message
+
+
+def test_the_hook_refuses_a_person_who_left(idp, hook):
+    token = idp.token()
+    assert hook(token)
+    reviewers.deactivate("dev", "root", lambda who: [])
+    with pytest.raises(ProxyException) as e:
+        hook(token)
+    assert e.value.code == 401
+
+
+def test_the_hook_refuses_everybody_when_the_service_is_down(idp, hook, monkeypatch):
+    monkeypatch.setenv("GATEWAY_LOGIN_URL", f"http://127.0.0.1:{free()}/check")
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token())
+    assert e.value.code == 503
+
+
+@pytest.mark.parametrize("answer", [b"{}", b"[]", b"yes", b'{"user": ""}', b'{"user": 7}'])
+def test_the_hook_refuses_an_answer_that_names_nobody(idp, hook, monkeypatch, answer):
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *a):
+            pass
+    s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
+    monkeypatch.setenv("GATEWAY_LOGIN_URL", f"http://127.0.0.1:{s.server_port}/check")
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token())
+    s.shutdown()
+    assert e.value.code == 503
