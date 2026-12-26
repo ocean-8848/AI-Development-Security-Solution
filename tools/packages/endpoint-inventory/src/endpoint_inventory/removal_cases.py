@@ -82,7 +82,7 @@ def progress(case: str) -> dict:
     """Made anew from the reports every time: a computer that gets the component later joins, and one where it comes back is open again."""
     k = get(case)
     r, known, failed = impact_query.affected(k["ref"]), device_registry.devices(), report_store.failed_sources()
-    strange = collector_health.unconfirmed(known)
+    strange, open_ = collector_health.unconfirmed(known), {x["device"]: x["reason"] for x in r["unknown"]}
     with db(SCHEMA) as c:
         marks = {(m["device"], m["mark"]): m for m in rows(c.execute("SELECT * FROM removal_marks WHERE case_id=?", (case,)))}
         reach = {x["person"]: x["contact"] for x in rows(c.execute("SELECT person, contact FROM inventory_contacts"))}
@@ -94,7 +94,7 @@ def progress(case: str) -> dict:
     out = []
     for device, found in sorted(by_device.items()):
         here = [x for x in found if not x["removed"]]
-        why = _clean(known[device], k["created"], failed.get(device, []))
+        why = _clean(known[device], k["created"], failed.get(device, [])) or (open_.get(device, "") if device not in strange else "")  # the answer says that nobody knows, so it is not clean
         state = "present" if any(x["state"] == "present" for x in here) else "unsure" if here or why else "unconfirmed" if device in strange else "cleared"
         note = here[0]["note"] if here and state == "unsure" else {"unsure": why, "unconfirmed": r["next"]}.get(state, "")
         seen = max(timestamp(x["last_seen"] + ":00+00:00") for x in found)
@@ -107,7 +107,7 @@ def progress(case: str) -> dict:
                     "notified": now_iso(told["at"])[:16] if told else "", "acknowledged": now_iso(at("acknowledged")["at"])[:16] if at("acknowledged") else "",
                     "credentials": "" if not changed else "更换以后又发现了这个组件，要再换一次" if early else MARKS[changed["mark"]], "credentials_done": bool(changed) and not early, "todo": k["todo"]})
     unknown = [x for x in r["unknown"] if x["device"] not in by_device]
-    return {**k, "devices": out, "unknown": unknown, "next": r["next"]}
+    return {**k, "devices": out, "unknown": unknown, "next": r["next"], "note": r["note"]}
 
 
 def is_open(x: dict) -> bool:
@@ -192,6 +192,8 @@ def text(p: dict, names: bool) -> str:
            f"已通知 {sum(bool(x['notified']) for x in d)}，已确认收到 {sum(bool(x['acknowledged']) for x in d)}，凭证已处理 {sum(x['credentials_done'] for x in d)}"]
     if p["next"]:
         out.append(f"下一步：{p['next']}")
+    if p["note"]:
+        out.append(f"说明：{p['note']}")
     for x in d if names else []:
         out.append(f"{ {'present': '⛔', 'unsure': '🟡', 'unconfirmed': '🟡', 'cleared': '✅'}[x['state']]} {STATE[x['state']]}  {x['person']}  {x['device']}  {x['component']}  通知 {x['notified'] or '没有'}  确认 {x['acknowledged'] or '没有'}  凭证 {x['credentials'] or '没有填写'}"
                    + (f"  {x['why']}" if x["why"] and x["state"] != "unconfirmed" else ""))

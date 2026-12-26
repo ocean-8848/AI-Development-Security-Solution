@@ -45,7 +45,7 @@ def unique_object(items):
 def identity(name, config):
     """(name, version) of an MCP server: the package and its version, the same on every computer. Without a package: the name of the server
     and a digest of what it starts or calls. Keys, headers and the environment belong to one computer, so they are not in it."""
-    if package := package_of(config):
+    if (package := package_of(config)) and package[1]:
         eco, pkg, version = package
         return label(package_name(eco, pkg), sha(pkg)), version or 'unpinned'
     return label(name, sha(name)), sha(canonical({k: config[k] for k in ('command', 'args', 'url', 'httpUrl', 'type') if k in config}))

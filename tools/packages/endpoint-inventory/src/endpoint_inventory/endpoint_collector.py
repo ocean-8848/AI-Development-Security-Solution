@@ -26,11 +26,11 @@ from urllib.parse import urlsplit
 
 from inspection_runtime.tree_fingerprint import git_programs, tree_digest
 from security_policies import client_settings
-from security_policies.package_reference import package_name, package_of, published
+from security_policies.package_reference import package_name, packages_of, published
 from security_policies.provider_catalog import BASE_VARS, CREDENTIAL_FILES, KEY_VARS, RC_FILES, assignments, provider_key, stored_credentials
 
 REPORT_VERSION = 1
-COLLECTOR_VERSION = "1.1.0"  # a new number for every change that goes to the computers: the central service counts computers by it
+COLLECTOR_VERSION = "1.2.0"  # a new number for every change that goes to the computers: the central service counts computers by it
 MAX_FILES, MAX_BYTES = 5_000, 200_000_000  # of one component
 # Where things are, for each platform. A new platform is a new entry here; the rest of the file stays the same
 PLACES = {
@@ -42,6 +42,8 @@ PLACES = {
 USER_NPM = [".npm-global/lib/node_modules", ".nvm/versions/node/*/lib/node_modules", ".local/share/fnm/node-versions/*/installation/lib/node_modules", ".bun/install/global/node_modules"]
 USER_PYTHON = ["Library/Python", ".local/lib", ".local/share/uv/tools", ".local/pipx/venvs"]
 EXTENSIONS = {"VS Code": ".vscode/extensions", "Cursor": ".cursor/extensions", "Windsurf": ".windsurf/extensions"}
+OTHER_EDITORS = "other editors:extensions"  # VS Code Insiders, VSCodium, a remote server and others keep theirs in the same way, in a directory of their own
+HIDDEN = "package-not-read"  # the problem of an item that starts a package that its name does not say
 SHELL_FILES = [*RC_FILES, ".codex/auth.json"]
 RULES_FILE = "secure_coding_standard.yaml"  # deploy/install-standard.sh puts it next to CLAUDE.md
 BLOCK = re.compile(r"<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->", re.S)
@@ -54,7 +56,7 @@ def fixed_sources(platform: str, shared: bool) -> set[str]:
     """The places that the report of every computer names, whatever is installed. The central service compares: a place that is not named was not read."""
     if shared:
         return {f"{kind}:{p}" for kind in ("npm", "python", "brew") for p in PLACES.get(platform, {}).get(kind, [])}
-    return {"clients", "Claude Code:plugins", "npx", *(f"{x}:extensions" for x in EXTENSIONS), *(f"shell:{rc}" for rc in SHELL_FILES), *(f"credential:~/{p}" for p in CREDENTIAL_FILES), *(f"npm:~/{p}" for p in USER_NPM),
+    return {"clients", "Claude Code:plugins", "npx", OTHER_EDITORS, *(f"{x}:extensions" for x in EXTENSIONS), *(f"shell:{rc}" for rc in SHELL_FILES), *(f"credential:~/{p}" for p in CREDENTIAL_FILES), *(f"npm:~/{p}" for p in USER_NPM),
             *(f"python:~/{p}" for p in USER_PYTHON), *(f"{c.name}:~/{p}" for c in client_settings.CLIENTS for p in (*c.user, *c.skills))}
 
 
@@ -175,12 +177,17 @@ def servers(c: Collection, client: str, found: list[tuple[str, dict, str]], path
         # The same identity as component_inventory.py: the package and its version, and apart from it how this computer is set up
         what = {k: x[k] for k in ("command", "args", "url", "httpUrl", "type") if k in x}
         setup = sha(canonical(what))
-        package = package_of(x)
+        packages = packages_of(x)[0]
+        package = packages[0] if packages else None
+        problem = HIDDEN if any(not published(p[1]) for p in packages) else ""  # so the central service does not say "no" about a package on this computer
+        for eco, more, version in packages[1:]:
+            if published(more):  # it comes with the server and runs with it
+                c.add(client, "package", package_name(eco, more), path, version=version or "unpinned", scope="project" if project else scope, source=source, project=project)
         if package and published(package[1]):
-            c.add(client, "mcp", package_name(package[0], package[1]), path, version=package[2] or "unpinned", config=setup, scope="project" if project else scope, source=source, project=project)
+            c.add(client, "mcp", package_name(package[0], package[1]), path, version=package[2] or "unpinned", config=setup, scope="project" if project else scope, source=source, project=project, problem=problem)
         else:
             url = str(x.get("url") or x.get("httpUrl") or next((a for a in map(str, x.get("args") or []) if package and "://" in a), ""))
-            c.add(client, "mcp", name, path, version=setup[:16], digest=setup, config=setup, scope="project" if project else scope, source=source or (f"host:{host_of(url)}" if url else "local"), project=project)
+            c.add(client, "mcp", name, path, version=setup[:16], digest=setup, config=setup, scope="project" if project else scope, source=source or (f"host:{host_of(url)}" if url else "local"), project=project, problem=problem)
 
 
 def claude_plugins(c: Collection) -> None:
@@ -217,11 +224,12 @@ def opencode_plugins(c: Collection, s: client_settings.Setting) -> None:
     for x in s.data.get("plugins") or s.data.get("plugin") or []:
         spec = x.get("package") if isinstance(x, dict) else x[0] if isinstance(x, list) and x else x
         if isinstance(spec, str):
+            spec = re.sub(r"^@?[^@\s]+@npm:", "", spec)  # another name for this package
             m = re.fullmatch(r"(@?[^@]+)(?:@(.+))?", spec)
             if m and published(m[1]) and not spec.startswith((".", "/", "file:")):
                 c.add("OpenCode", "plugin", package_name("npm", m[1]), s.path, version=m[2] if m[2] and published(m[2]) else "unpinned", scope=s.scope)
             else:  # an address or a path: its last part without a query
-                c.add("OpenCode", "plugin", re.sub(r"[^\w.-].*", "", spec.rsplit("/", 1)[-1]) or "unnamed", s.path, scope=s.scope, source=f"host:{host_of(spec)}" if "://" in spec else "local")
+                c.add("OpenCode", "plugin", re.sub(r"[^\w.-].*", "", spec.rsplit("/", 1)[-1]) or "unnamed", s.path, scope=s.scope, source=f"host:{host_of(spec)}" if "://" in spec else "local", problem=HIDDEN)
 
 
 # ---------- addresses and keys ----------
@@ -292,18 +300,33 @@ def credentials(c: Collection) -> None:
 # ---------- extensions and packages ----------
 
 def extensions(c: Collection) -> None:
+    def read(client: str, root: Path, editor: bool = True) -> None:
+        for d in sorted(root.iterdir()):
+            f = d / "package.json"
+            if d.name.startswith(".") or not is_there(f):
+                continue
+            try:
+                m = _json(f)
+                if not editor and "publisher" not in m and "vscode" not in str(m.get("engines")):
+                    continue  # another program that has extensions too
+                if not all(isinstance(m.get(k), str) and re.fullmatch(r"[\w.-]+", m[k]) for k in ("publisher", "name")):
+                    raise ValueError("no-name")
+                c.add(client, "extension", f"{m['publisher']}.{m['name']}".lower(), d, version=m.get("version"))
+            except (OSError, ValueError, RecursionError):
+                c.add(client, "extension", d.name, d, problem="invalid-manifest")
+
+    def others() -> None:
+        for d in sorted(c.home.iterdir()):
+            try:
+                there = d.name.startswith(".") and f"{d.name}/extensions" not in EXTENSIONS.values() and is_there(d / "extensions") and (d / "extensions").is_dir()
+            except PermissionError:
+                continue  # what this person cannot open, an editor of this person cannot open either
+            if there:
+                read(d.name[1:61], d / "extensions", False)
+
     for client, place in EXTENSIONS.items():
-        def read(root=c.home / place, client=client) -> None:
-            for d in sorted(root.iterdir()):
-                f = d / "package.json"
-                if d.name.startswith(".") or not f.is_file():
-                    continue
-                try:
-                    m = _json(f)
-                    c.add(client, "extension", f"{m['publisher']}.{m['name']}".lower(), d, version=m.get("version"))
-                except (OSError, ValueError, KeyError):
-                    c.add(client, "extension", d.name, d, problem="invalid-manifest")
-        c.source(f"{client}:extensions", c.home / place, read)
+        c.source(f"{client}:extensions", c.home / place, lambda x=client, r=c.home / place: read(x, r))
+    c.source(OTHER_EDITORS, c.home, others)
 
 
 def npm_packages(c: Collection, root: Path, client: str = "npm", only: set[str] | None = None) -> None:
@@ -312,7 +335,10 @@ def npm_packages(c: Collection, root: Path, client: str = "npm", only: set[str] 
         if d.name.startswith(".") or not (d / "package.json").is_file() or (only is not None and name not in only):
             continue
         try:
-            c.add(client, "package", package_name("npm", name), d, version=_json(d / "package.json").get("version"), scope="global")
+            m = _json(d / "package.json")
+            real = str(m.get("name"))  # another one than the directory when it was installed under another name. Both can be the one that somebody looks for
+            for x in sorted({name, real if published(real) and real != "None" else name}):
+                c.add(client, "package", package_name("npm", x), d, version=m.get("version"), scope="global")
         except (OSError, ValueError):
             c.add(client, "package", package_name("npm", name), d, scope="global", problem="invalid-manifest")
 

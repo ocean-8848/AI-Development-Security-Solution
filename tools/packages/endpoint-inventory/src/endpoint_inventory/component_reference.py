@@ -1,6 +1,7 @@
 """K02 What a person asks for: the text of `affected` and `removal start`, and whether "nothing found" may be read as "on no computer".
 
-One rule: only when the text says what it is, in a form that the inventory itself writes. A fingerprint that nobody reported can belong to a package, which is reported without one. An address, an unknown prefix, a name with spaces, a bare name or `extension:` can mean something that was found under another name
+One rule: only when the text says what it is, by a name that somebody else than the user of the computer gave: a registry, a marketplace, a publisher, the inventory's own list of clients.
+The name of an MCP server and the directory of a Skill are what the user wrote, and a server that npx or uvx starts is stored under its package. They find something, and their silence says nothing. A fingerprint that nobody reported can belong to a package, which is reported without one. An address, an unknown prefix, a name with spaces, a bare name or `extension:` can mean something that was found under another name
 or in a place that nobody read, such as a browser. Then the answer is "not known" and not "no"."""
 from __future__ import annotations
 
@@ -9,7 +10,8 @@ from dataclasses import dataclass
 from urllib.parse import unquote
 
 from . import browser_extensions, version_ranges
-from .client_catalog import LOCAL_MARKERS
+from .client_catalog import LOCAL_MARKERS, MCP_READ
+from .endpoint_collector import HIDDEN
 
 REGISTRIES = ("npm", "pypi", "brew")
 EXACT = {"mcp", "skill", "client", "endpoint", "package", "editor", "credential", "key"}  # says what it is, so `name@word` is no extension
@@ -26,6 +28,11 @@ EDITOR = re.compile(r"[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9._-]*", re.I)  # publis
 
 BROWSER, DISPLAY = "采集器不读浏览器插件", "不能按显示名称查浏览器和编辑器的插件"
 NOT_SAID, NO_DIGEST, CLIENT, PLUGIN = "没有写清楚查的是什么", "设备上可能有它，但没有它的内容指纹", "采集器不找这个客户端", "插件要写成 plugin:市场/名称"
+OWN_NAME = "MCP 服务和 Skill 的名称是使用者自己写的，设备上可能有它，但用了别的名称"
+_PACKAGES = f"“没有”只包括：全局安装的包、npx 启动过的包、OpenCode 的插件，以及这些客户端的 MCP 配置中的包：{'、'.join(sorted(MCP_READ))}。其他客户端的配置、项目目录中的依赖、脚本启动的包没有读"
+COVERS = {"package": _PACKAGES, "editor": "“没有”只包括主目录中 VS Code、Cursor、Windsurf 和其他编辑器的 .<编辑器>/extensions。便携版和用 --extensions-dir 指定的目录没有读",
+          "plugin": "“没有”只包括 Claude Code 和 OpenCode 的插件", "client": "“没有”只包括采集器认识的客户端，看的是主目录中的配置", "endpoint": "“没有”只包括采集器认识的客户端的配置和 shell 的启动文件",
+          "key": "“没有”只包括采集器认识的配置文件", "credential": "“没有”只包括采集器认识的凭证文件"}
 
 
 @dataclass(frozen=True)
@@ -35,9 +42,15 @@ class Question:
     version: str | None  # or a range
     extensions: dict[str, str | None]  # each way to read it as an extension of a browser, with the version or range
     silent: str = ""  # why the silence of a collector is no answer. "": it is one
-    unsaid: bool = False  # it does not say what it is. A component of this name that was found says it
-    strange: bool = False  # no component of Fleet has a name of this form, so only a collector can have found one
+    unsaid: bool = False  # it does not say what it is. One that was found on a computer says nothing about the others
     extension: bool = False  # the person wrote that it is an extension
+    covers: str = ""  # where the collector looks, so what "no" is about
+
+    def can_be(self, item: dict) -> bool:
+        """Whether something that could not be read, see report_store.unreadable(), can be what the person asks for."""
+        if self.how == "digest":
+            return not item["digest"] and item["kind"] in ("skill", "plugin")
+        return item["problem"] == HIDDEN and self.covers in (_PACKAGES, COVERS["plugin"]) or item["problem"] == "invalid-manifest" and item["kind"] == "extension" and self.covers == COVERS["editor"]
 
 
 def _component(text: str) -> tuple[str, str]:
@@ -102,10 +115,13 @@ def read(ref: str) -> Question:
         silent = CLIENT
     elif extensions and not kinds & EXACT and not VERSION.fullmatch(word):
         silent = "" if "plugin" in kinds and COMMIT.fullmatch(word) else PLUGIN if "plugin" in kinds else BROWSER
+    if not silent and ("skill" in kinds or "mcp" in kinds and not (registry or scoped)):
+        silent = OWN_NAME
     unsaid = not certain and (strange or not (kinds - {"extension"} or registry or scoped))
     if "browser" in kinds or not name:  # it can be nothing else
-        return Question("name", (next(iter(extensions), f"browser:{rest}"),), None, extensions, silent or BROWSER, unsaid and not extensions, True, True)
+        return Question("name", (next(iter(extensions), f"browser:{rest}"),), None, extensions, silent or BROWSER, unsaid and not extensions, True)
     names = [name]
     if not registry and re.fullmatch(_PART, name) and not kinds - {"mcp", "package"} and _pypi(name) != name.lower():
         names.append(f"pypi:{_pypi(name)}")  # PyPI has one spelling for Some_Pkg and some.pkg
-    return Question("name", tuple(names), version or None, extensions, silent, unsaid, strange, "extension" in kinds)
+    covers = "package" if registry or scoped else next((k for k in COVERS if k in kinds), "editor" if "extension" in kinds else "")
+    return Question("name", tuple(names), version or None, extensions, silent, unsaid, "extension" in kinds, COVERS.get(covers, ""))

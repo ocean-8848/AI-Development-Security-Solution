@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from endpoint_inventory import component_reference, device_registry, fleetdm_sightings, impact_query, investigation_view, removal_cases, risk_trends, snapshot_history
+from endpoint_inventory import component_reference, device_registry, endpoint_collector, fleetdm_sightings, impact_query, investigation_view, removal_cases, risk_trends, snapshot_history
 from inspection_runtime.state_store import now_iso
 from tool_testing.places import TOOLS
 from tool_testing.scenes.endpoint_inventory import data, fleet, item, run  # noqa: F401 - a fixture
@@ -333,6 +333,25 @@ def test_the_changes_of_a_newer_result_say_that_it_is_gone(ticket, tmp_path, cap
     assert after(ticket) == ("verified", "本次消失", "本次未见")
 
 
+def test_every_table_that_saw_it_has_to_answer_again(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(snapshot_history.reviewers, "require", lambda *a, **k: None)
+    monkeypatch.setattr(snapshot_history.reviewers, "here", lambda *a, **k: "sec")
+    bring(tmp_path, capsys, [chrome("W-1", 9)], [row("W-1", ago=9, type="browser_extension", identifier=EXT, source="edge", version="1")], expected=["W-1"], ago=8)
+    ticket = snapshot_history.assign("W-1", KEY, "ops", "2030-01-01")
+    for i, one in enumerate(([no_chrome("W-1", 7)], [row("W-1", ago=5)])):
+        bring(tmp_path, capsys, one, expected=["W-1"], snapshots=COMPLETE, ago=6 - 2 * i)
+        assert after(ticket) == ("unknown", "待补查", "待补查") if not i else snapshot_history.retest(ticket, "sec") == "unknown", "only one table has answered in this batch"
+    bring(tmp_path, capsys, [no_chrome("W-1", 2)], [row("W-1", ago=2)], expected=["W-1"], snapshots=COMPLETE, ago=1)
+    assert snapshot_history.retest(ticket, "sec") == "verified"
+
+
+def test_a_computer_that_was_revoked_is_not_made_present_by_fleet(fleet, tmp_path, capsys):  # noqa: F811
+    fleet.send(data("M-1", [item(**ON_CURSOR)], 5))
+    device_registry.revoke("M-1", "adm")
+    bring(tmp_path, capsys, [row("M-1", ago=1, **MAIL)], expected=ALL)
+    assert rows("npm:postmark-mcp") == [("M-1", "unsure", "确定")]
+
+
 def test_an_item_of_fleet_without_a_table_is_never_gone():
     report = dict(devices={"W-1": "complete"}, fleet={"W-1": {"ai_tools": now_iso()}})
     assert not fleetdm_sightings.absent(report, dict(device="W-1", source="fleet"))
@@ -402,6 +421,13 @@ def test_an_identifier_that_is_like_a_name_with_a_version(fleet, tmp_path, capsy
         assert rows(ref) == [("M-1", "present", "确定")] and set(unknown(ref)) == {"M-2", "M-3"}
 
 
+@pytest.mark.parametrize("address", ["https://store.example/addon/%7B{}%7D/", "https://store.example/addon/helper%40corp.example?hl=zh"])
+def test_an_identifier_that_is_encoded_in_an_address(fleet, tmp_path, capsys, address):  # noqa: F811
+    identifier = GUID if "7B" in address else "helper@corp.example"
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", identifier=identifier, source="firefox", version="1.2")], expected=ALL)
+    assert rows(address.format(GUID)) == [("M-1", "present", "确定")]
+
+
 def test_another_version_of_an_extension_of_firefox(tmp_path, capsys):
     bring(tmp_path, capsys, [row("W-1", type="browser_extension", identifier="helper@corp.example", source="firefox", version="1.2")])
     q = impact_query.affected("helper@corp.example@2.0")
@@ -411,10 +437,11 @@ def test_another_version_of_an_extension_of_firefox(tmp_path, capsys):
 def test_what_says_what_it_is_gets_a_no(fleet):  # noqa: F811
     for d in ALL:
         fleet.send(data(d, []))
-    for ref in ("npm:mail@1.0.0-beta.rc", "npm:mail", "NPM:mail", "npm: mail", "package:npm:mail", "npm:@corp/mail", "@corp/mail", "@corp/mail@1.0.0-beta.rc", "pypi:Some_Pkg", "pypi:mail>=1.0,<2.0", "brew:mail", "mcp:mail@0a1b2c3d4e5f", "mcp:mail@next",
-                "mcp:mail@^1.0", "skill:pdf", "plugin:market/formatter", "plugin:market/formatter@1.2.0", "plugin:formatter@0a1b2c3d4e5f", "editor:corp.helper", "editor:corp.helper@1.2.0", "client:Claude Code", "client:cursor", "endpoint:api.example.com"):
+    for ref in ("npm:mail@1.0.0-beta.rc", "npm:mail", "NPM:mail", "npm: mail", "package:npm:mail", "npm:@corp/mail", "@corp/mail", "@corp/mail@1.0.0-beta.rc", "pypi:Some_Pkg", "pypi:mail>=1.0,<2.0", "brew:mail", "mcp:npm:mail", "mcp:@corp/mail",
+                "plugin:market/formatter", "plugin:market/formatter@1.2.0", "plugin:formatter@0a1b2c3d4e5f", "editor:corp.helper", "editor:corp.helper@1.2.0", "client:Claude Code", "client:cursor", "endpoint:api.example.com"):
         q = impact_query.affected(ref)
-        assert impact_query.code(q) == 0 and q["note"] == "", ref
+        assert impact_query.code(q) == 0 and "“没有”只包括" in q["note"], ref
+    assert "--extensions-dir" in impact_query.affected("editor:corp.helper")["note"], "which editors the answer is about"
 
 
 ID_FORMS = ["{}", "chrome:{}", "edge:{}", "Brave: {}", "firefox:{}", "edge  extension browser:{}", "extension:edge:{}", "plugin:{}", "https://store.example/detail/{}", "https://store.example/detail/helper/{}?hl=zh#top", "store.example/detail/{}/", "{}/",
@@ -445,7 +472,7 @@ def test_fleet_has_seen_it_whatever_the_person_calls_it(fleet, tmp_path, capsys,
 
 
 @pytest.mark.parametrize("ref", ["mail", "mail@1.0.16", "mail@v2", "mail@^1.0", "corp/mail", "Grammarly", "Monica.ai", "extension:Monica.ai", "extension:corp.helper@1.2.0", "editor:Copilot", "nmp:mail", "pkg:npm/mail@1.0.0", "npm/mail", "npm:corp/mail", "mcp:npm/mail",
-                                 "https://www.npmjs.com/package/mail", "www.npmjs.com/package/mail", "github.com/corp/mail", "localhost:8080", "mcp:My Server", "client:vscode", "plugin:formatter@market", "brew:python@3.12", "unnamed-0a1b2c3d", "\u63d2\u4ef6"])
+                                 "https://www.npmjs.com/package/mail", "www.npmjs.com/package/mail", "github.com/corp/mail", "localhost:8080", "mcp:My Server", "client:vscode", "plugin:formatter@market", "mcp:mail", "mcp:mail@1.0.16", "mcp:mail@0a1b2c3d4e5f", "mcp:mail@next", "mcp:mail@^1.0", "MCP: mail", "package:mcp:mail", "skill:pdf", "skill:pdf@1.0.0", "brew:python@3.12", "unnamed-0a1b2c3d", "\u63d2\u4ef6"])
 def test_a_text_that_does_not_say_what_it_is_gets_no_pass(fleet, monkeypatch, ref):  # noqa: F811
     for d in ALL:
         fleet.send(data(d, []))
@@ -455,14 +482,15 @@ def test_a_text_that_does_not_say_what_it_is_gets_no_pass(fleet, monkeypatch, re
     assert removal_cases.code(removal_cases.progress(removal_cases.start(ref, "", "sec"))) == 1
 
 
-def test_a_component_that_was_found_says_what_a_bare_name_means(fleet):  # noqa: F811
+def test_a_name_that_was_found_on_one_computer_says_nothing_about_the_others(fleet):  # noqa: F811
     fleet.send(data("M-1", [item("npm:mail", "1.0.0"), item("my:server", "0a1b2c3d4e5f0a1b"), item("pypi:some-pkg", "1.0", "package"), item("market/formatter", "1.0.0", "plugin")]))
     for d in ("M-2", "M-3"):
         fleet.send(data(d, []))
     for ref in ("mail", "mail@1.0.0", "my:server", "mcp:my:server", "Some_Pkg", "package:Some.Pkg", "PyPI:Some_Pkg", "formatter", "market/formatter"):
-        assert rows(ref) == [("M-1", "present", "确定")] and unknown(ref) == {}, ref
+        said = ref in ("package:Some.Pkg", "PyPI:Some_Pkg")
+        assert rows(ref) == [("M-1", "present", "确定")] and set(unknown(ref)) == (set() if said else {"M-2", "M-3"}), ref
     q = impact_query.affected("mail@2.0.0")
-    assert impact_query.code(q) == 0 and q["other_versions"] == ["1.0.0"]
+    assert impact_query.code(q) == 1 and q["other_versions"] == ["1.0.0"]
     q = impact_query.affected("plugin:formatter@market")
     assert impact_query.code(q) == 1 and q["rows"][0]["name"] == "market/formatter", "a market is no version, so another version does not say no"
 
@@ -539,3 +567,149 @@ def test_many_rows_that_cannot_be_judged(tmp_path, capsys):
     began = time.process_time()
     _, r, _ = bring(tmp_path, capsys, guesses)
     assert len(r["problems"]) == 9000 and time.process_time() - began < 3
+
+
+# ---------- from the files of a computer to the answer ----------
+
+def put(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data if isinstance(data, str) else json.dumps(data))
+
+
+@pytest.fixture
+def real(fleet, tmp_path):  # noqa: F811
+    """M-1 reports what the real collector finds in a home directory. The others have nothing."""
+    home = tmp_path / "home/p"
+    home.mkdir(parents=True)
+
+    def send(files, ago=0.0):
+        for name, content in files.items():
+            put(home / name, content)
+        found = endpoint_collector.collect_home(home, home / "none", {})
+        r = data("M-1", [], ago)
+        r["accounts"][0] = found
+        assert fleet.send(r).json()["invalid"] == 0
+        for d in ("M-2", "M-3"):
+            if not ago:
+                fleet.send(data(d, []))
+        return found
+    return send
+
+
+def servers(**x):
+    return {".cursor/mcp.json": {"mcpServers": x}}
+
+
+NPX = lambda *args: dict(command="npx", args=list(args))
+LOCAL = dict(command="/opt/x", args=[])
+
+
+def test_the_name_that_a_person_gave_to_a_server_gets_no_pass(real, tmp_path, capsys, monkeypatch):
+    real(servers(github=NPX("-y", "@modelcontextprotocol/server-github"), mail=NPX("-y", "postmark-mcp@1.0.16")))
+    monkeypatch.setattr(removal_cases.reviewers, "require", lambda *a, **k: None)
+    for ref in ("mcp:github", "mcp:mail", "mcp:mail@1.0.16", "github", "mail"):
+        q = impact_query.affected(ref)
+        assert impact_query.code(q) == 1 and "M-1" in unknown(ref) and impact_query.as_check(q)["result"] != "pass" and "npm:" in q["note"], ref
+        assert removal_cases.code(p := removal_cases.progress(removal_cases.start(ref, "", "sec"))) == 1 and "npm:" in removal_cases.text(p, False)
+    bring(tmp_path, capsys, [row("M-1", **MAIL)], expected=ALL)
+    assert impact_query.code(impact_query.affected("mcp:mail")) == 1 and rows("npm:postmark-mcp@1.0.16") == [("M-1", "present", "确定")] and unknown("npm:postmark-mcp") == {}
+
+
+def test_a_server_of_the_same_name_elsewhere_does_not_make_it_clean(real, fleet):  # noqa: F811
+    real(servers(github=NPX("-y", "server-github")))
+    fleet.send(data("M-2", [item("github", "0a1b2c3d4e5f0a1b", digest="0a1b2c3d4e5f0a1b" * 4)], sources=None) | dict(collected=now_iso(time.time() + 1)))
+    for ref in ("mcp:github", "github"):
+        assert rows(ref) == [("M-2", "present", "确定")] and "M-1" in unknown(ref)
+
+
+def test_a_skill_or_a_local_server_has_a_fingerprint_and_no_version(real):
+    found = real(servers(local=LOCAL) | {".claude/skills/pdf/SKILL.md": "x"})
+    digest = {x["kind"]: x["digest"] for x in found["items"] if x["digest"]}
+    for name, kind in (("skill:pdf", "skill"), ("mcp:local", "mcp")):
+        for version in ("1.2.0", "v2", "0a1b2c3"):
+            q = impact_query.affected(f"{name}@{version}")
+            assert [(x["state"], x["match"][:2]) for x in q["rows"]] == [("unsure", "可能")] and impact_query.code(q) == 1, (name, version)
+        assert rows(f"{name}@{digest[kind]}") == rows(f"{name}@{digest[kind][:16]}") == [("M-1", "present", "确定")]
+        assert rows(f"{name}@{'0' * 16}") == [] and impact_query.affected(digest[kind])["unknown"] == []
+
+
+@pytest.mark.parametrize("server", [NPX("-y", "--token", "SECRETTOK", "pkg@1.0.0"), NPX("-t", "SECRETTOK", "pkg"), NPX("https://registry.example/pkg/-/pkg-1.0.0.tgz"), NPX("-p", "other@1.0.0", "--odd", "pkg", "x"),
+                                    dict(command="uvx", args=["--from", "git+https://x.example/pkg", "pkg"])])
+def test_a_package_that_the_start_command_hides_is_not_a_no(real, tmp_path, capsys, monkeypatch, server):
+    text = json.dumps(real(servers(tool=server)))
+    assert "secrettok" not in text.lower()
+    for ref in ("npm:pkg", "pypi:pkg", "package:pkg", "npm:@corp/pkg", "@corp/pkg"):
+        assert impact_query.code(impact_query.affected(ref)) == 1 and set(unknown(ref)) == {"M-1"} and "cursor/mcp.json" in unknown(ref)["M-1"], ref
+    assert unknown("editor:corp.helper") == {} == unknown("client:Claude Code")
+    _, r, _ = bring(tmp_path, capsys, [row("M-1", type="mcp_server", name="tool", source="cursor", command=server["command"], args=json.dumps(server["args"]))], expected=ALL)
+    assert "secrettok" not in json.dumps(r).lower()
+
+
+def test_every_package_that_a_server_brings_is_found(real):
+    real(servers(a=NPX("-p", "other@1.0.0", "-ppkg@1.0.0", "x"), b=dict(command="uvx", args=["--with", "extra==2.0", "main==1.0"])))
+    for ref in ("npm:other@1.0.0", "npm:pkg@1.0.0", "pypi:main", "pypi:extra==2.0"):
+        assert rows(ref) == [("M-1", "present", "确定")], ref
+    assert unknown("npm:nothing") == {}
+
+
+def test_a_package_under_another_name(real):
+    real(servers(a=NPX("-y", "nice@npm:postmark-mcp@1.0.16")) | {".npm/_npx/a/package.json": {"dependencies": {"good": "npm:bad@1.0.0"}}, ".npm/_npx/a/node_modules/good/package.json": {"name": "bad", "version": "1.0.0"}})
+    for ref in ("npm:postmark-mcp@1.0.16", "npm:bad@1.0.0", "npm:good"):
+        assert rows(ref) == [("M-1", "present", "确定")], ref
+
+
+HELPER = dict(publisher="Corp", name="Helper", version="1.0.0")
+
+
+@pytest.mark.parametrize("folder", [".vscode/extensions", ".vscode-insiders/extensions", ".vscode-oss/extensions", ".vscode-server/extensions", ".new-editor/extensions"])
+def test_every_editor_that_keeps_its_extensions_in_the_home_directory(real, folder):
+    real({f"{folder}/corp.helper-1.0.0/package.json": HELPER}, 1)
+    assert rows("editor:corp.helper") == [("M-1", "present", "确定")]
+
+
+@pytest.mark.parametrize("manifest", ["{broken", {"name": "helper", "engines": {"vscode": "^1.0.0"}}, {"publisher": None, "name": "helper"}, []])
+@pytest.mark.parametrize("folder", [".cursor/extensions", ".vscode-insiders/extensions"])
+def test_an_extension_that_does_not_say_its_name_is_not_a_no(real, folder, manifest):
+    real({f"{folder}/corp.helper-1.0/package.json": manifest if isinstance(manifest, str) else json.dumps(manifest)})
+    assert set(unknown("editor:corp.helper")) == {"M-1"} and impact_query.code(impact_query.affected("editor:corp.helper")) == 1 and unknown("npm:mail") == {}
+
+
+def test_a_folder_of_another_program_is_no_editor(real):
+    found = real({".other/extensions/x/other.json": "{}", ".other/extensions/list.json": "{}", ".vscode/extensions/extensions.json": "[]"})
+    assert found["sources"]["other editors:extensions"]["state"] == "read" and not [x for x in found["items"] if x["kind"] == "extension"] and unknown("editor:corp.helper") == {}
+
+
+def test_an_editor_that_is_gone(real, tmp_path):
+    real({".vscode-insiders/extensions/a/package.json": HELPER}, 2)
+    (tmp_path / "home/p/.vscode-insiders/extensions/a/package.json").unlink()
+    (tmp_path / "home/p/.vscode-insiders/extensions/a").rmdir()
+    real({})
+    assert rows("editor:corp.helper") == [("M-1", "removed", "确定")]
+
+
+def test_a_skill_without_a_fingerprint_can_be_any(fleet):  # noqa: F811
+    fleet.send(data("M-1", [item("a", "x", "skill", digest="0c" * 32)]))
+    fleet.send(data("M-2", [item("b", "unknown", "skill", problem="too-large")]))
+    fleet.send(data("M-3", []))
+    assert set(unknown("0c" * 32)) == {"M-2"}
+
+
+def test_what_fleet_sees_in_a_place_that_the_collector_does_not_read(fleet, tmp_path, capsys):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, [], 0.5))
+    helper = row("M-2", "vscode_extensions", vscode_edition="portable", name="corp.helper", version="1.0.0")
+    bring(tmp_path, capsys, [row("M-2", **MAIL | dict(source="vscode"))], [helper], expected=ALL)
+    for ref in ("npm:postmark-mcp", "editor:corp.helper"):
+        assert rows(ref) == [("M-2", "present", "确定")] and set(unknown(ref)) == {"M-1", "M-3"}, ref
+    assert unknown("npm:nothing") == {}
+
+
+def test_a_removal_is_not_done_where_something_cannot_be_read(real, monkeypatch):
+    monkeypatch.setattr(removal_cases.reviewers, "require", lambda *a, **k: None)
+    real(servers(a=NPX("pkg@1.0.0")), 2)
+    with monkeypatch.context() as m:
+        m.setattr(removal_cases.time, "time", lambda now=time.time: now() - H)
+        case = removal_cases.start("npm:pkg", "", "sec")
+    real(servers(a=NPX("--odd", "v", "pkg@1.0.0")))
+    (x,) = removal_cases.progress(case)["devices"]
+    assert x["state"] == "unsure" and "mcp.json" in x["why"]
