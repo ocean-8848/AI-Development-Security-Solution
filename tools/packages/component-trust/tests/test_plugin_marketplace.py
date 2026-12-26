@@ -151,6 +151,36 @@ def test_the_reviewer_hears_what_a_plugin_starts_by_itself(tmp_path):
     assert "钩子" in gaps and "monitors" in gaps and ".lsp.json" in gaps and "other" in gaps
 
 
+def test_the_reviewer_hears_what_the_settings_of_a_plugin_run(tmp_path):
+    line = {"subagentStatusLine": {"type": "command", "command": "/opt/status.sh --all"}, "agent": "boss"}
+    write(plugin(tmp_path / "a", "alpha-tool") / "settings.json", line)
+    for src in (tmp_path / "a", plugin(tmp_path / "b", "bravo-tool", settings=line)):
+        assert any("/opt/status.sh --all" in g and "agent" in g and "subagentStatusLine" in g for g in submit(src)["gaps"])
+    assert any("newPart" in g for g in submit(plugin(tmp_path / "c", "gamma-tool", newPart={"run": "x"}))["gaps"])
+    assert not any("不认识" in g or "默认设置" in g for g in submit(plugin(tmp_path / "d", "delta-tool", author={"name": "x"}, keywords=["x"]))["gaps"])
+    write(tmp_path / "a/settings.json", "{")
+    with pytest.raises(Error, match="settings.json"):
+        submit(tmp_path / "a", "1.1.0")
+
+
+@pytest.mark.parametrize("text", ['{"name": "release-helper", "description": "\\ud800 x"}', '{"name": "release-helper", "description": "x", "description": "y"}', '{"name": "release-helper", "description": "x", "metadata": NaN}'])
+def test_a_manifest_that_two_programs_read_in_two_ways_is_refused(tmp_path, text):
+    write(plugin(tmp_path / "p") / ".claude-plugin/plugin.json", text)
+    with pytest.raises(Error, match="plugin.json"):
+        submit(tmp_path / "p")
+
+
+def test_half_a_character_is_refused_with_a_reason_everywhere(tmp_path):
+    half = "\\ud800"
+    write(tmp_path / "s/SKILL.md", f'---\nname: notes\ndescription: "{half} x"\n---\nx')
+    write(tmp_path / "t/SKILL.md", f'---\nname: notes\ndescription: x\nallowed-tools: "{half}"\n---\nx')
+    write(plugin(tmp_path / "p") / "commands/x.md", f'---\nallowed-tools: "{half}"\n---\nx')
+    write(tmp_path / "m.json", '{"mcpServers": {"wiki": {"command": "/opt/run", "args": ["%s"]}}}' % half)
+    for src, more in ((tmp_path / "s", {}), (tmp_path / "t", {}), (tmp_path / "p", {}), (tmp_path / "m.json", {"description": "x"}), (server(tmp_path / "w.json"), {"description": "\udc80 x"})):
+        with pytest.raises(Error, match="Unicode"):
+            submit(src, **more)
+
+
 def test_the_other_kinds_are_not_put_into_the_folder_of_skills(tmp_path):
     approve(plugin(tmp_path / "p"))
     with pytest.raises(Error, match="marketplace export"):
@@ -622,7 +652,24 @@ def test_a_link_in_the_checkout_leads_nowhere(tmp_path, checkout, link):
 def edit(checkout, change):
     m = market(checkout)
     change(m)
-    write(checkout / ".claude-plugin/marketplace.json", m)
+    write(checkout / ".claude-plugin/marketplace.json", json.dumps(m, ensure_ascii=False, indent=2) + "\n")  # as the export writes it, so that only the change itself is found
+
+
+def as_link(at: Path) -> None:
+    """The file becomes a link whose target is the text of the file: two different things with the same bytes."""
+    text = at.read_text("utf-8")
+    at.unlink()
+    at.symlink_to(text)
+
+
+def folder_as_link(checkout: Path) -> None:
+    (checkout / "plugins/notes").rename(checkout.parent / "elsewhere")
+    (checkout / "plugins/notes").symlink_to(checkout.parent / "elsewhere")
+
+
+def as_pipe(at: Path) -> None:
+    at.unlink()
+    os.mkfifo(at)
 
 
 CHANGES = {
@@ -636,6 +683,10 @@ CHANGES = {
     "submodules": (lambda c: write(c / ".gitmodules", "x"), (".gitmodules", "changed")),
     "guard gone": (lambda c: (c / "plugins/.gitattributes").unlink(), ("plugins/.gitattributes", "changed")),
     "guard changed": (lambda c: write(c / ".claude-plugin/.gitattributes", "* text\n"), (".claude-plugin/.gitattributes", "changed")),
+    "folder is a link": (folder_as_link, ("notes", "changed")),
+    "file is a link": (lambda c: as_link(c / "plugins/release-helper/commands/extra.md"), ("release-helper", "changed")),
+    "file is a pipe": (lambda c: as_pipe(c / "plugins/release-helper/commands/extra.md"), ("release-helper", "changed")),
+    "file can run now": (lambda c: (c / "plugins/release-helper/commands/extra.md").chmod(0o755), ("release-helper", "changed")),
     "folder gone": (lambda c: shutil.rmtree(c / "plugins/notes"), ("notes", "changed")),
     "source elsewhere": (lambda c: edit(c, lambda m: m["plugins"][0].update(source={"source": "github", "repo": "x/y"})), ("notes", "changed")),
     "hook in the entry": (lambda c: edit(c, lambda m: m["plugins"][0].update(hooks={"Stop": []})), ("notes", "changed")),
@@ -654,6 +705,7 @@ CHANGES = {
 
 @pytest.mark.parametrize("name", CHANGES)
 def test_the_check_names_every_difference(tmp_path, checkout, capsys, name):
+    write(tmp_path / "p/commands/extra.md", "../../../docs/extra.md")
     three(tmp_path)
     submit(skill(tmp_path / "w", "waiting"))
     export(checkout)
@@ -662,6 +714,70 @@ def test_the_check_names_every_difference(tmp_path, checkout, capsys, name):
     also = {"planted repository": {("notes", "changed")}, "repository above": {(".git", "unlisted")}}.get(name, set())
     assert found(checkout) - also == {want}
     assert start("component-trust", "marketplace", "check", checkout) == 2 and want[0] in capsys.readouterr().out
+
+
+FIRST = {  # what is put behind the first bracket. The values that Python then has are the exported ones, but the client reads something else, or nothing
+    "a number that is none": '"name": NaN,', "infinite": '"name": Infinity,', "too large": '"name": 1e999,', "a name twice": '"name": "example-tools",', "another list first": '"plugins": [{"name": "wiki"}],', "half a character": '"name": "\\ud800",'}
+
+
+@pytest.mark.parametrize("name", FIRST)
+def test_a_file_that_the_client_reads_in_another_way_is_no_pass(tmp_path, checkout, name):
+    """Claude Code refuses a file with NaN as a whole, and then a revoked plugin stays on every computer."""
+    three(tmp_path)
+    export(checkout)
+    f = checkout / ".claude-plugin/marketplace.json"
+    f.write_text(f.read_text("utf-8").replace("{", "{" + FIRST[name], 1), "utf-8")
+    with pytest.raises(Error, match="不能核对"):
+        plugin_marketplace.compare(checkout)
+    assert start("component-trust", "marketplace", "check", checkout) == 3
+
+
+@pytest.mark.parametrize("change", [
+    lambda b: b + b"\n", lambda b: b.replace(b"\n", b"\r\n"), lambda b: json.dumps(json.loads(b)).encode(), lambda b: b.replace(b"example-tools", b"example\\u002dtools"),
+    lambda b: (json.dumps(json.loads(b), indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()])
+def test_every_other_text_of_the_file_is_named_also_with_the_same_values(tmp_path, checkout, change):
+    three(tmp_path)
+    export(checkout)
+    f = checkout / ".claude-plugin/marketplace.json"
+    f.write_bytes(change(f.read_bytes()))
+    assert found(checkout) == {("marketplace.json", "changed")}
+
+
+def test_another_text_is_named_beside_a_harmless_difference(tmp_path, checkout):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    approve(plugin(tmp_path / "p"))
+    f = checkout / ".claude-plugin/marketplace.json"
+    f.write_text(f.read_text("utf-8") + " ", "utf-8")
+    assert found(checkout) == {("release-helper", "missing"), ("marketplace.json", "changed")}
+
+
+@pytest.mark.parametrize("setting", ["symlinks = false", "\tfilemode = false", "SymLinks=no"])
+def test_a_clone_that_cannot_show_links_or_programs_is_no_pass(tmp_path, checkout, setting):
+    """There Git writes a link as a plain file with the target as its text. That is the approved file here, and other content on the other computers."""
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    write(checkout / ".git/config", f"[core]\n{setting}\n")
+    assert found(checkout) == {(".git", "unchecked")} and start("component-trust", "marketplace", "check", checkout) == 2
+    write(checkout / ".git/config", "[core]\n\tsymlinks = true\n\tfilemode = true\n")
+    assert found(checkout) == set()
+    shutil.rmtree(checkout / ".git")
+    write(checkout / ".git", "gitdir: /elsewhere\n")
+    assert found(checkout) == {(".git", "unchecked")}
+
+
+def test_a_link_in_a_real_clone_is_found(tmp_path, repository):
+    write(plugin(tmp_path / "p") / "commands/extra.md", "../../../docs/extra.md")
+    approve(tmp_path / "p")
+    export(repository)
+    as_link(repository / "plugins/release-helper/commands/extra.md")
+    write(repository / "docs/extra.md", "not approved")
+    git(repository, "add", "docs")
+    publish_market(repository)
+    git(tmp_path, "clone", "-q", repository, "clone")
+    assert found(tmp_path / "clone") == {("release-helper", "changed")}
+    git(tmp_path, "clone", "-q", "-c", "core.symlinks=false", repository, "flat")
+    assert found(tmp_path / "flat") == {(".git", "unchecked")}
 
 
 def test_the_check_misses_the_entry_that_takes_a_revoked_component_away(tmp_path, checkout):

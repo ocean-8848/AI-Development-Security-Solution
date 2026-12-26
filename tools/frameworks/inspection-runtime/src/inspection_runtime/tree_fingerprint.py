@@ -59,6 +59,7 @@ def git_programs(root: Path) -> list[tuple[Path, str]]:
 
 def tree_digest(root: Path, max_files: int | None = None, max_bytes: int | None = None) -> str:
     """Hash of every file, including those a scan skips, except .git (see git_programs). A link counts with its target, not with what is behind it.
+    A link, a pipe and a device are marked as what they are: a file whose text is the target of the link is another thing. The fingerprint of a directory with files only is the same as before there was a mark.
     With a limit, a larger directory raises ValueError: a part of it would have a fingerprint that fits nothing."""
     if root.is_file():
         return hashlib.sha256(root.read_bytes()).hexdigest()
@@ -73,6 +74,7 @@ def tree_digest(root: Path, max_files: int | None = None, max_bytes: int | None 
                 raise ValueError("too-large")
             # A pipe or a device is not read: that could wait forever
             body = os.readlink(p).encode("utf-8", "surrogateescape") if p.is_symlink() else p.read_bytes() if p.is_file() else b"not a regular file"
-            item = json.dumps([str(p.relative_to(root)), hashlib.sha256(body).hexdigest()], ensure_ascii=False, separators=(",", ":"))
+            mark = ["link"] if p.is_symlink() else [] if p.is_file() else ["other"]
+            item = json.dumps([str(p.relative_to(root)), hashlib.sha256(body).hexdigest(), *mark], ensure_ascii=False, separators=(",", ":"))
             h.update(item.encode("utf-8", "surrogatepass"))
     return h.hexdigest()

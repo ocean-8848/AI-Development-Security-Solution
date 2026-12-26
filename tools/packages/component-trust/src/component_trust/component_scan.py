@@ -151,7 +151,7 @@ def _git(root: Path, programs: list[tuple[Path, str]], others: list[Path], repor
 
 def _state(p: Path) -> str:
     try:
-        return os.readlink(p) if p.is_symlink() else sha(p.read_bytes()) if p.is_file() else ""
+        return f"-> {os.readlink(p)}" if p.is_symlink() else sha(p.read_bytes()) if p.is_file() else ""
     except OSError:
         return "unreadable"
 

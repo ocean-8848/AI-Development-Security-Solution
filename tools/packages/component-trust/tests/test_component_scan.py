@@ -1,3 +1,4 @@
+import os
 import json
 
 import pytest
@@ -54,6 +55,21 @@ def test_digest_covers_skipped_files(tmp_path):
     a = tree_fingerprint.tree_digest(tmp_path)
     (tmp_path / "node_modules/x.js").write_text("2")
     assert a != tree_fingerprint.tree_digest(tmp_path)
+
+
+def test_a_link_never_has_the_fingerprint_of_a_file(tmp_path):
+    """The file with the target as its text was looked at. What the link brings can change at any time."""
+    (tmp_path / "a.md").write_text("../b.md")
+    seen = {tree_fingerprint.tree_digest(tmp_path)}
+    (tmp_path / "a.md").unlink()
+    (tmp_path / "a.md").symlink_to("../b.md")
+    seen.add(tree_fingerprint.tree_digest(tmp_path))
+    (tmp_path / "a.md").unlink()
+    os.mkfifo(tmp_path / "a.md")
+    seen.add(tree_fingerprint.tree_digest(tmp_path))
+    (tmp_path / "a.md").unlink()
+    (tmp_path / "a.md").write_text("not a regular file")
+    assert len(seen | {tree_fingerprint.tree_digest(tmp_path)}) == 4
 
 
 def cloned(tmp_path, name=".git/hooks/post-checkout", text="#!/bin/sh\necho hi\n"):

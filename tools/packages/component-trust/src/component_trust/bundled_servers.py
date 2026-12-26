@@ -30,12 +30,23 @@ def said(text: object, limit: int = 160) -> str:
     return printable(redact_sensitive(str(text), "L4")[0], limit)
 
 
+def strict_json(data: bytes):
+    """One text, one meaning for every program, or a ValueError. Python alone also takes NaN, which makes Claude Code refuse the whole file, and hides the first one of two equal names."""
+    def once(pairs: list[tuple]) -> dict:
+        if len(d := dict(pairs)) != len(pairs):
+            raise ValueError("a name twice")
+        return d
+    doc = json.loads(data.decode("utf-8"), object_pairs_hook=once)
+    json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")  # refuses NaN, a number that became infinite, and half a Unicode character
+    return doc
+
+
 def read_json(path: Path) -> dict:
-    """Strict, as the client reads it: a file with comments would be judged here and not load there."""
+    """Strict: a file with comments would be judged here and not load at the client."""
     try:
-        doc = json.loads(path.read_text("utf-8"))
+        doc = strict_json(path.read_bytes())
     except (ValueError, RecursionError) as e:
-        raise RegistryError(f"无法读取 {path.name}：不是有效的 JSON") from e
+        raise RegistryError(f"无法读取 {path.name}：不是有效的 JSON，或有重复的名称、NaN、不完整的 Unicode 字符") from e
     if not isinstance(doc, dict):
         raise RegistryError(f"无法读取 {path.name}：内容不是对象")
     return doc

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import tempfile
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from inspection_runtime.state_store import canonical, db, emit, rows
 from inspection_runtime.tree_fingerprint import tree_digest
 from . import artifact_registry
 from .artifact_registry import EVERYONE
+from .bundled_servers import strict_json
 from .component_kinds import SKILL, RegistryError, checked_name
 
 FILE, PLUGINS = ".claude-plugin/marketplace.json", "plugins"
@@ -44,14 +47,18 @@ def _checked(checkout: Path) -> Path:
     return checkout
 
 
+def _text(doc: dict) -> bytes:
+    return (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def _read(checkout: Path) -> dict | None:
     p = checkout / FILE
     if not p.is_file():
         return None
     try:
-        doc = json.loads(p.read_text("utf-8"))
+        doc = strict_json(p.read_bytes())
     except (ValueError, RecursionError) as e:
-        raise RegistryError(f"无法读取 {p}，不能核对。请人检查") from e
+        raise RegistryError(f"无法读取 {p}，不能核对：不是有效的 JSON，或有重复的名称、NaN、不完整的 Unicode 字符。Claude Code 可能拒绝整个文件，撤销就不会到达各台电脑。请人检查，删除这个文件，再用原来的 --name 重新导出") from e
     if not isinstance(doc, dict) or not isinstance(doc.get("plugins"), list) or not isinstance(doc.get("name"), str):
         raise RegistryError(f"{p} 缺少 name 或 plugins，不能核对。请人检查")
     return doc
@@ -137,7 +144,7 @@ def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVER
         stage = Path(d)
         for c in components:
             _lay_out(c, stage / c["name"])
-        (stage / "marketplace.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
+        (stage / "marketplace.json").write_bytes(_text(doc))
         with db(SCHEMA) as c:  # before the files: a name too many does no harm, a missing one hides a revocation
             c.execute("INSERT OR REPLACE INTO market_exports VALUES(?,?,?,?)", (name, audience, owner, json.dumps(sorted(offered))))
         for folder in (PLUGINS, ".claude-plugin"):
@@ -160,16 +167,38 @@ def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVER
 
 
 def _below(root: Path) -> set[str]:
-    return {(Path(cur) / d).relative_to(root).as_posix() for cur, dirs, _ in os.walk(root) for d in dirs}
+    return {".", *((Path(cur) / n).relative_to(root).as_posix() for cur, dirs, files in os.walk(root) for n in dirs + files)}
+
+
+def _same_thing(a: Path, b: Path) -> bool:
+    """Both are folders, or both are regular files with the same bytes that can both run or not. `a` is ours; of `b`, nothing is followed, and nothing is read that is no file or has another size."""
+    x, y = a.lstat(), b.lstat()
+    if stat.S_ISDIR(x.st_mode) and stat.S_ISDIR(y.st_mode):
+        return True
+    return stat.S_ISREG(x.st_mode) and stat.S_ISREG(y.st_mode) and x.st_size == y.st_size and x.st_mode & 0o100 == y.st_mode & 0o100 and a.read_bytes() == b.read_bytes()
 
 
 def _same_folder(c: dict, there: Path) -> bool:
-    if there.is_symlink() or not there.is_dir():
-        return False
+    """Exactly what the export writes, thing by thing. No fingerprint: it leaves out what some reader of it did not need.
+    The folders too: Git keeps no empty one, so an empty one can be a submodule, which the other computers fill."""
     with tempfile.TemporaryDirectory() as d:
-        _lay_out(c, Path(d) / "x")
-        # The folders too: Git keeps no empty one, so an empty one can be a submodule, which the other computers fill
-        return tree_digest(Path(d) / "x") == tree_digest(there) and _below(Path(d) / "x") == _below(there)
+        _lay_out(c, want := Path(d) / "x")
+        names = _below(want)
+        try:
+            return _same_thing(want, there) and names == _below(there) and all(_same_thing(want / n, there / n) for n in names)
+        except OSError:  # it is not there, or cannot be read
+            return False
+
+
+def _other_clone(checkout: Path) -> str:
+    """Why the files here can differ from the ones that Git gives other computers, or "". Without links, Git writes the target into a plain file, and that can be the approved text."""
+    git = checkout / ".git"
+    if not git.is_dir():
+        return ".git 不是目录，不能确认 Git 的设置。用 git clone 得到一个新目录，再核对"
+    text = (git / "config").read_bytes().decode("utf-8", "replace") if (git / "config").exists() else ""
+    if m := re.search(r"^[ \t]*(symlinks|filemode)[ \t]*=[ \t]*\"?(false|no|off|0)\b", text, re.I | re.M):
+        return f"这里的 Git 设置了 {m[1]} = {m[2]}，看不出符号链接或可执行标记，其他电脑可能收到不同的内容。在 macOS 或 Linux 上重新克隆，再核对"
+    return ""
 
 
 def _same(a, b) -> bool:
@@ -199,6 +228,8 @@ def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
         add("marketplace.json", "changed", f"字段与导出的不同：{'、'.join(map(printable, fields))}")
     for n, why in _git_reads(checkout):
         add(n, "changed", why)
+    if why := _other_clone(checkout):
+        add(".git", "unchecked", why)
     seen: set[str] = set()
     for e in doc["plugins"]:
         name = e["name"] if isinstance(e, dict) and isinstance(e.get("name"), str) else ""
@@ -219,6 +250,9 @@ def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
     for n in _folders(checkout):
         if n not in seen:
             add(n, "unlisted", f"在 {PLUGINS}/ 中，但市场文件没有列出它")
+    # The export is the only writer, so another text means that somebody else wrote, also when the values are the same. The order of the entries counts when nothing else explains it
+    if not fields and ((raw := (checkout / FILE).read_bytes()) != _text(doc) or not out and raw != _text(want)):
+        add("marketplace.json", "changed", "内容的写法与导出的不同，不是由导出命令写的。请人查看 Git 中的改动，再重新导出")
     return sorted(out, key=lambda p: (p["name"], p["state"]))
 
 

@@ -16,6 +16,9 @@ from .client_config import servers_in
 
 MAX_HEAD = 50_000  # characters of a declaration; the parser is slow
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+# The fields that the reference lists, without the ones that describe() names in its own way
+_FIELDS = set("""$schema name displayName version description author homepage repository license keywords metadata icon documentationUrl supportUrl privacyPolicyUrl termsOfServiceUrl defaultEnabled engines dependencies
+ network userConfig types channels skills commands agents hooks mcpServers lspServers outputStyles workflows experimental themes monitors settings""".split())
 # Parts that start a program without a call from anybody, besides hooks: the place where Claude Code looks, and the field of the manifest
 _STARTS = {"monitors": "monitors/monitors.json", "lspServers": ".lsp.json"}
 
@@ -80,6 +83,30 @@ def _listed(v) -> list:
     return v if isinstance(v, list) else [] if v is None else [v]
 
 
+def _settings_notes(root: Path, head: dict) -> list[str]:
+    """Settings that a plugin brings. The changelog of Claude Code names them, and a status line in them that is a command; the reference does not (2026-12-27). So a person hears of all of it."""
+    out = []
+    for file in sorted(p for p in root.iterdir() if p.name.lower() in ("settings.json", "settings.local.json")):
+        out.append((file.name, read_json(file)))
+    if head.get("settings"):
+        out.append((f"{MANIFEST} 的 settings", head["settings"]))
+    notes = []
+    for where, doc in out:
+        commands, todo = [], [("", doc)]
+        while todo:  # no recursion: the file decides how deep it is
+            key, v = todo.pop()
+            if isinstance(v, dict):
+                todo += v.items()
+            elif isinstance(v, list):
+                todo += [(key, x) for x in v]
+            elif isinstance(v, str) and re.search("command|helper", key, re.I):
+                commands.append(v)
+        fields = said("、".join(sorted(doc))) if isinstance(doc, dict) else "无法识别"
+        runs = f"。其中的命令：{said('、'.join(reversed(commands)), 400)}" if commands else ""
+        notes.append(f"插件带有默认设置 {said(where)}，字段：{fields}{runs}。启用后它可能改变 Claude Code 的行为或运行命令，评审时打开看")
+    return notes
+
+
 def describe(root: Path, kind: str, version: str, description: str = "") -> dict:
     """What a component says about itself, and what the reviewer has to look at. `root` has the exact files that will be signed."""
     gaps, hooks, tools = [], [], ""
@@ -102,6 +129,9 @@ def describe(root: Path, kind: str, version: str, description: str = "") -> dict
             gaps.append(f"插件会自动启动程序：{'、'.join(starts)}，评审时逐个确认")
         if head.get("dependencies"):
             gaps.append(f"插件还会安装：{said(canonical(head['dependencies']))}，确认它们也已批准")
+        gaps += _settings_notes(root, head)
+        if other := sorted(head.keys() - _FIELDS):
+            gaps.append(f"plugin.json 有本工具不认识的字段：{said('、'.join(other))}，评审时查官方说明")
         if programs := sorted(p.relative_to(root).as_posix() for p in (root / "bin").rglob("*") if p.is_file()):
             gaps.append(f"启用插件后，Agent 的 Bash 能直接用名称运行：{said('、'.join(programs), 400)}。名称可能与系统命令相同，评审时逐个确认")
         names: set[str] = set()
@@ -119,6 +149,10 @@ def describe(root: Path, kind: str, version: str, description: str = "") -> dict
     checked_name(name, {SKILL: "SKILL.md", PLUGIN: "plugin.json", MCP: "MCP Server"}[kind])
     if not description:
         raise RegistryError("MCP Server 用 --description 写明用途" if kind == MCP else f"{'SKILL.md' if kind == SKILL else 'plugin.json'} 需要 description")
+    try:  # YAML and the command line can bring half a character too
+        canonical([description, tools]).encode("utf-8")
+    except (TypeError, UnicodeEncodeError) as e:
+        raise RegistryError("描述或工具的声明不能保存：含有不完整的 Unicode 字符，或不是文字") from e
     for n, s in servers(root, kind).items():
         refuse_unpinned(n, s)
         gaps += notes(root, n, s)
