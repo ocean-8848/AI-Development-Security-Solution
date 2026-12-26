@@ -1,4 +1,4 @@
-"""K04 internal registry and Skill market: submit, scan, trial, review, sign, install by hash and audience, revoke, roll back, rescan.
+"""K04 internal registry for Skills, plugins and MCP servers: submit, scan, trial, review, sign, install by hash and audience, revoke, roll back, rescan.
 
 A package is a zip with fixed timestamps, so the same content always gives the same hash. The manifest is signed with the key of the registry.
 """
@@ -21,15 +21,17 @@ from cryptography.exceptions import InvalidSignature
 from human_approval import reviewers
 from inspection_runtime import local_keys, state_files
 from .archive_paths import stays_inside
-from inspection_runtime.data_types import Severity, Verdict, existing
+from inspection_runtime.data_types import Report, Severity, Verdict
 from inspection_runtime.state_store import canonical, db, emit, new_id, now_iso, rows, sha, today
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.tree_fingerprint import tree_digest
+from security_policies.package_reference import package_of
 from security_policies.redaction import redact_sensitive
 from security_policies.text_security import near
+from .component_kinds import MCP, SERVERS, SKILL, RegistryError, describe, kind_of, server_file, servers, tool_names
 from .component_scan import NOT_JUDGED, by_rules, scan_path
 from .other_tools import assets, isolation
-from .quarantined_install import SKILL_DIRS, lock_load, lock_put
+from .quarantined_install import SKILL_DIRS, lock_load, lock_put, scan_mcp
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS reg(name TEXT, version TEXT, publisher TEXT, digest TEXT, tree TEXT, state TEXT, submitted REAL, reviewer TEXT, report TEXT, manifest TEXT, sig TEXT, reason TEXT,
  PRIMARY KEY(name, version));
@@ -49,13 +51,19 @@ _INTERNAL = re.compile(r"(?<![\w.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[
                        r"|\b[\w-]+(?:\.[\w-]+)*\.(?:internal|corp|intranet|lan|local)\b", re.I)
 
 
-class RegistryError(ValueError):
-    pass
+def _add(z: zipfile.ZipFile, name: str, data: bytes, runs: bool = False) -> None:
+    i = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
+    i.external_attr = (0o755 if runs else 0o644) << 16
+    z.writestr(i, data, zipfile.ZIP_DEFLATED)
 
 
 def pack(src: Path) -> bytes:
-    """Deterministic zip. Symbolic links are refused, not followed."""
+    """Deterministic zip. Symbolic links are refused, not followed. An MCP server is one file: its entry, and nothing else of the file that was handed in."""
     buf, total = io.BytesIO(), 0
+    if src.is_file():
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            _add(z, SERVERS, server_file(src).encode())
+        return buf.getvalue()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(src.rglob("*")):
             if p.is_symlink():
@@ -65,9 +73,7 @@ def pack(src: Path) -> bytes:
             total += p.stat().st_size
             if total > MAX_BYTES:
                 raise RegistryError("组件超过 20 MB")
-            i = zipfile.ZipInfo(p.relative_to(src).as_posix(), (2020, 1, 1, 0, 0, 0))
-            i.external_attr = (0o755 if p.stat().st_mode & 0o100 else 0o644) << 16
-            z.writestr(i, p.read_bytes(), zipfile.ZIP_DEFLATED)
+            _add(z, p.relative_to(src).as_posix(), p.read_bytes(), bool(p.stat().st_mode & 0o100))
     return buf.getvalue()
 
 
@@ -94,23 +100,19 @@ def _files(data: bytes) -> dict[str, str]:
         return {i.filename: sha(z.read(i)) for i in z.infolist()}
 
 
-def changes(c, name: str, data: bytes, head: dict, tools) -> dict | None:
+def changes(c, name: str, data: bytes, head: dict, hooks: list[str]) -> dict | None:
     """What an update changes against the last published version: code, tool description and declared permissions (SCM-12)."""
     old = [r for r in rows(c.execute("SELECT * FROM reg WHERE name=? AND state IN ('published', 'revoked')", (name,)))]
     if not old:
         return None
     o = max(old, key=lambda r: tuple(map(int, r["version"].split("."))))
-    blob = _data(o["digest"])
-    a, b = _files(blob), _files(data)
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        oh = front_matter(z.read("SKILL.md").decode("utf-8", "replace")) if "SKILL.md" in a else {}
-    ot = json.loads(o["report"]).get("allowed_tools", "")
-    split = lambda t: {x.strip() for x in (t if isinstance(t, list) else str(t).split(",")) if x.strip()}
+    a, b = _files(_data(o["digest"])), _files(data)
+    before = json.loads(o["report"])
     return {"from": o["version"], "added": sorted(b.keys() - a.keys()), "removed": sorted(a.keys() - b.keys()),
             "changed": sorted(k for k in a.keys() & b.keys() if a[k] != b[k]),
-            "description": [oh.get("description"), head.get("description")] if oh.get("description") != head.get("description") else None,
-            "new_tools": sorted(split(tools) - split(ot)),
-            "hooks": sorted(k for k in parts_of(b).get("hook", []) if a.get(k) != b[k])}
+            "description": [before.get("description"), head["description"]] if before.get("description") != head["description"] else None,
+            "new_tools": sorted(tool_names(head["tools"]) - tool_names(before.get("allowed_tools"))),
+            "hooks": sorted(k for k in hooks if a.get(k) != b.get(k))}
 
 
 def parts_of(files) -> dict[str, list[str]]:
@@ -147,16 +149,24 @@ def description_notes(c, name: str, desc: str) -> list[str]:
     return sorted(set(out))
 
 
-def front_matter(text: str) -> dict:
-    import yaml
-    m = re.match(r"\A---\n([\s\S]*?)\n---", text)
-    d = yaml.safe_load(m[1]) if m else None
-    return d if isinstance(d, dict) else {}
+def _scan(root: Path, kind: str, llm: str, use_cache: bool = True) -> Report:
+    """The scan that fits the kind. A package that an MCP server starts is fetched and read as well, also when a plugin brings the server."""
+    if kind == MCP:
+        ((name, server),) = servers(root, kind).items()
+        return scan_mcp(name, server, llm)[0]
+    r = scan_path(root, kind, llm, use_cache)
+    for name, server in servers(root, kind).items():
+        if package_of(server):
+            code = scan_mcp(name, server, llm)[0]
+            r.findings += [f for f in code.findings if f.file != "config"]  # the scan of the folder has read the configuration
+            r.gaps += [f"{name}：{g}" for g in code.gaps]
+    return r
 
 
 def submit(src: Path, version: str, publisher: str, origin: str = "internal", llm: str = "on", dynamic: bool = True,
-           audience: list[str] | None = None) -> dict:
+           audience: list[str] | None = None, description: str = "") -> dict:
     """Scan and keep the exact bytes that were scanned. REJECT ends here; everything else waits for a person.
+    src: the folder of a Skill or a plugin, or a JSON file with one MCP server, which has no place for a `description` of its own.
     audience: the roles that may install it (SCM-21), or ["all"]."""
     reviewers.require(publisher, "提交组件")
     audience = sorted(set(audience or [EVERYONE]))
@@ -166,17 +176,16 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         raise RegistryError("版本号使用 x.y.z")
     if origin not in COOLDOWN:
         raise RegistryError("origin 是 internal 或 external")
-    head = front_matter((src / "SKILL.md").read_text("utf-8", "replace")) if (existing(src) / "SKILL.md").is_file() else {}
-    name = str(head.get("name", ""))
-    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name) or len(name) > 64 or not head.get("description"):
-        raise RegistryError("SKILL.md 需要有效的 name（小写字母、数字和连字符）和 description")
+    kind = kind_of(src)
     data = pack(src)
     digest = sha(data)
     with tempfile.TemporaryDirectory() as d:
         unpack(data, Path(d))
-        report = scan_path(Path(d), "skill", llm)
+        head = describe(Path(d), kind, version, description)
+        name = head["name"]
+        report = _scan(Path(d), kind, llm)
         ran = 0
-        if dynamic:
+        if dynamic and kind != MCP:  # an entry has no script. describe() tells the reviewer that nobody started the server
             try:
                 found, ran = isolation().probe(Path(d))
                 report.findings += found
@@ -187,21 +196,22 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         tree = tree_digest(Path(d))
         secrets, notes = sensitive(Path(d))
     state = "rejected" if report.verdict == Verdict.REJECT or secrets else "review"
-    tools = head.get("allowed-tools") or head.get("allowed_tools") or ""
-    parts = parts_of(_files(data))
-    info = {"verdict": report.verdict.name, "findings": [f.to_dict() for f in report.findings], "gaps": report.gaps, "llm": report.llm,
+    tools, parts = head["tools"], parts_of(_files(data))
+    if hooks := sorted({*parts.get("hook", []), *head["hooks"]}):
+        parts["hook"] = hooks
+    info = {"kind": kind, "verdict": report.verdict.name, "findings": [f.to_dict() for f in report.findings], "gaps": report.gaps + head["gaps"], "llm": report.llm,
             "scripts_run": ran, "allowed_tools": tools, "origin": origin, "audience": audience, "parts": parts,
-            "description": str(head["description"]), "secrets": secrets}
+            "description": head["description"], "secrets": secrets}
     if secrets:
         info["gaps"].append(f"含密钥，拒绝上架，并轮换这些密钥（SCM-22）：{'、'.join(secrets)}")
     info["gaps"] += [f"含内网地址或个人信息，评审时确认是否必要（SCM-22）：{n}" for n in notes]
-    if parts.get("hook"):
-        info["gaps"].append(f"含钩子，每次工具调用都会运行，按脚本逐个审查（SCM-03）：{'、'.join(parts['hook'])}")
+    if hooks:
+        info["gaps"].append(f"含钩子，每次工具调用都会运行，按脚本逐个审查（SCM-03）：{'、'.join(hooks)}")
     if audience == [EVERYONE]:
         info["gaps"].append("适用范围是全员，评审时确认它不接触 L3 及以上数据（SCM-21）")
     with db(SCHEMA) as c:
         info["gaps"] += description_notes(c, name, info["description"])
-        if diff := changes(c, name, data, head, tools):
+        if diff := changes(c, name, data, head, hooks):
             info["diff"] = diff
             if diff["new_tools"]:
                 info["gaps"].append(f"权限声明比 {diff['from']} 多了：{'、'.join(diff['new_tools'])}，评审时逐项确认")
@@ -250,7 +260,7 @@ def publish(name: str, version: str, reviewer: str) -> dict:
             raise RegistryError(f"外部组件还在冷静期，剩余 {wait / 86400:.1f} 天")
         if sha(_data(r["digest"])) != r["digest"]:
             raise RegistryError("存储的内容与登记的哈希不同")
-        m = canonical({"name": name, "version": version, "sha256": r["digest"], "tree": r["tree"], "publisher": r["publisher"], "reviewer": reviewer,
+        m = canonical({"name": name, "version": version, "kind": info.get("kind", SKILL), "description": info.get("description", ""), "sha256": r["digest"], "tree": r["tree"], "publisher": r["publisher"], "reviewer": reviewer,
                        "at": now_iso(), "allowed_tools": info["allowed_tools"], "audience": info.get("audience", [EVERYONE]),
                        "review_by": time.time() + REVIEW_DAYS * 86400})
         sig = base64.b64encode(local_keys.signing_key().sign(m.encode())).decode()
@@ -279,6 +289,8 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
     if r["state"] != "published":
         raise RegistryError(f"状态是 {r['state']}，不能安装")
     m = verify(r["manifest"], r["sig"], _data(r["digest"]))
+    if (kind := m.get("kind", SKILL)) != SKILL:
+        raise RegistryError(f"{name} 是 {kind}，不能装进 Skill 目录。用 component-trust marketplace export 写入公司的市场")
     aud = m.get("audience", [EVERYONE])
     if EVERYONE not in aud:
         if not user:
@@ -436,7 +448,7 @@ def rescan(llm: str = "off") -> tuple[list[dict], list[str]]:
     for r in live:
         with tempfile.TemporaryDirectory() as d:
             unpack(_data(r["digest"]), Path(d))
-            rep = scan_path(Path(d), "skill", llm, use_cache=False)
+            rep = _scan(Path(d), json.loads(r["report"]).get("kind", SKILL), llm, use_cache=False)
         if any(f.severity >= Severity.HIGH for f in rep.findings):
             revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})), scan)
             out.append({"name": r["name"], "version": r["version"], "rules": sorted({f.rule for f in rep.findings})})
@@ -444,6 +456,38 @@ def rescan(llm: str = "off") -> tuple[list[dict], list[str]]:
             look.append(f"{r['name']} {r['version']}")
     emit("registry_rescan", "registry", scan=scan, looked=len(live), revoked=len(out), account=reviewers.account())
     return out, look
+
+
+def approved(audience: str = EVERYONE) -> tuple[list[dict], list[dict]]:
+    """What may be handed out now: the signed manifest, with the exact bytes as `data`. And what was published once and may not be: name, version, state and why.
+    After a revocation there is no older version in its place, as in sync(): a person names one with rollback()."""
+    if audience != EVERYONE and audience not in reviewers.ROLES:
+        raise RegistryError(f"适用范围写角色（{'、'.join(sorted(reviewers.ROLES))}）或 {EVERYONE}：{audience}")
+    out, withheld = [], []
+    with db(SCHEMA) as c:
+        done = rows(c.execute("SELECT * FROM reg WHERE manifest IS NOT NULL AND state IN ('published', 'revoked') ORDER BY name"))
+        newest = {r["name"]: _get(c, r["name"], max((x["version"] for x in done if x["name"] == r["name"]), key=lambda v: tuple(map(int, v.split("."))))) for r in done}
+        now = {n: r if r["state"] == "published" else _rolled_back_to(c, n, r["version"]) for n, r in newest.items()}
+    for name, r in now.items():
+        no = lambda state, why: withheld.append({"name": name, "version": (r or newest[name])["version"], "state": state, "why": why})
+        if not r:
+            no("revoked", f"已撤销：{newest[name]['reason']}")
+            continue
+        try:
+            data = _data(r["digest"])
+            m = verify(r["manifest"], r["sig"], data)
+            if (m["name"], m["version"]) != (name, r["version"]):  # a good signature, but of another component
+                raise RegistryError("签名属于另一个组件")
+        except (RegistryError, OSError) as e:
+            no("changed", f"内容或签名与批准时不同，请人检查登记库：{e if isinstance(e, RegistryError) else '找不到文件'}")
+            continue
+        if m.get("review_by", float("inf")) < time.time():
+            no("expired", "已过复审日期")
+        elif not {EVERYONE, audience} & set(m.get("audience", [EVERYONE])):
+            no("audience", f"只给 {'、'.join(m['audience'])} 使用")
+        else:
+            out.append({**m, "data": data})
+    return out, withheld
 
 
 def listing() -> list[dict]:
@@ -459,9 +503,9 @@ def _model_hash(said: object, properties: list[dict]) -> dict:
 
 def bom() -> dict:
     """CycloneDX 1.6: published components with their hashes, and approved models with the `sha256` of the asset card. A model without one says so: nobody can tell which file it is."""
-    comp = [{"type": "library", "bom-ref": f"skill:{r['name']}@{r['version']}", "name": r["name"], "version": r["version"],
+    comp = [{"type": "library", "bom-ref": f"{r['report'].get('kind', SKILL)}:{r['name']}@{r['version']}", "name": r["name"], "version": r["version"],
              "publisher": r["publisher"], "hashes": [{"alg": "SHA-256", "content": r["digest"]}],
-             "properties": [{"name": "adss:kind", "value": "skill"},
+             "properties": [{"name": "adss:kind", "value": r["report"].get("kind", SKILL)},
                             {"name": "adss:reviewer", "value": r["reviewer"]}]} for r in listing() if r["state"] == "published"]
     comp += [{"type": "machine-learning-model", "bom-ref": a["id"], "name": a["name"], "version": str(a["card"].get("version", "")),
               **_model_hash(a["card"].get("sha256"), [{"name": "adss:level", "value": a["level"]}])}
@@ -472,7 +516,8 @@ def bom() -> dict:
 def arguments(p) -> None:
     s = p.add_subparsers(dest="action", required=True)
     x = s.add_parser("submit")
-    x.add_argument("path", type=Path)
+    x.add_argument("path", type=Path, help="Skill 或 Claude Code 插件的目录，或只写了一个 MCP Server 的 JSON 文件")
+    x.add_argument("--description", default="", help="MCP Server 的用途；Skill 和插件用自己文件中的说明")
     x.add_argument("--version", required=True)
     x.add_argument("--by", required=True)
     x.add_argument("--origin", choices=list(COOLDOWN), default="internal")
@@ -498,8 +543,8 @@ def arguments(p) -> None:
     def run(a) -> int:
         if a.action == "submit":
             reviewers.login(a.by)
-            r = submit(a.path, a.version, a.by, a.origin, a.llm, audience=[x.strip() for x in a.audience.split(",") if x.strip()])
-            print(f"{r['name']} {r['version']}  扫描 {r['verdict']}  状态 {r['state']}  运行了 {r['scripts_run']} 个脚本")
+            r = submit(a.path, a.version, a.by, a.origin, a.llm, audience=[x.strip() for x in a.audience.split(",") if x.strip()], description=a.description)
+            print(f"{r['kind']} {r['name']} {r['version']}  扫描 {r['verdict']}  状态 {r['state']}  运行了 {r['scripts_run']} 个脚本")
             for f in r["findings"]:
                 print(f"   [{f['severity']}] {f['rule']} {f['title']}  {f['file']}:{f['line']}")
             for g in r["gaps"]:
@@ -512,7 +557,7 @@ def arguments(p) -> None:
             reviewers.login_as(a.by)
             print("已安装：", install(a.name, a.version, a.client, Path.home() if a.scope == "user" else Path.cwd(), user=a.by))
         elif a.action == "revoke":
-            print(f"已撤销。需要清理的安装：{len(revoke(a.name, a.version, a.reason))}")
+            print(f"已撤销。需要清理的安装：{len(revoke(a.name, a.version, a.reason))}。用市场分发时，还要运行 component-trust marketplace export 并推送")
         elif a.action == "rollback":
             reviewers.login(a.by)
             r = rollback(a.name, a.reason, a.by)
@@ -541,6 +586,6 @@ def arguments(p) -> None:
             print(json.dumps(bom(), ensure_ascii=False, indent=2))
         else:
             for r in listing():
-                print(f"{r['name']:<24}{r['version']:<9}{r['state']:<10}{r['report']['verdict']:<8}{r['publisher']} → {r['reviewer'] or '-'}")
+                print(f"{r['name']:<24}{r['version']:<9}{r['state']:<10}{r['report']['verdict']:<8}{r['publisher']} → {r['reviewer'] or '-'}  {r['report'].get('kind', SKILL)}")
         return 0
     p.set_defaults(fn=run)

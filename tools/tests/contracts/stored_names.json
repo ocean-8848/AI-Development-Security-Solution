@@ -542,6 +542,10 @@
    "people"
   ],
   [
+   "marketplace_export",
+   "registry"
+  ],
+  [
    "memory_denied",
    "rag"
   ],

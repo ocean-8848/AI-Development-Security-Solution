@@ -1,0 +1,201 @@
+"""K04 the approved components as a plugin marketplace for Claude Code: written into a checkout of the company's Git repository, and compared with it.
+
+The registry is on one computer. The repository brings what it says to all others: Claude Code reads .claude-plugin/marketplace.json from it, and takes away what is no longer in it.
+The format, the forced removal and the managed settings are those of the documentation of Claude Code, read on 2026-12-27:
+  https://code.claude.com/docs/en/plugins/marketplace-reference   the fields of the file and of an entry; `metadata` is free for our hashes
+  https://code.claude.com/docs/en/plugins/host-marketplace        `forceRemoveDeletedPlugins` and `renames`
+  https://code.claude.com/docs/en/plugins/org                     `extraKnownMarketplaces`, `autoUpdate`, and `enabledPlugins` with false
+Nothing here starts git. A person looks at the difference and pushes it."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+from human_approval import reviewers
+from inspection_runtime.data_types import printable
+from inspection_runtime.state_store import emit
+from inspection_runtime.tree_fingerprint import tree_digest
+from . import artifact_registry
+from .artifact_registry import EVERYONE
+from .component_kinds import SKILL, RegistryError, checked_name
+
+FILE, PLUGINS = ".claude-plugin/marketplace.json", "plugins"
+DOCS = "https://code.claude.com/docs/en/plugins/org 和 https://code.claude.com/docs/en/plugins/host-marketplace（2026-12-27 查阅）"
+WITHDRAWN = ("revoked", "expired")
+
+
+def _checked(checkout: Path) -> Path:
+    if not (checkout / ".git").exists():
+        raise RegistryError(f"{checkout} 不是 Git 检出目录的最上层。先克隆公司的市场仓库，再写它的路径")
+    if link := next((p for p in (checkout / ".claude-plugin", checkout / FILE, checkout / PLUGINS) if p.is_symlink()), None):
+        raise RegistryError(f"{link} 是符号链接，会写到仓库之外。请人检查")
+    return checkout
+
+
+def _read(checkout: Path) -> dict | None:
+    p = checkout / FILE
+    if not p.is_file():
+        return None
+    try:
+        doc = json.loads(p.read_text("utf-8"))
+    except (ValueError, RecursionError) as e:
+        raise RegistryError(f"无法读取 {p}，不能核对。请人检查") from e
+    if not isinstance(doc, dict) or not isinstance(doc.get("plugins"), list) or not isinstance(doc.get("owner"), dict) or not isinstance(doc.get("name"), str):
+        raise RegistryError(f"{p} 缺少 name、owner 或 plugins，不能核对。请人检查")
+    return doc
+
+
+def _entry(c: dict) -> dict:
+    return {"name": c["name"], "source": f"./{PLUGINS}/{c['name']}", "description": c.get("description", ""), "version": c["version"],
+            "metadata": {"kind": c.get("kind", SKILL), "tree_sha256": c["tree"], "package_sha256": c["sha256"]}}
+
+
+def _document(name: str, owner: dict, components: list[dict], withheld: list[dict]) -> dict:
+    """No date in it: the same approvals give the same file, so every difference in Git means something."""
+    return {"name": name, "description": "已批准的组件。由程序生成，不要手工修改", "owner": owner, "forceRemoveDeletedPlugins": True, "plugins": [_entry(c) for c in components],
+            "renames": {w["name"]: None for w in withheld if w["state"] in WITHDRAWN}}  # null: the client drops it from the settings of the user
+
+
+def _lay_out(c: dict, dest: Path) -> None:
+    """The folder of one plugin. A Skill goes one level down: at the top, a folder like `hooks` beside it would become a part of a plugin and run."""
+    content = dest / "skills" / c["name"] if c.get("kind", SKILL) == SKILL else dest
+    artifact_registry.unpack(c["data"], content)
+    if tree_digest(content) != c["tree"]:
+        raise RegistryError(f"{c['name']} 解包后的内容与批准时不同，没有导出")
+
+
+def _folders(checkout: Path) -> list[str]:
+    return sorted(p.name for p in (checkout / PLUGINS).iterdir()) if (checkout / PLUGINS).is_dir() else []
+
+
+def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVERYONE) -> dict:
+    """Write what is approved, and remove what the registry has withdrawn. What the registry never knew is not listed, so no client loads it; its files stay for a person to look at."""
+    who = reviewers.here("导出市场", "security", "reviewer", "admin")
+    old = _read(_checked(checkout)) or {}
+    if not (name := name or old.get("name", "")) or not (owner or old):
+        raise RegistryError("第一次导出要写 --name（市场的名称）和 --owner（负责的团队）")
+    if name != old.get("name", name):
+        raise RegistryError(f"这个目录的市场名称是 {printable(old['name'])}。改名后，各台电脑收不到更新和撤销")
+    checked_name(name, "市场")
+    components, withheld = artifact_registry.approved(audience)
+    folders, live = _folders(checkout), {c["name"] for c in components}
+    known = live | {w["name"] for w in withheld}
+    if link := next((n for n in folders if n in known and (checkout / PLUGINS / n).is_symlink()), None):
+        raise RegistryError(f"{checkout / PLUGINS / link} 是符号链接，请人检查")
+    doc = _document(name, {"name": owner} if owner else old["owner"], components, withheld)
+    with tempfile.TemporaryDirectory(dir=checkout, prefix=".marketplace-") as d:  # beside the place, so that a folder is replaced as a whole
+        stage = Path(d)
+        for c in components:
+            _lay_out(c, stage / c["name"])
+        (stage / "marketplace.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", "utf-8")
+        for n in sorted(known & set(folders)):
+            shutil.rmtree(checkout / PLUGINS / n)
+        (checkout / PLUGINS).mkdir(exist_ok=True)
+        for n in live:
+            (stage / n).rename(checkout / PLUGINS / n)
+        (checkout / FILE).parent.mkdir(exist_ok=True)
+        os.replace(stage / "marketplace.json", checkout / FILE)
+    before = {str(e.get("name")) if isinstance(e, dict) else str(e) for e in old.get("plugins", [])}
+    emit("marketplace_export", "registry", marketplace=name, user=who, audience=audience, components=[f"{c['name']}@{c['version']}" for c in components], withheld=[f"{w['name']}: {w['state']}" for w in withheld])
+    return {"name": name, "exported": [f"{c['name']} {c['version']}" for c in components], "removed": sorted((before | known & set(folders)) - live), "withheld": withheld,
+            "unknown": [n for n in folders if n not in known]}
+
+
+def _same_folder(c: dict, there: Path) -> bool:
+    if there.is_symlink() or not there.is_dir():
+        return False
+    with tempfile.TemporaryDirectory() as d:
+        _lay_out(c, Path(d) / "x")
+        return tree_digest(Path(d) / "x") == tree_digest(there)
+
+
+def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
+    """Every difference between the checkout and the registry: name, state and why. It looks at the files as they are here, not at what was pushed."""
+    if (doc := _read(_checked(checkout))) is None:
+        raise RegistryError(f"{checkout} 中没有 {FILE}，没有内容可以核对")
+    components, withheld = artifact_registry.approved(audience)
+    good, gone = {c["name"]: c for c in components}, {w["name"]: w for w in withheld}
+    waiting = {r["name"]: r["state"] for r in artifact_registry.listing()}
+    out: list[dict] = []
+    add = lambda name, state, why: out.append({"name": name, "state": state, "why": why})
+    want = _document(doc["name"], doc["owner"], components, withheld)
+    fields = sorted(k for k in (doc.keys() | want.keys()) - {"plugins", "renames"} if doc.get(k) != want.get(k))
+    moved = doc.get("renames", {})
+    if not isinstance(moved, dict) or any(v is not None for v in moved.values()):  # it would bring a user from one plugin to another
+        fields.append("renames")
+    if fields:
+        add("marketplace.json", "changed", f"字段与导出的不同：{'、'.join(map(printable, fields))}")
+    seen: set[str] = set()
+    for e in doc["plugins"]:
+        name = e["name"] if isinstance(e, dict) and isinstance(e.get("name"), str) else ""
+        if name in seen:
+            add(name, "changed", "同一个名称有两个条目")
+        elif name in gone:
+            add(name, gone[name]["state"], gone[name]["why"])
+        elif not (c := good.get(name)):
+            add(name or str(e), "unapproved", f"登记库中没有批准它{f'，状态是 {waiting[name]}' if name in waiting else ''}")
+        elif e != _entry(c):
+            other = sorted(k for k in e.keys() | _entry(c).keys() if e.get(k) != _entry(c).get(k))
+            add(name, "changed", f"当前批准的是 {c['version']}，条目不同的字段：{'、'.join(map(printable, other))}")
+        elif not _same_folder(c, checkout / PLUGINS / name):
+            add(name, "changed", f"文件与批准的 {c['version']} 不同")
+        seen.add(name)
+    for n in good.keys() - seen:
+        add(n, "missing", "已批准，还没有导出")
+    for n in _folders(checkout):
+        if n not in seen:
+            add(n, "unlisted", f"在 {PLUGINS}/ 中，但市场文件没有列出它")
+    return sorted(out, key=lambda p: (p["name"], p["state"]))
+
+
+def managed_settings(name: str, withheld: list[dict]) -> dict:
+    """What the administrator puts into the managed settings. `false` blocks a plugin at every scope, also one that the managed settings themselves had installed."""
+    off = {f"{w['name']}@{name}": False for w in withheld if w["state"] == "revoked"}
+    return {"extraKnownMarketplaces": {name: {"source": {"source": "git", "url": "https://公司的 Git 地址/市场仓库.git"}, "autoUpdate": True}}, **({"enabledPlugins": off} if off else {})}
+
+
+def _show(r: dict, checkout: Path) -> None:
+    print(f"已写入 {checkout}：{len(r['exported'])} 个组件{'：' if r['exported'] else ''}{'、'.join(r['exported'])}")
+    if r["removed"]:
+        print(f"从市场移除：{'、'.join(map(printable, r['removed']))}")
+    for w in r["withheld"]:
+        print(f"没有导出 {w['name']} {w['version']}：{printable(w['why'])}")
+    if r["unknown"]:
+        print(f"登记库不认识的目录，没有列入市场，也没有删除，请人处理：{'、'.join(map(printable, r['unknown']))}")
+    print("没有提交，也没有推送。推送以后，其他电脑才能收到。下一步，在这个目录中：")
+    print("  1. claude plugin validate .\n  2. git add --all --force .claude-plugin plugins（--force：忽略规则不能漏掉已批准的文件）\n  3. git diff --cached，核对后提交并推送")
+    print("管理员的托管设置（managed settings）合并下面的内容，已撤销的组件才会在各台电脑上移除：")
+    print(json.dumps(managed_settings(r["name"], r["withheld"]), ensure_ascii=False, indent=2))
+    print("- 市场文件中的 forceRemoveDeletedPlugins 让 Claude Code 在下次启动会话时卸载已删除的条目。电脑先要更新市场的副本，autoUpdate 负责更新\n"
+          "- enabledPlugins 中的 false 在所有范围阻止这个插件。只由托管设置安装的插件不会自动卸载，所以要把原来的 true 改成 false\n"
+          "- 以后批准了新版本，再删除对应的 false\n"
+          f"- 依据：{DOCS}")
+
+
+def arguments(p) -> None:
+    s = p.add_subparsers(dest="action", required=True)
+    x = s.add_parser("export", help="写入检出目录；不提交，不推送")
+    x.add_argument("checkout", type=Path, help="公司市场仓库的检出目录")
+    x.add_argument("--name", default="", help="市场的名称，第一次导出时必填")
+    x.add_argument("--owner", default="", help="负责的团队，第一次导出时必填")
+    x.add_argument("--audience", default=EVERYONE, help="这个市场给哪个角色使用；默认 all，只含给全员的组件")
+    reviewers.by_option(x)
+    x = s.add_parser("check", help="核对检出目录与登记库：没有批准、内容改变、已撤销的条目")
+    x.add_argument("checkout", type=Path, help="公司市场仓库的检出目录")
+    x.add_argument("--audience", default=EVERYONE, help="与导出时相同")
+
+    def run(a) -> int:
+        if a.action == "export":
+            reviewers.login_as(a.by)
+            r = export(a.checkout, a.name, a.owner, a.audience)
+            _show(r, a.checkout)
+            return 2 if any(w["state"] == "changed" for w in r["withheld"]) else 1 if r["unknown"] else 0
+        found = compare(a.checkout, a.audience)
+        for f in found:
+            print(f"{'🟡' if f['state'] in ('missing', 'unlisted') else '⛔'} {printable(f['name'])}：{printable(f['why'], 300)}")
+        print(f"有 {len(found)} 处与登记库不同" if found else "与登记库一致。只核对了这个目录中的文件，没有核对已推送的内容和各台电脑")
+        return 0 if not found else 1 if all(f["state"] in ("missing", "unlisted") for f in found) else 2
+    p.set_defaults(fn=run)

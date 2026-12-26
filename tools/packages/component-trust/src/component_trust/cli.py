@@ -7,7 +7,8 @@ COMMANDS = {
     "check-installed-skills": ("installed_components", "K04 比对已安装的 Skill 与登记记录"),
     "package": ("package_check", "K03 检查一个 npm 或 PyPI 包的一个版本，保存和查询结论"),
     "scan-model": ("model_file_scan", "K03 模型文件检查（pickle、safetensors、Keras、GGUF）"),
-    "registry": ("artifact_registry", "K04 内部组件仓库（Skill 市场）"),
+    "registry": ("artifact_registry", "K04 内部组件仓库：Skill、插件和 MCP Server"),
+    "marketplace": ("plugin_marketplace", "K04 把已批准的组件写入公司的 Git 检出目录，供 Claude Code 当作市场读取；并核对"),
 }
 
 
