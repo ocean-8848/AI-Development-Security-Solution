@@ -126,6 +126,36 @@ def test_a_shorter_log_is_not_whole_until_a_person_says_why(monkeypatch, capsys)
     assert Audit().verify() == (1, None) and policy_command("verify") == 0
 
 
+@pytest.mark.parametrize("change", ["cut", "empty", "gone", "other", "earlier", "grown"])
+def test_only_the_log_whose_count_the_person_read_is_accepted(monkeypatch, capsys, change):
+    path = Audit().path
+    for i in range(10):
+        Audit().write(event="x", component="test", i=i)
+    assert Audit().verify() == (10, None)
+    path.write_bytes(b"".join(path.read_bytes().splitlines(keepends=True)[:4]))
+
+    def answer(prompt=""):  # what happens to the log while the question waits
+        assert "现在有 4 条" in prompt
+        lines = path.read_bytes().splitlines(keepends=True)
+        if change == "gone":
+            path.unlink()
+        elif change == "grown":
+            Audit().write(event="x", component="test", i=99)
+        else:
+            path.write_bytes({"cut": lines[0], "empty": b"", "other": b"", "earlier": b"".join(lines).replace(b'"i":1', b'"i":9')}[change])
+            for i in range(4 if change == "other" else 0):
+                Audit().write(event="y", component="test", i=i)
+        return "accept"
+    monkeypatch.setattr("builtins.input", answer)
+    monkeypatch.setattr(reviewers, "at_terminal", lambda: True)
+    if change == "grown":  # other programs go on writing: nothing that the person read is gone
+        assert policy_command("verify", "--accept", "轮换") == 0 and Audit().verify() == (6, None)
+        return
+    with pytest.raises(reviewers.PeopleError, match="日志在确认期间变了"):
+        policy_command("verify", "--accept", "轮换")
+    assert Audit().seen()[0] == 10 and Audit().verify()[1] and not approvals()
+
+
 def test_a_broken_chain_cannot_be_accepted(monkeypatch):
     for i in range(3):
         Audit().write(event="x", component="test", i=i)
