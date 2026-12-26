@@ -102,7 +102,7 @@ def python_view(raw: bytes) -> list[tuple[int, str]] | None:
             if not isinstance(n, ast.stmt) or isinstance(n, (ast.Import, ast.ImportFrom)) or isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
                 continue
             # the header of a compound statement; its body comes by itself
-            parts = [n] if not hasattr(n, "body") else [v for f in ("test", "iter") if (v := getattr(n, f, None))] + [i.context_expr for i in getattr(n, "items", [])]
+            parts = [n] if not hasattr(n, "body") else [v for f, v in ast.iter_fields(n) if f in ("test", "iter") and v] + [i.context_expr for i in getattr(n, "items", [])]
             for x in parts:
                 try:
                     x = fix.visit(ast.parse(ast.unparse(x))) if isinstance(x, ast.stmt) else fix.visit(x)
