@@ -1,6 +1,6 @@
 """K02 After a notice about a poisoned component: tell each person what to do, and follow every computer until the component is gone and its credentials are changed.
 
-Nobody can click a computer clean. "Gone" comes only from a complete report that the collector made after the case began. That a credential was changed is what a person says,
+Nobody can click a computer clean. "Gone" comes only from a complete report that a registered collector made after the case began. That a credential was changed is what a person says,
 and it counts only when the component was not seen after that: a credential that was changed while the component still ran is known to it, too."""
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS removal_cases(id TEXT PRIMARY KEY, ref TE
 CREATE TABLE IF NOT EXISTS removal_marks(case_id TEXT, device TEXT, mark TEXT, by TEXT, note TEXT, at REAL, PRIMARY KEY(case_id, device, mark));
 CREATE TABLE IF NOT EXISTS inventory_contacts(person TEXT PRIMARY KEY, contact TEXT, imported REAL);"""
 MARKS = {"notified": "已通知", "acknowledged": "已确认收到", "credentials-changed": "相关凭证已更换", "credentials-not-needed": "没有需要更换的凭证"}
-STATE = {"present": "仍在", "unsure": "不能确定", "cleared": "新的上报里不再有"}
+STATE = {"present": "仍在", "unsure": "不能确定", "unconfirmed": "上报说没有，但来源未确认", "cleared": "新的上报里不再有"}
 TODO = "卸载这个组件，再更换这台电脑上它能读到的凭证（Git、npm、云和模型的密钥）。先卸载，后更换"
 FIELDS = {"case": "处置", "person": "使用者", "contact": "联系方式", "device": "设备", "component": "组件", "state": "状态", "why": "说明", "notified": "已通知", "acknowledged": "已确认收到", "credentials": "凭证", "todo": "要做什么"}
 
@@ -69,12 +69,10 @@ def listing() -> list[dict]:
         return rows(c.execute("SELECT * FROM removal_cases ORDER BY created DESC"))
 
 
-def _clean(known: dict, created: float, failed: list[str], unconfirmed: bool) -> str:
-    """"" when the last report proves that what it does not name is not there. Otherwise what is missing for this proof."""
+def _clean(known: dict, created: float, failed: list[str]) -> str:
+    """"" when the last report is new and complete, so that it says that what it does not name is not there. Otherwise what is missing. Who made the report is another question."""
     if known["state"] == "revoked":
         return "设备已停用，不会再上报"
-    if unconfirmed:
-        return "最近的上报来自没有登记的采集器"
     if known["last"] is None or min(known["last"], known["received"] or 0) <= created:
         return "处置开始以后还没有新的上报"
     return f"最近一次上报有 {len(failed)} 个位置没有读到：{'、'.join(failed[:3])}" if failed else ""
@@ -93,10 +91,10 @@ def progress(case: str) -> dict:
         by_device.setdefault(x["device"], []).append(x)
     out = []
     for device, found in sorted(by_device.items()):
-        here = [x for x in found if x["state"] != "removed"]
-        why = _clean(known[device], k["created"], failed.get(device, []), device in strange)
-        state = "present" if any(x["state"] == "present" for x in here) else "unsure" if here or why else "cleared"
-        note = here[0]["note"] if here and state == "unsure" else why if state == "unsure" else ""
+        here = [x for x in found if not x["removed"]]
+        why = _clean(known[device], k["created"], failed.get(device, []))
+        state = "present" if any(x["state"] == "present" for x in here) else "unsure" if here or why else "unconfirmed" if device in strange else "cleared"
+        note = here[0]["note"] if here and state == "unsure" else {"unsure": why, "unconfirmed": r["next"]}.get(state, "")
         seen = max(timestamp(x["last_seen"] + ":00+00:00") for x in found)
         at = lambda mark: marks.get((device, mark))
         changed = at("credentials-changed") or at("credentials-not-needed")
@@ -107,7 +105,7 @@ def progress(case: str) -> dict:
                     "notified": now_iso(told["at"])[:16] if told else "", "acknowledged": now_iso(at("acknowledged")["at"])[:16] if at("acknowledged") else "",
                     "credentials": "" if not changed else "更换以后又发现了这个组件，要再换一次" if early else MARKS[changed["mark"]], "credentials_done": bool(changed) and not early, "todo": k["todo"]})
     unknown = [x for x in r["unknown"] if x["device"] not in by_device]
-    return {**k, "devices": out, "unknown": unknown}
+    return {**k, "devices": out, "unknown": unknown, "next": r["next"]}
 
 
 def is_open(x: dict) -> bool:
@@ -176,22 +174,24 @@ def notify(case: str, by: str | None) -> dict:
 def as_csv(p: dict) -> str:
     """What is still open, one line for each computer, with the ones that nobody knows about."""
     lines = [[p["id"], x["person"], x["contact"], x["device"], x["component"], STATE[x["state"]], x["why"], x["notified"], x["acknowledged"], x["credentials"] or "没有填写", x["todo"]] for x in p["devices"] if is_open(x)]
-    lines += [[p["id"], x["person"], "", x["device"], "", "未知", x["reason"], "", "", "", "打开电脑并连接公司网络，等采集器完整上报一次"] for x in p["unknown"]]
+    lines += [[p["id"], x["person"], "", x["device"], "", "未知", x["reason"], "", "", "", p["next"] if x["reason"] == collector_health.KINDS["unconfirmed"] else "打开电脑并连接公司网络，等采集器完整上报一次"] for x in p["unknown"]]
     return impact_query.table(list(FIELDS.values()), lines)
 
 
 def without_names(p: dict) -> dict:
-    return p | {"devices": [x | {"person": "", "contact": "", "device": f"设备-{i}", "why": x["why"].partition("：")[0]} for i, x in enumerate(p["devices"], 1)], "unknown": [x | {"person": "", "device": "", "reason": ""} for x in p["unknown"]]}
+    return p | {"devices": [x | {"person": "", "contact": "", "device": f"设备-{i}", "why": x["why"] if x["state"] == "unconfirmed" else x["why"].partition("：")[0]} for i, x in enumerate(p["devices"], 1)], "unknown": [x | {"person": "", "device": "", "reason": ""} for x in p["unknown"]]}
 
 
 def text(p: dict, names: bool) -> str:
     d = p["devices"]
     n = {k: sum(x["state"] == k for x in d) for k in STATE}
     out = [f"{p['id']}  {p['ref']}  {now_iso(p['created'])[:16]} UTC 开始，{p['by']}",
-           f"涉及 {len(d)} 台：仍在 {n['present']}，不能确定 {n['unsure']}，新的上报里不再有 {n['cleared']}；没有完整上报、不知道有没有 {len(p['unknown'])} 台",
+           f"涉及 {len(d)} 台：仍在 {n['present']}，不能确定 {n['unsure']}，{STATE['unconfirmed']} {n['unconfirmed']}，新的上报里不再有 {n['cleared']}；没有完整上报、不知道有没有 {len(p['unknown'])} 台",
            f"已通知 {sum(bool(x['notified']) for x in d)}，已确认收到 {sum(bool(x['acknowledged']) for x in d)}，凭证已处理 {sum(x['credentials_done'] for x in d)}"]
+    if p["next"]:
+        out.append(f"下一步：{p['next']}")
     for x in d if names else []:
-        out.append(f"{ {'present': '⛔', 'unsure': '🟡', 'cleared': '✅'}[x['state']]} {STATE[x['state']]}  {x['person']}  {x['device']}  {x['component']}  通知 {x['notified'] or '没有'}  确认 {x['acknowledged'] or '没有'}  凭证 {x['credentials'] or '没有填写'}"
-                   + (f"  {x['why']}" if x["why"] else ""))
+        out.append(f"{ {'present': '⛔', 'unsure': '🟡', 'unconfirmed': '🟡', 'cleared': '✅'}[x['state']]} {STATE[x['state']]}  {x['person']}  {x['device']}  {x['component']}  通知 {x['notified'] or '没有'}  确认 {x['acknowledged'] or '没有'}  凭证 {x['credentials'] or '没有填写'}"
+                   + (f"  {x['why']}" if x["why"] and x["state"] != "unconfirmed" else ""))
     out += [f"❓ 未知  {x['person']}  {x['device']}  {x['reason']}" for x in p["unknown"]] if names else []
     return "\n".join(out)

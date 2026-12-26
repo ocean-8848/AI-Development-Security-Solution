@@ -59,12 +59,11 @@ def reported(device: str, version: str, digest: str, unread: bool) -> None:
                   "unread_runs=CASE WHEN excluded.unread_runs THEN unread_runs+1 ELSE 0 END, error='', error_at=NULL, refused_at=NULL", (device, printable(version, 40), digest, int(unread)))
 
 
-def failed(device: str, version: str, digest: str, error: str) -> None:
-    """The collector says itself that it could not make its report."""
+def failed(device: str, version: str, error: str) -> None:
+    """The collector says itself that it could not make its report. The version and digest that are kept stay those of the last report: this message must not confirm what another collector sent."""
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO collector_state(device, version, digest, error, error_at) VALUES(?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET version=excluded.version, digest=excluded.digest, "
-                  "error=excluded.error, error_at=excluded.error_at", (device, printable(version, 40), digest, printable(error, 60), time.time()))
-        emit("collector_problem", "shadow", device=device, error=printable(error, 60))
+        c.execute("INSERT INTO collector_state(device, error, error_at) VALUES(?,?,?) ON CONFLICT(device) DO UPDATE SET error=excluded.error, error_at=excluded.error_at", (device, printable(error, 60), time.time()))
+        emit("collector_problem", "shadow", device=device, version=printable(version, 40), error=printable(error, 60))
 
 
 def refused(device: str) -> None:
@@ -74,17 +73,25 @@ def refused(device: str) -> None:
 
 
 def states() -> dict[str, dict]:
-    """For each computer: what its collector says, and `source`: confirmed, unconfirmed, or unregistered when this service knows no collector yet."""
+    """For each computer: what its collector says, and `source`: confirmed when its digest is registered, otherwise unconfirmed. A new service has registered none, so it confirms none."""
     known = approved()
     with db(SCHEMA) as c:
         found = rows(c.execute("SELECT * FROM collector_state"))
-    return {r["device"]: r | {"source": "unregistered" if not known else "confirmed" if r["digest"] in known else "unconfirmed", "version": known.get(r["digest"], r["version"])} for r in found}
+    return {r["device"]: r | {"source": "confirmed" if r["digest"] in known else "unconfirmed", "version": known.get(r["digest"], r["version"])} for r in found}
 
 
 def unconfirmed(known: dict[str, dict]) -> set[str]:
     """Computers whose last report came from a collector that nobody registered, also when the report is older than this table. What they say is kept, but it does not prove that something is not there."""
     now = states()
-    return {d for d, x in known.items() if x["last"] and now.get(d, {"source": "unconfirmed"})["source"] == "unconfirmed"} if approved() else set()
+    return {d for d, x in known.items() if x["last"] and now.get(d, {"source": "unconfirmed"})["source"] == "unconfirmed"}
+
+
+def next_step() -> str:
+    """What makes a source confirmed. The reports that are here already count from then on."""
+    command = "endpoint-inventory approved-collector <采集器文件> --by <管理员>"
+    if not approved():
+        return f"中心还没有登记采集器，所以不能确认任何上报的来源。由管理员登记 MDM 下发的那个文件：{command}"
+    return f"这台设备的采集器没有登记，或已取消登记。用 MDM 换成登记过的版本，再等一次完整上报；它就是公司下发的文件时，由管理员登记：{command}"
 
 
 def versions(known: dict[str, dict]) -> list[dict]:
@@ -93,7 +100,7 @@ def versions(known: dict[str, dict]) -> list[dict]:
     now = states()
     for d, x in known.items():
         if x["state"] != "revoked" and x["last"]:
-            s = now.get(d, {"version": "", "source": "unconfirmed" if approved() else "unregistered"})
+            s = now.get(d, {"version": "", "source": "unconfirmed"})
             key = (s["version"] or "没有写版本（1.1.0 以前）", s["source"])
             count[key] = count.get(key, 0) + 1
     return [{"version": v, "source": s, "devices": n} for (v, s), n in sorted(count.items())]
@@ -107,7 +114,7 @@ def troubles(known: dict[str, dict], runs: int = UNREAD_RUNS) -> list[dict]:
     for d, x in sorted(known.items()):
         if x["state"] == "revoked" or not (x["enrolled"] or x["expected"]):
             continue
-        s = now.get(d) or {"error_at": None, "refused_at": None, "unread_runs": 0, "source": "", "error": ""}
+        s = now.get(d) or {"error_at": None, "refused_at": None, "unread_runs": 0, "source": "unconfirmed", "error": ""}
         kinds = []
         if s["error_at"]:
             kinds.append(("error", f"{s['error']}，{now_iso(s['error_at'])[:16]} UTC"))

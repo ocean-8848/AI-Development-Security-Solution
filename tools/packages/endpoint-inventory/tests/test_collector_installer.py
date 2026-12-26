@@ -96,6 +96,10 @@ def test_from_a_new_computer_to_its_first_report(policy):
     r = run(token)
     assert r.returncode == 0 and token not in r.stdout + r.stderr, r.stderr
     assert conf.stat().st_mode & 0o777 == 0o600 and send(root).returncode == 0 and device_registry.devices()["SER1"]["state"] == "fresh"
+    said = lambda: (collector_health.unconfirmed(device_registry.devices()), {x["source"] for x in collector_health.versions(device_registry.devices())})
+    assert said() == ({"SER1"}, {"unconfirmed"}), "nobody has registered the collector yet"
+    collector_health.approve(root / "Library/Application Support/EndpointInventoryInstall/endpoint-collector.pyz", somebody("admin"))
+    assert send(root).returncode == 0 and said() == (set(), {"confirmed"})
     before = conf.read_bytes()
     assert run("").returncode == 0 and conf.read_bytes() == before, "an upgrade needs no token and keeps the credential"
 

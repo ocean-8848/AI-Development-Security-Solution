@@ -61,6 +61,8 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 
 设备自己登记。策略把登记口令交给安装脚本，设备用它向中心服务换取自己的凭证，每台不同。
 
+**先登记采集器（第 3 步），再下发。** 新的中心服务没有登记任何采集器，这时全部上报都列为"来源未确认"。它们照常保存，但不能证明某个组件已经移除，处置也不会显示"新的上报里不再有"。漏了这一步时，随时可以补：登记以后，这个采集器已经送来的上报也算已确认。
+
 | 步骤 | 在哪里做 | 做什么 | 怎样确认成功 |
 |---|---|---|---|
 | 1 | 中心服务的主机 | 启动 `uv run endpoint-inventory serve --host 0.0.0.0 --tls-cert <证书> --tls-key <私钥>` | 从一台 Mac 打开 `https://<中心服务>/healthz`，显示 `{"ok":true}` |
@@ -71,7 +73,7 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 | 6 | Jamf Pro 的 Settings > Scripts | 上传 `deploy/jamf/install-collector-policy.sh`。参数 4 是中心服务的地址，参数 5 是登记口令，参数 6 是 Python 的绝对路径 | 脚本在列表中 |
 | 7 | Jamf Pro 的 Computers > Policies | 新建策略：加入两个软件包；加入脚本，顺序在软件包之后，填三个参数；触发条件 Recurring Check-in，频率 Once per computer；Scope 先选一台测试机 | 这台电脑的策略日志中有"已登记"和"已安装" |
 | 8 | Jamf Pro 的 Computers > Configuration Profiles | 给 Python "完全磁盘访问权限"。不给时，有的位置读不到 | 第 9 步没有"有位置没有读到" |
-| 9 | 中心服务的主机 | 运行 `uv run endpoint-inventory coverage --names --by <安全人员>`。安装后马上上报一次，以后每 6 小时一次 | 这台设备不在"从来没有上报"中，采集器版本是"已登记" |
+| 9 | 中心服务的主机 | 运行 `uv run endpoint-inventory coverage --names --by <安全人员>`。安装后马上上报一次，以后每 6 小时一次 | 这台设备不在"从来没有上报"中，采集器版本是"已登记"。显示"来源未确认"时，回到第 3 步，登记软件包中的那个文件 |
 | 10 | Jamf Pro 的策略 | 把 Scope 扩大到全部电脑。完成后运行 `uv run endpoint-inventory enrollment-batch end <名称>` | 覆盖率上升到目标 |
 
 第 3 步的命令：
@@ -93,13 +95,13 @@ pkgbuild --root out/collector --identifier com.example.endpoint-collector --vers
 - 能查看 Jamf 策略的管理员能看到口令。
 - 不用扩展属性传凭证：能看设备清单的人都能读它，它也会留在历史记录中。
 - 需要更强的保证时，用一台一个的令牌：`uv run endpoint-inventory enrollment-tokens --out <CSV> --by <管理员>`。一个令牌只能由它的设备用一次。策略给所有设备同样的参数，所以要用别的安全渠道逐台送达。
-- 设备已有 MDM 签发的客户端证书时，用证书更好。配置文件中留了 `client_certificate` 的位置，还没有实现；写了它，采集器会停下来说明。
+- 根本的办法是用 MDM 签发的设备证书证明身份，代替口令和自报的序列号。配置文件中留了 `client_certificate` 的位置，还没有实现；写了它，采集器会停下来说明。
 
 ### 升级、重新登记和卸载
 
 | 目的 | 怎样做 | 怎样确认 |
 |---|---|---|
-| 升级 | 先升级中心服务。再做一次第 3 步，软件包写新的版本。用同一个脚本新建策略，参数 5 不填：已有的凭证保留 | `uv run endpoint-inventory coverage` 按版本列出台数。旧版本是 0 台后，用 `uv run endpoint-inventory approved-collector <旧哈希> --remove --by <管理员>` 取消登记 |
+| 升级 | 先升级中心服务。再做一次第 3 步：下发之前登记新的采集器，软件包写新的版本。用同一个脚本新建策略，参数 5 不填：已有的凭证保留 | `uv run endpoint-inventory coverage` 按版本列出台数。旧版本是 0 台后，用 `uv run endpoint-inventory approved-collector <旧哈希> --remove --by <管理员>` 取消登记 |
 | 凭证失效，或电脑重装 | 生成这一台的令牌：`uv run endpoint-inventory enrollment-tokens --device <序列号> --out <CSV> --by <管理员>`。策略的 Scope 只选这一台，参数 5 写令牌，参数 7 写 `renew` | 这台设备不在"凭证失效"中 |
 | 卸载 | 用策略运行 `deploy/uninstall-collector.sh`，不需要参数。再运行 `uv run endpoint-inventory revoke-device <序列号> --by <管理员>` | 策略日志中有"已卸载采集器" |
 
