@@ -150,7 +150,7 @@ def _environment_copy(text: str) -> re.Match | None:
             continue
         uses = len(re.findall(rf"(?<![\w.]){name}\b(?!\s*=[^=])", text))
         harmless = len(re.findall(rf"\benv\s*=\s*{name}\b|(?<![\w.]){name}(?:\s*\[|\.(?:update|pop|setdefault|get)\()", text))
-        if not uses or uses > harmless:
+        if uses > harmless or not uses and not re.search(r"\benv=dict\(os\.environ\)", text):  # in python_view the name is resolved where it is used
             return m
     return None
 
