@@ -5,10 +5,14 @@ a password, a token of another kind and a line that switches the check off are a
 
 The line is read before it runs, and this is no shell. Not seen:
 - what a program writes that the line starts (`python3 gen.py && git add -A && git commit`), and what a hook, a filter or a merge driver of the repository changes;
-- an alias that starts a shell, and what a rebase or a merge in the line itself makes new;
+- an alias that starts a shell, a folder that a shell function changes, and what a rebase or a merge in the line itself makes new;
 - binary files, also a secret in an archive or a picture. UTF-16 is read when the whole file is new;
 - a simple password for a service on the same computer, and in tests and samples a password that is not a random value (security_policies.secret_detection).
-A repair of a file in the same line as the commit (`git restore app.py && git commit -am x`) is not followed: it is refused, and passes as a command of its own."""
+
+Nobody works out here what history, index and files are after `reset`, `--amend`, `merge`, `stash pop`, `restore` and the like. When one of them stands in the line before a commit or a push,
+everything that is only on this computer is looked at: branches, tags, the stash, the index and changed files. A finding there is a question, also when the line repairs it: one step at a time it can be checked.
+Not seen in such a line: what a remote has already, and what `pull` brings now; a commit on no branch that the line names with a variable; an ignored file that comes in because another branch has another .gitignore.
+A repair without git (`rm key.py && git add -A && git commit`) is refused, and passes as a command of its own."""
 from __future__ import annotations
 
 import codecs
@@ -37,13 +41,15 @@ _SETTINGS = {"core.fsmonitor": "false", "core.hooksPath": os.devnull, "core.quot
 _DIFF = ("--text", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--ignore-submodules=all", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M", "-U0")
 _COMMIT_VALUES = {"--message", "--file", "--reuse-message", "--reedit-message", "--author", "--date", "--template", "--fixup", "--squash", "--trailer", "--cleanup", "--pathspec-from-file"}
 _PUSH_VALUES = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
-_MOVES = {"checkout", "switch", "merge", "cherry-pick", "rebase", "reset", "pull"}  # after these HEAD is another commit, so the names in them are looked at too
 _FETCHES = {"tar", "bsdtar", "unzip", "7z", "gunzip", "dd", "split", "patch"}  # they write files with a content that is not in the command
+# These leave history, index and files as they are, or are read below. Any other command of git may change them
+_STAYS = {"add", "stage", "commit", "push", "init", "clone", "status", "diff", "log", "show", "remote", "config", "rev-parse", "ls-files", "ls-tree", "ls-remote", "blame", "grep", "describe", "rev-list", "cat-file", "clean",
+          "mv", "submodule", "update-index", "check-ignore", "show-ref", "for-each-ref", "merge-base", "reflog", "shortlog", "diff-tree", "notes", "help", "version"}
 # Another word can be an alias. git does not let an alias take the place of its own commands
-_KNOWN = _MOVES | {"add", "stage", "commit", "push", "init", "clone", "worktree", "status", "diff", "log", "show", "fetch", "remote", "branch", "tag", "stash", "restore", "rm", "mv", "apply", "am", "config", "rev-parse",
-                   "ls-files", "ls-tree", "ls-remote", "blame", "grep", "describe", "rev-list", "cat-file", "clean", "submodule", "update-index", "check-ignore", "show-ref", "for-each-ref", "merge-base", "reflog", "help", "version"}
+_KNOWN = _STAYS | {"checkout", "switch", "merge", "cherry-pick", "revert", "rebase", "reset", "pull", "fetch", "branch", "tag", "stash", "restore", "rm", "apply", "am", "worktree", "update-ref", "symbolic-ref", "read-tree"}
 _UNSURE = {"SEC-jwt", "SEC-url_password", "SEC-auth_header"}  # often a sample. Not the format of one vendor
-_WHERE = {"off": "这一行用注释关闭了密钥检查", "perhaps": "不能确定这一行命令会不会带上这个文件", "elsewhere": "它已经在另一个远程仓库中，这次会送到新的地方"}
+_WHERE = {"off": "这一行用注释关闭了密钥检查", "perhaps": "不能确定这一行命令会不会带上这个文件", "elsewhere": "它已经在另一个远程仓库中，这次会送到新的地方",
+          "part": "内容太多，只看了前面的部分，不能确定它是不是原来就有", "steps": "前面的 git 命令会改变历史、暂存区或文件，运行前不能确定会带上什么，所以查看了所有只在本机的内容"}
 
 
 class NotRead(Exception):
@@ -189,40 +195,44 @@ def _lines(stream) -> Iterator[bytes]:
 
 def _changes(lines: Iterable[bytes], git: _Git | None = None) -> Iterator[tuple[str, str, list[tuple[int, str]], list[str]]]:
     """(commit, path, added lines with their numbers, removed lines) of each file of a diff, also of a merge, where an added line is one that no parent has.
-    The length of each hunk is counted, so a line of a file that looks like a header is none. A binary file, by the rule of git, a NUL in its first 8000 bytes, is left out and costs nothing of the limit."""
+    The length of each hunk is counted, so a line of a file that looks like a header is none. A binary file, by the rule of git, a NUL in its first 8000 bytes, is left out and costs nothing of the limit.
+    The old and the new file are judged each by itself: text can take the place of a picture."""
     commit, path, added, removed, new, old, parents = "", "", [], [], 0, [], 1
-    n = size = 0  # the line in the new file; the bytes of this file
-    binary = wide = False
+    n, wide = 0, False  # the line in the new file; UTF-16
+    size, binary = [0, 0], [False, False]  # of the new file and of the old one
     for raw in lines:
         inside = new > 0 or any(x > 0 for x in old)
         if inside and not wide and not added and raw[parents:][:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
             wide = True
-        if inside and not wide and not binary and size < 8000 and b"\0" in raw[:8000]:
-            binary, added, removed = True, [], []
+        old_side = inside and b"-" in raw[:parents]
+        if inside and not wide and not binary[old_side] and size[old_side] < 8000 and b"\0" in raw[:8000]:
+            binary[old_side] = True
+            (removed if old_side else added).clear()
             if git:
-                git.left += size
-        if git and not binary:
+                git.left += size[old_side]
+        if git and not (inside and binary[old_side]):
             git.left -= len(raw)
             if git.left < 0:
                 break
-        line = ("" if binary else raw[parents:].replace(b"\0", b"").decode("utf-8", "replace").removesuffix("\n")) if inside else raw.decode("utf-8", "replace").removesuffix("\n")
+        line = ("" if binary[old_side] else raw[parents:].replace(b"\0", b"").decode("utf-8", "replace").removesuffix("\n")) if inside else raw.decode("utf-8", "replace").removesuffix("\n")
         if inside:
-            mark, size = raw[:parents].decode("latin-1"), size + len(raw)
+            mark = raw[:parents].decode("latin-1")
+            size[old_side] += len(raw)
             if mark.startswith("\\"):
                 continue
-            if "-" in mark:
+            if old_side:
                 old = [x - (m == "-") for x, m in zip(old, mark)]
-                if not binary:
+                if not binary[old_side]:
                     removed.append(line)
                 continue
-            if mark == "+" * parents and not binary:
+            if mark == "+" * parents and not binary[old_side]:
                 added.append((n, line))
             old = [x - (m == " ") for x, m in zip(old, mark)]
             new, n = new - 1, n + 1
         elif line.startswith(("\0", "diff --")):
             if added or removed:
                 yield commit, path, added, removed
-            path, added, removed, size, binary, wide = "", [], [], 0, False, False
+            path, added, removed, size, binary, wide = "", [], [], [0, 0], [False, False], False
             commit = line[1:] if line[0] == "\0" else commit
         elif line.startswith("+++ "):
             path = re.sub(r"^b/", "", line[4:].rstrip("\t").strip('"'))
@@ -270,18 +280,14 @@ class Leaving:
 
     def __init__(self) -> None:
         self.staged: list[tuple[list[str], bool, bool, bool]] = []  # (paths, also new files, also ignored files, the paths are not known) of each `git add`
-        self.dropped: list[str] = []  # paths that the line takes out of the index again
-        self.base = ""  # the commit that HEAD is after `reset`, or that the commit after `--amend` stands on
-        self.taken: list[tuple] | None = None  # what the last commit of the line staged, after `base` has changed
+        self.rewritten = False  # a git command changes history, index or files in a way that is not followed here
         self.unseen: list[str] = []  # files that the line writes, with a content that nobody can see before it runs
         self.copied: list[tuple[str, str]] = []  # (from, to): files here that the line copies or moves
-        self.brought: list[tuple[str, list[str]]] = []  # (commit, paths) whose content the line puts into the index or the files
-        self.patches: list[str] = []  # of `git apply`
-        self.mail: list[str] = []  # of `git am`, which commits by itself
+        self.patches: list[str] = []  # of `git apply` and `git am`
         self.texts: list[str] = []  # what the line writes with echo and here-documents
         self.line = ""  # all of it
         self.notes: list[str] = []  # messages of tags that the line makes
-        self.names: list[str] = []  # what the line checks out or merges
+        self.names: list[str] = []  # commits that such a command names. They may be on no branch
         self.trees: list[str] = []  # working trees that the line makes from this repository
         self.unignored = False  # the line rewrites .gitignore
         self.hidden = False  # one of `unseen` is part of the commit
@@ -314,7 +320,10 @@ class Leaving:
             return []
         sub, args = rest[0], rest[1:]
         if sub not in _KNOWN and re.fullmatch(r"[\w-]+", sub):
-            sub, args = self._alias(_Git(c.raw, options, cwd), sub, args)
+            git = _Git(c.raw, options, cwd)
+            sub, args = self._alias(git, sub, args)
+            if any(re.match(r"(-c|--config-env=)?alias\.", o, re.I) for o in options) or sub not in _KNOWN and self._alias(git, sub, []) != (sub, []):
+                return [("ask", "看不出这个 git 别名最后执行什么，没有检查它会不会提交或推送密钥。直接写出 git 命令，就能检查")]
         if sub in ("add", "stage", "update-index"):
             self._add(c, cwd, options, args, sub)
         elif sub in ("init", "clone", "worktree"):
@@ -322,8 +331,7 @@ class Leaving:
             self.other |= sub != "init"
             if sub == "worktree" and args[:1] == ["add"] and (to := [a for a, b in zip(args[1:], args) if not a.startswith("-") and b not in ("-b", "-B", "--reason")]):
                 self.trees.append(os.path.realpath(resolve(to[0], _base(options, cwd))))
-        else:
-            self._changes_index(sub, args, _base(options, cwd))
+        self._follow(sub, args, _base(options, cwd))
         if sub == "tag":
             self.notes += [" ".join(args)]
         if sub not in ("commit", "push") or {"--dry-run", "--help", "-h"} & set(args) or sub == "push" and "-n" in args:
@@ -337,18 +345,20 @@ class Leaving:
                 if "not a git repository" in said and not self.starts and not self.other:
                     return self._say(sub, found, "")  # git itself refuses
                 at = os.path.realpath(_base(options, cwd))
-                if sub == "commit" and any(Path(at).is_relative_to(t) for t in self.trees) and not any(Path(p).is_relative_to(t) for t in self.trees for p in [*self.unseen, *(b for _, b in self.copied)]):
+                if sub == "commit" and not self.rewritten and any(Path(at).is_relative_to(t) for t in self.trees) and not any(Path(p).is_relative_to(t) for t in self.trees for p in [*self.unseen, *(b for _, b in self.copied)]):
                     return self._say(sub, found, "")  # a new working tree: a commit that is here already, and what the line writes
                 raise NotRead("仓库还不存在，或者不能确定是哪个目录")
             if self.starts and sub == "commit":
                 raise NotRead("这条命令先创建仓库再提交")
-            if sub == "commit":
-                found += self._commit(git, args, _base(options, cwd), out.decode("utf-8", "replace").split("\n")[1])
-            else:
-                found += self._push(git, args, _base(options, cwd), out.decode("utf-8", "replace").split("\n")[1])
+            root, rewritten = out.decode("utf-8", "replace").split("\n")[1], self.rewritten
+            sent = (self._commit if sub == "commit" else self._push)(git, args, _base(options, cwd), root)
+            if rewritten:
+                sent += self._local(git, sub, _base(options, cwd), root)
+            unsure = "steps" if rewritten else "part" if git.left < 0 else ""  # after the limit a key that was only moved looks like a new one
+            found += [(_weigh(f, unsure), commit, why or unsure) for f, commit, why in sent]
             if git.left < 0:
                 raise NotRead(f"内容超过 {MOST // 1_000_000 or 1} MB，只看了前面的部分")
-            if sub == "commit" and self.hidden:
+            if self.hidden and (sub == "commit" or rewritten):
                 raise NotRead("这条命令先写入文件再提交，运行前看不到写入的内容")
         except (NotRead, OSError, ValueError) as e:
             gap = str(e) if isinstance(e, NotRead) else f"读取失败（{type(e).__name__}）"
@@ -383,44 +393,25 @@ class Leaving:
                 found.append((_weigh(f, "perhaps"), "", "perhaps"))
         return found
 
-    def _changes_index(self, sub: str, args: list[str], cwd: Path) -> None:
-        """Commands that take something out of the index, move HEAD, or bring the content of another commit."""
+    def _follow(self, sub: str, args: list[str], cwd: Path) -> None:
+        """Notes whether the command may change history, index or files, and what it names."""
         cut = args.index("--") if "--" in args else len(args)
-        flags, words, paths = {a for a in args[:cut] if a.startswith("-")}, [a for a in args[:cut] if not a.startswith("-")], args[cut + 1:]
-        if sub in _MOVES:
-            self.names += words
-        if any(_open(w) for w in [*words, *paths]):
-            return
-        away = lambda some: [p if p.startswith(":") else os.path.normpath(resolve(p, cwd)) for p in some]
-        if sub == "reset":
-            if words and not path_is(Path.exists, words[0], cwd) and "/" not in words[0][:1]:
-                rev, words = words[0], words[1:]
-            else:
-                rev = "HEAD"
-            if paths or words:
-                self.dropped += away([*words, *paths]) if rev == "HEAD" else []
-            else:
-                self.dropped += [":/"] if "--soft" not in flags else []
-                self.staged = self.staged if "--soft" in flags else []
-                self.base = rev if rev not in ("HEAD", "@") else self.base
-        elif sub == "restore" and flags & {"--staged", "-S"} and not any(re.match(r"-s|--source", f) for f in flags):
-            self.dropped += away([*words, *paths])
-        elif sub == "rm":
-            self.unignored |= any(Path(w).name == ".gitignore" for w in [*words, *paths])
-            self.dropped += away([*words, *paths])
-        elif sub == "stash" and words[:1] in (["pop"], ["apply"]):
-            self.brought.append((words[1] if len(words) > 1 else "stash@{0}", []))
-        elif sub == "merge" and "--squash" in flags or sub == "cherry-pick" and flags & {"-n", "--no-commit"}:
-            self.brought += [(w, []) for w in words]
-        elif sub == "checkout" and (words and paths or len(words) > 1 and not flags & {"-b", "-B"}):
-            self.brought.append((words[0], [*words[1:], *paths]))
-        elif sub == "restore" and any(re.match(r"-s|--source", f) for f in flags):
-            source = next((f.split("=", 1)[1] for f in flags if f.startswith("--source=")), "") or words[0] if words else ""
-            self.brought += [(source, [w for w in [*words, *paths] if w != source])] if source else []
-        elif sub == "apply":
+        flags = [a for a in args[:cut] if a.startswith("-")]
+        words = [a for a, before in zip(args[:cut], ["", *args]) if not a.startswith("-") and not (sub == "tag" and re.fullmatch(r"-\w*[mFu]|--(message|file|local-user)", before))]
+        if sub == "rm":
+            self.unignored |= any(Path(w).name == ".gitignore" for w in [*words, *args[cut + 1:]])
+        elif sub in ("apply", "am") and not {"--abort", "--skip", "--quit"} & set(flags):
             self.patches += [str(resolve(w, cwd)) for w in words] or [""]
-        elif sub == "am" and not flags & {"--abort", "--skip", "--quit"}:
-            self.mail += [str(resolve(w, cwd)) for w in words] or [""]
+        if sub in _STAYS:
+            return
+        self.names += [x.lstrip("^") for a in args[:cut] for x in re.split(r"\.{2,3}|:", a.partition("=")[2] if a.startswith("-") else a) if x]
+        has = lambda pattern: any(re.fullmatch(pattern, f) for f in flags)
+        # A new branch or tag at HEAD changes nothing. With a second word it stands somewhere else, and with -f, -B, -C or -M an old one moves
+        self.rewritten |= not {"checkout": has(r"-\w*b") and len(words) == 1, "switch": has(r"-\w*c|--create") and len(words) == 1,
+                               "branch": len(words) < 2 and not has(r"-\w*[fCM]\w*|--force") or has(r"-\w*[dD]\w*|--delete"),
+                               "tag": len(words) < 2 and not has(r"-\w*f\w*|--force") or has("-d|--delete"),
+                               "stash": words[:1] not in (["pop"], ["apply"], ["branch"]), "rm": not has(r"--cached|-\w*f\w*|--force"),
+                               "fetch": not any(":" in w for w in words), "worktree": not has("-B")}.get(sub, False)
 
     def _add(self, c, cwd: Path, options: list[str], args: list[str], sub: str = "add") -> None:
         cut = args.index("--") if "--" in args else len(args)
@@ -432,11 +423,10 @@ class Leaving:
         if vague or not paths and has("[Au]", "--all", "--update"):
             paths = [":/"]  # the whole repository, also where the shell decides which files it is
         paths = [p if p.startswith(":") else os.path.normpath(resolve(p, base)) for p in paths]  # the commit may run in another folder
-        self.dropped = [d for d in self.dropped if d != ":/" and not _covers(paths, os.path.realpath(d), base)]
         self.staged.append((paths, "--add" in flags if sub == "update-index" else not has("u", "--update"), has("f", "--force"), vague))
 
     def _commit(self, git: _Git, args: list[str], cwd: Path, root: str) -> list[tuple]:
-        """The findings in the commit, and what the line stages, for a push after it."""
+        """The findings in the commit."""
         staged, paths, skip, amend = list(self.staged), [], False, False
         tracked = ([":/"], False, False, False)
         for n, a in enumerate(args):
@@ -458,23 +448,15 @@ class Leaving:
                 paths += _braces(a)
         if paths:
             staged.append(([":/"] if any(_open(p) for p in paths) else [p if p.startswith(":") else os.path.normpath(resolve(p, cwd)) for p in paths], False, False, False))
-        base = git.commit(self.base) if self.base else ""
-        found = self._content(git, staged, base or "HEAD", cwd, root)
-        if amend and self.taken is None:
-            self.base = f"{self.base or 'HEAD'}~1"
-        self.taken = staged
-        return found
+        self.rewritten |= amend  # for what comes after it
+        return self._content(git, staged, cwd, root)
 
-    def _content(self, git: _Git, staged: list[tuple], base: str, cwd: Path, root: str) -> list[tuple]:
-        """The index against `base`, without the files that are staged again, and the files on disk that become part of the commit."""
+    def _content(self, git: _Git, staged: list[tuple], cwd: Path, root: str) -> list[tuple]:
+        """The index against HEAD, without the files that are staged again, and the files on disk that become part of the commit."""
         self.hidden, perhaps = False, set()
-        head = git.commit(base)
-        changes = git.changes("diff", "--cached", *_DIFF, *([base] if base != "HEAD" else []))
-        if self.dropped and git.left >= 0:  # `commit -a` takes a file again that HEAD has
-            only = ["--diff-filter=A"] if any(not fresh for _, fresh, _, _ in staged) else []
-            away = set(git.names("diff", "--cached", "--name-only", "-z", "--no-renames", "--no-relative", *only, "--", *self.dropped))
-            changes = [x for x in changes if x[1] not in away]
-        changes += self._brought(git, perhaps)
+        head = git.commit("HEAD")
+        changes = git.changes("diff", "--cached", *_DIFF) + (patched := self._patched(git))
+        perhaps |= {x[1] for x in patched}
         if not staged or git.left < 0:
             return self._judge(changes, perhaps)
         git.without_filters()
@@ -500,8 +482,8 @@ class Leaving:
             new += git.names("ls-files", "-z", "--full-name", "--others", "--", *inside)  # an ignored file that is copied to another name
         changes = [x for x in changes if x[1] not in again]
         if again and head:
-            changes += git.changes("diff", *_DIFF, base, "--", *(f":(top,literal){n}" for n in sorted(again))) if len(again) < 500 else \
-                [x for x in git.changes("diff", *_DIFF, base) if x[1] in again]
+            changes += git.changes("diff", *_DIFF, "HEAD", "--", *(f":(top,literal){n}" for n in sorted(again))) if len(again) < 500 else \
+                [x for x in git.changes("diff", *_DIFF, "HEAD") if x[1] in again]
         for name in dict.fromkeys(new):
             changes += self._file(git, Path(root) / name, name)
         self.hidden = any(joins(p) and (force or not git.ignored(p)) for p in self.unseen)
@@ -511,20 +493,23 @@ class Leaving:
     def _judge(changes: list[tuple], perhaps: set[str]) -> list[tuple[Finding, str, str]]:
         return [(_weigh(f, "perhaps"), commit, "perhaps") if f.file in perhaps and not why else (f, commit, why) for f, commit, why in _found(changes)]
 
-    def _brought(self, git: _Git, perhaps: set[str]) -> list[tuple]:
-        """What the line takes out of a stash, another branch or a patch. It may not all go into the commit."""
-        out = []
-        for rev, paths in self.brought:
-            if sha := git.commit(rev):
-                out += git.changes("diff", *_DIFF, "HEAD", sha, "--", *paths)
-        out += self._patch(git, self.patches)
-        perhaps |= {x[1] for x in out}
-        return out
+    def _local(self, git: _Git, sub: str, cwd: Path, root: str) -> list[tuple]:
+        """The findings in everything that is only on this computer, for a line that may take any of it along."""
+        code, out, _ = git.run("log", "-g", "--format=%H", "refs/stash", "--")  # --all has only the newest entry
+        refs, head = ["--all", *(out.decode().split() if not code else []), *{sha for x in dict.fromkeys(self.names) if (sha := git.commit(x))}], git.commit("HEAD")
+        # Without a remote the whole history is only here. Then a commit is asked about what HEAD does not have, and only a push about all of it
+        known = "--remotes" if sub == "push" or not head or git.text("for-each-ref", "--count=1", "refs/remotes") else "HEAD"
+        found = _found(self._log(git, refs, [known]))
+        git.without_filters()
+        for against in ("--cached", "HEAD") if head else ("--cached",):
+            found += _found(git.changes("diff", *_DIFF, against)) if git.left >= 0 else []
+        return found + (self._content(git, self.staged, cwd, root) if sub == "push" and git.left >= 0 else [])  # `rebase --continue` commits too
 
-    def _patch(self, git: _Git, files: list[str]) -> list[tuple]:
+    def _patched(self, git: _Git) -> list[tuple]:
+        """What `git apply` and `git am` bring. It may not all go into the commit."""
         out = []
-        for p in files:
-            if not p or not Path(p).is_file():
+        for p in self.patches:
+            if not Path(p).is_file():
                 raise NotRead("看不到补丁的内容")
             out += [(c, n, [(i, t[1:] if t.startswith("+") else "") for i, t in lines], []) for c, n, lines, _ in self._file(git, Path(p), Path(p).name)]
         return out
@@ -557,7 +542,7 @@ class Leaving:
         if {"-d", "--delete"} & flags:
             return []
         remote, specs = repo or (words[0] if words else ""), words if repo else words[1:]
-        settings = git.config(r"^(push\.default|remote\..*|branch\..*\.(remote|pushremote))$")
+        settings = git.config(r"^(push\.(default|followtags)|remote\..*|branch\..*\.(remote|pushremote))$")
         remote, known, others = self._remote(git, remote, settings)
         if not specs and not {"--all", "--branches", "--mirror", "--tags"} & flags:
             specs = settings.get(f"remote.{remote}.push", []) or ([":"] if settings.get("push.default", [""])[-1] == "matching" else [])
@@ -571,17 +556,12 @@ class Leaving:
         head = git.commit("HEAD")
         shas = [git.commit(s) or head for s in sources if s and "*" not in s] or [head]
         shas += [git.commit(x) for x in self.names]
-        found, base = [], git.commit(self.base) if self.base else ""
-        if base:  # the line takes HEAD back first, so the old one stays here
-            shas = [base if x == head else x for x in shas]
-            if self.taken is not None:
-                found += self._content(git, self.taken, base, cwd, root)
-        found += _found(self._patch(git, self.mail))
         wanted += sorted({x for x in shas if x})
-        if not wanted or git.left < 0:
-            return found
+        if not wanted:
+            return []
         fresh = self._log(git, wanted, ["--remotes"])
-        found += _found(fresh) + self._tags(git, sources if "--tags" not in flags and not everything else [""])
+        some = not {"--tags", "--follow-tags"} & flags and settings.get("push.followtags", [""])[-1] != "true" and not everything and not self.rewritten
+        found = _found(fresh) + self._tags(git, sources if some else [""])
         if others and git.left >= 0:  # on a remote already, and not on this one: from the private repository to the public one
             had = {x[0] for x in fresh}
             for f, commit, why in _found([x for x in self._log(git, wanted, [f"--remotes={remote}"] if known else []) if x[0] not in had]):
@@ -628,7 +608,7 @@ class Leaving:
                 places = list(dict.fromkeys(f"{f.rule}（{printable(redact_sensitive(f.file)[0], 80)}:{f.line}{f'，提交 {commit}' if commit else ''}）" for f, commit, _ in some))
                 if not places:
                     continue
-                todo = ("由人确认这些不是真的密码或令牌。是真的，就从文件中去掉，改为从密钥管理服务或环境变量读取" if decision == "ask" else
+                todo = ("把这些步骤分成几条命令逐条执行，就能检查真正的内容" if why == "steps" else "由人确认这些不是真的密码或令牌。是真的，就从文件中去掉，改为从密钥管理服务或环境变量读取" if decision == "ask" else
                         "把它从文件中去掉，改为从密钥管理服务或环境变量读取，再提交。要撤回暂存或文件中的改动，先单独执行那条命令，再提交" if sub == "commit" else
                         "推送会带上每一次提交，只在新的提交中删除不够。先用单独的命令从这些提交中去掉它，再推送")
                 out.append((decision, f"将要{what}的内容中有疑似密钥（IAM-11）：{'；'.join(places[:5])}{f'，还有 {len(places) - 5} 处' if len(places) > 5 else ''}。" + (f"{_WHERE[why]}。" if why else "") + todo))

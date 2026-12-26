@@ -18,14 +18,14 @@ _ASSIGN = re.compile(r"(?i)(?:secret|token|key|passw(?:or)?d|credential|auth)[\w
 PLACEHOLDER = re.compile(r"(?i)example|placeholder|dummy|changeme|your[_-]|xxxx|\.\.\.|<|\$\{|vault://|kms://|0000000")
 IGNORE = re.compile(r"adss:allow-secret")
 _CODE = re.compile(r"(?:import\.meta|self|this|config|settings|cfg|req|request)\.\w|[A-Za-z_][\w.]*\(|[A-Za-z_]\w*[)\]}]+$")  # an expression, not a value
-_PROGRAM = re.compile(r"\.(?:py|[cm]?[jt]sx?|vue|svelte|astro|html?|go|java|kt|cs|swift|scala|dart|rs|tf)$", re.I)  # here text needs quotes
+_PROGRAM = re.compile(r"\.(?:py|[cm]?[jt]sx?|vue|svelte|astro|html?|go|java|kt|cs|swift|scala|dart|rs|rb|php|tf)$", re.I)  # here text needs quotes
 _STYLED = re.compile(r"\.(?:css|s[ac]ss|less|vue|svelte|astro|html?|[jt]sx?)$", re.I)
-_NAMES = re.compile(r"!?[A-Za-z_$][\w$]*(?:(?:\.|\?\.|!\.)[A-Za-z_$][\w$]*)*(?P<end>(?:[)\]}]\S*)?)")
+_NAMES = re.compile(r"!?[A-Za-z_$][\w$]*(?:(?:\.|\?\.|!\.)[A-Za-z_$][\w$]*)*(?P<end>(?:[)\]}\[]\S*)?)")
 _SELECTOR = re.compile(r"(?:focus|hover|active|disabled|enabled|invalid|valid|required|optional|placeholder-shown|user-invalid|read-only|autofill)\b[\w-]*$")
 _SAMPLE_JWT = "eyJzdWIiOiIxMjM0NTY3ODkwIi"  # {"sub":"1234567890": the token that jwt.io shows to everybody
 # What only a check of new code leaves out, see `development` in scan_lines
 _SAMPLE_FILE = re.compile(TEST.pattern + r"|(^|/)(samples?|examples?|fixtures?|testdata|__mocks__)/|\.(example|sample|template|dist)$")
-_USUAL = re.compile(r"(?i)(?:(?:my|test|dev|demo|fake|some|new|old|wrong|bad|the|user|admin|db)[-_ ]?)?(?:pass(?:word|wd|phrase)?|secret|token|api[-_]?key|credentials?)[-_]?\d{0,4}")
+_USUAL = re.compile(r"(?i)(?:(?:my|test|dev|demo|fake|some|new|old|wrong|bad|the|user|admin|db|root|postgres|mysql)[-_ ]?)?(?:pass(?:word|wd|phrase)?|secret|token|api[-_]?key|credentials?)[-_]?\d{0,4}|postgres")  # the last one is the default of the image
 _NEAR = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|host\.docker\.internal|[A-Za-z][\w-]*)(?=[:/?#\s\"'`<>,;)}]|\Z)")
 _NOWHERE = re.compile(r"(?i)(?:[\w-]+\.)*(?:example\.(?:com|org|net)|example|invalid|test)(?![\w.-])")  # names that are reserved for samples
 _WORD = re.compile(r"[A-Za-z_-]{1,20}\d{0,4}")
@@ -52,7 +52,7 @@ def _expression(text: str, file: str, m: re.Match, starts: list[int], quotes: li
     line = starts[bisect.bisect_right(starts, start) - 1]
     if any((bisect.bisect_left(q, start) - bisect.bisect_left(q, line)) % 2 for q in quotes) or start - line < 1000 and re.search(r"(?:^|\s)#\s|//|^\s*\*", text[line:start]):  # or in a comment
         return False
-    if v[0] in "([":
+    if v[0] in "([" or file.lower().endswith(".tf") and re.match(r"(?:var|local|data|module)\.\w", v):
         return True
     return bool((n := _NAMES.fullmatch(v)) and (n["end"] or text[end:end + 1] in (";", ",") or text[end:end + 1] not in ('"', "'") and not re.search(r"\d", v)))
 
@@ -86,7 +86,7 @@ def scan_lines(text: str, file: str, development: bool = False) -> list[tuple[Fi
 
     for name, pattern in SECRETS:
         for m in pattern.finditer(text):
-            if name == "assigned_secret" and not m["o"] and _expression(text, file, m, starts, quotes):
+            if name == "assigned_secret" and (not m["o"] and _expression(text, file, m, starts, quotes) or text.endswith("existing", 0, m.start())):  # existingSecret of a Helm chart is a name
                 continue
             add(name, m.groupdict().get("v") or m.group(0), m.start(), Severity.MEDIUM if name == "assigned_secret" else Severity.HIGH, m.end("v") if "v" in m.groupdict() else m.end())
     for m in _ASSIGN.finditer(text):
