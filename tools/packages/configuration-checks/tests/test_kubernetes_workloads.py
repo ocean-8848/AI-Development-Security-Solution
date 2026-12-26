@@ -435,3 +435,33 @@ def test_a_patch_that_weakens_nothing_is_quiet(tmp_path, change):
 def test_the_workers_of_kserve_as_root_are_reported(tmp_path):
     runtime = RUNTIME | {"spec": {**RUNTIME["spec"], "workerSpec": spec()}}
     assert [(x.rule, "predictor.workerSpec" in x.evidence) for x in check(tmp_path, isvc({"runtime": "vllm"}, workerSpec=ROOT), runtime, POLICY)] == [("B006", True)]
+
+
+def doubling(n, text=""):
+    return "\n".join([f"    apiVersion: apps/v1\n    kind: Deployment\n    metadata: {{name: w{text}}}\n    a0: &a0 []", *[f"    a{i + 1}: &a{i + 1} [*a{i}, *a{i}]" for i in range(n)]])
+
+
+@pytest.mark.parametrize("rows", [["- &p", "  patch: |", doubling(15), *["- *p"] * 400], [x for i in range(100) for x in ("- patch: |", doubling(14, i))]])
+def test_patches_without_a_pod_do_not_stall_the_check(tmp_path, rows):
+    (tmp_path / "kustomization.yaml").write_text("\n".join(["patches:", *rows, ""]))
+    start = time.perf_counter()
+    f = deployment_boundary.check(tmp_path)[0]
+    assert time.perf_counter() - start < 10 and any("没有全部检查" in x.evidence for x in f if x.rule == "B028")
+
+
+def test_fifty_ordinary_patches_are_all_read(tmp_path):
+    (tmp_path / "kustomization.yaml").write_text(yaml.safe_dump({"patches": [{"patch": inline({"replicas": i})} for i in range(50)]}))
+    assert deployment_boundary.check(tmp_path)[0] == []
+
+
+@pytest.mark.parametrize("egress", ["x", 5, [{"to": "x"}]])
+def test_a_bad_policy_does_not_hide_a_workload_in_the_same_file(tmp_path, egress):
+    odd = doc("networking.k8s.io/v1", "NetworkPolicy", {"podSelector": {"matchLabels": {"no": "one"}}, "policyTypes": ["Egress"], "egress": egress}, namespace="x")
+    f = check(tmp_path, odd, doc("apps/v1", "Deployment", {"template": template(BAD)}, namespace="x"))
+    assert {"B000", "B010"} <= {x.rule for x in f}
+
+
+@pytest.mark.parametrize("entry,far", [("gitlab.corp.example/a/b.git", True), ("git.example.com/a/b//base", True), ("host.example:a/b.git", True), ("../base", False), ("./a.b/c.yaml", False), ("deploy.yaml", False)])
+def test_a_resource_on_another_git_host_goes_to_a_person(tmp_path, entry, far):
+    (tmp_path / "kustomization.yaml").write_text(yaml.safe_dump({"resources": [entry]}))
+    assert [x.rule for x in deployment_boundary.check(tmp_path)[0]] == ["B028"] * far

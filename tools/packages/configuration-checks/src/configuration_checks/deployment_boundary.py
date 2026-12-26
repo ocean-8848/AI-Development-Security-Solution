@@ -402,10 +402,12 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
             try:
                 docs = manifests(with_kind(docs, p))
                 if any("apiVersion" in d and "kind" in d for d in docs):
-                    new = [(d, rel, text) for d in docs if d.get("kind")]
-                    for one in new:
-                        alone(*one)
-                    k8s += new
+                    for one in [(d, rel, text) for d in docs if d.get("kind")]:
+                        try:
+                            alone(*one)
+                            k8s.append(one)
+                        except ODD:  # the other manifests of the file are still checked
+                            f.add("B000", MED, "结构和预期不同，没有检查", rel, f"{one[0]['kind']}/{_name(one[0])}：对照 Kubernetes 的格式修正", "CLD-12")
                 elif any("services" in d for d in docs):
                     f += compose(text, rel)
                 else:

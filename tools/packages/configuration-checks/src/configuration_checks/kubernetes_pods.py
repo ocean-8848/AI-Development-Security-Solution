@@ -53,9 +53,10 @@ ARGO_CHANGES = ("podSpecPatch", "templateDefaults", "podMetadata", "serviceAccou
 TEMPLATE = re.compile(r"(?i)^template$|(pod|job|leader|worker)Template$")  # the name of a place with a pod in its spec
 POD_SETTINGS = {"automountServiceAccountToken", "serviceAccountName", "serviceAccount", "securityContext"}  # a patch can set these for the whole pod and name no container
 KUSTOMIZE = "kustomize.config.k8s.io"
-REMOTE = re.compile(r"://|^git(@|::)|^(www\.)?(github|gitlab|bitbucket)\.(com|org)[/:]|\?(ref|version)=")
+REMOTE = re.compile(r"://|^git(@|::)|^(www\.)?(github|gitlab|bitbucket)\.(com|org)[/:]|\?(ref|version)=|\w//|\.git(/|$)|^[\w.@-]+:[\w~]")
 NO_POD = "没有读到 Pod 规格"
 MOST = 500  # pods in one manifest. More comes from a file that repeats itself, and would stall the check
+MOST_TEXT = 1_000_000  # characters of all patches of a Kustomization, written out: a few aliases stand for a very long text
 
 
 def group(d: dict) -> str:
@@ -79,15 +80,16 @@ def _on_host(n: dict) -> bool:
 
 
 @lru_cache(maxsize=16)  # a small file can repeat one patch many times
-def _patch(text: str) -> dict | None:
-    """A patch that stands as text in a manifest. None: it cannot be read here, or it removes settings, so what is left is not known."""
+def _patch(text: str) -> tuple[dict | None, int]:
+    """A patch that stands as text in a manifest, and its length when every alias is written out. None: it cannot be read here, or it removes settings, so what is left is not known."""
     try:
         docs = yaml_docs(text)
     except yaml.YAMLError:
-        return None
-    if len(docs) != 1 or any(not isinstance(k, str) for k in docs[0]) or re.search(r': null|"\$patch"', json.dumps(docs[0], default=str)):
-        return None
-    return docs[0]
+        return None, len(text)
+    if len(docs) != 1 or any(not isinstance(k, str) for k in docs[0]):
+        return None, len(text)
+    whole = json.dumps(docs[0], default=str)
+    return None if re.search(r': null|"\$patch"', whole) else docs[0], len(whole)
 
 
 def _merge(low: dict, high: dict) -> dict:
@@ -102,7 +104,7 @@ def _argo(flow: dict, raw: dict) -> tuple[dict, dict, list[str]]:
     pod["initContainers"] = [*(t.get("initContainers") or []), *(t.get("sidecars") or [])]
     pod["volumes"] = [*(flow.get("volumes") or []), *(t.get("volumes") or [])]
     for patch in filter(None, (flow.get("podSpecPatch"), t.get("podSpecPatch"))):
-        if (change := _patch(str(patch))) is None:  # {{a parameter}} is known only when the workflow runs
+        if (change := _patch(str(patch))[0]) is None:  # {{a parameter}} is known only when the workflow runs
             gaps.append("podSpecPatch 不能解析，或者它删除了设置")
             continue
         pod = _merge(pod, {k: v for k, v in change.items() if k not in IN_POD})
@@ -130,10 +132,13 @@ def _kustomization(d: dict) -> tuple[list[Pod], list[tuple[str, str]]]:
     patches = [(f"patches[{i}]", x["patch"]) for i, x in enumerate(d.get("patches") or []) if x.get("patch")]
     patches += [(f"patchesStrategicMerge[{i}]", x) for i, x in enumerate(d.get("patchesStrategicMerge") or []) if "\n" in str(x)]
     patches += [(f"patchesJson6902[{i}]", x.get("patch")) for i, x in enumerate(d.get("patchesJson6902") or [])]  # with a path too: no check reads a JSON patch
+    length = 0
     for where, text in patches:
         if len(pods) + len(gaps) > MOST:
             return pods[:MOST], [("", f"补丁中的 Pod 和没有读出的内容超过 {MOST} 个，没有全部检查")]
-        change = _patch(str(text))
+        change, size = _patch(str(text))
+        if (length := length + size) > MOST_TEXT:
+            return pods, [*gaps, ("patches", "补丁的内容太多，没有全部检查")]
         # A Kustomization in a patch is not opened: each level can repeat the next one, and the work would have no end
         if not change or not change.get("kind") or group(change) == KUSTOMIZE or change["kind"] in ("NetworkPolicy", "ServiceAccount", "RoleBinding", "ClusterRoleBinding"):  # these decide about the pods of other manifests
             gaps.append((where, "补丁改变的内容没有检查"))

@@ -487,3 +487,9 @@ def test_a_gateway_in_the_second_pod_of_a_manifest_is_read(tmp_path, value, foun
         "headGroupSpec": {"template": pod([])},
         "workerGroupSpecs": [{"groupName": "g", "template": pod([{"name": "STORE_MODEL_IN_DB", "value": value}])}]}}), "utf-8")
     assert ("G019" in rules(gateway_configuration.check(tmp_path, [])[0])) is found
+
+
+def test_a_service_whose_whole_image_stands_in_the_env_file_is_checked(tmp_path):
+    (tmp_path / ".env").write_text("IMG=ghcr.io/berriai/litellm:v1.115.1\n")
+    (tmp_path / "compose.yaml").write_text(yaml.safe_dump({"services": {"gw": {"image": "${IMG}", "environment": {**SAFE, "LITELLM_MASTER_KEY": "sk-1234", "STORE_MODEL_IN_DB": "True"}}}}))
+    assert {"G019", "G027"} <= rules(check(tmp_path)) and "G019" in {x["rule"] for x in repository_review.scan(tmp_path)["findings"]}

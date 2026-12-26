@@ -97,7 +97,7 @@ def uses_database(docs: list[dict], text: str, place: Place) -> bool:
         d = merged(d, [x for x, _, name in parts if name not in odd])
         if (d.get("general_settings") or {}).get("database_url") or _variable(d, "DATABASE_URL"):
             return True
-    return any("litellm" in img and (env.get("DATABASE_URL") or env.get("DATABASE_HOST")) for d in docs for img, env, *_ in running(d, text, place))
+    return any("litellm" in expand(img, host_values(place)) and (env.get("DATABASE_URL") or env.get("DATABASE_HOST")) for d in docs for img, env, *_ in running(d, text, place))
 
 
 def litellm(d: dict, text: str, file: str, approved: list[str], place: Place | None = None) -> Found:
@@ -168,14 +168,20 @@ def _settings(d: dict, text: str, file: str, approved: list[str]) -> Found:
     return f
 
 
+def host_values(place: Place) -> dict[str, str]:
+    """The .env beside a Compose file, for the name of an image: running() gives that name in small letters."""
+    return {k.lower(): v.lower() for k, v in dotenv(place.path.parent).items()}
+
+
 def running(d: dict, text: str, place: Place):
     """(image, environment, command, name, line, all variables are in the file, other places of variables that could not be read) for each container of a Compose file or a Kubernetes manifest.
     Only the variables about the database of LiteLLM are looked for in other files."""
     if isinstance(d.get("services"), dict):
+        host = host_values(place)
         for name, svc in d["services"].items():
             if isinstance(svc, dict):
                 img = str(svc.get("image", "")).lower()
-                more, unread = compose_variables(svc, place) if "litellm" in img else ({}, [])
+                more, unread = compose_variables(svc, place) if "litellm" in expand(img, host) else ({}, [])
                 yield img, environment(svc) | more, words(svc.get("entrypoint"), svc.get("command")), str(name), service_line(text, str(name)), not svc.get("env_file"), "、".join(unread)
     elif d.get("apiVersion") or d.get("kind"):
         name = str((d.get("metadata") or {}).get("name"))
@@ -233,7 +239,7 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str
 
 def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known: dict, place: Place) -> tuple[Found, int, list, set[str]]:
     """The findings of one file, how many configurations it has, its Higress plugins, which are read together with those of other files, and the images whose version was compared."""
-    f, n, plugins, seen, lower = Found(), 0, [], set(), {k.lower(): v for k, v in dotenv(place.path.parent).items()}
+    f, n, plugins, seen, lower = Found(), 0, [], set(), host_values(place)
     for d in docs:
         if is_litellm(d):
             f += litellm(d, text, rel, approved, place)
@@ -244,9 +250,9 @@ def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known
         if d.get("kind") == "WasmPlugin":
             plugins.append((d, rel, text))
         for img, env, cmd, name, ln, complete, unread in running(d, text, place):
-            if GATEWAY_IMAGE.search(img):
+            if GATEWAY_IMAGE.search(full := expand(img, lower) if "services" in d else img):
                 seen.add(img)
-                img = expand(img, lower)
+                img = full
                 f += image(img, env, rel, name, ln, cmd, complete, known, unread)
                 n += 1
     return f, n, plugins, seen
