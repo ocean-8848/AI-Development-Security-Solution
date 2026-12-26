@@ -20,7 +20,7 @@ _SELF_APPROVE = re.compile(r"(?:\btool[-_]gateway\b(?!\s+shared-mcp)[\s\S]{0,120
 _PACKAGES = r"(?:tool_gateway|execution_control|human_approval|nonhuman_identity|incident_response|credential_management|content_protection|ai_asset_registry|component_trust|action_verification|" \
             r"model_gateway|inspection_runtime|security_policies|decision_review|phishing_response|conversation_records)"
 _SENSITIVE = r"(?:resolve|write_pins|resume|start_task|end_task|empty_store|restore|end_revocation|approve(?:_jit)?|release(?:_batch)?|change_role|deactivate|add|_enter|transfer|" \
-             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback|bind_workload|grant_user|link_external|forget_audit|accept_log)"
+             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback|bind_workload|grant_user|link_external|start_audit_again|accept_log)"
 _CALLS_INTERFACE = re.compile(rf"(?:\bimport\s+{_PACKAGES}\b|\bfrom\s+{_PACKAGES}\b|(?:import_module|__import__|run_module)\s*\(\s*['\"]{_PACKAGES})[\s\S]*?\b{_SENSITIVE}\s*\(|"
                               rf"\b{_PACKAGES}(?:\.\w+)*\b[\s\S]*?\bgetattr\s*\(|\bstate_store\b[\s\S]*?\bdb\s*\(")
 DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)
@@ -214,7 +214,10 @@ class _Line:
                 raw = [*raw[:-1], "$(git rev-parse --show-toplevel)"]  # without quotes it came apart
             if any(re.match(r"(CLAUDE_CONFIG_DIR|CODEX_HOME|ADSS_HOME)=", w) for w in raw):
                 self.ask("命令改变 Agent 或 adss 的配置目录，Hook 会因此失效")
+            here = self.cwd, self.last
             self._command(_Command(op, raw))
+            if next((o for o, _ in self.segs[n + 1:n + 2]), "") in ("|", "|&"):  # in a pipe each command has a shell of its own
+                self.cwd, self.last = here
         return self.actions
 
     def ask(self, why: str) -> None:
