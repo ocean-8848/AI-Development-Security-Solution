@@ -106,7 +106,9 @@ def _pypi(spec: str) -> Answer:
 
 
 def _text(spec: str) -> Answer:
-    return lambda version: version == spec
+    """A word such as `main` or `market` can be the name of something else (`plugin@market`), so another version does not say no."""
+    other = False if re.match(r"v?\d|https?-\d+$|[0-9a-f]{7,}$", spec) else None
+    return lambda version: version == spec or other
 
 
 def matcher(ecosystem: str, spec: str) -> Answer:

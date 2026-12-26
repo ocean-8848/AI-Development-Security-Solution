@@ -38,7 +38,7 @@ def collect(reports: Iterable[dict]) -> tuple[dict[str, dict[str, str]], list[di
     for data in reports:
         for r in data["observations"]:
             if r.get("fleet"):
-                x = items[r["device"]].setdefault((r["client"], r["key"]), dict(device=r["device"], client=r["client"], key=r["key"], first=0.0, times={}, without={}))
+                x = items[r["device"]].setdefault((r["client"], r["key"]), dict(device=r["device"], client=r["client"], key=r["key"], first=0.0, times={}))
                 x["user"] = r["user"] or ""
                 for t, at in r["fleet"].items():
                     x["first"] = x["first"] or moment(at)
@@ -47,12 +47,9 @@ def collect(reports: Iterable[dict]) -> tuple[dict[str, dict[str, str]], list[di
             for t, at in results.items():
                 if t not in tables[device] or moment(at) > moment(tables[device][t]):
                     tables[device][t] = at
-                for x in items[device].values():
-                    if moment(at) > x["times"].get(t, float("inf")):  # an item of this result has its time already
-                        x["without"][t] = max(x["without"].get(t, 0.0), moment(at))
     out = []
     for x in (x for of in items.values() for x in of.values()):
-        times, without = x.pop("times"), x.pop("without")
-        standing = [at for t, at in times.items() if at >= without.get(t, 0.0)]
+        times = x.pop("times")
+        standing = [at for t, at in times.items() if at >= moment(tables[x["device"]].get(t, ""))]  # a newer result of the table would have the item
         out.append(x | dict(last=bool(standing), seen=max(standing or times.values())))
     return dict(tables), out

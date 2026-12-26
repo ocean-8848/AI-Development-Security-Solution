@@ -1,4 +1,4 @@
-"""K02 The identifiers of browser extensions: how the inventory writes one, and whether a person asks for one. The collector does not read browsers, so its silence about one is no answer."""
+"""K02 The identifiers of browser extensions, and how the inventory writes one. The collector does not read browsers, so its silence about one is no answer."""
 from __future__ import annotations
 
 import re
@@ -6,13 +6,10 @@ import re
 from inspection_runtime.state_store import sha
 from .snapshot_inventory import label
 
-# Firefox allows two forms: a GUID in braces, and [local]@[domain], where the domain needs no dot (mozilla/gecko-dev, extensions/schemas/manifest.json, ExtensionID, read on 2026-12-27).
-# Chrome and Edge have 32 letters from a to p
-IDENTIFIER = re.compile(r"\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?|[a-p]{32}|[a-z0-9._-]*@[a-z0-9._-]+", re.I)
-# What stands after the @ and is read as a version: 1.0.16, v2, 1.x, 1.0.0-beta.2. Its author chooses an identifier, so whatever else could be a domain (7-zip.org, deadbeef, 1.0.0-a.example) is read as one
-VERSION = re.compile(r"v?\d+(?:\.\d+)*(?:\.[x*])?(?:-(?:alpha|beta|rc|next|canary|preview|dev)(?:[.-]?\d+)*)?", re.I)
-EDITOR = re.compile(r"[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9._-]*", re.I)  # publisher.name, the only form of an extension of an editor
-PREFIX = re.compile(r"\s*((?:(?:extension|browser):\s*)*)(.*?)\s*", re.I | re.S)
+# Chrome and Edge have 32 letters from a to p. Firefox allows two forms: a GUID in braces, and [local]@[domain], where the domain needs no dot
+# (mozilla/gecko-dev, toolkit/components/extensions/schemas/manifest.json, ExtensionID, read on 2026-12-27)
+CERTAIN = re.compile(r"\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?|[a-p]{32}", re.I)  # nothing else looks like this
+WITH_AT = re.compile(r"[a-z0-9._-]*@[a-z0-9._-]+", re.I)  # can also be a component and its version
 
 
 def stored(identifier: str) -> str:
@@ -21,15 +18,13 @@ def stored(identifier: str) -> str:
     return label(name, sha(name))
 
 
-def asked(ref: str) -> tuple[dict[str, str | None], bool, str]:
-    """({stored name: version or range or None} for each way to read this as an identifier, whether the silence about it is no answer, "browser", "extension" or "" as the person wrote it).
-    `name@word` can also be a component, so the caller searches for both. Nothing in the first and True: the person means an extension, and this is no identifier."""
-    prefix, text = PREFIX.fullmatch(ref).groups()
-    said = "browser" if "browser" in prefix.lower() else "extension" if prefix else ""
+def is_one(kind: str, name: str) -> bool:
+    """Whether an item that Fleet has seen can be an extension of a browser. One that is kept as a digest does not say so, and counts as one."""
+    return kind == "extension" and name.startswith(("browser:", "unnamed-"))
+
+
+def readings(text: str) -> dict[str, str | None]:
+    """{stored name: version or range or None} for each way to read this text as an identifier."""
     name, _, version = text.rpartition("@")
-    readings = {stored(name): version} if version and IDENTIFIER.fullmatch(name) else {}
-    silent = bool(readings) or said == "browser" or said == "extension" and not EDITOR.fullmatch(name or text)
-    if IDENTIFIER.fullmatch(text):
-        readings[stored(text)] = None
-        silent |= not VERSION.fullmatch(version)
-    return readings, silent, said
+    found = {stored(name): version} if version and (CERTAIN.fullmatch(name) or WITH_AT.fullmatch(name)) else {}
+    return found | ({stored(text): None} if CERTAIN.fullmatch(text) or WITH_AT.fullmatch(text) else {})

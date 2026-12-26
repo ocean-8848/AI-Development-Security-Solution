@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import io
-import re
 import secrets
 import time
 from collections import defaultdict
@@ -12,33 +11,13 @@ from collections import defaultdict
 from inspection_runtime.data_types import Severity
 from inspection_runtime.finding_output import Found, outcome
 from inspection_runtime.state_store import emit, now_iso, sha, timestamp
-from . import browser_extensions, collector_health, device_registry, report_store, snapshot_history, version_ranges
+from . import browser_extensions, collector_health, component_reference, device_registry, report_store, snapshot_history, version_ranges
 from .snapshot_inventory import FLEET_TABLES, label
 
 UNSURE = ("unknown", "unpinned", "latest", "")
 STATE = {"present": "仍在", "removed": "已移除", "unsure": "不确定"}
 FIELDS = {"state": "状态", "match": "匹配", "person": "使用者", "device": "设备", "client": "客户端", "kind": "类型", "name": "组件", "version": "版本", "digest": "内容指纹", "installed": "安装时间",
           "installed_from": "时间依据", "first_seen": "首次上报", "last_seen": "最近上报", "removed": "发现移除", "place": "位置", "account": "本机账号", "note": "说明"}
-
-
-def split(ref: str) -> tuple[str, str, str | None]:
-    """(how to search, value, version or range or None) of `npm:postmark-mcp@^1.0.16`, `pypi:pkg>=1.0,<2`, `@scope/pkg`, `plugin:market/name@1.2` or a fingerprint of at least 12 hex digits."""
-    ref = ref.strip()
-    if re.fullmatch(r"[0-9a-f]{12,64}", ref):
-        return "digest", ref, None
-    ref = re.sub(r"^(mcp|skill|client|endpoint|plugin|extension|package|credential):\s*", "", ref, flags=re.I)
-    if m := re.fullmatch(r"(pypi:[\w.-]+)(?:\[[\w.,-]*\])?\s*((?:[=!~]=|[<>]).+)", ref):  # as pip writes it
-        ref = f"{m[1]}@{m[2]}"
-    name, at, version = ref.rpartition("@")
-    if not name or name.endswith(("/", ":")):  # the only @ belongs to the scope
-        name, at, version = ref, "", ""
-    if not re.fullmatch(r"[\w@:./ +-]{1,200}", name) or (at and not version):
-        raise ValueError(f"看不懂 {ref[:80]!r}。写 名称、名称@版本，或内容指纹（至少 12 位十六进制）")
-    if name.startswith("pypi:"):
-        name = re.sub(r"[-_.]+", "-", name).lower()
-    if version and name.partition(":")[0] in ("npm", "pypi"):
-        version_ranges.matcher(name.partition(":")[0], version)
-    return "name", name, version or None
 
 
 def _matcher(version: str):
@@ -62,18 +41,18 @@ def _match(hit: bool | None, version: str) -> str:
     return "确定" if hit else "可能（没有锁定版本）" if version in UNSURE else "可能（不能比较这个版本号）"
 
 
-def _with_fleet(how: str, value: str, of, browser: dict[str, str | None], collected: list[tuple[dict, dict | None]], known: dict, fresh_hours: float) -> tuple[list[dict], set[str], dict[str, str], set[str]]:
+def _with_fleet(q: component_reference.Question, of, collected: list[tuple[dict, dict | None]], known: dict, fresh_hours: float) -> tuple[list[dict], set[str], dict[str, str], set[str]]:
     """(rows, other versions, computer -> why Fleet cannot say no, computers with a result) from the results of Fleet. `collected`: what the collectors said about the same name, each with its row in the answer.
     The collector says more: an item that it has too gets no second row, and one that it saw go later is gone."""
     tables, items = snapshot_history.fleet_sightings()
     recent = lambda t: time.time() - t <= fresh_hours * 3600
     same = lambda name: label(name, sha(name)).lower()
-    wanted, found, others = {value.lower(), same(value)}, [], set()
-    extensions = {name: version and _matcher(version) for name, version in browser.items()}
+    wanted, found, others = {x for name in q.names for x in (name.lower(), same(name))}, [], set()
+    extensions = {name: version and _matcher(version) for name, version in q.extensions.items()}
     collectors = defaultdict(list)  # by what a twin has in common, so that each computer is looked at once
     for r, row in collected:
         collectors[r["device"], r["client"].replace(" ", "-"), r["kind"], same(r["name"])].append((r, row))
-    for x in items if how == "name" else ():
+    for x in items if q.how == "name" else ():
         kind, _, rest = x["key"].partition(":")
         name, _, version = rest.rpartition("@")
         if name in extensions:
@@ -105,20 +84,16 @@ def _with_fleet(how: str, value: str, of, browser: dict[str, str | None], collec
     for d, seen in tables.items():
         missing, old = [t for t in FLEET_TABLES if t not in seen], [t for t, at in seen.items() if not at or not recent(timestamp(at))]
         why[d] = "，".join([f"Fleet 没有 {'、'.join(missing)} 的结果"] * bool(missing) + [f"Fleet 的 {'、'.join(old)} 结果太旧，或没有时间"] * bool(old)
-                          + ["Fleet 不能按内容指纹查" if how == "digest" else "Fleet 没有看到它，但 Fleet 不看全部位置"] * bool(seen))
+                          + ["Fleet 不能按内容指纹查" if q.how == "digest" else "Fleet 没有看到它，但 Fleet 不看全部位置"] * bool(seen))
     return found, others, why, {d for d, seen in tables.items() if seen}
 
 
 def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict:
-    browser, silent, said = browser_extensions.asked(ref)
-    if browser and (said == "browser" or "{" in ref):  # it can be nothing else, and split() does not know these forms
-        how, value, version = "name", next(iter(browser)), None
-    else:
-        how, value, version = split(ref)
+    q = component_reference.read(ref)
     known, failed = device_registry.devices(fresh_hours), report_store.failed_sources()
     strange = collector_health.unconfirmed(known)
-    rows, collected, others, here, of = [], [], set(), set(), _matcher(version) if version else None
-    for r in report_store.spans(how, value):
+    rows, collected, others, here, of = [], [], set(), set(), _matcher(q.version) if q.version else None
+    for r in (r for name in q.names for r in report_store.spans(q.how, name)):
         hit = of(r["name"], r["version"]) if of else True
         if hit is False:
             others.add(r["version"])
@@ -138,7 +113,7 @@ def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict
                      "version": r["version"], "digest": r["digest"], "installed": report_store.installed_time(r["installed"]), "installed_from": "客户端记录" if r["installed_basis"] == "record" else "文件时间",
                      "first_seen": now_iso(r["first"])[:16], "last_seen": now_iso(r["last"])[:16], "removed": now_iso(r["gone"])[:16] if r["gone"] else "", "place": r["place"], "account": r["account"], "note": note})
         collected.append((r, rows[-1]))
-    more, versions, why, asked = _with_fleet(how, value, of, browser, collected, known, fresh_hours)
+    more, versions, why, asked = _with_fleet(q, of, collected, known, fresh_hours)
     rows += more
     others |= versions
     seen_now = {x["device"] for x in rows if x["state"] == "present"}
@@ -149,16 +124,19 @@ def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict
     unknown += [{"device": d, "person": known[d]["person"], "silent": False, "reason": "采集器来源未确认"} for d in strange - here - seen_now - failed.keys() if d in known and known[d]["state"] == "fresh"]
     # A computer that only Fleet knows, or whose collector is silent: found now, or not known. A collector that answers says more than Fleet
     open_ = {d: f"没有采集器的上报，{x}" for d, x in why.items() if d not in seen_now and known.get(d, {"state": "never"})["state"] in ("never", "silent")}
-    plain = how == "name" and not re.match(r"\s*[a-z]+:|@[\w.-]+/", ref, re.I)  # nothing says what it is, so it can be the name that a browser shows
-    display = silent and not browser or plain and " " in value and not rows
-    silent |= display or any(x["name"] in browser for x in more)  # Fleet has seen one with this identifier, so it is one
-    if silent:  # the collector does not read browsers, so its silence is no answer
-        open_ |= {d: f"{'不能按显示名称查浏览器插件' if display else '采集器不读浏览器插件'}，{why.get(d, 'Fleet 没有这台设备的结果')}" for d, x in known.items() if x["state"] == "fresh" and d not in seen_now}
+    # Nothing found is "on no computer" only when the question says what it is about: component_reference
+    silent = q.silent or ((component_reference.NO_DIGEST if q.how == "digest" else component_reference.NOT_SAID) if q.unsaid and not collected and (q.strange or not more and not versions) else "")
+    if not silent and any(browser_extensions.is_one(x["kind"], x["name"]) for x in more):  # Fleet has seen one with this identifier, so it is one
+        silent = component_reference.BROWSER
+    if silent:
+        about = {d: why.get(d, "Fleet 没有这台设备的结果") for d in known} if silent in (component_reference.BROWSER, component_reference.DISPLAY) else why
+        open_ |= {d: "，".join(x for x in (silent, about.get(d)) if x) for d, x in known.items() if x["state"] == "fresh" and d not in seen_now}
     unknown = [x | {"reason": f"{x['reason']}，{open_.pop(x['device'])}"} if x["device"] in open_ else x for x in unknown if not (x["silent"] and x["device"] in seen_now)]
     unknown += [{"device": d, "person": known.get(d, {"person": ""})["person"], "silent": False, "reason": x} for d, x in open_.items()]
-    return {"ref": ref, "searched": how, "rows": rows, "unknown": sorted(unknown, key=lambda x: x["device"]), "other_versions": sorted(others),
+    return {"ref": ref, "searched": q.how, "rows": rows, "unknown": sorted(unknown, key=lambda x: x["device"]), "other_versions": sorted(others),
             "devices": len([d for d in known.values() if d["state"] != "revoked"]) + len(why.keys() - known.keys()), "enrolled": sum(d["enrolled"] for d in known.values()) + len({x for x in asked if not known.get(x, {}).get("enrolled")}),
-            "note": NOT_SURE_WHAT if plain and silent and version and list(browser.values()) == [None] else DISPLAY_NAMES if display or (plain or said == "extension") and not (browser and silent) else "", "next": collector_health.next_step() if strange else ""}
+            "note": NO_DIGEST * (not rows) if q.how == "digest" else HOW_TO_ASK if silent and (q.unsaid or silent in (component_reference.CLIENT, component_reference.PLUGIN, component_reference.DISPLAY)) else DISPLAY_NAMES if q.unsaid or q.extension and not (q.extensions and silent) else "",
+            "next": collector_health.next_step() if strange else ""}
 
 
 def without_names(r: dict) -> dict:
@@ -213,8 +191,10 @@ def announce(r: dict) -> int:
     return len(found)
 
 
-DISPLAY_NAMES = "没有按显示名称查浏览器和编辑器的插件。查这类插件时，写它的编号。浏览器插件的编号前写 browser:"
-NOT_SURE_WHAT = "“名称@文字”也可能是 Firefox 插件的编号，所以一起查了。不是插件时，在前面写 npm:、mcp: 或 plugin: 这类前缀"
+DISPLAY_NAMES = "没有按显示名称查浏览器和编辑器的插件。编辑器插件写 editor:发布者.名称，浏览器插件写 browser:编号"
+HOW_TO_ASK = ("没有找到时，只有写清楚查的是什么，才能回答“没有”。写 npm:包名、pypi:包名、mcp:名称、skill:名称、plugin:市场/名称、editor:发布者.名称、client:Claude-Code，"
+              "或 browser:浏览器插件的编号。不能按显示名称或网址查")
+NO_DIGEST = "没有上报过这个内容指纹，但不能说没有。只有 Skill、插件和本机的 MCP 配置有内容指纹。查软件包和编辑器插件时，写名称和版本"
 NOT_READY = ("还没有初始化：没有登记任何设备，所以没有结论。下一步：endpoint-inventory expected-devices <MDM 导出的清单> --by <管理员>，"
              "再用 endpoint-inventory enroll … 或 endpoint-inventory enrollment-batch issue … 登记设备，步骤见 docs/agent-security.md")
 

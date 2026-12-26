@@ -311,7 +311,7 @@ def arguments(s) -> None:
     x = add("serve", serve, "启动中心服务，接收终端的报告")
     x.add_argument("--host", default="127.0.0.1"), x.add_argument("--port", type=int, default=8796), x.add_argument("--tls-cert"), x.add_argument("--tls-key")
     x = add("affected", affected, "查一个组件影响了谁：人、设备、安装时间、是否还在、哪些设备不知道")
-    x.add_argument("ref", help="npm:postmark-mcp、npm:postmark-mcp@1.0.16、\"npm:postmark-mcp@>=1.0.0 <1.0.17\"、\"pypi:pkg>=1.0,<2.0\"、插件市场/插件名，或内容指纹")
+    x.add_argument("ref", help="npm:postmark-mcp、npm:postmark-mcp@1.0.16、\"npm:postmark-mcp@>=1.0.0 <1.0.17\"、\"pypi:pkg>=1.0,<2.0\"、mcp:名称、skill:名称、plugin:市场/名称、editor:发布者.名称、browser:浏览器插件的编号，或内容指纹。不写前缀时，没有找到也不回答“没有”")
     x.add_argument("--format", choices=["text", "json", "csv"], default="text", help="csv 是处置清单，可以导入工单系统")
     x.add_argument("--alert", action="store_true", help="给每台仍有它的设备写一条告警事件")
     y = add("coverage", coverage, "列出多久没有上报的设备和覆盖率")

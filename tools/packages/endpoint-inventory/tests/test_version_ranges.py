@@ -21,3 +21,8 @@ def test_a_range(eco, spec, inside, outside, unknown):
 def test_what_nobody_can_read_is_refused(eco, spec):
     with pytest.raises(ValueError, match="看不懂版本"):
         matcher(eco, spec)
+
+
+def test_a_word_that_is_no_version_does_not_say_no():
+    assert [matcher("", "market")(v) for v in ("market", "1.0.0")] == [True, None]
+    assert [matcher("", spec)("1.0.0") for spec in ("1.0.1", "v2", "0a1b2c3d4e5f", "https-443")] == [False] * 4

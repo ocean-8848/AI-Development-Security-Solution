@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from endpoint_inventory import device_registry, fleetdm_sightings, impact_query, investigation_view, removal_cases, risk_trends, snapshot_history
+from endpoint_inventory import component_reference, device_registry, fleetdm_sightings, impact_query, investigation_view, removal_cases, risk_trends, snapshot_history
 from inspection_runtime.state_store import now_iso
 from tool_testing.places import TOOLS
 from tool_testing.scenes.endpoint_inventory import data, fleet, item, run  # noqa: F401 - a fixture
@@ -305,6 +305,13 @@ def test_nobody_looked_at_browsers_so_the_ticket_stays_open(ticket, tmp_path, ca
     assert code == bool(files) and snapshot_history.open_tickets()
 
 
+def test_a_result_of_the_same_time_is_not_newer(ticket, tmp_path, capsys):
+    ((_, report),) = snapshot_history.batches(1)
+    at = report["observations"][0]["fleet"]["chrome_extensions"]
+    bring(tmp_path, capsys, [no_chrome("W-1") | dict(last_fetched=at)], expected=["W-1"], snapshots=COMPLETE)
+    assert after(ticket) == ("unknown", "待补查", "待补查")
+
+
 def test_the_table_that_saw_it_was_asked_again(ticket, tmp_path, capsys):
     bring(tmp_path, capsys, expected=["W-1"], snapshots=COMPLETE, ago=3)
     assert risk_trends.report()["items"][0]["trend"] == "待补查"
@@ -334,6 +341,12 @@ def test_an_item_of_fleet_without_a_table_is_never_gone():
 def test_an_older_empty_result_does_not_replace_a_newer_one(tmp_path, capsys):
     for i, result in enumerate((chrome("W-1", 9), no_chrome("W-1", 5), no_chrome("W-1", 8), chrome("W-1", 7))):
         bring(tmp_path, capsys, [result], ago=4 - i)
+    assert rows(EXT) == [("W-1", "unsure", "确定")]
+
+
+def test_a_sighting_that_is_imported_after_a_newer_empty_result(tmp_path, capsys):
+    bring(tmp_path, capsys, [no_chrome("W-1", 2)], ago=1)
+    bring(tmp_path, capsys, [chrome("W-1", 5)], ago=0.5)
     assert rows(EXT) == [("W-1", "unsure", "确定")]
 
 
@@ -395,12 +408,88 @@ def test_another_version_of_an_extension_of_firefox(tmp_path, capsys):
     assert q["rows"] == [] and q["other_versions"] == ["1.2"]
 
 
-def test_a_component_with_a_version_is_no_extension(fleet):  # noqa: F811
+def test_what_says_what_it_is_gets_a_no(fleet):  # noqa: F811
     for d in ALL:
         fleet.send(data(d, []))
-    for ref in ("mail@1.0.16", "mail@v2", "mail@1.x", "mail@^1.0", "mail@1.0.0-beta.2", "mail@1.0.0-rc1", "npm:mail@1.0.0-beta.rc", "mcp:mail@0a1b2c3d4e5f", "mcp:mail@next", "extension:corp.helper", "extension:corp.helper@1.2.0", "npm:@corp/mail", "@corp/mail", "plugin:formatter@market"):
+    for ref in ("npm:mail@1.0.0-beta.rc", "npm:mail", "NPM:mail", "npm: mail", "package:npm:mail", "npm:@corp/mail", "@corp/mail", "@corp/mail@1.0.0-beta.rc", "pypi:Some_Pkg", "pypi:mail>=1.0,<2.0", "brew:mail", "mcp:mail@0a1b2c3d4e5f", "mcp:mail@next",
+                "mcp:mail@^1.0", "skill:pdf", "plugin:market/formatter", "plugin:market/formatter@1.2.0", "plugin:formatter@0a1b2c3d4e5f", "editor:corp.helper", "editor:corp.helper@1.2.0", "client:Claude Code", "client:cursor", "endpoint:api.example.com"):
         q = impact_query.affected(ref)
-        assert impact_query.code(q) == 0, ref
+        assert impact_query.code(q) == 0 and q["note"] == "", ref
+
+
+ID_FORMS = ["{}", "chrome:{}", "edge:{}", "Brave: {}", "firefox:{}", "edge  extension browser:{}", "extension:edge:{}", "plugin:{}", "https://store.example/detail/{}", "https://store.example/detail/helper/{}?hl=zh#top", "store.example/detail/{}/", "{}/",
+            "chrome-extension://{}/popup.html"]
+
+
+@pytest.mark.parametrize("identifier", [EXT, EXT.upper(), GUID, f"{{{GUID}}}", "addon@7-zip.org", "helper@corp.example"])
+@pytest.mark.parametrize("form", ID_FORMS)
+def test_an_identifier_after_a_browser_or_in_an_address(fleet, tmp_path, capsys, form, identifier):  # noqa: F811
+    ref = form.format(identifier)
+    for d in ALL:
+        fleet.send(data(d, []))
+    q = impact_query.affected(ref)
+    assert impact_query.code(q) == 1 and {x["device"] for x in q["unknown"]} == set(ALL) and impact_query.as_check(q)["result"] != "pass"
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", identifier=identifier, source="edge", version="1.2")], expected=ALL)
+    q = impact_query.affected(ref)
+    assert impact_query.code(q) == 2 and [x["device"] for x in q["rows"]] == ["M-1"] and {x["device"] for x in q["unknown"]} == {"M-2", "M-3"}
+
+
+@pytest.mark.parametrize("prefix", ["mcp:", "package:", "skill:"])
+@pytest.mark.parametrize("identifier", [EXT, "addon@7-zip.org", "addon@1.0.16"])
+def test_fleet_has_seen_it_whatever_the_person_calls_it(fleet, tmp_path, capsys, prefix, identifier):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    bring(tmp_path, capsys, [row("M-1", type="browser_extension", identifier=identifier, source="edge", version="1.2")], expected=ALL)
+    q = impact_query.affected(prefix + identifier)
+    assert impact_query.code(q) == 2 and {x["device"] for x in q["unknown"]} == {"M-2", "M-3"}
+
+
+@pytest.mark.parametrize("ref", ["mail", "mail@1.0.16", "mail@v2", "mail@^1.0", "corp/mail", "Grammarly", "Monica.ai", "extension:Monica.ai", "extension:corp.helper@1.2.0", "editor:Copilot", "nmp:mail", "pkg:npm/mail@1.0.0", "npm/mail", "npm:corp/mail", "mcp:npm/mail",
+                                 "https://www.npmjs.com/package/mail", "www.npmjs.com/package/mail", "github.com/corp/mail", "localhost:8080", "mcp:My Server", "client:vscode", "plugin:formatter@market", "brew:python@3.12", "unnamed-0a1b2c3d", "\u63d2\u4ef6"])
+def test_a_text_that_does_not_say_what_it_is_gets_no_pass(fleet, monkeypatch, ref):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    q = impact_query.affected(ref)
+    assert impact_query.code(q) == 1 and {x["device"] for x in q["unknown"]} == set(ALL) and "npm:" in q["note"] and "browser:" in impact_query.text(q)
+    monkeypatch.setattr(removal_cases.reviewers, "require", lambda *a, **k: None)
+    assert removal_cases.code(removal_cases.progress(removal_cases.start(ref, "", "sec"))) == 1
+
+
+def test_a_component_that_was_found_says_what_a_bare_name_means(fleet):  # noqa: F811
+    fleet.send(data("M-1", [item("npm:mail", "1.0.0"), item("my:server", "0a1b2c3d4e5f0a1b"), item("pypi:some-pkg", "1.0", "package"), item("market/formatter", "1.0.0", "plugin")]))
+    for d in ("M-2", "M-3"):
+        fleet.send(data(d, []))
+    for ref in ("mail", "mail@1.0.0", "my:server", "mcp:my:server", "Some_Pkg", "package:Some.Pkg", "PyPI:Some_Pkg", "formatter", "market/formatter"):
+        assert rows(ref) == [("M-1", "present", "确定")] and unknown(ref) == {}, ref
+    q = impact_query.affected("mail@2.0.0")
+    assert impact_query.code(q) == 0 and q["other_versions"] == ["1.0.0"]
+    q = impact_query.affected("plugin:formatter@market")
+    assert impact_query.code(q) == 1 and q["rows"][0]["name"] == "market/formatter", "a market is no version, so another version does not say no"
+
+
+def test_a_fingerprint_says_what_it_cannot_find(fleet):  # noqa: F811
+    for d in ALL:
+        fleet.send(data(d, []))
+    q = impact_query.affected("0a" * 32)
+    assert impact_query.code(q) == 1 and "软件包" in q["note"] and {x["device"] for x in q["unknown"]} == set(ALL)
+    fleet.send(data("M-1", [item("pdf", "0b0b0b0b0b0b0b0b", "skill", digest="0b" * 32)]))
+    assert rows("0b" * 32) == [("M-1", "present", "确定")] and unknown("0b" * 32) == {}
+
+
+def test_a_text_that_nobody_can_read_is_refused():
+    for ref in ("", "npm:mail@", "npm:mail@latest", "npm:{x}", "<script>", "https://user:pw@", "browser:"):
+        with pytest.raises(ValueError):
+            impact_query.affected(ref)
+
+
+def test_a_very_long_text_takes_no_time():
+    began = time.process_time()
+    for part in ("a", " ", "a:", "@", "a@", "-", "a ", "{", "1."):
+        try:
+            component_reference.read(part * 50_000 + "!")
+        except ValueError:
+            pass
+    assert time.process_time() - began < 3
 
 
 def test_a_display_name_is_not_searched_and_the_answer_says_so(fleet):  # noqa: F811
