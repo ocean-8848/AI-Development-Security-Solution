@@ -326,3 +326,34 @@ def test_more_texts_that_say_nothing(text):
 @pytest.mark.parametrize("text", ["未来科技的公开数据集", "Tobermory open data", "Notion export", "无锡市开放数据", "待办系统导出，2026-11", "Other Ltd survey", "目前由客服系统提供", "未来数据提供"])
 def test_a_text_that_only_begins_like_one_is_an_answer(text):
     assert asset_intake.approve(asset_intake.add({**DATA, "source": text}), "sec") == "approved"
+
+
+def test_every_model_with_the_name_of_the_source_counts():
+    asset_intake.add({**MODEL, "name": "base", "training_data": []})
+    second = asset_intake.add({**MODEL, "name": "base", "training_data": [{"dataset": "gone", "digest": A}]})
+    refused(asset_intake.add({**MODEL, "training_data": [], "derived_from": ["base"]}), f"来源 {second}.*gone 没有登记")
+
+
+@pytest.mark.parametrize("kind", ["app", "agent"])
+def test_data_that_nobody_approved_stops_an_app_but_a_model_without_an_approval_does_not(kind):
+    kb = asset_intake.add({**BASE, "type": "kb", "name": "faq", "max_operation_level": "R0"})
+    asset_intake.add({**MODEL, "name": "base", "training_data": []})
+    top = {**BASE, "type": kind, "kill_switch": "x", "reads_t4": False, "local_mcp": False, "max_operation_level": "R0"}
+    one = asset_intake.add({**top, "name": "one", "derived_from": ["faq", "base"]})
+    two = asset_intake.add({**top, "name": "two", "derived_from": ["one"]})
+    refused(one, f"{kb} 尚未批准"), refused(two, f"{kb} 尚未批准")
+    asset_intake.approve(kb, "sec")
+    assert asset_intake.approve(two, "sec") == "approved"
+
+
+def test_the_list_judges_every_asset_of_a_chain_once(person, monkeypatch):
+    from ai_asset_registry import training_data
+    asset_intake.approve(asset_intake.add(DATA), "sec")
+    asset_intake.approve(asset_intake.add({**MODEL, "name": "m0"}), "sec")
+    for n in range(1, 12):
+        asset_intake.approve(asset_intake.add({**MODEL, "name": f"m{n}", "training_data": [], "derived_from": [f"m{n - 1}"]}), "sec")
+    asked, judged, real, level = [], [], asset_intake.validity, asset_intake.inherited
+    monkeypatch.setattr(asset_intake, "validity", lambda *a: asked.append(a) or real(*a))
+    monkeypatch.setattr(asset_intake, "inherited", lambda card, *a: judged.append(card["name"]) or level(card, *a))
+    assert "⛔" not in person("ai-asset-registry", "list")[1]
+    assert len(asked) == len(set(asked)) and len(judged) == len(set(judged)) == 13

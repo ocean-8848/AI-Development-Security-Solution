@@ -30,6 +30,8 @@ def naming(path: object):
         raise _marked(ValueError(broken(e, path))) from e
     except UnicodeDecodeError as e:
         raise _marked(ValueError(f"{path}：不是 UTF-8 文本。另存为 UTF-8 后重新运行")) from e
+    except UnicodeEncodeError as e:  # half of a surrogate pair, from an escape such as \uD800
+        raise _marked(ValueError(f"{path}：含有不能保存的字符 U+{ord(e.object[e.start]):04X}。删除这个字符后重新运行")) from e
     except KeyError as e:
         raise _marked(ValueError(f"{path}：缺少字段 {e.args[0] if e.args else ''}。对照 tools/examples/ 中的同类文件补上")) from e
     except (TypeError, AttributeError) as e:
@@ -37,7 +39,12 @@ def naming(path: object):
     except (ValueError, RuntimeError) as e:
         if getattr(e, "names_file", False) or str(path) in str(e):
             raise
-        raise _marked(type(e)(f"{path}：{e}")) from e
+        text = f"{path}：{e}"
+        try:
+            told = type(e)(text)
+        except TypeError:  # made from more than one text, as JSONDecodeError is
+            told = ValueError(text)
+        raise _marked(told) from e
 
 
 def _marked(e: Exception) -> Exception:
