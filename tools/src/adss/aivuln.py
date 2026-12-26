@@ -172,6 +172,11 @@ def match(component: str, version: str, data: dict) -> list[dict]:
     order = components()[component].order
     hits = [v for v in data["by"].get(component, []) if affected(version, v, order)]
     hits = [v | {"severity": 2, "doubt": fix} if (fix := _branch_fix(version, v, order)) else v for v in hits]
+    # Another database gives a wider range for the same vulnerability. Nobody here can tell which one is right, so a person decides.
+    for v in data["by"].get(component, []):
+        if v.get("others") and not affected(version, v, order):
+            if o := next((o for o in v["others"] if affected(version, o, order)), None):
+                hits.append(v | {"severity": 2, "ranges": o.get("ranges", []), "versions": o.get("versions", []), "disputed": o["id"]})
     return sorted(hits, key=lambda v: (not v["id"].startswith("MAL-"), -v["severity"], v["id"]))
 
 
@@ -505,7 +510,8 @@ def check(path: Path, data: dict, now: datetime | None = None, limit: int | None
             bad = v["id"].startswith("MAL-")
             also = f"（{'、'.join(v['aliases'][:2])}）" if v.get("aliases") else ""
             f.add("V005" if bad else "V001", CRIT if bad else SEV[v["severity"]], f"{name} {u.version} " + ("被植入恶意代码" if bad else f"有公开漏洞，评级{NAMES[v['severity']]}"), u.file,
-                  f"{v['id']}{also} 受影响 {span}；修复版本 {fixed or '公告没有写'}；" + (f"公告又写明这个分支在 {v['doubt']} 已经修复，请人工确认；" if v.get("doubt") else "") + v["summary"], "CLD-13", u.line)
+                  f"{v['id']}{also} 受影响 {span}；修复版本 {fixed or '公告没有写'}；" + (f"公告又写明这个分支在 {v['doubt']} 已经修复，请人工确认；" if v.get("doubt") else "")
+                  + (f"两个数据库不一致：{v['disputed']} 说受影响，{v['id']} 说不受影响，请人工确认；" if v.get("disputed") else "") + v["summary"], "CLD-13", u.line)
         if not hits and not data["by"].get(name):
             f.add("V003", MED, f"无法判断 {name}：数据中没有这个组件的漏洞记录，不等于没有漏洞", u.file, u.raw, "CLD-13", u.line)
         elif not hits:
@@ -652,6 +658,9 @@ def build(archives: dict[str, Path]) -> dict:
         ids = [vid, *(d.get("aliases") or [])]
         if known := next((taken[c, i] for i in ids if (c, i) in taken), None):
             known["severity"] = known["severity"] or _severity(d)
+            # Only a reviewed database can disagree. The ranges of a CVE record are converted by a program and are often too wide.
+            if vid.startswith(("GHSA-", "PYSEC-", "GO-")) and (spans, versions) != (known["ranges"], known["versions"]) and (spans or versions):
+                known.setdefault("others", []).append({"id": vid, "ranges": spans, **({"versions": versions} if versions else {})})
             continue
         if not spans and not versions:
             unusable.setdefault(c, []).append(ids)

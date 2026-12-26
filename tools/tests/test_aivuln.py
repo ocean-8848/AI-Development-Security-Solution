@@ -19,7 +19,9 @@ git = lambda repo, *events, versions=(): {"versions": list(versions), "ranges": 
 EXPORT = {
     "PyPI": [
         {"id": "GHSA-aaaa", "aliases": ["CVE-2026-1"], "summary": "vLLM RCE", "database_specific": {"severity": "CRITICAL"}, "affected": [pkg("PyPI", "vllm", span("0.5.0", "0.6.4"), span("0.7.0rc1", "0.7.2"))]},
-        {"id": "PYSEC-1", "aliases": ["GHSA-aaaa", "CVE-2026-1"], "summary": "the same", "affected": [pkg("PyPI", "vllm", span("0"))]},
+        {"id": "PYSEC-1", "aliases": ["GHSA-aaaa", "CVE-2026-1"], "summary": "the same", "affected": [pkg("PyPI", "vllm", span("0.5.0", "0.6.4"), span("0.7.0rc1", "0.7.2"))]},
+        {"id": "GHSA-ray", "aliases": ["CVE-2026-9"], "summary": "ray", "database_specific": GHSA, "affected": [pkg("PyPI", "ray", span("2.49.0", "2.55.0"))]},
+        {"id": "PYSEC-9", "aliases": ["CVE-2026-9"], "summary": "ray", "affected": [pkg("PyPI", "ray", span("0", last="2.54.0"))]},
         {"id": "GHSA-gone", "withdrawn": "2026-01-01T00:00:00Z", "database_specific": GHSA, "affected": [pkg("PyPI", "vllm", span("0"))]},
         {"id": "GHSA-bbbb", "summary": "still in 0.8.0", "database_specific": {"severity": "LOW"}, "affected": [pkg("PyPI", "vllm", span("0.6.3", last="0.8.0"))]},
         {"id": "MAL-2026-1", "summary": "Malicious code in litellm", "affected": [pkg("PyPI", "litellm", versions=["1.82.7"])]},
@@ -129,6 +131,12 @@ def test_an_advisory_that_contradicts_itself_goes_to_a_person(tmp_path, data):
     f, _ = scan(tmp_path, data, requirements__txt="litellm==1.80.9\n")
     assert [(x.rule, x.severity) for x in f] == [("V001", MED)] and "1.80.5 已经修复" in f[0].evidence
     assert aivuln.match("LiteLLM", "1.80.4", data)[0]["severity"] == 3 and aivuln.match("LiteLLM", "1.81.0", data)[0]["severity"] == 3
+
+
+def test_two_databases_that_disagree_go_to_a_person(tmp_path, data):
+    f, _ = scan(tmp_path, data, requirements__txt="ray==2.6.0\n")
+    assert [(x.rule, x.severity) for x in f] == [("V001", MED)] and "PYSEC-9 说受影响，GHSA-ray 说不受影响" in f[0].evidence
+    assert aivuln.match("Ray", "2.50.0", data)[0]["severity"] == 3 and ids("Ray", "2.55.0", data) == []
 
 
 # ---------- reading versions ----------
