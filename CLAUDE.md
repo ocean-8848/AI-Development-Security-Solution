@@ -2,6 +2,23 @@
 
 本仓库有两部分：`handbook/` 是安全方案和产品说明，`tools/` 是产品的 MVP（命令 `adss`，演示级别）。第一次来先读根目录的 `README.md`。这些规则来自本项目真实发生过的返工。人和 Agent 都适用。
 
+## 0. 工具目录正在换布局，先读这一节
+
+`tools/` 正在从一个包（`tools/src/adss/`，命令 `adss`）拆成 20 个可以单独安装的工具。新布局在分支 `improve/premortem-hardening`，即将合入 `main`。合入之前 `main` 上还是旧布局，但不要再按旧布局工作：
+
+- 不在 `tools/src/adss/` 和 `tools/tests/test_*.py` 新增或修改文件。在旧布局上的改动每一处都要再手工移植一次，两边同时改会反复冲突。
+- 改 `tools/` 的工作从 `origin/improve/premortem-hardening` 开分支；合入之后从 `main` 开。只改 `handbook/` 的章节正文和 `handbook/radar/items.json` 不受影响。
+- 新布局：
+  - 工具在 `tools/packages/<工具>/`，各有自己的 `pyproject.toml`（`[tool.tool-map]` 写依赖和核心任务）、`src/` 和 `tests/`。每个工具能单独安装和运行。
+  - 公共框架在 `tools/frameworks/<框架>/`。工具只依赖框架，工具之间不互相导入。
+  - 跨工具的测试在 `tools/tests/{integration,contracts,architecture}/`。
+- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不再用作命令名，也不用 `gateplug`、`gwhooks` 这类缩写。旧名和新名的对照在 `tools/migration.json`。没有 `adss` 总命令，也不留旧命令的转发。
+- 完成之前除第 3 节的命令外，还要运行 `(cd handbook/tools && node check.selftest.mjs)` 和 `(cd tools && uv run python ci/check_isolation.py)`。后一条把每个工具装进空环境，运行它的核心任务和它自己的测试。
+- 已有的架构规则由 `tools/tests/architecture` 检查：写接口要知道是谁在操作；没有读完或看不懂的内容转人工，不算通过；每条检测规则有处置剧本。
+- 监测只用于安全：不做处罚流程和用途审查，不保存会话原文。MDM 指 Jamf 这类产品。
+
+本节在新布局合入 `main` 后改写为正式规则；届时第 1、2 节中写 `tools/src/adss/*.py`、`cli.py` 和 `gate.py` 的地方以新布局为准。
+
 ## 1. 每个事实只有一个来源
 
 改来源，不改派生的内容。改完运行第 3 节的命令。

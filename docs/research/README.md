@@ -22,10 +22,16 @@
 | [agent-payments.md](agent-payments.md) | 2026-12-15 | 交易和支付 Agent：八个方向的评审结论、协议对照和无人值守的边界 |
 | [scenario-coverage.md](scenario-coverage.md) | 2026-12-26 | 12 个企业场景的覆盖情况、实测发现的 33 个缺陷和它们现在的状态、分阶段的建设方案 |
 | [axivow.md](axivow.md) | 2026-12-15 | Axivow 的源码对照：哪些设计值得采用，哪些不采用 |
+| [big-company-ai-security.md](big-company-ai-security.md) | 2026-12-26 | 腾讯、阿里、字节、微软的 AI 基础设施和安全能力，与本方案的差距和补充 |
 | [market-acquisitions.md](market-acquisitions.md) | 2026-12-08 | 2024 至 2026 年 AI 安全市场的主要并购事件 |
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 2026-12-07 | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 2026-12-07 | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |
 | [notes-ai-for-security.md](notes-ai-for-security.md) | 2026-12-08 | 检索笔记原文（英文）：AI 用于安全运营、代码安全、终端安全 |
+| [notes-company-tencent.md](notes-company-tencent.md) | 2026-12-26 | 检索笔记：腾讯 |
+| [notes-company-alibaba.md](notes-company-alibaba.md) | 2026-12-26 | 检索笔记：阿里、蚂蚁 |
+| [notes-company-bytedance.md](notes-company-bytedance.md) | 2026-12-26 | 检索笔记：字节、火山引擎 |
+| [notes-company-microsoft.md](notes-company-microsoft.md) | 2026-12-26 | 检索笔记：微软 |
+| [notes-open-source-gateways.md](notes-open-source-gateways.md) | 2026-12-26 | 检索笔记：开源 AI 网关的扩展接口和默认行为 |
 | [notes-products-pentest.md](notes-products-pentest.md) | 2026-12-08 | 检索笔记原文（英文）：AI 渗透测试产品的设计、效果和局限 |
 | [notes-products-soc.md](notes-products-soc.md) | 2026-12-08 | 检索笔记原文（英文）：安全运营产品的设计、效果和局限 |
 | [notes-products-code.md](notes-products-code.md) | 2026-12-08 | 检索笔记原文（英文）：代码安全产品的设计、效果和局限 |

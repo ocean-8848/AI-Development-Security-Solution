@@ -87,9 +87,9 @@ flowchart TB
 | 奇安信 | 大模型卫士 | K08、K10 | 面向大模型和 Agent 的数据泄露与提示词攻击防护；支持软件和软硬件一体部署 |
 | 360 | 大模型卫士防护系统 | K08、K05 | 内容护栏与内容评测两类能力 |
 | 深信服 | 大模型安全护栏；安全 GPT | K08；K20 | 前者防护 AI 自身，后者是"用 AI 做安全" |
-| 阿里云 | AI 安全护栏（AI 云盾系列） | K08、K10 | 覆盖模型服务、AI 应用和 Agent；API 调用模式 |
-| 火山引擎 | 大模型应用防火墙 | K08 | 面向 OWASP LLM Top 10 风险 |
-| 腾讯 | 朱雀实验室 AI-Infra-Guard（开源） | K03、K05 | AI 基础设施漏洞扫描、MCP Server 与 Skill 扫描、越狱评估 |
+| 阿里云 | AI 安全护栏（AI 云盾系列）；Agent Identity〔二手〕；Higress、Nacos、OpenSandbox（开源） | K08、K10；K12；K06、K04、K14 | 护栏覆盖模型服务、AI 应用和 Agent；API 调用模式。Higress 的护栏插件默认不打开 |
+| 火山引擎 | 大模型应用防火墙；AgentSentry〔二手〕；DeerFlow、vArmor（开源） | K08；K07、K12；K15 | 防火墙面向 OWASP LLM Top 10 风险。AgentSentry 于 2026 年 9 月发布，合并身份、Agent 和 AI 助手安全 |
+| 腾讯 | 朱雀实验室 AI-Infra-Guard、CubeSandbox（开源）；AI Agent 安全网关、LLM-WAF〔二手〕 | K03、K05、K26；K14、K15；K06、K07、K08 | AI-Infra-Guard 做 AI 基础设施漏洞扫描、MCP Server 与 Skill 扫描、越狱评估 |
 | 绿盟科技 | 大模型安全评估类产品 | K05 | 公开资料较少，需向厂商核实当前产品 |
 | 安恒信息 | 恒脑安全智能体 | K20 | 定位为"用 AI 做安全"，不直接防护 AI 自身 |
 | 蚂蚁集团 | 蚁天鉴 | K05、K08 | 大模型安全检测与防御 |
@@ -99,7 +99,7 @@ flowchart TB
 
 - 护栏和内容评测成熟，中文内容安全和国内合规要求（备案评估、内容标识）覆盖好。
 - 多提供私有化部署或一体机，适合 L3 数据不能出境或不能上公有云的企业。
-- Agent 策略网关、MCP 注册中心和 Agent 身份类产品的公开资料较少。
+- Agent 策略网关、MCP 注册中心和 Agent 身份类产品在 2026 年陆续发布，公开资料仍然较少。四家大型公司的对比和本方案的差距见仓库 `docs/research/big-company-ai-security.md`。
 
 ## 5. 对照结论
 

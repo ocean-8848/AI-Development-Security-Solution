@@ -858,7 +858,8 @@
       },
       {
         "type": "A",
-        "status": "待处理",
+        "status": "已完成",
+        "ref": "gate.py 的 after_refusal 字段；detections.yaml 的 UC-20；tests/test_operations.py；第 15 章 5.3 节",
         "text": "给 K07 增加检测：同一会话中一次拒绝之后出现的外发动作，附样本和测试。"
       }
     ]
@@ -1333,7 +1334,8 @@
       },
       {
         "type": "A",
-        "status": "待处理",
+        "status": "已完成",
+        "ref": "tools/src/adss/sandbox.py；tests/test_redblue_round6_sandbox.py；P04 的 K14 小节",
         "text": "在 K14 的动态测试中加一项：运行结束后列出沙箱目录中新出现的 .git 目录和其中的 fsmonitor、hooksPath、filter 等配置。"
       },
       {
@@ -1502,7 +1504,8 @@
       },
       {
         "type": "A",
-        "status": "待处理",
+        "status": "已完成",
+        "ref": "检查结果：K07 不记住批准。每次批准只用一次，绑定参数、信任等级、风险等级和原因；工具描述变化时拒绝连接。见 P04 的 K07 小节",
         "text": "检查 K07 记住的批准是否绑定工具定义的指纹；没有时写进 P04 的 K07 局限。"
       }
     ]
