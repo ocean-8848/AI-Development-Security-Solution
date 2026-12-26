@@ -43,7 +43,11 @@ def test_a_log_that_lost_its_end_is_not_shown_as_whole(nothing_else):
     for i in range(3):
         emit("x", "test", i=i)
     assert "<b class=\"ok\">完整</b>" in read_only_console.page()
+    assert Audit().seen() is None  # a page that only reads keeps nothing
     Audit().verify()
+    emit("x", "test")
+    read_only_console.page()
+    assert Audit().seen()[0] == 3
     Audit().path.write_text("")
     page = read_only_console.page()
     assert "<b class=\"bad\">缺少记录</b>" in page and "完整</b>" not in page

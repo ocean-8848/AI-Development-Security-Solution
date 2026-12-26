@@ -84,7 +84,7 @@ NO_DECISION = {
 }
 # Part of a step of another function. The test looks at every caller: it asks, or it is a stop.
 BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verification.out_of_band.redeem_for_budget", "execution_control.stop_reasons.add",
-          "execution_control.stop_reasons.clear", "execution_control.stop_reasons.lift", "inspection_runtime.state_store.forget_audit"}
+          "execution_control.stop_reasons.clear", "execution_control.stop_reasons.lift", "inspection_runtime.state_store.start_audit_again"}
 
 # Where a function opens a database or writes a file without state_store.db() and state_files. None of them writes into the state directory.
 ELSEWHERE = {

@@ -117,7 +117,7 @@ def test_registry_rejects_and_detects_tampering(tmp_path, staff):
 def test_registry_rescan_revokes(tmp_path, staff, monkeypatch):
     artifact_registry.submit(_skill(tmp_path / "s"), "1.0.0", "dev", llm="off", dynamic=False)
     artifact_registry.publish("notes", "1.0.0", "rev")
-    assert artifact_registry.rescan() == []
+    assert artifact_registry.rescan() == ([], [])
     from inspection_runtime.data_types import Finding
     real = artifact_registry.scan_path
 
@@ -126,7 +126,7 @@ def test_registry_rescan_revokes(tmp_path, staff, monkeypatch):
         r.findings.append(Finding("C999", Severity.HIGH, "新规则", "SKILL.md", 1, ""))
         return r
     replace_everywhere(monkeypatch, artifact_registry, "scan_path", stricter)
-    assert artifact_registry.rescan()[0]["rules"] == ["C999"] and artifact_registry.listing()[0]["state"] == "revoked"
+    assert artifact_registry.rescan()[0][0]["rules"] == ["C999"] and artifact_registry.listing()[0]["state"] == "revoked"
     revoked, scan = [e for e in Audit().read() if e["event"] in ("registry_revoke", "registry_rescan")][-2:]
     assert revoked["case"] == scan["scan"] and scan["scan"].startswith("SCAN-") and scan["revoked"] == 1, "UC-39 counts only what has no number"
 

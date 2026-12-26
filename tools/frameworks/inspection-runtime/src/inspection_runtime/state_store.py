@@ -198,10 +198,12 @@ class Audit:
             r = c.execute("SELECT entries, tail FROM audit_seen").fetchone() if known else None
         return tuple(r) if r else None
 
-    def verify(self, remember: bool = True) -> tuple[int, int | None]:
+    def verify(self, remember: bool = True, compare: bool = True) -> tuple[int, int | None]:
         """Return (entries, first line that is known to be wrong or None). The line can be greater than the entries: it was there at the last verification and is gone.
-        broken_text() says it in words. A good result becomes the new place to compare with, unless remember=False or the caller only reads."""
-        seen = self.seen()  # before the file: what others write and verify from now on is no loss
+        broken_text() says it in words. A good result becomes the new place to compare with, unless remember=False or the caller only reads,
+        or another program holds adss.db for too long: then the older place stays, or none when this was the first verification, and the next one compares with that.
+        compare=False looks at the chain in the file alone, and keeps nothing."""
+        seen = self.seen() if compare else None  # before the file: what others write and verify from now on is no loss
         prev, n, same = "", 0, seen is None
         if self.path.exists():
             with open(self.path, "rb") as f:
@@ -216,8 +218,12 @@ class Audit:
                     same = same or (n, prev) == seen
         if not same:
             return n, seen[0]
-        if remember and n > (seen or (0,))[0] and self.path == home() / "audit.jsonl" and (not in_transaction() or _local.write):
-            _remember(n, prev, seen)
+        if remember and compare and n > (seen or (0,))[0] and self.path == home() / "audit.jsonl" and (not in_transaction() or _local.write):
+            try:
+                _remember(n, prev, seen)
+            except sqlite3.OperationalError as e:  # the check itself is done, and its result must not be lost
+                if getattr(e, "sqlite_errorcode", 0) & 0xFF != sqlite3.SQLITE_BUSY:
+                    raise
         return n, None
 
     def read(self) -> list[dict]:
@@ -240,9 +246,13 @@ def _remember(entries: int, tail: str, was: tuple[int, str] | None) -> None:
                   (entries, tail, *(was or ())))
 
 
-def forget_audit() -> None:
-    """The log was rotated or restored on purpose: the next verification starts with what is there then. The caller asks who says so, and writes it into the log."""
+def start_audit_again() -> None:
+    """The log was rotated or restored on purpose: the next verification starts with what is there then. This module cannot ask a person, so it wants the
+    approval in the log, for exactly the place that is stored now. So nothing is forgotten without a record; who may write that record, the caller asks."""
     with db(SEEN) as c:
+        seen = Audit().seen()
+        if not any(isinstance(e, dict) and (e.get("event"), e.get("kind")) == ("human_approval", "audit_log") and (e.get("expected"), e.get("tail")) == seen for e in Audit().read()):
+            raise ValueError("审计日志中没有记录谁接受了它变短或换过，不能重新开始比较")
         c.execute("DELETE FROM audit_seen")
 
 

@@ -21,7 +21,7 @@ from security_policies import instruction_files, package_reference, text_securit
 from security_policies.model_review import JudgeUnavailable, judge, model_id
 from security_policies.text_security import match_rules, near, rules_revision, scan_text
 from . import client_config, source_readings
-from .client_config import parse_config, redact_config, scan_mcp_servers, scan_settings, servers_in
+from .client_config import parse_config, redact_config, scan_mcp_servers, scan_settings, servers_in, without_values
 from .component_discovery import COVERAGE, coverage, discover, imported_files, is_skill
 from .source_readings import DOC_EXT, across_files, merged, scan_source, text_of
 
@@ -52,6 +52,7 @@ _JS_ESCAPE = re.compile(r"\\u\{?([0-9a-fA-F]{2,6})\}?|\\x([0-9a-fA-F]{2})")
 # Packages that are known to fetch their program while they are installed, and from where. It changes the words of a finding, never the result: anybody can give a package this name.
 KNOWN_DOWNLOADS = {"esbuild": ("registry.npmjs.org",), "puppeteer": ("storage.googleapis.com",), "cypress": ("download.cypress.io",), "electron": ("github.com",)}
 NOT_JUDGED = "没有让大模型判断"
+RULES_ONLY = "只用规则，说明文件不交给大模型"
 _CAREFUL = "同一文件既从网络读取，又能执行代码或启动程序"
 
 
@@ -169,7 +170,7 @@ def _install_scripts(p: Path) -> dict[str, str]:
     try:
         scripts = json.loads(p.read_text("utf-8", "replace")).get("scripts") or {}
         return {s: str(scripts[s]) for s in ("preinstall", "install", "postinstall") if s in scripts}
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError):
         return {}
 
 
@@ -219,8 +220,13 @@ def _config(text: str, p: Path, rel: str, component: str, report: Report) -> lis
         return []
     if not isinstance(doc, dict):
         return []
-    out = [] if component == "package" else match_rules("\n".join(client_config.leaves(doc)), "script", rel) + scan_settings(doc, rel, component)
-    return out + scan_mcp_servers(servers_in(doc, mcp or component == "mcp-config"), rel)
+    out = [] if component == "package" else match_rules("\n".join(client_config.leaves(doc)), "script", rel)
+    try:
+        out += [] if component == "package" else scan_settings(doc, rel, component)
+        out += scan_mcp_servers(servers_in(doc, mcp or component == "mcp-config"), rel)
+    except RecursionError:  # one file must not hide what the others say
+        report.gaps.append(f"嵌套过深，没有查完 {printable(rel)}")
+    return out
 
 
 def _binary(p: Path, raw: bytes, rel: str, component: str, report: Report) -> bool:
@@ -354,15 +360,23 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
 
 
 def _read_file(path: Path, component: str, imported: dict[str, Path], report: Report) -> dict[str, str]:
-    """Scan one file with what it imports. Returns the text for the model."""
+    """Scan one file with what it imports. Returns the text for the model. Of a configuration with MCP servers it gets the servers only: such a file can hold the whole
+    history of a client (~/.claude.json). What else is in it, such as hooks, only the rules read. A configuration without servers goes to it as a whole."""
     files = {rel: t for rel, p in {path.name: path, **imported}.items() if (t := _scan_file(p, rel, component, report)) is not None}
     if component != "mcp-config" or path.name not in files:
         return files
     try:  # the model gets no values of env and headers
-        servers = servers_in(parse_config(files[path.name], path.suffix.lower()), True)
+        doc = parse_config(files[path.name], path.suffix.lower())
     except ValueError:  # already a gap
-        servers = {}
-    return {path.name: canonical(redact_config(servers))} if servers else {}
+        return {}
+    try:
+        if servers := servers_in(doc, True):
+            return {path.name: canonical(redact_config(servers))}
+        said = any(v not in ({}, [], "", None) for v in doc.values()) if isinstance(doc, dict) else doc not in ([], "", None)
+        return {path.name: canonical(without_values(doc))} if said else {}
+    except RecursionError:  # in a scan of a repository one file must not hide the results of the others
+        report.gaps.append(f"嵌套过深，没有交给大模型 {printable(path.name)}")
+        return {}
 
 
 def _read_directory(path: Path, component: str, programs: list[tuple[Path, str]], others: list[Path], report: Report) -> tuple[dict[str, str], bool]:
@@ -450,9 +464,13 @@ def scan_tools(tools: dict[str, list[dict]], llm: str = "on") -> Report:
 ICON = {"PASS": "✅", "REVIEW": "🟡", "REJECT": "⛔"}
 
 
+def _is_rules_only(r: Report) -> bool:
+    return r.kind == "readme" and r.llm == "off"
+
+
 def show(r: Report) -> None:
     v = r.verdict.name
-    print(f"{ICON[v]} {v}  {r.kind}  {printable(r.target)}{'  （只用规则，说明文件不交给大模型）' if r.kind == 'readme' and r.llm == 'off' else ''}")
+    print(f"{ICON[v]} {v}  {r.kind}  {printable(r.target)}{f'  （{RULES_ONLY}）' if _is_rules_only(r) else ''}")
     if r.kind == COVERAGE:
         for k, name in instruction_files.NAMES.items():
             some = [printable(p) for p in r.covered if instruction_files.kind_of(p) == k]
@@ -488,6 +506,8 @@ def sarif(reports: list[Report], root: Path) -> dict:
     said = {"instructionFiles": c.covered, "skippedDirectories": c.skipped} if (c := next((r for r in reports if r.kind == COVERAGE), None)) else {}
     if notes := _gaps(reports):  # a list of results without a line about the rest would read like a pass
         said["notChecked"] = notes
+    if notes := _rules_only(reports):
+        said["rulesOnly"] = notes
     more = {"properties": said} if said else {}
     return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{"tool": {"driver": {"name": "adss", "rules": list(rules.values())}}, "results": results, **more}]}
@@ -497,10 +517,16 @@ def _gaps(reports: list[Report]) -> list[str]:
     return [f"{r.target}：{g}" if len(reports) > 1 else g for r in reports for g in r.gaps]
 
 
+def _rules_only(reports: list[Report]) -> list[str]:
+    """Not a gap, no model is meant to read these. But a pass has to say who looked."""
+    names = [printable(r.target) for r in reports if _is_rules_only(r)]
+    return [f"{RULES_ONLY}：{'、'.join(names)}"] if names else []
+
+
 def combined(path: Path, reports: list[Report]) -> dict:
     """One result for the whole path, in the form of every check. `reports` has the parts: digest, verdict and gaps of each target."""
     return outcome(str(path), max((r.verdict for r in reports), default=Verdict.PASS), [f for r in reports for f in r.findings],
-                   _gaps(reports), reports=[r.to_dict() for r in reports])
+                   _gaps(reports) + _rules_only(reports), reports=[r.to_dict() for r in reports])
 
 
 def arguments(p) -> None:
