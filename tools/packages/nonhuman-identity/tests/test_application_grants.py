@@ -51,9 +51,24 @@ def written(path, value):
 def tokens(path, *rows):
     with path.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerows([["user", "clientId", "displayText", "anonymous", "nativeApp", "userKey", "scopes"], *rows])
+        w.writerows([["user", "clientId", "displayText", "anonymous", "nativeApp", "userKey", "scopes"], *([*r, *[""] * (7 - len(r))] for r in rows)])
     os.utime(path, (4e9, 4e9))
     return path
+
+
+@pytest.mark.parametrize("end", ["ann@t", "ann@corp.example,p", "ann@corp.example,p1,Photo", "ann@corp.example,p1,Photo,,,,openid"])
+def test_a_file_that_was_cut_off_confirms_no_removal(day, tmp_path, end):
+    head = "user,clientId,displayText,anonymous,nativeApp,userKey,scopes\n"
+    row = f"ann@corp.example,{CHATGPT},ChatGPT,,,,https://www.googleapis.com/auth/drive\n"
+    google(written(tmp_path / "1.csv", head + row + "dan@corp.example,,,,,,\n"))
+    day(1), remove(), day(2)
+    cut = written(tmp_path / "2.csv", head + "dan@corp.example,,,,,,\n" + end)
+    if end.count(",") == 6:
+        assert google(cut)["gone"] == 0
+    else:
+        with pytest.raises(ValueError, match="只写了一半"):
+            google(cut)
+    assert app(CHATGPT)["state"] == {"unchecked": 1}
 
 
 def app(client):

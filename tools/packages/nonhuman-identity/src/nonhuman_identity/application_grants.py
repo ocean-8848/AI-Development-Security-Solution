@@ -109,7 +109,8 @@ def import_google(path: Path, tenant: str, at: float, by: str) -> dict:
     with config_files.naming(path):
         digest, weak = _start("google", "list", tenant, [path], at)
         try:
-            table = csv.DictReader(io.StringIO(path.read_text("utf-8-sig"), newline=""), strict=True)
+            text = path.read_text("utf-8-sig")
+            table = csv.DictReader(io.StringIO(text, newline=""), strict=True)
             head, lines = table.fieldnames or [], list(table)
         except csv.Error as e:
             raise ValueError(f"不是合法的 CSV：{e}") from e
@@ -119,6 +120,8 @@ def import_google(path: Path, tenant: str, at: float, by: str) -> dict:
             raise ValueError("这是汇总。要每人一行的名单，不加 aggregateusersby 和 usertokencounts")
         if lack := {"user", "clientId", "displayText", "scopes"} - set(head):
             raise ValueError(f"缺少列：{'、'.join(sorted(lack))}")
+        if any(v is None for r in lines for v in r.values()):  # GAM writes every column, also for a person without grants
+            raise ValueError("有的行列数不够，文件可能只写了一半。请重新导出")
         people, unread, found, empty = set(), set(), {}, False
         for r in lines:
             person = _word(r["user"], "人员").lower()
@@ -136,6 +139,9 @@ def import_google(path: Path, tenant: str, at: float, by: str) -> dict:
         # With `clientid …`, GAM leaves out everybody without that application, and the rows of the others say nothing about a second one. Then the file has one application and no empty row
         whole = empty or len({g["client"] for g in found.values()} - {""}) > 1
         gaps = [] if whole else ["名单中只有一个应用，可能是筛选过的，没有用它确认任何删除"]
+        if not text.endswith("\n"):  # cut inside the last column, or saved by another program: nobody can tell
+            whole = False
+            gaps.append("最后一行没有结束，文件可能只写了一半，没有用它确认任何删除")
         if unread:
             gaps.append(f"{len(unread)} 人有不能识别的行，例如没有应用编号。没有用它确认这些人的任何删除，交人工查看")
         if not empty:
