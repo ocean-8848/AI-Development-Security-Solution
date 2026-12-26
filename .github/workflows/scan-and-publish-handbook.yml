@@ -29,7 +29,7 @@ jobs:
       - name: Test
         working-directory: tools
         run: uv run --frozen pytest -q
-      # Each of the 20 tools in an environment that has only this tool and what it requires
+      # Each of the 21 tools in an environment that has only this tool and what it requires
       - name: Install, run and test every tool alone
         working-directory: tools
         run: uv run --frozen python ci/check_isolation.py

@@ -164,7 +164,7 @@ flowchart TB
 | K11 | [密钥管理与密钥扫描](P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | 约束、响应 | `credential-management` |
 | K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`incident-response agent-risk` |
 | K14 | [一次性沙箱](P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `execution-isolation sandbox` |
-| K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress`、`execution-isolation credential-proxy` |
+| K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress`、`credential-proxy` |
 
 ### 3.5 基线、部署与配置检查产品
 

@@ -14,9 +14,10 @@ import pytest
 
 from credential_management import credential_vault
 from execution_control.agent_stop import StopControl
-from execution_isolation import credential_proxy, network_egress
+from credential_proxy import proxy_service
 from inspection_runtime.state_store import Audit
 from nonhuman_identity import agent_identities
+from security_policies import outbound_addresses
 from tool_testing import https_service
 from tool_testing.https_service import SECRET
 
@@ -75,7 +76,7 @@ def test_failed_logins_do_not_fill_the_log(make, events):
     px = make()
     for _ in range(30):
         px("GET", "/api/api/ok", "wrong")
-    assert len(events("cred_proxy_auth_failed")) == credential_proxy.AUTH_LIMIT
+    assert len(events("cred_proxy_auth_failed")) == proxy_service.AUTH_LIMIT
 
 
 def test_the_token_forms_of_curl_gh_and_git(make):
@@ -223,7 +224,7 @@ def test_too_many_open_requests(make):
 # ---------- stop ----------
 
 def test_the_kill_switch_stops_new_and_running_requests(make, upstream, monkeypatch, events):
-    monkeypatch.setattr(network_egress, "KILL_POLL", 0.1)
+    monkeypatch.setattr(proxy_service, "KILL_POLL", 0.1)
     px, t = make(), make.token()
     threading.Timer(0.6, lambda: StopControl().kill("coder", "incident")).start()
     start = time.time()
@@ -271,7 +272,7 @@ def test_an_unreadable_kill_switch_counts_as_on(make, upstream, monkeypatch):
 def test_a_disabled_or_rotated_key_works_from_the_next_request(make, upstream):
     px, t = make(), make.token()
     assert px("GET", "/api/api/ok", t).status == 200
-    credential_vault.put("test/api", "second-value-0002", [credential_proxy.AUDIENCE])
+    credential_vault.put("test/api", "second-value-0002", [proxy_service.AUDIENCE])
     assert px("GET", "/api/api/ok", t).status == 200 and upstream.last()[2]["authorization"] == "Bearer second-value-0002"
     credential_vault.disable("test/api", "leak")
     n = len(upstream.seen)
@@ -280,7 +281,7 @@ def test_a_disabled_or_rotated_key_works_from_the_next_request(make, upstream):
 
 @pytest.mark.parametrize("value", ["short", "with\nnewline-0001", "with space 0001"])
 def test_a_value_that_cannot_be_masked_or_sent_is_not_used(make, upstream, value):
-    credential_vault.put("test/api", value, [credential_proxy.AUDIENCE])
+    credential_vault.put("test/api", value, [proxy_service.AUDIENCE])
     assert make()("GET", "/api/api/ok", make.token()).status == 503 and not upstream.seen
 
 
@@ -307,15 +308,15 @@ def test_a_name_that_points_to_another_host_gets_no_secret(make, upstream):
     """The certificate must fit the name in the policy, although the connection goes to an address."""
     px = make()
     px.app.services["api"].host = "localhost.localdomain"
-    real = network_egress.resolve
+    real = outbound_addresses.resolve
 
     async def here(rule, host, port):
         return "127.0.0.1"
-    network_egress.resolve = here
+    outbound_addresses.resolve = here
     try:
         assert px("GET", "/api/api/ok", make.token()).status == 502 and not upstream.seen
     finally:
-        network_egress.resolve = real
+        outbound_addresses.resolve = real
 
 
 # ---------- configuration ----------
@@ -323,22 +324,22 @@ def test_a_name_that_points_to_another_host_gets_no_secret(make, upstream):
 def test_check_and_token_commands(make, person, tmp_path, monkeypatch):
     make()
     f = str(tmp_path / "cp.yaml")
-    code, out = person("execution-isolation", "credential-proxy", "check", f)
+    code, out = person("credential-proxy", "check", f)
     assert code == 2 and "somebody-else 没有有效身份" in out and "test/api" not in out
     credential_vault.put("test/api", SECRET, ["coder"])
-    assert "没有授权给 adss-cred-proxy" in person("execution-isolation", "credential-proxy", "check", f)[1]
-    credential_vault.put("test/api", SECRET, ["coder", credential_proxy.AUDIENCE])
-    assert "直接授权给 coder" in person("execution-isolation", "credential-proxy", "check", f)[1]
+    assert "没有授权给 adss-cred-proxy" in person("credential-proxy", "check", f)[1]
+    credential_vault.put("test/api", SECRET, ["coder", proxy_service.AUDIENCE])
+    assert "直接授权给 coder" in person("credential-proxy", "check", f)[1]
     monkeypatch.setattr("sys.stdin.read", lambda: make.secret + "\n", raising=False)
-    code, out = person("execution-isolation", "credential-proxy", "token", "coder", "--service", "api", tty=False)
-    assert code == 0 and agent_identities.check(out.strip(), credential_proxy.AUDIENCE, "use:api")
-    assert person("execution-isolation", "credential-proxy", "serve", f, "--service", "api")[0] == 3  # needs --socket
+    code, out = person("credential-proxy", "token", "coder", "--service", "api", tty=False)
+    assert code == 0 and agent_identities.check(out.strip(), proxy_service.AUDIENCE, "use:api")
+    assert person("credential-proxy", "serve", f, "--service", "api")[0] == 3  # needs --socket
 
 
 def test_a_token_for_a_person_needs_the_login_of_that_person(make, person, monkeypatch):
-    secret = agent_identities.create("helper", agent_identities.asset_of("coder"), "dev", {credential_proxy.AUDIENCE: ["use:api"]})  # mode obo: nothing without a user
+    secret = agent_identities.create("helper", agent_identities.asset_of("coder"), "dev", {proxy_service.AUDIENCE: ["use:api"]})  # mode obo: nothing without a user
     monkeypatch.setattr("sys.stderr.isatty", lambda: True, raising=False)
-    ask = ("execution-isolation", "credential-proxy", "token", "helper", "--service", "api")
+    ask = ("credential-proxy", "token", "helper", "--service", "api")
 
     def typed(*words):
         answers = iter(words)
@@ -349,7 +350,7 @@ def test_a_token_for_a_person_needs_the_login_of_that_person(make, person, monke
     assert person(*ask, "--user", "dev")[0] == 3
     typed("correct horse battery", secret)
     code, out = person(*ask, "--user", "dev")
-    claims = agent_identities.check(out.strip().splitlines()[-1], credential_proxy.AUDIENCE, "use:api")
+    claims = agent_identities.check(out.strip().splitlines()[-1], proxy_service.AUDIENCE, "use:api")
     assert code == 0 and (claims["sub"], claims["act"]["sub"]) == ("dev", "helper")
 
 

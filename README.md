@@ -69,7 +69,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
 | `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
-| `tools/packages/` | 20 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
+| `tools/packages/` | 21 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
 | `tools/frameworks/` | 各工具共用的部分，没有命令：命令行和状态库、规则和策略、停止状态、人员和批准、会话记录、测试支持 | 源文件 |
 | `tools/migration.json` | 旧命令和旧文件的对照。`tools/README.md` 的迁移表由它生成 | 源文件 |
 | `tools/bench/` | 两个基准：组件扫描和仓库检查。含清单、标注、脚本和结果，下载的缓存不提交 | 源文件 |

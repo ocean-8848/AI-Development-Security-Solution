@@ -49,7 +49,7 @@ tool-gateway approvals activate /config/approval-rules.yaml --by root   # 没有
 
 把 `agent create` 显示的凭证写入 `secrets/mcp-hub`。文件要能被容器用户 10001 读取，不能被其他人读取：`chown 10001 secrets/mcp-hub && chmod 400 secrets/mcp-hub`。
 
-凭证代理：为 Agent 建立身份（`--mode service --grant adss-cred-proxy=use:github-api`），保存真实密钥（`credential-management put github/shop-bot --agent adss-cred-proxy`），运行 `execution-isolation credential-proxy check /config/credential-proxy.yaml`。
+凭证代理：为 Agent 建立身份（`--mode service --grant adss-cred-proxy=use:github-api`），保存真实密钥（`credential-management put github/shop-bot --agent adss-cred-proxy`），运行 `credential-proxy check /config/credential-proxy.yaml`。
 
 ## 4. 启动
 

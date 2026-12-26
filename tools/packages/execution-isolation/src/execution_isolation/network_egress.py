@@ -7,34 +7,26 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
-import ipaddress
 import os
 import re
-import socket
 import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-
-from execution_control.agent_stop import StopControl
+from execution_control.agent_stop import KILL_POLL, STOPPED, StopControl
 from inspection_runtime import config_files
 from inspection_runtime.state_store import db, emit
-from security_policies.text_security import host_matches
-
-HOST = re.compile(r"(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*$")
+from security_policies.outbound_addresses import HOST, Hosts, decide, resolve
 
 
 @dataclass
-class Rule:
-    allow: list[str] = field(default_factory=list)     # example.com or *.example.com
-    ports: list[int] = field(default_factory=lambda: [80, 443])
+class Rule(Hosts):
     max_up_mb: float = 20                              # bytes sent in one connection
     max_up_mb_hour: float = 200                        # bytes sent by this agent in one hour, all connections together
     max_connections: int = 64                          # open connections of this agent at once
     mode: str = "block"                                # block, or audit while a baseline is collected
-    private: list[str] = field(default_factory=list)   # internal hosts that may resolve to private addresses
 
 
 @dataclass
@@ -76,72 +68,9 @@ class Config:
         return cls(agents, tokens, raw.get("help_text", cls.help_text), int(raw.get("max_connections", 512)), float(raw.get("idle_timeout", 300)))
 
 
-def decide(rule: Rule, host: str, port: int) -> str | None:
-    """Return the reason to refuse, or None. An IP address as host is always refused."""
-    host = host.lower().rstrip(".")
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return "不允许直接使用 IP 地址"
-    except ValueError:
-        pass
-    if not HOST.match(host):
-        return "域名无效"
-    if port not in rule.ports:
-        return f"端口 {port} 不允许"
-    if not host_matches(host, rule.allow + rule.private):
-        return "域名不在白名单中"
-    return None
-
-
-KILL_POLL = 1.0  # seconds between checks of the kill switch while a connection is open
-
-
-# IPv6 ranges that carry or reach an IPv4 address (NAT64, SIIT, 6to4, Teredo, IPv4-compatible) or that are not routed.
-# Python counts some of them as global, so 64:ff9b::169.254.169.254 would reach the metadata service through a NAT64 gateway.
-_IPV6_REFUSED = [ipaddress.ip_network(n) for n in ("64:ff9b::/96", "64:ff9b:1::/48", "::ffff:0:0:0/96", "::/96", "2002::/16", "2001::/32",
-                                                    "100::/64", "2001:db8::/32", "fec0::/10", "3fff::/20", "5f00::/16")]
-
-
-def public(ip: str) -> bool:
-    """Only an address on the public internet. Anything that cannot be read, or that may lead back inside, is refused."""
-    if "%" in ip:  # a zone index names a local interface
-        return False
-    try:
-        a = ipaddress.ip_address(ip)
-    except ValueError:
-        return False
-    if a.version == 6:
-        if a.ipv4_mapped:
-            a = a.ipv4_mapped
-        elif any(a in n for n in _IPV6_REFUSED):
-            return False
-    return a.is_global and not (a.is_multicast or a.is_private or a.is_reserved or a.is_link_local or a.is_loopback or a.is_unspecified)
-
-
-async def resolve(rule: Rule, host: str, port: int) -> str:
-    """Resolve once and connect to that address. A second lookup could give another answer (DNS rebinding).
-
-    A name can have an IPv6 address on a network without IPv6. So with both families, take the first address that answers."""
-    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    ips = [addr[0] for *_, addr in infos if public(addr[0]) or host_matches(host, rule.private)]
-    if len({":" in ip for ip in ips}) == 2:
-        for ip in (next(i for i in ips if ":" in i), next(i for i in ips if ":" not in i)):
-            try:
-                _, w = await asyncio.wait_for(asyncio.open_connection(ip, port), 3)
-            except (OSError, asyncio.TimeoutError):
-                continue
-            w.close()
-            return ip
-    if ips:
-        return ips[0]
-    raise PermissionError("域名解析到内网地址")
-
-
 HOUR_SCHEMA = "CREATE TABLE IF NOT EXISTS egress_hour(agent TEXT, hour INTEGER, bytes INTEGER, PRIMARY KEY(agent, hour))"
 HOUR_FLUSH = 262_144  # bytes one proxy process may send before it adds them to the shared count; bounds the overshoot per instance
 AUTH_WINDOW, AUTH_LIMIT = 60.0, 20  # failed logins from one address in a minute before it is refused outright
-
-STOPPED = "Kill Switch 已启用，或无法确认它的状态"
 
 
 class Proxy:

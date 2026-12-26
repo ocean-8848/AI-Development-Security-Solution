@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS gate_running(id TEXT PRIMARY KEY, agent TEXT, kind TE
 CREATE TABLE IF NOT EXISTS gate_stops(agent TEXT PRIMARY KEY, issued REAL, verified REAL);
 CREATE TABLE IF NOT EXISTS gate_order(seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, id TEXT);
 CREATE INDEX IF NOT EXISTS gate_order_id ON gate_order(kind, id);"""
+KILL_POLL = 1.0  # seconds between checks of the kill switch while a connection is open
+STOPPED = "Kill Switch 已启用，或无法确认它的状态"
 STOP_LIMIT = 300        # AGT-23: seconds from the command to the confirmed effect
 NOT_STOPPED = "没有对它生效的停止命令"
 STOP_WAIT = 4.0         # how long a stop command waits for the confirmation before it reports "not confirmed yet"

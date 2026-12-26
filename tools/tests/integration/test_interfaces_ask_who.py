@@ -58,7 +58,7 @@ ANYBODY = {
     "component-trust registry rollback": lambda who: artifact_registry.rollback("x", "x", who),  # the owner or security, see test_posture.py
     "component-trust registry submit": lambda who: artifact_registry.submit(TOOLS / "x", "1.0.0", who),
     "component-trust registry transfer": lambda who: artifact_registry.transfer("x", "sec", who),
-    "execution-isolation credential-proxy token": agent_identities.user_token,  # with --user: a token for the agent in the name of this person
+    "credential-proxy token": agent_identities.user_token,  # with --user: a token for the agent in the name of this person
     "development-review code judge": lambda who: code_audit.judge("x", who, True, "x"),
 }
 IN_A_ROLE = {

@@ -1,6 +1,6 @@
 """Load on the K15 credential proxy: `python tests/integration/benchmark_credential_proxy.py [seconds] [parallel ...]`. Not a test, pytest does not collect it.
 
-Three processes on one machine: a small HTTPS server, `execution-isolation credential-proxy serve`, and this client. The client opens a new connection for each request, both directly to the HTTPS server and through the proxy.
+Three processes on one machine: a small HTTPS server, `credential-proxy serve`, and this client. The client opens a new connection for each request, both directly to the HTTPS server and through the proxy.
 """
 import asyncio
 import os
@@ -62,7 +62,7 @@ def main() -> None:
     from ai_asset_registry import asset_intake
     from conftest import CARD
     from credential_management import credential_vault
-    from execution_isolation import credential_proxy
+    from credential_proxy import proxy_service
     from nonhuman_identity import agent_identities
     from tool_testing import https_service, people
     people.reviewers._somebody_here = lambda roles: "operator"  # nobody sits at a terminal: as in the fixture `isolated`
@@ -72,17 +72,17 @@ def main() -> None:
     procs = [up]
     try:
         port = int(up.stdout.readline())
-        credential_vault.put("bench/api", SECRET, [credential_proxy.AUDIENCE])
+        credential_vault.put("bench/api", SECRET, [proxy_service.AUDIENCE])
         for pid, role in (("sec", "security"), ("dev", "employee")):
             people.seed(pid, pid, role, "010-1", "correct horse battery")
         asset_intake.approve(asset_intake.add(CARD), "sec")
-        token = agent_identities.issue("coder", agent_identities.create("coder", "coder", "dev", {credential_proxy.AUDIENCE: ["use:api"]}, "service"), credential_proxy.AUDIENCE, ["use:api"], ttl=3600)
+        token = agent_identities.issue("coder", agent_identities.create("coder", "coder", "dev", {proxy_service.AUDIENCE: ["use:api"]}, "service"), proxy_service.AUDIENCE, ["use:api"], ttl=3600)
         cfg = tmp / "cp.yaml"
         svc = {"upstream": f"https://localhost:{port}", "secret": "vault://bench/api", "private": True, "ca_file": str(cert),
                "agents": {"coder": [{"methods": ["GET"], "path": "/api/*"}]}, "limits": {"per_minute": 10_000_000}}
         cfg.write_text(yaml.safe_dump({"services": {"api": svc}}))
         cfg.chmod(0o600)
-        px = subprocess.Popen([sys.executable, "-c", "from execution_isolation.cli import main; main()", "credential-proxy", "serve", str(cfg), "--port", "0", "--max-open", "256"], stdout=subprocess.PIPE, text=True)
+        px = subprocess.Popen([sys.executable, "-c", "from credential_proxy.cli import main; main()", "serve", str(cfg), "--port", "0", "--max-open", "256"], stdout=subprocess.PIPE, text=True)
         procs.append(px)
         pport = int(px.stdout.readline().split("127.0.0.1:")[1].split("/")[0])
         print(f"CPU {os.cpu_count()}，每次 {seconds:.0f} 秒，毫秒")

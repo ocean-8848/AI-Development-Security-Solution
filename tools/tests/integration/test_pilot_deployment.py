@@ -88,12 +88,12 @@ def test_pilot_from_login_to_kill_switch(pilot):
     (pilot.dir / "config/ca.crt").write_text(r)
     secrets = json.loads(inside("seed").strip().splitlines()[-1])
     (pilot.dir / "secrets/mcp-hub").write_text(secrets["mcp-hub"])
-    assert "0 个问题" in pilot("run", "--rm", "-T", "admin", "execution-isolation", "credential-proxy", "check", "/config/credential-proxy.yaml")
+    assert "0 个问题" in pilot("run", "--rm", "-T", "admin", "credential-proxy", "check", "/config/credential-proxy.yaml")
     pilot("up", "-d", "--no-build", "--wait")
     r = subprocess.run(["docker", "compose", "-p", "security-tools-pilot-test", "ps", "--format", "json"], capture_output=True, text=True).stdout
     ports = {(p["URL"], p["PublishedPort"]) for x in map(json.loads, r.splitlines()) for p in x["Publishers"] if p["PublishedPort"]}
     assert ports == {("127.0.0.1", 443)}
-    token = subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f", "test.yaml", "run", "--rm", "-T", "admin", "execution-isolation", "credential-proxy", "token", "coding-agent",
+    token = subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f", "test.yaml", "run", "--rm", "-T", "admin", "credential-proxy", "token", "coding-agent",
                             "--service", "tickets"], cwd=pilot.dir, input=secrets["coding-agent"], capture_output=True, text=True, timeout=60,
                            env={**os.environ, "PILOT_IMAGE": "security-tools-pilot-test", "PILOT_DOMAIN": D, "PILOT_CA_FILE": "/config/ca.crt",
                                 "COMPOSE_PROJECT_NAME": "security-tools-pilot-test"}).stdout.strip()
