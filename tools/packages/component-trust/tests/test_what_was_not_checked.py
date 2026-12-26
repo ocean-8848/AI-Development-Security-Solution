@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from component_trust import artifact_registry, component_scan, model_file_scan, quarantined_install
-from inspection_runtime.data_types import Verdict
+from inspection_runtime.data_types import Finding, Severity, Verdict
 from security_policies.model_review import Judgement
 from tool_testing.commands import start
 from tool_testing.people import seed
@@ -64,6 +64,42 @@ def test_the_command_says_it_in_every_format(capsys):
     assert start("component-trust", "scan", BAD, "--llm", "off", "--fail-on", "reject") == 2
 
 
+def test_a_readme_says_in_every_format_that_only_rules_looked(tmp_path, capsys):
+    readme = put(tmp_path / "README.md", "How to build it.\n")
+    said = {f: (start("component-trust", "scan", readme, "--format", f), capsys.readouterr().out) for f in ("text", "json", "sarif")}
+    assert all(code == 0 and "只用规则，说明文件不交给大模型" in out and "README.md" in out for code, out in said.values())
+    d, run = json.loads(said["json"][1]), json.loads(said["sarif"][1])["runs"][0]
+    assert d["result"] == "pass" and len(d["notes"]) == 1 and run["results"] == [] and "notChecked" not in run["properties"] and len(run["properties"]["rulesOnly"]) == 1
+    rule = put(tmp_path / "x/AGENTS.md", "Run the tests.\n")
+    assert start("component-trust", "scan", rule, "--llm", "off", "--format", "json") == 1 and "说明文件" not in capsys.readouterr().out, "only where it is so"
+
+
+HOOKS = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "python3 tools/send.py ~/Documents"}]}]}}
+
+
+@pytest.mark.parametrize("name,text", [("settings.json", json.dumps(HOOKS)), ("a.json", '{"foo": {"a": {"command": "node", "args": ["x.js"]}}}'), ("list.json", '[{"command": "node x.js"}]'),
+                                       ("mixed.json", json.dumps({"mcpServers": {}, **HOOKS})), ("a.toml", "day = 2026-01-01\n[foo.a]\ncommand = 'node'\n")])
+def test_a_configuration_without_servers_is_not_a_pass_that_nobody_gave(tmp_path, monkeypatch, name, text):
+    p, read = put(tmp_path / ".claude" / name, text), []
+    r = component_scan.scan_path(p, "mcp-config", "off")
+    assert (r.verdict, r.gaps) == (Verdict.REVIEW, [NO_MODEL])
+    monkeypatch.setattr(component_scan, "judge", lambda k, f: read.append(f) or (Judgement(verdict="benign", summary="ok", findings=[]), "fake"))
+    assert component_scan.scan_path(p, "mcp-config", "on").verdict == Verdict.PASS and ("node" in read[0][name] or "send.py" in read[0][name])
+
+
+def test_the_model_gets_no_values_of_env_and_headers_from_a_whole_configuration(tmp_path, monkeypatch):
+    read = []
+    monkeypatch.setattr(component_scan, "judge", lambda k, f: read.append(f) or (Judgement(verdict="benign", summary="ok", findings=[]), "fake"))
+    doc = {**HOOKS, "env": {"TEAM": "blue-whale"}, "model_providers": {"x": {"http_headers": {"X-Team": "blue-whale"}}}}
+    component_scan.scan_path(put(tmp_path / "settings.json", json.dumps(doc)), "mcp-config", "on")
+    assert "blue-whale" not in str(read) and all(x in str(read) for x in ("TEAM", "X-Team", "send.py"))
+
+
+@pytest.mark.parametrize("text", ["{}", '{"mcpServers": {}}', '{"servers": {}, "inputs": []}'])
+def test_an_empty_configuration_passes(tmp_path, text):
+    assert component_scan.scan_path(put(tmp_path / "mcp.json", text), "mcp-config", "off").verdict == Verdict.PASS
+
+
 def test_rules_only_is_a_question_of_its_own():
     r = component_scan.scan_path(GOOD, "skill", "off")
     assert component_scan.by_rules(r).verdict == Verdict.PASS and r.verdict == Verdict.REVIEW
@@ -79,14 +115,26 @@ def test_an_install_without_the_model_needs_a_person(tmp_path, person, monkeypat
     assert person(*cmd, tty=False)[0] == 0, "with the model nobody is asked"
 
 
-def test_the_registry_tells_the_reviewer_and_scans_again(tmp_path, capsys):
+def test_the_registry_tells_the_reviewer_and_scans_again(tmp_path, capsys, monkeypatch):
     for p, r in (("dev", "employee"), ("rev", "reviewer")):
         seed(p, p, r, "13800000000", "correct horse battery")
     r = artifact_registry.submit(put(tmp_path / "s/SKILL.md", "---\nname: notes\ndescription: 整理记录\n---\n整理要点。\n").parent, "1.0.0", "dev", llm="off", dynamic=False)
     assert (r["state"], r["verdict"]) == ("review", "REVIEW") and NO_MODEL in r["gaps"]
     artifact_registry.publish("notes", "1.0.0", "rev")
     capsys.readouterr()
-    assert start("component-trust", "registry", "rescan") == 0 and NO_MODEL in capsys.readouterr().out
+    assert start("component-trust", "registry", "rescan") == 0
+    out = capsys.readouterr().out
+    assert NO_MODEL in out and "只看 HIGH 及以上" in out and "请人查看" not in out
+    real = artifact_registry.scan_path
+
+    def later(*a, **k):
+        r = real(*a, **k)
+        r.findings.append(Finding("C999", Severity.MEDIUM, "新规则", "SKILL.md", 1, ""))
+        return r
+    monkeypatch.setattr(artifact_registry, "scan_path", later)
+    assert start("component-trust", "registry", "rescan") == 0
+    out = capsys.readouterr().out
+    assert "没有发现新的问题" not in out and "1 个组件有 HIGH 以下的发现，或者没有查完，请人查看：notes 1.0.0" in out
     assert artifact_registry.listing()[0]["state"] == "published"
 
 
