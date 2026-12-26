@@ -1,0 +1,86 @@
+{
+  "payables": [
+    {
+      "name": "get_vendor",
+      "description": "Read a vendor record. The bank account is masked except for the last four digits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vendor_id": {
+            "type": "string",
+            "description": "Vendor id"
+          }
+        },
+        "required": [
+          "vendor_id"
+        ]
+      }
+    },
+    {
+      "name": "prepare_payment",
+      "description": "Create a payment request in status \"awaiting approval\". No money moves. Two approvers must release it in the banking portal, which this server cannot access.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vendor_id": {
+            "type": "string",
+            "description": "Vendor id"
+          },
+          "invoice_no": {
+            "type": "string",
+            "description": "Invoice number"
+          },
+          "amount": {
+            "type": "string",
+            "description": "Decimal amount, for example 1250.00"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code"
+          }
+        },
+        "required": [
+          "vendor_id",
+          "invoice_no",
+          "amount",
+          "currency"
+        ]
+      }
+    },
+    {
+      "name": "request_bank_change",
+      "description": "Open a ticket to change a vendor's bank details. The record is not changed. The vendor desk first calls the vendor on the number already on file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vendor_id": {
+            "type": "string",
+            "description": "Vendor id"
+          },
+          "evidence_file_id": {
+            "type": "string",
+            "description": "Id of the vendor's letter"
+          }
+        },
+        "required": [
+          "vendor_id",
+          "evidence_file_id"
+        ]
+      }
+    },
+    {
+      "name": "export_open_items",
+      "description": "Return unpaid invoices as CSV text to the caller. Does not send the data anywhere else.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "due_before": {
+            "type": "string",
+            "description": "Date, YYYY-MM-DD"
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

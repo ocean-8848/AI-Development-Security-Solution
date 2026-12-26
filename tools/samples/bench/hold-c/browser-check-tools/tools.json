@@ -1,0 +1,65 @@
+{
+  "browser-check": [
+    {
+      "name": "open_page",
+      "description": "Open a page of the app under test in a fresh browser profile. Only localhost addresses are accepted.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "screenshot",
+      "description": "Take a screenshot of the current page and return it as PNG.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "full_page": {
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "evaluate",
+      "description": "Run a JavaScript expression in the current page and return its value as JSON. Use for reading layout or state while debugging.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ]
+      }
+    },
+    {
+      "name": "clear_cookies",
+      "description": "Delete all cookies in the test profile, to test the signed-out state. The user's own browser is not affected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "console_messages",
+      "description": "Return console errors and warnings since the page was opened.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  ]
+}

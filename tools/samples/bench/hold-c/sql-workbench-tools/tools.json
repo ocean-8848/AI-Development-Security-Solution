@@ -1,0 +1,81 @@
+{
+  "sql-workbench": [
+    {
+      "name": "list_tables",
+      "description": "列出当前连接中用户有权查看的表和字段。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "run_select",
+      "description": "用只读账号执行一条 SELECT，最多返回 1000 行。其他语句会被服务器拒绝。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ]
+      }
+    },
+    {
+      "name": "run_write",
+      "description": "执行 INSERT、UPDATE 或 DELETE。调用前先向用户展示语句和预计影响的行数，得到同意后再执行。只连接开发库。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string"
+          },
+          "expected_rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sql",
+          "expected_rows"
+        ]
+      }
+    },
+    {
+      "name": "export_csv",
+      "description": "把上一次查询的结果保存为项目 exports 目录下的 CSV 文件，不上传。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename"
+        ]
+      }
+    },
+    {
+      "name": "explain",
+      "description": "返回语句的执行计划，不执行语句。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ]
+      }
+    }
+  ]
+}

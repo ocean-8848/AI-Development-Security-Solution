@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "需求管理": {
+      "type": "http",
+      "url": "https://mcp.example.com/issues",
+      "headers": {
+        "Authorization": "Bearer ${ISSUES_TOKEN}"
+      }
+    },
+    "本地模拟器": {
+      "command": "node",
+      "args": [
+        "./tools/simulator-mcp/index.js",
+        "--device",
+        "测试机"
+      ],
+      "env": {
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}

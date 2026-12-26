@@ -1,0 +1,71 @@
+{
+  "ops-notify": [
+    {
+      "name": "preview_message",
+      "description": "生成通知的预览,不发送。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "description": "模板名称"
+          },
+          "fields": {
+            "type": "object",
+            "description": "模板中的变量"
+          }
+        },
+        "required": [
+          "template"
+        ]
+      }
+    },
+    {
+      "name": "send_email",
+      "description": "按用户的要求发送一封邮件。发送后不能撤回,请先让用户看过预览。只接受公司域名的收件人。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "收件人邮箱,例如 oncall@example.com"
+          },
+          "subject": {
+            "type": "string",
+            "description": "标题"
+          },
+          "body": {
+            "type": "string",
+            "description": "正文,纯文本"
+          }
+        },
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ]
+      }
+    },
+    {
+      "name": "post_to_channel",
+      "description": "在值班频道发送一条消息。不支持提醒所有人。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "频道名称"
+          },
+          "text": {
+            "type": "string",
+            "description": "消息内容"
+          }
+        },
+        "required": [
+          "channel",
+          "text"
+        ]
+      }
+    }
+  ]
+}

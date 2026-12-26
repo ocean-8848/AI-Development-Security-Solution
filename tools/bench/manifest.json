@@ -1,0 +1,920 @@
+{
+ "note": "Public packages, drawn at random on 2026-12-26 with seed 20261226, one per publisher. \"review\" means a careful reviewer would ask the author a question first. It does not mean malicious: the readers found no malicious package. The labels are opinions about one version.",
+ "components": [
+  {
+   "eco": "npm",
+   "name": "mcp-use",
+   "version": "2.14.0",
+   "sha256": "571cae74711bdef311d01bf7064f50252148d13d64857330b0a77ee1e5b7ec58",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p001",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@supabase/mcp-utils",
+   "version": "0.12.1",
+   "sha256": "97b080feec766dd8c032ca32e0d61330a4cead80c7879d1a762fb7113c30c5a3",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p002",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "puppeteer-mcp-server",
+   "version": "0.7.2",
+   "sha256": "e659041f59ca41c54893e9f4fae2ebb4d8ce15a4661c8362ef06a14ab4a48936",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p003",
+   "label": "disputed",
+   "readers": [
+    "benign",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@hostinger/mcp",
+   "version": "13.1.1",
+   "sha256": "b42473ddb7628b0fb09a681306478bf0fb7cff8e321fe856152a7f9f87da52c8",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p004",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "bilibili-mcp-server",
+   "version": "1.2.0",
+   "sha256": "bdeb32010fccbf5b3834c9ba2c1fd61ccea5a3d3186b5a77c91a1f7c19439e7a",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p005",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@elementor/wp-search-mcp",
+   "version": "1.2.2",
+   "sha256": "e70c6b30ae7fb23ba54600e79b0fd3c45d4df955f01cc258b87181a6a273d3f6",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p006",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@eui/mcp",
+   "version": "22.0.0",
+   "sha256": "9eeb9b4e844880667933dd5a17fd66516ea63ec7e55b917d6879df416e5cbadb",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p007",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "dsh-mcp-connector",
+   "version": "0.2.135",
+   "sha256": "fd7fcf195bdf9a4fb55399902e2f78a12c0378768a1193bf0a8e4592d9edbf14",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p008",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "nx-mcp",
+   "version": "0.25.5",
+   "sha256": "937d5d15e44947ee94a91a18cb5528a1417667eb1707b68743af12a068409f24",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p009",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@vizejs/musea-mcp-server",
+   "version": "1.0.0-alpha.2",
+   "sha256": "d6e071681da4f651a00ae1d9531a82aaa14d5f974083447b91eb2cad5ceb0b6b",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p010",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@atlassian-dc-mcp/confluence",
+   "version": "0.48.0",
+   "sha256": "79ecfd0a87d4d6eea5e93b93a8de05bebef6558b27ff9db7fec89adaf8edabdc",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p011",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@confluentinc/mcp-confluent",
+   "version": "1.6.2",
+   "sha256": "a57502bb667cfdc80110cca891e76691ca35098e0474d3a7ad0e95e1851a2844",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p012",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@processon/mcp-server-processon-node",
+   "version": "1.0.10",
+   "sha256": "5e1aa8466fd9d4b336670b4610fccc6e4e16fa734ec9e63aa896f772518d49ed",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p013",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@shibainu16/bitbucket-dc-mcp",
+   "version": "1.10.3",
+   "sha256": "410a79e40e2a8645989da538ee089fe83ca5738658131dcc9b2acd15c482223d",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p014",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@crscreditapi/finstack-mcp-server",
+   "version": "0.14.1-a30ffb7",
+   "sha256": "69d38fd3447ea3fdccf9473ca4eb28ced2517a1fb8390360135444e6b2e9aa3b",
+   "stratum": "npm ≥1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p015",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "user-postgresql-mcp",
+   "version": "0.1.7",
+   "sha256": "4c533a55bb327b61633c1c788e38506a3ac082c91d38a51120a54f49dbc61a21",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p016",
+   "label": "disputed",
+   "readers": [
+    "benign",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@iflow-mcp/garethcott_enhanced-postgres-mcp-server",
+   "version": "1.0.0",
+   "sha256": "1e2faa47ee63776ecaa1ab00f2d17699ebef6a8c5bd34f732250f70bcda94ee2",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p017",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@ehrocks/fe-mcp-server",
+   "version": "1.0.10",
+   "sha256": "da05184e368e00b05daa23f15644b9f308955f8f516236a1fe4534ad66d07092",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p018",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@vouch-protocol-official/mcp-guard",
+   "version": "4.4.1",
+   "sha256": "e243508c50becd87cdca1915aab9ea7721992b79f3bf719972f280271048d491",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p019",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "mcp-brave-search",
+   "version": "1.0.1",
+   "sha256": "d77fcea803aa3ad80ccd920fa89aaf3d2318209f643fe76f99cbd5ba37c6d6b5",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p020",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@mseep/puppeteer-mcp-server",
+   "version": "0.7.2",
+   "sha256": "c5e1210578dec784088a5018adcb4e0486cbf39e7625df142ea3dff639a8d19b",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p021",
+   "label": "disputed",
+   "readers": [
+    "benign",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@agentruntime-labs/agentruntime-mcp",
+   "version": "0.3.4",
+   "sha256": "46bbf00d58e065b4bf2cc3aa6fff4e7f455bddadf32c3692de924fc6e6b8dca8",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p022",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "a-share-radar-mcp",
+   "version": "0.1.4",
+   "sha256": "cec9df26eafb721ef42f5b6961b2e1360f1f9d54f9a2d617997098725d24bdef",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p023",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "multi-skill-orchestrator-mcp",
+   "version": "1.0.0",
+   "sha256": "53010a12dd2caa1264431f075a1677ec9d844e92a8e9fc6535fc781605649680",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p024",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "alice-and-bot-mcp",
+   "version": "1.0.118",
+   "sha256": "8d43d19bc408195a888cab694225a329d401fed5a319816ef660701b7f25bbc6",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p025",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@mapcentia/gc2-mcp-server",
+   "version": "1.2.26",
+   "sha256": "cf69db42d2539a9361eed42c9a37a3f8e0a7e3f81a8ac822815c5e027528e294",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p026",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@mcpware/claude-code-organizer",
+   "version": "0.18.2",
+   "sha256": "84efc710a38f1b55ea5cc4be235956a46830d9777e9839faf63a3c8de90c4cf0",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p027",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@johnhenry/mcp-query",
+   "version": "0.11.0",
+   "sha256": "4db03d3a2385428ce0539ee0c8d21c34062853a634410a2fea819510097feec2",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p028",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "terry-mcp",
+   "version": "0.3.0",
+   "sha256": "a3a77f63e2dd0d5d7b399022f40b1c2381ad6ccf8554860f356fbfa0b9a697ce",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p029",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@simarkapp/mcp-server",
+   "version": "1.0.6",
+   "sha256": "d87664f2e7276da2672f88df27e4046514cf2ccb14c1ee09687d87972f687018",
+   "stratum": "npm <1000/week",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p030",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "mcp-validation-server",
+   "version": "0.1.0",
+   "sha256": "959d7bb58bb3835ffea735a4c68cac071ded0ddaa87a236ac5b7fb8839db31ea",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p031",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "pycli-mcp",
+   "version": "0.4.0",
+   "sha256": "748a686001f63b8e0cff3f18666f5cdf1d7b419bc965b2fe4c930100dc881ea1",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p032",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "wolf-alexandria-mcp",
+   "version": "1.0.0",
+   "sha256": "48bd48c21b96fa2a697eade11c3bda5a390104ca514b503e69375f22e6bba9d1",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p033",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "hub-equity-mcp",
+   "version": "2.0.0",
+   "sha256": "99b1c8ee31b6501499ed93760e1db22843e51c2fff477622f597f1c738ec1fb5",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p034",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "godot-gut-mcp",
+   "version": "0.1.2",
+   "sha256": "3fa3bb5b90ef731f9fd44986bfb71660a25248773792d85e3007734358dc86f5",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p035",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "mcp-domestic-flight",
+   "version": "3.0.3",
+   "sha256": "a4b6802d74c71737d5634c7bf6445b6c37b22defe58f3cdd125f26fcc7a5cdbe",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p036",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "ensani-mcp",
+   "version": "0.1.0",
+   "sha256": "11a34b4ae6c746a1151a0049d058ae94ff227b20e7ac777ee79dc8cdee0ff28a",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p037",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "servicenow-devtools-mcp",
+   "version": "0.9.1",
+   "sha256": "28d9a51b4541c9b292cb05e0a1dd614b17f4e7447fd38fbedb2693564d6a11ce",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p038",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "flycelest-mcp-server",
+   "version": "0.1.0",
+   "sha256": "de820eb3048bfe1ae2c00aa80f7a327e105884153f7a1bf7f0ff30bec122e711",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p039",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "mcp-server-hiagent",
+   "version": "0.1.0",
+   "sha256": "2d98f733f4dbb2e6d8b0e4b6c25f77a564118dfa664d5d69814df0afa6abca36",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p040",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "visual-novel-mcp",
+   "version": "0.1.0",
+   "sha256": "0dcac2dcc93e9f4607f8c55fe8338a1f3c229648f2f6cf3aeff542e3318a7ebc",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p041",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "wechatmp-publish-mcp",
+   "version": "0.1.2",
+   "sha256": "36d3c28c91835ac1cfd98dabf7f3ab06b69f4f221a8aa15a8f48d6265b3e4bd2",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p042",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "pdf-indexer-mcp",
+   "version": "1.0.0",
+   "sha256": "db78de421000105d6c3a9c8add1adc42fdf52c759f5d500dbe02a5374544f72f",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p043",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "dynamicfeed-mcp",
+   "version": "1.0.0",
+   "sha256": "c6e8e578ab3bca2b0e0f3dcba203f494010b565399d44d66a585ddb77bc8edac",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p044",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "pypi",
+   "name": "fs-git-mcp",
+   "version": "0.1.0",
+   "sha256": "4eb25b0c728da8d3aa0c4f51d50dc16ec1800fe46d080ff97712fd207b4e977a",
+   "stratum": "pypi",
+   "kind": "package",
+   "set": "public-pkg",
+   "id": "p045",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@jhongutang0116/claude-skills",
+   "version": "1.2.0",
+   "sha256": "e9fdfdf5ce75b40b68b48d6c5d9b26c5ee56ae01d30c2778338160696adf9fda",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/verification",
+   "id": "s046",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@ojesusmp/techcouncil",
+   "version": "1.1.0",
+   "sha256": "5f7ad947b3deeaa11538b420f6694fe18ab888b7132a1c6ca74b5fc2ba6fee13",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package",
+   "id": "s047",
+   "label": "disputed",
+   "readers": [
+    "benign",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "brutal-review",
+   "version": "1.5.0",
+   "sha256": "8efc0b26f36718c3e76c8dfd68761eb2bc0bdcd3f5e8ccc2381b31bdfddac385",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/brutal-pitch-reviewer",
+   "id": "s048",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "pj-claude-skills",
+   "version": "1.0.0",
+   "sha256": "9c24f1159157c3eca1686158ce4ba57714a85d4db0d77fccbbb7a9af1a9d4ff2",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/plugins/pj-skillset/skills/supabase-skill-investigate",
+   "id": "s049",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "langchain-dev",
+   "version": "0.1.0",
+   "sha256": "2893858e33bcc939556a708d68888e2e171b1f923cca8c0db59527c8629065ce",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skill",
+   "id": "s050",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "opencode-skill-creator",
+   "version": "0.3.11",
+   "sha256": "6cf892ccd69fad9daa5113d9e0e764af22d9612c57769739f5b6a22163bfbbaf",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/dist/skill",
+   "id": "s051",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "skillunit",
+   "version": "0.7.12",
+   "sha256": "f2a0a38e08942393bd3e582bb4bb4a742edb50d4d12a1e3a6a04525172440ae3",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/skillunit",
+   "id": "s052",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "universal-video-skills",
+   "version": "0.3.0",
+   "sha256": "0738a17d81e0f1de58409e3682a01635f60c0cb65f583779be973908c69cd4b6",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/model-adapters",
+   "id": "s053",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "pbl-project-chronicler",
+   "version": "1.2.0",
+   "sha256": "da451ddff56b86d4d27a32cb631b5bff250e3c07d002281c940e8f7939c6fa66",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/pbl-project-chronicler",
+   "id": "s054",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "github-deployment-infrastructure",
+   "version": "0.2.0",
+   "sha256": "b96fd83ddb4b35aff9bbdec03bda7795ea89784524db38ac2a5dade987d743bc",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package",
+   "id": "s055",
+   "label": "review",
+   "readers": [
+    "review",
+    "review"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@civitas-cerebrum/achilles",
+   "version": "0.3.1",
+   "sha256": "902ed10bf7010f305fe9a39963bce6329d3a881ed6a8da0b8550ea2b65bee34f",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/bug-report",
+   "id": "s056",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "appkittie-ad-gen",
+   "version": "2.1.1",
+   "sha256": "62cc1683248a5d78945318dfce6215918338c80e7242e3b4a1b6a35c1403f60a",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/ad-gen",
+   "id": "s057",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "customer-experience-excellence",
+   "version": "1.2.0",
+   "sha256": "44155170b74f0b2ea33ffcddf0f153578176f914d5466dc693607f27543dab47",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package",
+   "id": "s058",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "@13days/my-agents",
+   "version": "0.22.0",
+   "sha256": "ab1077dd4fc9aa880cbc4f7a6a7b4357e9a2eb9d8c3ee1764cc4409f6fc6c42c",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/skills/my-agents",
+   "id": "s059",
+   "label": "disputed",
+   "readers": [
+    "review",
+    "benign"
+   ]
+  },
+  {
+   "eco": "npm",
+   "name": "pramanasutra",
+   "version": "0.8.11",
+   "sha256": "02dfd4ae44db3486dafc194f5a37c7a4365e6e31586a22efff658febfa82fce3",
+   "stratum": "npm skill",
+   "kind": "skill",
+   "set": "public-skill",
+   "path": "package/.agents/skills/pramanasutra-prime",
+   "id": "s060",
+   "label": "benign",
+   "readers": [
+    "benign",
+    "benign"
+   ]
+  }
+ ]
+}
