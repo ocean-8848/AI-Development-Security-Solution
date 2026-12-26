@@ -322,3 +322,17 @@ def test_aiclient_probe():
     found = client_access.probe(connect=connect)
     assert [f.file for f in found] == ["api.deepseek.com"] and rules(found) == {"E005"}
     assert client_access.probe(connect=lambda h: (_ for _ in ()).throw(OSError())) == []
+
+
+def test_what_the_hook_does_when_it_fails_is_part_of_the_managed_settings(tmp_path):
+    import yaml
+    from configuration_checks import managed_baseline
+    from tool_testing.places import TOOLS
+    d = yaml.safe_load((TOOLS / "examples/baseline.yaml").read_text("utf-8"))
+    f = tmp_path / "b.yaml"
+    for mode in ("block", "ask", "continue"):
+        f.write_text(yaml.safe_dump(d | {"hook_on_fault": mode}, allow_unicode=True), "utf-8")
+        assert managed_baseline.claude(managed_baseline.load(f))["env"]["HOOK_ON_FAULT"] == mode
+    f.write_text(yaml.safe_dump(d | {"hook_on_fault": "allow"}, allow_unicode=True), "utf-8")
+    with pytest.raises(ValueError, match="hook_on_fault"):
+        managed_baseline.load(f)

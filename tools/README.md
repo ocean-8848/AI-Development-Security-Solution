@@ -86,7 +86,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | 其他人忘了口令 | 由另一名管理员运行 `uv run reviewer-directory reset-passphrase <编号> --by <管理员>`，本人输入新口令 |
 | 恢复码丢了，或目录是旧版本建的 | 管理员本人运行 `uv run reviewer-directory recovery-code --by <编号>`，生成新的 |
 
-重置口令和使用恢复码都写审计日志，并产生告警 UC-70。只有一名管理员，又没有恢复码时，没有办法恢复。所以先建第二名管理员。
+重置口令和使用恢复码都写审计日志，并产生告警 UC-43。只有一名管理员，又没有恢复码时，没有办法恢复。所以先建第二名管理员。
 
 ### 没有人在场的定时任务
 
@@ -106,7 +106,7 @@ uv run reviewer-directory task-identity revoke nightly-devices --reason <原因>
 ```
 
 - 用运行任务的账号签发。凭证文件只有这个账号能读，也只有它能使用。`ADSS_HOME` 要和任务相同。
-- 时段按 UTC 写。在别的时段或别的机器上使用时，任务照常完成，同时产生告警 UC-71。命令、参数或账号不同时被拒绝，也产生 UC-71。
+- 时段按 UTC 写。在别的时段或别的机器上使用时，任务照常完成，同时产生告警 UC-44。命令、参数或账号不同时被拒绝，也产生 UC-44。
 - 默认 90 天到期，最多 180 天。到期前 14 天起，每次运行都提醒。签发的管理员停用或调岗后，它马上失效。
 - 每次使用都写审计日志。它挡不住同一账号下的其他程序，所以给任务一个单独的账号。
 
@@ -141,6 +141,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 - 接收端停止时，检查照常结束，退出码不变。结果留在本机，恢复后补送。接收端按 `id` 去重。
 - 出口的地址只来自管理员的配置文件。文件在被检查的仓库中时，不使用它。
 - 地址指向本机、私有网络或云的元数据服务时，拒绝发送。连接前按解析结果再检查一次。接收端在公司内网时，把主机名写进 `internal_hosts`。
+- 不读进程的 `HTTPS_PROXY`、`ALL_PROXY` 等变量。公司要求走代理时，由管理员在出口配置中写 `proxy: http://主机名:端口`，代理在内网时把它的主机名也写进 `internal_hosts`。代理需要账号时现在不支持。
 - 每个出口最多暂存 5000 条或 200 MB。放不下的不保存，只计数。放不下、等了一天或被拒绝时，写告警事件（UC-38）。
 - 工单通过 Webhook 建立，模板在 `examples/tickets-gitlab-issue.yaml` 和 `examples/tickets-generic-json.yaml`。复查时不再发现，才关闭。
 - 其他工具接入：用 `inspection_runtime.finding_output.conclude` 输出结果就会送出，不用另写代码。
@@ -207,7 +208,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | 命令 | 做什么 | 模块（在各包的 `src/` 中） |
 |---|---|---|
 | `reviewer-directory` | 登记批准人和评审人的身份与口令，处理离职和调岗 | `reviewer_directory/reviewer_command.py` |
-| `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 | `coding_agent_hooks/client_events.py` |
+| `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描；修改流水线和控制 Agent 的设置之前询问；写完代码后按规范检查。`--dispute` 登记误报申诉 | `coding_agent_hooks/client_events.py` |
 | `security-dashboard` | 在本机网页中查看全部产品的状态，只读 | `security_dashboard/read_only_console.py` |
 <!-- /sync -->
 
@@ -250,6 +251,9 @@ uv run configuration-checks runtime                          # 当前环境能�
 | `ADSS_LLM_MODEL` | 更换 Claude 模型 |
 | `ADSS_HOME` | 状态目录，默认 `~/.adss`。Agent 不能写这个目录：用沙箱、另一个系统用户，或把状态放在服务端 |
 | `ADSS_GENERATED_CODE` | Hook 发现恶意代码时：`observe`（默认）只记录，`enforce` 拒绝 |
+| `HOOK_ON_FAULT` | Hook 自己出错时：`block`（默认）阻断，`ask` 由本人决定（Codex 不能询问，按阻断处理），`continue` 按客户端自己的权限继续并提示。用基线文件的 `hook_on_fault` 下发 |
+| `TOOL_CALL_NORMS` | Hook 使用的动作规范文件，例子是 `examples/norms.yaml`。没有设置时，只记录看不出目标的动作 |
+| `KNOWN_ANSWER_BLOCKS` | 网关管理员核对过、可以放行的内容类型，用逗号分隔。只在 `enforce` 模式下需要 |
 | `ADSS_LITELLM_URL`、`ADSS_LITELLM_ADMIN_KEY` | `model-gateway gateway-key` 连接的 LiteLLM。管理密钥只能写成 `vault://<名称>` |
 
 状态目录中只有一个数据库 `adss.db` 和一份审计日志 `audit.jsonl`。旧版本的 `gate.db` 在第一次运行时自动移入 `adss.db`。升级前先停止正在运行的网关和出站代理：旧进程读不到移走的熔断状态，会拒绝全部调用。旧版本中 K33 和 K17 的案件表同名。新版本第一次写数据库时，把 K33 的案件移到表 `intent_cases`，不需要人工操作，K17 的处置记录不变。
@@ -431,6 +435,8 @@ uv run incident-response detection run                                          
 - ADSS 出错或超时的时候，插件默认放行并补记。设置 `ADSS_ON_FAILURE=block` 后不放行工具调用。
 - 使用 `model-gateway` 时，在配置中设置 `norms`。`norms_mode` 默认是 `observe`，改为 `enforce` 才拦截。
 - 工具调用中的恶意代码和没有登记的收款地址另有开关：`model-gateway` 配置中的 `generated_code`，`content-protection intent serve …` 的 `--generated-code`，Hook 的变量 `ADSS_GENERATED_CODE`。默认都是 `observe`，只记录。
+- 回答中有程序不认识的内容类型，并且带着像命令、脚本或地址的内容时：`observe` 记录并放行，`enforce` 拦下。图片、音频和文件标为"不能检查"，两种模式都放行。
+- 网关看不到仓库里的文件。要知道 `make release` 或 `npm run ship` 做什么，运行 `content-protection intent check <规范> 'make release' --folder <仓库目录>`。没有写 `--folder` 时回答"无法判断"，退出码是 1。
 - 到期的记录在服务启动时和运行期间每小时清理。服务停着的时候不会清理，所以要定时运行 `content-protection intent purge`：macOS 用 `deploy/conversation-purge.plist`，Linux 用 `deploy/conversation-purge.cron`，文件开头写明要替换的内容。
 - 意图记录的 `finding` 区分违规、允许和无法判断。识别到动作不等于违规。
 - 复核案件用 `incident-response violation-cases review …`。误报会关闭告警；例外最多 90 天。
@@ -685,6 +691,10 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 没有人登录时，新的或改过的知识库文档进隔离区；权限同步只减少读者，不增加 | 每晚自动导入知识库的任务 | 安排人用 `content-protection retrieval release-batch …` 放行。这一步不能交给任务身份：放行要由人看过内容。导入本身照常定时运行 |
 | 结果出口的配置要写绝对路径，放在被检查的仓库之外，不能让所有用户都可写；默认不发往内网和本机 | 设置了 `RESULT_OUTLET` 的电脑和流水线 | 移动文件；内网接收端写进 `internal_hosts`。重新发送被拒绝的结果改用 `python -m human_approval.result_retry --by <人员>`，定时任务用任务身份 |
 | 编码规范的 `needs` 规则，Python 必须写 `module` | 有自己的规范文件的企业 | 每条规则加上模块名，例子在 `examples/company-standard/rules.yaml` |
+| `needs` 规则看到调用还不够：Python 函数中返回值要用于判断，每条返回路径之前都要经过调用 | 有自己的规范文件的企业 | 服务在失败时抛出异常的，规则加 `result: raises`；提前拒绝时返回 4xx 或抛出异常 |
+| 结果出口不读 `HTTPS_PROXY` 等环境变量 | 要经过代理才能访问接收端的电脑和流水线 | 在出口配置中写 `proxy: http://<代理>:<端口>`，例子在 `examples/result-outlet.yaml` |
+| 检查命令读到空内容时不再回答"通过"：空文件和空的标准输入报错（退出码 3），空目录写"没有内容可检查"（退出码仍是 0） | 用这些命令的脚本 | 先确认文件已经生成；空目录的结果不能用于 `ai-asset-registry record-check …` |
+| Agent 修改流水线文件、Hook 配置和托管设置时要本人确认；Codex 中直接拒绝 | 使用 `coding-agent-hooks` 的开发者 | 在 Claude Code 中看过后确认；在 Codex 中让 Agent 写成补丁文件，由本人应用 |
 | `component-trust package lookup …` 没有写 `--digest` 时，不会回答"通过" | 自己写的安装检查 | 传入将要安装的文件的 SHA-256 |
 | 门禁模式下，没有完成的审计写成失败 | 用 `gate` 模式、没有配置模型的合并请求审计 | 配置模型；急需合并时由安全人员运行 `development-review merge-request accept-gaps …` |
 | `scp`、`rsync` 传到别的机器也算上传；认不准的收款地址要人工确认 | 使用 `norms` 的网关和 LiteLLM 插件；策略网关 | 把公司的机器写进规范的 `allowed_targets`；用 `content-protection intent payment-address add` 登记公司的地址 |

@@ -95,7 +95,12 @@ def arguments(p) -> None:
             uvicorn.run(app(service_token(a.token_env), a.llm == "on", hosts, a.port), host="127.0.0.1", port=a.port, log_level="warning")
             return 0
         judge = judge_content if a.llm == "on" and a.direction == "input" else None
-        r = check(sys.stdin.read(), a.direction, hosts, judge)
+        if sys.stdin.isatty():
+            print("从标准输入读取要检查的内容，按 Ctrl-D 结束", file=sys.stderr)
+        text = sys.stdin.read()
+        if not text.strip():
+            raise ValueError("标准输入是空的，没有内容可检查，不能回答允许或拒绝。传入内容的办法：content-protection guard check < 文件，或 echo '要检查的内容' | content-protection guard check")
+        r = check(text, a.direction, hosts, judge)
         print(json.dumps({"action": r.action, "text": r.text, "data_level": r.data_level, "hits": r.hits}, ensure_ascii=False, indent=2))
         return 2 if r.action == "block" else 0
     p.set_defaults(fn=go)

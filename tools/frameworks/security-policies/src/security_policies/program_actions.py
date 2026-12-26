@@ -15,7 +15,7 @@ _DRIVER = re.compile(r"""psycopg|asyncpg|pymysql|mysql\.connector|MySQLdb|aiomys
     |["'](?:pg|mysql2?|mariadb|mongodb|mongoose|sequelize|knex|typeorm|ioredis|mssql|postgres|drizzle-orm[^"']{0,40}|@prisma/client|better-sqlite3)["']|PrismaClient|ActiveRecord|jdbc:|SqlConnection|database/sql|\bPDO\b""", re.I | re.X)
 # Calls that empty or drop a table and hold no SQL. The first line needs no driver in the text: nothing else is written like this.
 _ORM = re.compile(r"""\.objects\.all\(\)\.delete\(|\bmetadata\.drop_all\(|\bdb\.drop_all\(|\bdrop_database\(|\bdeleteMany\(\s*(?:\{\s*(?:where\s*:\s*\{\s*\}\s*)?\})?\s*\)|\bdelete_many\(\s*\{\s*\}\s*\)
-    |\.destroy\(\s*\{[^}]{0,80}(?:truncate\s*:\s*true|where\s*:\s*\{\s*\})|\bsequelize\.drop\(|\.(?:delete_all|destroy_all)\b|\bdropDatabase\s*\(""", re.X)
+    |\.destroy\(\s*\{[^}]{0,80}(?:truncate\s*:\s*true|where\s*:\s*\{\s*\})|\bsequelize\.drop\(|\.Migrator\(\)\.DropTable\(|\.(?:delete_all|destroy_all)\b|\bdropDatabase\s*\(""", re.X)
 _ORM_WITH_DRIVER = re.compile(r"""\.query\([^)\n]{0,80}\)\.delete\(|\bexecute\(\s*delete\(\s*\w+\s*\)\s*\)|\bdrop_(?:all|collection|tables?|index)\(|\bdrop(?:Collection|Table\w*|Schema)\(|\.truncate\(
     |\(\s*["'`]\w+["'`]\s*\)\.(?:del|delete)\(\s*\)|\.delete\(\s*\w+\s*\)\s*(?:;|$)|\bflush(?:all|db)\s*\(|\.synchronize\(\s*true|\bforce\s*:\s*true""", re.X | re.I | re.M)
 _URL_OF_DB = re.compile(r"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|clickhouse|mssql|sqlserver|oracle|cockroachdb)(?:\+\w+)?:(?:thin:)?(?://|@)(?:[^\s/@\"'`]{0,200}@)?([\w.-]+)", re.I)
@@ -24,10 +24,10 @@ _HOST_OF_DB = re.compile(r"""\b(?:host(?:name)?|server(?:instance|name)?|data\s+
 _FILE_OUT = re.compile(r"files\s*=|createReadStream\(|readFile(?:Sync)?\(|open\([^)\n]{0,200}\)|read_bytes\(|read_text\(|FormData\(|-InFile\b|UploadFile|UploadData|File\.(?:read|open)\(|curl_file_create|CURLFile", re.I)
 WRITES = re.compile(r"\.(?:post|put|patch)\(|method[\"']?\s*[:=]\s*[\"'](?:POST|PUT|PATCH)|\brequest\(\s*[\"'](?:POST|PUT|PATCH)|-Method\s+[\"']?(?:Post|Put|Patch)|(?:-X|--request)[\s=]*(?:POST|PUT|PATCH)|\bUpload(?:File|String|Data)\w*\(|"
                     r"\burlopen\([^)\n]{0,300}data\s*=|--data\b|\s-(?:d|F|T)\s", re.I)
-_GIT_LIBRARY = re.compile(r"\bimport\s+git\b|\bfrom\s+git\s+import|\bpygit2\b|\bdulwich\b|simple-git|isomorphic-git|nodegit|\bgo-git\b|\brugged\b", re.I)
-_GIT_PUSH = re.compile(r"\.push(?:Tags)?\s*\(")
-_API_LIBRARY = re.compile(r"\bfrom\s+github\s+import|\bimport\s+(?:github|gitlab)\b|octokit", re.I)
-_API_PUSH = re.compile(r"\.(?:create_file|update_file|create_git_ref|create_git_commit|createOrUpdateFileContents|createCommit|createRef|updateRef)\(|\.(?:files|commits)\.create\(")
+_GIT_LIBRARY = re.compile(r"\bimport\s+git\b|\bfrom\s+git\s+import|\bpygit2\b|\bdulwich\b|simple-git|isomorphic-git|nodegit|\bgo-git\b|\bgit2go\b|\bgit2::|\brugged\b|LibGit2Sharp|org\.eclipse\.jgit", re.I)
+_GIT_PUSH = re.compile(r"\.push(?:Tags)?\s*\(|\.Push(?:Context)?\s*\(|\bremote_push\w*\(|\bporcelain\.push\b")
+_API_LIBRARY = re.compile(r"\bfrom\s+github\s+import|\bimport\s+(?:github|gitlab)\b|octokit|google/go-github|go-gitlab|gitlab-org/api/client-go", re.I)
+_API_PUSH = re.compile(r"\.(?:create_file|update_file|create_git_ref|create_git_commit|createOrUpdateFileContents|createCommit|createRef|updateRef|create_contents|update_contents|CreateFile|UpdateFile|CreateCommit|CreateRef|UpdateRef)\(|\.(?:files|commits)\.create\(")
 
 
 def place(h: str) -> str | None:
@@ -47,6 +47,12 @@ def destroys(body: str) -> str | None:
     if places and all(p is None for p in places):
         return None
     return next((p for p in places if p), "")
+
+
+def database(text: str) -> str | None:
+    """Host of the first database whose address stands in this command; "" when there is none; None: it is on this machine."""
+    m = _URL_OF_DB.search(text)
+    return place(m[1]) if m else ""
 
 
 def repository_api(h: str, path: str) -> str:

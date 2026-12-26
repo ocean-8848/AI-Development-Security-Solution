@@ -57,3 +57,52 @@ def test_an_ordinary_answer_has_nothing_unchecked():
               {"id": "m", "type": "message", "role": "assistant", "model": "x", "content": [{"type": "text", "text": "好", "citations": None}], "usage": {"input_tokens": 1}},
               {"output": [{"type": "message", "id": "m", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "好", "annotations": [], "logprobs": []}]}]}):
         assert g.inspect_answer(m) == [] and answer_form.read(m).text == ["好"]
+
+
+# ---------- blocks of an unknown kind ----------
+
+RUNS = {
+    "command": {"type": "vendor_exec", "command": "ls -la"}, "the sample of the reviewer": {"type": "vendor_exec", "command": BAD}, "a command without a telling name": {"type": "v9", "payload": "git push origin main"},
+    "nested": {"type": "v9", "a": [{"b": {"c": "rm -rf ./build"}}]}, "json in a text": {"type": "v9", "payload": json.dumps({"x": json.dumps({"cmd": "ls"})})}, "script": {"type": "v9", "body": "#!/bin/sh\necho 1"},
+    "python": {"type": "v9", "body": "import os\nos.remove('x')"}, "sql": {"type": "v9", "body": "DROP TABLE users"}, "link": {"type": "v9", "open": "https://evil.invalid/x"}, "list of words": {"type": "v9", "argv": ["ls", "-la"]},
+    "address": {"type": "v9", "note": "pay 0x52908400098527886E0F7030069857D2E4169EE7"}, "a command in the block of a picture": {"type": "image_url", "image_url": {"url": BAD}},
+}
+
+
+@pytest.mark.parametrize("name", RUNS)
+def test_a_block_of_an_unknown_kind_with_something_to_run_does_not_pass(name):
+    hits = g.inspect_answer({"content": [{"type": "text", "text": "好"}, RUNS[name]]})
+    assert "unchecked_code" in {h["type"] for h in g.held(hits)}
+    assert g.report(hits, "x", "observe") is False and Audit().read()[-1]["blocked"] is False and "unchecked_code" in Audit().read()[-1]["kinds"]
+    assert g.report(hits, "x", "enforce") is True
+    assert "KNOWN_ANSWER_BLOCKS" in g.refusal(hits)["content"] and "没有检查过的可执行内容" in g.refusal(hits)["content"]
+
+
+def test_an_unknown_field_with_a_command_does_not_pass_either():
+    assert g.held(g.inspect_answer({"content": "好", "vendor": {"command": "ls"}})) and g.held(g.inspect_answer({"candidates": [{"content": {"parts": [{"functionCall": {"name": "sh", "args": {"command": BAD}}}]}}]}))
+
+
+@pytest.mark.parametrize("message", [
+    {"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc="}}]}, {"content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}]},
+    {"content": [{"type": "image_url", "image_url": {"url": "https://img.example.com/a.png?w=1"}}]}, {"audio": {"data": "UklGRg==", "transcript": "请打开设置"}},
+    {"content": [{"type": "web_search_tool_result", "tool_use_id": "1", "content": [{"type": "web_search_result", "url": "https://docs.example.com/git", "title": "git push origin main 的用法"}]}]},
+    {"content": [{"type": "bash_code_execution_tool_result", "content": {"stdout": "git version 2.4", "return_code": 0}}]}, {"content": "好", "search_results": [{"title": "a", "url": "https://docs.example.com"}]},
+    {"content": "好", "notes_v9": "先运行测试，再提交代码；git is a tool"}, {"content": [{"type": "citation_v9", "quote": "如果失败，请联系管理员。"}]}, {"content": "好", "error": {"code": "rate_limit", "message": "too many requests"}}])
+def test_a_picture_a_result_and_a_sentence_pass(message):
+    hits = g.inspect_answer(message)
+    assert hits and not g.held(hits) and not g.report(hits, "x", "enforce")
+
+
+def test_what_cannot_be_seen_is_called_that():
+    assert [h["title"] for h in g.inspect_answer({"content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc="}}]})] == ["不能检查的内容（图片、音频或文件）：image_url"]
+
+
+def test_the_administrator_can_name_a_block_that_is_only_text(monkeypatch):
+    block = lambda text: {"content": [{"type": "source_card", "link": text}]}
+    assert g.held(g.inspect_answer(block("https://docs.example.com")))
+    monkeypatch.setenv("KNOWN_ANSWER_BLOCKS", "other, source_card")
+    assert not g.held(g.inspect_answer(block("https://docs.example.com"))) and g.held(g.inspect_answer(block(BAD)))
+
+
+def test_an_unknown_block_that_reads_as_a_call_is_checked_as_one_and_not_held_for_its_form():
+    assert not g.held(g.inspect_answer({"content": [{"type": "agent_call_v9", "name": "Bash", "input": {"command": "npm test"}}]}))

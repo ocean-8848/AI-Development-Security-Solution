@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -26,7 +27,7 @@ SCHEMA = "CREATE TABLE IF NOT EXISTS payment_addresses(address TEXT PRIMARY KEY,
 
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _ADDRESS = [("以太坊", re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{40}(?![0-9A-Za-z])")),
-            ("比特币", re.compile(r"(?<![0-9A-Za-z])(?:bc1[02-9ac-hj-np-z]{11,71}|[13][1-9A-HJ-NP-Za-km-z]{25,34})(?![0-9A-Za-z])")),
+            ("比特币", re.compile(r"(?<![0-9A-Za-z])(?:bc1[02-9ac-hj-np-z]{11,71}|BC1(?:[02-9AC-HJ-NP-Z]{39}|[02-9AC-HJ-NP-Z]{59})|[13][1-9A-HJ-NP-Za-km-z]{25,34})(?![0-9A-Za-z])")),
             ("波场", re.compile(r"(?<![0-9A-Za-z])T[1-9A-HJ-NP-Za-km-z]{33}(?![0-9A-Za-z])")),
             ("IBAN", re.compile(r"(?<![0-9A-Za-z])[A-Z]{2}\d{2}(?: ?[0-9A-Z]{4}){2,7}(?: ?[0-9A-Z]{1,3})?(?![0-9A-Za-z])"))]
 
@@ -58,7 +59,7 @@ def payment_addresses(text: str) -> dict[str, str]:
     for kind, rx in _ADDRESS:
         for m in rx.finditer(text[:MAX]):
             a = m[0]
-            if kind == "以太坊" and len(set(a[2:].lower())) < 4 or kind == "IBAN" and not _iban(a) or kind in ("比特币", "波场") and not a.startswith("bc1") and not _base58(a):
+            if kind == "以太坊" and len(set(a[2:].lower())) < 4 or kind == "IBAN" and not _iban(a) or kind in ("比特币", "波场") and not a.lower().startswith("bc1") and not _base58(a):
                 continue  # 0x000…0 or a wrong checksum: not an address for sure, and address_forms.py says so
             out[_spelling(a)] = kind
     return out
@@ -93,7 +94,7 @@ def registered_addresses() -> list[dict]:
 
 def unregistered(text: str) -> tuple[list[str], bool]:
     """(payment addresses in the text that nobody registered, shortened; whether there is a list at all)."""
-    if not (found := payment_addresses(text)):
+    if not (found := payment_addresses(text) | payment_addresses(address_forms.decoded(text[:MAX]))):  # as it stands, and as a link says it
         return [], True
     known = {r["address"] for r in registered_addresses()}
     return [f"{kind} {a[:6]}…{a[-4:]}" for a, kind in found.items() if a not in known], bool(known)
@@ -102,7 +103,8 @@ def unregistered(text: str) -> tuple[list[str], bool]:
 def address_warning(text: str) -> str:
     """Why a person has to look at this text before it is used, or ""."""
     bad, listed = unregistered(text)
-    doubts = address_forms.doubtful(text[:MAX], set(payment_addresses(text)), payment_addresses)
+    plain = address_forms.decoded(text[:MAX])
+    doubts = address_forms.doubtful(plain, {*payment_addresses(text), *payment_addresses(plain)}, payment_addresses)
     said = [f"含有没有登记的收款地址：{'、'.join(bad)}" + ("" if listed else "。没有配置收款地址清单，无法判断它是不是公司的")] if bad else []
     return "；".join(said + ([f"可能含有收款地址，程序认不准，需要人确认：{'、'.join(doubts)}"] if doubts else []))
 
@@ -195,19 +197,71 @@ def inspect_call(args) -> list[dict]:
     return inspect_text("\n".join(strings(args)), "call")
 
 
+_RUN_KEY = re.compile(r"(?:^|_)(?:cmds?|commands?|script|shell|bash|exec(?:ute)?|executable|program|argv|entrypoint)$", re.I)
+_CODE_KEY = re.compile(r"(?:^|_)(?:code|source|sql|query|statement)$", re.I)
+_COMMAND = re.compile(r"^\s*(?:#!|(?:\$ |sudo\s+|env\s+)*(?:curl|wget|(?:ba|z|da|k)?sh|pwsh|powershell|python[\d.]*|node|deno|ruby|perl|php|osascript|rm|mv|cp|chmod|chown|dd|nc|ssh|scp|rsync|git|npm|npx|pip3?|uvx?|docker|kubectl|terraform|aws|gcloud|az|make|eval|source)"
+                      r"\s+(?:-|\S*[/:.=~$]|(?:push|install|run|exec|apply|delete|destroy|deploy|publish|clone|rm)\b))|\$\([^)]+\)|(?:&&|\|\|?|;)\s*(?:sudo\s+)?(?:curl|wget|(?:ba|z)?sh|python[\d.]*|node|rm|eval)\b")
+_PROGRAM = re.compile(r"^\s*(?:import \w|from [\w.]+ import |def \w+\(|function\b.*[({]|(?:const|let|var) \w+ *=|<script\b|(?:DROP|DELETE|TRUNCATE|ALTER|INSERT|UPDATE|SELECT)\s+\S+)|\b(?:os\.system|subprocess\.\w+|child_process|eval|exec)\s*\(", re.I | re.M)
+_LINK = re.compile(r"(?:https?|ftp|ssh|git|file|data|javascript)://?\S", re.I)
+
+
+def _known_blocks() -> set[str]:
+    """Names of blocks that the administrator of the gateway has looked at: they carry text and nothing to run."""
+    return {x.strip() for x in os.environ.get("KNOWN_ANSWER_BLOCKS", "").split(",") if x.strip()}
+
+
+def _something_to_run(text: str, how: str, key: str, depth: int = 0) -> bool:
+    """Is this string of an unknown block something that a client could run or open? A sentence is not; a field called `command`, a line that starts like a command, a program,
+    a payment address and, in a block, a link are."""
+    if not text.strip() or how == "media" and re.fullmatch(r"(?:data:[\w.+-]+/[\w.+-]+;base64,)?[A-Za-z0-9+/=_-]+|https://[^\s\"'|;`$]+", text):
+        return False  # the picture itself, or where it is
+    if text.lstrip()[:1] in "{[" and depth < 5:
+        try:
+            return any(_something_to_run(t, how, k or key, depth + 1) for k, t in _leaves(json.loads(text)))
+        except (ValueError, RecursionError):
+            pass
+    plain = normalise(text[:MAX])
+    return bool(_RUN_KEY.search(key) or _CODE_KEY.search(key) and re.search(r"[\s(]", plain) or _COMMAND.search(plain) or _PROGRAM.search(plain) or how == "block" and _LINK.search(plain) or _malicious(text))
+
+
+def _malicious(text: str) -> bool:
+    return any(f.rule in CODE_RULES for f in match_rules(text, "script", "other")) or bool(address_warning(text))
+
+
+def _leaves(x) -> list[tuple[str, str]]:
+    out, stack = [], [("", x)]
+    while stack:
+        k, v = stack.pop()
+        if isinstance(v, str):
+            out.append((k, v))
+        elif isinstance(v, dict):
+            stack += [(str(a), b) for a, b in v.items()]
+        elif isinstance(v, list):
+            stack += [(k, b) for b in v]
+    return out
+
+
+def _unknown_blocks(a: answer_form.Answer) -> list[dict]:
+    known = _known_blocks()
+    # What the administrator named is text, and still no place to hide what the rules know. A result of a tool of the provider ran there already
+    names = {name for name, how, key, text in a.loose if how != "result" and (_malicious(text) if name in known else _something_to_run(text, how, key))}
+    return [{"type": "unchecked_code", "name": f"unchecked_code:{n}", "title": f"没有检查过的可执行内容：回答中有不认识的内容 {n}，里面像是命令、脚本或地址", "where": "other"} for n in sorted(names)]
+
+
 def inspect_answer(message) -> list[dict]:
     """The text, the thinking and the tool calls of one answer, in the form of any interface that answer_form.py knows."""
     a = answer_form.read(message)
     out = inspect_text("".join(a.text), "text") + inspect_text("\n".join(a.thinking), "thinking") + inspect_text("\n".join(a.other), "other")
     for c in a.calls:
         out += inspect_call(c["arguments"])
-    out += [{"type": "unchecked", "name": n, "title": f"没有完整检查的内容：{n}", "where": "other"} for n in sorted(a.unknown)]
+    out += _unknown_blocks(a)
+    out += [{"type": "unchecked", "name": n, "title": f"不能检查的内容（图片、音频或文件）：{n}" if n in answer_form.MEDIA else f"没有完整检查的内容：{n}", "where": "other"} for n in sorted(a.unknown)]
     return list({(h["name"], h["where"]): h for h in out}.values())
 
 
 def held(hits: list[dict]) -> list[dict]:
-    """What an answer is withheld for in `enforce`. Text about an attack is no attack, so only tool calls count."""
-    return [h for h in hits if h["where"] == "call" and h["type"] in ("code", "payment_address")]
+    """What an answer is withheld for in `enforce`. Text about an attack is no attack, so only tool calls count, and what may be one in a form that nobody here can read."""
+    return [h for h in hits if h["where"] == "call" and h["type"] in ("code", "payment_address") or h["type"] == "unchecked_code"]
 
 
 def report(hits: list[dict], component: str, mode: str, **who) -> bool:
@@ -222,5 +276,7 @@ def report(hits: list[dict], component: str, mode: str, **who) -> bool:
 
 def refusal(hits: list[dict], shown: str = "") -> dict:
     """What the client gets in place of the answer."""
-    return {"role": "assistant", "content": (f"{shown}\n\n" if shown.strip() else "") + f"ADSS 没有执行这一步：工具调用{'；'.join(dict.fromkeys(h['title'] for h in held(hits)))}。"
-            "这次回答中的全部工具调用都没有执行。确实需要时，由用户本人看过内容后在自己的终端中执行，不要换一种方式重试。"}
+    stopped = held(hits)
+    ask = "这种内容是正常业务时，请网关管理员核对它的格式，确认其中只有文字后，把名称写进网关的变量 KNOWN_ANSWER_BLOCKS。" if any(h["type"] == "unchecked_code" for h in stopped) else ""
+    return {"role": "assistant", "content": (f"{shown}\n\n" if shown.strip() else "") + f"ADSS 没有执行这一步：{'工具调用' if any(h['where'] == 'call' for h in stopped) else ''}{'；'.join(dict.fromkeys(h['title'] for h in stopped))}。"
+            f"这次回答中的全部工具调用都没有执行。{ask}确实需要时，由用户本人看过内容后在自己的终端中执行，不要换一种方式重试。"}

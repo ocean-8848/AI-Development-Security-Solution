@@ -124,5 +124,5 @@ def troubles(known: dict[str, dict], runs: int = UNREAD_RUNS) -> list[dict]:
 
 
 def as_alerts(found: list[dict]) -> list[dict]:
-    """For endpoint_alerts.update(): the computers whose reports do not say everything, again and again (UC-72)."""
+    """For endpoint_alerts.update(): the computers whose reports do not say everything, again and again (UC-45)."""
     return [{"rule": "UNREAD", "device": x["device"], "user": x["person"], "severity": "medium", "subject": KINDS["unread"]} for x in found if x["kind"] == "unread"]

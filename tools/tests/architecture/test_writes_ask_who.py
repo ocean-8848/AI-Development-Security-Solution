@@ -51,6 +51,7 @@ NO_DECISION = {
     "ai_asset_registry.asset_intake.change": "a declaration; every change that matters ends the approval", "ai_asset_registry.asset_intake.record_check": "a result, the approver sees where it is from",
     "decision_review.decision_records.appeal": "a request", "nonhuman_identity.agent_identities.request_jit": "a request", "phishing_response.mail_reports.report": "anybody reports",
     "phishing_response.mail_reports.fell": "signed mark of the drill", "tool_gateway.call_gateway.State.request": "a request", "component_trust.package_check.check": "a result of the check",
+    "component_trust.component_scan.scan_path": "the result of a scan, to use it again", "component_trust.quarantined_install.lock_put": "what stands where, after the scan or a person let it in",
     # does part of its work without a person, and that part only makes things stricter: the tests below
     "content_protection.retrieval_access.ingest": "new content waits in quarantine", "content_protection.retrieval_access.sync_acl": "only takes readers away",
     "component_trust.artifact_registry.sync": "takes from a device what was revoked, and puts back only what a person who logged in named in rollback()",
@@ -66,13 +67,35 @@ NO_DECISION = {
     **{f"execution_control.agent_stop.StopControl.{x}": "order and effect of a stop" for x in ("begin", "end", "number", "stop_effect")}, "execution_control.agent_stop.import_old_stops": "an older version",
     **{f"incident_response.{x}": "an alert or a suggestion" for x in ("alert_triage.replay", "alert_triage.run", "alert_triage.sample", "event_detection.run", "event_detection.reopen", "violation_cases.run")},
     "incident_response.event_detection.auto_close": "only for rules that set_level() allowed", "inspection_runtime.result_outlet.keep": "a result", "inspection_runtime.result_outlet.send": "a result",
-    "inspection_runtime.state_store.db": "the transaction itself", "model_gateway.model_routing.handle": "a call",
+    "inspection_runtime.state_store.db": "the transaction itself", "inspection_runtime.state_files.update": "the way for files itself",
+    "tool_gateway.call_gateway.import_old_state": "an older version", "model_gateway.model_routing.handle": "a call",
     **{f"tool_gateway.call_gateway.State.{x}": "a call uses what a person approved" for x in ("allow_repeats", "consume", "repeat", "reserve", "end_repeats", "finish_drill")},
     "tool_gateway.call_gateway.State.lower_source": "only downwards", "tool_gateway.call_gateway.State.stop_effect": "the effect of a stop",
 }
 # Part of a step of another function. The test looks at every caller: it asks, or it is a stop.
 BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verification.out_of_band.redeem_for_budget", "execution_control.stop_reasons.add",
           "execution_control.stop_reasons.clear", "execution_control.stop_reasons.lift"}
+
+# Where a function opens a database or writes a file without state_store.db() and state_files. None of them writes into the state directory.
+ELSEWHERE = {
+    # a file that the person named on the command line
+    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "configuration_checks.managed_baseline.arguments", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
+                     "development_review.coding_standard.arguments", "development_review.coding_standard.sync", "development_review.design_review.arguments", "development_review.merge_request_audit.write",
+                     "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill"), "an output that was asked for"),
+    "inspection_runtime.result_outlet._to_file": "the file in the configuration of the administrator",
+    # a folder that is thrown away afterwards
+    **dict.fromkeys(("agent_assessment.external_agent_review.decoy", "agent_assessment.external_agent_review.trial", "component_trust.package_fetch._unpack", "component_trust.quarantined_install._checkout",
+                     "configuration_checks.runtime_assessment.in_sandbox", "execution_isolation.disposable_sandbox._canaries", "execution_isolation.disposable_sandbox.run"), "a temporary folder"),
+    "component_trust.artifact_registry.pack": "an archive in memory", "component_trust.artifact_registry.unpack": "a temporary folder beside the place of the component",
+    "component_trust.artifact_registry._place": "the folder of the client", "component_trust.quarantined_install.install_skill": "the folder of the client",
+    **{f"endpoint_inventory.endpoint_collector.{x}": "the folder of the collector: it runs alone on a device, without this product" for x in ("enroll", "note")},
+    # no file at all, the words only look like it
+    "content_protection.data_classification.office_text": "reads a part of an archive", "endpoint_inventory.endpoint_collector.post": "opens an address",
+    "model_gateway.model_routing._inspect": "replace() of the pseudonyms",
+}
+# These do write state without the common way.
+OLDER = {"execution_control.agent_stop.import_old_stops", "tool_gateway.call_gateway.import_old_state"}  # gate.db, the file of an older version; its rows go into adss.db
+NOT_YET = {"incident_response.containment._snapshot"}  # writes cases/<number>.jsonl by itself: to be moved to state_files.write()
 
 FOUND = write_functions.read(code_map.sources())
 
@@ -110,6 +133,88 @@ def test_a_new_function_without_a_question_is_found():
     body = f"{head}def bare(by):\n{write}def looks(by):\n    reviewers.get(by)\n{write}def asks(by):\n    reviewers.require(by, 'x')\n{write}def helped(by):\n    _w()\ndef _w():\n{write}"
     found = write_functions.read({**extra, "x_tool.a": body})
     assert unasked(found) == {"x_tool.a.bare", "x_tool.a.looks", "x_tool.a.helped"} and found["x_tool.a.asks"]["asks"]
+
+
+# ---------- there is no other way to write ----------
+
+DIRECT, STATE = write_functions.direct(code_map.sources()), write_functions.opens_state(code_map.sources())
+
+
+def test_nothing_writes_a_file_or_opens_a_database_without_a_reason():
+    assert not DIRECT.keys() - ELSEWHERE.keys() - OLDER - NOT_YET, "state goes through state_store.db() or state_files; for another place write the reason into ELSEWHERE"
+    assert not (ELSEWHERE.keys() | OLDER | NOT_YET) - DIRECT.keys(), "gone"
+
+
+def test_what_writes_elsewhere_has_no_path_in_the_state_directory():
+    assert not STATE & ELSEWHERE.keys() and all(DIRECT[k] == {"sqlite3.connect"} for k in OLDER)
+
+
+HEAD = """import os, shutil, sqlite3, json
+from pathlib import Path
+from human_approval import reviewers
+from inspection_runtime import state_store, state_files
+from inspection_runtime.state_store import db
+from inspection_runtime.data_types import home
+Q = "UPDATE state SET x=1"
+VERB = "DELETE"
+"""
+STUBS = {"human_approval": "", "human_approval.reviewers": "", "inspection_runtime": "", "inspection_runtime.data_types": "def home(): ...", "x_tool": "", "x_tool.sql": "DROP = 'DELETE FROM t'\n",
+         "inspection_runtime.state_store": "def db(s='', write=True): ...", "inspection_runtime.state_files": "def write(d, *p): ...\ndef update(f, *p): ...\ndef move_in(s, *p): ...\ndef path(*p): ..."}
+with_db = lambda *lines: "def f(by, t):\n    with db('') as c:\n" + "".join(f"        {x}\n" for x in lines)
+ROWS = {
+    "constant": with_db("c.execute(Q)"), "variable": with_db("q = 'UPDATE t SET x=1'", "c.execute(q)"), "imported": "from .sql import DROP\n" + with_db("c.execute(DROP)"),
+    "other module": "from . import sql\n" + with_db("c.execute(sql.DROP)"), "f-string": with_db("c.execute(f'{VERB} FROM {t}')"), "percent": with_db("c.execute('%s FROM t' % VERB)"),
+    "format": with_db("c.execute('{} FROM t'.format(VERB))"), "join": with_db("c.execute(' '.join([VERB, 'FROM t']))"), "plus": with_db("c.execute(VERB + ' FROM t')"),
+    "script": with_db("c.executescript('SELECT 1; DELETE FROM t')"), "keyword": with_db("c.execute(sql=Q)"), "one of two": with_db("c.execute('SELECT 1' if t else Q)"),
+    "with": with_db("c.execute('WITH a AS (SELECT 1) DELETE FROM t')"), "comment": with_db("c.execute('-- note' + chr(10) + Q)"), "from a call": with_db("c.execute(t.sql())"), "loop": with_db("for q in ('SELECT 1', Q):", "    c.execute(q)"),
+    "cursor": with_db("c.cursor().execute(Q)"), "bound method": with_db("run = c.execute", "run('SELECT 1')"), "getattr": with_db("getattr(c, 'execute')(Q)"), "drop": with_db("c.execute('DROP TABLE t')"),
+    "pragma": with_db("c.execute('PRAGMA user_version=3')"), "database under another name": "def f():\n    with state_store.db() as c:\n        c.execute(Q)\n",
+    "lambda": "f = lambda c: c.execute(Q)\n", "under if": "if Q:\n    def f(c):\n        c.execute(Q)\n", "class in a class": "class A:\n    class B:\n        def f(self, c):\n            c.execute(Q)\n",
+    "nobody calls the private one": "def _f(c):\n    c.execute(Q)\n", "state file": "def f():\n    state_files.write('x', 'a.json')\n", "state file, named": "from inspection_runtime.state_files import update as f2\ndef f():\n    f2(str, 'a')\n",
+}
+
+
+@pytest.mark.parametrize("name", ROWS)
+def test_every_way_to_write_a_row_is_seen(name):
+    found = write_functions.read({**STUBS, "x_tool.a": HEAD + ROWS[name]})
+    assert [k for k in unasked(found) if k.startswith("x_tool.a.")], name
+
+
+@pytest.mark.parametrize("body", [with_db("c.execute('SELECT 1')"), with_db("q, a = 'SELECT x FROM t', []", "if t:", "    q, a = f'{q} WHERE y=?', [t]", "c.execute(f'{q} ORDER BY x', a)"),
+                                  with_db("c.execute('WITH a AS (SELECT 1) SELECT * FROM a')"), with_db("c.execute('PRAGMA table_info(t)')"), "def f():\n    return state_files.path('a').read_text()\n"])
+def test_reading_is_not_writing(body):
+    assert not {k for k in write_functions.read({**STUBS, "x_tool.a": HEAD + body}) if k.startswith("x_tool")}
+
+
+def test_a_write_through_a_helper_of_another_module_is_seen():
+    """The first sample of the reviewer, and a helper that runs what it is given: then the functions that give it something write."""
+    found = write_functions.read({**STUBS, "x_tool.a": HEAD + "from . import other\ndef public():\n    other.mutate()\n", "x_tool.other": HEAD + "def mutate():\n    with db('') as c:\n        c.execute('UPDATE state SET x=1')\n"})
+    assert unasked(found) == {"x_tool.other.mutate"} and found["x_tool.other.mutate"]["callers"] == ["x_tool.a.public"]
+    found = write_functions.read({**STUBS, "x_tool.a": HEAD + "from . import other\ndef public():\n    other.run(Q)\n", "x_tool.other": HEAD + "def run(sql):\n    with db('') as c:\n        c.execute(sql)\n"})
+    assert unasked(found) == {"x_tool.other.run", "x_tool.a.public"}
+
+
+FILES = {
+    "write_text": "Path('state.json').write_text('x')", "in the state directory": "(home() / 'x').write_bytes(b'x')", "open": "open('x', 'w')", "open mode": "open('x', mode='a')", "open unknown mode": "open('x', m)",
+    "open plus": "open('x', 'r+')", "Path.open": "Path('x').open('w')", "io": "__import__\n    import io\n    io.open('x', 'w')", "os.open": "os.open('x', os.O_WRONLY)", "os.replace": "os.replace('a', 'b')", "os from": "from os import replace as put\n    put('a', 'b')",
+    "Path.replace": "Path('a').replace(Path('b'))", "unlink": "Path('a').unlink()", "bound": "w = Path('a').write_text\n    w('x')", "getattr": "getattr(Path('a'), 'write_text')('x')", "shutil": "shutil.copy('a', 'b')", "shutil as": "import shutil as s\n    s.move('a', 'b')",
+    "database": "sqlite3.connect('x.db')", "database from": "from sqlite3 import connect\n    connect('x')", "database as": "import sqlite3 as d\n    d.connect('x')", "shelve": "import shelve\n    shelve.open('x')", "dbm": "import dbm\n    dbm.open('x', 'c')", "json": "json.dump({}, open('x', 'w'))",
+}
+
+
+@pytest.mark.parametrize("name", FILES)
+def test_every_other_way_to_write_is_seen(name):
+    assert write_functions.direct({**STUBS, "x_tool.a": HEAD + f"def f(m):\n    {FILES[name]}\n"}).get("x_tool.a.f"), name
+
+
+@pytest.mark.parametrize("body", ["open('x').read()", "open('x', 'rb')", "Path('x').open('rb')", "os.open('x', os.O_RDONLY | os.O_NOFOLLOW)", "'a b'.replace('a', 'b')", "shutil.which('git')", "Path('x').read_text()", "os.path.join('a', 'b')"])
+def test_reading_a_file_is_no_other_way(body):
+    assert not write_functions.direct({**STUBS, "x_tool.a": HEAD + f"def f(m):\n    {body}\n"})
+
+
+def test_a_reason_for_another_place_does_not_cover_the_state_directory():
+    body = "def _at() -> Path:\n    return home() / 'x'\ndef f():\n    _at().write_text('x')\ndef g():\n    state_files.path('x').write_text('y')\ndef h():\n    Path(os.environ['ADSS_HOME'], 'x').write_text('y')\n"
+    assert {"x_tool.a.f", "x_tool.a.g", "x_tool.a.h"} <= write_functions.opens_state({**STUBS, "x_tool.a": HEAD + body})
 
 
 # ---------- the same while it runs ----------

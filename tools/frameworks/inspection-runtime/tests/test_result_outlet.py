@@ -236,6 +236,84 @@ def test_the_certificate_is_asked_for_the_name_and_not_for_the_address(outlet, t
         assert states()[("webhook", state)] == 1 and bool(r.seen) == (state == "sent")
 
 
+class Proxy:
+    """Writes down who asks to go where, and refuses."""
+
+    def __init__(self):
+        self.asked, me = [], self
+
+        class H(BaseHTTPRequestHandler):
+            def do_CONNECT(self):
+                me.asked.append(self.path)
+                self.send_response(502), self.send_header("content-length", "0"), self.end_headers()
+            do_POST = do_CONNECT
+
+            def log_message(self, *a):
+                pass
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def proxy():
+    p = Proxy()
+    yield p
+    p.server.shutdown(), p.server.server_close()
+
+
+@pytest.fixture
+def proxy_variables(proxy, monkeypatch):
+    for v in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(v, proxy.url), monkeypatch.setenv(v.lower(), proxy.url)
+    monkeypatch.delenv("NO_PROXY", raising=False), monkeypatch.delenv("no_proxy", raising=False)
+
+
+def test_the_proxy_variables_of_the_process_change_nothing(outlet, receiver, proxy, proxy_variables, monkeypatch):
+    outlet(webhook=hook(receiver.port))
+    conclude([BAD], "demo", "t")
+    assert len(receiver.seen) == 1 and not proxy.asked
+    monkeypatch.setattr(result_outlet.socket, "getaddrinfo", answers("127.0.0.1"))  # https: nobody answers TLS there, but the connection goes there and not to the proxy
+    outlet(["results.corp.example"], webhook={"url": f"https://results.corp.example:{receiver.port}/x", "secret_env": "RESULT_OUTLET_SECRET"})
+    conclude([BAD], "demo", "u")
+    assert not proxy.asked
+
+
+def test_a_proxy_that_the_administrator_wrote_is_used_and_gets_the_name(outlet, proxy, monkeypatch, capsys):
+    real = result_outlet.socket.getaddrinfo
+
+    def names(host, port, *a, **k):
+        if host == "results.example.com":
+            raise OSError("a computer behind a proxy cannot resolve this")
+        return real(host, port, *a, **k)
+    monkeypatch.setattr(result_outlet.socket, "getaddrinfo", names)
+    target = {"url": "https://results.example.com/x", "secret_env": "RESULT_OUTLET_SECRET"}
+    outlet(proxy=proxy.url, webhook=target)
+    conclude([BAD], "demo", "t")
+    assert proxy.asked == ["results.example.com:443"] and states() == {("webhook", "waiting"): 1}
+    outlet((), proxy=proxy.url, webhook=target)
+    conclude([BAD], "demo", "u")
+    assert "internal_hosts" in capsys.readouterr().err and len(proxy.asked) == 1, "a proxy inside must be named, too"
+
+
+def test_a_proxy_does_not_open_an_address_that_is_not_allowed_and_inside_goes_directly(outlet, receiver, proxy, monkeypatch):
+    outlet(proxy=proxy.url, webhook=hook(receiver.port))
+    conclude([BAD], "demo", "t")
+    assert len(receiver.seen) == 1 and not proxy.asked
+    real = result_outlet.socket.getaddrinfo
+    monkeypatch.setattr(result_outlet.socket, "getaddrinfo", lambda host, port, *a, **k: answers("10.1.2.3")(host, port) if host == "results.example.com" else real(host, port, *a, **k))
+    outlet(proxy=proxy.url, webhook={"url": "https://results.example.com/x", "secret_env": "RESULT_OUTLET_SECRET"})
+    conclude([BAD], "demo", "u")
+    assert states()[("webhook", "refused")] == 1 and not proxy.asked
+
+
+@pytest.mark.parametrize("url", ["https://proxy.example.com:1", "http://proxy.example.com", "http://user:pw@proxy.example.com:1", "http://169.254.169.254:80", "proxy.example.com:3128"])
+def test_a_proxy_is_an_address_without_an_account(outlet, capsys, url):
+    outlet((), proxy=url, webhook={"url": "https://results.example.com/x", "secret_env": "RESULT_OUTLET_SECRET"})
+    conclude([BAD], "demo", "t")
+    assert "没有送出" in capsys.readouterr().err and result_outlet.status() == []
+
+
 def test_a_named_host_may_be_inside_but_never_the_metadata_service(outlet, monkeypatch):
     sent = []
     import httpx2

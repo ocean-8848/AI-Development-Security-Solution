@@ -339,6 +339,6 @@ def arguments(p) -> None:
         found, n = probe(existing(a.path))
         for f in found:
             print(f"[{f.severity.name}] {f.rule} {f.title}  {f.file}  {f.evidence}")
-        print(f"运行了 {n} 个脚本，{len(found)} 条发现")
+        print(f"运行了 {n} 个脚本，{len(found)} 条发现" if n else "没有内容可检查，不表示安全：没有找到能运行的脚本")
         return 2 if any(f.severity >= Severity.HIGH for f in found) else 1 if found else 0
     p.set_defaults(fn=go)

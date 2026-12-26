@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import getpass
 import json
-import os
 import random
 import secrets
 import sqlite3
@@ -17,6 +16,7 @@ from pathlib import Path
 from human_approval import reviewers
 from execution_control import agent_stop
 from execution_control.agent_stop import Stopped, covers
+from inspection_runtime import state_files
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Verdict, home, printable
 from inspection_runtime.state_store import Audit, canonical, db, sha, today
@@ -465,7 +465,7 @@ def _blank(x, note: str):
 # ---------- pinned tool lists ----------
 
 def pins_path(policy: Policy) -> Path:
-    return home() / "pins" / f"{sha(policy.agent)[:16]}.json"
+    return state_files.path("pins", f"{sha(policy.agent)[:16]}.json")
 
 
 def read_pins(policy: Policy) -> dict:
@@ -482,11 +482,7 @@ def write_pins(policy: Policy, pins: dict, by: str, verdict: str) -> None:
     old = read_pins(policy)
     if verdict != Verdict.PASS.name or any(old[s] != have for s, have in pins.items() if s in old) or old.keys() - pins.keys():
         reviewers.require_here(by, "改变工具登记")
-    p = pins_path(policy)
-    p.parent.mkdir(exist_ok=True)
-    new = p.with_name(f"{p.name}.{secrets.token_hex(4)}")
-    new.write_text(json.dumps(pins, indent=2), "utf-8")
-    os.replace(new, p)  # a gateway that reads now gets the old list or the new one, never a half
+    state_files.write(json.dumps(pins, indent=2), "pins", pins_path(policy).name)
 
 
 def pin_changes(want: dict, have: dict) -> dict[str, str]:

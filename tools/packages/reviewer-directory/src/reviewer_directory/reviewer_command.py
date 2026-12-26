@@ -140,7 +140,7 @@ def arguments(p) -> None:
         elif a.action == "reset-passphrase":
             admin(a.by)
             reviewers.reset_passphrase(a.id, new_passphrase(f"{a.id} "), a.by)
-            print(f"{a.id} 的口令已更换。这件事写入审计日志，并产生告警（UC-70）")
+            print(f"{a.id} 的口令已更换。这件事写入审计日志，并产生告警（UC-43）")
         elif a.action == "recovery-code":
             admin(a.by)
             show_code(reviewers.recovery_code(a.by))

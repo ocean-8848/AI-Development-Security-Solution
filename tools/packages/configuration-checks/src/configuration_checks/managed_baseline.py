@@ -23,7 +23,7 @@ UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
         "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
 CODEX_DEFAULTS = "/etc/codex/managed_config.toml"  # the same place on macOS and Linux
-FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins", "packages"}
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins", "packages", "hook_on_fault"}
 PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
 
 
@@ -48,6 +48,8 @@ def load(path: Path) -> dict:
             raise ValueError(f"packages 的地址要用 https，且不含空白：{'、'.join(bad)}")
         if type(pk.get("min_age_days", 7)) is not int or not 1 <= pk.get("min_age_days", 7) <= 90:
             raise ValueError("packages.min_age_days 是 1 到 90 的整数，单位是天")
+    if d.get("hook_on_fault", "block") not in ("block", "ask", "continue"):
+        raise ValueError("hook_on_fault 写 block（默认，阻断）、ask（由本人决定）或 continue（按客户端自己的权限继续）")
     for p in d.get("plugins") or []:
         if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
             raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
@@ -62,7 +64,7 @@ def load(path: Path) -> dict:
 
 def claude(d: dict) -> dict:
     login = d["login"]
-    env, providers = {}, []
+    env, providers = {"HOOK_ON_FAULT": d["hook_on_fault"]} if d.get("hook_on_fault") else {}, []  # what our hook does when it does not work itself
     if login.get("claude_org"):
         providers.append("anthropic")
     if login.get("bedrock"):
@@ -404,5 +406,5 @@ def arguments(p) -> None:
         if a.action == "accounts":
             f, notes = accounts(a.log.read_text("utf-8", "replace"), a.company)
             return conclude(f, "accounts", str(a.log), notes=notes)
-        return conclude(extensions(a.path, a.allow), "accounts", str(a.path))
+        return conclude(extensions(a.path, a.allow), "accounts", str(a.path), notes=[f"检查了 {len(list(a.path.glob('*/*/manifest.json')))} 个扩展"])
     p.set_defaults(fn=run)

@@ -333,7 +333,10 @@ def arguments(p) -> None:
             reviewers.login_as(a.by)
         if a.action == "register":
             if a.path.is_dir():
-                print("已登记 %d 个代码文件，%d 个过短" % register_repo(a.path, a.level))
+                done, short = register_repo(a.path, a.level)
+                if not done:
+                    raise DlpError(f"没有登记任何指纹：{a.path} 中没有可用的代码文件（过短的 {short} 个）。核对路径")
+                print(f"已登记 {done} 个代码文件，{short} 个过短")
             elif (t := extract(a.path)) is None:
                 raise DlpError("无法读取文件内容")
             else:
@@ -345,6 +348,8 @@ def arguments(p) -> None:
             if t is None:
                 print("⛔ 无法检查，转人工（图片、PDF、加密或过大的文件，工具读不到内容）。人工确认之前按不允许处理")
                 return 2
+            if not t.strip():
+                raise DlpError(f"{a.path} 中没有文字，没有内容可检查，不能回答能不能上传。核对路径；确实是空文件时不需要上传")
             r = classify(t)
             print(json.dumps({"level": r.level, "after_redaction": r.clean_level, "hits": r.hits[:20]}, ensure_ascii=False, indent=2))
             return 2 if r.level >= "L3" else 0

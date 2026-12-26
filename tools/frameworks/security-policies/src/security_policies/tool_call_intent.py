@@ -89,7 +89,7 @@ _MAKE = {"make", "gmake", "just"}
 _INTERPRETERS = {"python", "python3", "py", "node", "tsx", "ts-node", "deno", "uv", "ruby", "php", "perl", "source", "."}
 _RUNNERS = {"npx", "bunx", "pnpx", "uvx"}
 _VALUE_OPTIONS = {"--cwd", "--scope", "-S", "--token", "-t", "--name", "-n", "--config", "-c", "-e", "--env", "--local-config", "-A", "--site", "-s", "--dir", "-d",
-                  "--project", "-P", "--filter", "-F", "-C", "-p", "--package"}
+                  "--project", "-P", "--filter", "-F", "-C", "-p", "--package", "--prefix", "--directory"}
 _DEPLOY_WORD = re.compile(r"部署|发布|上线|托管|\bdeploy|\bpublish|\bhost(?:ing|ed)?\b", re.I)
 _DEPLOY_NAME = re.compile(r"(?:^|[^a-z])(?:re)?deploy(?:ment)?(?:$|[^a-z])", re.I)
 _URL = re.compile(r"https?://[^\s\"'<>`)\]}，。；]+", re.I)
@@ -223,6 +223,10 @@ def _repository(url: str) -> str:
     return ""
 
 
+def repository_of(url: str) -> str:
+    return _repository(url) or _repository(url.rstrip("/") + "/")
+
+
 def _push(exe: str, args: list[str], words: list[str]) -> list[Intent]:
     """Where code goes. A plain `git push` goes to a remote that the machine knows: only when this session set it, its place is known here."""
     if exe in ("gh", "glab") and words[:2] == ["repo", "create"]:
@@ -231,6 +235,19 @@ def _push(exe: str, args: list[str], words: list[str]) -> list[Intent]:
         return [Intent("push", f"{site}/{name.split('/')[0].lower()}" if name else site, "execute" if "--push" in args else "prepare", how=exe)]
     if exe != "git":
         return []
+    for a, b in zip(args, args[1:]):  # git -c remote.origin.pushurl=… push
+        if a == "-c" and "push" in words[:1] and (m := _REMOTE_KEY.fullmatch(b.partition("=")[0])) and (to := _repository(m["base"] or b.partition("=")[2])):
+            return [Intent("push", to, "execute", how="git -c")]
+        if a == "-c" and words and b.lower().startswith(f"alias.{words[0].lower()}="):
+            return _alias_runs(b.partition("=")[2], words[1:])
+    if words[:1] == ["config"]:
+        n = next((n for n, w in enumerate(words) if _REMOTE_KEY.fullmatch(w) or w.lower().startswith("alias.")), 0)
+        if not n or not words[n + 1:]:
+            return []
+        if m := _REMOTE_KEY.fullmatch(words[n]):
+            name = f"remote:{clean(m['name'] or 'origin', 40)}"
+            return [Intent("write", "", "prepare", name), Intent("push", to, "prepare", name, "git config")] if (to := _repository(m["base"] or words[n + 1])) else []
+        return linked(clean(f"git:{words[n][6:].lower()}", 60), _alias(words[n + 1]))
     if "remote" in words[:2] and {"add", "set-url"} & set(words) and (to := _repository(words[-1])):
         name = f"remote:{clean(words[-2], 40)}"
         return [Intent("write", "", "prepare", name), Intent("push", to, "prepare", name, "git remote")]
@@ -243,11 +260,84 @@ def _push(exe: str, args: list[str], words: list[str]) -> list[Intent]:
     return [] if re.match(r"[./~]|file:", place) else [Intent("push", "", "execute", f"remote:{clean(place, 40)}", "git push")]
 
 
+_REMOTE_KEY = re.compile(r"remote\.(?P<name>.+)\.(?:push)?url|url\.(?P<base>.+)\.(?:push)?insteadof", re.I)
+_GIT = set("""add am apply archive bisect blame branch bundle checkout cherry-pick clean clone commit config describe diff fetch format-patch gc grep init log lfs ls-files ls-remote ls-tree maintenance merge
+ mv notes pull push range-diff rebase reflog remote reset restore revert rev-list rev-parse rm show show-ref sparse-checkout stash status submodule switch symbolic-ref tag worktree help version""".split())
+
+
+def _alias(value: str) -> str:
+    """The command that an alias of git stands for."""
+    return value[1:] if value.startswith("!") else f"git {value}"
+
+
+def _alias_runs(value: str, rest: list[str]) -> list[Intent]:
+    return of_command(f"{_alias(value)} {shlex.join(rest)}", 3)
+
+
+def linked(asset: str, command: str) -> list[Intent]:
+    """The notes for the session: starting `asset` runs this command."""
+    out = [Intent("write", "", "prepare", asset)]
+    for i in of_command(command, 1):
+        if i.action in ACTIONS and (i.target or not i.asset):
+            out.append(replace(i, stage="prepare", asset=asset))
+        elif i.asset and i.asset != asset:
+            out.append(Intent("calls", i.asset, "prepare", asset))
+    return out
+
+
 # ---------- databases ----------
 
 _DB = {"psql", "mysql", "mariadb", "mongosh", "mongo", "redis-cli", "clickhouse-client", "sqlcmd", "cqlsh", "pgcli", "mycli", "mysqladmin", "dropdb"}
 _DESTROYS = program_actions.SQL
-_RESETS = {"prisma": ("migrate reset",), "rails": ("db:drop", "db:reset"), "rake": ("db:drop", "db:reset"), "artisan": ("migrate:fresh", "db:wipe"), "manage.py": ("flush",)}
+
+
+# Tools that change the structure of a database: (what starts them, the words after it that empty or drop all of it). One step back (`rails db:rollback`) is daily work on
+# the machine of a developer and is not noted; what a step forward does stands in a file and is not read.
+_MIGRATIONS = [({"alembic", "flask", "aerich"}, r"(?:\S+ )*downgrade base\b"), ({"flyway"}, r"(?:\S+ )*clean\b"), ({"liquibase"}, r"(?:\S+ )*drop-?all\b"), ({"knex"}, r"migrate:rollback\b.*--all\b"),
+               ({"sequelize", "sequelize-cli"}, r"db:(?:drop|migrate:undo:all)\b"), ({"typeorm", "typeorm-ts-node-commonjs", "typeorm-ts-node-esm"}, r"schema:drop\b"),
+               ({"prisma"}, r"(?:migrate reset\b|db push\b.*--(?:force-reset|accept-data-loss))"), ({"migrate"}, r"(?:\S+ )*(?:down(?: -all)?$|drop\b)"), ({"dbmate"}, r"(?:\S+ )*drop\b"),
+               ({"goose"}, r"(?:\S+ )*(?:reset|down-to 0)\b"), ({"manage.py", "django-admin"}, r"(?:flush|reset_db|migrate \S+ zero)\b"), ({"artisan"}, r"(?:migrate:(?:fresh|refresh|reset)|db:wipe)\b"),
+               ({"rails", "rake"}, r"db:(?:drop|reset|migrate:reset|schema:load|purge|truncate_all)\b"), ({"mix"}, r"ecto\.(?:drop|reset)\b"), ({"dotnet-ef"}, r"database drop\b"),
+               ({"dotnet"}, r"ef database drop\b"), ({"diesel"}, r"database reset\b"), ({"sqlx"}, r"database (?:drop|reset)\b"), ({"console", "doctrine"}, r"doctrine:(?:schema|database):drop|orm:schema-tool:drop"),
+               ({"atlas"}, r"schema clean\b"), ({"supabase"}, r"db reset\b.*--(?:linked|db-url)")]
+_READS = {"echo", "printf", "grep", "rg", "cat", "head", "tail", "less", "man", "which", "git", "ls", "find", "sed", "awk", "wc"}  # a word in the text of these is no command
+
+
+def _migration(exe: str, args: list[str]) -> Intent | None:
+    words = [exe, *args]
+    for n, w in enumerate(words[:5] if exe not in _READS else []):
+        name = Path(w).name.lower()
+        for tools, undo in _MIGRATIONS:
+            if name in tools and re.match(undo, " ".join(words[n + 1:]), re.I):
+                h = _database(args)
+                h = program_actions.database(" ".join(args)) if h == "" else h
+                return None if h is None else Intent("destroy", h, "execute", how="migration tool")
+    return None
+
+
+def _elsewhere(inner: str, h: str, how: str) -> list[Intent]:
+    """A command that runs in a container of a cluster or on another machine. There, "localhost" is not this computer. `h`: its name, "" when it says nothing."""
+    out = of_command(re.sub(r"(?<![\w.-])(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![\w-]|\.\w)", h or "elsewhere", inner), 3)
+    out = [replace(i, target=h) if i.action == "destroy" and not i.target else i for i in out]
+    first = Path(next(iter(inner.split()), "").strip("\"'")).name
+    if _DESTROYS.search(inner) and first not in _READS and not any(i.action == "destroy" for i in out):
+        try:
+            if any(Path(s[0]).name not in _READS | set(SHELLS) | _DB for s in segments(inline_code(shlex.split(inner)[1:]) or inner) if s):
+                out.append(Intent("destroy", h, "execute", how=how))
+        except ValueError:
+            out.append(Intent("destroy", h, "execute", how=how))
+    return out
+
+
+_SSH_VALUES = set("-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w".split())
+
+
+def _ssh(args: list[str]) -> tuple[str, str]:
+    """(host, command that runs there) of `ssh …`."""
+    n = 0
+    while n < len(args) and args[n].startswith("-"):
+        n += 2 if args[n] in _SSH_VALUES else 1
+    return (args[n].rpartition("@")[2].removeprefix("ssh://"), " ".join(args[n + 1:])) if n < len(args) else ("", "")
 
 
 def _database(args: list[str]) -> str | None:
@@ -269,9 +359,7 @@ def _destroy(exe: str, args: list[str], more: str = "") -> Intent | None:
     if exe in _DB:
         if (exe == "dropdb" and args or exe == "mysqladmin" and "drop" in args or _DESTROYS.search(said) or _DESTROYS.search(more)) and (h := _database(args)) is not None:
             return Intent("destroy", h, "execute", how=exe)
-    elif any(re.search(rf"(?:^|\s){re.escape(x)}(?:\s|$)", said) for tool, xs in _RESETS.items() if exe == tool or tool in said.split()[:2] for x in xs):
-        return Intent("destroy", "", "execute", how=exe)
-    return None
+    return _migration(exe, args)
 
 
 # ---------- object storage ----------
@@ -333,11 +421,53 @@ def _upload(exe: str, args: list[str]) -> Intent | None:
         return up(_store_of(urls[0])) if len(urls) == 1 and args[1:2] != urls else None
     if exe == "wrangler" and args[:3] == ["r2", "object", "put"]:
         return up(_STORES["r2"])
-    if exe in ("rclone", "mc") and args[:1] and args[0] in _COPY:  # where the name of the remote leads is in a configuration on the machine
+    if exe == "rclone":
+        return _rclone(args)
+    if exe == "mc" and args[:1] and args[0] in _COPY:  # where the name of the remote leads is in a configuration on the machine
         words = _words(args[1:])
-        there = lambda w: bool(re.match(r"[\w-]+:" if exe == "rclone" else r"\w[\w-]*/[^.]", w))
+        there = lambda w: bool(re.match(r"\w[\w-]*/[^.]", w))
         return up("") if len(words) >= 2 and there(words[-1]) and not there(words[0]) else None
     return None
+
+
+# type of a remote of rclone -> (action, target). "": the settings name the machine
+RCLONE = {"drive": ("share", "drive.google.com"), "onedrive": ("share", "onedrive.live.com"), "dropbox": ("share", "dropbox.com"), "mega": ("share", "mega.nz"), "pcloud": ("share", "pcloud.com"),
+          "box": ("share", "box.com"), "yandex": ("share", "disk.yandex.com"), "gofile": ("share", "gofile.io"), "pixeldrain": ("share", "pixeldrain.com"), "protondrive": ("share", "drive.proton.me"),
+          "iclouddrive": ("share", "icloud.com"), "s3": ("upload", "s3"), "google cloud storage": ("upload", "gs"), "azureblob": ("upload", "blob.core.windows.net"), "b2": ("upload", "backblazeb2.com"),
+          "sftp": ("upload", ""), "ftp": ("upload", ""), "webdav": ("upload", ""), "smb": ("upload", ""), "http": ("upload", "")}
+
+
+def rclone_place(settings: dict[str, str], bucket: str = "") -> tuple[str, str] | None:
+    """(action, target) of a remote. None: it is a folder on this machine."""
+    kind = settings.get("type", "").lower()
+    if kind in ("local", "memory"):
+        return None
+    action, to = RCLONE.get(kind, ("upload", ""))
+    own = host(settings.get("endpoint") or settings.get("url") or settings.get("host") or "")
+    if own:
+        return action, _store_of(own) or program_actions.place(own) or ""
+    if to == "s3" and settings.get("provider", "AWS").lower() != "aws":
+        return action, ""
+    return action, _bucket(to, bucket) if to in _STORES else to
+
+
+def _rclone(args: list[str]) -> Intent | None:
+    """A copy from here to a remote. Where a name leads stands in a configuration on this machine, see repository_files.py."""
+    names = {"-c", "--config", "--exclude", "--include", "--filter", "--transfers", "--checkers", "--bwlimit", "--log-file", "--log-level", "--max-age", "--min-age", "--filter-from", "--files-from", "--exclude-from"}
+    words, skip = [], False
+    for a in args:
+        if skip or a.startswith("-"):
+            skip = not skip and a in names - {"-c"}
+        else:
+            words.append(a)
+    there = lambda w: re.match(r"(?::(?P<kind>[\w ]+)(?P<options>,(?:[^:\"]|\"[^\"]*\"|:(?=//))*)?|(?P<name>[\w.+@ -]{2,}|\w(?=:[^/\\]))):(?P<path>.*)", w)
+    if not words or not (len(words) >= 3 and words[0] in _COPY | {"copyurl", "bisync"} and (m := there(words[-1])) and (words[0] == "copyurl" or not there(words[1])) or words[0] == "rcat" and words[1:] and (m := there(words[-1]))):
+        return None
+    if m["kind"]:
+        settings = dict(x.partition("=")[::2] for x in (m["options"] or "")[1:].split(",") if x) | {"type": m["kind"]}
+        at = rclone_place({k: v.strip("\"") for k, v in settings.items()}, m["path"].strip("/").split("/")[0])
+        return at and Intent(*at, "execute", how="rclone")
+    return Intent("upload", "", "execute", clean(f"rclone:{m['name']}", 60), "rclone")
 
 
 def _sdk(body: str, stage: str, asset: str = "") -> list[Intent]:
@@ -485,10 +615,16 @@ def _one(seg: list[str]) -> list[Intent]:
         while args and args[0].startswith("-"):  # only what stands before the sub-command: `sh -c` comes later
             ctx = args[1] if args[0] in ("--context", "-c", "-H", "--host") and args[1:] else ctx
             args = args[2:] if args[0] in ("--context", "-c", "-H", "--host", "--config", "-l", "--log-level") else args[1:]
+        far = ctx and ctx not in ("default", "desktop-linux", "orbstack", "colima") and not re.match(r"unix:|npipe:|tcp://(?:localhost|127\.0\.0\.1)\b", ctx)
+        if far and args[:1] == ["exec"] and (inner := _in_container(args)):
+            return _elsewhere(shlex.join(inner), "", "remote docker")
         if ctx and ctx not in ("default", "desktop-linux", "orbstack", "colima") and re.search(r"\bcompose\b.*\bup\b|\bstack deploy\b|^run\b", " ".join(args)):
             return [Intent("deploy", "", "execute", how="remote docker")]
     if exe in ("docker", "podman", "nerdctl") and args[:1] and args[0] in ("run", "exec"):
         inner = _in_container(args)
+        return of_command(shlex.join(inner), 3) if inner else []
+    if exe in ("docker", "podman", "nerdctl", "docker-compose") and "exec" in args[:6] and (exe == "docker-compose" or args[:1] == ["compose"]):  # the service stands where the name of a container does
+        inner = _in_container(args[args.index("exec"):])
         return of_command(shlex.join(inner), 3) if inner else []
     if exe in ("python", "python3", "py") and "-m" in args[:-1]:
         return _one(args[args.index("-m") + 1:])
@@ -499,8 +635,16 @@ def _one(seg: list[str]) -> list[Intent]:
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-p", "--package") else rest[1:]
         return _one([_real(re.sub(r"(?<=.)@[^/]*$", "", rest[0])), *rest[1:]]) if rest else []
-    if exe == "kubectl" and args[:1] == ["exec"] and "--" in args:
-        return of_command(shlex.join(args[args.index("--") + 1:]), 3)
+    if exe in ("kubectl", "oc", "k3s", "microk8s", "minikube", "crictl", "k") and "exec" in args[:12]:
+        at = args.index("exec")
+        inner = args[args.index("--", at) + 1:] if "--" in args[at:] else _in_container(args[at:])  # the old form without --
+        return _elsewhere(shlex.join(inner), "", "container of a cluster") if inner else []
+    if exe in ("kubectl", "oc") and (found := _words(args))[:1] == ["cp"]:
+        there = lambda w: re.match(r"(?:[\w.-]+/)?[\w.-]+:", w)
+        return [Intent("upload", "", "execute", how="kubectl cp")] if found[2:] and there(found[2]) and not there(found[1]) else []
+    if exe == "ssh" and not ("-R" in args) and (inner := _ssh(args))[1]:
+        h = _machine(inner[0])
+        return of_command(inner[1], 3) if h is None else _elsewhere(inner[1], h, "ssh")
     if i := _destroy(exe, args):  # before the look for --help: -h is the host here
         return [i]
     if (i := _upload(exe, args)) and not (exe == "aws" and "public-read" in " ".join(args)):  # a public copy is a deployment, see below
@@ -574,6 +718,12 @@ def _one(seg: list[str]) -> list[Intent]:
     if exe in ("npm", "pnpm", "yarn", "bun", "task"):
         script = next((w for w in words if _DEPLOY_NAME.search(w)), "") or next((w for w in words if w not in ("run", "run-script")), "")
         asset = f"package.json:{script}" if exe in ("npm", "pnpm", "yarn", "bun") and not re.search(r"[./]", script) else Path(script).name
+    elif exe == "go" and words[:1] == ["run"] and words[1:]:
+        script = words[1]
+        asset = Path(script).name if script.endswith(".go") else "main.go"
+    elif exe == "git":  # an alias of this repository, or of this person
+        script, asset = (words[0], f"git:{words[0].lower()}") if words and words[0].lower() not in _GIT and re.fullmatch(r"[\w-]+", words[0]) else ("", "")
+        return [Intent("run", "", "execute", clean(asset, 60), "alias")] if script else []
     elif exe in (*SHELLS, *_INTERPRETERS):
         words = words[1:] if exe in ("deno", "uv") and words[:1] == ["run"] else words
         script = words[0] if words else ""
@@ -599,6 +749,14 @@ def _filled(text: str) -> str:
     """`runner="npx wrangler"` and then `$runner pages deploy`: put the name of a platform's tool where its variable stands."""
     tools = {name: value for name, _, value in re.findall(r"""\b([A-Za-z_]\w*)=(["']?)([^"'\n;&|$`]+)\2""", text) if set(value.split()) & set(_CLI) - {"s", "lt"}}
     return re.sub(r"""(["']?)\$(?:(\w+)|\{(\w+)\})\1""", lambda m: tools.get(m[2] or m[3], m[0]), text) if tools else text
+
+
+def commands_in(command: str) -> list[list[str]]:
+    """Its simple commands without wrappers, as well as they can be read."""
+    try:
+        return [s for raw in segments(command) if (s := strip_wrappers(raw))]
+    except ValueError:
+        return []
 
 
 def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]:
@@ -637,8 +795,14 @@ def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]
     try:
         segs = segments(command)
         for *before, last in pipelines(command):  # echo "drop table x" | psql -h …
-            if before and (last := strip_wrappers(last)) and (i := _destroy(Path(last[0]).name, last[1:], " ".join(w for s in before for w in s))):
+            last = strip_wrappers(last) if before else []
+            if last and (i := _destroy(Path(last[0]).name, last[1:], " ".join(w for s in before for w in s))):
                 out.append(i)
+            if last and Path(last[0]).name == "sftp" and (i := _copy_out("sftp", ["-b", "-", *last[1:]])):
+                out.append(i)
+            # tar c . | ssh host 'cat > x'
+            if last and Path(last[0]).name == "ssh" and re.search(r"\bcat\s*>|\btee\b|\bdd\b|\btar\s+-?\w*x|\bpsql\b|\bmysql\b", (to := _ssh(last[1:]))[1]) and (h := _machine(to[0])) is not None:
+                out.append(Intent("upload", h, "execute", how="ssh"))
     except ValueError:  # an open quote: read it line by line, as well as it goes
         segs = [ln.split() for ln in re.split(r"[\n;]|&&|\|\|?", command) if ln.strip()]
     for raw in segs:
@@ -663,6 +827,8 @@ def of_command(command: str, depth: int = 0, runs: bool = False) -> list[Intent]
             if a in (">", ">>") or exe == "tee":
                 text = printed if printed else " ".join(seg[1:seg.index(a)]) if a in (">", ">>") else ""
                 out += of_file(b, text, depth + 1, a == ">" and bool(printed))
+        if exe == "sftp" and any(t.startswith("<") for t in seg):
+            seg = [seg[0], "-b", "-", *seg[1:]]  # its commands come from a file or a text
         cut = next((i for i, t in enumerate(seg) if re.fullmatch(r"[<>&|]*[<>][<>&|]*", t)), len(seg))
         if cut < len(seg) and cut > 1 and seg[cut - 1].isdigit():
             cut -= 1  # the 2 of 2>&1
@@ -735,7 +901,7 @@ def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[I
                 line = re.sub(r"^\s*[@+-]+", "", line)
             if not name.lower().endswith((".sh", ".bash", ".zsh")):  # JSON and YAML put quotes around a command
                 line = re.sub(r"^\s*(?:-\s+)?(?:run:|\"[\w:-]+\":)?\s*[\"|>]?\s*", "", line).rstrip("\",")
-            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel|gsutil|s3cmd|s5cmd|ossutil|aliyun|coscmd|coscli|obsutil|tosutil|azcopy|git\s|gist|wget|\bnc\b|psql|mysql|mariadb|mongo|redis-cli|dropdb|bypy|pcs", line, re.I) or is_script and sub.search(line):
+            if re.search(r"vercel|netlify|wrangler|fly|railway|firebase|surge|heroku|gh-|ngrok|cloudflared|curl|gcloud|\baz\b|\baws\b|deploy|supabase|\beas|docker|tunnel|gsutil|s3cmd|s5cmd|ossutil|aliyun|coscmd|coscli|obsutil|tosutil|azcopy|git\s|scp|rsync|sftp|\bssh\b|rclone|kubectl|helm|\boc\b|alembic|flyway|liquibase|knex|sequelize|typeorm|prisma|migrate|dbmate|goose|artisan|manage\.py|\brails\b|\brake\b|ecto\.|diesel|sqlx|gist|wget|\bnc\b|psql|mysql|mariadb|mongo|redis-cli|dropdb|bypy|pcs", line, re.I) or is_script and sub.search(line):
                 got = of_command(line, depth + 1)
                 out += [replace(i, stage="prepare", asset=asset) for i in got if i.target and i.action in ACTIONS]
                 out += [Intent("calls", i.asset, "prepare", asset) for i in got if i.asset and not i.target and is_script]
@@ -901,7 +1067,7 @@ class Scripts:
         if action == "write":
             self.to.pop(asset, None)
             self.kids.pop(asset, None)
-        elif target or action in ("push", "destroy", "upload", "share"):  # also what it does to an unknown place: the one who starts it does that
+        elif target or action in ACTIONS:  # also what it does to an unknown place: the one who starts it does that
             (self.kids if action == "calls" else self.to).setdefault(asset, {})[target if action == "calls" else (action, target)] = True
 
     def goes_to(self, asset: str) -> list[tuple[str, str]]:

@@ -78,6 +78,9 @@ def arguments(p) -> None:
             new = [(f, fp) for f, fp in found if fp not in known]
             for f, fp in new:
                 print(f"[{f.severity.name}] {f.rule}  {f.file}:{f.line}  {f.evidence}  指纹 {fp}")
+            if not found and not a.history and not credential_vault.anything_in(a.path):
+                print("没有内容可检查，不表示没有密钥：这个路径下没有文件，或文件都是空的。核对路径")
+                return 0
             print(f"发现 {len(new)} 处" + (f"，基线忽略 {len(found) - len(new)} 处" if known else ""))
             if skipped:
                 print(f"没有扫描 {len(skipped)} 个文件（大于 2 MB、二进制或无法读取），例如 {'、'.join(map(printable, skipped[:3]))}")

@@ -8,8 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pty
-import select
 import subprocess
 import sys
 import tempfile
@@ -17,6 +15,8 @@ import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from tool_testing.typed_answers import at_terminal  # a step that a person does in a terminal
 
 TOOLS = Path(__file__).resolve().parents[1]
 FOUND = {tomllib.loads(p.read_text("utf-8"))["project"]["name"]: p.parent for d in ("frameworks", "packages") for p in sorted((TOOLS / d).glob("*/pyproject.toml"))}
@@ -46,31 +46,6 @@ def must(cmd: list, **more) -> str:
     if r.returncode:
         raise RuntimeError(f"{' '.join(map(str, cmd))[:300]}\n{(r.stdout + r.stderr)[-3000:]}")
     return r.stdout
-
-
-def at_terminal(cmd: list, answers: list[str], cwd: Path, env: dict) -> subprocess.CompletedProcess:
-    """A step that a person does in a terminal: each question gets the next answer."""
-    pid, fd = pty.fork()
-    if not pid:
-        os.chdir(cwd)
-        os.execve(str(cmd[0]), [str(c) for c in cmd], env)
-    out, new, left, limit = b"", b"", list(answers), time.time() + 60
-    while time.time() < limit:
-        if not select.select([fd], [], [], 1)[0]:
-            continue
-        try:
-            more = os.read(fd, 4096)
-        except OSError:  # Linux says so at the end
-            break
-        if not more:
-            break
-        out, new = out + more, new + more
-        if left and new.rstrip().endswith("：".encode()):
-            os.write(fd, (left.pop(0) + "\n").encode())
-            new = b""
-    else:
-        os.kill(pid, 9)
-    return subprocess.CompletedProcess(cmd, os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), out.decode("utf-8", "replace"), "")
 
 
 # The people of the examples. In a company, a person registers them in a terminal: reviewer-directory add

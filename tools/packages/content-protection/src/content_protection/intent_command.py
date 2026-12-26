@@ -6,7 +6,7 @@ from pathlib import Path
 from conversation_records import conversation_sessions, gateway_log_import
 from inspection_runtime.data_types import printable
 from human_approval import reviewers
-from security_policies import generated_code_inspection, tool_call_intent
+from security_policies import generated_code_inspection, repository_files, tool_call_intent
 
 
 def arguments(p) -> None:
@@ -14,6 +14,7 @@ def arguments(p) -> None:
     x = s.add_parser("check", help="判断一条命令")
     x.add_argument("norms", type=Path)
     x.add_argument("text", help="命令全文")
+    x.add_argument("--folder", type=Path, help="在哪个目录运行。写了就读那里的 Makefile、package.json、Git 和 rclone 配置")
     x = s.add_parser("import", help="导入 AI 网关的日志（JSON 行）")
     x.add_argument("norms", type=Path)
     x.add_argument("log", type=Path)
@@ -38,12 +39,23 @@ def arguments(p) -> None:
     def run(a) -> int:
         if a.action == "check":
             norms, code = tool_call_intent.Norms.load(a.norms), 0
-            found = tool_call_intent.of_command(a.text)
+            if not a.text.strip():
+                raise ValueError("命令是空的，没有内容可检查。把命令全文写成一个参数，例如 content-protection intent check norms.yaml 'git push origin main'")
+            found = [i for i in tool_call_intent.of_command(a.text) if i.action in tool_call_intent.ACTIONS]
             for i in found:
                 v, nid, guide = norms.judge(i)
                 code = max(code, tool_call_intent.VERDICTS.index(v))
                 print(f"{v}  {i.action} → {i.target or '目标不明'}  阶段 {i.stage}  {nid}  {guide}")
-            if not found:
+            for e in repository_files.seen("Bash", {"command": a.text}, a.folder, norms) if a.folder else []:  # what stands in the files of this folder
+                if not any((e["action"], e["target"]) == (i.action, tool_call_intent.shown(i.target)) for i in found):
+                    found.append(e)
+                    code = max(code, tool_call_intent.VERDICTS.index(e["verdict"]))
+                    print(f"{e['verdict']}  {e['action']} → {e['target'] or '无法判断'}  来自 {printable(e['asset'])}")
+            behind = [i.asset for i in tool_call_intent.of_call("Bash", {"command": a.text}, True) if i.stage == "execute" and i.asset and i.action not in tool_call_intent.ACTIONS]
+            if behind and not a.folder:
+                code = max(code, tool_call_intent.VERDICTS.index("warn"))
+                print(f"warn  无法判断：{'、'.join(map(printable, behind))} 做什么写在仓库的文件里。加 --folder <仓库目录> 再运行一次")
+            elif not found:
                 print("没有识别出受规范约束的动作")
             return code
         if a.action == "import":

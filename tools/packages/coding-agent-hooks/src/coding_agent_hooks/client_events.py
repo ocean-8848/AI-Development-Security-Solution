@@ -1,10 +1,12 @@
 """Claude Code and Codex hook. Scans a component before an agent installs, writes or loads it."""
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import re
 import sys
+import traceback
 import unicodedata
 from pathlib import Path
 
@@ -13,12 +15,19 @@ from inspection_runtime.changed_lines import parse_diff
 from inspection_runtime.data_types import printable
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.shell_syntax import SHELLS, inline_code, segments, strip_wrappers
-from inspection_runtime.state_store import emit
+from inspection_runtime import result_outlet
+from inspection_runtime.state_store import Audit, emit, new_id, today
 from security_policies import coding_rules, generated_code_inspection, instruction_files
+from security_policies.redaction import redact_sensitive
 from .other_tools import components
 
 _SKILL = r"\.(?:claude|agents|codex)/skills(?:/|$)"
 _CONFIG = r"(?:^|/)\.mcp\.json$|(?:^|/)\.claude\.json$|\.codex/(?:config\.toml|hooks\.json)$|\.claude/settings(?:\.local)?\.json$"
+# Files that decide what runs without anybody at the keyboard, and files that decide what this hook and the client may do. A change of them is asked for, also when it is right.
+_PIPELINE = re.compile(r"(?:^|/)(?:\.gitlab-ci\.ya?ml|\.gitlab/ci/.+|\.github/(?:workflows|actions)/.+|jenkinsfile[\w.-]*|\.circleci/.+|azure-pipelines[\w.-]*\.ya?ml|bitbucket-pipelines\.ya?ml|\.drone\.ya?ml|"
+                       r"\.buildkite/.+|\.travis\.ya?ml|\.woodpecker(?:\.ya?ml|/.+)|cloudbuild\.ya?ml|\.tekton/.+|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|\.husky/.+|\.git/hooks/.+|codeowners)$", re.I)
+_CONTROLS = re.compile(r"(?:^|/)(?:managed-settings(?:\.d/.+|\.json)|managed-mcp\.json|managed_config\.toml|hooks/(?:hooks|codex)\.json|"
+                       r"\.(?:cursor|gemini|codex)/(?:hooks|settings)\.json)$|/library/managed preferences/|/claudecode/|/etc/(?:claude-code|codex)/", re.I)
 _STATE = r"(?:^|/)\.adss(?:/|$)"
 # Case-insensitive: macOS and Windows file systems are, so .ADSS/lock.json is the same file as .adss/lock.json.
 PROTECTED = re.compile("|".join([_SKILL, _CONFIG, _STATE]), re.I)
@@ -26,7 +35,7 @@ _MENTIONS_STATE = re.compile(r"(?<![\w-])\.adss(?![\w-])", re.I)  # any mention,
 # `tool-gateway` and `tool_gateway` are the command and the module.
 _GATE_SELF_APPROVE = re.compile(r"(?:\btool[-_]gateway\b(?!\s+shared-mcp)[\s\S]{0,120}?)"
                                 r"[\s\S]{0,80}?\b(?:approve|pin|resume|store-empty|(?<!-)task)\b|"
-                                r"\bcomponent[-_]trust\b[\s\S]{0,120}?--accept-risk", re.I)
+                                r"\bcomponent[-_]trust\b[\s\S]{0,120}?--accept-risk|\bcoding[-_]agent[-_]hooks\b[\s\S]{0,120}?--dispute", re.I)
 # Code that imports these packages and calls a step that needs a person. The step asks who it is as well; this only says no earlier. Names that are put together
 # from pieces, code in a file that is started later and compiled code are not seen here: see handbook P03.
 _PACKAGES = r"(?:tool_gateway|execution_control|human_approval|nonhuman_identity|incident_response|credential_management|content_protection|ai_asset_registry|component_trust|action_verification|" \
@@ -79,6 +88,16 @@ def _is_state(path: str, cwd: Path) -> bool:
 
 def _protected(path: str, cwd: Path) -> bool:
     return any(PROTECTED.search(v) for v in _views(path, cwd)) or _is_state(path, cwd)
+
+
+def _watched(path: str, cwd: Path) -> str:
+    """Why a person has to look at a change of this file, or "". """
+    views = _views(path, cwd)
+    if any(_CONTROLS.search(v) for v in views):
+        return f"修改控制 Agent 的设置：{printable(Path(path).name, 80)}。它决定 Hook 和权限是否生效。确认没有关闭检查，托管设置应当由管理员通过设备管理下发"
+    if any(_PIPELINE.search(v) for v in views):
+        return f"修改流水线或提交时自动运行的文件：{printable(Path(path).name, 80)}。合并后它会在没有人看着的时候带着密钥运行。确认新增的步骤、镜像和密钥是你要的"
+    return ""
 
 
 def _resolve(p: str, cwd: Path) -> Path:
@@ -150,6 +169,16 @@ def check_bash(command: str, cwd: Path, depth: int = 0) -> list[tuple]:
                 writes = words[0] in ("clone", "submodule")
             if writes:
                 targets += words if exe in ("tee", "sed", "perl") else words[-1:]
+        if exe in ("rm", "unlink", "truncate", "patch", "yq", "dd") and (exe != "yq" or any(re.fullmatch(r"-\w*i\w*|--inplace", a) for a in args)):
+            targets += [w.removeprefix("of=") for w in words]
+        if exe in ("cp", "mv", "ln", "rsync", "install", "ditto") and len(words) > 1:
+            into = _resolve(words[-1], cwd)
+            if (into.is_dir() or words[-1].endswith("/")) and Path(os.path.normpath(into)).is_relative_to(cwd):  # into a folder: the name comes from the source
+                targets += [str(into / Path(w).name) for w in words[:-1]]
+            targets += words[:-1] if exe == "mv" else []
+        if _INTERPRETERS.match(exe) and re.search(r"write|['\"][wa]\+?['\"]|dump|unlink|remove|rename|\s-i", " ".join(args)):  # its code can write, and names one of these files
+            targets += re.findall(r"[\w@.~/-]+", " ".join(args))
+        actions += [("ask", why) for why in dict.fromkeys(_watched(t, cwd) for t in targets) if why]
         hit = [t for t in targets if _protected(t, cwd)]
         if not hit and _protected(str(cwd) + "/", cwd) and exe in ("git", "cp", "mv", "unzip", "tar", "curl", "wget", "rsync"):
             hit = [str(cwd)] if exe != "git" or words[:1] == ["clone"] else []
@@ -239,6 +268,8 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
                 if _DISABLE_GUARDS.search(_fold(text)):
                     return "deny", f"修改 Agent 配置：{Path(full).name}。新内容关闭 Hook 或权限确认"
                 actions.append(("ask", f"修改 Agent 配置：{Path(full).name}。确认其中没有新增的 MCP、Hook 或权限放宽"))
+            elif why := _watched(path, cwd):
+                actions.append(("ask", why))
             rule = any(instruction_files.kind_of(v) == "rule" for v in views)
             if (rule or any(re.search(_SKILL, v, re.I) for v in views)) and text:
                 kind = "rule" if rule else "doc" if full.lower().endswith((".md", ".txt")) else "script"
@@ -316,6 +347,18 @@ def after_write(event: dict) -> str | None:
     return coding_rules.message(d, found)
 
 
+def note_actions(event: dict) -> None:
+    """Which place a command sends something to, or which data it deletes, with the Makefile, the scripts and the settings of git and rclone of this folder. A gateway cannot read those.
+    It is written down and nothing is stopped. TOOL_CALL_NORMS names the file with the norms of the company; without it only what nobody can read is written down."""
+    if event.get("tool_name") != "Bash":
+        return
+    from security_policies import repository_files, tool_call_intent
+    norms = tool_call_intent.Norms.load(Path(name)) if (name := os.environ.get("TOOL_CALL_NORMS")) else None
+    for e in repository_files.seen("Bash", event.get("tool_input") or {}, Path(event.get("cwd") or "."), norms):
+        if e["finding"] in ("violation", "unclear"):
+            emit("tool_action", "hook", **e, account=getpass.getuser(), day=today().isoformat(), session=str(event.get("session_id", ""))[:80])
+
+
 _SEEN = "CREATE TABLE IF NOT EXISTS hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))"
 
 
@@ -363,26 +406,102 @@ def main(client: str, llm: str) -> int:
             if msg := (after_write if name == "PostToolUse" else before_stop)(event):
                 print(json.dumps({"decision": "block", "reason": "ADSS：" + msg}, ensure_ascii=False))
             return 0
-        if name != "PreToolUse" or not (d := decide(event, llm)) or d[0] == "allow":
+        if name != "PreToolUse":
+            return 0
+        d = decide(event, llm)
+        try:
+            note_actions(event)
+        except Exception as e:  # noqa: BLE001 - it only writes down; the check above has its answer
+            _fault(e, client, "note_actions", "continue")
+        if not d or d[0] == "allow":
             return 0  # no decision: the normal permission flow continues
         decision, reason = d
-        if client == "codex":
+        if client == "codex" and decision == "ask":
             decision = "deny"  # Codex does not support "ask"; it would let the call run
+            reason += "\nCodex 不能在这里询问你，所以没有执行。让 Agent 把改动写成补丁文件或列出命令，由你看过后在自己的编辑器或终端中完成"
+        number = new_id("HK")
         # The reason can hold a path or a title, never the command: that is what somebody works on
-        emit("hook_decision", "hook", decision=decision, tool=str(event.get("tool_name", ""))[:80], reasons=[printable(x, 160) for x in reason.split("\n")][:10],
+        emit("hook_decision", "hook", id=number, decision=decision, tool=str(event.get("tool_name", ""))[:80], reasons=[printable(x, 160) for x in reason.split("\n")][:10],
              client=client, session=str(event.get("session_id", ""))[:80])
+        reason += f"\n认为这是误报：在自己的终端中运行 coding-agent-hooks --dispute {number} --note <为什么>。安全团队会看到并修改规则，这一次不会自动放行"
         print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": decision,
                                                  "permissionDecisionReason": "ADSS：" + reason}}, ensure_ascii=False))
         return 0
-    except Exception as e:  # fail closed: exit code 2 blocks the call in both clients
+    except Exception as e:  # noqa: BLE001 - what went wrong in the check itself is no judgement about the call
+        if name == "SessionStart":
+            print(f"ADSS 启动时的检查没有完成：{_fault(e, client, name, 'continue')}", file=sys.stderr)
+            return 2
         if name in ("PostToolUse", "Stop"):  # nothing left to block, and blocking Stop would never end. The merge request audit checks the code again
-            print(f"ADSS 编码规范检查没有完成：{type(e).__name__}: {e}", file=sys.stderr)
+            print(f"ADSS 编码规范检查没有完成：{_fault(e, client, name, 'continue')}", file=sys.stderr)
             return 1
-        print(f"ADSS Hook 出错，已阻断：{type(e).__name__}: {e}", file=sys.stderr)
+        return _broken(e, client, name)
+
+
+# ---------- the check itself does not work ----------
+
+ON_FAULT = ("block", "ask", "continue")
+
+
+def _fault(e: Exception, client: str, name: str | None, mode: str) -> str:
+    """Write it down for the people who run the tool, and say in one line where."""
+    number, at = new_id("HF"), next((f"{Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__))), "")
+    what = printable(f"{type(e).__name__}: {e}", 300)
+    log = os.path.join(os.environ.get("ADSS_HOME") or str(Path.home() / ".adss"), "audit.jsonl")
+    try:
+        emit("hook_fault", "hook", id=number, error=type(e).__name__, detail=printable(redact_sensitive(str(e))[0], 300), at=at, client=client, during=str(name or "")[:40], mode=mode, account=getpass.getuser())
+        return f"{what}（{at}）。日志：{log}，编号 {number}"
+    except Exception as x:  # noqa: BLE001 - a full disk must not hide the first error
+        return f"{what}（{at}）。日志也写不进去：{log}，{type(x).__name__}"
+
+
+def _broken(e: Exception, client: str, name: str | None) -> int:
+    """HOOK_ON_FAULT, from the managed settings, says what happens to a call that could not be checked. `block` is the default: a call that breaks the hook on purpose must not be
+    the way around it. `ask` leaves it to the person; Codex cannot ask, so there it blocks. `continue` goes on with the normal permissions of the client, and says so."""
+    mode = os.environ.get("HOOK_ON_FAULT", "block")
+    mode = "block" if mode not in ON_FAULT or client == "codex" and mode == "ask" else mode
+    said = f"安全检查工具自身出了故障，这不是对你的操作的判定。{_fault(e, client, name, mode)}"
+    if mode == "block" or name != "PreToolUse":
+        print(f"ADSS：{said}\n没有检查过，所以没有执行。下一步：在自己的终端中运行 coding-agent-hooks --help 确认工具能启动，再把编号交给管理员；急用时由你本人在自己的终端中执行。"
+              "管理员可以用 HOOK_ON_FAULT 改变故障时的处理", file=sys.stderr)
         return 2
+    if mode == "ask":
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "ask", "permissionDecisionReason": f"ADSS：{said}\n这一步没有检查过，由你决定是否执行"}}, ensure_ascii=False))
+    else:
+        print(json.dumps({"systemMessage": f"ADSS：{said}\n这一步没有检查过，按客户端自己的权限设置继续"}, ensure_ascii=False))
+    return 0
+
+
+# ---------- "this is wrong" ----------
+
+def dispute(number: str, note: str) -> int:
+    """The developer says that a decision was wrong. It is an entry in the log, an alert for the security team (UC-42) and a result for the outlet of the company. It allows nothing."""
+    entries = Audit().read()
+    found = next((e for e in reversed(entries) if e.get("event") == "hook_decision" and e.get("id") == number), None)
+    if not found:
+        raise ValueError(f"没有编号为 {printable(number, 40)} 的判定。编号在拦截提示的最后一行，以 HK- 开头。要在同一台电脑、同一个账号下运行")
+    if not note.strip():
+        raise ValueError("用 --note 写一句为什么这是误报。不要粘贴密钥或客户数据")
+    if any(e.get("event") == "hook_disputed" and e.get("id") == number for e in entries):
+        print(f"{number} 已经登记过，等待安全团队处理")
+        return 0
+    about = str(next(iter(found.get("reasons") or []), "")).partition("：")[0]
+    text = printable(redact_sensitive(note)[0], 300)
+    emit("hook_disputed", "hook", id=number, about=about, reasons=found.get("reasons"), decision=found.get("decision"), tool=found.get("tool"), note=text, account=getpass.getuser())
+    result_outlet.publish(lambda: result_outlet.envelope(number, "coding-agent-hooks", number, "review", [
+        {"id": result_outlet.finding_id("coding-agent-hooks", number, "dispute"), "rule": "hook-dispute", "severity": "LOW", "title": f"开发者认为这是误报：{about}。{text}", "file": "", "line": 0,
+         "control": "", "owner": "", "owner_from": "", "source": "person"}], covered=()))
+    print(f"已登记 {number}。安全团队会在告警 UC-42 中看到。这一次没有放行：急用时由你本人在自己的终端中执行")
+    return 0
 
 
 def arguments(p) -> None:
-    p.add_argument("--client", choices=["claude", "codex"], required=True)
+    p.add_argument("--client", choices=["claude", "codex"], help="由哪个客户端调用；事件从标准输入读取")
+    p.add_argument("--dispute", metavar="编号", help="登记：这次拦截或询问是误报。由本人在自己的终端中运行")
+    p.add_argument("--note", default="", help="为什么是误报")
     llm_option(p)
-    p.set_defaults(fn=lambda a: main(a.client, a.llm))
+
+    def go(a) -> int:
+        if bool(a.client) == bool(a.dispute):
+            p.error("--client 和 --dispute 要写其中一个")
+        return dispute(a.dispute, a.note) if a.dispute else main(a.client, a.llm)
+    p.set_defaults(fn=go)

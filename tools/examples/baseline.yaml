@@ -6,6 +6,7 @@ network_allow: [github.com, npm.corp.example.com, pypi.corp.example.com]   # 公
 mcp_urls: ["https://mcp.corp.example.com/*"]
 marketplaces: [example-corp/agent-skills]
 coding_standard: default                            # 写入 Claude Code 托管配置的 claudeMd。default 是工具自带的规范；公司自己的文件写路径，从本文件所在的目录算起
+hook_on_fault: block                                # Hook 自己出错时：block 阻断（默认，因为攻击者可以故意让检查出错）、ask 由本人决定、continue 按客户端自己的权限继续
 plugins:                                            # 强制启用。写完代码后的检查和评审 Skill 在这个插件中
   - {name: adss, marketplace: corp-security, url: "https://gitlab.corp.example.com/security/agent-plugins.git"}
 packages:                                           # npm、pip、Homebrew 的全机配置：公司镜像、冷静期、不运行安装脚本。员工和项目能改 npm 和 pip 的配置，所以还要在网络上拒绝公共仓库

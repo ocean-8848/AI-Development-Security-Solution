@@ -81,13 +81,25 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-38": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
         "UC-39": [{"event": "secret_disabled", "component": "secrets", "time": at(1), "secret": f"s{i}", "account": "501:zhang"} for i in range(5)],
         "UC-40": [{"event": "mr_audit", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "needs_person", "unfinished": True}],
-        "UC-70": [{"event": "passphrase_reset", "component": "people", "time": at(1), "user": "boss", "by": "boss", "how": "recovery_code"}],
-        "UC-71": [{"event": "task_identity_used", "component": "people", "time": at(1), "task": "nightly", "unexpected": ["机器"]}],
-        "UC-72": [{"event": "endpoint_unread", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "reason": "长期有位置没有读到"}],
+        "UC-41": [{"event": "tool_action", "component": "hook", "time": at(i), "account": "zhang", "day": "2026-12-26", "action": "script", "asset": "make:x", "finding": "unclear"} for i in (3, 2, 1)],
+        "UC-42": [{"event": "hook_disputed", "component": "hook", "time": at(1), "id": "HK-1", "about": "修改流水线"}],
+        "UC-43": [{"event": "passphrase_reset", "component": "people", "time": at(1), "user": "boss", "by": "boss", "how": "recovery_code"}],
+        "UC-44": [{"event": "task_identity_used", "component": "people", "time": at(1), "task": "nightly", "unexpected": ["机器"]}],
+        "UC-45": [{"event": "endpoint_unread", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "reason": "长期有位置没有读到"}],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():
         assert fired(event_detection.run(events=ev)) == {uc}, uc
+
+
+def test_what_cannot_be_judged_is_one_alert_for_a_person_and_a_day():
+    event = lambda n, **more: {"event": "intent", "component": "intent", "time": at(n), "subject": "员工-1", "day": "2026-12-26", "stage": "execute", "finding": "unclear", "verdict": "warn", "target": ""} | more
+    ours = lambda ev: [a for a in event_detection.run(events=ev) if a["rule"] == "UC-41"]
+    assert not ours([event(2), event(1)]), "two are no alert"
+    assert not ours([event(n, verdict="allow") for n in range(9, 0, -1)]), "a plain git push, which the norms let through"
+    assert not ours([event(n, subject=f"员工-{n}") for n in range(9, 0, -1)]), "nine people with one each"
+    (a,) = ours([event(n) for n in range(30, 0, -1)])
+    assert a["severity"] == "low" and a["count"] == 30, "thirty events are one alert"
 
 
 # ---------- K17 ----------
