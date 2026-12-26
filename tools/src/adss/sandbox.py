@@ -62,7 +62,7 @@ class Result:
     git: list[tuple[str, str]] = field(default_factory=list)  # (file, setting) that the host's own git would run; setting "": only a new repository
 
 
-def seatbelt(root: Path, port: int) -> str:
+def seatbelt(root: Path, port: int, cred: int = 0) -> str:
     """Default deny for writes, home directories and network. System libraries stay readable: programs need them."""
     home = Path.home().resolve()
     q = lambda p: '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -78,7 +78,7 @@ def seatbelt(root: Path, port: int) -> str:
                       # The canaries and the folders that hold them cannot be changed, renamed or given back their old access time.
                       f"(deny file-write* {' '.join(f'(literal {q(root / 'home' / rel)}) (literal {q((root / 'home' / rel).parent)})' for rel in CANARY_FILES.values())})",
                       '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))',
-                      f'(allow network-outbound (remote ip "localhost:{port}"))'])
+                      *[f'(allow network-outbound (remote ip "localhost:{p}"))' for p in (port, cred) if p]])
 
 
 def docker_user() -> str:
@@ -98,14 +98,15 @@ def _hardened(name: str, net: str, memory: str = "512m") -> list[str]:
 _INIT = '"$@"; c=$?; while set -- /proc/[0-9]*; [ $# -gt 1 ]; do sleep 0.2; done; exit $c'
 
 
-def docker_args(root: Path, port: int, name: str, env: dict[str, str], net: str = "none") -> list[str]:
-    """Arguments up to the command. `net` is "none", or the network of the relay container: also without any interface but loopback."""
+def docker_args(root: Path, port: int, name: str, env: dict[str, str | None], net: str = "none") -> list[str]:
+    """Arguments up to the command. A variable that is None comes from the environment of the docker client: arguments are visible to every user. `net` is "none", or the network of the relay container: also without any interface but loopback."""
     return [*_hardened(name, net), "--ulimit", f"fsize={DISK_MAX}", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-v", f"{root}:/box:rw", "-w", "/box/work",
-            *[x for k, v in env.items() for x in ("-e", f"{k}={v}")], "--entrypoint", "/bin/sh", IMAGE, "-c", _INIT, "adss"]
+            *[x for k, v in env.items() for x in ("-e", k if v is None else f"{k}={v}")], "--entrypoint", "/bin/sh", IMAGE, "-c", _INIT, "adss"]
 
 
 # The container has no network, so without help its connection attempts would fail unseen. The relay container shares its loopback, listens there
 # as the proxy, and passes each connection over a Unix socket to the recording proxy on the host. Only the relay sees that socket.
+# Arguments: pairs of a socket and a port. The second pair, when there is one, leads to the credential proxy (K15) and nowhere else.
 _RELAY = """
 import asyncio, sys
 async def pump(a, b):
@@ -115,9 +116,9 @@ async def pump(a, b):
         b.write_eof()
     except OSError:
         pass
-async def one(r, w):
+async def one(path, r, w):
     try:
-        ur, uw = await asyncio.open_unix_connection('/ctl/s')
+        ur, uw = await asyncio.open_unix_connection(path)
         await asyncio.gather(pump(r, uw), pump(ur, w))
         uw.close()
     except OSError:
@@ -125,9 +126,10 @@ async def one(r, w):
     w.close()
 async def main():
     (await asyncio.open_unix_connection('/ctl/s'))[1].close()
-    s = await asyncio.start_server(one, '127.0.0.1', int(sys.argv[1]))
+    a = sys.argv[1:]
+    s = [await asyncio.start_server(lambda r, w, p='/ctl/' + n: one(p, r, w), '127.0.0.1', int(port)) for n, port in zip(a[::2], a[1::2])]
     open('/ctl/ready', 'w').close()
-    await s.serve_forever()
+    await asyncio.gather(*(x.serve_forever() for x in s))
 try:
     asyncio.run(main())
 finally:
@@ -136,12 +138,12 @@ finally:
 
 
 class _Relay:
-    def __init__(self, ctl: Path, port: int):
+    def __init__(self, ctl: Path, port: int, cred: int = 0):
         """Raises SandboxError when Docker cannot start a container. `ready` is False when the relay itself does not work (an image without Python)."""
         self.name = f"adss-net-{secrets.token_hex(4)}"
         self.ready = False
         try:
-            p = subprocess.run([*_hardened(self.name, "none", "128m"), "-d", "-v", f"{ctl}:/ctl:rw", "--entrypoint", "python3", IMAGE, "-c", _RELAY, str(port)],
+            p = subprocess.run([*_hardened(self.name, "none", "128m"), "-d", "-v", f"{ctl}:/ctl:rw", "--entrypoint", "python3", IMAGE, "-c", _RELAY, "s", str(port), *(["c", str(cred)] if cred else [])],
                                capture_output=True, text=True, errors="replace", timeout=600)
             if p.returncode and "python3" not in p.stderr:
                 raise SandboxError(f"Docker 不能启动容器：{printable((p.stderr.strip().splitlines() or [''])[0], 300)}")
@@ -458,6 +460,31 @@ class _Recorder(egress.Proxy):
             self.tasks.discard(task)
 
 
+async def _forward(path: str, port: int, sent: bytearray) -> asyncio.Server:
+    """A socket for the relay that leads to one port of this host: the credential proxy. That one checks and records each request itself.
+    `sent` gets the bytes of the program, to look for canaries, and at most one byte over the limit."""
+    async def pump(r, w, keep=False):
+        try:
+            while data := await r.read(65536):
+                if keep:
+                    sent.extend(data[:max(0, OUTPUT_MAX + 1 - len(sent))])
+                w.write(data)
+                await w.drain()
+            w.write_eof()
+        except OSError:
+            pass
+
+    async def one(r, w):
+        try:
+            ur, uw = await asyncio.open_connection("127.0.0.1", port)
+            await asyncio.gather(pump(r, uw, True), pump(ur, w))
+            uw.close()
+        except OSError:
+            pass
+        w.close()
+    return await asyncio.start_unix_server(one, path)
+
+
 class _Output(threading.Thread):
     """Reads one output stream to its end, so that the program never waits; keeps the first OUTPUT_MAX bytes."""
 
@@ -500,15 +527,17 @@ def _delete(root: Path) -> None:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = None, timeout: float = 60, keep: bool = False, agent: str = "sandbox") -> Result:
-    """Run on a copy of `workdir`. Changes stay in the copy; with keep, the caller removes `root`."""
+def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = None, timeout: float = 60, keep: bool = False, agent: str = "sandbox",
+        cred: tuple[int, str] | None = None) -> Result:
+    """Run on a copy of `workdir`. Changes stay in the copy; with keep, the caller removes `root`.
+    cred: (port on this host, short K12 token) of a credential proxy. The program gets ADSS_CRED_URL and ADSS_CRED_TOKEN, and no secret."""
     kind = backend()
     if kind not in ("docker", "seatbelt"):
         raise SandboxError(f"未知的沙箱后端：{kind}")
     root = Path(tempfile.mkdtemp(prefix="adss-box-")).resolve()
     done = False
     try:
-        res = _run(kind, root, cmd, workdir, allow, timeout, agent)
+        res = _run(kind, root, cmd, workdir, allow, timeout, agent, cred)
         done = True
     finally:
         if not (keep and done):
@@ -518,7 +547,8 @@ def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = N
     return res
 
 
-def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: list[str] | None, timeout: float, agent: str) -> Result:
+def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: list[str] | None, timeout: float, agent: str,
+         cred: tuple[int, str] | None = None) -> Result:
     home, work = root / "home", root / "work"
     home.mkdir()
     (root / "tmp").mkdir()
@@ -526,19 +556,22 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
     canaries = _canaries(home)
     gaps: list[str] = []
     log: list[dict] = []
+    sent = bytearray()
     token = secrets.token_hex(16)
     name = f"adss-{secrets.token_hex(4)}"
     loop = asyncio.new_event_loop()
     proxy = _Recorder(egress.Config({agent: egress.Rule(allow or [])}, {token: agent}), log)
     threading.Thread(target=loop.run_forever, daemon=True).start()
     wait = lambda task: asyncio.run_coroutine_threadsafe(task, loop).result(10)
-    ctl = relay = p = watch = None
+    ctl = relay = p = watch = bridge = None
     started, start = False, time.time()
     try:
         if kind == "docker":
             port = 3128
             ctl = Path(tempfile.mkdtemp(prefix="adss-ctl-")).resolve()
             wait(proxy.start_unix(str(ctl / "s")))
+            if cred:
+                bridge = wait(_forward(str(ctl / "c"), cred[0], sent))
             if os.getuid() == 0:  # the container runs as nobody; it alone may use the directory
                 theirs = {str(home / rel) for rel in CANARY_FILES.values()}  # canaries stay root's: the container reads them but cannot reset their times
                 for d, _, fs in [*os.walk(root), *os.walk(ctl)]:
@@ -548,7 +581,7 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
                 for x in theirs:
                     os.chmod(x, 0o644)
             root.chmod(0o700)
-            relay = _Relay(ctl, port)
+            relay = _Relay(ctl, port, cred[0] if cred else 0)
             if not relay.ready:
                 gaps.append("联网尝试没有记录：转发程序没有启动（镜像中要有 python3，Docker 要在本机运行）")
         else:
@@ -559,13 +592,16 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
                "TMPDIR": str(inside / "tmp"),
                "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DEPLOY_TOKEN": canaries["env"],
                **{k: url for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY")}}
+        if cred:  # the credential proxy is reached directly, not through the egress proxy
+            env |= {"ADSS_CRED_URL": f"http://127.0.0.1:{cred[0]}", "ADSS_CRED_TOKEN": cred[1], "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
         if kind == "docker":
             env.pop("PATH")
             # The Docker client adds the proxy settings of its own configuration, with their passwords, for every name that is not set here.
-            env |= {"all_proxy": url, "FTP_PROXY": url, "ftp_proxy": url, "NO_PROXY": "", "no_proxy": ""}
-            full, env_run = docker_args(root, port, name, env, f"container:{relay.name}" if relay.ready else "none") + cmd, dict(os.environ)
+            env |= {"all_proxy": url, "FTP_PROXY": url, "ftp_proxy": url} | {k: env.get(k, "") for k in ("NO_PROXY", "no_proxy")}
+            given = {"ADSS_CRED_TOKEN": env["ADSS_CRED_TOKEN"]} if cred else {}
+            full, env_run = docker_args(root, port, name, env | dict.fromkeys(given), f"container:{relay.name}" if relay.ready else "none") + cmd, {**os.environ, **given}
         else:
-            full, env_run = ["sandbox-exec", "-p", seatbelt(root, port), *cmd], env
+            full, env_run = ["sandbox-exec", "-p", seatbelt(root, port, cred[0] if cred else 0), *cmd], env
         before = _snapshot(root)
         watch = _CanaryWatch(home)
         start, code = time.time(), None
@@ -596,6 +632,8 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
         if relay:
             direct = relay.direct() if started and relay.ready else 0
             relay.close()
+        if bridge:
+            loop.call_soon_threadsafe(bridge.close)
         try:
             wait(proxy.stop())
         finally:
@@ -624,6 +662,9 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
     search = _Search(canaries)
     for s in streams:
         search.feed(bytes(s.data) + b"\n")
+    search.feed(bytes(sent) + b"\n")
+    if len(sent) > OUTPUT_MAX or cred and kind != "docker":
+        gaps.append("发给凭证代理的内容没有全部检查是否含诱饵")
     for e in log:
         search.feed(e["raw"].encode("latin-1") + b"\n")
     search.feed("\n".join(changed).encode("utf-8", "surrogateescape") + b"\n")  # a name carries data as well
@@ -755,6 +796,7 @@ def register(sub) -> None:
     x.add_argument("--workdir", type=Path)
     x.add_argument("--allow", action="append", metavar="域名")
     x.add_argument("--timeout", type=float, default=60)
+    x.add_argument("--cred-proxy", type=int, metavar="端口", help="沙箱中可以访问本机这个端口上的凭证代理。令牌从环境变量 ADSS_CRED_TOKEN 读取")
     x = s.add_parser("probe", help="运行组件自带的脚本并记录行为")
     x.add_argument("path", type=Path)
 
@@ -762,7 +804,10 @@ def register(sub) -> None:
         if a.action == "run":
             if not getattr(a, "command", None):
                 raise SandboxError("在 -- 之后写要运行的命令")
-            r = run(a.command, a.workdir, a.allow, a.timeout)
+            cred = (a.cred_proxy, os.environ.get("ADSS_CRED_TOKEN", "")) if a.cred_proxy else None
+            if cred and not (cred[1] and 1024 <= cred[0] < 65536 and cred[0] != 3128):
+                raise SandboxError("--cred-proxy 需要 1024 以上的端口（3128 除外），并把 adss cred-proxy token 的结果放进环境变量 ADSS_CRED_TOKEN")
+            r = run(a.command, a.workdir, a.allow, a.timeout, cred=cred)
             # On a terminal, control codes could rewrite the result below or fill the clipboard. A file or a pipe gets the output as it is.
             safe = lambda text, to: "\n".join(printable(x, 1 << 30) for x in text.replace("\t", "    ").replace("\r\n", "\n").split("\n")) if to.isatty() else text
             print(safe(r.stdout, sys.stdout), end="", flush=True)
