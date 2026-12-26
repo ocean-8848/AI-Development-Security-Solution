@@ -15,13 +15,15 @@ from .agentgateway_configuration import agentgateway, is_agentgateway
 from .component_versions import Use, dotenv, expand, read_yaml
 from .compose_environment import environment, words
 from .deployment_boundary import ODD, kube_env, manifests
+from .gateway_files import Place, compose_variables, included, kube_variables, merged
 from .gateway_mcp_servers import mcp_servers
 from .guardrail_settings import guardrails
 from .higress_configuration import higress
 from .kubernetes_pods import pods_of
 from .model_upstreams import FAKE, bare, upstream
+from .untrusted_files import YAML
 from .version_order import key as version_key, tag_version
-from .vulnerability_records import GATEWAYS as VERSIONS, gateway_table as load_versions, with_advisories
+from .vulnerability_records import GATEWAYS as VERSIONS, gateway_table as load_versions, with_company_table
 
 WEAK = re.compile(r"^(sk-1234|sk-test|123456|password|admin|root|changeme|random_string|secret|test)\w{0,4}$", re.I)
 # From 4.6 on, a Claude ID without a date is one fixed snapshot (platform.claude.com/docs/en/about-claude/models/model-ids-and-versions, 2026-12).
@@ -35,7 +37,7 @@ def known_versions(own: Path | None = None) -> dict:
     tables = [load_versions(), *([load_versions(own)] if own and own != VERSIONS else [])]
     data = vulnerability_records.load(table=tables[0])
     for t in tables[1:]:
-        data = with_advisories(data, t)
+        data = with_company_table(data, t)
     return {"notes": [tables[0]["note"], *(f"{own.name}：{t['note']}" for t in tables[1:])], "malicious": [x for t in tables for x in t["malicious"]], "minimum": tables[-1]["minimum"], "data": data}
 
 
@@ -62,15 +64,62 @@ def in_database(value) -> bool:
 
 
 IN_DATABASE = "设置保存在数据库中：数据库中的模型、护栏、MCP Server 和其他设置没有检查"
+ALSO_IN_DATABASE = "配置了数据库：其中的 MCP Server 和搜索工具没有检查。关闭 store_model_in_db 时 LiteLLM 也读取它们，在管理界面核对"
 
 
 def is_litellm(d: dict) -> bool:
-    """The configuration of LiteLLM, also of one that only serves MCP."""
-    return "model_list" in d or "mcp_servers" in d and bool(d.keys() & {"general_settings", "litellm_settings"})
+    """The configuration of LiteLLM, also of one that only serves MCP or that takes its models from another file."""
+    return "model_list" in d or bool(d.keys() & {"mcp_servers", "include"}) and bool(d.keys() & {"general_settings", "litellm_settings"})
 
 
-def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
-    f, g, s = Found(), d.get("general_settings") or {}, d.get("litellm_settings") or {}
+def _variable(d: dict, name: str):
+    """What the configuration itself puts into the environment of the gateway."""
+    e = d.get("environment_variables")
+    return e.get(name) if isinstance(e, dict) else None
+
+
+def _parts(d: dict, place: Place | None) -> tuple[list[tuple[dict, str, str]], list[str], set[str]]:
+    """What included() gives, and the names of the files whose settings no check can read. They are tried alone: merged, one of them would hide what is wrong in all the others."""
+    parts, missed = included(d, place)
+    odd = set()
+    for x, its_text, name in parts:
+        try:
+            _settings(x, its_text, name, [])
+        except ODD:
+            odd.add(name)
+    return parts, missed, odd
+
+
+def uses_database(docs: list[dict], text: str, place: Place) -> bool:
+    """LiteLLM reads MCP servers and search tools from its database in every mode (1.115.1, proxy_server.py, init_mcp_servers_from_db)."""
+    for d in filter(is_litellm, docs):
+        parts, _, odd = _parts(d, place)
+        d = merged(d, [x for x, _, name in parts if name not in odd])
+        if (d.get("general_settings") or {}).get("database_url") or _variable(d, "DATABASE_URL"):
+            return True
+    return any("litellm" in expand(img, host_values(place)) and (env.get("DATABASE_URL") or env.get("DATABASE_HOST")) for d in docs for img, env, *_ in running(d, text, place))
+
+
+def litellm(d: dict, text: str, file: str, approved: list[str], place: Place | None = None) -> Found:
+    """`place`: where the file is, for the files that it includes. A finding about what such a file sets names this file, except for MCP servers."""
+    f, (parts, missed, odd) = Found(), _parts(d, place)
+    for name in missed:
+        f.add("G036", MED, "include 的文件没有读到，没有检查", file, name, "CLD-39", line_of(text, "include"))
+    for name in sorted(odd):
+        f.add("G036", MED, "include 的文件结构和预期不同，其中的设置没有检查", file, name, "CLD-39", line_of(text, "include"))
+    settings = merged(d, [x for x, _, name in parts if name not in odd]).get("general_settings") or {}  # of the running gateway, for the MCP servers of every file
+    if place and not place.alone:  # a complete configuration is checked as a file of its own
+        parts = [x for x in parts if not (is_litellm(x[0]) and x[2].endswith(YAML))]
+    f += _settings(merged(d, [x for x, _, name in parts if name not in odd]), text, file, approved)
+    for x, its_text, name in [(d, text, file), *parts]:
+        f += mcp_servers(x, its_text, name, settings)
+    return f
+
+
+def _settings(d: dict, text: str, file: str, approved: list[str]) -> Found:
+    """Everything in a configuration but its MCP servers."""
+    f = Found()
+    g, s = d.get("general_settings") or {}, d.get("litellm_settings") or {}
     for m in d.get("model_list") or []:
         p, n = m.get("litellm_params") or {}, str(m.get("model_name"))
         key = str(p.get("api_key") or "")
@@ -99,6 +148,8 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
         f.add("G008", MED, "管理界面可以用主密钥或固定账号登录", file, "disable_env_credential_login 没有设为 true", "CLD-35")
     if in_database(g.get("store_model_in_db")):
         f.add("G019", MED, IN_DATABASE, file, "general_settings.store_model_in_db", "CLD-35", line_of(text, "store_model_in_db"))
+    if in_database(_variable(d, "STORE_MODEL_IN_DB")):
+        f.add("G019", MED, IN_DATABASE, file, "environment_variables.STORE_MODEL_IN_DB", "CLD-35", line_of(text, "STORE_MODEL_IN_DB"))
     if g.get("allow_client_side_credentials"):
         f.add("G009", HIGH, "调用方可以自带上游地址和密钥，网关变成跳板", file, "allow_client_side_credentials: true", "CLD-39", line_of(text, "allow_client_side"))
     if s.get("user_url_validation") is False:
@@ -114,19 +165,30 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
         f.add("G012", HIGH if not e.get("auth") else MED, "透传接口绕过护栏" + ("，而且没有鉴权" if not e.get("auth") else ""), file,
               f"{e.get('path')} → {bare(e.get('target'))}", "CLD-39", line_of(text, str(e.get("path"))))
     f += guardrails(d, text, file)
-    return f + mcp_servers(d, text, file)
+    return f
 
 
-def running(d: dict, text: str):
-    """(image, environment, command, name, line, all variables are in the file) for each container of a Compose file or a Kubernetes manifest."""
+def host_values(place: Place) -> dict[str, str]:
+    """The .env beside a Compose file, for the name of an image: running() gives that name in small letters."""
+    return {k.lower(): v.lower() for k, v in dotenv(place.path.parent).items()}
+
+
+def running(d: dict, text: str, place: Place):
+    """(image, environment, command, name, line, all variables are in the file, other places of variables that could not be read) for each container of a Compose file or a Kubernetes manifest.
+    Only the variables about the database of LiteLLM are looked for in other files."""
     if isinstance(d.get("services"), dict):
+        host = host_values(place)
         for name, svc in d["services"].items():
             if isinstance(svc, dict):
-                yield str(svc.get("image", "")).lower(), environment(svc), words(svc.get("entrypoint"), svc.get("command")), str(name), service_line(text, str(name)), not svc.get("env_file")
+                img = str(svc.get("image", "")).lower()
+                more, unread = compose_variables(svc, place) if "litellm" in expand(img, host) else ({}, [])
+                yield img, environment(svc) | more, words(svc.get("entrypoint"), svc.get("command")), str(name), service_line(text, str(name)), not svc.get("env_file"), "、".join(unread)
     elif d.get("apiVersion") or d.get("kind"):
         name = str((d.get("metadata") or {}).get("name"))
         for c in [c for p in pods_of(d)[0] for c in p.spec.get("containers") or []]:
-            yield str(c.get("image", "")).lower(), kube_env(c), words(c.get("command"), c.get("args")), f"{name}/{c.get('name')}", line_of(text, f"name: {name}"), not c.get("envFrom")
+            img = str(c.get("image", "")).lower()
+            more, unread = kube_variables(c, place) if "litellm" in img else ({}, [])
+            yield img, kube_env(c) | more, words(c.get("command"), c.get("args")), f"{name}/{c.get('name')}", line_of(text, f"name: {name}"), not c.get("envFrom"), "、".join(unread)
 
 
 # A file that cannot be parsed matters here only when it looks like one of these
@@ -135,7 +197,7 @@ GATEWAYS = ("LiteLLM", "One API", "New API", "Higress", "Portkey", "agentgateway
 GATEWAY_IMAGE = re.compile(r"litellm|one-api|new-api|portkeyai/gateway")
 
 
-def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str = "", complete: bool = True, known: dict | None = None) -> Found:
+def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str = "", complete: bool = True, known: dict | None = None, unread: str = "") -> Found:
     f = Found()
     if "portkeyai/gateway" in img:
         # @portkey-ai/gateway 1.15.2, build/start-server.js: the console and /log/stream have no authentication and are on
@@ -149,6 +211,8 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str
         f += litellm_version(img, file, ln, known or known_versions())
         if in_database(expand(env.get("STORE_MODEL_IN_DB", ""), {})):
             f.add("G019", MED, IN_DATABASE, file, f"{name}: STORE_MODEL_IN_DB", "CLD-35", ln)
+        elif unread and "STORE_MODEL_IN_DB" not in env:
+            f.add("G019", MED, "无法判断设置是否保存在数据库中：有的变量没有读到", file, f"{name}: {unread}。直接写明 STORE_MODEL_IN_DB 的值", "CLD-35", ln)
         # litellm 1.115.1: _logging.py, proxy_cli.py (--detailed_debug, DETAILED_DEBUG); debug prints the raw request
         if debug := [x for x, on in (("LITELLM_LOG", env.get("LITELLM_LOG", "").upper() == "DEBUG"), ("DETAILED_DEBUG", env.get("DETAILED_DEBUG", "").lower() in ("true", "1")), ("--detailed_debug", "--detailed_debug" in cmd)) if on]:
             f.add("G028", HIGH, "调试模式会把完整的请求写进日志", file, f"{name}: {'、'.join(debug)}", "CLD-37", ln)
@@ -173,31 +237,29 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str
     return f
 
 
-def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known: dict, variables: dict[str, str]) -> tuple[Found, int, list, set[str]]:
-    """The findings of one file, how many configurations it has, its Higress plugins, which are read together with those of other files, and the images whose version was compared.
-    `variables`: of the .env file beside it."""
-    f, n, plugins, seen, lower = Found(), 0, [], set(), {k.lower(): v for k, v in variables.items()}
+def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known: dict, place: Place) -> tuple[Found, int, list, set[str]]:
+    """The findings of one file, how many configurations it has, its Higress plugins, which are read together with those of other files, and the images whose version was compared."""
+    f, n, plugins, seen, lower = Found(), 0, [], set(), host_values(place)
     for d in docs:
         if is_litellm(d):
-            f += litellm(d, text, rel, approved)
+            f += litellm(d, text, rel, approved, place)
             n += 1
         elif is_agentgateway(d):
             f += agentgateway(d, text, rel)
             n += 1
         if d.get("kind") == "WasmPlugin":
             plugins.append((d, rel, text))
-        for img, env, cmd, name, ln, complete in running(d, text):
-            if GATEWAY_IMAGE.search(img):
+        for img, env, cmd, name, ln, complete, unread in running(d, text, place):
+            if GATEWAY_IMAGE.search(full := expand(img, lower) if "services" in d else img):
                 seen.add(img)
-                img = expand(img, lower)
-                env |= {k: expand(env[k], variables) for k in ("STORE_MODEL_IN_DB",) if k in env}
-                f += image(img, env, rel, name, ln, cmd, complete, known)
+                img = full
+                f += image(img, env, rel, name, ln, cmd, complete, known, unread)
                 n += 1
     return f, n, plugins, seen
 
 
 def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[Found, list[str]]:
-    f, n, plugins, used, configured, litellm_seen, known = Found(), 0, [], [], False, False, known_versions(versions)
+    f, n, plugins, used, configured, images, database, known = Found(), 0, [], [], set(), set(), False, known_versions(versions)
     root = path if path.is_dir() else path.parent
     for p in files(path, "*.yml", "*.yaml"):
         text, rel = read(p), str(p.relative_to(root))
@@ -209,8 +271,10 @@ def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[F
                 n += 1
             continue
         try:
-            found, count, more, seen = _documents(docs, text, rel, approved, known, dotenv(p.parent))
-            configured = configured or any(map(is_agentgateway, docs))
+            place = Place(p, root, path.is_file())
+            found, count, more, seen = _documents(docs, text, rel, approved, known, place)
+            configured |= {name for name, its in (("agentgateway", is_agentgateway), ("LiteLLM", is_litellm)) if any(map(its, docs))}
+            database = database or uses_database(docs, text, place)
         except ODD:  # one such file must not hide what is wrong in the others
             found, count, more, seen = Found(), 0, [], set()
             if LOOKS.search(text):
@@ -220,26 +284,26 @@ def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[F
         n += count
         plugins += more
         used += [u for u in read_yaml(text, rel, p.parent) if u.component and u.component.name in GATEWAYS and not (u.component.name == "LiteLLM" and u.raw.lower() in seen)]
-        litellm_seen = litellm_seen or any("litellm" in i for i in seen)
-    notes, data = known["notes"], known["data"]
-    if used or litellm_seen:
+        images |= seen
+    notes, data = known["notes"] + [ALSO_IN_DATABASE] * database, known["data"]
+    if used or any("litellm" in i for i in images):
         notes += filter(None, [component_vulnerabilities.old(data)])
     for u in dict.fromkeys(used):
         name = u.component.name
-        n += name == "Higress"
+        n += u.raw.lower() not in images  # the others were counted with their settings
         if name == "LiteLLM":  # an image that no container above has: Helm values, an init container
             f += litellm_version(f"litellm:{u.version or ''}", u.file, u.line, known)
         elif u.version:
             f += component_vulnerabilities.summary(u, data)
         else:
             f.add("G022", MED, f"无法判断 {name} 的版本，没有比较漏洞", u.file, u.raw, "CLD-35", u.line)
-    if only := [x for x in ("agentgateway", "ContextForge") if x in component_vulnerabilities.names_of(used) and not (x == "agentgateway" and configured)]:
+    if only := sorted(component_vulnerabilities.names_of([u for u in used if u.raw.lower() not in images]) - configured - {"Higress"}):
         notes.append(f"{'、'.join(only)}：只比较了版本，没有检查它的设置")
     found, more = higress(plugins, approved)
     f += found
     n += len(plugins)
     if not n and not f:
-        raise ValueError("没有找到 LiteLLM、One API、New API、Higress、Portkey 或 agentgateway 的配置")
+        raise ValueError("没有找到 LiteLLM、One API、New API、Higress、Portkey、agentgateway 或 ContextForge 的配置")
     return f, [*notes, f"检查了 {n} 处网关配置。网络暴露和容器权限用 configuration-checks deployment 检查", *more]
 
 

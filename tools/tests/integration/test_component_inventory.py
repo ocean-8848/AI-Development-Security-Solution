@@ -21,11 +21,13 @@ def test_components(monkeypatch, tmp_path, capsys):
     cfg.write_text(json.dumps({'mcpServers':{'docs':{'url':'http://docs.example/private','headers':{'Authorization':'PrivateHeader123456'}}}}))
     args = ['--skill-dir',f'Claude={tmp_path}','--mcp-config',f'Cursor={cfg}']
     assert run(monkeypatch,*args) == 1
+    assert 'Skill 只用规则检查，没有让大模型判断' in capsys.readouterr().out
     first = snapshot_history.dashboard()
     assert len(first['observations']) == 2
     mcp = next(x for x in first['observations'] if x['client']=='Cursor')
     assert 'M002' in mcp['rules'] and mcp['scan']=='REJECT'
-    assert 'M002' in investigation_view.render({'view':'components'})
+    page = investigation_view.render({'view':'components'})
+    assert 'M002' in page and '静态检查（只用规则）' in page
     policy = tmp_path/'policy.json'
     policy.write_text(json.dumps({'approved':[mcp['key']]}))
     skill.write_text('Updated document')

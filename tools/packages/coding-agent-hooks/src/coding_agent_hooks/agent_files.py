@@ -130,7 +130,12 @@ def watched(path: str, cwd: Path) -> str:
 
 
 def resolve(p: str, cwd: Path) -> Path:
-    p = re.sub(r"^\$\{?HOME\}?", str(Path.home()), p)
+    """The path that the shell gives to a program, for the variables that agents write in front of one."""
+    p = re.sub(r"^\$\{?HOME\}?", lambda _: str(Path.home()), p)
+    p = re.sub(r"^\$(?:PWD\b|\{PWD\}|\(pwd\))", lambda _: str(cwd), p)
+    if m := re.match(r"\$\(git rev-parse --show-toplevel(?: 2>\s*/dev/null)?\)", p):
+        top = next((d for d in (cwd, *cwd.parents) if (d / ".git").exists()), None)
+        p = f"{top}{p[m.end():]}" if top else p
     return (cwd / Path(p).expanduser())
 
 
