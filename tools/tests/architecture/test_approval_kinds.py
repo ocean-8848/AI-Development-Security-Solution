@@ -18,6 +18,7 @@ ORDINARY = {
     "tool_call": "the confirmation that a rule asks for", "tool_list": "a new list of tools was read", "triage_level": "set for a rule after a trial, not for one case",
     "intent_timeline": "two people looked at one person's timeline, and the log names them", "insight_reveal": "two people looked at one case", "payment_address": "the finance team keeps its list",
     "person_right": "the normal way in which a person or a role gets a right; nobody gives one to themselves", "workload_binding": "the normal way in which a workload becomes an agent",
+    "audit_log": "a rotation or a restore of the log, with its reason; UC-00 already told that lines are missing",
 }
 
 

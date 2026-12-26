@@ -119,7 +119,7 @@ def _sql(modules, m, f) -> set[str | None]:
 
 
 def read(sources: dict[str, str]) -> dict[str, dict]:
-    """{"tool.module.function": {"asks": bool, "callers": [...]}} for every public function that writes state, itself, through a private helper of its module, or
+    """{"tool.module.function": {"asks": bool, "callers": [...], "callers that do not ask": [...]}} for every public function that writes state, itself, through a private helper of its module, or
     through a function of any module that runs the SQL or writes the file that it is given. A private function that nothing public of its module uses counts as public."""
     modules = code_map.read(sources)
     known = _functions(modules)
@@ -136,7 +136,7 @@ def read(sources: dict[str, str]) -> dict[str, dict]:
                    and ast.unparse(n.func).rpartition(".")[0] == ("" if k[0] == DIRECTORY else "reviewers")})
     writes = spread({k for k in known if sql[k] - {"SELECT"} or calls[k] & tools})
     hidden = {k for k in writes if private(k) and not any(k in calls[c] for c in known)}
-    return {".".join(k): {"asks": k in asks, "callers": sorted(".".join(c) for c in known if k in calls[c])} for k in sorted(writes) if not private(k) or k in hidden}
+    return {".".join(k): {"asks": k in asks, "callers": sorted(".".join(c) for c in known if k in calls[c]), "callers that do not ask": sorted(".".join(c) for c in known if k in calls[c] and c not in asks)} for k in sorted(writes) if not private(k) or k in hidden}
 
 
 # ---------- the other ways ----------

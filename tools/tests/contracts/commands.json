@@ -313,7 +313,7 @@
 "tool-gateway policy stop-status": {"help": "核实停止命令是否已经生效", "arguments": [{"dest": "agent", "kind": "StoreAction", "required": true}], "parsed": {"action": "stop-status", "agent": "1", "cmd": "policy"}},
 "tool-gateway policy resume": {"help": null, "arguments": [{"dest": "agent", "kind": "StoreAction", "required": true}, {"names": ["--change"], "dest": "change", "kind": "StoreAction", "type": "_change_number", "help": "这次放行属于哪个变更，例如 CHG-1234。写同一单号的几次放行，检测规则只算一次"}], "parsed": {"action": "resume", "agent": "1", "change": null, "cmd": "policy"}},
 "tool-gateway policy pending": {"help": null, "arguments": [], "parsed": {"action": "pending", "cmd": "policy"}},
-"tool-gateway policy verify": {"help": null, "arguments": [], "parsed": {"action": "verify", "cmd": "policy"}},
+"tool-gateway policy verify": {"help": "校验审计日志：链条是否完整，和上次校验相比有没有缺少记录", "arguments": [{"names": ["--accept"], "dest": "accept", "kind": "StoreAction", "help": "审计日志是有意轮换或恢复的：以现在的文件为新的起点。先停止写日志的服务。原因会写入日志"}, {"names": ["--by"], "dest": "by", "kind": "StoreAction", "default": "", "help": "办理人，本人在终端登录。人员目录为空时可以省略，由终端前的人办理"}], "parsed": {"accept": null, "action": "verify", "by": "", "cmd": "policy"}},
 "tool-gateway policy trial": {"help": "试运行报告：正式启用后，哪些工具会要求确认或拒绝", "arguments": [], "parsed": {"action": "trial", "cmd": "policy"}},
 "tool-gateway policy drills": {"help": "审批人拦住了多少测试请求", "arguments": [{"names": ["--min"], "dest": "min", "kind": "StoreAction", "type": "float", "default": 0.8, "help": "拦截率的下限，默认 0.8"}], "parsed": {"action": "drills", "cmd": "policy", "min": 0.8}},
 "tool-gateway mcp": {"help": "K07 启动 MCP 策略网关，供客户端连接", "arguments": []},

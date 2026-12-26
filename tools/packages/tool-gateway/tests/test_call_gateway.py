@@ -1,4 +1,5 @@
 import sys
+from argparse import ArgumentParser
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -7,12 +8,13 @@ from fastmcp import Client
 
 from component_trust.component_scan import tool_fingerprint
 from human_approval import reviewers
+from inspection_runtime.state_store import Audit
 from security_policies import tool_call_policy
 from tool_gateway import call_gateway, mcp_service, result_cleaning
 from tool_testing.answers import KNOWN, approvals
 from tool_testing.commands import start
 from tool_testing.places import TOOLS
-from tool_testing.people import seed, somebody
+from tool_testing.people import seed, signed_out, somebody
 
 ROOT = TOOLS
 EXPECTED = {  # copied from handbook chapter 07, section 4.0.2
@@ -79,6 +81,56 @@ def test_audit_detects_edits_and_hides_secrets():
     assert e.audit.verify() == (3, None)
     e.audit.path.write_text(text.replace('"i":1', '"i":9'))
     assert e.audit.verify()[1] == 3
+
+
+def policy_command(*argv):
+    p = ArgumentParser()
+    call_gateway.arguments(p)
+    a = p.parse_args(argv)
+    return a.fn(a)
+
+
+def test_verify_says_that_the_end_of_the_log_is_gone(capsys):
+    for i in range(5):
+        Audit().write(event="x", component="test", i=i)
+    assert policy_command("verify") == 0
+    Audit().path.write_bytes(b"".join(Audit().path.read_bytes().splitlines(keepends=True)[:2]))
+    assert policy_command("verify") == 2 and "只有 2 条，上次校验时至少有 5 条" in capsys.readouterr().out
+
+
+def test_a_shorter_log_is_not_whole_until_a_person_says_why(monkeypatch, capsys):
+    for i in range(5):
+        Audit().write(event="x", component="test", i=i)
+    assert policy_command("verify") == 0 and "第一次校验" in capsys.readouterr().out
+    assert policy_command("verify") == 0 and capsys.readouterr().out == "审计日志 5 条，链条完整\n"
+    monkeypatch.setattr(reviewers, "at_terminal", lambda: True)
+    with pytest.raises(reviewers.PeopleError, match="不需要"):  # nothing is missing
+        policy_command("verify", "--accept", "轮换")
+    Audit().path.rename(Audit().path.with_suffix(".old"))
+    assert policy_command("verify") == 2 and "只有 0 条，上次校验时至少有 5 条" in capsys.readouterr().out
+    signed_out(monkeypatch)
+    monkeypatch.setattr(reviewers, "at_terminal", lambda: False)
+    with pytest.raises(reviewers.PeopleError, match="登录"):  # the shell of an agent
+        policy_command("verify", "--accept", "轮换")
+    assert Audit().verify() == (0, 5)
+    monkeypatch.setattr(reviewers, "at_terminal", lambda: True)
+    with pytest.raises(reviewers.PeopleError, match="写明"):
+        policy_command("verify", "--accept", " ")
+    assert policy_command("verify", "--accept", "轮换，旧文件已归档") == 0
+    e, = Audit().read()
+    assert e["kind"] == "audit_log" and (e["entries"], e["expected"], e["reason"]) == (0, 5, "轮换，旧文件已归档")
+    assert Audit().verify() == (1, None) and policy_command("verify") == 0
+
+
+def test_a_broken_chain_cannot_be_accepted(monkeypatch):
+    for i in range(3):
+        Audit().write(event="x", component="test", i=i)
+    assert Audit().verify() == (3, None)
+    Audit().path.write_text(Audit().path.read_text().replace('"i":1', '"i":9'))
+    monkeypatch.setattr(reviewers, "at_terminal", lambda: True)
+    with pytest.raises(reviewers.PeopleError, match="不能接受"):
+        policy_command("verify", "--accept", "没事")
+    assert Audit().verify()[1] == 3 and Audit().seen()[0] == 3 and not approvals()  # nothing was forgotten
 
 
 def test_split_injection_is_blocked():

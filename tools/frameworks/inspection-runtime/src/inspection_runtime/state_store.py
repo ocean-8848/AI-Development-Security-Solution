@@ -151,8 +151,15 @@ def rows(cur) -> list[dict]:
     return [dict(r) for r in cur.fetchall()]
 
 
+SEEN = "CREATE TABLE IF NOT EXISTS audit_seen(id INTEGER PRIMARY KEY CHECK(id=1), entries INTEGER, tail TEXT);"
+
+
 class Audit:
-    """JSON lines. Each entry holds the hash of the entry before it, so an edit breaks the chain."""
+    """JSON lines. Each entry holds the hash of the entry before it, so an edit breaks the chain. The chain does not show that the last lines are gone,
+    so verify() keeps in adss.db how far the log went and compares the next time.
+
+    What this does not find: lines that were written and cut between two verifications, and a change by somebody who also changes adss.db or deletes it.
+    Both files stand in one directory under one account. Against that person only a copy on another computer helps."""
 
     def __init__(self, path: Path | None = None):
         self.path = path or home() / "audit.jsonl"
@@ -182,9 +189,20 @@ class Audit:
             f.flush()
         return entry
 
-    def verify(self) -> tuple[int, int | None]:
-        """Return (entries, first broken line or None)."""
-        prev, n = "", 0
+    def seen(self) -> tuple[int, str] | None:
+        """(entries, hash of the last one) at the last good verification. None: never verified, or a file at another place, about which adss.db says nothing."""
+        if self.path != home() / "audit.jsonl" or not (home() / "adss.db").exists():
+            return None
+        with db(write=False) as c:  # makes no table: a page that only reads asks too
+            known = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_seen'").fetchone()
+            r = c.execute("SELECT entries, tail FROM audit_seen").fetchone() if known else None
+        return tuple(r) if r else None
+
+    def verify(self, remember: bool = True) -> tuple[int, int | None]:
+        """Return (entries, first line that is known to be wrong or None). The line can be greater than the entries: it was there at the last verification and is gone.
+        broken_text() says it in words. A good result becomes the new place to compare with, unless remember=False or the caller only reads."""
+        seen = self.seen()  # before the file: what others write and verify from now on is no loss
+        prev, n, same = "", 0, seen is None
         if self.path.exists():
             with open(self.path, "rb") as f:
                 for n, line in enumerate(f, 1):
@@ -195,6 +213,11 @@ class Audit:
                     except (ValueError, KeyError, TypeError):
                         return n, n
                     prev = sha(line)
+                    same = same or (n, prev) == seen
+        if not same:
+            return n, seen[0]
+        if remember and n > (seen or (0,))[0] and self.path == home() / "audit.jsonl" and (not in_transaction() or _local.write):
+            _remember(n, prev, seen)
         return n, None
 
     def read(self) -> list[dict]:
@@ -208,6 +231,26 @@ class Audit:
                 except ValueError:
                     continue
         return out
+
+
+def _remember(entries: int, tail: str, was: tuple[int, str] | None) -> None:
+    """Only when nobody changed the place since it was read as `was`: another verification may have gone further, or a person accepted a new log."""
+    with db(SEEN) as c:
+        c.execute("INSERT INTO audit_seen SELECT 1,?,? WHERE NOT EXISTS (SELECT 1 FROM audit_seen)" if was is None else "UPDATE audit_seen SET entries=?, tail=? WHERE entries=? AND tail=?",
+                  (entries, tail, *(was or ())))
+
+
+def forget_audit() -> None:
+    """The log was rotated or restored on purpose: the next verification starts with what is there then. The caller asks who says so, and writes it into the log."""
+    with db(SEEN) as c:
+        c.execute("DELETE FROM audit_seen")
+
+
+def broken_text(entries: int, line: int) -> str:
+    """What verify() found, for people."""
+    if line > entries:
+        return f"只有 {entries} 条，上次校验时至少有 {line} 条：末尾的记录被删掉，或者文件换成了旧的"
+    return f"第 {line} 条" + ("对不上：它或它前面的记录被改过" if line == entries else "和上次校验时不同：文件被换过，或者被重写过")
 
 
 def emit(event: str, component: str, **fields) -> dict:

@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from human_approval import reviewers
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
-from inspection_runtime.state_store import Audit, canonical, db, emit, new_id, rows, sha, timestamp
+from inspection_runtime.state_store import Audit, broken_text, canonical, db, emit, new_id, rows, sha, timestamp
 from inspection_runtime.statistics import catch_rate
 from inspection_runtime.tool_links import MissingTool
 from security_policies import content_inspection
@@ -158,8 +158,9 @@ def live() -> dict:
     audit = Audit()
 
     def log() -> list[dict]:
-        if (bad := audit.verify()[1]):
-            raise ValueError(f"审计日志第 {bad} 条被修改")
+        n, bad = audit.verify()
+        if bad:
+            raise ValueError(f"审计日志{broken_text(n, bad)}")
         return audit.read()
     return {"events": lambda a: around(a, log()), "usual": lambda a: usual(a, log()), "registered": registered,
             "nearby": nearby, "earlier": earlier}

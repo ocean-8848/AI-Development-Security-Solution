@@ -14,6 +14,7 @@
   "assets(id TEXT PRIMARY KEY, type TEXT, name TEXT, card TEXT, level TEXT, state TEXT, reviewed TEXT,\n next_review TEXT)",
   "audit_completion(audit TEXT PRIMARY KEY, open TEXT, accepted_by TEXT, note TEXT, at REAL)",
   "audit_findings(id TEXT PRIMARY KEY, audit TEXT, file TEXT, line INTEGER, cwe TEXT, severity TEXT, title TEXT, trigger_ TEXT, quote TEXT, models TEXT, state TEXT, person TEXT, note TEXT, proof TEXT)",
+  "audit_seen(id INTEGER PRIMARY KEY CHECK(id=1), entries INTEGER, tail TEXT)",
   "audits(id TEXT PRIMARY KEY, target TEXT, digest TEXT, models TEXT, prompt TEXT, files TEXT, gaps TEXT, at REAL, signed_by TEXT, signed_at REAL)",
   "case_effects(case_id TEXT, n INTEGER, issued REAL, verified REAL, PRIMARY KEY(case_id, n))",
   "case_receipts(case_id TEXT, n INTEGER, person TEXT, at REAL, PRIMARY KEY(case_id, n))",

@@ -83,6 +83,35 @@ def test_broken_chain_is_an_alert():
     assert fired(event_detection.run()) == {"UC-00"}
 
 
+@pytest.mark.parametrize("left", [0, 2])
+def test_a_log_that_lost_its_end_is_one_alert(left):
+    for i in range(5):
+        emit("a", "x", i=i)
+    assert event_detection.run() == []
+    p = Audit().path
+    p.write_bytes(b"".join(p.read_bytes().splitlines(keepends=True)[:left]))
+    a, = event_detection.run()
+    assert a["rule"] == "UC-00" and a["severity"] == "critical" and "缺少" in a["title"] and "第 5 条" in a["text"]
+    assert f"只有 {left} 条" in event_detection.alerts()[0]["evidence"][0]["what"]
+    for i in range(6):
+        emit("a", "x", i=i)
+    assert event_detection.run() == []  # the same alert, also when the log is longer again
+
+
+def test_otel_says_what_it_left_out(capsys):
+    from argparse import ArgumentParser
+    p = ArgumentParser()
+    event_detection.arguments(p)
+    a = p.parse_args(["otel"])
+    emit("decision", "gate", tool="t", action="deny")
+    assert a.fn(a) == 0 and capsys.readouterr().err == ""
+    emit("kill", "gate", agent="a"), emit("kill", "gate", agent="b"), emit("secret_access", "vault", agent="a")
+    assert a.fn(a) == 0
+    out, err = capsys.readouterr()
+    assert len(out.splitlines()) == 1 and json.loads(out)["name"] == "execute_tool"
+    assert "3 条" in err and "kill 2" in err and "secret_access 1" in err
+
+
 def test_otel_names():
     o = event_detection.otel([{"event": "model_call", "time": at(1), "model": "m", "tokens_in": 3, "agent": "a", "session": "s"}, {"event": "other", "time": at(1)}])
     assert len(o) == 1 and o[0]["attributes"]["gen_ai.usage.input_tokens"] == 3 and o[0]["attributes"]["gen_ai.conversation.id"] == "s"
