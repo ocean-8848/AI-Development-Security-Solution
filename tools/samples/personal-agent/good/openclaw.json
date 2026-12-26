@@ -13,6 +13,8 @@
   tools: { exec: { mode: "ask" }, elevated: { enabled: false } },
   channels: {
     defaults: { groupPolicy: "allowlist" },
+    telegram: { groupAllowFrom: ["1000001"], groups: { "-1000002": { allowFrom: ["1000001", "1000003"] } } },
+    discord: { guilds: { "1000004": { users: ["1000005"] } } },
     whatsapp: { dmPolicy: "pairing", groupPolicy: "disabled", groups: { "*": { requireMention: true } } },
   },
 }

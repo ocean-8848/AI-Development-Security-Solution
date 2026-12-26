@@ -66,8 +66,9 @@ def test_a_check_with_a_changing_part_in_its_name(tmp_path, check):
 
 
 @pytest.mark.parametrize("severity,ours", [("critical", CRIT), ("warn", MED), ("info", MED)])
-def test_an_unknown_check_goes_to_a_person_and_loses_no_severity(tmp_path, severity, ours):
-    f = [x for x in audit(tmp_path, report(one("gateway.brand_new", severity))) if "brand_new" in x.evidence]
+@pytest.mark.parametrize("check", ["gateway.brand_new", "a new form of name"])
+def test_an_unknown_check_goes_to_a_person_and_loses_no_severity(tmp_path, severity, ours, check):
+    f = [x for x in audit(tmp_path, report(one(check, severity))) if check in x.evidence]
     assert [(x.rule, x.severity) for x in f] == [("O001", ours)] and "没有检查" in f[0].title
 
 
@@ -94,7 +95,8 @@ def test_what_somebody_silenced_and_what_the_audit_could_not_see_is_shown(tmp_pa
     assert {(x.rule, x.severity) for x in f} >= {("O003", MED)} and "my laptop" in next(x.evidence for x in f if x.rule == "O003")
     assert "O001" in rules(audit(tmp_path, report(suppressedFindings="x")))
     assert "O001" in rules(audit(tmp_path, report(secretDiagnostics=["gateway.auth.token: unresolved"])))
-    assert "没有检查完" in next(x.title for x in audit(tmp_path, report(one("gateway.probe_failed"))) if "probe_failed" in x.evidence)
+    f = next(x for x in audit(tmp_path, report(one("gateway.probe_failed", "info"))) if "probe_failed" in x.evidence)
+    assert (f.rule, f.severity) == ("O001", MED) and "没有检查完" in f.title  # "info" alone would be LOW, and a pass
 
 
 def test_the_result_after_a_repair_is_read_too(tmp_path):
@@ -115,6 +117,9 @@ def test_the_note_says_that_the_deep_part_did_not_run(tmp_path):
 SAFE = {"gateway": {"bind": "loopback", "auth": {"mode": "token", "token": "a-long-invented-value-0123456789"}}, "tools": {"exec": {"mode": "ask"}}}
 gateway = lambda **g: SAFE | {"gateway": SAFE["gateway"] | g}
 AUTH = SAFE["gateway"]["auth"]
+channel = lambda name, **c: SAFE | {"channels": {name: c}}
+FULL = SAFE | {"tools": {"exec": {"mode": "full"}}}
+BOX = FULL | {"agents": {"defaults": {"sandbox": {"mode": "all"}}}}
 
 
 def test_the_safe_file_has_no_finding(tmp_path):
@@ -156,7 +161,14 @@ def test_one_dangerous_setting_is_found_alone(tmp_path, change, rule, severity):
     SAFE | {"tools": {"profile": "messaging"}}, SAFE | {"tools": {"allow": ["read"]}},
     SAFE | {"tools": {"exec": {"mode": "full"}}, "agents": {"defaults": {"sandbox": {"mode": "all"}}}},
     SAFE | {"tools": {"exec": {"mode": "full"}}, "agents": {"entries": {"a": {"tools": {"exec": {"mode": "ask"}}}, "b": {"sandbox": {"mode": "all"}}}}},
-    SAFE | {"channels": {"telegram": {"dmPolicy": "allowlist", "allowFrom": ["123"], "groups": {"*": {"requireMention": True}}}, "slack": {"dmPolicy": "disabled", "allowFrom": ["*"]}}}])
+    SAFE | {"channels": {"telegram": {"dmPolicy": "allowlist", "allowFrom": ["123"], "groups": {"*": {"requireMention": True}}}, "slack": {"dmPolicy": "disabled", "allowFrom": ["*"]}}},
+    channel("whatsapp", groupPolicy="allowlist", groupAllowFrom=["+15550100"], groups={"1@g.us": {}}), channel("whatsapp", groupPolicy="disabled", groupAllowFrom=["*"]),
+    channel("telegram", groupAllowFrom=["1"], groups={"-1": {"allowFrom": ["2"], "topics": {"7": {"allowFrom": ["3"]}}}, "-2": {"enabled": False, "allowFrom": ["*"]}}),
+    channel("discord", guilds={"1": {"users": ["2"], "channels": {"3": {"enabled": True}}}, "4": {"roles": ["5"]}}), channel("slack", channels={"C1": {"users": ["U1"]}}),
+    channel("matrix", dm={"policy": "allowlist", "allowFrom": ["@a:example.org"]}, groupAllowFrom=["@a:example.org"], groups={"!r": {"tools": {"allow": ["*"]}}}),
+    channel("whatsapp", groupAllowFrom=["accessGroup:ops", "accessGroup:missing"]) | {"accessGroups": {"ops": {"type": "message.senders", "members": {"*": ["+15550100"]}}}},
+    FULL | {"tools": {"exec": {"mode": "full"}, "deny": ["bash"]}}, FULL | {"tools": {"exec": {"mode": "full"}, "deny": ["ex*"]}}, BOX | {"tools": FULL["tools"] | {"elevated": {"enabled": False, "allowFrom": {"whatsapp": ["*"]}}}},
+    BOX | {"tools": FULL["tools"] | {"elevated": {"allowFrom": {"whatsapp": []}}}}])
 def test_a_careful_setting_that_looks_close_passes(tmp_path, change):
     assert [(x.rule, x.evidence) for x in config(tmp_path, change)] == []
 
@@ -176,6 +188,50 @@ def test_a_file_or_value_that_cannot_be_judged_is_not_a_pass(tmp_path, change):
     assert "O001" in rules(f) and all(x.severity >= MED and "没有检查" in x.title for x in f if x.rule == "O001")
 
 
+@pytest.mark.parametrize("change", [
+    channel("whatsapp", dmPolicy="pairing", groupPolicy="allowlist", groupAllowFrom=["*"]), channel("telegram", groupPolicy="allowlist", groupAllowFrom=["*"], groups={"*": {"requireMention": False}}),
+    channel("telegram", groups={"*": {"allowFrom": ["*"]}}), channel("telegram", groupAllowFrom=["1"], groups={"-1": {"topics": {"7": {"allowFrom": ["telegram:*"]}}}}),
+    channel("discord", guilds={"*": {"users": ["*"]}}), channel("discord", guilds={"1": {"users": ["2"], "channels": {"3": {"users": ["*"]}}}}), channel("slack", channels={"C1": {"users": ["*"]}}),
+    channel("feishu", groupSenderAllowFrom=["*"]), channel("msteams", accounts={"a": {"groupAllowFrom": ["*"]}}), channel("whatsapp", groupPolicy="disabled", groupAllowFrom=["*"], accounts={"a": {"groupPolicy": "allowlist"}}),
+    channel("whatsapp", dmPolicy="disabled", allowFrom=["*"]),  # without groupAllowFrom the groups use allowFrom
+    channel("whatsapp", groupAllowFrom=["accessGroup:all"]) | {"accessGroups": {"all": {"type": "message.senders", "members": {"whatsapp": ["*"]}}}},
+    # a group on the list, and nobody says who in it may write: upstream reports it for Discord, and the page of zalouser says "any sender"
+    channel("discord", allowFrom=["2"], guilds={"1": {}}), channel("slack", channels={"C1": {"enabled": True}}), channel("feishu", groupAllowFrom=["oc_1"], groups={"oc_1": {}}),
+    channel("telegram", groups={"-1": {"topics": {"7": {"allowFrom": ["1"]}}}})])
+def test_a_group_in_which_everybody_may_command_is_found(tmp_path, change):
+    assert {(x.rule, x.severity) for x in config(tmp_path, change)} == {("O013", MED)}
+
+
+def test_a_wildcard_for_groups_that_reach_free_commands_is_worse(tmp_path):
+    for c in (channel("whatsapp", groupAllowFrom=["*"]), channel("discord", guilds={"*": {"users": ["*"]}}), channel("telegram", allowFrom=["*"])):
+        assert ("O013", HIGH) in {(x.rule, x.severity) for x in config(tmp_path, c | {"tools": FULL["tools"]})}
+
+
+@pytest.mark.parametrize("change", [
+    channel("whatsapp", groupAllowFrom="*"), channel("whatsapp", groupAllowFrom=["${WHO}"]), channel("telegram", groups=["-1"]), channel("telegram", groupAllowFrom=["1"], groups={"-1": True}),
+    channel("discord", accounts={"a": 1}), channel("discord", newRooms={"1": {"people": ["*"]}}), channel("telegram", groupAllowFrom=["1"], groups={"-1": {"people": ["*"]}}), channel("telegram", rules=[{"people": ["*"]}]),
+    channel("whatsapp", allowFrom=["accessGroup:g"]) | {"accessGroups": "g"}, channel("telegram", direct={"1": {"dmPolicy": "open"}}),
+    channel("twitch"), channel("some-plugin", dmPolicy="pairing"),  # twitch without a list lets everybody in the chat write
+    channel("discord", allowFrom=["accessGroup:g"]) | {"accessGroups": {"g": {"type": "discord.channelAudience", "guildId": "1"}}}, channel("whatsapp", allowFrom=["accessGroup:g"]) | {"accessGroups": {"g": 1}}])
+def test_a_channel_that_is_not_understood_goes_to_a_person(tmp_path, change):
+    assert "O001" in rules(config(tmp_path, change))
+
+
+@pytest.mark.parametrize("change,want", [
+    (BOX | {"tools": FULL["tools"] | {"elevated": {"enabled": True, "allowFrom": {"whatsapp": ["*"]}}}}, ("O012", HIGH)), (BOX | {"tools": FULL["tools"] | {"elevated": {"allowFrom": {"whatsapp": ["+15550100"]}}}}, ("O012", MED)),
+    (BOX | {"tools": FULL["tools"] | {"elevated": {"allowFrom": {"whatsapp": ["*"]}}}, "agents": BOX["agents"] | {"entries": {"a": {"tools": {"elevated": {"allowFrom": {"whatsapp": ["1"]}}}}}}}, ("O012", MED)),  # both lists must agree
+    (BOX | {"agents": BOX["agents"] | {"entries": {"a": {"tools": {"elevated": {"allowFrom": {"discord": ["*"]}}}}}}}, ("O012", MED)),
+    (SAFE | {"tools": SAFE["tools"] | {"elevated": {"allowFrom": {"whatsapp": ["*"]}}}}, ("O001", MED)), (BOX | {"tools": FULL["tools"] | {"elevated": {"allowFrom": {"whatsapp": "*"}}}}, ("O001", MED)),
+    (SAFE | {"tools": {"profile": "messaging", "byProvider": {"x": {"alsoAllow": ["exec"]}}}}, ("O001", MED)), (SAFE | {"agents": {"entries": {"a": {"tools": {"byProvider": {"x": {"exec": {"mode": "full"}}}}}}}}, ("O001", MED))])
+def test_a_way_around_the_sandbox_or_the_tool_policy_is_not_a_pass(tmp_path, change, want):
+    assert want in {(x.rule, x.severity) for x in config(tmp_path, change)}
+
+
+@pytest.mark.parametrize("tools,want", [({"deny": ["ba*"]}, "O012"), ({"deny": ["group:r*"]}, "O012"), ({"allow": ["${X}"]}, "O001"), ({"deny": ["${X}"]}, "O001"), ({"profile": "messaging", "alsoAllow": "exec"}, "O001")])
+def test_a_tool_pattern_is_read_as_openclaw_reads_it(tmp_path, tools, want):
+    assert want in rules(config(tmp_path, SAFE | {"tools": {"exec": {"mode": "full"}, **tools}}))
+
+
 def test_json5_is_read_as_openclaw_reads_it(tmp_path):
     text = """// it's a "comment"
     { gateway:{bind:'l\\x61n',/* , } */auth:{mode:"to\\
@@ -190,6 +246,35 @@ def test_no_credential_is_printed(tmp_path, capsys):
     start("configuration-checks", "personal-agent", "check-config", tmp_path)  # the folder of OpenClaw, such as ~/.openclaw
     out = capsys.readouterr().out
     assert "O010" in out and AUTH["token"] not in out
+
+
+SECRET = "sk_live_51HabcdEFGHijklMNOP"
+
+
+@pytest.mark.parametrize("text", [
+    "{gateway:{bind:'loopback',auth:{mode:'token',token:%s}}}" % SECRET, "{gateway:{auth:{token:x-%s}}}" % SECRET, *(json.dumps(c) for c in (
+        gateway(auth={"mode": SECRET}), gateway(bind={"token": SECRET}), gateway(bind=[SECRET]), gateway(bind="custom", customBindHost=SECRET), gateway(tailscale=SECRET),
+        SAFE | {"agents": {"list": [{"id": {"token": SECRET}, "tools": {"exec": {"mode": SECRET}}}]}}, channel("telegram", dmPolicy=SECRET, allowFrom=SECRET, groups=SECRET), channel("twitch", token=SECRET)))])
+def test_no_part_of_a_wrong_value_is_printed(tmp_path, capsys, text):
+    (tmp_path / "openclaw.json").write_text(text)
+    for form in ("text", "json"):
+        assert start("configuration-checks", "personal-agent", "check-config", tmp_path, "--format", form) != 0
+        assert "51Habcd" not in capsys.readouterr().out
+
+
+def test_the_name_of_a_variable_is_printed(tmp_path):
+    assert any("${BIND}" in x.evidence for x in config(tmp_path, gateway(bind="${BIND}")))
+
+
+@pytest.mark.parametrize("wrong", [{"token": SECRET}, SECRET, one("fs.synced_dir", SECRET), one({"a": SECRET}), one("fs.synced_dir", {"a": SECRET})])
+def test_no_part_of_a_wrong_audit_is_printed(tmp_path, wrong):
+    d = report()
+    d["findings"].append(wrong)
+    for x in (d, report(suppressedFindings=[wrong]), report() | {"summary": {"token": SECRET}}, report(secretDiagnostics=[wrong]), {"error": wrong}):
+        f = audit(tmp_path, x)
+        assert "O001" in rules(f) or "O003" in rules(f)
+        assert not [y for y in f if "51Habcd" in y.title + y.evidence]
+    assert any("第 2 条" in y.evidence for y in audit(tmp_path, d))
 
 
 def test_a_file_that_is_not_there_is_an_error(tmp_path):
