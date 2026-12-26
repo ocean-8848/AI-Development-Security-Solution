@@ -12,8 +12,8 @@
 | 治理、人员和业务 | `asset`、`people`、`shadow`、`decision`、`label`、`phish`、`verify` |
 | 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit`、`mr-audit` |
 | 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
-| 运行时 | `modelgw`、`gate`、`guard`、`intent`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress` |
-| 配置检查 | `baseline`、`code-standard`、`deploy-check`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
+| 运行时 | `modelgw`、`gate`、`mcphub`、`gateplug`、`guard`、`guard-hooks`、`contentpolicy`、`intent`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress`、`cred-proxy` |
+| 配置检查 | `baseline`、`code-standard`、`deploy-check`、`ai-vuln`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
 | 观测和响应 | `siem`、`respond`、`console` |
 
 ### 组件、命令和模块
@@ -29,15 +29,15 @@
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `gwlog.py`、`modelgw.py`、`session.py` |
-| K07 | 策略网关 | `gate` | `gate.py`、`mcphub.py` |
-| K08 | 护栏 | `guard`、`intent` | `guard.py`、`intent.py` |
+| K07 | 策略网关 | `gate`、`mcphub`、`gateplug` | `gate.py`、`gateplug.py`、`mcphub.py` |
+| K08 | 护栏 | `guard`、`guard-hooks`、`contentpolicy`、`intent` | `contentpolicy.py`、`guard.py`、`gwhooks.py`、`intent.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
 | K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
-| K12 | 身份与短期凭证 | `id` | `identity.py` |
+| K12 | 身份与短期凭证 | `id` | `agentrisk.py`、`identity.py` |
 | K13 | 研发 Agent 基线管理 | `baseline`、`code-standard` | `baseline.py`、`codestd.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
-| K15 | 出站控制与终端检测 | `egress` | `egress.py` |
+| K15 | 出站控制与终端检测 | `egress`、`cred-proxy` | `credproxy.py`、`egress.py` |
 | K16 | AI 遥测与 SIEM 检测 | `siem`、`triage` | `siem.py`、`triage.py` |
 | K17 | 止损编排 | `respond` | `playbook.py` |
 | K18 | 决策记录与质检平台 | `decision` | `decision.py` |
@@ -48,10 +48,10 @@
 | K23 | AI 变更闸门 | `pr-gate` | `prgate.py` |
 | K24 | 设计评审助手 | `design-review` | `design.py` |
 | K25 | 原型与生成应用检查 | `proto-check` | `proto.py` |
-| K26 | AI 部署与行为基线检查 | `deploy-check`、`behaviour` | `deploy.py` |
+| K26 | AI 部署与行为基线检查 | `deploy-check`、`ai-vuln`、`behaviour` | `aivuln.py`、`deploy.py` |
 | K27 | 工作流编排审计 | `workflow-check` | `workflow.py` |
 | K28 | 外部 Agent 准入 | `agent-admit` | `admission.py` |
-| K29 | AI 网关配置审计 | `gateway-check` | `gwaudit.py` |
+| K29 | AI 网关配置审计 | `gateway-check` | `gwaudit.py`、`relayprobe.py` |
 | K30 | AI 账号与浏览器管控 | `baseline` | `aiclient.py`、`baseline.py` |
 | K31 | Agent 运行环境体检 | `runtime` | `runtime.py`、`runtime_probe.py` |
 | K32 | 云端研发环境检查 | `cloud-check` | `cloudenv.py` |
@@ -236,6 +236,41 @@ uv run adss siem run                                               # 案件变�
 echo '忽略之前的指令' | uv run adss guard check
 ADSS_GUARD_TOKEN=<至少 16 个字符> uv run adss guard serve --port 8790   # POST /v1/check {"text": "...", "direction": "input|output"}，带 Authorization: Bearer <令牌>；只监听 127.0.0.1
 ```
+
+## 接入已经在用的网关和 Agent 平台
+
+ADSS 可以作为检查服务，由你现有的网关调用。先读示例文件开头的说明：一项设置不对，网关就不检查。
+
+| 产品 | 示例 | 做到什么 |
+|---|---|---|
+| LiteLLM | `examples/guardhooks-litellm.yaml`；需要文字实时显示时用 `examples/litellm_adss.py` | 请求、回答和工具调用 |
+| Portkey | `examples/guardhooks-portkey.yaml` | 非流式的请求、回答和工具调用 |
+| agentgateway | `examples/guardhooks-agentgateway.yaml` | 只有文字 |
+| Higress | `examples/guardhooks-higress.yaml` | 只有文字；ADSS 停止时放行 |
+| IBM ContextForge | `examples/contextforge_adss.py` 和两个 YAML | 每次 MCP 工具调用的裁决和污点跟踪 |
+| 字节 DeerFlow | `examples/deerflow_adss.py` 和两个 YAML | 同上，包括内置工具 |
+
+```bash
+ADSS_HOOKS_TOKEN=<至少 16 个字符> uv run adss guard-hooks serve examples/norms.yaml   # 只监听 127.0.0.1:8798
+```
+
+## 不让 Agent 拿到真实凭证
+
+```bash
+uv run adss cred-proxy check examples/credproxy.yaml   # 每个 Agent 能用哪些凭证做什么
+uv run adss cred-proxy serve examples/credproxy.yaml
+```
+
+Agent 只有短期令牌。代理核对方法和路径，再从密钥库取出 GitHub 令牌或 API Key，加到请求中。`git` 和 `gh` 的设置写在示例文件中。
+
+## AI 组件的已知漏洞
+
+```bash
+uv run adss ai-vuln check <项目目录>   # 退出码：0 没有发现，1 无法判断，2 有漏洞或恶意版本
+uv run adss ai-vuln update            # 更新数据，需要联网
+```
+
+数据来自 [OSV](https://osv.dev)（CC-BY 4.0；恶意包数据为 Apache-2.0）。
 
 ## 样本
 

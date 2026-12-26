@@ -60,7 +60,7 @@ flowchart TB
 
 MVP 能做到：
 
-- 18 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-18。
+- 20 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-20。
 - 支持匹配、计数、去重计数、有序序列、突增、新值和日志中断。
 - 告警带证据和建议的剧本。重复运行不产生重复告警。
 - 导入外部事件。按 OpenTelemetry GenAI 约定导出。
@@ -86,7 +86,7 @@ uv run adss triage sample                             # 本周要抽查的告警
 | 完整产品的能力 | 统一遥测字段；会话与输入来源关联；必选检测用例；采集完整性监控；用量突增告警 |
 | 怎样起作用 | 检查、记录。前提：定时运行；由人或 K17 处置告警 |
 | 完全做到的控制 | [DET-10](../chapters/15-monitoring-detection-response.md)、[AUD-25](../chapters/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增和读后外发；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：只检测输出中的密钥；不检测外链突增、长编码、长参数和系统提示<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用 |
+| 部分做到的控制 | [APP-16](../chapters/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../chapters/07-agent-automation.md)：检测工具变化、拒绝突增、读后外发和被拒绝后改用其他方法；不检测预算接近上限<br>[OUT-15](../chapters/12-ai-output-security.md)：检测输出中的密钥，以及系统提示片段、可疑链接和违规内容的连续命中；不检测外链比例突增和长编码串<br>[IAM-22](../chapters/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../chapters/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户<br>[DET-05](../chapters/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../chapters/15-monitoring-detection-response.md)：哈希链能发现中间的修改；删除末尾记录或重算整条链发现不了<br>[DET-11](../chapters/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../chapters/15-monitoring-detection-response.md)：按 Agent 检测令牌突增；不按用户检测，也不计算费用 |
 | 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[24 章](../chapters/24-ai-for-soc.md)第 2 节） |
 | 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](P08-verification.md) |
 | 局限 | 批处理，不是实时；审计日志在本机，只靠哈希链，能写文件的人可以截断尾部或重算整条链，生产环境要实时送到只追加的远端存储；突增和新值规则需要历史数据；`siem ingest` 只接受规则在 `external` 中列出的事件名（目前是 UC-11 的 `inference_access` 和 UC-13 的 `canary_used`），其他事件名整个文件拒绝；导入的事件只参与列出它的规则和日志中断检测，不进入其他规则和它们的基线；生产环境把规则和字段迁移到 SIEM。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |

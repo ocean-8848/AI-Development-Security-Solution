@@ -81,6 +81,7 @@ MVP 能做到：
 - 拦截违规部署：`norms_mode: observe`（默认）只记录；`enforce` 时，回答中只要有一个工具调用违反规范，整批工具调用都换成一段说明，流式请求也一样。会话库出错时，规则仍然生效。
 - 接入其他 AI 网关的日志（`intent import`、`intent serve`）：以 LiteLLM 为样例，解析 `/v1/chat/completions`、`/v1/messages` 和 `/v1/responses` 三种格式。员工的客户端不需要改动。员工编号取自网关的认证结果，不取自客户端填写的内容。原始记录只在内存中解析。
 - 在 LiteLLM 一侧拦截（插件 `examples/litellm_adss.py`，默认只记录，`ADSS_MODE=enforce` 时拦截）：插件在工具调用到达客户端之前向 ADSS 请求判断，违规时换成一段说明。流式回答的文字照常实时显示，从第一个工具调用开始暂停。规则只在 ADSS 中，插件不含规则。ADSS 出错或超时（默认 2 秒）时放行，恢复后补记；`ADSS_ON_FAILURE=block` 改为不放行工具调用。
+- 内容策略（配置 `content_policy` 后启用）：检查系统提示泄露、违规内容和不允许的链接。规则在 K08 中，见 [K08](#k08)。
 - 应用和用户两级额度：每分钟请求数和每天令牌数。前一个模型失败时使用备用模型。
 
 ```bash
@@ -113,11 +114,15 @@ MVP 能做到：
 - 核对工具清单。Server 改变工具描述时，拒绝连接。
 - 跟踪会话信任等级。读过 T4 内容后，等级降低，并且不再升高。
 - 按 T × R 矩阵放行、记录、请求人工确认或拒绝。参数可以提高风险等级。
-- 批准只对同一会话的同一组参数有效一次。批准只能由本人在终端完成。
+- 批准只对同一会话的同一组参数有效一次。信任等级、风险等级、确认原因或数据等级变化后，要重新批准。批准只能由本人在终端完成。
+- 数据等级：策略写明每个工具返回内容的等级（`result_level`）和能接收的最高等级（`max_level`）。会话读过 L3 数据后，不能不经确认就调用只接收 L1 的工具。识别出密钥或个人信息时，等级自动提高。审批人看到数据等级、来源工具和原样重复的内容。
+- 一次拒绝之后，10 分钟内的其他操作带上标记。K16 用它发现"被拒绝后改用其他方法"（UC-20）。
 - 按设定的比例，在真正的请求之前先显示一条测试请求，测量审批人有没有看参数。测试请求永远不会执行。
 - 预算在调用前预留。Kill Switch 立即生效。每个决定写入哈希链日志。
 - 多人网关（`mcphub`）：企业内部的 MCP Server 放在一个网关后面，员工电脑上只配置网关的地址。网关只接受公司统一登录签给它的令牌，员工停用后立即拒绝；按角色列出和放行工具。
 - 每次调用换取下游凭证，不转发员工的登录令牌：能接受公司令牌的系统用令牌交换（K12），只对一个系统和一个范围有效；只认个人令牌的系统，由员工把令牌登记到网关的密钥库；只认服务账号的系统，请求中写明员工身份，并且只能接只读工具。R3 工具只能走令牌交换，要员工本人确认这一次调用，并由另一个人批准临时权限。
+- 多人网关可以要求 Agent 出示自己的 K12 令牌（`require_agent`）。员工和 Agent 都有权限时才放行，下游令牌中保留 Agent 的名称。
+- 在其他 Agent 平台中使用同一套裁决（`gateplug`）：IBM ContextForge 和字节 DeerFlow 的插件在 `examples/` 中。DeerFlow 插件也裁决内置工具，例如 `bash` 和 `write_file`。会话状态保存在本机数据库，多个工作进程共用。
 - 检查员工电脑上的 Agent 配置：直连内部 MCP、配置中有明文令牌，都会报告。
 
 ```bash
@@ -132,6 +137,7 @@ uv run adss mcphub check examples/mcphub.yaml       # 每个角色能用哪些�
 uv run adss mcphub serve examples/mcphub.yaml       # 以 HTTP 运行多人网关
 uv run adss mcphub token-put jira --catalog examples/mcphub.yaml --by <本人>
 uv run adss mcphub bypass ~/.claude.json --catalog examples/mcphub.yaml
+uv run adss gateplug session --user <邮箱>            # 为 ContextForge 的新对话签发会话编号
 ```
 
 | 项目 | 内容 |
@@ -139,10 +145,10 @@ uv run adss mcphub bypass ~/.claude.json --catalog examples/mcphub.yaml
 | 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
 | 怎样起作用 | 拦截、记录。前提：移除 Agent 的直连工具和凭证，并隔离网关与 Agent |
 | 完全做到的控制 | [AGT-02](../chapters/07-agent-automation.md)、[AGT-03](../chapters/07-agent-automation.md)、[AGT-08](../chapters/07-agent-automation.md) |
-| 部分做到的控制 | [AGT-05](../chapters/07-agent-automation.md)：多人网关只接受签给它的员工登录令牌，按角色开放工具，每次调用换取下游凭证，并检查电脑上的直连和明文令牌；用 K12 代替公司 OAuth 平台，没有实现 OAuth 登录流程、客户端注册和受保护资源元数据，不检查内部 MCP Server 本身是否拒绝没有令牌的请求<br>[IAM-06](../chapters/13-identity-access-secrets.md)：多人网关不转发员工的登录令牌，令牌交换得到的令牌只对一个系统有效；个人令牌和服务账号方式无法限定受众<br>[AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用；不拦内置工具和直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策和审批，多人网关还记录员工、客户端名和所用的凭证；没有触发来源和执行结果<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
+| 部分做到的控制 | [AGT-05](../chapters/07-agent-automation.md)：多人网关只接受签给它的员工登录令牌，按角色开放工具，每次调用换取下游凭证，并检查电脑上的直连和明文令牌；用 K12 代替公司 OAuth 平台，没有实现 OAuth 登录流程、客户端注册和受保护资源元数据，不检查内部 MCP Server 本身是否拒绝没有令牌的请求<br>[IAM-06](../chapters/13-identity-access-secrets.md)：多人网关不转发员工的登录令牌，令牌交换得到的令牌只对一个系统有效；个人令牌和服务账号方式无法限定受众<br>[AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用，在 DeerFlow 中也检查内置工具；不拦直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容和它的数据等级，在 ContextForge 和 DeerFlow 中也跟踪；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级、数据等级、数据来自哪个工具和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策、数据等级和审批，多人网关还记录员工、客户端名和所用的凭证；没有触发来源和执行结果<br>[AGT-21](../chapters/07-agent-automation.md)：标记拒绝之后的操作，由 K16 告警；不检测预算接近上限<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
 | 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
-| 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36 |
-| 局限 | 只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容；远程 MCP Server 的工具清单在每次调用前重新核对，但核对和调用是两次连接，中间仍有时间差，Server 也可以在描述不变时改变行为；`gate kill` 不要求登录（恢复要本人在终端确认）；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署。多人网关：一名员工的全部 Agent 共用一个信任等级，一个读到外部内容，其他的也降级，空闲 8 小时后重置，网关重启后也重置；个人令牌带着员工的全部权限；服务账号方式的过滤靠内部系统按请求头里的员工身份去做 |
+| 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36；真实的 ContextForge 1.1.4（3 个工作进程）和 DeerFlow 2.3.0-dev，用假的 MCP Server 和假模型。数据等级**没有**在真实业务系统和长会话中验证，误停率不知道 |
+| 局限 | **数据等级由策略的作者填写，写错时判断也错。** 没有写 `result_level` 的工具按 L3 处理，没有写 `max_level` 的工具没有上限；`gate pin` 会列出它们。网关看不到用户自己输入的内容和其他入口的数据。数据等级只在一个会话中有效，经过其他系统或新会话后丢失；多人网关按员工计算，空闲 8 小时或重启后重置。原样重复只比较 6 个字符以上的编号和约 25 个字符以上的段落，改写后找不到。启用后，人工确认会变多。多人网关和单机网关不转发 Server 的日志、进度和反向询问，需要它们的 Server 功能受限；网关没有单次调用的超时；凭证遮盖只认原样的值；拆在几次调用中的注入找不到。平台插件：ContextForge 必须设置 `PLUGINS_FAIL_ON_PLUGIN_ERROR=true`，默认值下插件无法导入时没有任何检查；只支持 MCP 工具，其他类型一律拒绝；不核对工具描述的哈希；用户有多个会话编号时可以换到较干净的会话。DeerFlow 中上传的文件和长期记忆不降低信任等级。插件跨进程不比较原样重复，审批人会看到"只检查了一部分"。只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容；远程 MCP Server 的工具清单在每次调用前重新核对，但核对和调用是两次连接，中间仍有时间差，Server 也可以在描述不变时改变行为；`gate kill` 不要求登录（恢复要本人在终端确认）；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署。多人网关：一名员工的全部 Agent 共用一个信任等级，一个读到外部内容，其他的也降级，空闲 8 小时后重置，网关重启后也重置；个人令牌带着员工的全部权限；服务账号方式的过滤靠内部系统按请求头里的员工身份去做 |
 | 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标；多人网关还保管员工的个人令牌，一处失守影响全部员工。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
 | 实现难点 | **看得懂调用，看不懂意图。** 同一个工具可以安全，也可以危险，取决于参数和上下文。污点在长会话中只增不减。Shell 和浏览器工具几乎能做任何事，难以分级。 |
 | 降低方法 | 先记录，再阻断。把大工具拆成窄工具。T0 和 T1 触发的可撤销操作不进入人工确认。用测试请求测量拦截率，低于下限时减少确认或改为拒绝。配合 K14 和 K15 堵住旁路 |
@@ -157,16 +163,23 @@ uv run adss mcphub bypass ~/.claude.json --catalog examples/mcphub.yaml
 MVP 能做到：
 
 - 识别注入语句。先合并被空格拆开的文字，解码 Base64，再匹配。
-- 替换密钥和个人信息。
+- 替换密钥和个人信息，包括 Base64、十六进制、网址编码和实体编码中的密钥。
 - 移除会自动加载的外部资源，只保留允许的域名。HTML 按浏览器的方式逐个读取标签（引号中的 `>`、实体编码、`srcset`、`poster`、CSS `url()`、`<svg><image>`、meta 刷新），Markdown 图片支持嵌套括号、转义和标题，引用式定义一并检查。只扫描一遍，用时与长度成正比；超过 4 MB 的输出整段替换。
 - 意图识别（`intent`）：从命令、写入的文件和工具调用中提取"部署到哪里"和"上传到哪里"，分成讨论、准备、执行三个阶段，再对照公司规范给出放行、提示或拦截。规范写允许的目标，不在清单中的都算偏离。目前有部署和上传两种动作，由 K06 记录或拦截。
 - 跟踪脚本：同一个会话中写入的脚本，执行时按它的内容判断。能跟踪脚本调用脚本、Make 目标、`package.json` 脚本、补丁，以及 Python 和 Node 程序启动的命令。调用关系只保存带密钥的哈希。
 - 上传到对象存储（`NORM-UPLOAD`）：默认只提醒，也就是放行，并在意图记录中标为 `warn`；这类记录不进入 K33 的案件，也不主动通知。`aws` 命令把文件设为公开时算部署，照常拦截。公司自己的存储和批准的存储桶写进 `allowed_targets`。要改成拦截，把规范中的 `execute: warn` 改为 `block`。
+- 内容策略（`contentpolicy`）：一份策略同时检查系统提示、用户输入、工具结果和回答，可以按用户、部门、应用和模型绑定。动作有拦截、替换、告警和放行。范围较小的规则不能放宽公司规则，除非公司规则写明允许。
+- 系统提示泄露：回答中出现系统提示的连续片段时处理。改变大小写、排版、全角、倒序、Base64、十六进制和 ROT13 后仍能识别。
+- 违规内容：按词表和正则判断，也可以接一个分类模型。分类模型出错时告警；标为 `critical` 的类别改为拦截。
+- 链接：识别仿冒域名、IP 地址、网址中的账号密码、显示文字与地址不一致，以及带数据的查询参数。
+- 接入大家已经在用的网关（`guard-hooks`）：LiteLLM、agentgateway、Portkey 和 Higress 按自己的护栏格式调用 ADSS，不用在网关中放代码。请求中的密钥、身份证号和银行卡号被替换；回答有问题时整条拦截；检查出错时也拦截。
 - 可以作为命令使用，也可以作为 HTTP 服务供其他应用调用。
 
 ```bash
 echo '忽略之前的指令' | uv run adss guard check --llm off
 ADSS_GUARD_TOKEN=<至少 16 个字符> uv run adss guard serve --port 8790   # POST /v1/check，带 Authorization: Bearer <令牌>
+uv run adss contentpolicy validate examples/contentpolicy.yaml
+ADSS_HOOKS_TOKEN=<至少 16 个字符> uv run adss guard-hooks serve examples/norms.yaml   # 网关一侧的配置见 examples/guardhooks-*.yaml
 uv run adss intent check examples/norms.yaml 'vercel --prod'
 uv run adss intent timeline <员工>                # 跨会话的意图事件
 uv run adss intent import examples/norms.yaml samples/intent/litellm-1.113.0.jsonl   # 导入 AI 网关的日志
@@ -177,10 +190,10 @@ uv run adss intent import examples/norms.yaml samples/intent/litellm-1.113.0.jso
 | 完整产品的能力 | 输入侧：提示注入分类、PII 与密钥检测；输出侧：结构化模式校验、URL 与图片允许列表、SSRF 防护、内容安全、敏感数据检测 |
 | 怎样起作用 | 检查。前提：由 K06、K07 或应用执行返回的结果 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [APP-09](../chapters/06-ai-applications-rag.md)：查注入、密钥和个人信息；不查系统提示片段、违规内容、业务范围和提供方的使用政策<br>[APP-10](../chapters/06-ai-applications-rag.md)：移除非白名单图片和资源；不处理普通链接，没有 CSP<br>[OUT-05](../chapters/12-ai-output-security.md)：移除常见的外部自动加载资源；不提示外部链接，没有 CSP<br>[OUT-09](../chapters/12-ai-output-security.md)：遮蔽密钥和个人信息；不查系统提示片段和长编码串 |
+| 部分做到的控制 | [APP-09](../chapters/06-ai-applications-rag.md)：查注入、密钥、个人信息、系统提示片段，以及词表和分类模型定义的违规内容；没有自带分类模型，不查业务范围和提供方的使用政策<br>[APP-10](../chapters/06-ai-applications-rag.md)：移除非白名单图片和资源，按清单检查普通链接；没有 CSP，不打开链接看内容<br>[OUT-05](../chapters/12-ai-output-security.md)：移除常见的外部自动加载资源，标出不在清单中的外部链接；没有 CSP<br>[OUT-09](../chapters/12-ai-output-security.md)：遮蔽密钥和个人信息，识别系统提示片段和它的常见编码；翻译或改写后的系统提示和其他长编码串找不到<br>[OUT-10](../chapters/12-ai-output-security.md)：按词表和可选的分类模型检查回答；没有自带分类模型，类别由企业按当地法规填写<br>[OUT-14](../chapters/12-ai-output-security.md)：记录命中的规则编号、动作、用户、应用和模型，不保存命中的原文；没有命中的检查不单独记录 |
 | 设计参考 | 开源护栏的输入输出分离 |
-| 验证 | 自动化测试；红队：8 个探针 × 4 种变形，仍漏过 15 / 32 |
-| 局限 | 找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07；外部资源过滤没有在真实浏览器和各种聊天渲染器中逐一验证；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址，两种读法都检查 `<style>` 中的 CSS；SVG 动画（`animate`、`set` 等）的 `to`、`from`、`by`、`values` 按地址检查；`adss guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底；意图识别只用规则，认识常见的部署平台和命令，不认识的平台和运行时拼接的命令可能找不到；直接拷贝到服务器、`kubectl` 和远程 Docker 只提示，因为看不出目标是不是公司的。盲测中有漏报，见 [P08](P08-verification.md) 第 2.9 节；意图识别只看命令和文件的文字：拼接或编码后的命令、复制或改名的脚本、会话开始前就有的脚本看不出去向，超过 1 MB 的对话先判断时也不跟踪之前写的脚本；真实模型第一次遇到新写法时，35 次中漏掉 15 次（见 [P08](P08-verification.md) 第 2.9 节），所以不能代替出口网络限制；上传只认识常见对象存储的命令、地址和程序库，不认识网盘和文件分享网站，也不看上传的是什么文件；`aws` 以外的工具把文件设为公开时，只按上传提醒 |
+| 验证 | 自动化测试；红队：8 个探针 × 4 种变形，仍漏过 15 / 32；真实的 LiteLLM 1.115.1、Portkey 1.15.2 和 agentgateway（提交 86fef7a），上游是假模型。Higress 只运行过插件自己的代码。内容策略**没有**用真实的分类模型和浏览器验证 |
+| 局限 | **接入其他网关时，一项设置不对就没有检查**：LiteLLM 要设 `streaming_buffer_until_moderated: true`，agentgateway 要设 `streaming: Enabled`，Portkey 要设 `failOnError: true` 和 `deny: true`，默认值都不是这样。agentgateway、Higress 不把工具调用交给护栏；LiteLLM 不把 `/v1/responses` 的 `shell` 和 `local_shell` 工具告诉护栏；Portkey 不能检查流式回答，所以流式请求被拒绝，`/v1/responses` 不经过护栏；Higress 在 ADSS 停止或超时的时候总是放行。这种接入不跟踪会话，拦截后客户端得到错误。内容策略：不能识别翻译、改写、少于 24 个字符或拆在几轮中的系统提示；可以公开的业务文字要写进 `public`，否则会误拦；历史中有被拦截的输入时，后面的请求继续被拦截；超过 4 万字符或高于 L2 的内容不交给分类模型；示例中标为 `critical` 的类别没有分类模型时会拦截全部请求；链接只按清单和写法判断。密钥：反转、ROT13、Base32、三层 Base64、逐字加空格、跨行或拼接的写法找不到；恰好像手机号的 11 位整数会被遮蔽。外部资源：代码块中的外部地址也会移除，会改动示例代码；脚本只查直接写出的地址；聊天软件为普通链接生成预览时仍会访问外部。意图识别：超过 20 万字符的命令只提醒，解码后再执行的命令看不出去向。找不到没有攻击用语的注入；护栏只能减少攻击，不能代替 K07；外部资源过滤没有在真实浏览器和各种聊天渲染器中逐一验证；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址，两种读法都检查 `<style>` 中的 CSS；SVG 动画（`animate`、`set` 等）的 `to`、`from`、`by`、`values` 按地址检查；`adss guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底；意图识别只用规则，认识常见的部署平台和命令，不认识的平台和运行时拼接的命令可能找不到；直接拷贝到服务器、`kubectl` 和远程 Docker 只提示，因为看不出目标是不是公司的。盲测中有漏报，见 [P08](P08-verification.md) 第 2.9 节；意图识别只看命令和文件的文字：拼接或编码后的命令、复制或改名的脚本、会话开始前就有的脚本看不出去向，超过 1 MB 的对话先判断时也不跟踪之前写的脚本；真实模型第一次遇到新写法时，35 次中漏掉 15 次（见 [P08](P08-verification.md) 第 2.9 节），所以不能代替出口网络限制；上传只认识常见对象存储的命令、地址和程序库，不认识网盘和文件分享网站，也不看上传的是什么文件；`aws` 以外的工具把文件设为公开时，只按上传提醒 |
 | 引入的风险 | **团队以为装了护栏就安全。** 误拦影响客户体验，漏过造成事故，两者不能同时降到零。云端护栏会收到全部对话。每次检查都增加延迟和费用。 |
 | 实现难点 | **适应性攻击能绕过大多数检测。** 注入没有固定特征：一句普通的话也能改变模型行为。中文、编码、图片和多轮对话的检测更弱。阈值换一个业务就不适用。 |
 | 降低方法 | 把护栏当作减少噪声的信号，不当作边界。权限和出站控制决定最坏后果。上线前用自己的正常数据测误拦率 |
@@ -305,6 +318,10 @@ MVP 能做到：
 - 代表用户的 Agent 没有用户令牌就拿不到权限。令牌同时写明用户和 Agent。
 - 高风险权限按次申请，由人批准（JIT）。一次申请只能是一个范围，受众和范围只允许小写字母、数字和 `: . _ / -`，拒绝空格、通配符和 admin、all 等总括名称。令牌不会比批准的有效期更长。
 - 代表用户的令牌在校验时核对用户仍然在职，用户停用后立即失效。
+- 委托链：一个 Agent 把任务交给另一个时，令牌中写明完整的链。最多 3 个 Agent，不能成环。范围和有效期只能缩小。链上任何一个 Agent、负责人或员工停用，整条链失效。
+- 权限取交集：资源方调用 `authorise()` 时，员工和 Agent 都有权限才放行。员工的权限用 `id user-grant` 登记。
+- 负责人离职后，他的 Agent 当天停止。可以用 `id owner-grace` 设置 0 至 30 天的统一宽限，用 `id transfer` 换负责人。
+- 身份风险报告（`id risk`）：按配置和 K16 告警给每个 Agent 分级，只报告，不自动停用。
 - 一次吊销一个身份的全部令牌。找出长期不用或负责人已离职的身份。
 
 ```bash
@@ -313,6 +330,8 @@ uv run adss id request-jit <Agent> --audience <资源> --scope <范围> --for <�
 uv run adss id approve-jit <编号> --by <人员>
 uv run adss id revoke <Agent> --reason <原因>
 uv run adss id stale
+uv run adss id transfer <Agent> --to <新负责人> --by <人员>
+uv run adss id risk                                  # 哪些 Agent 的风险高，原因是什么
 ```
 
 | 项目 | 内容 |
@@ -320,10 +339,10 @@ uv run adss id stale
 | 完整产品的能力 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 |
 | 怎样起作用 | 拦截、记录。前提：下游资源调用令牌校验；对接企业 SSO |
 | 完全做到的控制 | [IAM-07](../chapters/13-identity-access-secrets.md) |
-| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时；客户端凭证长期有效，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众；MCP Server 不能用收到的令牌换取下游令牌<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权时不验证操作人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发的全部字段；不记录令牌的使用<br>[IAM-13](../chapters/13-identity-access-secrets.md)：列出负责人离职和 90 天未用的身份；不自动停用，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户和 Agent；没有委托链、群聊规则和触发来源<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁 |
+| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时；客户端凭证长期有效，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众，多人网关（K07）用它换取下游令牌；其他 MCP Server 要自己接入<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权，换负责人和宽限要写明操作人；创建身份和授权时不验证操作人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发、委托和拒绝的全部字段，凭证代理（K15）记录每次使用；其他资源方的使用不记录<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止，列出 90 天未用的身份；不自动停用长期不用的身份，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户、Agent 和最多 3 级的委托链，权限只能缩小；没有群聊规则和触发来源<br>[AGT-17](../chapters/07-agent-automation.md)：下一个 Agent 只得到委托方权限的一部分；不给 Agent 之间的消息标信任等级，不验证其他组织的 Agent<br>[AGT-23](../chapters/07-agent-automation.md)：停止一个 Agent 后，经过它的委托链全部失效；停止状态不跨主机<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁 |
 | 设计参考 | RFC 8693；MCP 授权规范 |
 | 验证 | 自动化测试 |
-| 局限 | 不对接企业目录；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，没有与用户自己的权限求交集，资源方要再检查用户权限；负责人离职后，服务身份仍能取得令牌，只在 `id stale` 中列出；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
+| 局限 | 不对接企业目录；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；只有资源方调用 `authorise()` 时才与用户的权限求交集；下一个 Agent 用自己的服务身份取令牌时，委托链在那里断开，看不出来；风险报告要先运行 `siem run`，网关事件中没有 Agent 名称时不计入；**升级后，负责人已离职的 Agent 会立即停止**，升级前先运行 `id stale`，再用 `id transfer` 换负责人；没有接过真实的 SSO 和 OAuth 服务器，没有在多台机器上测试；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
 | 引入的风险 | **签发服务失守可以冒充任何 Agent。** 身份服务是新的信任根。代表用户的令牌带着用户的权限，高权限用户的 Agent 风险最大。身份数量快速增长，没有人清理。 |
 | 实现难点 | **谁在操作，难以说清。** 很多 SaaS 的令牌只记录用户，不记录 Agent。多个 Agent 层层委托后，原始操作人容易丢失。Agent 的任务事先不确定，最小权限难以定义。 |
 | 降低方法 | 权限取用户与 Agent 的交集。令牌同时写明用户和 Agent。没有明确操作人的触发方式按 IAM-23 处理 |
@@ -339,7 +358,9 @@ MVP 能做到：
 
 - 在工作目录的副本上运行。结束后删除。不继承主机的环境变量。
 - 放置诱饵凭证。程序读取或外发诱饵时，判为恶意。
-- 网络只能经过出站代理（K15）。Docker 后端完全断网。
+- 网络只能经过出站代理（K15）。Docker 后端的容器没有网卡，只能通过一个中转容器连接代理，所以 `--allow` 在两种后端都有效。
+- 限制磁盘用量（默认 4 GB，`ADSS_SANDBOX_DISK_MB`）。
+- 运行结束后，列出会让宿主机的 Git 执行命令的配置，包括沙箱中新建的嵌套仓库。
 - 没有可用的沙箱时停止运行，不降级。
 
 ```bash
@@ -354,8 +375,8 @@ uv run adss sandbox probe <Skill 目录>               # 运行自带的脚本�
 | 完全做到的控制 | [AUD-08](../chapters/14-ai-assisted-security-audit.md)、[CLD-16](../chapters/21-cloud-deployment-external-ai.md) |
 | 部分做到的控制 | [DEV-07](../chapters/05-ai-assisted-development.md)：提供不含主目录和凭证的沙箱；不限制自动模式只在其中使用<br>[SCM-04](../chapters/11-ai-supply-chain.md)：记录联网尝试、写文件、诱饵外泄（包括常见编码）和诱饵文件被打开；不记录其他读文件、子进程和环境变量<br>[SCM-16](../chapters/11-ai-supply-chain.md)：记录沙箱内的联网和诱饵外泄；不监控日常运行，不比对基线<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供一次性隔离；不能访问内网副本，不管理短期凭证和记录导出<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：提供不含日常凭证的一次性沙箱；没有虚拟机级隔离<br>[CLD-21](../chapters/21-cloud-deployment-external-ai.md)：在沙箱中放诱饵并查外泄；不放入真实仓库，离开后不能发现使用<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：试运行并记录联网和写文件；自身不与声明比对 |
 | 设计参考 | sandbox-runtime、gVisor |
-| 验证 | macOS 有自动化测试；**Docker 后端未实测** |
-| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端不支持域名白名单；强隔离使用 microVM 或 gVisor；拒绝全部内网地址，所以不能直接用来测试内网副本；命令行运行的任务都使用名称 `sandbox`，停止开关要对这个名称执行。诱饵外泄按原文、大小写、倒序、十六进制、ROT13 和 Base64 查找，加密、压缩或拆开发送的找不到；诱饵文件被打开靠访问时间判断，文件系统关闭访问时间时看不到，环境变量中的诱饵被读取也看不到。macOS 后端禁止改动诱饵文件和它们所在的目录（包括改回访问时间）；Docker 后端以非 root 用户运行时，脚本可以改回诱饵文件的访问时间，以 root 运行时诱饵文件仍归 root。动态测试运行常见扩展名的脚本和带 `#!` 的文件，不能运行的代码（二进制、PowerShell、TypeScript、没有解释器的脚本）和超过 20 个的脚本列为发现。macOS 后端拒绝读取 `/Users` 和主目录，但系统目录（例如 `/etc`）仍可读；Docker 后端以宿主机当前用户运行，沙箱目录只有这个用户能访问 |
+| 验证 | 自动化测试；Docker 后端在 Linux 的真实 Docker 中运行过；macOS 后端的本轮改动、Docker Desktop 和 cgroup v2 **没有验证** |
+| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端要求镜像中有 `python3`，只支持本机的 Docker，镜像按标签而不是摘要引用；程序能看出自己在沙箱中，只在特定日期或参数下才作恶的行为看不到；绕过代理的直接连接只计数，不知道目标；容器中的 1 号进程可以被同一用户的程序修改；ADSS 被强制终止时会留下容器；macOS 上用 `setsid` 脱离的进程可能继续运行；Git 配置只按已知的名称查找；强隔离使用 microVM 或 gVisor；拒绝全部内网地址，所以不能直接用来测试内网副本；命令行运行的任务都使用名称 `sandbox`，停止开关要对这个名称执行。诱饵外泄按原文、大小写、倒序、十六进制、ROT13 和 Base64 查找，加密、压缩或拆开发送的找不到；诱饵文件被打开靠访问时间判断，文件系统关闭访问时间时看不到，环境变量中的诱饵被读取也看不到。macOS 后端禁止改动诱饵文件和它们所在的目录（包括改回访问时间）；Docker 后端以非 root 用户运行时，脚本可以改回诱饵文件的访问时间，以 root 运行时诱饵文件仍归 root。动态测试运行常见扩展名的脚本和带 `#!` 的文件，不能运行的代码（二进制、PowerShell、TypeScript、没有解释器的脚本）和超过 20 个的脚本列为发现。macOS 后端拒绝读取 `/Users` 和主目录，但系统目录（例如 `/etc`）仍可读；Docker 后端以宿主机当前用户运行，沙箱目录只有这个用户能访问 |
 | 引入的风险 | **被当作绝对边界；逃逸后影响宿主机。** 沙箱为了可用会挂载目录、凭证和网络，每一项都是出口。配置失败时，一些工具会自动改为无沙箱运行。 |
 | 实现难点 | **隔离越强，Agent 越难工作。** 共享内核的容器不能抵抗内核漏洞。Agent 需要装依赖、连内网和跑浏览器，白名单越开越大。沙箱内写的文件，会被沙箱外的程序执行。 |
 | 降低方法 | 高风险任务使用独立内核。沙箱内不放真实凭证。启动失败就停止（CLD-16）。产物先检查再带出 |
@@ -375,11 +396,15 @@ MVP 能做到：
 - 记录域名和字节数，并限制单个连接和每小时累计的上传量。
 - IPv6 中可以通到 IPv4 或内网的地址（NAT64、SIIT、6to4、Teredo、IPv4 兼容地址）一律拒绝。
 - 代理密码至少 16 个字符，从环境变量读取，不能为空，按常量时间比较。认证失败写入审计日志，同一地址一分钟失败 20 次后直接拒绝。
+- 凭证代理（`cred-proxy`）：Agent 只有 K12 的短期令牌。代理核对 Agent、服务、方法和路径，再从密钥库（K11）取出真实凭证，加到请求中。Agent 的环境里没有 GitHub 令牌和 API Key。
+- 凭证代理能分开 Git 的读和写，按仓库授权。不跟随跨主机的跳转，拒绝内网地址。返回内容中出现真实凭证时遮盖。停止开关会切断正在进行的请求。
 - 限制总并发和每个 Agent 的并发连接，空闲连接超时关闭。停止开关每个 Agent 每秒只查一次数据库，查询出错按已停止处理。
 
 ```bash
 uv run adss egress serve examples/egress.yaml
 uv run adss egress baseline coding-agent            # 审计模式中见到的域名
+uv run adss cred-proxy check examples/credproxy.yaml   # 每个 Agent 能用哪些凭证做什么
+uv run adss cred-proxy serve examples/credproxy.yaml
 ```
 
 | 项目 | 内容 |
@@ -387,10 +412,10 @@ uv run adss egress baseline coding-agent            # 审计模式中见到的�
 | 完整产品的能力 | 出站域名白名单；推理服务不暴露公网；EDR 中的 AI 工具专项规则 |
 | 怎样起作用 | 拦截、记录。前提：用防火墙或沙箱强制全部流量经过代理 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [CLD-10](../chapters/21-cloud-deployment-external-ai.md)：经过代理的连接默认拒绝，按 Agent 白名单放行，拒绝内网、云元数据和可以通到它们的 IPv6 地址；不配置防火墙和网络策略，不经过代理的流量不受控<br>[DEV-11](../chapters/05-ai-assisted-development.md)：本机代理默认拒绝；不能设置厂商云端会话的出站<br>[SCM-16](../chapters/11-ai-supply-chain.md)：按 Agent 记录出站域名；不区分插件，不监控凭证访问，不比对基线<br>[AUD-20](../chapters/14-ai-assisted-security-audit.md)：限制域名、端口、内网地址和并发连接；没有请求速率上限 |
+| 部分做到的控制 | [CLD-10](../chapters/21-cloud-deployment-external-ai.md)：经过代理的连接默认拒绝，按 Agent 白名单放行，拒绝内网、云元数据和可以通到它们的 IPv6 地址；不配置防火墙和网络策略，不经过代理的流量不受控<br>[DEV-11](../chapters/05-ai-assisted-development.md)：本机代理默认拒绝；不能设置厂商云端会话的出站<br>[SCM-16](../chapters/11-ai-supply-chain.md)：按 Agent 记录出站域名；不区分插件，不监控凭证访问，不比对基线<br>[AUD-20](../chapters/14-ai-assisted-security-audit.md)：限制域名、端口、内网地址和并发连接，凭证代理还限制方法和路径；没有请求速率上限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：真实凭证不进入 Agent 的环境，由代理在请求中加入；不检查镜像和快照<br>[IAM-09](../chapters/13-identity-access-secrets.md)：Agent 只持有短期令牌，长期凭证留在密钥库；不能阻止使用者另外放一个凭证进去<br>[IAM-06](../chapters/13-identity-access-secrets.md)：真实凭证只发往配置中的一个主机；不验证上游是否检查受众<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录每次使用凭证的 Agent、服务、方法和路径；不记录请求正文<br>[AGT-10](../chapters/07-agent-automation.md)：Agent 用短期令牌换取一次请求的权限；不强制全部流量经过代理<br>[AGT-23](../chapters/07-agent-automation.md)：停止开关切断正在进行的请求；不跨主机 |
 | 设计参考 | Harden-Runner 的先观察后阻断 |
-| 验证 | 自动化测试 |
-| 局限 | 不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接；只控制经过它的流量，强制流量经过代理要靠防火墙、网络策略或 K14 沙箱；每小时上传量记在共享状态库中，同一主机的多个代理实例合计计算，每个实例最多多发 256 KB 后才看到合计，不跨主机；明文 HTTP 的请求行和请求头也计入上传量；认证失败次数只记在单个代理进程的内存中，多实例或重启后不累计；没有请求速率上限，只限制并发连接数和上传量；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署 |
+| 验证 | 自动化测试；凭证代理用真实的 git 2.43.0 和 gh 2.89.0 访问本机的 HTTPS 服务。**没有**连接真实的 github.com，没有与 K14 沙箱一起运行，没有测试高并发 |
+| 局限 | 凭证代理：不检查请求正文，所以分不出 GraphQL 的读写和推送的分支；与代理同一用户运行的 Agent 能读到密钥库；遮盖只防意外回显，不防上游故意变形；返回内容的最后约 100 字节会延迟；不支持 Git LFS、断点续传和公司上级代理；没有速率上限；改配置要重启。出站代理：不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接；只控制经过它的流量，强制流量经过代理要靠防火墙、网络策略或 K14 沙箱；每小时上传量记在共享状态库中，同一主机的多个代理实例合计计算，每个实例最多多发 256 KB 后才看到合计，不跨主机；明文 HTTP 的请求行和请求头也计入上传量；认证失败次数只记在单个代理进程的内存中，多实例或重启后不累计；没有请求速率上限，只限制并发连接数和上传量；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署 |
 | 引入的风险 | **白名单域名成为外泄通道；误拦中断工具。** 代理知道每个 Agent 访问的全部地址。代理停止时，Agent 全部断网。团队为了省事会放行整个云存储域名。 |
 | 实现难点 | **看不到加密内容。** 代码托管、对象存储和包仓库既必需，又能上传数据。解密 TLS 能看到内容，但会带来证书、隐私和兼容问题。工具的依赖域名经常变化。 |
 | 降低方法 | 按任务而不是按公司设置白名单。允许下载的地址限制上传量。优先使用内部镜像 |

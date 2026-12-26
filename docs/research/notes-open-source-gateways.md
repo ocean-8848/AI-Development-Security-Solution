@@ -4,6 +4,8 @@
 〔二手〕= 只看了搜索摘要。〔自报〕= 项目自己的说法。〔实测〕= 我在临时目录用真实的包运行过，没有改本仓库。
 文件链接的前缀：`raw` = `https://raw.githubusercontent.com/<仓库>/HEAD/<路径>`。
 
+> 更正（2026-12-26，实测之后）：agentgateway 的 webhook 收不到工具调用，所以不能用它拦截工具；Portkey 不能拦截流式回答，对 `/v1/responses` 也不运行护栏。第 1 名的方案已经实现为 `adss guard-hooks`，测试时用了真实的 LiteLLM、Portkey 和 agentgateway。ContextForge 和 DeerFlow 的插件实现为 `adss gateplug`。
+
 ## 0. 先说结论
 
 1. 各家的扩展点很相似：把内容用 HTTP 发给外部服务，外部服务回答放行、改写或拒绝。我们的 K08 已经是这样的服务，只差"会说各家的格式"。

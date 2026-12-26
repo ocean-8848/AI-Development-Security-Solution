@@ -211,7 +211,7 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13 |
+| [K26 AI 部署与行为基线检查](../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13、CLD-35 |
 | [K28 外部 Agent 准入](../products/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | CLD-23 | CLD-17、CLD-20、CLD-24、CLD-25、CLD-26 |
 | [K31 Agent 运行环境体检](../products/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | CLD-15 | CLD-02、CLD-10、CLD-11、CLD-14、CLD-17 |
 | [K29 AI 网关配置审计](../products/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | — | CLD-35、CLD-36、CLD-37、CLD-38、CLD-39 |
@@ -222,8 +222,8 @@
 | [K30 AI 账号与浏览器管控](../products/P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | — | CLD-41、CLD-42、CLD-44 |
 | [K11 密钥管理与密钥扫描](../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | CLD-02、CLD-36 |
 | [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | CLD-26、CLD-42 |
+| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | CLD-02、CLD-10 |
 | [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | CLD-19 |
-| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | CLD-10 |
 | [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | CLD-06 |
 
 MVP 没有覆盖的控制：CLD-05、CLD-08、CLD-18、CLD-22、CLD-45、CLD-46。它们靠制度、流程、合同或其他系统落实。

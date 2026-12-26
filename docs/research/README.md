@@ -8,10 +8,16 @@
 | [risk-points.md](risk-points.md) | 11 个新增关注点：事实、公开事件、对应的控制和组件 |
 | [app-secrets.md](app-secrets.md) | AI 应用的密钥管理：提供商能力、客户端令牌、事件和交付方式 |
 | [product-risks.md](product-risks.md) | 产品自身的风险和行业难点：检索范围、采用的事实、没有采用的数字 |
+| [big-company-ai-security.md](big-company-ai-security.md) | 腾讯、阿里、字节、微软的 AI 基础设施和安全能力，与本方案的差距和补充 |
 | [market-acquisitions.md](market-acquisitions.md) | 2024 至 2026 年 AI 安全市场的主要并购事件 |
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |
 | [notes-gateway-and-accounts.md](notes-gateway-and-accounts.md) | 检索笔记原文（英文）：模型网关、公司账号、浏览器 AI、运行环境 |
 | [notes-ai-for-security.md](notes-ai-for-security.md) | 检索笔记原文（英文）：AI 用于安全运营、代码安全、终端安全 |
+| [notes-company-tencent.md](notes-company-tencent.md) | 检索笔记：腾讯 |
+| [notes-company-alibaba.md](notes-company-alibaba.md) | 检索笔记：阿里、蚂蚁 |
+| [notes-company-bytedance.md](notes-company-bytedance.md) | 检索笔记：字节、火山引擎 |
+| [notes-company-microsoft.md](notes-company-microsoft.md) | 检索笔记：微软 |
+| [notes-open-source-gateways.md](notes-open-source-gateways.md) | 检索笔记：开源 AI 网关的扩展接口和默认行为 |
 | [notes-products-pentest.md](notes-products-pentest.md) | 检索笔记原文（英文）：AI 渗透测试产品的设计、效果和局限 |
 | [notes-products-soc.md](notes-products-soc.md) | 检索笔记原文（英文）：安全运营产品的设计、效果和局限 |
 | [notes-products-code.md](notes-products-code.md) | 检索笔记原文（英文）：代码安全产品的设计、效果和局限 |
