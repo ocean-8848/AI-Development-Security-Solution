@@ -377,11 +377,18 @@ def test_the_token_is_not_an_argument_of_a_process(make, monkeypatch):
 
 
 @docker
-def test_the_kill_switch_stops_an_agent_in_the_sandbox(make, monkeypatch):
+def test_the_kill_switch_stops_an_agent_in_the_sandbox(make, upstream, monkeypatch):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
     monkeypatch.setattr(network_egress, "KILL_POLL", 0.2)
     px, t = make(), make.token()
-    threading.Timer(2.5, lambda: StopControl().kill("coder", "incident")).start()
+
+    def stop():  # after the first answer, however long the container takes to start
+        end = time.time() + 40
+        while not upstream.seen and time.time() < end:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        StopControl().kill("coder", "incident")
+    threading.Thread(target=stop, daemon=True).start()
     r = disposable_sandbox.run(["python3", "-c", """
 import os, time, urllib.request, urllib.error
 for _ in range(60):

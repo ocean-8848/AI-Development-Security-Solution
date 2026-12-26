@@ -332,6 +332,24 @@ def test_check_and_token_commands(make, person, tmp_path, monkeypatch):
     assert person("execution-isolation", "credential-proxy", "serve", f, "--service", "api")[0] == 3  # needs --socket
 
 
+def test_a_token_for_a_person_needs_the_login_of_that_person(make, person, monkeypatch):
+    secret = agent_identities.create("helper", agent_identities.asset_of("coder"), "dev", {credential_proxy.AUDIENCE: ["use:api"]})  # mode obo: nothing without a user
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True, raising=False)
+    ask = ("execution-isolation", "credential-proxy", "token", "helper", "--service", "api")
+
+    def typed(*words):
+        answers = iter(words)
+        monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    typed(secret)
+    assert person(*ask)[0] == 3
+    typed("a wrong passphrase", secret)
+    assert person(*ask, "--user", "dev")[0] == 3
+    typed("correct horse battery", secret)
+    code, out = person(*ask, "--user", "dev")
+    claims = agent_identities.check(out.strip().splitlines()[-1], credential_proxy.AUDIENCE, "use:api")
+    assert code == 0 and (claims["sub"], claims["act"]["sub"]) == ("dev", "helper")
+
+
 # ---------- real programs ----------
 
 def _git(cwd, *args, env=None):

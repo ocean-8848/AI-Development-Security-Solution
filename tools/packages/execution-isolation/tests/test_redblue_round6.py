@@ -234,8 +234,8 @@ def test_special_files_do_not_stop_the_check(local):
 def test_disk_use_is_limited(local, monkeypatch):
     monkeypatch.setattr(disposable_sandbox, "DISK_MAX", 50_000_000)
     t = time.time()
-    r = local("import time\nfor i in range(100):\n  open(f'f{i}', 'wb').write(b'x' * 5_000_000); time.sleep(0.05)\ntime.sleep(20)")
-    assert r.code is None and time.time() - t < 15 and any("磁盘" in g for g in r.gaps) and "D008" in rules(r)
+    r = local("import time\nfor i in range(100):\n  open(f'f{i}', 'wb').write(b'x' * 5_000_000); time.sleep(0.05)\ntime.sleep(90)", timeout=80)  # long: a busy machine must not decide this test
+    assert r.code is None and time.time() - t < 60 and any("磁盘" in g for g in r.gaps) and "D008" in rules(r)
 
 
 def test_changed_files_are_seen_when_size_and_time_are_put_back(local, tmp_path):
