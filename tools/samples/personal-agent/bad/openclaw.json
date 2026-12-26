@@ -1,0 +1,9 @@
+// Invented example. Every block here is a setting that the check must find.
+{
+  gateway: { bind: "lan", auth: { mode: "none" } },
+  tools: { exec: { mode: "full" } },   // commands run on this computer and nobody is asked
+  channels: {
+    telegram: { dmPolicy: "open", allowFrom: ["*"] },
+    slack: { accounts: { work: { groupPolicy: 'open' } } },
+  },
+}

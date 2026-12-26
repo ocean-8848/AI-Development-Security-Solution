@@ -19,6 +19,7 @@ from inspection_runtime.state_store import emit
 from security_policies import client_settings, coding_rules
 from security_policies.service_catalog import catalogue, service
 from security_policies.tool_call_intent import Norms
+from . import policy_entry_points
 
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
@@ -444,7 +445,7 @@ def arguments(p) -> None:
             for n, t in out.items():
                 (a.out / n).write_text(t, "utf-8")
                 print(a.out / n)
-            for x in not_for_codex(d):
+            for x in [*not_for_codex(d), *policy_entry_points.notes()]:
                 print(f"注意：{x}", file=sys.stderr)
             return 0
         if a.action == "check":
@@ -455,7 +456,7 @@ def arguments(p) -> None:
                 live["codex_defaults"] = a.codex_defaults or Path(CODEX_DEFAULTS)
             elif a.codex_defaults:
                 raise ValueError("基线没有写 login.gateway，没有内容可以和 --codex-defaults 比较")
-            return conclude(drift(d, live), "baseline", "本机托管配置", a.format)
+            return conclude(drift(d, live), "baseline", "本机托管配置", a.format, policy_entry_points.notes())
         if a.action == "accounts":
             f, notes = accounts(a.log.read_text("utf-8", "replace"), a.company)
             return conclude(f, "accounts", str(a.log), notes=notes)

@@ -1,0 +1,18 @@
+/* Invented example, after the hardened baseline of the OpenClaw documentation.
+   It has the words of the dangerous settings in places where they do no harm: bind: "lan", mode: "none" */
+{
+  gateway: {
+    mode: "local",
+    bind: "loopback",
+    auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
+  },
+  agents: {
+    defaults: { sandbox: { mode: "all" } },
+    entries: { helper: { name: 'open, full and lan', tools: { exec: { mode: "ask" } } } },
+  },
+  tools: { exec: { mode: "ask" }, elevated: { enabled: false } },
+  channels: {
+    defaults: { groupPolicy: "allowlist" },
+    whatsapp: { dmPolicy: "pairing", groupPolicy: "disabled", groups: { "*": { requireMention: true } } },
+  },
+}

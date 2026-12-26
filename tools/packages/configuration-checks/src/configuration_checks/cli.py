@@ -8,6 +8,7 @@ COMMANDS = {
     "behaviour-drift": ("behaviour_drift", "K26 对比声明的行为基线与审计日志"),
     "workflow": ("workflow_review", "K27 工作流审计（Dify DSL、n8n 导出文件）"),
     "runtime": ("runtime_assessment", "K31 Agent 运行环境体检"),
+    "personal-agent": ("personal_agent", "K31 自托管个人 Agent（OpenClaw 类）：读入它自己的安全审计，检查配置文件中的危险设置"),
     "cloud-development": ("cloud_development", "K32 云端研发环境检查（云 IDE 自动执行配置、CI 中的 AI Agent）"),
     "model-gateway": ("gateway_configuration", "K29 自建模型网关检查（LiteLLM、One API、New API、Higress、Portkey、agentgateway 和在线测试）"),
     "baseline": ("managed_baseline", "K13 编码 Agent 安全基线；K30 公司账号、浏览器和云模型平台策略"),
