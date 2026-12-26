@@ -137,3 +137,9 @@ def test_the_finer_answer_counts_as_internal_too(said):
 def test_the_path_of_a_redirect_is_not_the_path_of_the_service():
     moved = nuclei("https://a.example.com/chat", **{"matched-at": "https://login.example.net:8443/start"})
     assert [(x["address"], x["paths"]) for x in buckets(moved)["unregistered"]] == [("a.example.com:443", ["/chat"])]
+
+
+def test_a_card_address_that_is_a_login_without_a_host_is_not_printed(scan):
+    card("a", public=True, endpoints=["bob:hunter2"])
+    out = scan(httpx("https://ok.example.com"))[1]
+    assert "地址看不懂" in out and "hunter2" not in out

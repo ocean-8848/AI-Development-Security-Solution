@@ -123,7 +123,10 @@ def _written(host: str, port: int | None) -> str:
 
 def _without_login(x: object) -> str:
     """An address that nobody could read, to be printed: without what may be a password or a token."""
-    return re.split(r"[?#]", x.rpartition("@")[2])[0] if isinstance(x, str) else "（不是文字）"
+    if not isinstance(x, str):
+        return "（不是文字）"
+    scheme, host, rest = re.match(r"([\w+.-]+://)?([^:]*)(:?)", re.split(r"[?#]", x.rpartition("@")[2])[0]).groups()
+    return (scheme or "") + host + (":…" if rest else "")  # after a colon there can be a password, also without an @
 
 
 def _covers(path: str, below: str) -> bool:

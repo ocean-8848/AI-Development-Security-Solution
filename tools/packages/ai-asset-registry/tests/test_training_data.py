@@ -211,3 +211,118 @@ def test_the_list_reads_the_registry_once(person, monkeypatch):
     calls, real = [], asset_intake.listing
     monkeypatch.setattr(asset_intake, "listing", lambda: calls.append(1) or real())
     assert "⛔" not in person("ai-asset-registry", "list")[1] and len(calls) == 1
+
+
+def base_and_tuned(**base):
+    """A model, and another one that is built on it. The second one declares no data of its own."""
+    return asset_intake.add({**MODEL, "name": "base", **base}), asset_intake.add({**MODEL, "training_data": [], "derived_from": ["base"]})
+
+
+@pytest.mark.parametrize("named,words", [([{"dataset": "customer-chats", "digest": A}], "customer-chats 没有登记"), ([{"nme": "x"}], "看不懂"), (None, "看不懂"), ("tickets", "digest"),
+                                         ([{"dataset": "tickets"}], "digest"), ([{"dataset": "tickets", "digest": B}], "已经变化")])
+@pytest.mark.parametrize("between", [0, 2])
+def test_a_model_is_refused_for_the_data_of_what_it_is_built_on(named, words, between, person):
+    asset_intake.approve(asset_intake.add(DATA), "sec")
+    base, tuned = base_and_tuned(training_data=[])
+    for n in range(between):  # also behind an asset of another type
+        below = asset_intake.add({**MODEL, "type": ("model", "app")[n], "kill_switch": "x", "reads_t4": False, "name": f"m{n}", "training_data": [], "derived_from": [tuned]})
+        tuned = below
+    assert asset_intake.approve(tuned, "sec") == "approved" and "⛔" not in person("ai-asset-registry", "list")[1]
+    asset_intake.change(base, training_data=named)
+    refused(base, words), refused(tuned, f"来源 {base}.*{words}")
+    assert words in next(x for x in person("ai-asset-registry", "list")[1].splitlines() if x.startswith(tuned))
+
+
+def test_two_data_sets_with_one_name_stop_what_is_built_on_the_model():
+    for _ in "ab":
+        asset_intake.approve(asset_intake.add(DATA), "sec")
+    base, tuned = base_and_tuned()
+    refused(tuned, "两个以上")
+
+
+def test_a_data_set_that_was_made_with_a_model_brings_the_data_of_that_model():
+    base = asset_intake.add({**MODEL, "name": "base", "training_data": [{"dataset": "gone", "digest": A}]})
+    asset_intake.add({**DATA, "derived_from": [base]})
+    refused("tickets", "gone 没有登记"), refused(asset_intake.add(MODEL), "gone 没有登记")
+
+
+@pytest.mark.parametrize("bad", ["", 0, {}, [None], [{"name": "base"}], [["base"]], [" "]])
+def test_a_source_that_cannot_be_read_is_no_pass(bad):
+    with pytest.raises(asset_intake.AssetError, match="derived_from"):
+        asset_intake.add({**MODEL, "training_data": [], "derived_from": bad})
+    base, tuned = base_and_tuned(training_data=[])
+    import json
+    with db() as c:  # a card from before the question was asked
+        c.execute("UPDATE assets SET card=json_set(card, '$.derived_from', json(?)) WHERE id=?", (json.dumps(bad), base))
+    refused(base, "derived_from"), refused(tuned, f"来源 {base}.*derived_from")
+
+
+def test_a_source_that_is_not_registered_any_more_is_no_pass():
+    base, tuned = base_and_tuned(training_data=[])
+    with db() as c:
+        c.execute("UPDATE assets SET card=json_set(card, '$.derived_from', json('[\"gone\"]'))")
+    refused(tuned, "来源未登记：gone")
+
+
+@pytest.mark.parametrize("kind", ["kb", "app", "saas"])
+def test_what_a_model_learned_from_is_a_data_set(kind):
+    asset_intake.add({**BASE, "type": kind, "name": "faq"})
+    base = asset_intake.add({**MODEL, "name": "base", "training_data": [], "derived_from": ["faq"]})
+    refused(base, "faq 不是模型"), refused(asset_intake.add({**MODEL, "training_data": [], "derived_from": ["base"]}), "faq 不是模型")
+
+
+def test_a_data_set_made_from_a_knowledge_base_waits_for_it():
+    kb = asset_intake.add({**BASE, "type": "kb", "name": "faq", "max_operation_level": "R0"})
+    asset_intake.add({**DATA, "derived_from": ["faq"]})
+    refused("tickets", f"{kb} 尚未批准")
+    asset_intake.approve(kb, "sec")
+    assert asset_intake.approve("tickets", "sec") == "approved"
+
+
+def test_the_level_of_the_data_counts_through_the_model_between():
+    data = asset_intake.add(DATA)
+    asset_intake.approve(data, "sec")
+    base, tuned = base_and_tuned()
+    assert asset_intake.approve(tuned, "sec") == "approved"
+    asset_intake.change(data, max_data_level="L3"), asset_intake.approve(data, "sec")
+    refused(base, "DAT-11"), refused(tuned, f"来源 {base}.*DAT-11")
+
+
+def test_a_signature_is_about_the_data_behind_the_sources_too():
+    s2 = {"max_data_level": "L3"}
+    for name in ("tickets", "mails"):
+        asset_intake.approve(asset_intake.add({**DATA, **s2, "name": name}), "sec")
+    base = asset_intake.add({**MODEL, **s2, "name": "base"})
+    tuned = asset_intake.add({**MODEL, **s2, "training_data": [], "derived_from": ["base"], "public": True})
+    assert asset_intake.approve(tuned, "biz2") == "review" and asset_intake.lapsed_approvals(tuned) == []
+    asset_intake.change(base, training_data=[{"dataset": "mails", "digest": A}])
+    assert asset_intake.lapsed_approvals(tuned) == ["biz2"]
+
+
+def test_the_approver_sees_what_the_sources_do_not_say(person, monkeypatch):
+    from human_approval import reviewers
+    monkeypatch.setattr(reviewers, "login", lambda who: None)
+    base = asset_intake.add({k: v for k, v in MODEL.items() if k != "training_data"} | {"name": "base"})
+    tuned = asset_intake.add({**MODEL, "training_data": [], "derived_from": ["base"]})
+    for argv in (("approve", tuned, "--by", "sec"), ("show", tuned)):
+        code, out = person("ai-asset-registry", *argv)
+        assert code == 0 and f"来源 {base}" in out and "没有填写 training_data、derived_from" in out and f"{base} 尚未批准" in out
+    code, out = person("ai-asset-registry", "approve", base, "--by", "sec")
+    assert code == 0 and "来源（derived_from）：没有填写" in out
+
+
+def test_the_type_of_an_asset_cannot_be_changed_to_leave_the_questions_out():
+    model = asset_intake.add(MODEL)
+    for fields in ({"type": "app"}, {"name": "other"}):
+        with pytest.raises(asset_intake.AssetError, match="名称和类型"):
+            asset_intake.change(model, **fields)
+
+
+@pytest.mark.parametrize("text", ["未填写", "暂无", "保密", "同上", "待法务确认", "not applicable", "pending", "Pending legal", "to be confirmed", "not known", "other", "未提供", "尚未确认", "目前没有", "暂未登记", "待安全部门确认"])
+def test_more_texts_that_say_nothing(text):
+    refused(asset_intake.add({**DATA, "source": text}), "source")
+
+
+@pytest.mark.parametrize("text", ["未来科技的公开数据集", "Tobermory open data", "Notion export", "无锡市开放数据", "待办系统导出，2026-11", "Other Ltd survey", "目前由客服系统提供", "未来数据提供"])
+def test_a_text_that_only_begins_like_one_is_an_answer(text):
+    assert asset_intake.approve(asset_intake.add({**DATA, "source": text}), "sec") == "approved"

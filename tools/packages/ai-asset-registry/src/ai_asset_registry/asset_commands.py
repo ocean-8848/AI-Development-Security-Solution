@@ -5,13 +5,14 @@ from pathlib import Path
 
 from human_approval import reviewers
 from inspection_runtime import config_files
+from inspection_runtime.data_types import printable
 from . import asset_intake, public_exposure, supplier_impact
 
 
 def _update(a) -> int:
     fields, old = config_files.mapping(a.fields), asset_intake.get(a.id)
-    if any(k in fields and fields[k] != old[k] for k in ("type", "name")):
-        raise asset_intake.AssetError("不能改变资产的名称和类型，请登记为新的资产")
+    if bad := [str(k) for k in fields if not isinstance(k, str) or k in ("aid", "by")]:  # these are names of arguments, not of fields of a card
+        raise asset_intake.AssetError(f"卡片没有这个字段：{printable('、'.join(bad), 100)}")
     reviewers.login(a.by)
     with config_files.naming(a.fields):
         asset_intake.change(old["id"], a.by, **fields)

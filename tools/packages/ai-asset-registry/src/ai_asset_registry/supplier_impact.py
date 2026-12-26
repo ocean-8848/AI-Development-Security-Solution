@@ -45,11 +45,6 @@ def _own(card: dict, asked: Iterable[str]) -> tuple[str, list[str]]:
     return result, why
 
 
-def _sources(card: dict) -> list[object]:
-    src = card.get("derived_from") or []
-    return [*(src if isinstance(src, list) else [src]), *(name for name, _ in training_data.named(card))]
-
-
 def impact(asked: Iterable[str], assets: list[dict]) -> list[dict]:
     """Every asset with its result and the reasons. An asset takes over the worst result of what it is built on. `asked`: the names of one supplier."""
     asked = list(asked)
@@ -64,12 +59,12 @@ def impact(asked: Iterable[str], assets: list[dict]) -> list[dict]:
     above = {}
     for a in assets:
         above[a["id"]] = set()
-        for x in _sources(a["card"]):
-            found = ({x} if x in out else ids.get(x, set())) if isinstance(x, str) else set()
+        for x in [*training_data.sources(a["card"]), *(name for name, _ in training_data.named(a["card"]))]:
+            found = {x} if x in out else ids.get(x, set())
             above[a["id"]] |= found
             if not found:
                 r = out[a["id"]]
-                r["reasons"].append(f"来源 {printable(str(x), 100) or '（看不懂）'} 没有登记")
+                r["reasons"].append(f"来源 {printable(x, 100) or '（看不懂）'} 没有登记")
                 r["result"] = max(r["result"], "unknown", key=RANK.get)
     changed = True
     while changed:  # a result only gets worse, so this ends also when two cards name each other

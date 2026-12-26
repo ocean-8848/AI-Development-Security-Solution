@@ -286,29 +286,31 @@ def check_gaps(a: dict) -> list[str]:
 
 
 def data_gaps(a: dict, assets: list[dict] | None = None) -> list[str]:
-    """What stands against an approval because of data: of a data set itself, or of the training data that the card names. No risk acceptance covers it.
+    """What stands against an approval because of data: of a data set itself, or of the data behind what the card names. No risk acceptance covers it.
     `assets`: listing(), for a caller that asks about many."""
     out = training_data.dataset_gaps(a["card"], today())
-    if "training_data" not in a["card"] and a["type"] not in ("model", "dataset"):
+    if not _has_sources(a["card"]):
         return out
     assets = listing() if assets is None else assets
-    out += training_data.training_gaps(a["card"], assets, validity) + training_data.source_gaps(a, assets, validity)
-    # The model keeps the level of the data that it can repeat, also when the data was registered after the model
-    if found := [x["id"] for n, _ in training_data.named(a["card"]) for x in training_data.find(n, assets)]:
-        try:
-            inherited({**a["card"], "derived_from": found}, assets)
-        except AssetError as e:
-            out.append(str(e))
-    return out
+    return out + training_data.chain_gaps(a, assets, validity, inherited)
+
+
+def data_notes(a: dict) -> list[str]:
+    """What an approver has to know about the sources, because the program cannot judge it."""
+    return training_data.notes(a, listing(), validity) if _has_sources(a["card"]) else []
+
+
+def _has_sources(card: dict) -> bool:
+    return "training_data" in card or bool(training_data.sources(card))
 
 
 def _basis(a: dict) -> str:
-    """What an approval is about: the card, the latest result of every check, the risk acceptances that cover their gaps, and the cards of the training data."""
+    """What an approval is about: the card, the latest result of every check, the risk acceptances that cover their gaps, and the cards of everything that it is built on."""
     found = checks(a["id"])
     used = {_acceptance(a, p, item) for p, item in _card_gaps(a) + _check_gaps(found)} - {None}
     # Only for a card that names some: the signatures of all other cards stay as they are
-    named = training_data.named(a["card"])
-    data = [{k: v for k, v in x["card"].items() if k not in DESCRIPTIVE} for n, _ in named for x in training_data.find(n, listing())]
+    named = _has_sources(a["card"])
+    data = [{k: v for k, v in x["card"].items() if k not in DESCRIPTIVE} for x in training_data.chain(a, listing())[1:]] if named else []
     return sha(canonical([a["card"], [x["n"] for x in found], sorted(used), *([data] if named else [])]))
 
 
@@ -316,14 +318,16 @@ def inherited(card: dict, assets: list[dict] | None = None) -> str | None:
     """Data and models made from other assets keep the highest level of their sources (DAT-11). A summary or redaction may lower it when
     the business owner of such a source signs off with a reason; a model also needs an extraction test, because redaction does not stop a
     model from repeating rare strings. Returns the inherited level, or None when the card has no sources."""
-    src = card.get("derived_from") or []
+    src = training_data.sources(card)
     if not src:
         return None
+    if "" in src:
+        raise AssetError("derived_from 看不懂，写成来源的名称或编号的列表（DAT-11）")
     assets = listing() if assets is None else assets
     # A number means that asset, also when another one has it as a name. Of several with one name, the highest level counts
     found = {r["name"]: r["card"] for r in sorted(assets, key=lambda r: r["card"].get("max_data_level", "L4"))} | {r["id"]: r["card"] for r in assets}
     if missing := [x for x in src if x not in found]:
-        raise AssetError(f"来源未登记：{'、'.join(map(str, missing))}（DAT-11）")
+        raise AssetError(f"来源未登记：{printable('、'.join(missing), 300)}（DAT-11）")
     top = max(found[x].get("max_data_level", "L4") for x in src)
     if card.get("max_data_level", "L4") >= top:
         return top
@@ -341,7 +345,7 @@ def lineage(aid: str) -> dict:
     """Upstream sources and downstream users of an asset, from the cards."""
     a = get(aid)
     trained_on = lambda card: [n for n, _ in training_data.named(card)]
-    down = [r["name"] for r in listing() if {a["name"], a["id"]} & {*(r["card"].get("derived_from") or []), *trained_on(r["card"])}]
+    down = [r["name"] for r in listing() if {a["name"], a["id"]} & {*training_data.sources(r["card"]), *trained_on(r["card"])}]
     return {"asset": a["name"], "level": a["card"].get("max_data_level"), "from": a["card"].get("derived_from") or [], "training_data": trained_on(a["card"]),
             "regraded": a["card"].get("regraded"), "used_by": down}
 
@@ -397,6 +401,8 @@ def change(aid: str, by: str = "", **fields) -> str:
     """Any change of model, tools, data or exposure sends the asset back to review (GOV-12). A synchronisation that brings the values that are
     there already changes nothing, and new words in a DESCRIPTIVE field change only the card."""
     a = get(aid)
+    if any(k in fields and fields[k] != a["card"].get(k) for k in ("type", "name")):  # the questions follow from the type, and other cards use the name
+        raise AssetError("不能改变资产的名称和类型，请登记为新的资产")
     card = _checked({**a["card"], **fields}, by)
     inherited(card)
     level, _ = grade(card)
@@ -662,14 +668,16 @@ def arguments(p):
             print(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
             for x in fact_lines(r["card"]):
                 print("  ", x)
+            for x in data_notes(r):
+                print("  ", x)
             for x in problems(r["card"]) + check_gaps(r) + data_gaps(r):
                 print("  ⛔", x)
         elif a.action == "show":
-            print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]), "checks": checks(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
+            print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]) + data_notes(get(a.id)), "checks": checks(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
         elif a.action == "approve":
             r, shown = get(a.id), basis(a.id)
             print(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
-            for x in fact_lines(r["card"]):  # before the passphrase: the approver confirms these answers too
+            for x in fact_lines(r["card"]) + data_notes(r):  # before the passphrase: the approver confirms these answers too
                 print("  ", x)
             show_checks(a.id)
             if old := lapsed_approvals(a.id):

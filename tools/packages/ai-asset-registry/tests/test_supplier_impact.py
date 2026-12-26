@@ -56,9 +56,9 @@ def test_another_supplier_stays_another_supplier(written, asked):
 
 
 def test_the_group_that_does_not_name_it_shows_the_sub_processors(person):
-    card("a", supplier="Other", sub_processors=["Third", "Fourth"]), card("b", supplier=["One", "Two"], sub_processors=[])
+    card("a", supplier="Omega", sub_processors=["Third", "Fourth"]), card("b", supplier=["One", "Two"], sub_processors=[])
     out = ask(person, "Example Cloud")[1]
-    assert "供应商 Other；子处理者 Third、Fourth" in out and "供应商 One、Two；子处理者 无" in out
+    assert "供应商 Omega；子处理者 Third、Fourth" in out and "供应商 One、Two；子处理者 无" in out
 
 
 @pytest.mark.parametrize("fields", [{}, {"supplier": "Exmaple Cloud", "sub_processors": []}])
@@ -72,9 +72,9 @@ def test_chinese_company_forms_and_several_names_of_one_supplier():
     assert {k: v[0] for k, v in impact("示例云", "Example Cloud").items()} == {"a": "affected", "b": "affected"}
 
 
-@pytest.mark.parametrize("fields", [{"supplier": "", "sub_processors": []}, {"supplier": "不知道", "sub_processors": []}, {"supplier": "Other", "sub_processors": None}, {"supplier": "Other", "sub_processors": ["TBD"]},
-                                    {"supplier": 7, "sub_processors": []}, {"supplier": "Other", "sub_processors": [{"who": "x"}]}, {"supplier": [], "sub_processors": []}, {"supplier": "Other", "sub_processors": "无"},
-                                    {"supplier": "见合同", "sub_processors": []}, {"supplier": "Other", "sub_processors": ["详见合同附件二"]}, {"supplier": "third party", "sub_processors": []}, {"supplier": "See contract", "sub_processors": []}, {"supplier": "第三方", "sub_processors": []}])
+@pytest.mark.parametrize("fields", [{"supplier": "", "sub_processors": []}, {"supplier": "不知道", "sub_processors": []}, {"supplier": "Omega", "sub_processors": None}, {"supplier": "Omega", "sub_processors": ["TBD"]},
+                                    {"supplier": 7, "sub_processors": []}, {"supplier": "Omega", "sub_processors": [{"who": "x"}]}, {"supplier": [], "sub_processors": []}, {"supplier": "Omega", "sub_processors": "无"},
+                                    {"supplier": "见合同", "sub_processors": []}, {"supplier": "Omega", "sub_processors": ["详见合同附件二"]}, {"supplier": "third party", "sub_processors": []}, {"supplier": "See contract", "sub_processors": []}, {"supplier": "第三方", "sub_processors": []}])
 def test_an_answer_that_says_nothing_is_unknown(fields):
     card("a", **fields)
     assert impact("Example Cloud")["a"][0] == "unknown"
@@ -114,3 +114,40 @@ def test_an_existing_card_gets_the_fields_and_somebody_answers_for_them(person, 
     assert person("ai-asset-registry", "update", aid, f)[0] == 3  # nobody named
     f.write_text("type: model\n")
     assert person("ai-asset-registry", "update", aid, f, "--by", "dev")[0] == 3 and asset_intake.get(aid)["type"] == "app"
+
+
+@pytest.mark.parametrize("text", ["未填写", "暂无", "保密", "同上", "待法务确认", "无供应商", "没有供应商", "not applicable", "pending", "to be confirmed", "not known", "other"])
+def test_more_answers_that_name_nobody(text):
+    card("a", supplier=text, sub_processors=[]), card("b", supplier="Own team", sub_processors=[text])
+    assert [v[0] for v in impact("Example Cloud").values()] == ["unknown"] * 2
+
+
+def test_a_slip_across_a_space_is_found():
+    card("a", supplier="Xa1", sub_processors=[])
+    assert impact("X Ai")["a"][0] == "similar"
+
+
+def test_a_name_too_long_to_compare_goes_to_a_person_at_once():
+    import time
+    card("a", supplier="甲" * 20000, sub_processors=[])
+    start = time.process_time()
+    assert impact("乙" * 500)["a"][0] == "similar" and impact("Example Cloud")["a"][0] == "similar" and impact("甲" * 20000)["a"][0] == "affected"
+    assert time.process_time() - start < 5
+
+
+def test_a_source_that_cannot_be_read_is_unknown():
+    card("a", supplier="Own team", sub_processors=[])
+    with asset_intake.db() as c:
+        c.execute("UPDATE assets SET card=json_set(card, '$.derived_from', json('{}'))")
+    assert impact("Example Cloud")["a"][0] == "unknown"
+
+
+@pytest.mark.parametrize("field", ["by: x", "aid: AI-APP-0002", "7: x"])
+def test_a_field_name_that_is_none_is_refused_in_our_words(tmp_path, field):
+    from argparse import Namespace
+
+    from ai_asset_registry import asset_commands
+    f = tmp_path / "more.yaml"
+    f.write_text(field + "\n")
+    with pytest.raises(asset_intake.AssetError, match="没有这个字段"):
+        asset_commands._update(Namespace(id=card("a"), fields=f, by="dev"))

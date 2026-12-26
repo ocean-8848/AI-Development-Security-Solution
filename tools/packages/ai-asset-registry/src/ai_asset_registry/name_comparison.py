@@ -10,7 +10,13 @@ FORMS = {"inc", "incorporated", "ltd", "limited", "llc", "llp", "lp", "corp", "c
 FORM_ZH = re.compile(r"(?:股份|责任)?(?:有限)?(?:责任)?公司$")
 # Words that people write into a field when they do not know. No such list is complete, so the reports also show what was written
 NO_ANSWER = {"", "不知道", "不清楚", "不确定", "未知", "不详", "待定", "待补充", "待确认", "待核实", "无", "没有", "见合同", "详见合同", "第三方", "第三方供应商", "供应商", "多家",
+             "保密", "同上", "其他", "其它", "无供应商", "无子处理者", "ditto", "confidential", "nil",
              "unknown", "unclear", "notsure", "tbd", "tbc", "todo", "na", "none", "null", "seecontract", "thirdparty", "thirdparties", "3rdparty", "vendor", "supplier", "various"}
+# A sentence that says "not yet", in its usual forms. Only whole texts: 未来科技, 待办系统 and Tobermory are names
+_DONE = "(?:确认|确定|核实|核对|补充|填写|填|提供|登记|说明|写明|明确|定|知|查明|查|审核|披露|公开)"
+NOT_YET = re.compile(rf"(?:目前|暂时?|尚|还)?(?:未{_DONE}|(?:没有?|无)(?:{_DONE}|供应商|子处理者|信息|资料)?|不(?:确定|清楚|知道|明确|明|详))|(?:目前|暂|尚|还)?待.{{0,8}}{_DONE}|不(?:适用|便透露|便提供|公开)"
+                     r"|pending.*|tobe(?:confirmed|determined|defined|decided|announced|added|provided|filled).*|not(?:yet)?(?:applicable|known|sure|available|provided|specified|disclosed|defined|decided|confirmed)")
+LONGEST = 300  # the comparison is quadratic
 ELSEWHERE = re.compile(r"(?:详?见|参见|参考|see).*(?:合同|协议|附件|清单|contract|agreement|annex).*")  # the name is in another document
 
 
@@ -26,7 +32,10 @@ def words(name: str) -> list[str]:
 
 
 def says_nothing(text: object) -> bool:
-    return not isinstance(text, str) or "".join(words(text)) in NO_ANSWER
+    if not isinstance(text, str):
+        return True
+    said = "".join(words(text))  # "Other Ltd" can be a company, "other" is none
+    return said in NO_ANSWER or text.strip().casefold() in ("other", "others") or bool(NOT_YET.fullmatch(said))
 
 
 def names_nobody(text: object) -> bool:
@@ -76,6 +85,8 @@ def compare(a: str, b: str) -> str:
         return ""
     if one == two:
         return "same"
+    if len(two) > LONGEST:  # no name of a company, so nobody knows what is written there
+        return "similar"
     few, many = sorted((x, y), key=len)
     similar = _slip(one, two) or _inside(one, two) or all(any(w == v or _slip(w, v) for v in many) for w in few) or SequenceMatcher(None, one, two).ratio() >= 0.8
     return "similar" if similar else ""

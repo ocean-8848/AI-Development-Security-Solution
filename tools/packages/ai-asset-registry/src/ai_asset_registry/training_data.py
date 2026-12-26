@@ -1,6 +1,7 @@
 """K01 data sets on the asset card, and the training data that a model names. Nothing here reads the store: asset_intake.py asks before an approval."""
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Callable
 from datetime import date
@@ -55,9 +56,36 @@ def find(name: str, assets: list[dict]) -> list[dict]:
     return [a for a in sets if a["id"] == name] or [a for a in sets if a["name"] == name]
 
 
-def training_gaps(card: dict, assets: list[dict], validity: Callable) -> list[str]:
-    """Why a model that names this training data cannot be approved now."""
-    out, ids = [], set()
+def sources(card: dict) -> list[str]:
+    """What the card says that the asset was made from. An empty text: the field, or an entry in it, cannot be read. No field, or an empty one, is no answer."""
+    src = card.get("derived_from")
+    if src is None:
+        return []
+    return [x if isinstance(x, str) and x.strip() else "" for x in (src if isinstance(src, list) else [src])]
+
+
+def called(name: str, assets: list[dict]) -> list[dict]:
+    """A number means that asset, also when another one has it as a name. Several assets can have one name; then all of them count."""
+    return [a for a in assets if a["id"] == name] or [a for a in assets if a["name"] == name]
+
+
+def _named_sets(card: dict, assets: list[dict]) -> list[dict]:
+    return [x for name, _ in named(card) for x in find(name, assets)]
+
+
+def chain(a: dict, assets: list[dict]) -> list[dict]:
+    """This asset and everything that it is built on, at any distance. Cards can name each other in a circle, so each asset comes once."""
+    out, seen = [a], {a["id"]}
+    for x in out:  # grows while it is read
+        for y in [y for name in sources(x["card"]) for y in called(name, assets)] + _named_sets(x["card"], assets):
+            if y["id"] not in seen:
+                seen.add(y["id"]), out.append(y)
+    return out
+
+
+def _own_gaps(a: dict, assets: list[dict], validity: Callable, level: Callable) -> list[str]:
+    """What the card of this one asset says about its data and cannot be accepted now."""
+    card, out, ids = a["card"], [], set()
     for name, content in named(card):
         if not name:
             out.append("training_data 中有一项看不懂，写成 {dataset: 名称或编号, digest: sha256:…}")
@@ -66,47 +94,59 @@ def training_gaps(card: dict, assets: list[dict], validity: Callable) -> list[st
         if len(found) != 1:
             out.append(f"{label} 没有登记为数据集" if not found else f"有两个以上的数据集叫 {label}，请改写编号")
             continue
-        a = found[0]
-        ids.add(a["id"])
-        if not (v := validity(a["id"], "dataset")).ok:
+        d = found[0]
+        ids.add(d["id"])
+        if not (v := validity(d["id"], "dataset")).ok:
             out.append(f"{label}：{v.text}")
         elif not digest(content):
             out.append(f"{label} 没有写训练时的内容摘要（digest），不能判断数据有没有变化")
-        elif digest(content) != digest(a["card"].get("digest")):
-            out.append(f"{label} 的内容在训练后已经变化：批准的是 {digest(a['card'].get('digest'))[:12]}…，模型写的是 {digest(content)[:12]}…")
-    if card.get("type") == "model":  # the older field for sources would otherwise be the way around these questions
-        src = card.get("derived_from") or []
-        for name in map(str, src if isinstance(src, list) else [src]):
-            if {a["id"] for a in find(name, assets)} - ids:
-                out.append(f"来源 {printable(name, 100)} 是数据集，但没有写进 training_data")
-    return [f"训练数据：{x}（MDL-07）" for x in out]
+        elif digest(content) != digest(d["card"].get("digest")):
+            out.append(f"{label} 的内容在训练后已经变化：批准的是 {digest(d['card'].get('digest'))[:12]}…，模型写的是 {digest(content)[:12]}…")
+    if a["type"] == "model":  # the older field for sources would otherwise be the way around these questions
+        for name in sources(card):
+            if any(x["type"] != "model" and x["id"] not in ids for x in called(name, assets)):
+                out.append(f"来源 {printable(name, 100)} 不是模型。训练用的内容要登记为数据集，并写进 training_data")
+    out = [f"训练数据：{x}（MDL-07）" for x in out]
+    try:  # data can get a higher level after the card was written
+        level({**card, "derived_from": [*sources(card), *sorted(ids)]}, assets)
+    except ValueError as e:
+        out.append(str(e))
+    return out
 
 
-def _sources(card: dict) -> list[object]:
-    src = card.get("derived_from") or []
-    return [*(src if isinstance(src, list) else [src]), *(name for name, _ in named(card))]
+def chain_gaps(a: dict, assets: list[dict], validity: Callable, level: Callable) -> list[str]:
+    """Why this asset cannot be approved now because of data. One rule: every asset that it is built on has to answer the same questions as the asset
+    itself, so what stops a model also stops everything made from it. `level`: raises when a card claims less than its sources have (DAT-11)."""
+    validity, out, line = functools.cache(validity), [], chain(a, assets)
+    judged = {x["id"] for y in line for x in _named_sets(y["card"], assets)}
+    for x in line:
+        above = "" if x is a else f"来源 {x['id']}："
+        out += [above + g for g in _own_gaps(x, assets, validity, level)]
+        # A copy or an extract of data that may not be used
+        if above and x["type"] in ("dataset", "kb") and x["id"] not in judged and not (v := validity(x["id"])).ok:
+            out.append(f"来源中的数据不能使用：{v.text}（MDL-07）")
+    return out
 
 
-def source_gaps(a: dict, assets: list[dict], validity: Callable) -> list[str]:
-    """Data sets behind the sources of this asset, at any distance, that may not be used now. training_gaps() judges those that the card names itself."""
-    out, seen, todo = [], {a["id"]}, _sources(a["card"])
-    direct = {x["id"] for name, _ in named(a["card"]) for x in find(name, assets)}
-    while todo:
-        name = todo.pop()
-        for x in [x for x in assets if x["id"] == name] or [x for x in assets if x["name"] == name]:
-            if x["id"] in seen:
-                continue
-            seen.add(x["id"])
-            todo += _sources(x["card"])
-            if x["type"] == "dataset" and x["id"] not in direct and not (v := validity(x["id"])).ok:
-                out.append(f"来源中的数据集不能使用：{v.text}（MDL-07）")
+def notes(a: dict, assets: list[dict], validity: Callable) -> list[str]:
+    """What the program cannot judge about the sources. It stops nothing, but an approver has to see it."""
+    out = []
+    for x in chain(a, assets)[1:]:
+        label = f"来源 {x['id']} {printable(x['name'], 100)}"
+        if x["type"] == "model" and (missing := [k for k in ("training_data", "derived_from") if x["card"].get(k) is None]):
+            out.append(f"{label} 没有填写 {'、'.join(missing)}，程序没有核对它用了什么数据")
+        if not (v := validity(x["id"])).ok:
+            out.append(f"{label} 现在没有有效的批准：{v.text}")
     return out
 
 
 def lines(card: dict) -> list[str]:
     """What an approver has to see."""
+    out = ["来源（derived_from）：" + ("、".join(printable(x, 100) or "看不懂的一项" for x in sources(card)) or "申报为没有")] if card.get("derived_from") is not None else []
     if card.get("type") == "dataset":
-        return [f"{name}：{printable(str(card.get(key) or '没有填写'), 400)}" for key, name in (*ANSWERS, ("right_until", "使用权截止"), ("digest", "内容摘要"))]
+        return [f"{name}：{printable(str(card.get(key) or '没有填写'), 400)}" for key, name in (*ANSWERS, ("right_until", "使用权截止"), ("digest", "内容摘要"))] + out
+    if card.get("type") == "model" and not out:
+        out = ["来源（derived_from）：没有填写。如果是在别的模型上微调的，程序没有核对那个模型的数据"]
     if "training_data" in card:
-        return ["训练数据：" + ("、".join(printable(name, 100) or "看不懂的一项" for name, _ in named(card)) or "申报为没有")]
-    return ["训练数据：没有填写，程序没有核对数据的来源和批准"] if card.get("type") == "model" else []
+        return ["训练数据：" + ("、".join(printable(name, 100) or "看不懂的一项" for name, _ in named(card)) or "申报为没有"), *out]
+    return (["训练数据：没有填写，程序没有核对数据的来源和批准"] if card.get("type") == "model" else []) + out
