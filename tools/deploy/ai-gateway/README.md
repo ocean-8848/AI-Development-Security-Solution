@@ -19,7 +19,10 @@
 2. 修改 `config/company-login.yaml`：身份提供方的地址、人员和组。
 3. 修改 `config/litellm.yaml` 的 `model_list`。
 4. 复制 `examples/norms.yaml`，改成自己公司的规范，在 `.env` 中用 `GATEWAY_NORMS` 指向它。不改时使用示例规范，其中的域名都是示例。
-5. 检查：`configuration-checks model-gateway deploy/ai-gateway`，结果应该没有发现。
+5. 设置文件的权限。容器没有读取他人文件的特权，权限不对时不能启动：
+   - 使用自己的证书时，`certs/key.pem` 属于 root，权限 600：`sudo chown root:root certs/key.pem && sudo chmod 600 certs/key.pem`。如果使用 rootless Docker，所有者是运行 Docker 的用户。
+   - `certs/cert.pem`、`Caddyfile`、`config/` 中的文件和 `GATEWAY_NORMS` 指向的文件，所有用户可读（644），目录 755。其中没有密钥。
+6. 检查：`configuration-checks model-gateway deploy/ai-gateway`，结果应该没有发现。
 
 ## 3. 启动
 
@@ -43,7 +46,10 @@ export ANTHROPIC_AUTH_TOKEN=$(nonhuman-identity company-login token --issuer htt
 
 浏览器打开公司的登录页，登录后回到终端。令牌只写到标准输出，不保存到文件。到期后重新运行。
 
-放行的接口：`/v1/messages`、`/v1/messages/count_tokens`、`/v1/chat/completions`、`/v1/models`。没有 `/v1/responses`，所以只支持这个接口的客户端不能使用。原因是 LiteLLM 不把其中内置 shell 工具的调用交给护栏。
+放行的接口：`/v1/messages`、`/v1/chat/completions`、`/v1/models`。下面两个不放行，因为护栏检查不到：
+
+- `/v1/responses`：LiteLLM 不把其中内置 shell 工具的调用交给护栏。只支持这个接口的客户端不能使用。
+- `/v1/messages/count_tokens`：LiteLLM 不经过护栏，直接把提示词发给提供方计数。按 Claude Code 的文档，没有这个接口时它自己估算，`/context` 显示的是近似值。其他客户端没有核对。
 
 ## 5. 停用一个人
 
@@ -58,10 +64,10 @@ docker compose run --rm admin reviewer-directory deactivate ann --by root       
 
 ## 6. 日常
 
-- **登录服务或护栏停止时**：请求被拒绝，不会放行。数据库停止时会怎样，没有测试。
+- **登录服务或护栏停止时**：请求被拒绝，不会放行。登录的配置写错，或者连不上身份提供方时，也被拒绝，返回 503，原因在 `audit.jsonl`。数据库停止时会怎样，没有测试。
 - **日志**：LiteLLM 的用量日志有人员编号、模型和 Token 数，没有提示词和回答，保留 30 天。登录被拒绝的记录在 `data` 卷的 `audit.jsonl`，护栏的记录在 `events` 卷。
 - **备份**：`docker compose stop` 之后打包 `data` 和 `database` 卷，并另外保存 `LITELLM_SALT_KEY`。
-- **升级 LiteLLM**：同时修改 `compose.yaml` 中的版本和摘要，运行第 2 节第 5 步，再运行一次真实容器的测试。
+- **升级 LiteLLM**：同时修改 `compose.yaml` 中的版本和摘要，运行第 2 节第 6 步，再运行一次真实容器的测试。
 
 ## 7. 已经验证和没有验证
 

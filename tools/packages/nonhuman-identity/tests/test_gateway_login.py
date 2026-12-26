@@ -4,6 +4,9 @@ import base64
 import hashlib
 import importlib.util
 import json
+import os
+import shlex
+import subprocess
 import sys
 import threading
 import time
@@ -19,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from execution_control import stop_reasons
 from human_approval import reviewers
+from inspection_runtime.data_types import home
 from inspection_runtime.state_store import db
 from nonhuman_identity import company_login, company_login_command, gateway_login
 from tool_testing.people import seed
@@ -191,6 +195,31 @@ def test_the_command_prints_only_the_token_and_the_gateway_takes_it(idp, monkeyp
     assert "分钟" in got.err and got.out.strip() not in got.err
 
 
+def test_a_browser_that_talks_and_stays_open_does_not_touch_the_token(idp, tmp_path):
+    """`export X=$(… company-login token …)` reads standard output until nobody holds it any more, and a browser that this command starts stays open for hours."""
+    script, stop = tmp_path / "browser.py", tmp_path / "stop"
+    script.write_text(f"""import sys, time, urllib.request, pathlib
+print("BROWSER NOISE", flush=True)
+urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open(sys.argv[1]).read()
+end = time.time() + 60
+while time.time() < end and not pathlib.Path({str(stop)!r}).exists():
+    time.sleep(0.05)
+""")
+    code = "import sys; from nonhuman_identity.cli import main; sys.exit(main())"
+    with open(tmp_path / "err", "w+") as err:
+        p = subprocess.Popen([sys.executable, "-c", code, "company-login", "token", "--issuer", idp.url, "--client-id", CLIENT, "--port", str(free())], stdout=subprocess.PIPE, stderr=err, text=True,
+                             env=os.environ | {"BROWSER": f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} %s &"})
+        try:
+            out = p.communicate(timeout=30)[0]
+        finally:
+            stop.touch()
+            p.kill()
+        err.seek(0)
+        said = err.read()
+    assert p.returncode == 0, said
+    assert out.count("\n") == 1 and gateway_login.gateway_user(out.strip())["id"] == "dev" and "BROWSER NOISE" in said
+
+
 @pytest.mark.parametrize("claims,why", [({"nonce": "of-another-login"}, "nonce"), ({"nonce": None}, "nonce"), ({"aud": "company-web"}, "签发给"), ({"exp": int(time.time()) + 86400}, "max_lifetime")])
 def test_a_token_that_is_not_from_this_login_is_not_shown(idp, monkeypatch, claims, why):
     idp.claims = claims
@@ -243,6 +272,30 @@ def test_the_service_answers_for_one_token(idp, service):
     assert httpx2.get(f"{service}/check", trust_env=False).status_code == 404
 
 
+def test_only_this_computer_can_ask_the_service():
+    s = gateway_login.service(0)
+    s.server_close()
+    assert s.server_address[0] == "127.0.0.1"
+
+
+BROKEN = {"no file": lambda f, i: f.unlink(), "not YAML": lambda f, i: f.write_text("login: [", "utf-8"), "a wrong field": lambda f, i: f.write_text("logins: {}", "utf-8"),
+          "no gateway": lambda f, i: f.write_text("login:", "utf-8"), "the provider is away": lambda f, i: (i.srv.shutdown(), i.srv.server_close())}
+
+
+@pytest.mark.parametrize("case", BROKEN)
+def test_what_the_administrator_must_repair_is_not_a_bad_token(idp, service, hook, tmp_path, case):
+    """Another login does not help, and what is broken is nobody's business but the administrator's: it stands in the audit log."""
+    token = idp.token()
+    BROKEN[case](tmp_path / "company-login.yaml", idp)
+    r = httpx2.post(f"{service}/check", json={"token": token}, trust_env=False)
+    assert (r.status_code, r.json()) == (503, {"reason": "现在不能核对令牌"})
+    last = json.loads((home() / "audit.jsonl").read_text("utf-8").splitlines()[-1])
+    assert last["event"] == "company_login_denied" and len(last["reason"]) > 8
+    with pytest.raises(ProxyException) as e:
+        hook(token)
+    assert e.value.code == 503 and "重新登录" not in e.value.message
+
+
 def test_a_broken_directory_is_no_yes(idp, service, monkeypatch):
     def broken(token):
         raise OSError("disk")
@@ -261,7 +314,7 @@ class ProxyException(Exception):
 
 class UserAPIKeyAuth:
     def __init__(self, *, api_key, user_id, user_role, allowed_routes, rpm_limit):
-        self.api_key, self.user_id, self.user_role, self.allowed_routes = api_key, user_id, user_role, allowed_routes
+        self.api_key, self.user_id, self.user_role, self.allowed_routes, self.rpm_limit = api_key, user_id, user_role, allowed_routes, rpm_limit
 
 
 @pytest.fixture
@@ -281,9 +334,12 @@ def hook(service, monkeypatch):
     return lambda key: asyncio.run(getattr(m, name)(request=None, api_key=key))
 
 
-def test_litellm_learns_which_person_asks(idp, hook):
+def test_litellm_learns_which_person_asks(idp, hook, monkeypatch):
     token = idp.token()
     who = hook(token)
+    assert who.rpm_limit == 60
+    monkeypatch.setenv("GATEWAY_RPM_PER_PERSON", "7")
+    assert hook(token).rpm_limit == 7
     assert (who.user_id, who.user_role, who.allowed_routes) == ("dev", "internal_user", ["llm_api_routes"])
     assert token not in who.api_key and hook(idp.token(exp=int(time.time()) + 900)).api_key == who.api_key  # limits do not start again with the next token
 

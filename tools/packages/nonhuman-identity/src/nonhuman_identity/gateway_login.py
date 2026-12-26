@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import secrets
 import sys
 import threading
@@ -21,7 +22,7 @@ from execution_control import stop_reasons
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit
 from . import company_login
-from .company_login import OidcError
+from .company_login import CannotCheck, OidcError
 
 PORT = 18400          # of the browser's way back. Fixed, because some providers compare the whole address
 SERVICE_PORT = 8795
@@ -128,10 +129,11 @@ class _Check(_Quiet):
             return self.reply(400, reason="请求无效")
         try:
             self.reply(200, user=gateway_user(token)["id"])
-        except OidcError as e:
-            self.reply(401, reason=str(e))
         except Exception as e:  # a directory that cannot be read has not said yes
-            emit("company_login_denied", "identity", issuer="", subject="", reason=type(e).__name__)
+            if isinstance(e, OidcError) and not isinstance(e, CannotCheck):
+                return self.reply(401, reason=str(e))
+            # The caller may be anybody. What is broken, and where the file is, stands only in the log
+            emit("company_login_denied", "identity", issuer="", subject="", reason=str(e) if isinstance(e, CannotCheck) else type(e).__name__)
             self.reply(503, reason="现在不能核对令牌")
 
 
@@ -141,6 +143,18 @@ def service(port: int = SERVICE_PORT) -> ThreadingHTTPServer:
 
 
 # ---------- commands, under `company-login` ----------
+
+def _open_browser(url: str) -> None:
+    """The browser gets our standard error as its standard output. Else `$(… token …)` waits until the person closes the browser, and reads what the browser prints as a part of the token."""
+    sys.stdout.flush()
+    ours = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        webbrowser.open(url)
+    finally:
+        os.dup2(ours, 1)
+        os.close(ours)
+
 
 def add_commands(s) -> None:
     x = s.add_parser("token", help="用公司账号登录，取得 AI 网关的短期令牌。标准输出只有令牌")
@@ -161,7 +175,7 @@ def run(a) -> int:
 
     def show(url: str) -> None:
         print(f"在浏览器中登录。没有自动打开时，在本机打开：\n{url}", file=sys.stderr)
-        webbrowser.open(url)
+        _open_browser(url)
     token, end = obtain(a.issuer, a.client_id, tuple(a.scope or ("openid", "groups")), a.port, show)
     print(token)
     print(f"令牌在 {max(0, int((end - time.time()) / 60))} 分钟后到期，到期后重新运行本命令", file=sys.stderr)

@@ -11,9 +11,10 @@
 	}
 	# 只放行模型接口。LiteLLM 的其他接口能生成密钥、修改设置或查看日志，一律返回 404。
 	# 没有 /v1/responses：LiteLLM 不把其中内置 shell 工具的调用交给护栏，检查不到就不放行。
+	# 没有 /v1/messages/count_tokens：LiteLLM 不经过护栏，直接把提示词发给提供方计数。Claude Code 没有它时自己估算。
 	@models {
 		method GET POST
-		path /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/models
+		path /v1/chat/completions /v1/messages /v1/models
 	}
 	handle @models {
 		reverse_proxy 127.0.0.1:4000 {

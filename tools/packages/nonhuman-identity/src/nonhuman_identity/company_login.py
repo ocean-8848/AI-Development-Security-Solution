@@ -47,6 +47,10 @@ class OidcError(ValueError):
     pass
 
 
+class CannotCheck(OidcError):
+    """Our configuration or the provider is broken. That is a refusal too, but it says nothing about the token."""
+
+
 # ---------- configuration ----------
 
 @dataclass(frozen=True)
@@ -253,9 +257,12 @@ class _Cached:
             if now - self.tried < RETRY:
                 if fresh:
                     return self.value
-                raise OidcError("身份提供方刚才没有回答，请稍后再试")
+                raise CannotCheck("身份提供方刚才没有回答，请稍后再试")
             self.tried = now
-            self.value = self.load()
+            try:
+                self.value = self.load()
+            except OidcError as e:
+                raise CannotCheck(str(e)) from e
             self.at = now
             return self.value
 
@@ -400,8 +407,12 @@ def _only_for(t: dict, client_id: str) -> None:
 
 def gateway_user(token) -> dict:
     """The person behind an ID token that the provider issued for the AI gateway, and for nobody else. gateway_login.py also asks whether this person is stopped."""
-    if not _present() or not (cfg := load()).gateway:
-        raise OidcError("没有配置 AI 网关的登录：login.gateway")
+    try:
+        cfg = load() if _present() else Config()
+    except OidcError as e:
+        raise CannotCheck(str(e)) from e
+    if not cfg.gateway:
+        raise CannotCheck("没有配置 AI 网关的登录：login.gateway")
     t = _decode(cfg.login, token, ("jwt",))
     _only_for(t, cfg.gateway["client_id"])
     _short(cfg.login, t)
