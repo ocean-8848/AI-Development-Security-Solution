@@ -331,7 +331,8 @@ def hook(service, monkeypatch):
     spec = importlib.util.spec_from_file_location(module, TOOLS / "deploy/ai-gateway/config" / f"{module}.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    return lambda key: asyncio.run(getattr(m, name)(request=None, api_key=key))
+    at = lambda path: types.SimpleNamespace(scope={"type": "http", "path": path})
+    return lambda key, path="/v1/messages", request=None: asyncio.run(getattr(m, name)(request=request or at(path), api_key=key))
 
 
 def test_litellm_learns_which_person_asks(idp, hook, monkeypatch):
@@ -340,8 +341,28 @@ def test_litellm_learns_which_person_asks(idp, hook, monkeypatch):
     assert who.rpm_limit == 60
     monkeypatch.setenv("GATEWAY_RPM_PER_PERSON", "7")
     assert hook(token).rpm_limit == 7
-    assert (who.user_id, who.user_role, who.allowed_routes) == ("dev", "internal_user", ["llm_api_routes"])
+    assert (who.user_id, who.user_role, who.allowed_routes) == ("dev", "internal_user", ["/v1/messages", "/v1/chat/completions", "/v1/models"])
     assert token not in who.api_key and hook(idp.token(exp=int(time.time()) + 900)).api_key == who.api_key  # limits do not start again with the next token
+
+
+@pytest.mark.parametrize("path", ["/v1/messages", "/v1/chat/completions", "/v1/models"])
+def test_the_hook_opens_three_paths(idp, hook, path):
+    assert hook(idp.token(), path).user_id == "dev"
+
+
+@pytest.mark.parametrize("path", ["/anthropic/../v1/messages", "/anthropic/v1/messages", "/v1/messages/count_tokens", "/v1/messages/", "//v1/messages", "/v1/responses", "/key/generate", "/", "", None, 7])
+def test_the_hook_refuses_every_other_path_also_with_a_good_token(idp, hook, path):
+    """LiteLLM grants a route with everything below it, and its group for models has interfaces that ask no guardrail."""
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token(), path)
+    assert e.value.code == 404
+
+
+@pytest.mark.parametrize("request_", [types.SimpleNamespace(), types.SimpleNamespace(scope=None), types.SimpleNamespace(scope={}), object()])
+def test_the_hook_refuses_a_request_whose_path_it_cannot_read(idp, hook, request_):
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token(), request=request_)
+    assert e.value.code == 404
 
 
 @pytest.mark.parametrize("case", BAD)

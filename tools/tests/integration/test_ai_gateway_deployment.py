@@ -3,14 +3,17 @@
 The second part needs Docker, the network and port 443 of 127.0.0.1. It is skipped unless TEST_AI_GATEWAY is 1. .github/workflows/test-ai-gateway-weekly.yml sets it every week
 and fails when a test of this file was skipped (ci/fail_when_skipped.py)."""
 import argparse
+import ast
 import json
 import os
 import pwd
 import re
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 
 import httpx2
@@ -102,16 +105,54 @@ def caddyfile() -> list[tuple]:
     return out
 
 
-def test_the_proxy_lets_only_the_model_interfaces_through():
-    """The rest of LiteLLM makes keys, changes settings or shows logs. Two interfaces for models are not here either: LiteLLM does not show the shell calls of /v1/responses
-    to a guardrail, and it sends the prompt of /v1/messages/count_tokens to the provider without asking one."""
+# What a client may write as the target of its request. Everything else is refused, however it is spelled.
+OPEN = ["/v1/messages", "/v1/messages?beta=true", "/v1/chat/completions", "/v1/models", "/v1/models?limit=1000"]
+CLOSED = ["/", "", "*", "/key/generate", "/user/new", "/model/new", "/config/update", "/ui", "/v1/responses", "/v1/messages/count_tokens", "/anthropic/v1/messages", "/openai/v1/chat/completions"]
+# A proxy that compares the cleaned path and forwards the raw one lets these through to other interfaces of LiteLLM: /anthropic/* sends the body to the provider without the guardrails.
+CRAFTED = ["/anthropic/../v1/messages", "/anthropic/%2e%2e/v1/messages", "/anthropic/.%2E/v1/messages", "/anthropic/..%2fv1/messages", "/anthropic/..%5cv1/messages", "/anthropic/..\\v1/messages",
+           "/openai/../v1/chat/completions", "/anthropic/v1/messages/count_tokens/../../../../v1/messages", "/v1/messages/count_tokens/..", "/v1/messages/count_tokens/../", "/anthropic/../v1/models",
+           "/v1/messages/../../key/generate", "/v1/./messages", "/./v1/messages", "/v1/messages/.", "/v1/messages/", "//v1/messages", "/v1//messages", "/v1/messages//", "\\v1\\messages",
+           "/v1%2fmessages", "/v1/%6dessages", "/v1/messages%2f", "/v1/messages%00", "/v1/messages%20", "/V1/messages", "/v1/messages;x=1", "/v1/messages#x", "/v1/messages?beta=true#x",
+           "/v1/messages?", "/v1/messages?beta=true&model=other", "/v1/messages?key=sk-1", "/v1/messages?/../../anthropic/v1/messages", "/v1/models?limit=1&limit=2",
+           "https://ai.gateway.test/v1/messages", "https://ai.gateway.test/anthropic/../v1/messages", "http://other.test/v1/messages", "v1/messages"]
+
+
+def compared() -> re.Pattern:
+    """The expression that decides, from the Caddyfile. The proxy compares it with http.request.orig_uri, the target as it came over the wire. `path` and `path_regexp` compare a cleaned path."""
     lines, site = caddyfile(), "{$GATEWAY_DOMAIN}"
-    paths = [w for *_, line in lines if line.startswith("path ") for w in line.split()[1:]]
-    assert sorted(paths) == ["/v1/chat/completions", "/v1/messages", "/v1/models"]
-    assert {x for x in lines if x[:2] == (site, "@models")} == {(site, "@models"), (site, "@models", "method GET POST"), (site, "@models", "path " + " ".join(paths))}
-    assert [x for x in lines if x[-1].startswith("reverse_proxy")] == [(site, "handle @models", "reverse_proxy 127.0.0.1:4000")]
-    assert (site, "handle", "respond 404") in lines
-    assert (site, "handle @models", "reverse_proxy 127.0.0.1:4000", "header_up -X-Litellm-*") in lines  # with them a caller could give LiteLLM settings
+    inside = [x[2] for x in lines if x[:2] == (site, "@models") and len(x) == 3]
+    raw = [x.removeprefix("vars_regexp {http.request.orig_uri} ") for x in inside if x.startswith("vars_regexp {http.request.orig_uri} ")]
+    assert len(raw) == 1 and sorted(inside) == sorted(["method GET POST", f"vars_regexp {{http.request.orig_uri}} {raw[0]}"]), inside
+    assert raw[0].startswith("^/") and raw[0].endswith("$") and "|" not in re.sub(r"\([^()]*(\([^()]*\)[^()]*)*\)", "", raw[0])  # `^a|b$` would hold on one side only
+    assert not set(raw[0]) & set(" \\{}\"`.")  # characters that the Caddyfile reads in its own way, and the dot, which stands for every character
+    return re.compile(raw[0][:-1] + r"\Z")  # `$` of Go is the end; `$` of Python also stands before a last line break
+
+
+@pytest.mark.parametrize("target", OPEN)
+def test_the_proxy_lets_the_model_interfaces_through(target):
+    assert compared().match(target)
+
+
+@pytest.mark.parametrize("target", CLOSED + CRAFTED)
+def test_the_proxy_refuses_every_other_spelling(target):
+    assert not compared().match(target)
+
+
+def test_nothing_reaches_litellm_past_the_comparison():
+    """The rest of LiteLLM makes keys, changes settings or shows logs. Two interfaces for models are not here either: LiteLLM does not show the shell calls of /v1/responses
+    to a guardrail, and it sends the prompt of /v1/messages/count_tokens to the provider without asking one. A rewrite would send on something else than what was compared."""
+    lines, site = caddyfile(), "{$GATEWAY_DOMAIN}"
+    assert {x[1] for x in lines if x[0] == site and len(x) > 1} == {"tls {$GATEWAY_TLS}", "header -Server", "request_body", "@models", "handle @models", "handle"}
+    assert [x[2:] for x in lines if x[:2] == (site, "handle @models")] == [(), ("reverse_proxy 127.0.0.1:4000",), ("reverse_proxy 127.0.0.1:4000", "header_up -X-Litellm-*"),
+                                                                       ("reverse_proxy 127.0.0.1:4000", "header_up Host {upstream_hostport}")]  # with X-Litellm-* a caller could give LiteLLM settings
+    assert [x[2:] for x in lines if x[:2] == (site, "handle")] == [(), ("respond 404",)]
+    assert not [x for x in lines if x[-1].startswith("import")]
+
+
+def test_the_proxy_and_the_login_open_the_same_paths():
+    """Two barriers. The second one is in LiteLLM, where the path is the one that LiteLLM itself reads."""
+    text = (HERE / "config/company_login_auth.py").read_text("utf-8")
+    assert set(ast.literal_eval(re.search(r"(?m)^OPEN = (\(.*\))$", text)[1])) == {t.partition("?")[0] for t in OPEN}
 
 
 def test_the_proxy_speaks_only_tls():
@@ -223,6 +264,39 @@ def test_a_skipped_test_is_a_failure(tmp_path, cases, ok):
     assert (r.returncode == 0) is ok, r.stderr
 
 
+# ---------- requests that no HTTP client sends as they are written ----------
+
+def send_raw(connection, target, body: dict, token="", host="ai.gateway.test") -> tuple[int, str]:
+    """httpx, curl and urllib3 clean `..` out of the address before they send it, so a test with them asks for another path than the one it names."""
+    data = json.dumps(body).encode()
+    auth = f"Authorization: Bearer {token}\r\n" if token else ""
+    with connection as c:
+        c.sendall(f"POST {target} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Type: application/json\r\nContent-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode() + data)
+        got = b""
+        while part := c.recv(65536):
+            got += part
+    head, _, rest = got.partition(b"\r\n\r\n")
+    assert re.match(rb"HTTP/1\.[01] \d{3} ", head), got[:200]
+    return int(head.split()[1]), rest.decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize("target", ["/anthropic/../v1/messages", "/anthropic/%2e%2e/v1/messages", "//v1\\messages"])
+def test_the_raw_client_does_not_clean_the_path(target):
+    """Without this the tests with the containers could pass because the client asked for something harmless."""
+    seen = []
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        def serve():
+            c, _ = s.accept()
+            with c:
+                seen.append(c.recv(65536))
+                c.sendall(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\nno")
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        assert send_raw(socket.create_connection(s.getsockname(), 10), target, {}) == (404, "no")
+        t.join(10)
+    assert seen[0].startswith(f"POST {target} HTTP/1.1\r\n".encode())
+
+
 # ---------- the whole, with the real containers ----------
 
 real = pytest.mark.skipif(os.environ.get("TEST_AI_GATEWAY") != "1", reason="TEST_AI_GATEWAY is not 1")
@@ -318,10 +392,51 @@ def test_real_only_a_token_of_the_company_opens_the_gateway(ask):
             assert r.status_code == 401 and "green" not in r.text, r.text
 
 
+def seen_by_the_model(gateway) -> str:
+    return gateway[0]("exec", "-T", "model", "python", "-c", "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9000').read().decode())")
+
+
+@pytest.fixture
+def raw(gateway, ask):
+    root = gateway[0]("exec", "-T", "caddy", "cat", "/data/caddy/pki/authorities/local/root.crt")
+    tls = ssl.create_default_context(cadata=root)
+    body = lambda say: {"model": "claude-sonnet", "max_tokens": 99, "messages": [{"role": "user", "content": say}]}
+    return lambda target, say="PLAIN", **more: send_raw(tls.wrap_socket(socket.create_connection(("127.0.0.1", 443), 60), server_hostname=D), target, body(say), ask.token(), **more)
+
+
 @real
-def test_real_the_rest_of_litellm_is_closed(ask):
-    for path in ("/key/generate", "/user/new", "/model/new", "/config/update", "/ui", "/v1/responses", "/v1/messages/count_tokens", "/anthropic/v1/messages", "/v1/messages/../../key/generate", "//key/generate", "/"):
-        assert ask(path, ask.token()).status_code in (404, 405), path
+def test_real_the_rest_of_litellm_is_closed(gateway, raw):
+    """Every request has a valid token, and goes over the wire as it is written here."""
+    status, text = raw("/v1/messages?beta=true", "PLAIN open-0815")
+    assert status == 200 and "The build is green." in text  # so a refusal below is not a mistake of the client
+    for n, target in enumerate(CLOSED + CRAFTED):
+        if target:  # an empty target is not a request
+            status, text = raw(target, f"LEAK closed-{n}-0815")
+            assert status in (400, 404) or (status, text) == (200, ""), (target, status, text)  # the empty answer is that of Caddy for a host that it does not serve
+    seen = seen_by_the_model(gateway)
+    assert "open-0815" in seen and "closed-" not in seen
+
+
+@real
+def test_real_the_second_barrier_holds_without_the_proxy(gateway, ask):
+    """Straight to LiteLLM, from inside: a mistake in the Caddyfile alone must not open the way around the guardrails."""
+    ask_inside = """
+import http.client, json, sys
+for target in json.loads(sys.argv[1]):
+    c = http.client.HTTPConnection("127.0.0.1", 4000, timeout=60)
+    c.putrequest("POST", target, skip_accept_encoding=True)
+    body = json.dumps({"model": "claude-sonnet", "max_tokens": 99, "messages": [{"role": "user", "content": "LEAK inside-0815"}]}).encode()
+    for k, v in (("Authorization", "Bearer " + sys.argv[2]), ("Content-Type", "application/json"), ("Content-Length", str(len(body)))):
+        c.putheader(k, v)
+    c.endheaders(body)
+    r = c.getresponse()
+    print(json.dumps([target, r.status, r.read().decode("utf-8", "replace")]))
+"""
+    targets = ["/anthropic/../v1/messages", "/anthropic/%2e%2e/v1/messages", "/anthropic/v1/messages", "/v1/messages/count_tokens", "/openai/../v1/chat/completions"]
+    out = gateway[0]("exec", "-T", "login", "python", "-c", ask_inside, json.dumps(targets), ask.token())
+    answers = [json.loads(x) for x in out.splitlines()]
+    assert [a[0] for a in answers] == targets and all(status in (403, 404) and "AKIA" not in text for _, status, text in answers), answers
+    assert "inside-0815" not in seen_by_the_model(gateway)
 
 
 @real
@@ -341,7 +456,7 @@ def test_real_no_prompt_reaches_the_model_past_the_guardrails(gateway, ask):
     assert ask("/v1/messages/count_tokens", ask.token(), f"{bad} count-0815").status_code == 404
     assert ask("/v1/messages", ask.token(), f"{bad} message-0815").status_code == 400
     assert ask("/v1/messages", ask.token(), "PLAIN good-0815").status_code == 200
-    seen = gateway[0]("exec", "-T", "model", "python", "-c", "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9000').read().decode())")
+    seen = seen_by_the_model(gateway)
     assert "good-0815" in seen and "count-0815" not in seen and "message-0815" not in seen
 
 

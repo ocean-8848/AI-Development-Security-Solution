@@ -35,7 +35,14 @@ docker compose run --rm admin nonhuman-identity company-login check
 docker compose up -d --wait
 ```
 
-先做三个应该失败的检查：没有令牌时返回 401；用 `LITELLM_MASTER_KEY` 调用时返回 401；`/key/generate` 返回 404。然后在 `.env` 写 `GATEWAY_BIND=<内网地址>`，再启动一次。
+先做四个应该失败的检查：
+
+- 没有令牌时返回 401。
+- 用 `LITELLM_MASTER_KEY` 调用时返回 401。
+- `/key/generate` 返回 404。
+- 用有效的令牌，`curl --path-as-is -X POST https://<域名>/anthropic/../v1/messages` 返回 404。没有 `--path-as-is` 时，curl 会先整理路径，检查不到问题。
+
+然后在 `.env` 写 `GATEWAY_BIND=<内网地址>`，再启动一次。
 
 ## 4. 员工怎样使用
 
@@ -46,10 +53,20 @@ export ANTHROPIC_AUTH_TOKEN=$(nonhuman-identity company-login token --issuer htt
 
 浏览器打开公司的登录页，登录后回到终端。令牌只写到标准输出，不保存到文件。到期后重新运行。
 
-放行的接口：`/v1/messages`、`/v1/chat/completions`、`/v1/models`。下面两个不放行，因为护栏检查不到：
+放行的接口：`/v1/messages`、`/v1/chat/completions`、`/v1/models`。路径必须逐字相同，查询参数只接受 `/v1/messages?beta=true` 和 `/v1/models?limit=<数字>`，其他写法一律返回 404，包括含有 `..`、`//`、`%2f`、`%2e`、反斜杠，或者末尾多一个 `/` 的路径。反向代理和登录插件各检查一次：LiteLLM 的 `/anthropic/*` 等接口用网关的密钥调用提供方，但不经过护栏，所以不能到达。
+
+下面两个接口不放行，因为护栏检查不到：
 
 - `/v1/responses`：LiteLLM 不把其中内置 shell 工具的调用交给护栏。只支持这个接口的客户端不能使用。
 - `/v1/messages/count_tokens`：LiteLLM 不经过护栏，直接把提示词发给提供方计数。按 Claude Code 的文档，没有这个接口时它自己估算，`/context` 显示的是近似值。其他客户端没有核对。
+
+在放行的接口中，护栏也不是全部看得到。LiteLLM 1.115.1 的源代码只把文字、图片、工具调用和工具结果交给护栏，本方案的护栏不检查图片。`/v1/messages` 中下面的内容不经检查就通过：
+
+- 请求中的文件（`document`，例如 PDF），以及 `tool_result` 中的文件。
+- 回答中的思考内容（`thinking`）。
+- 提供方自己运行的工具的结果，例如代码执行。网页搜索的标题和地址除外。
+
+这是没有解决的问题。告诉员工不要通过这个入口上传含有敏感数据的文件。
 
 ## 5. 停用一个人
 
@@ -71,7 +88,7 @@ docker compose run --rm admin reviewer-directory deactivate ann --by root       
 
 ## 7. 已经验证和没有验证
 
-- 已验证（2026-12-27）：第三方镜像的摘要与镜像仓库接口的回答相同；`docker compose config` 能读取，缺少密钥时拒绝；登录命令、登录服务和认证插件，用本机的假身份提供方测试；认证插件的接口对照了 LiteLLM 1.115.1 的文档和源代码。
-- **没有验证：整套容器还没有启动过。** 测试已经写好：在 `tools/` 目录运行 `TEST_AI_GATEWAY=1 uv run pytest tests/integration/test_ai_gateway_deployment.py`。`.github/workflows/test-ai-gateway-weekly.yml` 每周运行它，跳过算失败。
+- 已验证（2026-12-27）：第三方镜像的摘要与镜像仓库接口的回答相同；`docker compose config` 能读取，缺少密钥时拒绝；登录命令、登录服务和认证插件，用本机的假身份提供方测试；认证插件的接口对照了 LiteLLM 1.115.1 的文档和源代码；放行路径的规则用 40 多种写法测试，Caddy 比较请求行原文这一点来自 Caddy 2.11.9 的源代码。
+- **没有验证：整套容器还没有启动过。** 测试已经写好：在 `tools/` 目录运行 `TEST_AI_GATEWAY=1 uv run pytest tests/integration/test_ai_gateway_deployment.py`。`.github/workflows/test-ai-gateway-weekly.yml` 每周运行它，跳过算失败。它用 TLS 连接逐字发送特殊写法的路径，并核对模型没有收到这些请求。
 - 没有验证：真实的身份提供方、真实的模型提供方和员工的客户端。
 - 已知问题：LiteLLM 可以访问任意外部地址。在主机防火墙上只开放身份提供方和模型提供方。
