@@ -806,6 +806,8 @@ name = "endpoint-inventory"
 version = "0.2.0"
 source = { editable = "packages/endpoint-inventory" }
 dependencies = [
+    { name = "conversation-records" },
+    { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "jinja2" },
     { name = "pydantic" },
@@ -826,6 +828,8 @@ scanner = [
 requires-dist = [
     { name = "ai-asset-registry", marker = "extra == 'registry'", editable = "packages/ai-asset-registry" },
     { name = "component-trust", marker = "extra == 'scanner'", editable = "packages/component-trust" },
+    { name = "conversation-records", editable = "frameworks/conversation-records" },
+    { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "pydantic", specifier = ">=2" },

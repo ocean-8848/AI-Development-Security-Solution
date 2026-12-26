@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import secrets
 
 from inspection_runtime.data_types import Severity
 from inspection_runtime.finding_output import Found, outcome
@@ -22,7 +23,7 @@ def split(ref: str) -> tuple[str, str, str | None]:
     ref = ref.strip()
     if re.fullmatch(r"[0-9a-f]{12,64}", ref):
         return "digest", ref, None
-    ref = re.sub(r"^(mcp|skill|client|endpoint|plugin|extension|package):", "", ref)
+    ref = re.sub(r"^(mcp|skill|client|endpoint|plugin|extension|package|credential):", "", ref)
     name, at, version = ref.rpartition("@")
     if not name or name.endswith(("/", ":")):  # the only @ belongs to the scope
         name, at, version = ref, "", ""
@@ -56,11 +57,19 @@ def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict
                      "first_seen": now_iso(r["first"])[:16], "last_seen": now_iso(r["last"])[:16], "removed": now_iso(r["gone"])[:16] if r["gone"] else "", "place": r["place"], "account": r["account"], "note": note})
     rows.sort(key=lambda x: (list(STATE).index(x["state"]), x["match"] != "确定", x["person"] or "", x["device"], x["place"]))
     hit = {x["device"] for x in rows if x["state"] == "present"}
-    unknown = [{"device": d["device"], "person": d["person"], "reason": {"never": "从来没有上报", "silent": f"最近一次上报是 {now_iso(d['last'])[:16]} UTC" if d["last"] else ""}[d["state"]]}
+    unknown = [{"device": d["device"], "person": d["person"], "silent": True, "reason": {"never": "从来没有上报", "silent": f"最近一次上报是 {now_iso(d['last'])[:16]} UTC" if d["last"] else ""}[d["state"]]}
                for d in known.values() if d["state"] in ("never", "silent")]
-    unknown += [{"device": d, "person": known[d]["person"], "reason": f"有 {len(x)} 个位置没有读到：{'、'.join(x[:3])}"} for d, x in failed.items() if known[d]["state"] == "fresh" and d not in hit]
+    unknown += [{"device": d, "person": known[d]["person"], "silent": False, "reason": f"有 {len(x)} 个位置没有读到：{'、'.join(x[:3])}"} for d, x in failed.items() if known[d]["state"] == "fresh" and d not in hit]
     return {"ref": ref, "searched": how, "rows": rows, "unknown": sorted(unknown, key=lambda x: x["device"]), "other_versions": sorted(others),
             "devices": len([d for d in known.values() if d["state"] != "revoked"])}
+
+
+def without_names(r: dict) -> dict:
+    """The same answer, and nobody in it can be recognised: a number for each computer, that means something only in this answer. The place and the source can hold a name, so they are left out."""
+    number = {d: f"设备-{i}" for i, d in enumerate(sorted({x["device"] for x in [*r["rows"], *r["unknown"]]}, key=lambda _: secrets.token_hex(8)), 1)}
+    hide = lambda x: x | {"device": number[x["device"]], "person": ""}
+    unknown = [hide(x) | {"reason": "没有按时上报" if x["silent"] else "有位置没有读到"} for x in r["unknown"]]
+    return r | {"rows": [hide(x) | {"place": "", "account": ""} for x in r["rows"]], "unknown": sorted(unknown, key=lambda x: x["device"])}
 
 
 def code(r: dict) -> int:
@@ -75,9 +84,9 @@ def as_check(r: dict) -> dict:
         if x["state"] != "removed":
             sure = x["state"] == "present" and x["match"] == "确定"
             f.add("A001" if sure else "A002", Severity.HIGH if sure else Severity.MEDIUM, "设备上有这个组件" if sure else "设备上可能有这个组件", x["device"],
-                  f"{x['person']}，{x['client']}，{x['kind']} {x['name']}@{x['version']}，安装于 {x['installed']}", "SCM-18")
+                  f"{x['person'] or '没有给出人名'}，{x['client']}，{x['kind']} {x['name']}@{x['version']}，安装于 {x['installed']}", "SCM-18")
     for x in r["unknown"]:
-        f.add("A003", Severity.MEDIUM, "设备没有完整上报，不知道有没有", x["device"], f"{x['person']}：{x['reason']}", "SCM-18")
+        f.add("A003", Severity.MEDIUM, "设备没有完整上报，不知道有没有", x["device"], f"{x['person'] or '没有给出人名'}：{x['reason']}", "SCM-18")
     return outcome(r["ref"], code(r), f, affected=r["rows"], unknown_devices=r["unknown"], other_versions=r["other_versions"])
 
 

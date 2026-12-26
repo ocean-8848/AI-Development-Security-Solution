@@ -1,10 +1,12 @@
-"""K03 one version of a package: was it checked, and what came out. A Hook or the inventory asks here and gets the answer without a download.
+"""K03 the content of one version of a package: was it checked, and what came out. A Hook or the inventory asks here and gets the answer without a download.
 
 `check` downloads the published file into a temporary directory, scans it and asks the model. The model reads the same content only once: the result is kept under
-its hash, the model and the rules (component_scan.py). `lookup` reads what is known. A version that nobody checked is "unchecked", never "pass"."""
+its hash, the model and the rules (component_scan.py). `lookup` reads what is known.
+
+A good result belongs to one content from one source and not to a name: the same version can be published again, or come from a mirror, with other files in it. So without the digest of the
+file that is about to be installed the answer is "unchecked", never "pass". A bad result holds for the name and version, whatever the content is."""
 from __future__ import annotations
 
-import getpass
 import json
 import re
 import tempfile
@@ -17,14 +19,22 @@ from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Report, Verdict, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
 from security_policies.package_reference import EXACT, package_name, split_spec
-from security_policies.text_security import rules_revision
 from . import package_fetch
-from .component_scan import scan_path
+from .component_scan import revision, scan_path
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version));
-CREATE TABLE IF NOT EXISTS package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version));"""
+CREATE TABLE IF NOT EXISTS package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version));
+CREATE TABLE IF NOT EXISTS package_content_verdicts(package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version, digest, source));
+CREATE TABLE IF NOT EXISTS package_acceptances(package TEXT, version TEXT, digest TEXT, person TEXT, until REAL, at REAL, PRIMARY KEY(package, version, digest));
+INSERT OR IGNORE INTO package_content_verdicts SELECT CASE WHEN package LIKE 'npm:%' THEN lower(package) ELSE package END, version, digest,
+ CASE WHEN package LIKE 'npm:%' THEN 'https://registry.npmjs.org' ELSE 'https://pypi.org' END,
+ CASE WHEN verdict='PASS' AND reasons<>'[]' THEN 'REVIEW' ELSE verdict END, reasons, llm, rules, at FROM package_verdicts;
+UPDATE OR REPLACE package_refusals SET package=lower(package) WHERE package LIKE 'npm:%' AND package<>lower(package)"""  # package_verdicts: written by the version before, one result for each name and version. A PASS with reasons was a person's yes without an end
 ECOSYSTEMS = ("npm", "pypi")
 ANY = "*"
+ROLES = ("security", "admin")
+ACCEPT_DAYS = 90  # the longest time. After it somebody has to look again
+DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 def _reference(eco: str, name: str) -> str:
@@ -33,81 +43,109 @@ def _reference(eco: str, name: str) -> str:
     return package_name(eco, name)
 
 
-def lookup(eco: str, name: str, version: str | None) -> dict:
+def lookup(eco: str, name: str, version: str | None, digest: str = "", source: str = "") -> dict:
     """{"state": "unchecked" | "pass" | "review" | "reject", …}. Reads only the local database, so a Hook can wait for it.
+    `digest`: SHA-256 of the file that is about to be installed. Without it the answer is never "pass". `source`: the registry that it comes from, when the caller knows it.
     A result of older rules is unchecked again when it was good; a bad one stays bad until somebody checks it again."""
+    if digest and not DIGEST.fullmatch(digest):
+        raise ValueError("摘要是 64 位小写十六进制的 SHA-256")
     package = _reference(eco, name)
-    out = {"package": package, "version": version or "", "state": "unchecked", "digest": "", "checked": "", "reasons": []}
+    out = {"package": package, "version": version or "", "state": "unchecked", "digest": digest, "source": source, "checked": "", "reasons": []}
     with db(SCHEMA) as con:
-        no = con.execute("SELECT * FROM package_refusals WHERE package=? AND version IN (?,?) ORDER BY version=? DESC", (package, version or ANY, ANY, ANY)).fetchone()
-        row = con.execute("SELECT * FROM package_verdicts WHERE package=? AND version=?", (package, version or "")).fetchone()
+        no = con.execute("SELECT * FROM package_refusals WHERE package=? AND version IN (?,?) ORDER BY version=? DESC", (package, version or ANY, ANY, ANY)).fetchall()
+        found = rows(con.execute("SELECT * FROM package_content_verdicts WHERE package=? AND version=? ORDER BY at DESC", (package, version or "")))
+    no = [x for x in no if not _accepted(package, x["version"], ANY)]
+    row = next((x for x in found if x["digest"] == digest and source in ("", x["source"])), None) if digest else next((x for x in found if x["verdict"] == "REJECT"), None)
     if row:
-        out |= {"digest": row["digest"], "checked": now_iso(row["at"]), "reasons": json.loads(row["reasons"])}
-        current = row["rules"] == rules_revision() and row["llm"] != "unavailable"
+        out |= {"digest": row["digest"], "source": row["source"], "checked": now_iso(row["at"]), "reasons": json.loads(row["reasons"])}
+        current = row["rules"] == revision() and row["llm"] != "unavailable"
         out["state"] = row["verdict"].lower() if current or row["verdict"] == "REJECT" else "unchecked"
+        if out["state"] == "review" and (yes := _accepted(package, version, row["digest"])):
+            out |= {"state": "pass", "reasons": [f"{yes['person']} 放行到 {now_iso(yes['until'])[:10]}", *out["reasons"]]}
     if no:
-        out |= {"state": "reject", "reasons": [f"人工禁用：{no['reason']}", *out["reasons"]]}
-    elif not version:
+        return out | {"state": "reject", "reasons": [f"人工禁用：{no[0]['reason']}", *out["reasons"]]}
+    if not version:
         out["reasons"] = ["没有写精确版本，不知道会装到哪一个"]
+    elif not row and not digest:
+        out["reasons"] = ["没有检查过这份内容：没有给出它的摘要" + (f"。这个版本检查过 {len(found)} 份内容，不知道是不是同一份" if found else "")]
+    elif not row and found:
+        out["reasons"] = ["没有检查过这份内容：同一版本检查过的是另一份，或者来自另一个来源"]
     return out
 
 
+def _accepted(package: str, version: str | None, digest: str) -> dict | None:
+    """The acceptance that counts now: its time is not over, and who gave it is still here and may still give it."""
+    with db(SCHEMA) as con:
+        r = con.execute("SELECT person, until FROM package_acceptances WHERE package=? AND version=? AND digest=? AND until>?", (package, version or ANY, digest, time.time())).fetchone()
+    return dict(r) if r and reviewers.holds(r["person"], *ROLES) else None
+
+
 def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
-    """Check one version and keep the result. A result that is still valid is not worked out again."""
+    """Download one version, check it and keep the result. The file is fetched every time: only its content says whether the result from before is about it."""
     if eco not in ECOSYSTEMS:
         raise ValueError(f"只能检查 {'、'.join(ECOSYSTEMS)} 的包，没有检查 {eco}")
     if not version or not EXACT.fullmatch(version):
         raise ValueError("需要精确版本，例如 npm:postmark-mcp@1.0.16。范围和 latest 每次可能是不同的内容")
-    package = _reference(eco, name)
-    if (known := lookup(eco, name, version))["state"] != "unchecked":
-        return known
+    package, source = _reference(eco, name), package_fetch.SOURCES[eco]
+    if (known := lookup(eco, name, version))["state"] == "reject" and not known["checked"]:
+        return known  # refused by a person, there is nothing to look at
     with tempfile.TemporaryDirectory(prefix="adss-") as tmp:
         _, digest, findings = package_fetch.fetch(eco, name, version, Path(tmp))
+        if digest and (known := lookup(eco, name, version, digest, source))["state"] != "unchecked":
+            return known
         r = scan_path(Path(tmp), "package", llm) if digest else Report(package, "package", "")
     r.findings += findings
-    reasons = sorted({f"{f.rule} {f.title}" for f in r.findings if f.severity > 1}) + [printable(g) for g in r.gaps[:10]]
+    with db(SCHEMA) as con:
+        if digest and con.execute("SELECT 1 FROM package_content_verdicts WHERE package=? AND version=? AND source=? AND digest NOT IN (?,'')", (package, version, source, digest)).fetchone():
+            r.gaps.append("同一来源的同一版本以前是另一份内容。由人核对为什么变了")
     if llm == "off" and r.verdict == Verdict.PASS:
         r.gaps.append("没有让大模型判断")
-        reasons = r.gaps[-1:]
+    reasons = sorted({f"{f.rule} {f.title}" for f in r.findings if f.severity > 1}) + [printable(g) for g in r.gaps[:10]]
     with db(SCHEMA) as con:
-        con.execute("INSERT OR REPLACE INTO package_verdicts VALUES(?,?,?,?,?,?,?,?)", (package, version, digest, r.verdict.name, canonical(reasons), r.llm, rules_revision(), time.time()))
-        emit("package_checked", "registry", package=package, version=version, digest=digest, verdict=r.verdict.name, llm=r.llm)
-    out = lookup(eco, name, version)
+        con.execute("INSERT OR REPLACE INTO package_content_verdicts VALUES(?,?,?,?,?,?,?,?,?)", (package, version, digest, source, r.verdict.name, canonical(reasons), r.llm, revision(), time.time()))
+        emit("package_checked", "registry", package=package, version=version, digest=digest, source=source, verdict=r.verdict.name, llm=r.llm)
+    out = lookup(eco, name, version, digest, source)
     # The model did not answer: the next question starts again, and until then a person decides
-    return out if out["state"] != "unchecked" else out | {"state": "review"}
+    return out if out["state"] != "unchecked" else out | {"state": "review", "reasons": reasons}
 
 
-def refuse(eco: str, name: str, version: str | None, reason: str, person: str) -> None:
-    """A known bad version, or every version of a package. It only makes things stricter, so one person is enough."""
+def refuse(eco: str, name: str, version: str | None, reason: str, person: str | None) -> None:
+    """A known bad version, or every version of a package. It only makes things stricter, so one person is enough. It ends what was accepted before."""
+    reviewers.require(person, "禁用包", *ROLES)
     if not reason.strip():
         raise ValueError("写明原因，例如公告的编号")
+    package = _reference(eco, name)
     with db(SCHEMA) as con:
-        con.execute("INSERT OR REPLACE INTO package_refusals VALUES(?,?,?,?,?)", (_reference(eco, name), version or ANY, printable(reason, 300), person, time.time()))
-        emit("package_refused", "registry", package=_reference(eco, name), version=version or ANY, person=person)
+        con.execute("DELETE FROM package_acceptances WHERE package=? AND ? IN (version, ?)", (package, version or ANY, ANY))
+        con.execute("INSERT OR REPLACE INTO package_refusals VALUES(?,?,?,?,?)", (package, version or ANY, printable(reason, 300), person, time.time()))
+        emit("package_refused", "registry", package=package, version=version or ANY, person=person)
 
 
-def accept(eco: str, name: str, version: str | None) -> str:
-    """A person at a terminal takes back a refusal, or lets a version through that needs a review. What the scan refused stays refused."""
-    package, person = _reference(eco, name), getpass.getuser()
-    now = lookup(eco, name, version)
+def accept(eco: str, name: str, version: str | None, person: str | None, days: int, digest: str = "") -> str:
+    """A person at a terminal suspends a refusal, or lets one content through that needs a review, for a limited time. What the scan refused stays refused."""
+    reviewers.require(person, "放行包", *ROLES)
+    if not 1 <= days <= ACCEPT_DAYS:
+        raise ValueError(f"期限是 1 到 {ACCEPT_DAYS} 天")
+    package = _reference(eco, name)
+    now = lookup(eco, name, version, digest)
     with db(SCHEMA) as con:
         no = con.execute("SELECT 1 FROM package_refusals WHERE package=? AND version=?", (package, version or ANY)).fetchone()
+    if not no and not digest:
+        raise ValueError("写明 --digest：放行的是一份内容，不是一个名字。package check 的结果中有它")
     if not no and now["state"] != "review":
         raise ValueError(f"{package}@{version or ANY} 现在是“{ICON[now['state']]}”，没有可以由人改变的结论")
-    if not reviewers.human_confirms(name, f"⚠️  {package}@{version or '全部版本'}：{'解除人工禁用' if no else '需要评审，你将放行它'}。"):
+    if not reviewers.human_confirms(name, f"⚠️  {package}@{version or '全部版本'}：{'暂停人工禁用' if no else '需要评审，你将放行它'}，{days} 天。"):
         raise RuntimeError("没有确认，结论不变")
     with db(SCHEMA) as con:
-        if no:
-            con.execute("DELETE FROM package_refusals WHERE package=? AND version=?", (package, version or ANY))
-        else:
-            con.execute("UPDATE package_verdicts SET verdict='PASS' WHERE package=? AND version=? AND digest=?", (package, version, now["digest"]))
-        reviewers.record_approval("package", f"{package}@{version or ANY}", person, "registry", digest=now["digest"])
-    return lookup(eco, name, version)["state"]
+        con.execute("INSERT OR REPLACE INTO package_acceptances VALUES(?,?,?,?,?,?)", (package, version or ANY, ANY if no else digest, person, time.time() + days * 86400, time.time()))
+        reviewers.record_approval("package", f"{package}@{version or ANY}", person, "registry", digest=digest, days=days)
+    return lookup(eco, name, version, digest)["state"]
 
 
 def known() -> list[dict]:
     with db(SCHEMA) as con:
-        return rows(con.execute("SELECT package, version, 'reject' AS verdict, reason AS why, at FROM package_refusals UNION ALL SELECT package, version, lower(verdict), digest, at FROM package_verdicts ORDER BY package, version"))
+        return rows(con.execute("SELECT package, version, 'reject' AS verdict, reason AS why, at FROM package_refusals UNION ALL SELECT package, version, lower(verdict), digest, at FROM package_content_verdicts "
+                                "UNION ALL SELECT package, version, 'accepted', '到 ' || date(until, 'unixepoch') || '，' || person, at FROM package_acceptances ORDER BY package, version, at"))
 
 
 def reference(text: str) -> tuple[str, str, str | None]:
@@ -131,12 +169,17 @@ def arguments(p) -> None:
     x.add_argument("ref", help="npm:名称@版本 或 pypi:名称@版本")
     x.add_argument("--format", choices=["text", "json"], default="text")
     llm_option(x)
-    x = s.add_parser("lookup", help="查询这个版本有没有检查过、结论是什么。不联网")
+    x = s.add_parser("lookup", help="查询一份内容有没有检查过、结论是什么。不联网")
     x.add_argument("ref", help="npm:名称@版本 或 pypi:名称@版本")
+    x.add_argument("--digest", default="", metavar="SHA256", help="将要安装的文件的 SHA-256。不写时，除了禁用和不通过，都回答没有检查过")
+    x.add_argument("--source", default="", metavar="URL", help="它来自哪个仓库，例如 https://registry.npmjs.org")
     x.add_argument("--format", choices=["text", "json"], default="text")
     x = s.add_parser("refuse", help="禁用一个版本；不写版本时禁用整个包")
     x.add_argument("ref"), x.add_argument("--reason", required=True, help="例如公告的编号")
-    s.add_parser("accept", help="由人在终端解除禁用，或放行需要评审的版本").add_argument("ref")
+    x.add_argument("--by", required=True, metavar="PERSON")
+    x = s.add_parser("accept", help="由人在终端暂停一条禁用，或放行一份需要评审的内容，到期后失效")
+    x.add_argument("ref"), x.add_argument("--by", required=True, metavar="PERSON")
+    x.add_argument("--days", type=int, required=True, help=f"有效天数，最多 {ACCEPT_DAYS}"), x.add_argument("--digest", default="", metavar="SHA256", help="放行的内容，见 package check 的结果")
     s.add_parser("list", help="列出全部结论")
 
     def run(a) -> int:
@@ -146,16 +189,18 @@ def arguments(p) -> None:
             return 0
         eco, name, version = reference(a.ref)
         if a.action == "refuse":
-            refuse(eco, name, version, a.reason, getpass.getuser())
+            reviewers.login(a.by)
+            refuse(eco, name, version, a.reason, a.by)
             print(f"已禁用 {eco}:{name}@{version or '全部版本'}")
             return 0
         if a.action == "accept":
-            print(ICON[accept(eco, name, version)])
+            reviewers.login(a.by)
+            print(ICON[accept(eco, name, version, a.by, a.days, a.digest)])
             return 0
         try:
-            r = check(eco, name, version or "", a.llm) if a.action == "check" else lookup(eco, name, version)
+            r = check(eco, name, version or "", a.llm) if a.action == "check" else lookup(eco, name, version, a.digest, a.source.rstrip("/"))
         except PackageError as e:
             raise RuntimeError(f"没有检查 {a.ref}：{e}") from None
-        print(json.dumps(r, ensure_ascii=False, indent=2) if a.format == "json" else f"{ICON[r['state']]}  {r['package']}@{r['version'] or '没有版本'}" + "".join(f"\n   {x}" for x in r["reasons"]))
+        print(json.dumps(r, ensure_ascii=False, indent=2) if a.format == "json" else f"{ICON[r['state']]}  {r['package']}@{r['version'] or '没有版本'}" + (f"  SHA-256 {r['digest']}" if r["digest"] else "") + "".join(f"\n   {x}" for x in r["reasons"]))
         return CODES[r["state"]]
     p.set_defaults(fn=run)

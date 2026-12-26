@@ -128,14 +128,22 @@ def _read(client: str, scope: str, path: Path) -> Setting | None:
         return Setting(client, scope, path, {}, type(e).__name__ if isinstance(e, OSError) else "格式无效")
 
 
-def projects(home: Path) -> list[Path]:
-    """Directories in which Claude Code or Codex was used, from their own lists. Only the ones that still exist."""
+def named_projects(home: Path) -> tuple[list[Path], list[Path]]:
+    """(directories in which Claude Code or Codex was used, from their own lists; the ones in these lists that do not exist any more)."""
     names: set[str] = set()
     for file, get in ((".claude.json", lambda d: d.get("projects")), (".codex/config.toml", lambda d: d.get("projects"))):
         s = _read("", "user", home / file)
         found = get(s.data) if s else None
         names |= {str(k) for k in found} if isinstance(found, dict) else set()
-    return [p for p in map(Path, sorted(names)) if p.is_absolute() and p != home and _there(p)][:PROJECTS]
+    here, gone = [], []
+    for p in map(Path, sorted(names)):
+        if p.is_absolute() and p != home:
+            (here if _there(p) else gone).append(p)
+    return here[:PROJECTS], gone[:PROJECTS]
+
+
+def projects(home: Path) -> list[Path]:
+    return named_projects(home)[0]
 
 
 def _there(p: Path) -> bool:

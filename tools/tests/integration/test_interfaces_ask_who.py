@@ -4,11 +4,14 @@ import pytest
 
 from action_verification import budget_ledger, out_of_band
 from ai_asset_registry import asset_intake
+from component_trust import package_check
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
+from development_review import merge_request_audit
+from endpoint_inventory import approved_standard, device_registry
 from execution_control.agent_stop import StopControl
-from human_approval import reviewers
+from human_approval import result_retry, reviewers
 from incident_response import alert_triage, containment, event_detection, violation_cases
 from model_gateway import gateway_keys, model_routing
 from nonhuman_identity import agent_identities, offboarding
@@ -51,16 +54,27 @@ ANYBODY = {
     "tool-gateway shared-mcp token-put": lambda who: shared_mcp_gateway.put_personal(shared_mcp_gateway.Catalog.load(EXAMPLE), "jira", who, "x" * 20),
 }
 IN_A_ROLE = {
+    "development-review merge-request accept-gaps": lambda who: merge_request_audit.accept_gaps("x", who, "x"),
     "action-verification budget grant": lambda who: budget_ledger.grant(who, "x", "x", "x", "CNY", 1, 1, "2099-01-01"),
     "action-verification budget reconcile": lambda who: budget_ledger.reconcile("x", "paid", who, "x"),
     "action-verification budget revoke": lambda who: budget_ledger.revoke("x", who),
     "action-verification confirm-contact": lambda who: out_of_band.confirm_contact("x", who),
     "action-verification contact": lambda who: out_of_band.set_contact("x", "010-12345678", who),
+    "component-trust package accept": lambda who: package_check.accept("npm", "x", None, who, 1),
+    "component-trust package refuse": lambda who: package_check.refuse("npm", "x", None, "x", who),
     "content-protection intent payment-address": lambda who: generated_code_inspection.register_address("0x52908400098527886E0F7030069857D2E4169EE7", "x", who),
     "content-protection intent timeline": lambda who: reviewers.two_people(who, "sec", "x", "x", "x", "security", "admin"),
     "content-protection retrieval release": lambda who: retrieval_access.release("x", who),
     "content-protection retrieval release-batch": lambda who: retrieval_access.release_batch("x", who, ["x"]),
     "credential-management secrets enable": lambda who: credential_vault.enable("x", who),
+    "endpoint-inventory affected": device_registry.may_see_names,
+    "endpoint-inventory approved-standard": lambda who: approved_standard.approve(TOOLS / "x", who),
+    "endpoint-inventory coverage": device_registry.may_see_names,
+    "endpoint-inventory enroll": lambda who: device_registry.enroll("x", "x", "https://x", TOOLS / "x", who),
+    "endpoint-inventory expected-devices": lambda who: device_registry.expect("device,person\nx,x\n", who),
+    "endpoint-inventory reader": lambda who: device_registry.add_reader("x", 1, who, ("coverage",)),
+    "endpoint-inventory reader --remove": lambda who: device_registry.remove_reader("x", who),
+    "endpoint-inventory revoke-device": lambda who: device_registry.revoke("x", who),
     "incident-response containment done": lambda who: containment.finish("x", 1, who, "x"),
     "incident-response containment run": lambda who: containment.run("contain-agent", {"agent": "x"}, who),
     "incident-response containment start": lambda who: containment.respond("x", who),
@@ -76,6 +90,7 @@ IN_A_ROLE = {
     "model-gateway enable": lambda who: model_routing.enable_model("x", who),
     "nonhuman-identity agent restore": lambda who: agent_identities.restore("x", who),
     "nonhuman-identity offboarding exempt": lambda who: reviewers.accept_absent_owner("task", "x", "own", who, 1, "x"),
+    "human_approval.result_retry": lambda who: result_retry.retry(who),
     "reviewer-directory add": lambda who: reviewers.add("new", "new", "admin", "1", "correct horse battery", by=who),
     "reviewer-directory change-role": lambda who: reviewers.change_role("ann", "admin", who, nothing),
     "reviewer-directory deactivate": lambda who: reviewers.deactivate("sec", who, nothing),

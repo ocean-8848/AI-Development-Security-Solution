@@ -5,6 +5,8 @@ description = "盘点办公终端和日志中的 AI 服务、组件和模型入�
 requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
 dependencies = [
+    "conversation-records",
+    "human-approval",
     "inspection-runtime",
     "security-policies",
     "jinja2>=3.1",

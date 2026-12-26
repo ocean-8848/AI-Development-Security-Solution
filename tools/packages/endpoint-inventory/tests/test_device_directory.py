@@ -11,7 +11,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from endpoint_inventory import device_directory, device_registry, endpoint_collector, inventory_command
+from human_approval import reviewers
 from inspection_runtime.state_store import now_iso
+from tool_testing.people import somebody
 from tool_testing.places import TOOLS
 
 SECRET = "value-of-the-client-secret"
@@ -77,7 +79,7 @@ def test_what_does_not_count_is_said(mdm):
 
 
 def test_an_incomplete_list_is_not_used(mdm):
-    device_registry.replace({"OLD": "wang"})
+    device_registry.replace({"OLD": "wang"}, somebody("admin"))
     mdm.total = 9
     with pytest.raises(RuntimeError, match="不完整"):
         device_directory.jamf(mdm.url, "id", SECRET)
@@ -96,15 +98,18 @@ def test_errors_do_not_show_the_secret(mdm):
 
 
 def test_the_command(mdm, monkeypatch, capsys):
+    with pytest.raises(reviewers.PeopleError, match="终端"):
+        run("expected-devices", "--by", somebody("admin"), "--jamf", mdm.url)
+    monkeypatch.setattr(reviewers, "login", reviewers.get)
     with pytest.raises(ValueError, match="JAMF_CLIENT_ID"):
-        run("expected-devices", "--jamf", mdm.url)
+        run("expected-devices", "--by", somebody("admin"), "--jamf", mdm.url)
     monkeypatch.setenv("JAMF_CLIENT_ID", "id"), monkeypatch.setenv("JAMF_CLIENT_SECRET", SECRET)
-    assert run("expected-devices", "--jamf", mdm.url) == 0 and device_registry.devices()["SER1"]["expected"]
+    assert run("expected-devices", "--by", somebody("admin"), "--jamf", mdm.url) == 0 and device_registry.devices()["SER1"]["expected"]
     assert SECRET not in "".join(capsys.readouterr())
     with pytest.raises(RuntimeError, match="API 路径"):
-        run("expected-devices", "--jamf", mdm.url, "--token-path", "/api/oauth/token")
+        run("expected-devices", "--by", somebody("admin"), "--jamf", mdm.url, "--token-path", "/api/oauth/token")
     with pytest.raises(ValueError):
-        run("expected-devices")
+        run("expected-devices", "--by", somebody("admin"))
 
 
 # ---------- on the computer ----------

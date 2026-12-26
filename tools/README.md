@@ -89,13 +89,18 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 设置一个变量，检查类命令和合并请求审计的结果就会送出：
 
 ```bash
-export RESULT_OUTLET=$PWD/examples/result-outlet.yaml      # 写文件、签名的 Webhook、Kafka 或工单
+cp examples/result-outlet.yaml ~/result-outlet.yaml         # 先改成自己的出口：写文件、签名的 Webhook、Kafka 或工单
+export RESULT_OUTLET=$HOME/result-outlet.yaml
 uv run python -m inspection_runtime.result_outlet status   # 还没有送到的结果
 uv run python -m inspection_runtime.result_outlet send     # 补送；建议每 5 分钟运行一次
+uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修好后，重新发送被拒绝的结果；要本人登录
 ```
 
 - 每份结果写明谁检查的、对象、版本、发现、等级和建议的负责人。不含代码片段。
 - 接收端停止时，检查照常结束，退出码不变。结果留在本机，恢复后补送。接收端按 `id` 去重。
+- 出口的地址只来自管理员的配置文件。文件在被检查的仓库中时，不使用它。
+- 地址指向本机、私有网络或云的元数据服务时，拒绝发送。连接前按解析结果再检查一次。接收端在公司内网时，把主机名写进 `internal_hosts`。
+- 每个出口最多暂存 5000 条或 200 MB。放不下的不保存，只计数。放不下、等了一天或被拒绝时，写告警事件（UC-38）。
 - 工单通过 Webhook 建立，模板在 `examples/tickets-gitlab-issue.yaml` 和 `examples/tickets-generic-json.yaml`。复查时不再发现，才关闭。
 - 其他工具接入：用 `inspection_runtime.finding_output.conclude` 输出结果就会送出，不用另写代码。
 - 没有连接过真实的工单系统和 Kafka。Kafka 需要另外安装：`uv pip install "./frameworks/inspection-runtime[kafka]"`。
@@ -123,7 +128,7 @@ uv run python -m inspection_runtime.result_outlet send     # 补送；建议每 
 | 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_intake.py` |
-| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
+| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
 | K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`component_trust/package_check.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
@@ -264,10 +269,11 @@ uv run development-review coding-standard repositories               # 每个仓
 
 ```bash
 uv run endpoint-inventory collector-package --out endpoint-collector.pyz                    # 采集器，一个文件
-uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>
+uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
 sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>            # 在员工的 Mac 上，由 MDM 运行
 uv run endpoint-inventory serve                                                             # 中心服务，默认只监听本机
-uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 谁装了它，还在不在，哪些设备不知道
+uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 几台有它，还在不在，几台不知道；加 --names --by <安全人员> 列出是谁
+uv run endpoint-inventory approved-standard <规范目录> --by <管理员>                          # 批准一个版本的编码规范，中心服务用它判断是不是最新
 uv run endpoint-inventory coverage
 uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
 ```
@@ -330,6 +336,8 @@ uv run development-review merge-request run main --repo <仓库> --out <报告�
 |---|---|---|
 | `advise`（默认） | 一条报告；高危问题另开讨论。项目已经要求解决全部讨论时，只写报告。不写提交状态 | 不影响，服务停止时也不影响 |
 | `gate` | 报告、讨论和提交状态 | 高危问题和没有完成的审计阻断合并 |
+
+**审计没有完成时**：提交状态是失败，并告警（UC-70）。先重新打开合并请求，再审计一次。仍不能完成时，由安全人员补审，再在服务所在的机器上运行 `development-review merge-request accept-gaps <审计编号> --project <项目编号> --by <人员> --note <怎样补审的>`。门禁模式必须配置模型，否则每个合并请求都不能完成。
 
 **改成门禁**：先把 `mr-audit.env` 中的 `AUDIT_MODE` 改为 `gate` 并重启服务，再运行第 4 步的命令，加上 `--mode gate --apply`。后者打开 Pipelines must succeed 和 All threads must be resolved。
 

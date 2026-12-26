@@ -120,22 +120,30 @@ MVP 能做到：
 - 把目录不认识的域名单独列出，按上传量排序。公司自己的域名用 `--known` 排除。
 - 在员工电脑上定时采集：插件、Skill、MCP、npm 全局包、Homebrew 包和浏览器扩展。每项写明名称、版本、安装时间和依据。目录类组件另有内容指纹。
 - 同时采集模型请求地址、有没有提供商密钥、公司编码规范有没有安装。密钥只记变量名，项目目录只记哈希。
+- 报告 `.npmrc`、`.pypirc`、`.netrc`、Git 和 Docker 等位置有没有保存明文凭证。只写类型、位置和主机名，不写值。
 - 中心服务接收上报并保存历史，已经卸载的也能查到。每台设备用自己的凭证签名，重放和过期的报告被拒绝。
 - 给出包名和版本，或者内容指纹，列出人、设备、安装时间、是否还在。没有上报的设备单独列为"未知"。结果可以输出为 JSON 或 CSV，交给工单系统。
+- 只有报告写明"这个位置读完了"，里面没有的组件才算已卸载。空清单、格式不对的条目和没有写到的位置都算"这次没有读到"，这台设备列为"不能确定"。
+- 默认不显示人名和设备编号。命令行加 `--names --by <人员>`，由安全人员登录后查看。读取令牌写明范围：覆盖率统计、受影响名单、是否含人名。每次查询写入审计日志：谁查的、查什么、有没有人名。
+- 登记设备、停用设备凭证、导入设备总数和生成读取令牌，都要管理员登录。
+- 编码规范是不是最新，由中心服务与批准的哈希比较，不看电脑自己的说法。
 - 从 Jamf Pro 的 API 或 CSV 读取设备总数，计算覆盖率，列出多久没有上报。
 - 给出 Jamf Pro 的下发示例：定时策略、扩展属性和 LaunchDaemon，见仓库的 `tools/deploy/jamf/README.md`。
-- 把设备上的配置与网关的使用记录对账。结果进入检测规则 UC-33 至 UC-35。
-- 预留 `/v1/telemetry` 接口，接收编码 Agent 的遥测和 Hook 事件。现在只存储，没有查询。
+- 把设备上的配置与网关的使用记录对账。读取自研网关的记录和导入的 LiteLLM 记录。记录中有对不上人员的假名时，写"不能确定"，不写"没有使用"。结果进入检测规则 UC-33 至 UC-35。
+- 预留 `/v1/telemetry` 接口，接收编码 Agent 的遥测和 Hook 事件。只保存固定的几个字段，会话文字、提示词和工具输出一律丢弃并计数。发送时间相差 10 分钟以上的批次被拒绝，重复的批次只存一次。现在只存储，没有查询。
 - 检查本机是否有 AI 工具的配置目录。它只看目录是否存在，不打开文件。
 
 ```bash
 uv run endpoint-inventory report <代理日志>                             # 不给文件时，分析出站代理（K15）的记录
 uv run endpoint-inventory blocklist                                     # 输出要阻断的域名
 uv run endpoint-inventory collector-package --out endpoint-collector.pyz       # 生成采集器，由 MDM 下发
-uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>
+uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
 uv run endpoint-inventory serve --host 0.0.0.0 --tls-cert <证书> --tls-key <私钥>
-uv run endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com   # 其他 MDM：导出 CSV，写文件名
-uv run endpoint-inventory affected npm:postmark-mcp@1.0.16 --format csv > 处置清单.csv
+uv run endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com --by <管理员>   # 其他 MDM：导出 CSV，写文件名
+uv run endpoint-inventory approved-standard <规范目录> --by <管理员>         # 批准一个版本的编码规范
+uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                 # 有没有、几台；不显示人名
+uv run endpoint-inventory affected npm:postmark-mcp@1.0.16 --names --by <安全人员> --format csv > 处置清单.csv
+uv run endpoint-inventory reader <名称> --scope coverage --by <管理员>       # 给仪表盘的读取令牌
 uv run endpoint-inventory coverage --alert                              # 多久没有上报、覆盖率
 uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com --alert
 uv run endpoint-inventory host                                          # 只查配置痕迹
@@ -150,7 +158,7 @@ ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console   # macOS�
 | 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；盘点终端上的本地模型运行工具；不读取费用报销记录，不找模型文件<br>[GOV-10](../chapters/02-ai-governance.md)：从代理、DNS、CSV 和出站日志中发现影子 AI，并与资产清单比对；由人运行命令，没有每月自动运行，也不检查某个月有没有做<br>[SCM-18](../chapters/11-ai-supply-chain.md)：按终端上报查出装有某个组件的人、设备和安装时间，列出不能确定的设备；不移除组件，不推送撤销，不定位服务器，不轮换凭证 |
 | 设计参考 | CASB 的应用目录和日志导入 |
 | 验证 | 自动化测试 |
-| 局限 | 日志部分依赖代理；看不到手机和个人电脑。目录约 80 个常见服务，来自公开资料，没有逐条核实，要每月更新。采集器只支持 macOS，需要 Python 3.11；没有在真实的 Jamf 和 root 权限下验证。怎样把每台设备的凭证安全地送到设备，还没有自动的办法。浏览器扩展和 npm、Homebrew 包没有内容指纹；不采集项目的依赖锁文件和 `.env`；每个用户最多看 200 个项目。Qwen、Windsurf 等客户端的配置位置需要核实。安装时间多数取自文件时间，可以被改写。设备的管理员能停用或伪造自己设备的上报。历史没有自动清理 |
+| 局限 | 日志部分依赖代理；看不到手机和个人电脑。目录约 80 个常见服务，来自公开资料，没有逐条核实，要每月更新。采集器只支持 macOS，需要 Python 3.11；没有在真实的 Jamf 和 root 权限下验证。怎样把每台设备的凭证安全地送到设备，还没有自动的办法。浏览器扩展和 npm、Homebrew 包没有内容指纹；不采集项目的依赖锁文件和 `.env`；每个用户最多看 200 个项目。明文凭证只按固定的文件位置和格式识别，其他位置和环境变量中的凭证看不到。组件的指纹不含 `.git`；其中有会执行的 Hook 或配置时只作标记。采集器不以 root 运行时，读不到其他账号，这些账号列为"不能确定"。登记设备要逐台运行命令，没有批量登记。`expected-devices` 要有人登录，不能放进定时任务。遥测只检查字段的格式，设备把会话文字编码后放进工具名等字段时，看不出来。对账中只要有一个对不上的假名，没有记录的人就都是"不能确定"；要减少这种情况，先把网关的使用者登记为设备的使用人。Qwen、Windsurf 等客户端的配置位置需要核实。安装时间多数取自文件时间，可以被改写。设备的管理员能停用或伪造自己设备的上报。历史没有自动清理 |
 | 引入的风险 | **记录员工的上网行为，涉及隐私。** 产品集中保存"谁在什么时间访问了什么"和"谁的电脑上装了什么"。超出安全用途时，它会变成员工监控。误判会让正常使用者被追责。 |
 | 实现难点 | **加密流量和个人设备看不到。** 新服务每天出现，目录总是落后。SaaS 内嵌的 AI 与原服务同一个域名。手机热点和个人电脑不经过公司网络。 |
 | 降低方法 | 启用前告知员工（USE-17）。报告默认只显示部门和服务，需要时再查个人。把发现当作需求信号，不当作处罚依据 |

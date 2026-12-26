@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, rows, sha, timestamp
 from inspection_runtime.tool_links import MissingTool
-from . import device_registry
+from . import approved_standard, device_registry
+from .endpoint_collector import HOMES, fixed_sources
 from .other_tools import components
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS component_spans(id INTEGER PRIMARY KEY, device TEXT, account TEXT, client TEXT, kind TEXT, name TEXT, version TEXT, digest TEXT, place TEXT, scope TEXT, source TEXT,
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS inventory_sources(device TEXT, account TEXT, source T
 CREATE TABLE IF NOT EXISTS inventory_standard(device TEXT, account TEXT, version TEXT, sha256 TEXT, origin TEXT, owner TEXT, places TEXT, at REAL, PRIMARY KEY(device, account));
 CREATE TABLE IF NOT EXISTS telemetry_inbox(id INTEGER PRIMARY KEY, device TEXT, source TEXT, event TEXT, session TEXT, tool TEXT, decision TEXT, component TEXT, digest TEXT, at REAL, received REAL,
  UNIQUE(device, source, event, session, tool, component, digest, at));
+CREATE TABLE IF NOT EXISTS telemetry_batches(device TEXT, batch TEXT, at REAL, PRIMARY KEY(device, batch));
 CREATE INDEX IF NOT EXISTS telemetry_component ON telemetry_inbox(component, at);"""
 MAX_BODY = 16_000_000
 Text = Annotated[str, Field(max_length=400)]
@@ -38,7 +40,7 @@ class Strict(BaseModel):
 class Item(Strict):
     account: Text
     client: Annotated[str, Field(min_length=1, max_length=60)]
-    kind: Literal["client", "mcp", "skill", "endpoint", "plugin", "extension", "package", "key"]
+    kind: Literal["client", "mcp", "skill", "endpoint", "plugin", "extension", "package", "key", "credential"]
     name: Annotated[str, Field(min_length=1, max_length=200)]
     version: Annotated[str, Field(max_length=100)]
     digest: Digest
@@ -60,7 +62,7 @@ class Source(Strict):
 
 class Place(Strict):
     client: Literal["claude", "hook", "codex"]
-    state: Literal["current", "missing", "changed", "overridden", "unreadable"]
+    state: Literal["installed", "missing", "overridden", "unreadable", "current", "changed"]  # the last two: from collectors before `installed`. approved_standard.py judges them like it
     version: Text
     digest: Digest
 
@@ -110,7 +112,7 @@ def _proved(device: str, body: bytes, signature: str) -> None:
 
 
 def receive(device: str, body: bytes, signature: str) -> dict:
-    """Take one report. All of it or nothing: a half would make components look removed."""
+    """Take one report. A component is removed only when the report says that its place was read; what the report leaves out is written down as not read."""
     _proved(device, body, signature)
     r = parse(body, Report)
     if r.device != device:
@@ -119,9 +121,10 @@ def receive(device: str, body: bytes, signature: str) -> dict:
         at = timestamp(r.collected)
     except ValueError:
         raise ValueError("报告的格式不对：collected") from None
-    total, invalid, new, gone = 0, 0, [], 0
+    total, invalid, new, gone, unread = 0, 0, [], 0, {}
     with db(SCHEMA) as con:
         device_registry.seen(device, at, r.platform, sha(body))
+        con.execute("DELETE FROM inventory_sources WHERE device=?", (device,))
         for a in r.accounts:
             items, bad = [], set()
             for raw in a.items:
@@ -131,24 +134,59 @@ def receive(device: str, body: bytes, signature: str) -> dict:
                     invalid += 1
                     bad.add(str(raw.get("from")) if isinstance(raw, dict) else "")
             total += len(items)
-            states = {k: s.state if k not in bad else "failed" for k, s in a.sources.items()}
-            fresh, left = _spans(con, device, a.account, items, states, at)
+            # An item that nobody can read may have been any component. When it does not say from which place it is, no place of this account was read whole
+            lost = bad - a.sources.keys()
+            states = {k: "failed" if lost or k in bad else s.state for k, s in a.sources.items()}
+            unread[a.account] = {k: a.sources[k].reason or "有条目的格式不对" for k, x in states.items() if x == "failed"} | _missing(a, r.platform)
+            fresh, left, silent = _spans(con, device, a.account, items, states, at)
+            unread[a.account] |= {k: NOT_MENTIONED for k in silent}
             new += fresh
             gone += left
-            con.execute("DELETE FROM inventory_sources WHERE device=? AND account=?", (device, a.account))
-            con.executemany("INSERT INTO inventory_sources VALUES(?,?,?,?,?,?)", [(device, a.account, printable(k, 400), states[k], printable(s.reason), at) for k, s in a.sources.items() if states[k] == "failed"])
             if s := a.standard:
                 con.execute("INSERT OR REPLACE INTO inventory_standard VALUES(?,?,?,?,?,?,?,?)", (device, a.account, printable(s.version), s.sha256, s.origin, printable(s.owner),
                             json.dumps([x.model_dump() | {"version": printable(x.version)} for x in s.places], ensure_ascii=False), at))
-        emit("endpoint_report", "shadow", device=device, items=total, invalid=invalid, added=len(new), removed=gone, digest=sha(body))
+        gone += _accounts(con, device, r, unread, at)
+        con.executemany("INSERT OR REPLACE INTO inventory_sources VALUES(?,?,?,'failed',?,?)", [(device, a, printable(k, 400), printable(why), at) for a, x in unread.items() for k, why in x.items()])
+        emit("endpoint_report", "shadow", device=device, items=total, invalid=invalid, added=len(new), removed=gone, unread=sum(map(len, unread.values())), digest=sha(body))
         _announce(device, new)
     return {"items": total, "added": len(new), "removed": gone, "invalid": invalid}
+
+
+NOT_MENTIONED = "这次的报告没有提到"
+
+
+def _missing(a: Account, platform: str) -> dict[str, str]:
+    """The places that every collector looks at and that this account does not mention. Silence about a place is not the answer that nothing is there."""
+    if a.sources.get("home", None) and a.sources["home"].state == "failed":
+        return {}  # it says already that nothing was read
+    return {k: NOT_MENTIONED for k in fixed_sources(platform, a.account == "shared") if k not in a.sources}
+
+
+def _accounts(con, device: str, r: Report, unread: dict[str, dict], at: float) -> int:
+    """Accounts that are not in the report. Only when the collector read the list of home directories is a missing one a removed one."""
+    there = {a.account for a in r.accounts}
+    if there <= {"shared"}:
+        unread[""] = {"用户目录": "报告中没有任何用户目录"}
+    if "shared" not in there:
+        unread["shared"] = {"全机的软件包": NOT_MENTIONED}
+    shared = next((a for a in r.accounts if a.account == "shared"), None)
+    listed = shared and HOMES in shared.sources and shared.sources[HOMES].state == "read" and not there <= {"shared"}
+    gone = 0
+    for (account,) in con.execute("SELECT DISTINCT account FROM component_spans WHERE device=? AND gone IS NULL", (device,)).fetchall():
+        if account in there or account == "shared":
+            continue
+        if listed:
+            gone += con.execute("UPDATE component_spans SET gone=? WHERE device=? AND account=? AND gone IS NULL", (at, device, account)).rowcount
+        else:
+            unread[account] = {f"用户目录 {account}": NOT_MENTIONED}
+    return gone
 
 
 IDENTITY = ("client", "kind", "name", "version", "digest", "place")
 
 
-def _spans(con, device: str, account: str, items: list[Item], states: dict[str, str], at: float) -> tuple[list[dict], int]:
+def _spans(con, device: str, account: str, items: list[Item], states: dict[str, str], at: float) -> tuple[list[dict], int, set[str]]:
+    """(new components, how many were removed, places of components from before that this report does not mention)."""
     open_ = {tuple(r[k] for k in IDENTITY): r for r in rows(con.execute("SELECT * FROM component_spans WHERE device=? AND account=? AND gone IS NULL", (device, account)))}
     seen, new = set(), []
     for x in items:
@@ -163,11 +201,11 @@ def _spans(con, device: str, account: str, items: list[Item], states: dict[str, 
             new.append(d)
             con.execute("INSERT INTO component_spans(device,account,client,kind,name,version,digest,place,scope,source,config,origin,installed,installed_basis,modified,problem,first,last) "
                         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (device, account, *(d[k] for k in ("client", "kind", "name", "version", "digest", "place", "scope", "source", "config", "origin", "installed", "installed_basis", "modified", "problem")), at, at))
-    whole = "failed" not in states.values()
-    # Removed: its place was read and it was not there. A place that is not in the report any more counts too, when nothing in the report failed.
-    left = [r["id"] for k, r in open_.items() if k not in seen and (states.get(r["origin"]) in ("read", "absent") or (r["origin"] not in states and whole))]
+    # Removed: its own place was read to the end, or is not there any more, and the component was not found. Everything else is not known this time
+    rest = [r for k, r in open_.items() if k not in seen]
+    left = [r["id"] for r in rest if states.get(r["origin"]) in ("read", "absent")]
     con.executemany("UPDATE component_spans SET gone=? WHERE id=?", [(at, i) for i in left])
-    return new, len(left)
+    return new, len(left), {r["origin"] for r in rest if r["origin"] not in states}
 
 
 def _announce(device: str, new: list[dict]) -> None:
@@ -186,12 +224,12 @@ def _announce(device: str, new: list[dict]) -> None:
 # ---------- reading ----------
 
 def spans(where: str, value: str) -> list[dict]:
-    """By `name` (the whole name, or its last part after the registry or marketplace) or by `digest` (its beginning)."""
+    """By `name` (the whole name, or its last part after the registry or marketplace; capitals do not matter) or by `digest` (its beginning)."""
     with db(SCHEMA) as con:
         if where == "digest":
             return rows(con.execute("SELECT * FROM component_spans WHERE substr(digest,1,?)=? ORDER BY device, first", (len(value), value)))
         n = len(value) + 1
-        return rows(con.execute("SELECT * FROM component_spans WHERE name=? OR substr(name,-?) IN (?,?) ORDER BY device, first", (value, n, f":{value}", f"/{value}")))
+        return rows(con.execute("SELECT * FROM component_spans WHERE name=? COLLATE NOCASE OR substr(name,-?) COLLATE NOCASE IN (?,?) ORDER BY device, first", (value, n, f":{value}", f"/{value}")))
 
 
 def present(kinds: tuple[str, ...]) -> list[dict]:
@@ -210,7 +248,9 @@ def failed_sources() -> dict[str, list[str]]:
 
 def standards() -> list[dict]:
     with db(SCHEMA) as con:
-        return [r | {"places": json.loads(r["places"])} for r in rows(con.execute("SELECT * FROM inventory_standard ORDER BY device, account"))]
+        found = rows(con.execute("SELECT * FROM inventory_standard ORDER BY device, account"))
+    known = approved_standard.approved()
+    return [r | {"places": [p | {"state": approved_standard.state(p, known)} for p in json.loads(r["places"])]} for r in found]
 
 
 # ---------- the inbox for the next stage ----------
@@ -219,7 +259,7 @@ Short = Annotated[str, Field(max_length=120, pattern=r"^[\w@:./+-]*$")]
 
 
 class Event(Strict):
-    """What happened, never what was said: there is no field for a prompt, an answer or a command, and an unknown field is refused."""
+    """What happened, never what was said: there is no field for a prompt, an answer, a command or the output of a tool. What does not belong here is dropped and counted before it gets here."""
     at: Text
     event: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{1,60}$")]
     session: Short = ""
@@ -232,23 +272,72 @@ class Event(Strict):
 class Batch(Strict):
     device: Text
     source: Literal["claude-code", "codex", "hook", "other"]
-    events: Annotated[list[Event], Field(min_length=1, max_length=5_000)]
+    batch: Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{8,64}$")]  # a new one for each batch; the same one when the same batch is sent again
+    sent: Text
+    events: Annotated[list[Any], Field(min_length=1, max_length=5_000)]  # checked one by one
+
+
+SENT_WITHIN = 600  # seconds between the clock of the computer and ours. A stored request cannot be used again later
+EVENT_DAYS = 7  # a computer that was offline sends what is not older than this
+
+
+def _event(raw: Any) -> tuple[Event | None, int]:
+    """(the event with the fields that we know, how many fields were dropped). A known field with a text that does not fit, such as a command in `tool`, is dropped too."""
+    if not isinstance(raw, dict):
+        return None, 0
+    kept = {k: v for k, v in raw.items() if k in Event.model_fields}
+    dropped = len(raw) - len(kept)
+    try:
+        return Event.model_validate(kept), dropped
+    except ValidationError as e:
+        wrong = {x["loc"][0] for x in e.errors(include_input=False)}
+    if wrong & {"at", "event"}:
+        return None, dropped
+    return Event.model_validate({k: v for k, v in kept.items() if k not in wrong}), dropped + len(wrong)
 
 
 def receive_events(device: str, body: bytes, signature: str) -> dict:
-    """Store a batch of events. The same batch twice is stored once, so a computer can send again after a broken connection."""
+    """Store a batch of events. The same batch twice is stored once, so a computer can send again after a broken connection. The answer counts what was left out; no text of it is kept or shown."""
     _proved(device, body, signature)
-    b = parse(body, Batch)
+    try:
+        whole = json.loads(body)
+    except (ValueError, RecursionError):
+        raise ValueError("报告的格式不对：JSON") from None
+    known = {k: v for k, v in whole.items() if k in Batch.model_fields} if isinstance(whole, dict) else {}
+    b, dropped = parse(json.dumps(known).encode(), Batch), len(whole) - len(known) if isinstance(whole, dict) else 0
     if b.device != device:
         raise ValueError("报告中的设备和签名的设备不同")
+    now = time.time()
     try:
-        found = [(device, b.source, e.event, e.session, e.tool, e.decision, e.component, e.digest, timestamp(e.at), time.time()) for e in b.events]
+        sent = timestamp(b.sent)
     except ValueError:
-        raise ValueError("报告的格式不对：at") from None
+        raise ValueError("报告的格式不对：sent") from None
+    if abs(now - sent) > SENT_WITHIN:
+        raise ValueError(f"发送时间和本机相差超过 {SENT_WITHIN // 60} 分钟")
+    found, invalid, outside = [], 0, 0
+    for raw in b.events:
+        e, n = _event(raw)
+        dropped += n
+        try:
+            at = timestamp(e.at) if e else None
+        except ValueError:
+            at = None
+        if at is None:
+            invalid += 1
+        elif not now - EVENT_DAYS * 86400 <= at <= now + SENT_WITHIN:
+            outside += 1
+        else:
+            found.append((device, b.source, e.event, e.session, e.tool, e.decision, e.component, e.digest, at, now))
     with db(SCHEMA) as con:
+        con.execute("DELETE FROM telemetry_batches WHERE at<?", (now - 2 * SENT_WITHIN,))  # its time of sending would not be accepted any more
+        if not con.execute("INSERT OR IGNORE INTO telemetry_batches VALUES(?,?,?)", (device, b.batch, sent)).rowcount:
+            return {"events": len(b.events), "stored": 0, "repeated": True}
         before = con.total_changes
         con.executemany("INSERT OR IGNORE INTO telemetry_inbox(device,source,event,session,tool,decision,component,digest,at,received) VALUES(?,?,?,?,?,?,?,?,?,?)", found)
-        return {"events": len(found), "stored": con.total_changes - before}
+        stored = con.total_changes - before
+    if dropped or invalid or outside:
+        emit("telemetry_left_out", "shadow", device=device, fields=dropped, invalid=invalid, outside=outside)
+    return {"events": len(b.events), "stored": stored, "dropped_fields": dropped, "invalid": invalid, "outside_window": outside}
 
 
 def installed_time(text: str) -> str:

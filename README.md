@@ -19,7 +19,7 @@
 - **向个人或企业交付 Agent**：[第 20 章第 6.5 节](handbook/chapters/20-product-lifecycle.md)从员工电脑讲到客户退出；用 [T01 第 14.1 节](handbook/templates/T01-ai-system-intake-review.md)记录分环境验收结果。
 
 - **macOS 本机盘点**：在 `tools/` 运行 `ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console`。打开终端打印的本地地址。
-- **企业 AI 终端盘点**：[产品需求与试点验收](docs/agent-security.md) · [Axivow 源码对照](docs/research/axivow.md)。在 `tools/` 运行 `uv run endpoint-inventory fleet examples/fleet.json`。样本有待复核项，预期退出码为 1。
+- **企业 AI 终端盘点**：[产品需求与试点验收](docs/agent-security.md) · [12 个场景的覆盖情况](docs/research/scenario-coverage.md) · [Axivow 源码对照](docs/research/axivow.md)。在 `tools/` 运行 `uv run endpoint-inventory fleet examples/fleet.json`。样本有待复核项，预期退出码为 1。
 
 - **保护 AI**：从[业务方案和三个上线案例](handbook/chapters/19-scenario-tooling.md)选一个场景，再用[基线验收表](handbook/chapters/17-audit-checklist-maturity.md)第 3.4 节抽查。
 - **用 AI 做安全**：从[试点评估](handbook/chapters/22-ai-for-security.md)比较人工与辅助流程的质量和成本。

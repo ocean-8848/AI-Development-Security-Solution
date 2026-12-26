@@ -78,6 +78,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-36": [{"event": "pipeline_audit", "component": "external", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "blocked"}],
         "UC-37": [{"event": "mr_merged", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "not_audited"}],
         "UC-38": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
+        "UC-70": [{"event": "mr_audit", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "needs_person", "unfinished": True}],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

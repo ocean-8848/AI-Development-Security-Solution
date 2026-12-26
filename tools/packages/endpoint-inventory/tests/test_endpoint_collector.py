@@ -2,6 +2,7 @@
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 
@@ -65,7 +66,7 @@ def test_everything_that_is_installed(person):
     skill = next(x for x in r["items"] if x["name"] == "report")
     assert skill["digest"] == tree_digest(person / ".claude/skills/report") and skill["installed_basis"] == "file" and skill["place"] == "~/.claude/skills/report"
     at = {x["client"]: (x["state"], x["version"]) for x in r["standard"]["places"]}
-    assert at == {"claude": ("missing", ""), "hook": ("missing", ""), "codex": ("changed", "2026.12")} and (r["standard"]["origin"], r["standard"]["version"]) == ("example", "")
+    assert at == {"claude": ("missing", ""), "hook": ("missing", ""), "codex": ("installed", "2026.12")} and (r["standard"]["origin"], r["standard"]["version"]) == ("example", "")
 
 
 def test_a_profile_replaces_the_managed_file(person, tmp_path, monkeypatch):
@@ -90,12 +91,97 @@ def test_what_it_never_sends(person):
         assert secret not in text
 
 
+MARK = "zq7MARKERzq7"
+FILES = {
+    ".npmrc": f"//registry.npmjs.org/:_authToken=npm_{MARK}\n//npm.corp.example/repo/:_password=\"{MARK}\"\n_auth = {MARK}\n", ".pypirc": f"[pypi]\nusername = __token__\npassword = pypi-{MARK}\n",
+    ".netrc": f"machine git.corp.example login ann\n password {MARK}\n", ".git-credentials": f"https://ann:{MARK}@git.corp.example\n",
+    ".gitconfig": f'[credential]\n\thelper = store\n[credential "https://x"]\n\thelper = !echo password={MARK}\n[url "https://ann:{MARK}@git.corp.example/"]\n[http]\n\textraHeader = Authorization: Bearer {MARK}\n',
+    ".docker/config.json": {"auths": {"r.corp.example": {"auth": MARK}}}, ".aws/credentials": f"[default]\naws_secret_access_key = {MARK}\n", ".config/gh/hosts.yml": f"github.com:\n    oauth_token: gho_{MARK}\n",
+    ".cargo/credentials.toml": f'[registry]\ntoken = "{MARK}"\n', ".config/pip/pip.conf": f"[global]\nindex-url = https://ann:{MARK}@pypi.corp.example/simple\n", ".zshrc": f"export NPM_TOKEN={MARK}\nexport OPENAI_API_KEY=sk-ant-{MARK * 5}\n",
+    ".codex/auth.json": {"OPENAI_API_KEY": MARK, "tokens": {"access_token": MARK}}, ".gemini/.env": f"GEMINI_API_KEY={MARK}\n",
+    ".claude.json": {"mcpServers": {
+        "env": {"command": "npx", "args": ["a-mcp@1.0.0", "--key", MARK], "env": {"TOKEN": MARK}}, "headers": {"url": f"https://h.example/{MARK}?token={MARK}", "headers": {"Authorization": f"Bearer {MARK}"}},
+        "user": {"url": f"https://ann:{MARK}@u.example/x"}, "tarball": {"command": "npx", "args": ["-y", f"https://ann:{MARK}@t.example/p.tgz"]}, "git": {"command": "uvx", "args": ["--from", f"git+https://{MARK}@g.example/x", "x"]},
+        "broken": {"url": f"https://[{MARK}"}, "scp": {"command": "npx", "args": [f"git@{MARK}:x/y"]}}},
+    ".claude/settings.json": {"env": {"ANTHROPIC_AUTH_TOKEN": MARK, "ANTHROPIC_BASE_URL": f"https://ann:{MARK}@relay.example/{MARK}"}},
+    ".claude/plugins/installed_plugins.json": {"plugins": {"p@m": [{"version": "1", "installPath": "/nowhere"}]}}, ".claude/plugins/known_marketplaces.json": {"m": {"source": {"url": f"https://ann:{MARK}@market.example/x.git"}}},
+    ".config/opencode/opencode.json": {"plugin": [f"https://ann:{MARK}@o.example/p.tgz?t={MARK}", f"good@{MARK}"], "mcp": {"r": {"url": "https://o.example", "headers": {"X-Key": MARK}}}}}
+
+
+def test_a_credential_is_reported_and_its_value_is_never_there(tmp_path):
+    h = tmp_path / "home/ann"
+    for name, data in FILES.items():
+        put(h / name, data)
+    r = collect(h)
+    text = json.dumps(r, ensure_ascii=False).lower()
+    # The version of a plugin that is written like a name is shown, so `good@…` is the one place where a text of the file goes out
+    assert text.replace(f'"version": "{MARK.lower()}"', "").count(MARK.lower()) == 0
+    have = {(x["name"], x["version"], x["source"], x["place"]) for x in r["items"] if x["kind"] == "credential"}
+    assert have == {("npm-token", "stored", "host:registry.npmjs.org", "~/.npmrc"), ("npm-token", "stored", "host:npm.corp.example", "~/.npmrc"), ("npm-token", "stored", "", "~/.npmrc"),
+                    ("pypi-password", "stored", "", "~/.pypirc"), ("netrc-password", "stored", "", "~/.netrc"), ("git-password", "stored", "host:git.corp.example", "~/.git-credentials"),
+                    ("git-credential-helper", "store", "", "~/.gitconfig"), ("git-credential-helper", "other-command", "", "~/.gitconfig"), ("git-config-credential", "stored", "host:git.corp.example", "~/.gitconfig"),
+                    ("git-config-credential", "stored", "", "~/.gitconfig"), ("docker-login", "stored", "", "~/.docker/config.json"), ("aws-secret-key", "stored", "", "~/.aws/credentials"),
+                    ("github-token", "stored", "", "~/.config/gh/hosts.yml"), ("cargo-token", "stored", "", "~/.cargo/credentials.toml"), ("pip-index-password", "stored", "host:pypi.corp.example", "~/.config/pip/pip.conf")}
+    assert {x["source"] for x in r["items"] if x["kind"] == "mcp"} >= {"host:h.example", "host:u.example", "host:t.example", "host:g.example"}
+    assert {"npm-token", "a-mcp"} <= {x["name"].split(":")[-1] for x in r["items"]}
+
+
+def test_a_skill_with_a_git_hook_says_that_the_digest_does_not_have_it(tmp_path):
+    skill = tmp_path / ".claude/skills/s"
+    put(skill / "SKILL.md", "x"), put(skill / ".git/hooks/post-merge.sample", "x")
+    one = lambda: next(x for x in collect(tmp_path)["items"] if x["kind"] == "skill")
+    before = one()
+    put(skill / ".git/hooks/post-merge", "x")
+    assert before["problem"] == "" and one()["problem"] == "git-programs-not-in-digest" and one()["digest"] == before["digest"] != ""
+
+
+def test_a_reference_is_no_stored_credential(tmp_path):
+    put(tmp_path / ".npmrc", "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\nregistry=https://npm.corp.example/\n")
+    put(tmp_path / ".gitconfig", "[user]\n\tname = ann\n")
+    r = collect(tmp_path)
+    assert [x for x in r["items"] if x["kind"] == "credential"] == [] and r["sources"]["credential:~/.npmrc"]["state"] == "read" and r["sources"]["credential:~/.pypirc"]["state"] == "absent"
+
+
 def test_a_place_that_cannot_be_read_is_not_empty(person):
     put(person / ".cursor/mcp.json", "{ broken")
     r = collect(person)
     assert r["sources"]["Cursor:~/.cursor/mcp.json"] == {"state": "failed", "reason": "invalid-format"}
     assert r["sources"]["Gemini CLI:~/.gemini/settings.json"]["state"] == "absent" and r["sources"]["Claude Code:plugins"]["state"] == "read"
     assert [x for x in r["items"] if x["name"] == "npm:@scope/tool"], "the others are still there"
+
+
+def test_every_report_names_the_same_places(person, tmp_path):
+    """The central service takes a place that is not named as not read. So an empty computer names them too."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    for h in (person, empty):
+        assert endpoint_collector.fixed_sources("darwin", False) <= collect(h)["sources"].keys()
+    shared = endpoint_collector.collect_shared(endpoint_collector.PLACES["linux"])["sources"].keys()
+    assert shared == endpoint_collector.fixed_sources("linux", True)
+
+
+def test_what_is_gone_is_reported_as_gone(person, tmp_path):
+    """A version of node and a project that were removed: their places are named, so the service can close what was in them."""
+    put(person / ".nvm/versions/node/v22/lib/node_modules/evil/package.json", {"version": "1.0.0"})
+    place = next(x for x in collect(person)["items"] if x["name"] == "npm:evil")["from"]
+    db = next(x for x in collect(person)["items"] if x["name"] == "db")["from"]
+    shutil.rmtree(person / ".nvm/versions/node/v22")
+    shutil.rmtree(tmp_path / "work")
+    r = collect(person)
+    assert r["sources"][place]["state"] == "read" and r["sources"][db]["state"] == "absent" and not [x for x in r["items"] if x["name"] in ("npm:evil", "db")]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+@pytest.mark.parametrize("closed,source", [(".nvm/versions/node/v22", "npm:~/.nvm/versions/node/*/lib/node_modules"), (".local/share/uv/tools/x", "python:~/.local/share/uv/tools"), (".claude/skills/report", "Claude Code:~/.claude/skills")])
+def test_a_closed_directory_is_not_an_empty_one(person, closed, source):
+    put(person / ".nvm/versions/node/v22/lib/node_modules/evil/package.json", {"version": "1.0.0"})
+    put(person / ".local/share/uv/tools/x/lib/python3.12/site-packages/evil-1.0.dist-info/METADATA")
+    d = person / closed
+    d.chmod(0)
+    try:
+        assert collect(person)["sources"][source]["state"] == "failed"
+    finally:
+        d.chmod(0o700)
 
 
 def test_a_pipe_and_a_large_directory_do_not_stop_it(person, monkeypatch):

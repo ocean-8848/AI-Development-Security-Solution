@@ -20,6 +20,7 @@
 | [app-secrets.md](app-secrets.md) | 2026-12-07 | AI 应用的密钥管理：提供商能力、客户端令牌、事件和交付方式 |
 | [product-risks.md](product-risks.md) | 2026-12-07 | 产品自身的风险和行业难点：检索范围、采用的事实、没有采用的数字 |
 | [agent-payments.md](agent-payments.md) | 2026-12-15 | 交易和支付 Agent：八个方向的评审结论、协议对照和无人值守的边界 |
+| [scenario-coverage.md](scenario-coverage.md) | 2026-12-26 | 12 个企业场景的覆盖情况、实测发现的 33 个缺陷和它们现在的状态、分阶段的建设方案 |
 | [axivow.md](axivow.md) | 2026-12-15 | Axivow 的源码对照：哪些设计值得采用，哪些不采用 |
 | [market-acquisitions.md](market-acquisitions.md) | 2026-12-08 | 2024 至 2026 年 AI 安全市场的主要并购事件 |
 | [notes-cloud-and-external-agents.md](notes-cloud-and-external-agents.md) | 2026-12-07 | 检索笔记原文（英文）：云端 Agent、部署、云 IDE、外部 Agent、Skill 市场、工作流 |

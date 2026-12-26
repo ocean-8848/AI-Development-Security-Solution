@@ -1,8 +1,9 @@
 """The results of every check, on their way to other systems: a file, a signed webhook, Kafka, and a ticket for each serious finding.
 
 A check hands over one envelope. It is written to a table on this computer first and sent after that, so a receiver that is down never stops a check. What was not
-delivered goes out with the next check, or with `python -m inspection_runtime.result_outlet send`. The same envelope can arrive twice: its `id` stays the same, and the
+delivered goes out with the next check, or with `python -m inspection_runtime.result_outlet send`. The table has an upper limit, and what waits for a day or does not fit is an alert. The same envelope can arrive twice: its `id` stays the same, and the
 receiver drops the second one by it. RESULT_OUTLET names the configuration, see tools/examples/result-outlet.yaml. Without it nothing is kept and nothing is sent.
+Only an administrator chooses where results go: the configuration lies outside every repository, and an address may not lead to this computer or into a private network unless `internal_hosts` names the host.
 
 Code never leaves here: an envelope says which rule failed in which line, not what the line is, because a hole that is not repaired yet is confidential."""
 from __future__ import annotations
@@ -10,9 +11,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
+import socket
+import stat
 import subprocess
 import sys
 import time
@@ -26,11 +30,17 @@ from .state_store import canonical, db, emit, in_transaction, now_iso, rows, sha
 from .tool_links import optional_package
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS result_outbox(n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, sink TEXT, body TEXT, state TEXT, tries INTEGER, due REAL, note TEXT, at REAL, UNIQUE(id, sink));
-CREATE TABLE IF NOT EXISTS result_findings(id TEXT PRIMARY KEY, tool TEXT, object TEXT, source TEXT, file TEXT, basis TEXT, state TEXT, ticket TEXT, first REAL, last REAL);"""
+CREATE TABLE IF NOT EXISTS result_findings(id TEXT PRIMARY KEY, tool TEXT, object TEXT, source TEXT, file TEXT, basis TEXT, state TEXT, ticket TEXT, first REAL, last REAL);
+CREATE TABLE IF NOT EXISTS result_outlet_trouble(sink TEXT, kind TEXT, n INTEGER, told INTEGER, PRIMARY KEY(sink, kind));"""
 SINKS = ("file", "webhook", "kafka", "tickets")
 ACTIONS = ("open", "still_open", "close")
 MAX_TRIES = 20            # answers with an error. A receiver that does not answer at all is tried for ever
 LEASE, WAIT = 60, 5       # seconds: one process sends a row at a time; how long a check waits for a receiver
+MAX_WAITING, MAX_BYTES = 5_000, 200_000_000  # of one sink. What comes after that is counted and not kept
+LATE = 86400              # seconds that the oldest row may wait before it is an alert
+KEEP_SENT = 30 * 86400    # how long the row of a delivered result stays. It has no content any more
+# Addresses of clouds that hand out credentials to the computer that asks. `internal_hosts` does not open them
+METADATA = {ipaddress.ip_address(x) for x in ("169.254.169.254", "168.63.129.16", "100.100.100.200", "fd00:ec2::254", "fd20:ce::254")}
 REFUSED = (400, 404, 410, 413, 422)  # the same body will not be accepted later either
 
 
@@ -84,46 +94,138 @@ def from_check(run: str, tool: str, target: str, result: str, findings: list[Fin
 
 # ---------- the configuration ----------
 
+def _outside(path: Path, checked: Path) -> None:
+    try:
+        top = code_owners.repository(checked) if checked.exists() else None
+    except (OSError, ValueError):
+        return  # the object of a check that is no path, such as group/app!7
+    if top and path.resolve().is_relative_to(top):
+        raise ValueError(f"出口配置在被检查的仓库 {top.name} 中，能提交代码的人就能改它。把它放到仓库之外，由管理员管理")
+
+
+def _of_the_administrator(path: Path) -> None:
+    """A check often runs inside a repository that anybody can write to. A file from there must not say where the results go."""
+    if not path.is_absolute():
+        raise ValueError("RESULT_OUTLET 要写绝对路径。相对路径会指向被检查的仓库中的文件")
+    _outside(path, Path.cwd())
+    if path.exists() and path.stat().st_mode & stat.S_IWOTH:
+        raise ValueError("所有用户都能修改出口配置：chmod o-w")
+
+
 @config_files.named
 def load(path: Path) -> dict:
+    _of_the_administrator(path)
     d = config_files.mapping(path)
+    inside = d.pop("internal_hosts", None) or []
+    if not isinstance(inside, list) or not all(isinstance(x, str) and re.fullmatch(r"[\w.:-]+", x) for x in inside):
+        raise ValueError("internal_hosts 是主机名的列表，不支持通配符")
     if bad := set(d) - set(SINKS):
         raise ValueError(f"未知的出口：{'、'.join(map(str, bad))}。可以写 {'、'.join(SINKS)}")
     if not d:
         raise ValueError("没有写任何出口")
+    inside = frozenset(x.lower().rstrip(".") for x in inside)
+    if d.get("file") and not Path(d["file"]).expanduser().is_absolute():
+        raise ValueError("file 要写绝对路径，或者以 ~ 开头")
     if w := d.get("webhook"):
-        _address(w["url"])
+        w["inside"] = inside
+        _address(w["url"], inside)
         if len(os.environ.get(w["secret_env"], "")) < 16:
             raise ValueError(f"webhook 的签名密钥要放在变量 {w['secret_env']} 中，至少 16 个字符")
     if k := d.get("kafka"):
         if not k["topic"] or not isinstance(k["config"], dict):
             raise ValueError("kafka 要有 topic 和 config")
+        k["inside"] = inside
+        for server in _brokers(k["config"]):
+            _literal(server[0], inside)
     if t := d.get("tickets"):
         if not t.get("open") or set(t) - {*ACTIONS, "id_field", "least"}:
             raise ValueError(f"tickets 要有 open，还可以写 still_open、close、id_field 和 least")
         t["least"] = Severity[str(t.get("least", "high")).upper()]
+        t["inside"] = inside
         for a in ACTIONS:
             if t.get(a):
-                _address(t[a]["url"])
+                _address(t[a]["url"], inside)
     return d
 
 
-def _address(url: str) -> None:
+def _brokers(config: dict) -> list[tuple[str, int]]:
+    out = [urlsplit(f"//{x.strip().rpartition('://')[2]}") for x in str(config.get("bootstrap.servers", "")).split(",") if x.strip()]
+    return [(u.hostname or "", u.port or 9092) for u in out]
+
+
+def _address(url: str, inside: frozenset[str]) -> None:
     u = urlsplit(str(url))
     if not u.hostname or u.username or u.scheme != "https" and not (u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")):
         raise ValueError(f"地址必须是 https，并且不能带账号：{u.hostname or url}")
+    if "{" in u.netloc or "%" in u.netloc:
+        raise ValueError("主机名中不能有字段：结果中的文字不能决定送到哪里")
+    _literal(u.hostname, inside)
+
+
+def _literal(host: str, inside: frozenset[str]) -> None:
+    """What the text alone shows: a number or a name of this computer. A name of another host is resolved when the connection is made, because its answer can change."""
+    host = host.lower().rstrip(".")
+    try:
+        found = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            found = [ipaddress.ip_address(socket.inet_aton(host))]  # 2130706433, 0x7f.1 and 127.1 are 127.0.0.1 too
+        except OSError:
+            found = [ipaddress.ip_address("127.0.0.1")] if host == "localhost" or host.endswith(".localhost") else []
+    for x in found:
+        if not _allowed(x, host in inside):
+            raise ValueError(f"{host} 是{NOT_OUTSIDE}")
+
+
+NOT_OUTSIDE = "本机、私有网络或云的元数据地址。公司内网的接收端写进 internal_hosts"
+
+
+def _allowed(ip, inside: bool) -> bool:
+    """A public address, or one inside when the administrator named the host. Link-local addresses and the metadata services are never allowed."""
+    if ip.version == 6 and (hidden := ip.ipv4_mapped or ip.sixtofour or (ip.teredo or (None, None))[1] or (ipaddress.ip_address(int(ip) & 0xFFFFFFFF) if ip in ipaddress.ip_network("64:ff9b::/96") else None)):
+        return _allowed(hidden, inside)
+    if ip in METADATA or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    return inside or ip.is_global
+
+
+def _resolved(host: str, port: int, inside: frozenset[str]) -> list[str]:
+    """The addresses of a host, all of them allowed. The caller connects to one of these and does not ask again, so another answer to a second question changes nothing."""
+    try:
+        found = list(dict.fromkeys(x[4][0].partition("%")[0] for x in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
+    except (OSError, UnicodeError) as e:
+        raise NotSent(f"解析不了 {host}", counts=False) from e
+    if bad := [x for x in found if not _allowed(ipaddress.ip_address(x), host.lower().rstrip(".") in inside)]:
+        raise NotSent(f"没有发送：{host} 解析到 {bad[0]}，是{NOT_OUTSIDE}", final=True)
+    return found
 
 
 # ---------- keep ----------
 
 def _put(c, id_: str, sink: str, body: dict) -> None:
-    c.execute("INSERT OR IGNORE INTO result_outbox(id, sink, body, state, tries, due, note, at) VALUES(?,?,?,'waiting',0,0,'',?)", (id_, sink, canonical(body), time.time()))
+    text = canonical(body)
+    n, size = c.execute("SELECT count(*), coalesce(sum(length(body)), 0) FROM result_outbox WHERE sink=? AND state<>'sent'", (sink,)).fetchone()
+    if n >= MAX_WAITING or size + len(text) > MAX_BYTES:
+        _trouble(c, sink, "full", f"暂存已满（{n} 条），新的结果没有保存", id_)
+        return
+    c.execute("UPDATE result_outlet_trouble SET told=0 WHERE sink=? AND kind='full'", (sink,))
+    c.execute("INSERT OR IGNORE INTO result_outbox(id, sink, body, state, tries, due, note, at) VALUES(?,?,?,'waiting',0,0,'',?)", (id_, sink, text, time.time()))
+
+
+def _trouble(c, sink: str, kind: str, note: str, id_: str) -> None:
+    """Count it, and say it once until it is over."""
+    told = c.execute("SELECT told FROM result_outlet_trouble WHERE sink=? AND kind=?", (sink, kind)).fetchone()
+    c.execute("INSERT INTO result_outlet_trouble VALUES(?,?,1,1) ON CONFLICT(sink, kind) DO UPDATE SET n=n+1, told=1", (sink, kind))
+    if not told or not told["told"]:
+        emit("result_undelivered", "outlet", id=id_, sink=sink, note=note)
+        print(f"检查结果的出口 {sink}：{note}", file=sys.stderr)
 
 
 def keep(cfg: dict, env: dict, basis: dict[str, str]) -> None:
     """The envelope for each sink, and which findings are new, still there or gone. `basis`: file -> what was looked at in it."""
     now, mine = time.time(), {f["id"]: f for f in env["findings"]}
     with db(SCHEMA) as c:
+        c.execute("DELETE FROM result_outbox WHERE state='sent' AND at<?", (now - KEEP_SENT,))
         old = {r["id"]: r for r in rows(c.execute("SELECT * FROM result_findings WHERE tool=? AND object=? AND state='open'", (env["tool"], env["object"])))}
         # A finding is closed by a later run that looked and did not find it. Models do not say the same twice, so theirs also needs a change in the file
         gone = [r for i, r in old.items() if i not in mine and r["source"] in env["covered"] and (r["source"] == "rule" or basis.get(r["file"], "") != r["basis"])]
@@ -151,7 +253,9 @@ def publish(make: Callable[[], dict], basis: dict[str, str] | None = None) -> No
         return
     try:
         cfg = load(Path(name))
-        keep(cfg, make(), basis or {})
+        env = make()
+        _outside(Path(name), Path(env["object"]))
+        keep(cfg, env, basis or {})
         if not in_transaction():  # the caller holds the database: the next check sends it
             send(cfg)
     except Exception as e:  # noqa: BLE001 - a check must not fail because its result cannot be sent
@@ -166,12 +270,22 @@ def signature(secret: str, id_: str, at: str, body: bytes) -> str:
     return "v1," + base64.b64encode(hmac.new(key, f"{id_}.{at}.".encode() + body, hashlib.sha256).digest()).decode()
 
 
-def _call(method: str, url: str, headers: dict, body: bytes):
+def _call(method: str, url: str, headers: dict, body: bytes, inside: frozenset[str]):
+    """The connection goes to the address that was checked. The name stays in the Host header and in the certificate that is asked for."""
     import httpx2
-    try:
-        r = httpx2.request(method, url, content=body, headers={"content-type": "application/json", **headers}, timeout=WAIT, follow_redirects=False)
-    except httpx2.HTTPError as e:
-        raise NotSent(f"没有连上：{type(e).__name__}", counts=False) from e
+    u = httpx2.URL(url)
+    host = u.host
+    port = u.port or (443 if u.scheme == "https" else 80)
+    for i, ip in enumerate(found := _resolved(host, port, inside)):
+        try:
+            with httpx2.Client(timeout=WAIT, follow_redirects=False) as c:
+                r = c.request(method, u.copy_with(host=ip), content=body, headers={"content-type": "application/json", **headers, "host": u.netloc.decode()}, extensions={"sni_hostname": host})
+            break
+        except httpx2.ConnectError as e:
+            if i + 1 == len(found):
+                raise NotSent(f"没有连上：{type(e).__name__}", counts=False) from e
+        except httpx2.HTTPError as e:
+            raise NotSent(f"没有连上：{type(e).__name__}", counts=False) from e
     if not 200 <= r.status_code < 300:
         raise NotSent(f"返回 {r.status_code}", final=r.status_code in REFUSED)
     return r
@@ -188,11 +302,14 @@ def _to_file(cfg: str, id_: str, body: str) -> None:
 
 def _to_webhook(cfg: dict, id_: str, body: str) -> None:
     at, data = str(int(time.time())), body.encode()
-    _call("POST", cfg["url"], {"webhook-id": id_, "webhook-timestamp": at, "webhook-signature": signature(os.environ[cfg["secret_env"]], id_, at, data)}, data)
+    _call("POST", cfg["url"], {"webhook-id": id_, "webhook-timestamp": at, "webhook-signature": signature(os.environ[cfg["secret_env"]], id_, at, data)}, data, cfg["inside"])
 
 
 def _to_kafka(cfg: dict, id_: str, body: str) -> None:
-    """One message, waited for. The key is the number of the envelope. Tested with a stand-in for the producer, never with a real Kafka."""
+    """One message, waited for. The key is the number of the envelope. Tested with a stand-in for the producer, never with a real Kafka.
+    The client connects by itself, also to other brokers that the first one names, so only the addresses in the configuration are checked."""
+    for host, port in _brokers(cfg["config"]):
+        _resolved(host, port, cfg["inside"])
     with optional_package("confluent-kafka"):
         from confluent_kafka import Producer
     answers = []
@@ -226,7 +343,7 @@ def _to_tickets(cfg: dict, id_: str, body: str) -> None:
     if f["action"] != "open" and not values["ticket"] and "{ticket}" in json.dumps(t):
         return  # the ticket was never made
     headers = {k: os.environ[v[4:]] if str(v).startswith("env:") else str(v) for k, v in (t.get("headers") or {}).items()}
-    r = _call(t.get("method", "POST"), _fill(t["url"], values, address=True), headers, json.dumps(_fill(t.get("body") or {}, values), ensure_ascii=False).encode())
+    r = _call(t.get("method", "POST"), _fill(t["url"], values, address=True), headers, json.dumps(_fill(t.get("body") or {}, values), ensure_ascii=False).encode(), cfg["inside"])
     if f["action"] == "open" and cfg.get("id_field"):
         try:
             number = str(r.json()[cfg["id_field"]])
@@ -263,6 +380,10 @@ def send(cfg: dict, limit: int = 200) -> int:
                 state = "refused" if final or tries >= MAX_TRIES else "waiting"
                 note, due = printable(str(e) or type(e).__name__, 300), now + min(30 * 2 ** min(tries, 7), 3600)
             with db(SCHEMA) as c:  # the content of a delivered row is not needed any more
+                if state == "sent":
+                    c.execute("DELETE FROM result_outlet_trouble WHERE sink=? AND kind='late'", (sink,))
+                elif state == "waiting" and now - j["at"] > LATE:
+                    _trouble(c, sink, "late", f"最早的一条结果已经等了 {(now - j['at']) / 3600:.0f} 小时：{note}", j["id"])
                 c.execute("UPDATE result_outbox SET state=?, note=?, due=?, tries=?, body=CASE ? WHEN 'sent' THEN '' ELSE body END WHERE n=?", (state, note, due, tries, state, j["n"]))
             if state == "refused":
                 emit("result_undelivered", "outlet", id=j["id"], sink=sink, note=note)
@@ -285,33 +406,34 @@ def catch_up() -> None:
 
 def status() -> list[dict]:
     with db(SCHEMA) as c:
-        return rows(c.execute("SELECT sink, state, count(*) AS n, max(note) AS note FROM result_outbox GROUP BY sink, state ORDER BY sink, state"))
+        return rows(c.execute("SELECT sink, state, count(*) AS n, max(note) AS note FROM result_outbox GROUP BY sink, state "
+                              "UNION ALL SELECT sink, 'dropped', n, '暂存已满时没有保存' FROM result_outlet_trouble WHERE kind='full' ORDER BY sink, state"))
 
 
-def again() -> int:
-    """For a person who has repaired the receiver: everything that was refused or waits is due now."""
+def again(by: str | None, ask: Callable[..., dict]) -> int:
+    """For a person who has repaired the receiver: everything that was refused or waits is due now. `ask` is reviewers.require of human-approval, which is above this part: the command is there, too."""
+    ask(by, "重新发送检查结果", "security", "admin")
     with db(SCHEMA) as c:
+        emit("result_retry", "outlet", user=by)
         return c.execute("UPDATE result_outbox SET state='waiting', due=0, tries=0 WHERE state='refused' OR state='waiting'").rowcount
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["send"], ["status"], ["retry"]):
-        print("用法：python -m inspection_runtime.result_outlet send|status|retry\nsend 补发到期的结果，status 查看数量，retry 把被拒绝的结果也重新发送", file=sys.stderr)
+    if argv not in (["send"], ["status"]):
+        print("用法：python -m inspection_runtime.result_outlet send|status\nsend 补发到期的结果，status 查看数量。被拒绝的结果由人重新发送：python -m human_approval.result_retry --by <人员>", file=sys.stderr)
         return 3
     try:
         if argv != ["status"]:
             cfg = load(Path(os.environ["RESULT_OUTLET"])) if os.environ.get("RESULT_OUTLET") else None
             if not cfg:
                 raise ValueError("没有设置变量 RESULT_OUTLET：它写出口配置文件的位置")
-            if argv == ["retry"]:
-                again()
             print(f"送出 {send(cfg)} 条")
     except (OSError, ValueError, KeyError) as e:
         print(f"错误：{printable(str(e), 600)}", file=sys.stderr)
         return 3
     left = status()
     for r in left:
-        print(f"{r['sink']}\t{ {'waiting': '等待', 'sent': '已送出', 'refused': '被拒绝'}[r['state']]}\t{r['n']}\t{r['note']}")
+        print(f"{r['sink']}\t{ {'waiting': '等待', 'sent': '已送出', 'refused': '被拒绝', 'dropped': '没有保存'}[r['state']]}\t{r['n']}\t{r['note']}")
     return 1 if any(r["state"] != "sent" for r in left) else 0
 
 

@@ -6,6 +6,7 @@
   "alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT)",
   "appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL)",
   "approval_basis(asset TEXT, person TEXT, basis TEXT, PRIMARY KEY(asset, person))",
+  "approved_standards(hook TEXT PRIMARY KEY, claude TEXT, codex TEXT, version TEXT, owner TEXT, by TEXT, at REAL)",
   "asset_approvals(asset TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(asset, person))",
   "asset_checks(n INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT, name TEXT, target TEXT, blocking TEXT, review INTEGER,\n by TEXT, at REAL, counted INTEGER DEFAULT 0)",
   "assets(id TEXT PRIMARY KEY, type TEXT, name TEXT, card TEXT, level TEXT, state TEXT, reviewed TEXT,\n next_review TEXT)",
@@ -55,6 +56,7 @@
   "intents(id TEXT PRIMARY KEY, sess TEXT, user TEXT, agent TEXT, turn INTEGER, call_id TEXT, args TEXT, tool TEXT, action TEXT, target TEXT,\n asset TEXT, level TEXT, stage TEXT, initiator TEXT, result TEXT, verdict TEXT, norm TEXT, at REAL)",
   "inventory_devices(device TEXT PRIMARY KEY, person TEXT, generation INTEGER, enrolled REAL, revoked REAL, platform TEXT, last REAL, received REAL, digest TEXT)",
   "inventory_expected(device TEXT PRIMARY KEY, person TEXT, imported REAL)",
+  "inventory_reader_scopes(name TEXT PRIMARY KEY, scopes TEXT, by TEXT)",
   "inventory_readers(name TEXT PRIMARY KEY, token TEXT, created REAL, expires REAL, revoked REAL)",
   "inventory_sources(device TEXT, account TEXT, source TEXT, state TEXT, reason TEXT, at REAL, PRIMARY KEY(device, account, source))",
   "inventory_standard(device TEXT, account TEXT, version TEXT, sha256 TEXT, origin TEXT, owner TEXT, places TEXT, at REAL, PRIMARY KEY(device, account))",
@@ -64,6 +66,7 @@
   "leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT)",
   "login_failures(person TEXT, at REAL)",
   "mr_audits(id TEXT PRIMARY KEY, project TEXT, base TEXT, head TEXT, conclusion TEXT, report TEXT, at REAL)",
+  "mr_gaps_accepted(audit TEXT PRIMARY KEY, person TEXT, note TEXT, at REAL)",
   "mr_jobs(project TEXT, iid INTEGER, sha TEXT, state TEXT, tries INTEGER DEFAULT 0, due REAL, note TEXT, PRIMARY KEY(project, iid, sha))",
   "mr_setup(project TEXT PRIMARY KEY, before TEXT)",
   "oob(id TEXT PRIMARY KEY, kind TEXT, requester TEXT, channel TEXT, subject TEXT, created REAL,\n state TEXT, callback TEXT, callback_by TEXT, callback_channel TEXT, released_at REAL, executed_at REAL, note TEXT)",
@@ -72,6 +75,8 @@
   "oob_contacts(payee TEXT PRIMARY KEY, phone TEXT, verified_by TEXT, at REAL)",
   "oob_frozen(payee TEXT PRIMARY KEY, reason TEXT, at REAL)",
   "owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item))",
+  "package_acceptances(package TEXT, version TEXT, digest TEXT, person TEXT, until REAL, at REAL, PRIMARY KEY(package, version, digest))",
+  "package_content_verdicts(package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version, digest, source))",
   "package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version))",
   "package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version))",
   "payment_addresses(address TEXT PRIMARY KEY, note TEXT, by TEXT, at REAL)",
@@ -96,6 +101,7 @@
   "reg_owners(name TEXT PRIMARY KEY, owner TEXT)",
   "result_findings(id TEXT PRIMARY KEY, tool TEXT, object TEXT, source TEXT, file TEXT, basis TEXT, state TEXT, ticket TEXT, first REAL, last REAL)",
   "result_outbox(n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, sink TEXT, body TEXT, state TEXT, tries INTEGER, due REAL, note TEXT, at REAL, UNIQUE(id, sink))",
+  "result_outlet_trouble(sink TEXT, kind TEXT, n INTEGER, told INTEGER, PRIMARY KEY(sink, kind))",
   "review_openers(decision TEXT, person TEXT, at REAL, PRIMARY KEY(decision, person))",
   "reviews(id TEXT PRIMARY KEY, decision TEXT, kind TEXT, person TEXT, own TEXT, final TEXT, reason TEXT, seconds REAL, at REAL)",
   "risk_signatures(risk TEXT, person TEXT, role TEXT, at REAL, PRIMARY KEY(risk, person))",
@@ -114,6 +120,7 @@
   "spend_orders(id TEXT PRIMARY KEY, gid TEXT, ref TEXT, amount INTEGER,\n trust TEXT, requester TEXT, state TEXT, settlement TEXT UNIQUE, delivery TEXT UNIQUE, UNIQUE(gid,ref))",
   "standard_in_repositories(project TEXT PRIMARY KEY, version TEXT, state TEXT, wanted TEXT, commit_sha TEXT, at TEXT)",
   "stop_reasons(kind TEXT, item TEXT, case_id TEXT, reason TEXT, PRIMARY KEY(kind, item, case_id, reason))",
+  "telemetry_batches(device TEXT, batch TEXT, at REAL, PRIMARY KEY(device, batch))",
   "telemetry_inbox(id INTEGER PRIMARY KEY, device TEXT, source TEXT, event TEXT, session TEXT, tool TEXT, decision TEXT, component TEXT, digest TEXT, at REAL, received REAL,\n UNIQUE(device, source, event, session, tool, component, digest, at))",
   "triage(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, at REAL, key TEXT, level TEXT, decision TEXT, verdict TEXT, confidence INTEGER,\n reason TEXT, objection TEXT, why TEXT, evidence TEXT, sampled INTEGER DEFAULT 0, reviewed TEXT)",
   "triage_levels(rule TEXT PRIMARY KEY, level TEXT, key TEXT, person TEXT, at REAL)",
@@ -596,6 +603,10 @@
    "registry"
   ],
   [
+   "result_retry",
+   "outlet"
+  ],
+  [
    "result_trust_claims",
    "mcphub"
   ],
@@ -704,6 +715,10 @@
    "verify"
   ],
   [
+   "standard_approved",
+   "shadow"
+  ],
+  [
    "task_denied",
    "offboarding"
   ],
@@ -718,6 +733,10 @@
   [
    "task_stopped",
    "offboarding"
+  ],
+  [
+   "telemetry_left_out",
+   "shadow"
   ],
   [
    "token_denied",

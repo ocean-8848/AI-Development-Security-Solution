@@ -161,9 +161,9 @@
   control: SCM-05
   kinds: {package: high, script: high}
   patterns:
-    - '\b(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\([^\n]{0,80}\b(curl|wget)\b[^\n]{0,200}\|\s*(sudo\s+)?((ba|z|da)?sh|node|python3?)\b'
+    - '\b(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*(["''`]\s*\]\s*)?\([^\n]{0,80}\b(curl|wget)\b[^\n]{0,200}\|\s*(sudo\s+)?((ba|z|da)?sh|node|python3?)\b'
     - '\bfetch\([^\n]{0,200}\.then\([^\n]{0,60}\b(eval\s*\(|new\s+Function\b)'
-    - '\bfetch\([^\n]{0,200}\.then\(\s*eval\s*\)'
+    - '\bfetch\([^\n]{0,200}\.then\(\s*((globalThis|global|window|self)\.)?(eval|Function)\s*\)'
 
 - id: S001
   title: Skill 加载时自动执行命令

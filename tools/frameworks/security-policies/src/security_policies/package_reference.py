@@ -46,6 +46,12 @@ def split_spec(eco: str, spec: str) -> tuple[str, str | None]:
     return name, version if version and EXACT.fullmatch(version) else None
 
 
+def published(name: str) -> bool:
+    """Whether this can be a name in a registry. A runner also takes an address or a path, and an address can have a token in it: do not use that as a name."""
+    return bool(re.fullmatch(r"(@[\w.-]+/)?[\w.-]+", name))
+
+
 def package_name(eco: str, name: str) -> str:
-    """One spelling of one package. PyPI treats upper case, `_`, `.` and `-` as the same name (PEP 503); npm has lower case names."""
-    return f"{eco}:{re.sub(r'[-_.]+', '-', name).lower() if eco == 'pypi' else name}"
+    """One spelling of one package. PyPI treats upper case, `_`, `.` and `-` as the same name (PEP 503). npm has lower case names, with a scope or without; a few old ones have capitals. They get
+    the lower case key too: then a refusal counts for both spellings, and a good result belongs to a digest anyway. To download one, use the name as it was written."""
+    return f"{eco}:{re.sub(r'[-_.]+', '-', name).lower() if eco == 'pypi' else name.lower() if eco == 'npm' else name}"

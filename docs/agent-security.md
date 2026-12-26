@@ -46,13 +46,14 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 本节的部分已经实现。没有在真实的 MDM 上验证。
 
 1. 生成采集器：`endpoint-inventory collector-package --out endpoint-collector.pyz`。它是一个文件，只读，不装依赖。
-2. 登记每台设备：`endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录>`。得到的文件含设备凭证，只发给这一台设备，发送后删除。
+2. 登记每台设备：`endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>`。得到的文件含设备凭证，只发给这一台设备，发送后删除。
 3. 用 MDM 下发采集器并定时运行。做法见下面的"用 Jamf Pro 下发"。读取其他应用的数据可能要在 MDM 中给"完全磁盘访问权限"。没有读到的位置写进报告。
 4. 启动中心服务：`endpoint-inventory serve`。对外监听必须有证书。
 5. 导入设备总数，作为覆盖率的分母。二选一：
-   - Jamf Pro：设置 `JAMF_CLIENT_ID` 和 `JAMF_CLIENT_SECRET`，运行 `endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com`。设备编号是序列号，所以第 2 步也用序列号登记。API 客户端只给 Read Computers 权限。
-   - 其他 MDM：导出含 `device` 和 `person` 列的 CSV，运行 `endpoint-inventory expected-devices <文件>`。
-6. 每天运行 `coverage --alert`、`reconcile --gateway <地址> --alert`，再运行 `incident-response detection run`。
+   - Jamf Pro：设置 `JAMF_CLIENT_ID` 和 `JAMF_CLIENT_SECRET`，运行 `endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com --by <管理员>`。设备编号是序列号，所以第 2 步也用序列号登记。API 客户端只给 Read Computers 权限。
+   - 其他 MDM：导出含 `device` 和 `person` 列的 CSV，运行 `endpoint-inventory expected-devices <文件> --by <管理员>`。
+6. 批准一个版本的编码规范：`endpoint-inventory approved-standard <规范目录> --by <管理员>`。没有批准过时，`coverage` 写"不能判断"，不写"最新"。
+7. 每天运行 `coverage --alert`、`reconcile --gateway <地址> --alert`，再运行 `incident-response detection run`。
 
 收到公告时，运行 `endpoint-inventory affected <包名@版本或内容指纹>`：
 
@@ -60,12 +61,14 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 |---|---|
 | 仍在 | 最近的报告中有它 |
 | 已移除 | 后来的报告读到了同一个位置，其中没有它 |
-| 不确定 | 那个位置没有读到，或者设备超过 48 小时没有上报 |
+| 不确定 | 那个位置这次没有读到，或者设备超过 48 小时没有上报。空清单、格式不对的条目和报告中没有写到的位置都算没有读到 |
 | 未知 | 这台设备的情况不能确定，需要补查 |
 
-`--format csv` 是处置清单。`--format json` 使用检查结果的通用格式。其他系统用 `GET /v1/affected?ref=…` 和 `GET /v1/coverage` 读取，令牌由 `endpoint-inventory reader <名称>` 生成。每次读取都写入审计日志。
+默认不显示人名、设备编号和位置。处置时加 `--names --by <安全人员>`，本人登录后才列出。
 
-只采集组件、配置和密钥的变量名。不采集会话、提示和文件正文。启用前按 USE-17 告知员工。
+`--format csv` 是处置清单。`--format json` 使用检查结果的通用格式。其他系统用 `GET /v1/affected?ref=…` 和 `GET /v1/coverage` 读取，令牌由 `endpoint-inventory reader <名称> --scope <范围> --by <管理员>` 生成。范围可以写多次：`coverage` 是覆盖率统计，`affected` 是受影响名单，`names` 表示包含人名和设备编号。旧版本生成的令牌没有范围，要重新生成。每次读取都写入审计日志：谁、查什么、有没有人名。
+
+只采集组件、配置和密钥的变量名，以及明文凭证的类型和位置，不采集它的值。不采集会话、提示和文件正文。启用前按 USE-17 告知员工。
 
 ### 用 Jamf Pro 下发
 

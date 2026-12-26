@@ -6,9 +6,12 @@ import re
 import pytest
 
 from development_review import gitlab_adapter, merge_request_audit
+from human_approval import reviewers
+from incident_response import event_detection
 from inspection_runtime.state_store import Audit
 from security_policies import coding_rules
 from security_policies.model_review import JudgeUnavailable
+from tool_testing.people import seed, somebody
 from tool_testing.places import TOOLS
 from tool_testing.scenes.plain import Fake, repo  # noqa: F401 - fixtures
 
@@ -234,6 +237,48 @@ def test_audit_that_did_not_finish_opens_a_thread_for_a_person(fake):
     r = merge_request_audit.audit(fake.repo, "main", "HEAD", STD, ["m1", "m2"], model(down=("m1", "m2")))
     gitlab_adapter.publish(gl, "12", 7, r), gitlab_adapter.publish(gl, "12", 7, r)
     assert sum("审计没有完成" in n["body"] for n in fake.notes) == 1
+
+
+@pytest.mark.parametrize("llm,limit", [(model(down=("m1", "m2")), None), (model(down=("m1",)), None), (model([vuln()], down=("m2",)), None), (model(), 10)])
+def test_an_audit_that_did_not_finish_is_no_success(fake, repo, monkeypatch, llm, limit):
+    """A timeout, one model of two, one with a finding for a person, and a change that is too large. GitLab would merge after a success."""
+    if limit:
+        monkeypatch.setattr(merge_request_audit, "MAX_PROMPT", limit)
+    repo[1]({"api.py": IDOR}), fake.push()
+    gl = gitlab_adapter.GitLab(fake.url, "glpat-test")
+    gitlab_adapter.enqueue("12", 7, fake.head)
+    assert gitlab_adapter.step(gl, RUN(llm)) and fake.status == [(fake.head, "running"), (fake.head, "failed")]
+    alerts = lambda: [a["rule"] for a in event_detection.run() if a["rule"] in ("UC-37", "UC-70")]
+    assert alerts() == ["UC-70"]
+    r = merge_request_audit.last_of(fake.head)
+    gitlab_adapter.note_merge("12", 7, fake.head)
+    assert set(alerts()) >= {"UC-37"}, "merged all the same"
+    # Somebody reads what is missing. The commit may be merged then, and the report still says what the models did not do
+    with pytest.raises(reviewers.PeopleError):
+        merge_request_audit.accept_gaps(r["id"], somebody("employee"), "看过了")
+    with pytest.raises(ValueError, match="怎样"):
+        merge_request_audit.accept_gaps(r["id"], somebody("security"), " ")
+    gitlab_adapter.tell(gl, "12", merge_request_audit.accept_gaps(r["id"], somebody("security"), "人工读了全部改动"))
+    assert fake.status[-1] == (fake.head, "success") and merge_request_audit.unfinished(merge_request_audit.last_of(fake.head))
+
+
+def test_opening_again_repeats_an_unfinished_audit_and_a_must_fix_is_no_gap(fake, repo):
+    gl = gitlab_adapter.GitLab(fake.url, "glpat-test")
+    gitlab_adapter.enqueue("12", 7, fake.head), gitlab_adapter.step(gl, RUN(model(down=("m1", "m2"))))
+    r = merge_request_audit.last_of(fake.head)
+    gitlab_adapter.tell(gl, "12", merge_request_audit.accept_gaps(r["id"], somebody("security"), "人工读了"))
+    assert r["conclusion"] == "blocked" and fake.status[-1] == (fake.head, "failed"), "the gap is accepted, the injection is not"
+    repo[1]({"api.py": IDOR}), fake.push()
+    gitlab_adapter.enqueue("12", 7, fake.head), gitlab_adapter.step(gl, RUN(model(down=("m1", "m2"))))
+    old = merge_request_audit.last_of(fake.head)["id"]
+    assert gitlab_adapter.enqueue("12", 7, fake.head) and gitlab_adapter.step(gl, RUN(model())) and fake.status[-1] == (fake.head, "success")
+    assert not gitlab_adapter.enqueue("12", 7, fake.head)
+    with pytest.raises(ValueError, match="更新的审计"):
+        merge_request_audit.accept_gaps(old, somebody("security"), "x")
+    seed("ann", "Ann", "security", "010-1", "pass-of-ann-1")
+    mine = audit(repo[0], model(down=("m1", "m2")), about={"author": "ann"})
+    with pytest.raises(ValueError, match="作者"):
+        merge_request_audit.accept_gaps(mine["id"], "ann", "x")
 
 
 def test_a_change_too_large_for_the_models_is_not_complete(repo, monkeypatch):

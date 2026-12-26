@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from human_approval import reviewers
 from inspection_runtime import changed_lines, result_outlet
 from inspection_runtime.data_types import Severity, printable
 from inspection_runtime.finding_output import CRIT, HIGH
@@ -27,7 +28,8 @@ from .code_audit import CHUNK, KINDS, SYSTEM, Vulns
 from .other_tools import assets, protection
 from .repository_history import run_git
 
-SCHEMA = "CREATE TABLE IF NOT EXISTS mr_audits(id TEXT PRIMARY KEY, project TEXT, base TEXT, head TEXT, conclusion TEXT, report TEXT, at REAL)"
+SCHEMA = "CREATE TABLE IF NOT EXISTS mr_audits(id TEXT PRIMARY KEY, project TEXT, base TEXT, head TEXT, conclusion TEXT, report TEXT, at REAL);\
+CREATE TABLE IF NOT EXISTS mr_gaps_accepted(audit TEXT PRIMARY KEY, person TEXT, note TEXT, at REAL)"
 CODE = (*KINDS, ".mjs", ".cjs", ".vue", ".svelte", ".kt", ".swift", ".sql", ".scala", ".h", ".hpp")
 # These need a decision of a person, and the author cannot make them go away by editing code. So they open a thread and do not fail the status.
 PERSON = {"R001", "R002", "R005", "R006", "R009", "R010", "R011"}
@@ -226,8 +228,9 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
     fixed = [f for f in fixed if f.rule != "R004"]  # who approves is a rule of the platform; it is not known here
     own = [f for path, d in zero.items() for f in coding_rules.check_lines(std, path, d["added"])]
     if any(r.get("needs") for r in std["rules"]):
+        there = set(run_git(repo, "ls-tree", "-r", "-z", "--name-only", head_sha).split("\0"))
         own += [f for path, d in zero.items() if d["added"] and coding_rules.language(std, path)
-                for f in coding_rules.missing_calls(std, path, run_git(repo, "show", f"{head_sha}:{path}"), {n for n, _ in d["added"]})]
+                for f in coding_rules.missing_calls(std, path, run_git(repo, "show", f"{head_sha}:{path}"), {n for n, _ in d["added"]}, lambda name: "" if name in there else None)]
     unsure = {(f.rule, f.file, f.line) for f in own if f.engine == coding_rules.MISSING}  # the call can be in another file, so a person decides
     at = {(f.file, f.line) for f in own if f.rule == "CS07"}
     fixed = [f for f in fixed if not (f.rule == "R007" and (f.file, f.line) in at)] + own
@@ -314,14 +317,14 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
     has = {x["handling"] for x in rows}
     conclusion = "blocked" if "block" in has else "needs_person" if "person" in has else "incomplete" if ai and ai_state in ("failed", "partial") else "no_finding"
     look = lambda h: sha(canonical([[m, t] for m, _, t in h if m != "@"]))[:20]
-    out = {"id": new_id("MRA"), "project": project, "mr": int(about.get("mr") or 0), "link": str(about.get("link", "")), "base": base_sha, "head": head_sha, "conclusion": conclusion, "standard": str(std["version"]), "standard_source": {k: std["source"][k] for k in ("origin", "version", "owner", "sha256")}, "prompt": PROMPT_VERSION,
+    out = {"id": new_id("MRA"), "project": project, "mr": int(about.get("mr") or 0), "link": str(about.get("link", "")), "author": str(about.get("author", "")), "base": base_sha, "head": head_sha, "conclusion": conclusion, "standard": str(std["version"]), "standard_source": {k: std["source"][k] for k in ("origin", "version", "owner", "sha256")}, "prompt": PROMPT_VERSION,
            "models": answered, "ai": ai_state, "skills": [{"name": s.name, "sha256": s.sha256, "kind": "program" if s.program else "text"} for s in skills], "requirement": [r["source"] for r in requirement] if compared else [],
            "basis": {n: look(h) for n, h in hunks.items()} | ({requirement_check.PLACE: sha(canonical(requirement))[:20]} if requirement else {}), "files": cover, "gaps": list(dict.fromkeys(gaps)), "notes": left_out, "waived": len(waived), "seconds": round(time.time() - start, 1),
            "findings": [{**x, "severity": x["severity"].name} for x in rows], "refuted": [{**x, "severity": x["severity"].name} for x in refuted]}
     with db(SCHEMA) as c:
         c.execute("INSERT INTO mr_audits VALUES(?,?,?,?,?,?,?)", (out["id"], project, base_sha, head_sha, conclusion, canonical(out), time.time()))
     emit("mr_audit", "mraudit", id=out["id"], project=project, mr=out["mr"], head=head_sha, conclusion=conclusion, standard=std["source"]["version"], origin=std["source"]["origin"], models=answered, prompt=PROMPT_VERSION, files=len(cover),
-         findings=len(rows), refuted=len(refuted), rules=sorted({x["rule"] for x in rows}), gaps=len(gaps))
+         findings=len(rows), refuted=len(refuted), rules=sorted({x["rule"] for x in rows}), gaps=len(gaps), unfinished=unfinished(out))
     if project:
         coding_standard.record(std, project, base_sha, _shown(repo, base_sha, "AGENTS.md"))
     result_outlet.publish(lambda: to_envelope(out), out["basis"])
@@ -344,6 +347,35 @@ def to_envelope(r: dict) -> dict:
               "control": "OUT-07", "owner": x["owner"], "owner_from": x["owner_from"], "source": x["source"], "handling": x["handling"]} for x in r["findings"]]
     return result_outlet.envelope(r["id"], "mraudit", where, {"blocked": "reject", "no_finding": "pass"}.get(r["conclusion"], "review"), found, r["head"], tuple(covered),
                                   link=r["link"], standard={k: r["standard_source"][k] for k in ("version", "sha256", "origin")}, notes=r["gaps"] + r["notes"])
+
+
+def unfinished(r: dict) -> bool:
+    """A model did not answer, a Skill broke, or a part was too large. It can be so whatever the conclusion is, because a finding for a person comes before "incomplete" there."""
+    return r["ai"] in ("failed", "partial")
+
+
+def accept_gaps(aid: str, person: str, note: str) -> dict:
+    """Somebody of the security team has read what this audit left out. The report stays incomplete; only the status of the commit changes. What must be fixed is not a gap."""
+    who = reviewers.require(person, "接受没有完成的审计", "security", "admin")
+    if not note.strip():
+        raise ValueError("写明怎样人工补审")
+    with db(SCHEMA) as c:
+        got = c.execute("SELECT report FROM mr_audits WHERE id=?", (aid,)).fetchone()
+        r = json.loads(got[0]) if got else None
+        if not r or not unfinished(r):
+            raise ValueError("没有这次审计，或者它已经完成")
+        if last_of(r["head"])["id"] != aid:
+            raise ValueError("这个提交有更新的审计，接受最新的一次")
+        if r.get("author") == who["id"]:
+            raise ValueError("作者不能接受自己的合并请求")
+        c.execute("INSERT OR REPLACE INTO mr_gaps_accepted VALUES(?,?,?,?)", (aid, who["id"], printable(note, 500), time.time()))
+    reviewers.record_approval("audit_gaps", aid, who["id"], "mraudit", gaps=r["gaps"], note=printable(note, 500))
+    return r
+
+
+def accepted(aid: str) -> bool:
+    with db(SCHEMA) as c:
+        return bool(c.execute("SELECT 1 FROM mr_gaps_accepted WHERE audit=?", (aid,)).fetchone())
 
 
 def last_of(head: str) -> dict | None:
