@@ -367,3 +367,85 @@ def test_the_managed_settings_say_where_the_events_of_the_hook_go(tmp_path):
         f.write_text(yaml.safe_dump(d | {"result_outlet": bad}, allow_unicode=True), "utf-8")
         with pytest.raises(ValueError, match="绝对路径"):
             managed_baseline.load(f)
+
+
+# ---------- a field of the baseline does something, or it is refused ----------
+
+CLAUDE, CODEX = {"claude-managed-settings.json", "com.anthropic.claudecode.plist"}, {"codex-requirements.toml"}
+BROWSERS, EGRESS = {"chrome-policy.json", "edge-policy.json", "com.google.Chrome.plist", "com.microsoft.Edge.plist"}, {"squid-egress.conf"}
+NORMS = {"file": "norms.yaml", "path": "/etc/adss/norms.yaml"}
+# field -> (another value than in the example, every file that has to change with it)
+CHANGES = {
+    "deny_read": (["~/other/**"], CLAUDE), "deny_commands": (["shutdown"], CLAUDE | CODEX), "ask_commands": (["make deploy"], CLAUDE | CODEX), "network_allow": (["other.example.com"], CLAUDE | EGRESS),
+    "mcp_urls": (["https://other.example.com/*"], CLAUDE | CODEX), "marketplaces": (["example-corp/other"], CLAUDE), "coding_standard": ("ours.yaml", CLAUDE | {"secure_coding_standard.yaml"}),
+    "plugins": ([{"name": "other", "marketplace": "m", "url": "https://git.example.com/m.git"}], CLAUDE), "packages": ({"min_age_days": 30, "brew_bottles": "https://brew.example.com"}, {"npmrc", "pip.conf", "brew.env"} | EGRESS),
+    "login": ({"gateway": "https://ai-gw.example.com"}, CLAUDE | CODEX | BROWSERS | EGRESS | {"codex-managed_config.toml", "squid-tenant.conf", "aws-scp.json", "aws-vpce-policy.json"}),
+    "browser": ({"allowed_services": ["DeepSeek"]}, BROWSERS | EGRESS), "hook_on_fault": ("ask", CLAUDE | CODEX), "result_outlet": ("/etc/adss/other.yaml", CLAUDE | CODEX),
+    "tool_call_norms": (NORMS, CLAUDE | CODEX | {"tool-call-norms.yaml"}),
+}
+
+
+def _baseline(tmp_path, **more):
+    """The example with other values, in a folder that also has a standard and norms of the company."""
+    import yaml
+    from security_policies import coding_rules
+    (tmp_path / "ours.yaml").write_text(coding_rules.STANDARD.read_text("utf-8").replace('version: "2026.12"', 'version: "corp-7"'), "utf-8")
+    (tmp_path / "norms.yaml").write_bytes((ROOT / "examples/norms.yaml").read_bytes())
+    f = tmp_path / "b.yaml"
+    f.write_text(yaml.safe_dump(yaml.safe_load((ROOT / "examples/baseline.yaml").read_text("utf-8")) | more, allow_unicode=True), "utf-8")
+    return f
+
+
+@pytest.mark.parametrize("field", sorted(managed_baseline.FIELDS | set(CHANGES)))
+def test_every_field_that_the_baseline_takes_changes_what_it_says_it_changes(tmp_path, field):
+    value, files = CHANGES.get(field, ({"env": {"A": "b"}}, None))
+    before, after = (managed_baseline.build(managed_baseline.load(_baseline(tmp_path, **more))) for more in ({}, {field: value}))
+    changed = {n for n in {*before, *after} if before.get(n) != after.get(n)}
+    assert changed, f"{field} is accepted and does nothing"
+    assert changed == files
+
+
+@pytest.mark.parametrize("field", ["extra", "bedrock", "deny_reads"])
+def test_a_field_that_does_nothing_is_refused_by_its_name(tmp_path, field):
+    f = _baseline(tmp_path, **{field: {"env": {"A": "b"}}})
+    with pytest.raises(ValueError, match=rf"未知的基线字段：{field}。"):
+        managed_baseline.load(f)
+
+
+def test_what_codex_does_not_get_is_said_in_its_file_and_at_the_command(tmp_path, capsys):
+    from tool_testing.commands import start
+    f = _baseline(tmp_path, result_outlet="/etc/adss/outlet.yaml", tool_call_norms=NORMS)
+    code, out = start("configuration-checks", "baseline", "compile", f, "--out", tmp_path / "out"), capsys.readouterr().err
+    text = (tmp_path / "out/codex-requirements.toml").read_text("utf-8")
+    for said in ("deny_read", "network_allow", "plugins", "coding_standard", "HOOK_ON_FAULT=block", "RESULT_OUTLET=/etc/adss/outlet.yaml", "TOOL_CALL_NORMS=/etc/adss/norms.yaml"):
+        assert said in text and said in out, said
+    assert code == 0 and "HOOK_ON_FAULT" not in json.dumps(tomllib.loads(text)), "a note and no setting"
+    assert "没有写进 Codex" not in managed_baseline.codex({"login": {"chatgpt_workspace": ["w"]}, "deny_commands": ["sudo"]}), "nothing is missing there"
+
+
+def test_the_norms_for_tool_calls_go_to_the_computer(tmp_path):
+    d = managed_baseline.load(_baseline(tmp_path, tool_call_norms=NORMS))
+    assert managed_baseline.claude(d)["env"]["TOOL_CALL_NORMS"] == NORMS["path"]
+    assert managed_baseline.build(d)["tool-call-norms.yaml"] == (ROOT / "examples/norms.yaml").read_text("utf-8")
+    out = managed_baseline.build(managed_baseline.load(ROOT / "examples/baseline.yaml"))  # without the field nothing points to a file that is not there
+    assert "tool-call-norms.yaml" not in out and "TOOL_CALL_NORMS" not in "".join(out.values())
+
+
+@pytest.mark.parametrize("value, says", [("/etc/adss/norms.yaml", "file 和 path"), ({"path": "/etc/adss/norms.yaml"}, "file 和 path"), (NORMS | {"path": "norms.yaml"}, "绝对路径"), (NORMS | {"path": '/etc/a"b'}, "绝对路径"),
+                                         (NORMS | {"file": "none.yaml"}, "找不到文件"), (NORMS | {"file": "b.yaml"}, "norms 列表"), ([], "file 和 path"), (NORMS | {"file": 7}, "file 和 path")])
+def test_norms_that_the_hook_could_not_read_stop_the_compilation(tmp_path, value, says):
+    f = _baseline(tmp_path, tool_call_norms=value)
+    with pytest.raises(ValueError, match=says):
+        managed_baseline.load(f)
+
+
+def test_the_check_of_a_computer_looks_at_the_norms_file_too(tmp_path):
+    there = tmp_path / "there/norms.yaml"
+    d = managed_baseline.load(_baseline(tmp_path, tool_call_norms=NORMS | {"path": str(there)}))
+    (c := tmp_path / "c.json").write_text(json.dumps(managed_baseline.claude(d)))
+    assert rules(f := managed_baseline.drift(d, {"claude": c})) == {"H003"} and "没有这个文件" in f[0].evidence
+    there.parent.mkdir()
+    there.write_text("norms: []\n")
+    assert rules(managed_baseline.drift(d, {"claude": c})) == {"H003"}
+    there.write_text(d["norms_file"], "utf-8")
+    assert managed_baseline.drift(d, {"claude": c}) == []

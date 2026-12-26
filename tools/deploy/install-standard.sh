@@ -30,6 +30,11 @@ fi
 put "$STD/claude/CLAUDE.md" "$CLAUDE/CLAUDE.md"
 put "$STD/$RULES" "$CLAUDE/$RULES"   # 写代码后的 Hook 从这里读规则，不需要设置变量
 if [ -n "$BASE" ]; then
+  if [ -f "$BASE/tool-call-norms.yaml" ]; then   # 托管设置中的 TOOL_CALL_NORMS 写明它放在哪里。先放文件，再放指向它的设置
+    NORMS=$(sed -n 's/^ *"TOOL_CALL_NORMS": "\(.*\)",\{0,1\}$/\1/p' "$BASE/claude-managed-settings.json")
+    [ -n "$NORMS" ] || { echo "托管设置中没有 TOOL_CALL_NORMS，没有安装基线。清空基线目录后重新生成" >&2; exit 1; }
+    put "$BASE/tool-call-norms.yaml" "$ROOT$NORMS"
+  fi
   put "$BASE/claude-managed-settings.json" "$CLAUDE/managed-settings.json"
   put "$BASE/codex-requirements.toml" "$ROOT/etc/codex/requirements.toml"
   if [ -f "$BASE/codex-managed_config.toml" ]; then put "$BASE/codex-managed_config.toml" "$ROOT/etc/codex/managed_config.toml"; fi
