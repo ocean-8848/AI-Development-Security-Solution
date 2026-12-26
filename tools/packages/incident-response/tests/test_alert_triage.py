@@ -7,7 +7,7 @@ import yaml
 
 from human_approval import reviewers
 from incident_response import alert_triage, event_detection
-from inspection_runtime.state_store import db, emit
+from inspection_runtime.state_store import Audit, db, emit, now_iso
 from tool_testing.places import TOOLS
 from tool_testing.people import seed
 
@@ -166,3 +166,15 @@ def test_aud25_drawn_is_not_checked():
     assert n == len(todo) > 1 and alert_triage.unchecked(cfg) == n
     alert_triage.review(todo[0]["alert"], "bob", "benign", "核对了事件")
     assert alert_triage.unchecked(cfg) == n - 1
+
+
+def test_a_log_that_lost_its_end_answers_nothing():
+    for i in range(3):
+        emit("x", "test", i=i)
+    alert = {"evidence": [{"time": now_iso()}], "first": now_iso(), "last": now_iso()}
+    ask = alert_triage.live()["events"]
+    ask(alert)
+    n, _ = Audit().verify()
+    Audit().path.write_bytes(Audit().path.read_bytes().splitlines(keepends=True)[0])
+    with pytest.raises(ValueError, match=f"只有 1 条，上次校验时至少有 {n} 条"):
+        ask(alert)

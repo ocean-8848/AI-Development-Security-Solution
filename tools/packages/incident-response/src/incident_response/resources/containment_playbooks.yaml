@@ -102,13 +102,13 @@ review-general:  # for an alert whose rule names no playbook, such as a rule of 
   close_when: 写下能解释全部事件的原因，或者已经生成改进事项
 review-log:
   kind: review
-  title: 审计日志被修改
+  title: 审计日志被修改或缺少记录
   look:
     - "从哪一条开始断裂：incident-response detection show {alert}。对照独立保存的副本，找出被改或被删的记录"
     - 哪个账号能写状态目录，那段时间谁登录过这台主机
   normal: 只有磁盘故障或已登记的恢复操作能解释断裂时，算正常。其他情况按入侵处理
   attack: contain-agent
-  close_when: 已从副本补回缺少的记录，并写明断裂的原因
+  close_when: 已从副本补回缺少的记录，并写明断裂的原因。确认是有意轮换或恢复时，由本人在终端运行 tool-gateway policy verify --accept <原因>
 review-approvals:
   kind: review
   title: 例外批准太多，或者批准得太快

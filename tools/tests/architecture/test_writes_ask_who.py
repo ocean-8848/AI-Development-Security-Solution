@@ -73,6 +73,7 @@ NO_DECISION = {
     **{f"incident_response.{x}": "an alert or a suggestion" for x in ("alert_triage.replay", "alert_triage.run", "alert_triage.sample", "event_detection.run", "event_detection.reopen", "violation_cases.run")},
     "incident_response.containment._snapshot": "a copy of the entries of the log for a case that a person opened",
     "incident_response.event_detection.auto_close": "only for rules that set_level() allowed", "inspection_runtime.result_outlet.keep": "a result", "inspection_runtime.result_outlet.send": "a result",
+    "inspection_runtime.state_store.Audit.verify": "how far the audit log went at a good verification",
     "inspection_runtime.state_store.db": "the transaction itself", "inspection_runtime.state_files.update": "the way for files itself",
     "tool_gateway.call_gateway.import_old_state": "an older version", "model_gateway.model_routing.handle": "a call",
     **{f"tool_gateway.call_gateway.State.{x}": "a call uses what a person approved" for x in ("allow_repeats", "consume", "repeat", "reserve", "end_repeats", "finish_drill")},
@@ -83,7 +84,7 @@ NO_DECISION = {
 }
 # Part of a step of another function. The test looks at every caller: it asks, or it is a stop.
 BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verification.out_of_band.redeem_for_budget", "execution_control.stop_reasons.add",
-          "execution_control.stop_reasons.clear", "execution_control.stop_reasons.lift"}
+          "execution_control.stop_reasons.clear", "execution_control.stop_reasons.lift", "inspection_runtime.state_store.forget_audit"}
 
 # Where a function opens a database or writes a file without state_store.db() and state_files. None of them writes into the state directory.
 ELSEWHERE = {
@@ -128,7 +129,7 @@ def test_no_list_names_a_function_that_asks_or_is_gone():
 def test_whoever_calls_a_part_asks(name):
     assert FOUND[name]["callers"]
     for c in FOUND[name]["callers"]:
-        assert c in STOPS or c in ("action_verification.budget_ledger.submit",) or c in FOUND and FOUND[c]["asks"], c
+        assert c in STOPS or c in ("action_verification.budget_ledger.submit",) or c not in FOUND[name]["callers that do not ask"], c
 
 
 @pytest.mark.parametrize("name", ["add_source", "set_groups", "release", "release_batch"])

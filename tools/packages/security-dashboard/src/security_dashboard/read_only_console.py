@@ -69,7 +69,7 @@ def _fleet():
 def page() -> str:
     """Everything in here can contain text that an attacker wrote, so every value is escaped and the page runs no script."""
     audit = Audit()
-    ev, (n, broken) = audit.read(), audit.verify()
+    ev, (n, broken) = audit.read(), audit.verify(remember=False)
     missing = {}
 
     def rows_of(title: str, read) -> list:
@@ -96,7 +96,7 @@ def page() -> str:
         ("到期事项", *count("AI 资产", len(due))),
         ("已发布组件", *count("组件仓库", sum(r["state"] == "published" for r in reg))),
         ("审计记录", n, ""),
-        ("日志链", "断裂" if broken else "完整", "bad" if broken else "ok"),
+        ("日志链", "缺少记录" if (broken or 0) > n else "断裂" if broken else "完整", "bad" if broken else "ok"),
     ]
     skip = {"time", "prev", "event", "component", "agent", "user"}
     fleet = rows_of("AI 终端盘点", _fleet)

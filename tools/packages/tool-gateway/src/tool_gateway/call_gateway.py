@@ -19,7 +19,7 @@ from execution_control.agent_stop import Stopped, covers
 from inspection_runtime import state_files
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Verdict, home, printable
-from inspection_runtime.state_store import Audit, canonical, db, emit, sha, today
+from inspection_runtime.state_store import Audit, broken_text, canonical, db, emit, forget_audit, sha, today
 from inspection_runtime.statistics import catch_rate
 from security_policies import generated_code_inspection
 from security_policies.redaction import redact_object, redact_sensitive
@@ -839,6 +839,23 @@ def _confirm(state: State, audit: Audit, agent: str, wait: float | None = None) 
     return 0 if ok else 1
 
 
+def accept_log(audit: Audit, reason: str) -> str:
+    """After a rotation or a restore: the log that is there now is the one to compare with. A chain that is broken inside the file stays broken."""
+    who = reviewers.here("接受变短或换过的审计日志", "admin", "security")
+    was, bad = audit.seen(), audit.verify(remember=False)[1]
+    if not reason.strip():
+        raise reviewers.PeopleError("写明为什么审计日志变短或换过，例如轮换，或从备份恢复")
+    if not bad:
+        raise reviewers.PeopleError("审计日志没有缺少记录，不需要接受")
+    with db():
+        forget_audit()
+        n, broken = audit.verify(remember=False)  # now the chain alone
+        if broken:
+            raise reviewers.PeopleError(f"审计日志{broken_text(n, broken)}。文件里的链条断裂不能接受：先换成完整的副本，或者移走这个文件")
+        reviewers.record_approval("audit_log", "audit.jsonl", who, "gate", entries=n, expected=was[0], tail=was[1], reason=printable(reason, 400))
+    return printable(reason, 400)
+
+
 def command(a) -> int:
     state, audit = State(), Audit()
     if a.action == "pin":
@@ -980,8 +997,12 @@ def command(a) -> int:
         reviewers.record_approval("empty_store", a.store, getpass.getuser(), "gate", a.change, agent="")
         print(f"已登记存储 {printable(a.store)}")
     elif a.action == "verify":
+        first = audit.seen() is None
+        if a.accept is not None:
+            reviewers.login_as(a.by)
+            print(f"已接受现在的审计日志。原因已写入日志：{accept_log(audit, a.accept)}")
         n, bad = audit.verify()
-        print(f"审计日志 {n} 条，" + (f"第 {bad} 条处链条断裂" if bad else "链条完整"))
+        print(f"审计日志{broken_text(n, bad)}" if bad else f"审计日志 {n} 条，链条完整" + ("。这是第一次校验，看不出以前有没有删掉末尾的记录" if first and n else ""))
         return 2 if bad else 0
     return 0
 
@@ -1009,7 +1030,8 @@ def arguments(p) -> None:
     x = s.add_parser("resume")
     x.add_argument("agent"), reviewers.change_option(x)
     s.add_parser("pending")
-    s.add_parser("verify")
+    x = s.add_parser("verify", help="校验审计日志：链条是否完整，和上次校验相比有没有缺少记录")
+    x.add_argument("--accept", metavar="原因", help="审计日志是有意轮换或恢复的：以现在的文件为新的起点。先停止写日志的服务。原因会写入日志"), reviewers.by_option(x)
     s.add_parser("trial", help="试运行报告：正式启用后，哪些工具会要求确认或拒绝")
     s.add_parser("drills", help="审批人拦住了多少测试请求").add_argument("--min", type=float, default=0.8, help="拦截率的下限，默认 0.8")
     p.set_defaults(fn=command)

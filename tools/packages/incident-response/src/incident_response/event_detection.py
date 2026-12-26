@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import yaml
@@ -14,7 +15,7 @@ from human_approval import reviewers
 from conversation_records.conversation_sessions import pseudonym
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
-from inspection_runtime.state_store import Audit, canonical, db, emit, joined, new_id, rows, sha, timestamp, today
+from inspection_runtime.state_store import Audit, broken_text, canonical, db, emit, joined, new_id, rows, sha, timestamp, today
 from inspection_runtime.tool_links import MissingTool
 from . import alert_outlet, violation_cases
 from .other_tools import assets
@@ -297,7 +298,7 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
     found = [(r, g, ev) for r in load(rule_file, limits) for keep in [max(HISTORY, r.get("window", 0))] for g, ev in evaluate(r, [e for e, age in events if age < keep], now)]
     n, bad = audit.verify()
     if bad:
-        found.append(({"id": "UC-00", "title": "审计日志被修改", "severity": "critical", "playbook": "review-log"}, f"第 {bad} 条", [{"line": bad}]))
+        found.append(({"id": "UC-00", "title": "审计日志被修改或缺少记录", "severity": "critical", "playbook": "review-log"}, f"第 {bad} 条", [{"line": bad, "what": broken_text(n, bad)}]))
     new = []
     with db(SCHEMA) as c:
         for r, g, ev in found:
@@ -576,8 +577,11 @@ def responded(aid: str, case: str, by: str, failed: int, todo: int, first: bool 
     return new
 
 
+EXPORTED = ("model_call", "decision", "rag_search")  # what the GenAI conventions have a name for
+
+
 def otel(events: list[dict]) -> list[dict]:
-    """Attributes from the GenAI semantic conventions (still in development, names may change), plus adss.* for the security fields."""
+    """Only the events in EXPORTED. Attributes from the GenAI semantic conventions (still in development, names may change), plus adss.* for the security fields."""
     out = []
     for e in events:
         if e.get("event") == "model_call":
@@ -659,7 +663,10 @@ def arguments(p) -> None:
             events, left = read_outside(a.file.read_text("utf-8"), a.rules)
             print(f"导入 {take(events)} 条" + "".join(f"；{k} {n} 条，没有导入" for k, n in left.items()))
         else:
-            for x in otel(Audit().read()):
+            events = Audit().read()
+            for x in otel(events):
                 print(json.dumps(x, ensure_ascii=False))
+            if left := Counter(printable(str(e.get("event")), 60) for e in events if e.get("event") not in EXPORTED):
+                print(f"没有导出 {left.total()} 条，GenAI 约定中没有对应的名称：{'、'.join(f'{k} {n}' for k, n in left.most_common())}。这些事件仍在审计日志中", file=sys.stderr)
         return 0
     p.set_defaults(fn=go)
