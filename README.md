@@ -79,7 +79,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `tools/skills/` | 给 Agent 加载的 Skill | 源文件 |
 | `tools/hooks/` | Claude Code 和 Codex 的 Hook 配置 | 源文件 |
 | `tools/.claude-plugin/`、`tools/.codex-plugin/` | 两种客户端的插件声明 | 源文件 |
-| `tools/ci/` | 给业务项目用的 GitLab 流水线示例，以及逐个工具的隔离检查 `check_isolation.py`。本仓库自己的 CI 在 `.github/workflows/` | 源文件 |
+| `tools/ci/` | 给业务项目用的 GitLab 流水线示例，逐个工具的隔离检查 `check_isolation.py`，以及把测试分成几份的 `test_shares.py`。本仓库自己的 CI 在 `.github/workflows/` | 源文件 |
 | `tools/deploy/` | 部署合并请求审计服务，以及在员工电脑上安装规范 | 源文件 |
 
 修改后运行：

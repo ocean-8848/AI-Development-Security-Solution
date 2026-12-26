@@ -10,30 +10,52 @@ permissions:
 concurrency:
   group: scan-and-publish-handbook-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
   cancel-in-progress: false
+# The checks run at the same time, each on a computer of its own: `test`, `tools-alone`, `scan` and `handbook-selftest`. Together they are the commands
+# of section 3 in CLAUDE.md and the scan of this repository. A new job for a check goes into `needs` of `pages`; tests/integration/test_test_shares.py looks.
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # show the failures of every share
+      matrix:
+        share: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # First into a variable: a failure inside the arguments of pytest would not stop the step
+      - name: Test
+        working-directory: tools
+        run: |
+          FILES=$(uv run --frozen python ci/test_shares.py ${{ matrix.share }}/4)
+          uv run --frozen pytest -q $FILES
+  # Each of the 20 tools in an environment that has only this tool and what it requires
+  tools-alone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install, run and test every tool alone
+        working-directory: tools
+        run: uv run --frozen python ci/check_isolation.py
   scan:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
       actions: read
-    env:
-      # Pull requests from forks get no secret. They then run with rules only.
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      # The commands of section 3 in CLAUDE.md, plus the self test of the check
-      - name: Test
-        working-directory: tools
-        run: uv run --frozen pytest -q
-      # Each of the 20 tools in an environment that has only this tool and what it requires
-      - name: Install, run and test every tool alone
-        working-directory: tools
-        run: uv run --frozen python ci/check_isolation.py
       - name: Scan agent components in this repository
+        env:
+          # Pull requests from forks get no secret. They then run with rules only.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           LLM=$([ -n "$ANTHROPIC_API_KEY" ] && echo on || echo off)
           export ADSS_LLM_BACKEND=api
@@ -50,18 +72,26 @@ jobs:
           node handbook/tools/build.mjs
           CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md)
           if [ -n "$CHANGED" ]; then echo "$CHANGED"; exit 1; fi
-      - name: Check that the consistency check fails when it should
-        run: node handbook/tools/check.selftest.mjs
       # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable ADSS_CODE_SCANNING to true after you enable it.
       - name: Upload results
         if: always() && hashFiles('component-scan.sarif') != '' && github.event.pull_request.head.repo.fork != true && (!github.event.repository.private || vars.ADSS_CODE_SCANNING == 'true')
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: component-scan.sarif
-  # Publishes the committed handbook/dist to GitHub Pages. It needs `scan`: a commit that fails a test, the handbook check or the comparison
-  # with the rebuilt pages is not published. checkout takes the commit of this run, the same one that `scan` checked.
+  handbook-selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the consistency check fails when it should
+        run: |
+          npm ci --ignore-scripts --prefix handbook/tools
+          node handbook/tools/check.selftest.mjs
+  # Publishes the committed handbook/dist to GitHub Pages. It needs every check: a commit that fails a test, the handbook check or the comparison
+  # with the rebuilt pages is not published. checkout takes the commit of this run, the same one that the checks read.
   pages:
-    needs: scan
+    needs: [test, tools-alone, scan, handbook-selftest]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
