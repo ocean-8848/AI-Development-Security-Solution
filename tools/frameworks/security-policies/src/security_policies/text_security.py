@@ -129,7 +129,7 @@ def front_matter(text: str) -> dict:
     m = re.match(r"\ufeff?---[ \t]*\n(.*?)\n---", text.replace("\r\n", "\n"), re.S)
     try:
         doc = yaml.safe_load(m[1]) if m else None
-    except (yaml.YAMLError, RecursionError, ValueError):
+    except Exception:  # a value that does not fit its tag raises nearly anything, such as AttributeError for `!!timestamp x`
         return {}  # the patterns still read the text
     return {str(k): v for k, v in doc.items()} if isinstance(doc, dict) else {}
 

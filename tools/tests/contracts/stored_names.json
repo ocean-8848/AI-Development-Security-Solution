@@ -79,6 +79,7 @@
   "knowledge_shifts(scenario TEXT, doc TEXT, version TEXT, PRIMARY KEY(scenario, doc, version))",
   "leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT)",
   "login_failures(person TEXT, at REAL)",
+  "market_exports(name TEXT, audience TEXT, owner TEXT, offered TEXT, PRIMARY KEY(name, audience))",
   "mr_audits(id TEXT PRIMARY KEY, project TEXT, base TEXT, head TEXT, conclusion TEXT, report TEXT, at REAL)",
   "mr_follow_ups(project TEXT, iid INTEGER, sha TEXT, audit TEXT, path TEXT, cause TEXT, allowed INTEGER, state TEXT, tries INTEGER, due REAL, at REAL, ticket TEXT, told INTEGER, note TEXT, PRIMARY KEY(project, iid, sha))",
   "mr_gaps_accepted(audit TEXT PRIMARY KEY, person TEXT, note TEXT, at REAL)",

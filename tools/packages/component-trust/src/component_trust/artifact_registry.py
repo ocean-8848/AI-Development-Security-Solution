@@ -26,9 +26,11 @@ from inspection_runtime.state_store import canonical, db, emit, new_id, now_iso,
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.package_reference import package_of
-from security_policies.redaction import redact_sensitive
-from security_policies.text_security import near
-from .component_kinds import MCP, SERVERS, SKILL, RegistryError, describe, kind_of, server_file, servers, tool_names
+from security_policies.redaction import redact_object, redact_sensitive
+from security_policies.text_security import near, scan_text
+from .bundled_servers import MCP, SERVERS, SKILL, RegistryError, servers
+from .client_config import scan_mcp_servers
+from .component_kinds import describe, kind_of, server_file, tool_names
 from .component_scan import NOT_JUDGED, by_rules, scan_path
 from .other_tools import assets, isolation
 from .quarantined_install import SKILL_DIRS, lock_load, lock_put, scan_mcp
@@ -42,6 +44,7 @@ MAX_BYTES = 20_000_000
 COOLDOWN = {"internal": 0, "external": 7 * 86400}   # external code waits: most malicious releases are found in the first days
 REVIEW_DAYS = 180                                    # SCM-01: a published component is reviewed again within this time
 EVERYONE = "all"
+DESCRIPTION = "--description"  # the place in a finding
 # Parts of a plugin besides the Skill text. Hooks run on every tool call with the user's rights (SCM-03).
 PARTS = {"hook": re.compile(r"(^|/)(hooks/|hooks\.json$)"), "command": re.compile(r"(^|/)commands/"),
          "agent": re.compile(r"(^|/)agents/"), "mcp": re.compile(r"(^|/)\.?mcp\.json$")}
@@ -124,14 +127,11 @@ def parts_of(files) -> dict[str, list[str]]:
     return out
 
 
-def sensitive(root: Path) -> tuple[list[str], list[str]]:
+def sensitive(root: Path, description: str = "") -> tuple[list[str], list[str]]:
     """Secrets, and internal addresses or personal data, in the text of a component (SCM-22). Returns (secrets, notes)."""
     secrets, notes = [], []
-    for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.stat().st_size > 1_000_000:
-            continue
-        text = p.read_text("utf-8", "replace")
-        rel = p.relative_to(root).as_posix()
+    texts = ((p.relative_to(root).as_posix(), p.read_text("utf-8", "replace")) for p in sorted(root.rglob("*")) if p.is_file() and p.stat().st_size <= 1_000_000)
+    for rel, text in [*texts, (DESCRIPTION, description)]:
         hits = redact_sensitive(text)[1]
         secrets += [f"{rel}：{h['name']}" for h in hits if h["type"] == "secret"]
         notes += [f"{rel}：{n}" for n in sorted({h["name"] for h in hits if h["type"] == "pii"})]
@@ -149,13 +149,17 @@ def description_notes(c, name: str, desc: str) -> list[str]:
     return sorted(set(out))
 
 
-def _scan(root: Path, kind: str, llm: str, use_cache: bool = True) -> Report:
+def _scan(root: Path, kind: str, description: str, llm: str, use_cache: bool = True) -> Report:
     """The scan that fits the kind. A package that an MCP server starts is fetched and read as well, also when a plugin brings the server."""
     if kind == MCP:
         ((name, server),) = servers(root, kind).items()
-        return scan_mcp(name, server, llm)[0]
-    r = scan_path(root, kind, llm, use_cache)
-    for name, server in servers(root, kind).items():
+        r = scan_mcp(name, server, llm)[0]
+        r.findings += scan_text(description, "tool", DESCRIPTION)  # it is in no file, and every user and agent can read it in the market
+        return r
+    r, brought = scan_path(root, kind, llm, use_cache), servers(root, kind)
+    known = {(f.rule, f.evidence) for f in r.findings}  # the scan of the folder reads the layouts of all clients, so it can miss a server that this client starts
+    r.findings += [f for f in scan_mcp_servers(brought, SERVERS) if (f.rule, f.evidence) not in known]
+    for name, server in brought.items():
         if package_of(server):
             code = scan_mcp(name, server, llm)[0]
             r.findings += [f for f in code.findings if f.file != "config"]  # the scan of the folder has read the configuration
@@ -183,7 +187,7 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         unpack(data, Path(d))
         head = describe(Path(d), kind, version, description)
         name = head["name"]
-        report = _scan(Path(d), kind, llm)
+        report = _scan(Path(d), kind, head["description"], llm)
         ran = 0
         if dynamic and kind != MCP:  # an entry has no script. describe() tells the reviewer that nobody started the server
             try:
@@ -194,7 +198,7 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
             except isolation().SandboxError as e:
                 report.gaps.append(f"没有做动态测试：{e}")
         tree = tree_digest(Path(d))
-        secrets, notes = sensitive(Path(d))
+        secrets, notes = sensitive(Path(d), head["description"] if kind == MCP else "")
     state = "rejected" if report.verdict == Verdict.REJECT or secrets else "review"
     tools, parts = head["tools"], parts_of(_files(data))
     if hooks := sorted({*parts.get("hook", []), *head["hooks"]}):
@@ -227,6 +231,7 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
             raise RegistryError(f"名称与已有组件过于相似：{similar[0]}")
         if c.execute("SELECT 1 FROM reg WHERE name=? AND version=? AND state<>'rejected'", (name, version)).fetchone():
             raise RegistryError("这个版本已经存在。版本不能覆盖，请提高版本号")
+        info = {**redact_object(info, "L4"), "secrets": secrets}  # it is printed and kept, and the evidence of a finding is a piece of the submission
         c.execute("INSERT OR IGNORE INTO reg_owners VALUES(?,?)", (name, publisher))
         c.execute("INSERT OR REPLACE INTO reg VALUES(?,?,?,?,?,?,?,NULL,?,NULL,NULL,NULL)",
                   (name, version, publisher, digest, tree, state, time.time(), json.dumps(info, ensure_ascii=False)))
@@ -448,7 +453,8 @@ def rescan(llm: str = "off") -> tuple[list[dict], list[str]]:
     for r in live:
         with tempfile.TemporaryDirectory() as d:
             unpack(_data(r["digest"]), Path(d))
-            rep = _scan(Path(d), json.loads(r["report"]).get("kind", SKILL), llm, use_cache=False)
+            info = json.loads(r["report"])
+            rep = _scan(Path(d), info.get("kind", SKILL), info.get("description", ""), llm, use_cache=False)
         if any(f.severity >= Severity.HIGH for f in rep.findings):
             revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})), scan)
             out.append({"name": r["name"], "version": r["version"], "rules": sorted({f.rule for f in rep.findings})})
