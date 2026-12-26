@@ -14,7 +14,7 @@ import sys
 import time
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import yaml
@@ -39,6 +39,7 @@ LEVELS = ("L1", "L2", "L3", "L4")  # handbook chapter 01, section 4.5
 UNLABELLED = "L3"  # data without a level counts as L3 until its owner decides
 MARK_CHARS, MARK_VALUES = 100_000, 100_000  # literal repeats only inform, so their cost is capped. The data level has no cap
 APPROVAL_TTL = 30 * 60
+TRIAL_DAYS = 60  # a trial cannot become the permanent state
 AFTER_REFUSAL = 10 * 60  # an action with side effects this soon after a refusal is marked in the audit log
 LIST_TIMEOUT = 30  # seconds. One server that never answers must not take the tools of the others away
 MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
@@ -97,6 +98,7 @@ class Policy:
     llm_results: bool = False
     drill_rate: float = 0.0
     drills: list[dict] = field(default_factory=list)
+    trial_until: date | None = None  # up to and including this day, R0-R2 are only recorded
 
     @property
     def labelled(self) -> bool:
@@ -106,7 +108,7 @@ class Policy:
     @classmethod
     def load(cls, path: Path) -> "Policy":
         raw = yaml.safe_load(Path(path).read_text("utf-8"))
-        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "egress_allowlist", "llm_results", "drills"}
+        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "egress_allowlist", "llm_results", "drills", "trial_until"}
         if unknown:
             raise PolicyError(f"未知的策略字段：{', '.join(sorted(unknown))}")
         tools = {}
@@ -138,7 +140,18 @@ class Policy:
         rate, drills = _load_drills(raw.get("drills"), tools, matrix)
         return cls(raw["agent"], raw["servers"], tools, trust, matrix,
                    int((raw.get("limits") or {}).get("calls_per_session", 300)), guard.resource_hosts(raw, "egress_allowlist"),
-                   bool(raw.get("llm_results")), rate, drills)
+                   bool(raw.get("llm_results")), rate, drills, trial_end(raw.get("trial_until")))
+
+
+def trial_end(v) -> date | None:
+    """A trial always ends by itself. Afterwards the gateway enforces, without anyone changing a file."""
+    if v is None:
+        return None
+    if type(v) is not date:
+        raise PolicyError("trial_until 必须是日期，例如 2027-01-31")
+    if v > date.today() + timedelta(days=TRIAL_DAYS):
+        raise PolicyError(f"trial_until 最多是 {TRIAL_DAYS} 天之后")
+    return v
 
 
 def _load_drills(raw: dict | None, tools: dict[str, ToolPolicy], matrix: dict) -> tuple[float, list[dict]]:
@@ -486,6 +499,17 @@ def _same(a: str, b: str) -> bool:
     return bool(a) and a.casefold() == b.casefold()
 
 
+def trial_report(events: list[dict]) -> tuple[int, list[tuple[int, str, str, str, str, int]]]:
+    """(all decisions, [(count, tool, trust, risk, would, agents)]): which tools would stop people once the trial ends."""
+    decisions = [e for e in events if e.get("event") == "decision"]
+    groups: dict = {}
+    for e in decisions:
+        would = e.get("would") or (e.get("action") if e.get("action") in ("needs_approval", "deny") else None)
+        if would:
+            groups.setdefault((e["tool"], e["trust"], e["risk"], would), []).append(e["agent"])
+    return len(decisions), sorted(((len(a), *k, len(set(a))) for k, a in groups.items()), key=lambda x: (-x[0], x[1:]))
+
+
 def drill_outcome(typed: str, tool: str) -> str:
     """A wrong word stops a real call too, but it does not show that the person read the request. So it does not count."""
     return "missed" if typed == tool else "caught" if typed.lower() in ("", "n", "no", "否", "不同意") else "unclear"
@@ -511,6 +535,7 @@ class Decision:
     reasons: list[str]
     approval: str | None = None
     data: dict | None = None  # the data level of the session, where it comes from, and which arguments repeat a value
+    would: str | None = None  # in a trial: what enforcement would have done
 
 
 class Engine:
@@ -536,6 +561,8 @@ class Engine:
             since = time.time() - AFTER_REFUSAL
             if after := self.denied[1] if self.denied and self.denied[0] > since else self.state.rejected(self.session, since):
                 extra = {"after_refusal": after}
+        if d.would:
+            extra["would"] = d.would
         if d.data:
             extra |= {"data_level": d.data["level"], "data_from": d.data["from"], "max_level": d.data["max"], "repeats": d.data["repeats"],
                       "repeats_partial": d.data["partial"]}
@@ -557,6 +584,11 @@ class Engine:
         data = self._data(tp, args)
         risk, why, refuse = self._grade(tp, args)
         action = "deny" if refuse else p.matrix[t][risk]
+        would = None
+        # Only the matrix waits in a trial. R3, a level above max_level (it counts as R3), the allow list, the limits and the kill switch do not.
+        if p.trial_until and date.today() <= p.trial_until and risk != "R3" and not refuse and action in ("needs_approval", "deny"):
+            would, action = action, "allow_log"
+            why.append("试运行：只记录，正式启用后会" + ("要求人工确认" if would == "needs_approval" else "拒绝"))
         if action == "deny":
             return Decision("deny", t, risk, why, data=data)
         amount = None
@@ -576,7 +608,7 @@ class Engine:
             why.append("已由人工批准")
         if amount is not None and not self.state.reserve(p.agent, tool, amount, tp.daily_sum["max"]):
             return Decision("deny", t, risk, [*why, "超过当日累计上限"], used, data)
-        return Decision(action, t, risk, why, used, data)
+        return Decision(action, t, risk, why, used, data, would)
 
     def _detail(self, tool: str, args: dict, risk: str, why: list[str], data: dict | None) -> dict:
         """What the approver sees."""
@@ -994,6 +1026,11 @@ def command(a) -> int:
         else:
             audit.write(event="reject", id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, user=getpass.getuser())
         print("已处理" if ok else "请求已过期")
+    elif a.action == "trial":
+        total, found = trial_report(Audit().read())
+        print(f"共 {total} 次调用，其中 {sum(f[0] for f in found)} 次会要求确认或拒绝，或者已经被拦下")
+        for n, tool, trust, risk, would, agents in found:
+            print(f"{n:>6} 次  {printable(str(tool)):<28}{trust} × {risk}  {'人工确认' if would == 'needs_approval' else '拒绝'}  {agents} 个 Agent")
     elif a.action == "drills":
         c = state.drill_counts()
         rate, low, high = catch_rate(c["caught"], c["missed"])
@@ -1042,5 +1079,6 @@ def register(sub) -> None:
     s.add_parser("resume").add_argument("agent")
     s.add_parser("pending")
     s.add_parser("verify")
+    s.add_parser("trial", help="试运行报告：正式启用后，哪些工具会要求确认或拒绝")
     s.add_parser("drills", help="审批人拦住了多少测试请求").add_argument("--min", type=float, default=0.8, help="拦截率的下限，默认 0.8")
     p.set_defaults(fn=command)

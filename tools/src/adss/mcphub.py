@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -54,12 +55,13 @@ class Catalog:
     tools: dict[str, HubTool]
     calls_per_session: int = 300
     resource_hosts: list[str] = field(default_factory=list)
+    trial_until: date | None = None       # up to and including this day, R0-R2 are only recorded (K07)
     require_agent: bool = False           # every call needs the agent's own token too: a right counts only when both have it
 
     @classmethod
     def load(cls, path: Path) -> "Catalog":
         raw = yaml.safe_load(Path(path).read_text("utf-8")) or {}
-        if unknown := set(raw) - {"agent", "servers", "tools", "limits", "resource_hosts", "require_agent"}:
+        if unknown := set(raw) - {"agent", "servers", "tools", "limits", "resource_hosts", "require_agent", "trial_until"}:
             raise HubError(f"未知的字段：{', '.join(sorted(unknown))}")
         if not isinstance(raw.get("require_agent", False), bool):
             raise HubError("require_agent 必须是 true 或 false")
@@ -105,7 +107,7 @@ class Catalog:
         if len({n.replace(".", "_") for n in tools}) != len(tools):
             raise HubError("工具对外名称冲突")
         return cls(str(raw.get("agent", "")), servers, tools, int((raw.get("limits") or {}).get("calls_per_session", 300)),
-                   guard.resource_hosts(raw, "resource_hosts"), raw.get("require_agent", False))
+                   guard.resource_hosts(raw, "resource_hosts"), gate.trial_end(raw.get("trial_until")), raw.get("require_agent", False))
 
     def visible(self, role: str) -> list[str]:
         return sorted(n for n, t in self.tools.items() if EVERYONE in t.roles or role in t.roles)
@@ -163,7 +165,7 @@ class Hub:
                  for n, t in ((n, self.cat.tools[n]) for n in self.cat.visible(person["role"]))}
         if key not in self.engines:
             pol = gate.Policy(f"{self.cat.agent}:{person['id']}", {s: {} for s in self.cat.servers},
-                              tools, "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts)
+                              tools, "T1", calls_per_session=self.cat.calls_per_session, resource_hosts=self.cat.resource_hosts, trial_until=self.cat.trial_until)
             self.engines[key] = gate.Engine(pol, self.state)
         self.engines[key].policy.tools = tools  # the role can change; the trust level stays
         return self.engines[key]
