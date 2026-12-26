@@ -22,6 +22,7 @@
   "check_runs(run TEXT PRIMARY KEY, digest TEXT, at REAL)",
   "collector_state(device TEXT PRIMARY KEY, version TEXT DEFAULT '', digest TEXT DEFAULT '', unread_runs INTEGER DEFAULT 0, error TEXT DEFAULT '', error_at REAL, refused_at REAL)",
   "component_spans(id INTEGER PRIMARY KEY, device TEXT, account TEXT, client TEXT, kind TEXT, name TEXT, version TEXT, digest TEXT, place TEXT, scope TEXT, source TEXT,\n config TEXT, origin TEXT, installed TEXT, installed_basis TEXT, modified TEXT, problem TEXT, first REAL, last REAL, gone REAL)",
+  "cred_use(agent TEXT, service TEXT, width INTEGER, slot INTEGER, n INTEGER, PRIMARY KEY(agent, service, width, slot))",
   "decision_basis(decision TEXT PRIMARY KEY, provider TEXT, thresholds TEXT, effective REAL)",
   "decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version))",
   "decisions(id TEXT PRIMARY KEY, scenario TEXT, at REAL, subject TEXT, input TEXT, input_sha TEXT, evidence TEXT, model TEXT, prompt TEXT, ai_result TEXT, confidence REAL, route TEXT, reasons TEXT,\n final TEXT, state TEXT, seeded TEXT, seen REAL)",
@@ -225,6 +226,10 @@
   [
    "content_labelled",
    "label"
+  ],
+  [
+   "cred_proxy_auth_failed",
+   "credproxy"
   ],
   [
    "decision_appeal",
@@ -910,6 +915,8 @@
   "triage"
  ],
  "variables": [
+  "ADSS_CRED_TOKEN",
+  "ADSS_CRED_URL",
   "ADSS_FONT",
   "ADSS_GENERATED_CODE",
   "ADSS_GITLAB_ADMIN_TOKEN",
@@ -929,6 +936,7 @@
   "ADSS_MASTER_KEY",
   "ADSS_REVIEW_GRACE_DAYS",
   "ADSS_SANDBOX",
+  "ADSS_SANDBOX_DISK_MB",
   "ADSS_SANDBOX_IMAGE",
   "ADSS_STANDARD",
   "HOOK_ON_FAULT",
@@ -940,6 +948,7 @@
   "#\\s*(noqa|nosec|type:\\s*ignore)|eslint-disable|@ts-(ignore|nocheck)|nosemgrep|NOLINT|adss:allow-secret|gitleaks:allow|pragma:\\s*allowlist",
   "(?:^|/)\\.adss(?:/|$)",
   "(?<![\\w-])\\.adss(?![\\w-])",
+  "(?i)auth|cookie|token|secret|api-?key$|^host$|^forwarded|^x-forwarded|^x-real-ip|override|^x-adss-|^proxy|^connection$|^keep-alive$|^te$|^trailer$|^transfer-encoding$|^upgrade$|^content-length$|^accept-encoding$|^expect$|^range$|^if-range$|^x-original|^x-rewrite",
   ".adss",
   ".adss-new",
   ".claude/rules/adss-",
@@ -955,6 +964,7 @@
   "adss",
   "adss-",
   "adss-box-",
+  "adss-cred-proxy",
   "adss-gate",
   "adss-identity",
   "adss-mcp-hub",

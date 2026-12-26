@@ -33,7 +33,7 @@ from execution_control.agent_stop import StopControl
 from human_approval import reviewers
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
-from inspection_runtime.state_store import db, emit
+from inspection_runtime.state_store import db, emit, held_open
 from security_policies.redaction import redact_sensitive
 from . import network_egress
 from .other_tools import identities, vault
@@ -149,7 +149,8 @@ class Service:
 
     def same_target(self, other: "Service") -> bool:
         """Would a request that is already running go to the same place with the same secret?"""
-        return all(getattr(self, k) == getattr(other, k) for k in ("host", "port", "secret", "auth", "header", "prefix", "private", "ca_file", "via"))
+        where = lambda s: (s.host, s.port, s.secret, s.auth, s.header, s.prefix, s.private, s.ca_file, s.via)
+        return where(self) == where(other)
 
 
 def _segments(path: str, where: str, wild: bool = True) -> tuple[str, ...]:
@@ -380,6 +381,7 @@ class App:
         self.state, self.vault = ThreadPoolExecutor(1), ThreadPoolExecutor(32)
         with db(USE_SCHEMA):
             pass
+        self.keep = held_open()
 
     def _begin(self, agent: str) -> str:
         """Register the request. "" when that is not possible: it is refused then (default deny)."""

@@ -234,6 +234,28 @@ def test_the_kill_switch_stops_new_and_running_requests(make, upstream, monkeypa
     assert px("GET", "/api/api/ok", t).status == 403 and len(upstream.seen) == n
 
 
+def test_a_stop_is_confirmed_only_when_no_request_is_left(make, upstream):
+    """AGT-23: the proxy registers a request before it reads the switch, so the confirmation of a stop waits for it."""
+    px, t, stop = make(), make.token(), StopControl()
+    with socket.create_connection(("127.0.0.1", px.port)) as s:
+        s.sendall(f"GET /api/api/drip HTTP/1.1\r\nHost: x\r\nX-ADSS-Token: {t}\r\n\r\n".encode())
+        s.recv(100)
+        stop.kill("coder", "incident")
+        effect = stop.stop_effect("coder")
+        assert effect["verified"] is None and "凭证代理" in effect["left"][0]
+        effect = stop.confirm_stop("coder", 8)  # the proxy ends it, the client does not
+        assert effect["verified"] and not effect["left"]
+
+
+def test_a_request_that_cannot_be_registered_is_refused(make, upstream, monkeypatch):
+    import sqlite3
+
+    def broken(*a):
+        raise sqlite3.OperationalError("x")
+    monkeypatch.setattr(StopControl, "begin", broken)
+    assert make()("GET", "/api/api/ok", make.token()).status == 403 and not upstream.seen
+
+
 def test_an_unreadable_kill_switch_counts_as_on(make, upstream, monkeypatch):
     import sqlite3
 
