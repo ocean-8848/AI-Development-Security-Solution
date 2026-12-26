@@ -21,6 +21,8 @@
 | [product-risks.md](product-risks.md) | 2026-12-07 | 产品自身的风险和行业难点：检索范围、采用的事实、没有采用的数字 |
 | [agent-payments.md](agent-payments.md) | 2026-12-15 | 交易和支付 Agent：八个方向的评审结论、协议对照和无人值守的边界 |
 | [scenario-coverage.md](scenario-coverage.md) | 2026-12-26 | 12 个企业场景的覆盖情况、实测发现的 33 个缺陷和它们现在的状态、分阶段的建设方案 |
+| [gap-analysis-2026-12-26.md](gap-analysis-2026-12-26.md) | 2026-12-26 | 57 个候选差距的核对结果：误报的通过、四项平台服务、没有办法的场景、可用的开源工具和建议的顺序 |
+| [agentic-acceptance-2026-12-26.md](agentic-acceptance-2026-12-26.md) | 2026-12-26 | 智能体系统的安全验收和测评：现有方案、工具，ADSS 的补齐设计和分步 |
 | [axivow.md](axivow.md) | 2026-12-15 | Axivow 的源码对照：哪些设计值得采用，哪些不采用 |
 | [big-company-ai-security.md](big-company-ai-security.md) | 2026-12-26 | 腾讯、阿里、字节、微软的 AI 基础设施和安全能力，与本方案的差距和补充 |
 | [market-acquisitions.md](market-acquisitions.md) | 2026-12-08 | 2024 至 2026 年 AI 安全市场的主要并购事件 |
