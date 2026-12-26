@@ -1,7 +1,11 @@
-"""K25 check of a prototype or vibe-coded app before real data or users: open database rules, server keys in the browser, missing checks."""
+"""K25 check of a prototype or vibe-coded app before real data or users: open database rules, server keys in the browser, missing checks.
+
+Dangerous calls are seen by their name and within one line. Where a value comes from is not followed: a query or a page that is put together on one line and used on another passes,
+and so do the calls of a library that no rule names."""
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from inspection_runtime.data_types import printable
@@ -12,7 +16,8 @@ from security_policies.redaction import redact_sensitive
 
 # The coding standard also has these. By the CWE of the rule, because a company numbers its own rules
 SAME = {"V016": "CWE-79", "V017": "CWE-89", "V010": "secret", "V019": "secret"}
-SCRIPT = re.compile(r"(?is)<script\b[^>]*>(.*?)(?:</script|\Z)")
+PAGE = (".html", ".htm")
+SCRIPT, SCRIPT_END = re.compile(r"(?i)<script\b"), re.compile(r"(?i)</script")
 LONG = 2000  # characters in a line. Beyond it is a bundle: the rules need the square of the length, so they get it in pieces that end at a semicolon
 PIECE = re.compile(r".{500}[^;]{0,1500};?|.+")
 
@@ -45,11 +50,20 @@ def sql(schema: dict[str, str]) -> Found:
     return f
 
 
+def scripts(text: str) -> Iterator[tuple[int, str]]:
+    """(number, line) of the scripts of a page, in one pass: a page of nothing but `<script` must not take hours."""
+    at, n, counted = 0, 1, 0
+    while (m := SCRIPT.search(text, at)) and (start := text.find(">", m.end()) + 1):
+        at = end.start() if (end := SCRIPT_END.search(text, start)) else len(text)
+        n, counted = n + text.count("\n", counted, start), start
+        yield from enumerate(text[start:at].splitlines(), n)
+
+
 def standard(d: dict, text: str, rel: str, found: Found, whole) -> list:
-    """The coding standard on the same file, with its own severities: the answer of a model in a shell, eval, SQL or HTML. Without the lines that `found` already reports for the same reason."""
+    """The coding standard on the same file, with its own severities: known calls that put a value into a shell, eval, SQL or HTML, one line at a time. Without the lines that `found` already reports for the same reason."""
     lines, name = list(enumerate(text.splitlines(), 1)), rel
-    if rel.endswith(".html"):  # the standard has no language for a page. Its scripts are JavaScript; the text around them is not code
-        lines, name = [(n, t) for m in SCRIPT.finditer(text) for n, t in enumerate(m[1].splitlines(), text.count("\n", 0, m.start(1)) + 1)], f"{rel}.js"
+    if rel.lower().endswith(PAGE):  # the standard has no language for a page. Its scripts are JavaScript; the text around them is not code
+        lines, name = list(scripts(text)), f"{rel}.js"
     language = coding_rules.language(d, name)
     if not language:
         return []
@@ -67,7 +81,7 @@ def standard(d: dict, text: str, rel: str, found: Found, whole) -> list:
 def check(path: Path, a=None) -> tuple[Found, list[str]]:
     f, schema, n, bundles, d = Found(), {}, 0, 0, coding_rules.load()
     root = path if path.is_dir() else path.parent
-    for p in files(path, "*.sql", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.py", "*.rules", "*.rules.json", ".env",
+    for p in files(path, "*.sql", "*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.vue", "*.svelte", "*.html", "*.htm", "*.py", "*.rules", "*.rules.json", ".env",
                    ".env.*", "*.env", *(g for gs in d["languages"].values() for g in gs), limit=20_000):
         rel = p.relative_to(root).as_posix()
         if p.name.endswith((".example", ".sample", ".template")):
@@ -87,7 +101,7 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
     if not any(p.name == ".gitignore" and ".env" in p.read_text("utf-8", "replace") for p in [root / ".gitignore"] if p.exists()) and path.is_dir():
         f.add("V021", LOW, ".gitignore 没有排除 .env", ".gitignore", "", "PDL-07")
     return f, [f"检查了 {n} 个文件", *(x for x in (coding_rules.label(d), coding_rules.notice(d), f"{bundles} 个文件有很长的行，例如打包后的代码。编码规范分段检查了它们，可能漏掉跨段的写法" if bundles else "") if x),
-               "这个检查找常见的错误，不能代替越权测试：用两个账号互相访问对方的数据"]
+               "只看单行中已知的危险调用，不跟踪数据从哪里来：分几行拼好再执行的内容看不到，要由人看", "这个检查找常见的错误，不能代替越权测试：用两个账号互相访问对方的数据"]
 
 
 def arguments(p) -> None:

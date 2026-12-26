@@ -42,10 +42,13 @@ rules:
       python: {bad: 'subprocess.run(f"convert {name} out.png", shell=True)', good: 'subprocess.run(["convert", "--", name, "out.png"], check=True)'}
       javascript: {bad: 'exec(`convert ${name} out.png`)', good: 'execFile("convert", ["--", name, "out.png"])'}
     checks:
-      - {lang: python, severity: high, code: true, pattern: '\bos\.(system|popen)\(|\bsubprocess\.\w+\(.*shell\s*=\s*True|^\s*shell\s*=\s*True'}
-      - {lang: python, severity: medium, code: true, pattern: '(?<![\w.])(eval|exec)\('}
+      - {lang: python, severity: high, code: true, pattern: '\bos\.(system|popen)\(|\bfrom\s+os\s+import\s+[\w\s,(]*\b(system|popen)\b|\bshell\s*=\s*(True|1)\b|\bcreate_subprocess_shell\(|\bsubprocess\.get(status)?output\('}
+      - {lang: python, severity: high, pattern: '\[\s*["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*["'']-\w*c["'']\s*,\s*[A-Za-z_]'}
+      - {lang: python, severity: medium, code: true, pattern: '(?<![\w.])(?<!def )(eval|exec)\s*\(|\brender_template_string\(\s*[A-Za-z_]'}
       - {lang: javascript, severity: high, pattern: '(?<![\w.])(child_process\.)?exec(Sync)?\(\s*(`[^`]*\$\{|["''].*["'']\s*\+)'}
-      - {lang: javascript, severity: medium, code: true, pattern: '(?<![\w.])eval\(|new Function\('}
+      # 中：看得到交给 Shell 或 eval 的是变量，看不到它从哪里来。/a/.exec(x) 是正则表达式，不算
+      - {lang: javascript, severity: medium, code: true, pattern: '(?<![\w.])(?<!function )(window\.|globalThis\.)?eval\(|(?<![\w.])(?<!function )Function\(|\bvm\.runIn\w+\(|\bshell\s*:\s*true\b'}
+      - {lang: javascript, severity: medium, pattern: '((?<![\w.])(?<!function )exec(?!\([^()]*\)\s*\{)|\bexecSync|\b(cp|child_process|childProcess)\.exec|child_process["'']\)\.exec)\(\s*([A-Za-z_$][\w$.]*\s*[,)]|`[^`]*\$\{)|\[\s*["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*\[?\s*["'']-\w*c["'']\s*,\s*[A-Za-z_$`]|["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*\[\s*["'']-\w*c["'']\s*,\s*[A-Za-z_$`]'}
       - {lang: java, severity: high, pattern: 'getRuntime\(\)\.exec\(.*\+'}
 
   - id: CS03
@@ -102,9 +105,12 @@ rules:
     cwe: CWE-327
     rule: 令牌和验证码用密码学安全的随机数。口令用 argon2 或 bcrypt 保存。不自己设计加密，不用 MD5、SHA-1 和 ECB。
     checks:
-      - {lang: python, severity: medium, code: true, pattern: '\bhashlib\.(md5|sha1)\(|\bMODE_ECB\b'}
-      - {lang: python, severity: high, code: true, pattern: '(?i)(token|secret|passw|otp|session).*=.*(?<!\w)random\.(choice|choices|randint|random|randrange)\('}
-      - {lang: javascript, severity: high, code: true, pattern: '(?i)(token|secret|passw|otp|session).*=.*Math\.random\('}
+      - {lang: python, severity: medium, code: true, pattern: '^(?!.*((?i:\be_?tag)|usedforsecurity\s*=\s*False)).*\bhashlib\.(md5|sha1)\(|\bMODE_ECB\b'}
+      - {lang: python, severity: high, code: true, pattern: '(?i)(token|secret|passw|otp|session(?!\s*[\[.])).*=.*(?<!\w)random\.(choice|choices|randint|random|randrange)\('}
+      - {lang: javascript, severity: high, code: true, pattern: '(?i)(token|secret|passw|otp|session(?!\s*[\[.])).*=.*Math\.random\('}
+      # 会话中的字段名在引号里，所以单独写。session['quiz'] 这样的普通内容不算
+      - {lang: python, severity: high, pattern: '(?i)session\[\s*["''][\w-]*(token|secret|passw|otp|csrf|nonce|key|id)[\w-]*["'']\s*\]\s*=.*(?<!\w)random\.(choice|choices|randint|random|randrange)\('}
+      - {lang: javascript, severity: high, pattern: '(?i)session\[\s*["''][\w-]*(token|secret|passw|otp|csrf|nonce|key|id)[\w-]*["'']\s*\]\s*=.*Math\.random\('}
       - {lang: java, severity: medium, pattern: 'getInstance\(\s*"(MD5|SHA-?1|DES|AES/ECB[^"]*)"'}
 
   - id: CS10
@@ -112,8 +118,8 @@ rules:
     cwe: CWE-79
     rule: 用框架的默认转义输出页面内容。用户内容和模型输出不当作 HTML 插入；确实需要时先用净化库处理。
     checks:
-      - {lang: javascript, severity: medium, code: true, pattern: 'dangerouslySetInnerHTML|\bv-html=|\.innerHTML\s*=(?!=)|\{@html'}
-      - {lang: python, severity: medium, code: true, pattern: '\bmark_safe\(|\bMarkup\(|autoescape\s*=\s*False'}
+      - {lang: javascript, severity: medium, code: true, pattern: 'dangerouslySetInnerHTML|\bv-html=|\.(inner|outer)HTML\s*\+?=(?!=)|\{@html|:innerHTML=|\.insertAdjacentHTML\([^,]*,\s*(?!["''][^"'']*["'']\s*\))|\bdocument\.write(ln)?\(\s*[A-Za-z_$`]|\$\([^()]*\)\.html\(\s*[A-Za-z_$`]'}
+      - {lang: python, severity: medium, code: true, pattern: '\bmark_safe\(|\bMarkup\(|autoescape\s*=\s*False|\.markdown\(\s*[A-Za-z_][\w.]*\s*,.*\bunsafe_allow_html\s*=\s*True'}
 
   - id: CS11
     title: 日志和报错不泄露数据

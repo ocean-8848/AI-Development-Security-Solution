@@ -10,6 +10,7 @@ import io
 import json
 import re
 import shutil
+import sys
 import tempfile
 import time
 import zipfile
@@ -26,7 +27,7 @@ from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.redaction import redact_sensitive
 from security_policies.text_security import near
-from .component_scan import NOT_JUDGED, scan_path
+from .component_scan import NOT_JUDGED, by_rules, scan_path
 from .other_tools import assets, isolation
 from .quarantined_install import SKILL_DIRS, lock_load, lock_put
 
@@ -424,13 +425,14 @@ def due(at: float | None = None) -> list[dict]:
     return out
 
 
-def rescan(llm: str = "off") -> list[dict]:
+def rescan(llm: str = "off") -> tuple[list[dict], list[str]]:
     """New rules find old problems. A component that is now rejected is revoked at once. All of them carry the number of this scan: it is one decision of a rule,
-    and not somebody who stops much in a few minutes (UC-39)."""
+    and not somebody who stops much in a few minutes (UC-39).
+    Returns what was revoked, and the names of what stays although a person should look: a finding below HIGH, or a scan that did not see everything."""
     scan = new_id("SCAN")
     with db(SCHEMA) as c:
         live = rows(c.execute("SELECT * FROM reg WHERE state='published'"))
-    out = []
+    out, look = [], []
     for r in live:
         with tempfile.TemporaryDirectory() as d:
             unpack(_data(r["digest"]), Path(d))
@@ -438,8 +440,10 @@ def rescan(llm: str = "off") -> list[dict]:
         if any(f.severity >= Severity.HIGH for f in rep.findings):
             revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})), scan)
             out.append({"name": r["name"], "version": r["version"], "rules": sorted({f.rule for f in rep.findings})})
+        elif rep.findings or by_rules(rep).gaps:
+            look.append(f"{r['name']} {r['version']}")
     emit("registry_rescan", "registry", scan=scan, looked=len(live), revoked=len(out), account=reviewers.account())
-    return out
+    return out, look
 
 
 def listing() -> list[dict]:
@@ -528,8 +532,10 @@ def arguments(p) -> None:
         elif a.action == "sync":
             print("\n".join(sync()) or "没有需要移除的组件")
         elif a.action == "rescan":
-            bad = rescan()
-            print(json.dumps(bad, ensure_ascii=False) if bad else f"规则没有发现新的问题。{NOT_JUDGED}")
+            bad, look = rescan()
+            print(json.dumps(bad, ensure_ascii=False) if bad else f"没有组件被规则拒绝（只看 HIGH 及以上）。{NOT_JUDGED}")
+            if look:
+                print(f"{len(look)} 个组件有 HIGH 以下的发现，或者没有查完，请人查看：{'、'.join(look)}", file=sys.stderr if bad else sys.stdout)
             return 2 if bad else 0
         elif a.action == "bom":
             print(json.dumps(bom(), ensure_ascii=False, indent=2))

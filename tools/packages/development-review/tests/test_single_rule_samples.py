@@ -76,3 +76,76 @@ def test_a_bundle_in_one_line_is_read_in_pieces(tmp_path):
     ("lib/k.py", 'KEY = os.environ["OPENAI_API_KEY"]\nTOKEN = "<从密钥管理服务读取>"\n')])
 def test_an_ordinary_prototype_still_passes(tmp_path, name, text):
     assert proto(tmp_path, name, text) == []
+
+
+@pytest.mark.parametrize("name,line", [
+    ("run.js", "exec(answer);"), ("run.js", "window.eval(answer);"), ("run.js", "execSync(answer);"), ("run.js", "cp.exec(answer);"), ("run.js", "require('child_process').execSync(`sh ${answer}`);"),
+    ("run.js", "spawn(answer, {shell: true});"), ("run.js", "spawn('sh', ['-c', answer]);"), ("run.js", "Function(answer)();"), ("run.js", "vm.runInNewContext(answer);"), ("run.js", "el.innerHTML += answer;"),
+    ("run.js", "el.outerHTML = answer;"), ("run.js", "el.insertAdjacentHTML('beforeend', answer);"), ("run.js", "document.write(answer);"), ("run.js", "$('#x').html(answer);"),
+    ("app.py", "run(answer, shell=True)"), ("app.py", "from os import path, system"), ("app.py", "subprocess.run(['bash', '-c', answer])"), ("app.py", "subprocess.getoutput(answer)"),
+    ("app.py", "await asyncio.create_subprocess_shell(answer)"), ("app.py", "subprocess.run(answer, shell=1)"), ("app.py", "exec (answer)"), ("app.py", "render_template_string(answer)"),
+    ("app.py", "st.markdown(answer, unsafe_allow_html=True)"), ("page.html", "<p>{{ answer|safe }}</p>"), ("page.htm", "<script>eval(answer)</script>")])
+def test_other_plain_forms_of_a_dangerous_call(tmp_path, name, line):
+    assert [x[3] for x in proto(tmp_path, name, f"\n{line}\n")] == [2]
+
+
+def test_the_result_says_what_it_does_not_follow(tmp_path):
+    assert proto(tmp_path, "app.py", 'sql = f"SELECT {answer}"\ndb.execute(sql)\n') == []
+    assert any("不跟踪数据" in n for n in prototype_checks.check(tmp_path)[1])
+
+
+# Login code as the documentation of each framework shows it
+LOGINS = {
+    "src/Login.vue": """<script setup>
+const password = ref('')
+const form = reactive({password: formData.password})
+async function login() {
+  const data = await api.post('/login', {username: name.value, password: password.value})
+  const access_token = data.access_token
+  this.password = password;
+  child.exec(cmd => cmd)
+  if (el.innerHTML == x) return
+}
+</script>
+<style>
+#password:focus-visible { outline: none }
+</style>
+""",
+    "api/main.py": """from fastapi import Depends
+@app.post("/token")
+async def login(form: OAuth2PasswordRequestForm = Depends()):
+    access_token = create_access_token(form.username)
+    user = authenticate(username=form.username, password=form.password)
+    return {'access_token': access_token, 'token_type': 'bearer'}
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/app")
+""",
+    "web/app.py": """import hashlib, random
+etag = hashlib.md5(body).hexdigest()
+digest = hashlib.sha1(body, usedforsecurity=False)
+session['quiz'] = random.choice(QUIZZES)
+def exec(self): pass
+""",
+    "src/a.js": "class A {\n  exec(cmd) { }\n  exec(cmd, done) {\n  }\n}\n",
+    "tests/test_login.py": """def test_login(client):
+    assert client.post('/login', json={'username': 'ann', 'password': 'password123'}).status_code == 200
+""",
+    "src/i18n/en.json.ts": 'export default {"password": "Password is required"}\n'}
+
+
+@pytest.mark.parametrize("name", LOGINS)
+def test_an_ordinary_login_passes(tmp_path, name):
+    assert proto(tmp_path, name, LOGINS[name]) == []
+
+
+@pytest.mark.parametrize("name,line,rule", [
+    ("a.py", "session['token'] = random.choice(ALL)", "CS09"), ("a.py", "session_id = random.randint(1, 9)", "CS09"), ("a.py", "sign = hashlib.md5(password)", "CS09"),
+    ("a.py", "URL = 'postgresql://app:Tr0ub4dor-3x@db.corp.internal/app'", "SEC-url_password"), ("a.py", "password = 'Tr0ub4dor-and-3'", "SEC-assigned_secret")])
+def test_a_real_one_is_still_found(tmp_path, name, line, rule):
+    assert rule in [x[0] for x in proto(tmp_path, name, line + "\n")]
+
+
+def test_a_page_of_open_tags_takes_no_time(tmp_path):
+    start = time.monotonic()
+    proto(tmp_path, "a.html", "<script " * 200_000)
+    proto(tmp_path / "b", "b.html", "<script></script>\n" * 100_000)
+    assert time.monotonic() - start < 20
