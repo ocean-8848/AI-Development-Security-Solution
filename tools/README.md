@@ -13,7 +13,7 @@
 | 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit`、`mr-audit` |
 | 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
 | 运行时 | `modelgw`、`gate`、`approvals`、`mcphub`、`gateplug`、`guard`、`guard-hooks`、`contentpolicy`、`intent`、`rag`、`dlp`、`secrets`、`id`、`oidc`、`sandbox`、`egress`、`cred-proxy` |
-| 配置检查 | `baseline`、`code-standard`、`deploy-check`、`ai-vuln`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
+| 配置检查 | `baseline`、`code-standard`、`posture`、`deploy-check`、`ai-vuln`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
 | 观测和响应 | `siem`、`respond`、`console` |
 
 ### 组件、命令和模块
@@ -34,7 +34,7 @@
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
 | K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
-| K12 | 身份与短期凭证 | `id` | `agentrisk.py`、`identity.py` |
+| K12 | 身份与短期凭证 | `id`、`oidc` | `agentrisk.py`、`identity.py`、`oidc.py` |
 | K13 | 研发 Agent 基线管理 | `baseline`、`code-standard` | `baseline.py`、`codestd.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
 | K15 | 出站控制与终端检测 | `egress`、`cred-proxy` | `credproxy.py`、`egress.py` |
@@ -48,7 +48,7 @@
 | K23 | AI 变更闸门 | `pr-gate` | `prgate.py` |
 | K24 | 设计评审助手 | `design-review` | `design.py` |
 | K25 | 原型与生成应用检查 | `proto-check` | `proto.py` |
-| K26 | AI 部署与行为基线检查 | `deploy-check`、`ai-vuln`、`behaviour` | `aivuln.py`、`deploy.py` |
+| K26 | AI 部署与行为基线检查 | `posture`、`deploy-check`、`ai-vuln`、`behaviour` | `aivuln.py`、`deploy.py`、`posture.py` |
 | K27 | 工作流编排审计 | `workflow-check` | `workflow.py` |
 | K28 | 外部 Agent 准入 | `agent-admit` | `admission.py` |
 | K29 | AI 网关配置审计 | `gateway-check` | `gwaudit.py`、`relayprobe.py` |
@@ -262,6 +262,17 @@ uv run adss cred-proxy serve examples/credproxy.yaml
 ```
 
 Agent 只有短期令牌。代理核对方法和路径，再从密钥库取出 GitHub 令牌或 API Key，加到请求中。`git` 和 `gh` 的设置写在示例文件中。
+
+## 给一个团队试点
+
+- **不需要部署的只读检查**，十分钟可以试一次：
+
+```bash
+uv run adss posture <仓库>                         # 部署文件和 AI 网关配置，不联网，默认只报告
+uv run adss posture <仓库> --out <报告目录>          # HTML、SARIF、GitLab 和 JSON
+```
+
+- **多人网关、审批网页、公司登录和凭证代理**：Docker Compose 文件、配置和四周安排在 [deploy/pilot/](deploy/pilot/README.md)。
 
 ## AI 组件的已知漏洞
 

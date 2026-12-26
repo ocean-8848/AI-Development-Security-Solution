@@ -139,7 +139,7 @@ flowchart TB
 | K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `baseline` |
 | K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `runtime` |
 | K32 | [云端研发环境检查](P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `cloud-check` |
-| K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `deploy-check`、`ai-vuln`、`behaviour` |
+| K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `posture`、`deploy-check`、`ai-vuln`、`behaviour` |
 | K27 | [工作流编排审计](P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `workflow-check` |
 | K29 | [AI 网关配置审计](P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | 准入 | `gateway-check` |
 
