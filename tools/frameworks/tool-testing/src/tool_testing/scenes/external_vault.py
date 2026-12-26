@@ -19,6 +19,7 @@ from inspection_runtime.state_store import Audit
 from tool_testing.https_service import certificate
 
 VALUE = "value+in/vault-0001"
+TOKEN = "approle-token-000"  # then the number of the login. Long, because nowhere() also reads random bytes
 
 
 def events(name):
@@ -112,7 +113,7 @@ class Fake(BaseHTTPRequestHandler):
         status, out, head = 200, {}, {}
         if self.path.endswith("/login"):
             s.logins += 1
-            out = {"auth": {"client_token": f"t{s.logins}", "lease_duration": s.lease}}
+            out = {"auth": {"client_token": f"{TOKEN}{s.logins}", "lease_duration": s.lease}}
             status = 200 if json.loads(body) == {"role_id": "r", "secret_id": "sid"} else 400
         elif self.headers.get("X-Vault-Token") not in s.good:
             status, out = 403, {"errors": ["permission denied"]}
@@ -137,7 +138,7 @@ def fake(tmp_path):
     s = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     s.daemon_threads = True
     s.handle_error = lambda *a: None
-    s.seen, s.logins, s.lease, s.good, s.answer, s.delay = [], 0, 3600, {"tok-1", "t1", "t2"}, None, 0
+    s.seen, s.logins, s.lease, s.good, s.answer, s.delay = [], 0, 3600, {"tok-1", f"{TOKEN}1", f"{TOKEN}2"}, None, 0
     s.data, s.version, s.made, s.cert, s.folder = {"token": VALUE}, 1, "2026-01-02T03:04:05.123456789Z", cert, folder
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)

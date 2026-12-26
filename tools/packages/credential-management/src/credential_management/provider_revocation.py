@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from human_approval import reviewers
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import emit, now_iso
-from . import credential_vault
+from . import credential_vault, key_matching
 from .secret_errors import BackendError, SecretError
 
 # In the code on purpose: who could choose the address would receive the admin key.
@@ -41,11 +41,12 @@ class State:
     last_used: str
     status: str
     ended: bool     # for good
+    hint: str       # the first and last characters of the value, as the provider shows them
 
 
 def _target(upstream: str) -> tuple[str, str, str]:
     for who, form in NUMBER.items():
-        if m := form.fullmatch(upstream or ""):
+        if (m := form.fullmatch(upstream or "")) and key_matching.number(upstream):  # only then a number at two values is noticed
             return who, m[1], m[2]
     raise SecretError("登记的提供方编号不能用于自动吊销（可能没有登记）。OpenAI 写成 proj_…/key_…，Anthropic 写成 apikey_…。其他提供方：在控制台吊销，再运行 confirm-revocation")
 
@@ -123,9 +124,10 @@ def _read(http, who: str, project: str, key: str) -> State:
     part = lambda name: out[name] if isinstance(out.get(name), dict) else {}
     text = lambda x: printable(x, 120) if isinstance(x, str) and x else "没有给出"
     if who == "anthropic":  # it does not say when a key was used
-        return State(text(out.get("name")), text(part("scope").get("workspace_id") or part("scope").get("type")), text(out.get("key_type")), "没有给出", status, status == "archived")
+        hint = text(out.get("partial_key_hint"))
+        return State(text(out.get("name")), text(part("scope").get("workspace_id") or part("scope").get("type")), text(out.get("key_type")), "没有给出", status, status == "archived", hint)
     used, gone = (x if type(x) is int and 0 < x < 1e11 else 0 for x in (out.get("last_used_at"), out.get("deleted_at")))
-    return State(text(out.get("name")), project, text(part("owner").get("type")), now_iso(used)[:16] + " UTC" if used else "没有给出", status, status == "inactive" and gone > 0)
+    return State(text(out.get("name")), project, text(part("owner").get("type")), now_iso(used)[:16] + " UTC" if used else "没有给出", status, status == "inactive" and gone > 0, text(out.get("redacted_value")))
 
 
 def _end(http, who: str, project: str, key: str) -> None:
@@ -140,18 +142,22 @@ def revoke(item: str) -> str:
     key ended for good, else the reason why this is not known; then it stays in the list of open revocations. `item`: a number of that list, or the name of a disabled entry."""
     reviewers.here("在提供方吊销密钥", *credential_vault.REVOKERS)
     old = credential_vault.revocation(item)
+    if old["doubt"]:  # it could end a healthy key, and report the leaked one as revoked
+        raise SecretError(f"{old['doubt']}。没有联系提供方。在提供方控制台按值的首尾找到这个密钥并吊销，再运行 confirm-revocation {item}")
     who, project, key = _target(old["upstream"])
     with _http(who, _admin_key(who)) as http:
         now = _read(http, who, project, key)
-        print(f"条目 {old['name']}，提供方 {who}\n  名称 {now.name}\n  编号 {key.partition('_')[0]}_…{key[-4:]}\n  项目或工作区 {now.place}\n  类型 {now.kind}\n  最后使用 {now.last_used}\n  状态 {now.status}")
+        print(f"条目 {old['name']}，提供方 {who}\n  名称 {now.name}\n  值的首尾 {now.hint}\n  编号 {key.partition('_')[0]}_…{key[-4:]}\n  项目或工作区 {now.place}\n  类型 {now.kind}\n  最后使用 {now.last_used}\n  状态 {now.status}")
         if old["used_by"]:
             print(f"  注意：正在使用的条目 {'、'.join(old['used_by'])} 是同一个密钥，吊销后也会失效")
         for p in old["places"]:
             print(f"  使用位置 {p['id']}  {p['name']}  {p['platform']}  {p['purpose']}  负责人 {p['owner']}")
-        if now.ended:  # an earlier call whose answer was lost, or somebody did it in the console
+        if now.ended:  # an earlier call whose answer was lost, or somebody did it in the console. Or the number is the one of an older key: only a person can see that
+            if not reviewers.human_confirms(item, "提供方显示这个密钥已经吊销。对照名称和值的首尾：它是要吊销的那个密钥时才确认。编号写错时，泄露的密钥仍然有效。"):
+                raise SecretError("没有得到终端前的人确认，没有记为已吊销")
             credential_vault.confirm_revoked(credential_vault.begin_revocation(item, old["upstream"]), "provider")
             return ""
-        if not reviewers.human_confirms(item, "吊销后不能恢复，使用它的程序会立即失败。"):
+        if not reviewers.human_confirms(item, "对照名称和值的首尾，确认它是要吊销的那个密钥。吊销后不能恢复，使用它的程序会立即失败。"):
             raise SecretError("没有得到终端前的人确认，没有吊销")
         number = credential_vault.begin_revocation(item, old["upstream"])  # before the call: whatever happens to this program, the work is on the list
         try:

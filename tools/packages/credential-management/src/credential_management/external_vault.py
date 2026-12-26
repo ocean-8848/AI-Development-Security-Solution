@@ -22,9 +22,17 @@ from inspection_runtime import config_files
 from inspection_runtime.data_types import home, printable
 from .secret_errors import BackendError
 
-MAX_ANSWER = 1_000_000
+MAX_ANSWER, MAX_NUMBER = 1_000_000, 2**53
 RELOGIN = 5.0        # seconds: a refusal within this time after a login is about the policy, not about an old token
 PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
+
+
+def is_text(value: object) -> bool:
+    """JSON can hold half of a character, which no other program can receive and no fingerprint can be made of."""
+    try:
+        return isinstance(value, str) and bool(value.strip().encode())
+    except UnicodeEncodeError:
+        return False
 
 
 def config_file() -> Path:
@@ -133,7 +141,7 @@ class Client:
             self.token = ""
             status, out = self._ask("POST", f"/v1/auth/{self.cfg.mount}/login", body={"role_id": self.cfg.role_id, "secret_id": self._file(self.cfg.secret_id_file)})
             auth = out.get("auth")
-            if status != 200 or not isinstance(auth, dict) or not isinstance(auth.get("client_token"), str) or not isinstance(auth.get("lease_duration"), int):
+            if status != 200 or not isinstance(auth, dict) or not isinstance(auth.get("client_token"), str) or not re.fullmatch(r"[\x21-\x7e]{1,4096}", auth["client_token"]) or type(auth.get("lease_duration")) is not int or not 0 <= auth["lease_duration"] < MAX_NUMBER:
                 raise BackendError(f"Vault 拒绝了 AppRole 登录（{status}）")
             self.token, self.since, self.until = auth["client_token"], now, now + (auth["lease_duration"] * 2 / 3 or 3600)
             return self.token
@@ -150,9 +158,9 @@ class Client:
             data, meta = out["data"]["data"], out["data"]["metadata"]
             version, made = meta["version"], datetime.fromisoformat(re.sub(r"\.\d+", "", meta["created_time"])).timestamp()
             value = data[field]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             raise BackendError("Vault 的条目中没有这个字段，或挂载点不是 KV v2") from None
-        if not isinstance(value, str) or not value or not isinstance(version, int) or meta.get("destroyed") or meta.get("deletion_time"):
+        if not is_text(value) or type(version) is not int or not 0 < version < MAX_NUMBER or meta.get("destroyed") or meta.get("deletion_time"):
             raise BackendError("Vault 中的值为空、不是文字，或已删除")
         return value, version, made
 

@@ -133,10 +133,10 @@ def reconcile(path: Path, tolerance: float = 0.1, floor: int = 1000) -> list[dic
 
     Tokens that the provider charged and the gateway did not see mean a stolen key or a way around the gateway (IAM-22).
     """
-    from . import credential_vault
+    from . import credential_vault, key_matching
     from inspection_runtime.state_store import Audit, emit
     stored = credential_vault.listing()
-    ids = {s["upstream"]: s["name"] for s in [*stored, *credential_vault.retired()] if s.get("upstream")}
+    ids = {s["upstream"].removesuffix(key_matching.UNSURE): s["name"] for s in [*stored, *credential_vault.retired()] if s.get("upstream")}
     names = {s["name"] for s in stored}
     billed, seen = defaultdict(int), defaultdict(int)
     with Path(path).open(encoding="utf-8-sig", newline="") as fh:

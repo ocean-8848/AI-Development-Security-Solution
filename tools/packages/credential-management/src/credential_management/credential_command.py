@@ -68,6 +68,18 @@ def _revoke(a) -> int:
     return 2 if why else 0
 
 
+def _add_place(a) -> int:
+    pid = credential_vault.add_place(a.name, a.platform, a.purpose, a.owner)
+    print(f"已登记 {pid}")
+    if any(p["id"] == pid for p in credential_vault.places(waiting=True)):
+        print("这个条目的密钥已经吊销或开始吊销，这个位置列为等待更换：credential-management places --open")
+    elif credential_vault.had_another_key(a.name):
+        print("这个条目换过密钥。以前的吊销没有跟踪这个位置：现在核对它用的是不是新值，不是就更换")
+    if next(s["state"] for s in credential_vault.listing() if s["name"] == a.name) == "disabled" and not any(p["id"] == pid for p in credential_vault.places(waiting=True)):
+        print("这个条目已停用。开始吊销，或确认吊销后，这个位置列为等待更换")
+    return 0
+
+
 def _places(a) -> int:
     found = [p for p in credential_vault.places(waiting=a.open) if a.key in (None, p["name"]) and (not a.platform or a.platform.lower() == p["platform"].lower())]
     for p in found:
@@ -82,7 +94,7 @@ def _pending() -> int:
     for s in credential_vault.unrevoked():
         print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}")
     for s in credential_vault.ended_in_use():
-        print(f"{s['name']}  还在使用，但它的密钥已停用、泄露或吊销（可能登记在别的条目中）。写入新值{'，再运行 link-external' if s['external'] else ''}")
+        print(f"{s['name']}  还在使用，但它的值或提供方编号属于已停用、泄露或吊销的密钥（可能登记在别的条目中）。写入新值；确定只是编号写错时，改正编号{'。两者都用 link-external 登记' if s['external'] else ''}")
     if n := len(credential_vault.places(waiting=True)):
         print(f"吊销后还有 {n} 处使用位置没有确认更换：credential-management places --open")
     return 0
@@ -107,7 +119,7 @@ def arguments(p) -> None:
     x.add_argument("name"), reviewers.by_option(x)
     s.add_parser("pending-revocations", help="等待在提供方吊销的旧值")
     x = s.add_parser("confirm-revocation", help="确认旧值已在提供方吊销")
-    x.add_argument("id"), reviewers.by_option(x)
+    x.add_argument("id", help="pending-revocations 中的编号，或已停用条目的名称"), reviewers.by_option(x)
     x = s.add_parser("purge-tenant", help="删除一个客户的全部密钥")
     x.add_argument("tenant"), reviewers.by_option(x)
     s.add_parser("overdue")
@@ -146,7 +158,7 @@ def arguments(p) -> None:
         elif a.action == "places":
             return _places(a)
         elif a.action == "add-place":
-            print(f"已登记 {credential_vault.add_place(a.name, a.platform, a.purpose, a.owner)}")
+            return _add_place(a)
         elif a.action == "confirm-place":
             credential_vault.confirm_place(a.id)
         elif a.action == "remove-place":

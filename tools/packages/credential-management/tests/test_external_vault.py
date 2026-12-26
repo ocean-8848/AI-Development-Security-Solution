@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from credential_management import application_key_audit, credential_vault, external_vault
+from credential_management import application_key_audit, credential_vault, external_vault, provider_revocation
 from credential_management.credential_vault import SecretError
 from human_approval import reviewers
 from inspection_runtime.data_types import home
 from inspection_runtime.state_store import Audit, db
 from tool_testing.https_service import certificate
 from tool_testing.people import signed_out, somebody
-from tool_testing.scenes.external_vault import VALUE, configure, events, fake, link, nowhere, secret_file, vault  # noqa: F401  (fake and vault are fixtures)
+from tool_testing.scenes.external_vault import TOKEN, VALUE, configure, events, fake, link, nowhere, secret_file, vault  # noqa: F401  (fake and vault are fixtures)
 
 
 # ---------- the same rules as for a local entry ----------
@@ -181,7 +181,7 @@ def test_a_local_entry_that_moves_after_its_revocation_began_adds_no_second_item
 
 def test_an_external_entry_with_a_key_that_ended_under_another_name(fake):
     link(upstream="proj_a/key_Same")
-    credential_vault.put("k", "local-value-1", ["bot"], upstream="proj_a/key_Same")
+    credential_vault.put("k", VALUE, ["bot"], upstream="proj_a/key_Same")
     credential_vault.put("k", "local-value-2", ["bot"])
     credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
     in_use = lambda: [s["name"] for s in credential_vault.ended_in_use()]
@@ -213,7 +213,7 @@ def test_the_mark_of_an_ended_key_goes_when_the_entry_gets_a_new_value_from_vaul
         link(upstream="proj_a/key_Same")
     else:
         credential_vault.put("gh/bot", "local-value-1", ["bot"], upstream="proj_a/key_Same")
-    ended_elsewhere()
+    ended_elsewhere(value=VALUE if external else "local-value-1")
     assert [s["name"] for s in credential_vault.ended_in_use()] == ["gh/bot"]
     if begun:
         credential_vault.disable("gh/bot", "leak")
@@ -342,7 +342,7 @@ def test_an_answer_that_was_overtaken_changes_nothing(fake, monkeypatch):
 
 def test_check_external_names_a_dead_key_that_is_in_use(fake, person):
     link(upstream="proj_a/key_Same")
-    ended_elsewhere()
+    ended_elsewhere(value=VALUE)
     code, out = person("credential-management", "check-external")
     assert code == 2 and "吊销" in out and "正常" not in out
 
@@ -432,6 +432,63 @@ def test_a_path_cannot_leave_the_mount(fake, path):
     assert not fake.seen
 
 
+@pytest.mark.parametrize("data, meta", [({"token": "abc\ud800def-secret"}, {}), ({"token": " \n"}, {}), ({"token": VALUE}, {"version": True}), ({"token": VALUE}, {"version": 2**80}),
+                                        ({"token": VALUE}, {"created_time": "0001-01-01T00:00:00"})])
+def test_an_answer_that_cannot_be_stored_is_a_wrong_answer(fake, person, data, meta):
+    link()
+    link("gh/second")
+    fake.answer = (200, {"data": {"data": data, "metadata": META | meta}}, {})
+    with pytest.raises(external_vault.BackendError):
+        credential_vault.lease("gh/bot", "bot")
+    with db() as c:
+        assert c.execute("SELECT state FROM leases").fetchone()[0] == "failed" and events("secret_backend_failed")
+    code, out = person("credential-management", "check-external")
+    assert code == 2 and "gh/second" in out and "2 个问题" in out  # the next entries are still looked at
+
+
+def test_a_login_token_that_is_no_token_is_refused(fake, monkeypatch):
+    configure(fake.url, fake.cert, fake.approle)
+    for token, lease in (("abc\ud800", 1), ("two words", 1), ("", 1), (None, 1), ("a-good-token", 10**400), ("a-good-token", -1)):
+        monkeypatch.setattr(external_vault.Client, "_ask", lambda *a, **k: (200, {"auth": {"client_token": token, "lease_duration": lease}}))
+        with pytest.raises(external_vault.BackendError, match="AppRole"):
+            link()
+
+
+# ---------- the number belongs to one value ----------
+
+def test_the_same_link_command_after_a_rotation_does_not_take_the_old_number(fake):
+    link(upstream="proj_a/key_Old")
+    newer(fake)
+    with pytest.raises(SecretError, match="自己的编号"):
+        link(upstream="proj_a/key_Old")
+    link(upstream="proj_a/key_New")
+    assert [r["upstream"] for r in credential_vault.retired()] == ["proj_a/key_Old"]
+
+
+@pytest.mark.parametrize("by", ["nothing", "lease", "link", "the same command twice"])
+def test_a_number_from_before_fingerprints_is_not_revoked_without_a_person(fake, monkeypatch, by):
+    """Vault may have had another value in the meantime: the number can be the one of an older key."""
+    link(upstream="proj_a/key_Old")
+    before_fingerprints()
+    newer(fake)
+    if by == "lease":
+        credential_vault.lease("gh/bot", "bot")
+    for _ in range({"link": 1, "the same command twice": 2}.get(by, 0)):
+        link(upstream="proj_a/key_Old")
+    credential_vault.disable("gh/bot", "leak")
+    monkeypatch.setattr(provider_revocation, "_http", lambda *a: 1 / 0)
+    with pytest.raises(SecretError, match="没有保存值的指纹"):
+        provider_revocation.revoke("gh/bot")
+    assert credential_vault.unrevoked()
+    newer(fake)
+    link(upstream="proj_a/key_New")
+    old, = credential_vault.retired()
+    with pytest.raises(SecretError, match="没有保存值的指纹"):  # the doubt went with the number
+        provider_revocation.revoke(old["id"])
+    credential_vault.disable("gh/bot", "leak")
+    assert not credential_vault.revocation("gh/bot")["doubt"]  # the new number is known
+
+
 # ---------- login ----------
 
 def test_the_token_file_is_read_each_time(fake):
@@ -439,7 +496,7 @@ def test_the_token_file_is_read_each_time(fake):
     secret_file(Path(fake.token), "revoked")
     with pytest.raises(external_vault.BackendError):
         credential_vault.lease("gh/bot", "bot")
-    secret_file(Path(fake.token), "t2")
+    secret_file(Path(fake.token), f"{TOKEN}2")
     assert credential_vault.lease("gh/bot", "bot")[1] == VALUE
 
 
@@ -450,13 +507,13 @@ def test_approle_logs_in_once_and_again_when_the_token_ends(fake, monkeypatch):
     ts = [threading.Thread(target=lambda: out.append(credential_vault.lease("gh/bot", "bot")[1])) for _ in range(8)]
     [t.start() for t in ts], [t.join() for t in ts]
     assert out == [VALUE] * 8 and fake.logins == 1
-    fake.good = {"t2"}  # t1 was revoked
+    fake.good = {f"{TOKEN}2"}  # the first one was revoked
     with pytest.raises(external_vault.BackendError):
         credential_vault.lease("gh/bot", "bot")
     assert fake.logins == 1  # directly after a login a refusal does not cause logins without end
     monkeypatch.setattr(external_vault, "RELOGIN", 0)
     assert credential_vault.lease("gh/bot", "bot")[1] == VALUE and fake.logins == 2
-    assert nowhere("t2")
+    assert nowhere(TOKEN)
 
 
 def test_a_wrong_secret_id_is_refused(fake):
