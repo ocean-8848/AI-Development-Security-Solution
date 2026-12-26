@@ -5,7 +5,8 @@ a password, a token of another kind and a line that switches the check off are a
 
 The line is read before it runs, and this is no shell. Not seen:
 - what a program writes that the line starts (`python3 gen.py && git add -A && git commit`), and what a hook, a filter or a merge driver of the repository changes;
-- an alias that starts a shell, a folder that a shell function changes, and what a rebase or a merge in the line itself makes new;
+- an alias that starts a shell or that the line itself writes with `git config`, and `git send-pack`;
+- a folder that a shell function, a pipe or `&` changes, and what a rebase or a merge in the line itself makes new;
 - binary files, also a secret in an archive or a picture. UTF-16 is read when the whole file is new;
 - a simple password for a service on the same computer, and in tests and samples a password that is not a random value (security_policies.secret_detection).
 
@@ -48,7 +49,7 @@ _STAYS = {"add", "stage", "commit", "push", "init", "clone", "status", "diff", "
 # Another word can be an alias. git does not let an alias take the place of its own commands
 _KNOWN = _STAYS | {"checkout", "switch", "merge", "cherry-pick", "revert", "rebase", "reset", "pull", "fetch", "branch", "tag", "stash", "restore", "rm", "apply", "am", "worktree", "update-ref", "symbolic-ref", "read-tree"}
 _UNSURE = {"SEC-jwt", "SEC-url_password", "SEC-auth_header"}  # often a sample. Not the format of one vendor
-_WHERE = {"off": "这一行用注释关闭了密钥检查", "perhaps": "不能确定这一行命令会不会带上这个文件", "elsewhere": "它已经在另一个远程仓库中，这次会送到新的地方",
+_WHERE = {"off": "这一行用注释关闭了密钥检查", "which": "分支写成了变量，运行前不知道会推送哪一个，所以查看了所有没有推送的分支和标签", "perhaps": "不能确定这一行命令会不会带上这个文件", "elsewhere": "它已经在另一个远程仓库中，这次会送到新的地方",
           "part": "内容太多，只看了前面的部分，不能确定它是不是原来就有", "steps": "前面的 git 命令会改变历史、暂存区或文件，运行前不能确定会带上什么，所以查看了所有只在本机的内容"}
 
 
@@ -138,6 +139,8 @@ class _Git:
 
     def run(self, *args: str) -> tuple[int, bytes, str]:
         """(exit code, output, message). Reading stops at the limit for size and the limit for time."""
+        if self.left < 0:
+            raise NotRead("内容太多")
         said: list[bytes] = []
         with self._started(args, said) as p:
             out = p.stdout.read(self.left + 1)
@@ -352,7 +355,7 @@ class Leaving:
                 raise NotRead("这条命令先创建仓库再提交")
             root, rewritten = out.decode("utf-8", "replace").split("\n")[1], self.rewritten
             sent = (self._commit if sub == "commit" else self._push)(git, args, _base(options, cwd), root)
-            if rewritten:
+            if rewritten and git.left >= 0:
                 sent += self._local(git, sub, _base(options, cwd), root)
             unsure = "steps" if rewritten else "part" if git.left < 0 else ""  # after the limit a key that was only moved looks like a new one
             found += [(_weigh(f, unsure), commit, why or unsure) for f, commit, why in sent]
@@ -500,6 +503,8 @@ class Leaving:
         # Without a remote the whole history is only here. Then a commit is asked about what HEAD does not have, and only a push about all of it
         known = "--remotes" if sub == "push" or not head or git.text("for-each-ref", "--count=1", "refs/remotes") else "HEAD"
         found = _found(self._log(git, refs, [known]))
+        if git.left < 0:  # what was found so far is worth more than the error of the next step
+            return found
         git.without_filters()
         for against in ("--cached", "HEAD") if head else ("--cached",):
             found += _found(git.changes("diff", *_DIFF, against)) if git.left >= 0 else []
@@ -552,7 +557,9 @@ class Leaving:
         everything = "--mirror" in flags or settings.get(f"remote.{remote}.mirror", [""])[-1] == "true"
         wanted = ["--all"] if everything else ["--branches"] if {"--all", "--branches"} & flags or any("*" in s or s == "" for s in sources) else []  # --all has the stash and the notes too
         wanted += ["--tags"] if "--tags" in flags else []
-        # A name that is no commit is one that the line makes, or a variable: then it is what is checked out
+        if unknown := any(_open(s) for s in sources if "*" not in s):  # `for b in main t; do git push origin $b`
+            wanted += ["--branches", "--tags"]
+        # A name that is no commit is one that the line makes: then it is what is checked out
         head = git.commit("HEAD")
         shas = [git.commit(s) or head for s in sources if s and "*" not in s] or [head]
         shas += [git.commit(x) for x in self.names]
@@ -567,7 +574,7 @@ class Leaving:
             for f, commit, why in _found([x for x in self._log(git, wanted, [f"--remotes={remote}"] if known else []) if x[0] not in had]):
                 if f.severity >= Severity.HIGH:
                     found.append((_weigh(f, "elsewhere"), commit, "elsewhere"))
-        return found
+        return [(_weigh(f, "which"), commit, why or "which") for f, commit, why in found] if unknown else found
 
     @staticmethod
     def _remote(git: _Git, name: str, settings: dict[str, list[str]]) -> tuple[str, bool, bool]:
