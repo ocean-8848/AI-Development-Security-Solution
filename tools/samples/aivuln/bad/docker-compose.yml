@@ -1,0 +1,7 @@
+# 教学样本：版本有公开漏洞，或者看不出版本。不要使用。
+services:
+  dify: {image: "langgenius/dify-api:0.6.8"}
+  gateway: {image: "registry.example.com/mirror/new-api:v0.4.0"}
+  n8n: {image: "docker.n8n.io/n8nio/n8n:${N8N_VERSION:-1.0.0}"}
+  ollama: {image: "ollama/ollama:latest"}
+  sandbox: {image: "langgenius/dify-sandbox:0.2.1"}

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from . import aivuln
 from .checks import CRIT, HIGH, LOW, MED, Found, command, files, line_of, read, yaml_docs
 from .secretstore import scan_lines
 from .store import Audit
@@ -268,7 +269,9 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
         n += 1
         f += [x for x, _ in scan_lines(text, rel)]
     f += kubernetes(k8s)
-    return f, [f"检查了 {n} 个部署文件", *notes]
+    found, vague = aivuln.brief(path)
+    f += found
+    return f, [f"检查了 {n} 个部署文件", *notes, *vague]
 
 
 # ---------- declared against observed behaviour ----------

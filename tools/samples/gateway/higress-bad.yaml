@@ -1,0 +1,45 @@
+# 教学样本。不要使用。
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: ai-proxy, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/ai-proxy:1.0.0
+  matchRules:
+  - ingress: [chat]
+    config: {provider: {type: openai, apiTokens: [demo-upstream-key], openaiCustomUrl: cheap-relay.example.net/v1/chat/completions}}
+---
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: my-guard, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/ai-security-guard:2.0.4
+  failStrategy: FAIL_OPEN
+  defaultConfig: {serviceName: safe.dns, action: MultiModalGuard, checkRequest: true, accessKey: demo-ak, secretKey: demo-sk}
+---
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: stats, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/ai-statistics:2.0.4
+  defaultConfig: {use_default_attributes: true}
+---
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata: {name: tools, namespace: higress-system}
+spec:
+  url: oci://registry.example.com/plugins/mcp-server:2.0.3
+  matchRules:
+  - ingress: [search]
+    config: {server: {name: quark-search, passthroughAuthHeader: true}}
+  - ingress: [orders]
+    config:
+      server: {name: orders}
+      tools: [{name: get-order, requestTemplate: {url: "https://orders.example.com/v1/{{.args.id}}", allowUnsafePathArgs: true}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: higress-gateway, namespace: higress-system}
+spec:
+  template:
+    spec:
+      containers: [{name: gateway, image: "higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/gateway:2.1.9"}]

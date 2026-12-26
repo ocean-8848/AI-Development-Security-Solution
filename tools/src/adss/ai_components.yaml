@@ -1,0 +1,74 @@
+# K26: the AI components that `adss ai-vuln` knows. One component = one line of version numbers.
+#   order     pep440 (PyPI rules) or semver (npm, Go, and Git tags; also build numbers such as b4719)
+#   packages  where the OSV export has the component: PyPI, npm, Go, or GIT (a source repository, for a program that is not in a package registry)
+#   images    container images whose tag is the version of the component. "a/b" compares the last two parts of the name, "b" the last part,
+#             so an image that was copied to an internal registry still matches. An image with its own version numbers must not be listed.
+# Run `adss ai-vuln update` after a change.
+components:
+  # inference
+  vLLM: {order: pep440, packages: {PyPI: [vllm], GIT: [vllm-project/vllm]}, images: [vllm-openai, vllm-openai-rocm, vllm/vllm-tpu]}
+  SGLang: {order: pep440, packages: {PyPI: [sglang], GIT: [sgl-project/sglang]}, images: [lmsysorg/sglang, sglang]}
+  Ollama: {order: semver, packages: {Go: [github.com/ollama/ollama, github.com/jmorganca/ollama], GIT: [ollama/ollama]}, images: [ollama]}
+  Ollama Python SDK: {order: pep440, packages: {PyPI: [ollama]}, images: []}
+  llama.cpp: {order: semver, packages: {GIT: [ggml-org/llama.cpp, ggerganov/llama.cpp]}, images: [llama.cpp]}
+  llama-cpp-python: {order: pep440, packages: {PyPI: [llama-cpp-python], GIT: [abetlen/llama-cpp-python]}, images: []}
+  Text Generation Inference: {order: semver, packages: {GIT: [huggingface/text-generation-inference]}, images: [text-generation-inference]}
+  Triton Inference Server: {order: semver, packages: {GIT: [triton-inference-server/server]}, images: []}   # the image tag is a release month, not the version
+  LocalAI: {order: semver, packages: {Go: [github.com/mudler/LocalAI, github.com/go-skynet/LocalAI], GIT: [mudler/localai]}, images: [localai, local-ai]}
+  Xinference: {order: pep440, packages: {PyPI: [xinference], GIT: [xorbitsai/inference]}, images: [xinference]}
+  LMDeploy: {order: pep440, packages: {PyPI: [lmdeploy], GIT: [internlm/lmdeploy]}, images: [lmdeploy]}
+  KTransformers: {order: pep440, packages: {PyPI: [ktransformers], GIT: [kvcache-ai/ktransformers]}, images: []}
+  BentoML: {order: pep440, packages: {PyPI: [bentoml], GIT: [bentoml/bentoml]}, images: []}
+  Ray: {order: pep440, packages: {PyPI: [ray], GIT: [ray-project/ray]}, images: [rayproject/ray, rayproject/ray-ml, rayproject/ray-llm]}
+  Transformers: {order: pep440, packages: {PyPI: [transformers], GIT: [huggingface/transformers]}, images: []}
+  # model gateways
+  LiteLLM: {order: pep440, packages: {PyPI: [litellm], GIT: [berriai/litellm]}, images: [litellm, litellm-database, litellm-non_root, litellm-proxy]}
+  One API: {order: semver, packages: {Go: [github.com/songquanpeng/one-api], GIT: [songquanpeng/one-api]}, images: [one-api]}
+  New API: {order: semver, packages: {Go: [github.com/QuantumNous/new-api, github.com/Calcium-Ion/new-api], GIT: [quantumnous/new-api]}, images: [new-api]}
+  Higress: {order: semver, packages: {Go: [github.com/alibaba/higress, github.com/alibaba/higress/v2], GIT: [higress-group/higress, alibaba/higress]}, images: [higress/all-in-one, higress/gateway, higress/higress, higress/pilot]}
+  # agent and workflow platforms
+  Dify: {order: semver, packages: {GIT: [langgenius/dify]}, images: [dify-api, dify-web]}
+  Dify Sandbox: {order: semver, packages: {GIT: [langgenius/dify-sandbox]}, images: [dify-sandbox]}
+  Dify Plugin Daemon: {order: semver, packages: {GIT: [langgenius/dify-plugin-daemon]}, images: [dify-plugin-daemon]}
+  n8n: {order: semver, packages: {npm: [n8n], GIT: [n8n-io/n8n]}, images: [n8n]}
+  Flowise: {order: semver, packages: {npm: [flowise], GIT: [flowiseai/flowise]}, images: [flowise]}
+  Langflow: {order: pep440, packages: {PyPI: [langflow], GIT: [langflow-ai/langflow]}, images: [langflow]}
+  Coze Studio: {order: semver, packages: {GIT: [coze-dev/coze-studio]}, images: [coze-studio-server, coze-studio-web]}
+  DeerFlow: {order: semver, packages: {GIT: [bytedance/deer-flow]}, images: [deer-flow, deer-flow-backend, deer-flow-frontend]}
+  AIO Sandbox: {order: semver, packages: {GIT: [agent-infra/sandbox]}, images: [agent-infra/sandbox]}
+  RAGFlow: {order: semver, packages: {GIT: [infiniflow/ragflow]}, images: [ragflow]}
+  FastGPT: {order: semver, packages: {GIT: [labring/fastgpt]}, images: [fastgpt]}
+  OpenClaw: {order: semver, packages: {npm: [openclaw], GIT: [openclaw/openclaw]}, images: [openclaw]}
+  # user interfaces
+  Open WebUI: {order: pep440, packages: {PyPI: [open-webui], npm: [open-webui], GIT: [open-webui/open-webui]}, images: [open-webui]}
+  LibreChat: {order: semver, packages: {GIT: [librechat-ai/librechat, danny-avila/librechat]}, images: [librechat, librechat-api]}
+  AnythingLLM: {order: semver, packages: {GIT: [mintplex-labs/anything-llm]}, images: [anythingllm]}
+  LobeHub: {order: semver, packages: {npm: ['@lobehub/chat', '@lobehub/lobehub'], GIT: [lobehub/lobehub, lobehub/lobe-chat]}, images: [lobe-chat, lobehub, lobe-chat-database]}
+  ComfyUI: {order: semver, packages: {GIT: [comfy-org/comfyui, comfyanonymous/comfyui]}, images: [comfyui]}
+  Gradio: {order: pep440, packages: {PyPI: [gradio], GIT: [gradio-app/gradio]}, images: []}
+  Streamlit: {order: pep440, packages: {PyPI: [streamlit], GIT: [streamlit/streamlit]}, images: []}
+  # tracking, evaluation, retrieval
+  MLflow: {order: pep440, packages: {PyPI: [mlflow, mlflow-skinny], GIT: [mlflow/mlflow]}, images: [mlflow]}
+  Langfuse: {order: semver, packages: {GIT: [langfuse/langfuse]}, images: [langfuse, langfuse-worker]}
+  Qdrant: {order: semver, packages: {GIT: [qdrant/qdrant]}, images: [qdrant]}
+  Chroma: {order: pep440, packages: {PyPI: [chromadb], GIT: [chroma-core/chroma]}, images: [chromadb/chroma]}
+  Milvus: {order: semver, packages: {Go: [github.com/milvus-io/milvus], GIT: [milvus-io/milvus]}, images: [milvus]}
+  Weaviate: {order: semver, packages: {Go: [github.com/weaviate/weaviate], GIT: [weaviate/weaviate]}, images: [weaviate]}
+  Nacos: {order: semver, packages: {GIT: [alibaba/nacos]}, images: [nacos-server]}
+  # frameworks
+  LangChain: {order: pep440, packages: {PyPI: [langchain]}, images: []}
+  langchain-core: {order: pep440, packages: {PyPI: [langchain-core]}, images: []}
+  langchain-community: {order: pep440, packages: {PyPI: [langchain-community]}, images: []}
+  LangChain.js: {order: semver, packages: {npm: [langchain]}, images: []}
+  '@langchain/core': {order: semver, packages: {npm: ['@langchain/core']}, images: []}
+  '@langchain/community': {order: semver, packages: {npm: ['@langchain/community']}, images: []}
+  LangGraph: {order: pep440, packages: {PyPI: [langgraph]}, images: []}
+  LlamaIndex: {order: pep440, packages: {PyPI: [llama-index]}, images: []}
+  llama-index-core: {order: pep440, packages: {PyPI: [llama-index-core]}, images: []}
+  CrewAI: {order: pep440, packages: {PyPI: [crewai], GIT: [crewaiinc/crewai]}, images: []}
+  smolagents: {order: pep440, packages: {PyPI: [smolagents], GIT: [huggingface/smolagents]}, images: []}
+  MCP Python SDK: {order: pep440, packages: {PyPI: [mcp]}, images: []}
+  MCP TypeScript SDK: {order: semver, packages: {npm: ['@modelcontextprotocol/sdk']}, images: []}
+  FastMCP: {order: pep440, packages: {PyPI: [fastmcp], GIT: [prefecthq/fastmcp]}, images: []}
+  Claude Code: {order: semver, packages: {npm: ['@anthropic-ai/claude-code'], GIT: [anthropics/claude-code]}, images: []}
+  Codex: {order: semver, packages: {npm: ['@openai/codex'], GIT: [openai/codex]}, images: []}

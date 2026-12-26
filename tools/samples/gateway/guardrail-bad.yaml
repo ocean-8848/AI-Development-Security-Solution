@@ -1,0 +1,9 @@
+# 教学样本：护栏已经配置，但是拦不住。不要使用。
+model_list: []
+guardrails:
+  - guardrail_name: fails-open
+    litellm_params: {guardrail: generic_guardrail_api, mode: [pre_call, post_call], api_base: "http://guard.example.com", unreachable_fallback: fail_open, default_on: true}
+  - guardrail_name: only-watches
+    litellm_params: {guardrail: lakera_v2, mode: pre_call, on_flagged: monitor}
+  - guardrail_name: vendor-defaults
+    litellm_params: {guardrail: pillar, mode: pre_call, default_on: true}
