@@ -20,7 +20,8 @@ import pytest
 import yaml
 
 from execution_control.agent_stop import StopControl
-from execution_isolation import credential_proxy, disposable_sandbox, network_egress
+from credential_proxy import proxy_service
+from execution_isolation import disposable_sandbox
 from tool_testing import https_service
 from tool_testing.containers import docker
 from tool_testing.https_service import SECRET
@@ -59,7 +60,7 @@ def test_refused_requests_count_too(make, upstream):
     px, t = make(limits={"per_minute": 3}), make.token()
     assert [px("GET", f"/api/admin/{i}", t).status for i in range(4)] == [403, 403, 403, 429] and not upstream.seen
     px.app.limited.clear()
-    with credential_proxy.db(credential_proxy.USE_SCHEMA) as c:
+    with proxy_service.db(proxy_service.USE_SCHEMA) as c:
         c.execute("INSERT INTO cred_use VALUES('coder', '-', 10, ?, 600)", (int(time.time() // 10),))
     assert px("GET", "/unknown/x", t).status == 429 and px("GET", "/api/../x", t).status == 429  # services and paths that do not exist
 
@@ -69,7 +70,7 @@ def test_a_loop_over_the_limit_does_not_fill_the_log(make, events):
     for _ in range(30):
         px("GET", "/api/api/ok", t)
     log = [e for e in events() if e["status"] == 429]
-    assert len(log) == credential_proxy.AUTH_LIMIT and log[-1]["last_logged"]
+    assert len(log) == proxy_service.AUTH_LIMIT and log[-1]["last_logged"]
 
 
 def test_upload_per_hour(make, upstream):
@@ -91,7 +92,7 @@ def serve(make, tmp_path):
     def go(**more):
         make(**more).close()  # writes cp.yaml
         f = tmp_path / "cp.yaml"
-        p = subprocess.Popen([sys.executable, "-c", "from execution_isolation.cli import main; main()", "credential-proxy", "serve", str(f), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p = subprocess.Popen([sys.executable, "-c", "from credential_proxy.cli import main; main()", "serve", str(f), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         started.append(p)
         lines = queue.Queue()
         threading.Thread(target=lambda: [lines.put(x) for x in p.stdout], daemon=True).start()
@@ -139,12 +140,12 @@ def _reload(px, f, cfg):
 @pytest.fixture
 def live(make, tmp_path, monkeypatch):
     """A proxy in this process, whose loop we know, and its configuration as a dictionary."""
-    real = credential_proxy.App._handle
+    real = proxy_service.App._handle
 
     async def handle(self, *a):
         self.loop = asyncio.get_running_loop()
         await real(self, *a)
-    monkeypatch.setattr(credential_proxy.App, "_handle", handle)
+    monkeypatch.setattr(proxy_service.App, "_handle", handle)
     px, t = make(), make.token()
     assert px("GET", "/api/api/ok", t).status == 200
     px.loop = px.app.loop
@@ -162,7 +163,7 @@ def test_an_open_request_ends_when_it_is_no_longer_allowed(live, change, events)
     px, t, f, cfg = live
     r = running(px, "/api/api/drip", t)
     change(cfg)
-    assert _reload(px, f, cfg) and ends(r) and events()[-1]["reason"] == credential_proxy.CHANGED
+    assert _reload(px, f, cfg) and ends(r) and events()[-1]["reason"] == proxy_service.CHANGED
 
 
 def test_an_open_request_that_is_still_allowed_goes_on(live):
@@ -176,13 +177,13 @@ def test_an_open_request_that_is_still_allowed_goes_on(live):
 
 def test_a_decision_from_before_the_change_does_not_count(live, upstream, monkeypatch):
     px, t, f, cfg = live
-    real = credential_proxy.App._decide
+    real = proxy_service.App._decide
 
     def slow(self, *a):
         out = real(self, *a)
         self.services = {}  # the change comes between the decision and the request
         return out
-    monkeypatch.setattr(credential_proxy.App, "_decide", slow)
+    monkeypatch.setattr(proxy_service.App, "_decide", slow)
     n = len(upstream.seen)
     assert px("GET", "/api/api/ok", t).status == 403 and len(upstream.seen) == n
 
@@ -379,7 +380,7 @@ def test_the_token_is_not_an_argument_of_a_process(make, monkeypatch):
 @docker
 def test_the_kill_switch_stops_an_agent_in_the_sandbox(make, upstream, monkeypatch):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
-    monkeypatch.setattr(network_egress, "KILL_POLL", 0.2)
+    monkeypatch.setattr(proxy_service, "KILL_POLL", 0.2)
     px, t = make(), make.token()
 
     def stop():  # after the first answer, however long the container takes to start

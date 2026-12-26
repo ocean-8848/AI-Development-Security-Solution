@@ -29,13 +29,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlencode, urljoin, urlsplit
 
-from execution_control.agent_stop import StopControl
+from execution_control.agent_stop import KILL_POLL, STOPPED, StopControl
 from human_approval import reviewers
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, held_open
+from security_policies import outbound_addresses
 from security_policies.redaction import redact_sensitive
-from . import network_egress
 from .other_tools import identities, vault
 
 # Audience of the caller's token, and the name in the allow list of a vault entry. It is stored in grants and in the vault, so it stays as older versions wrote it.
@@ -222,7 +222,7 @@ def load(path: Path) -> dict[str, Service]:
         private = s.get("private", False)
         if u.scheme != "https" or u.path not in ("", "/") or u.query or u.fragment or u.username is not None or not isinstance(private, bool):
             raise ValueError(f"{name}：upstream 必须是 https://域名，不带路径和账号。密钥不经过明文连接")
-        if not network_egress.HOST.match(host) or ("." not in host and not private) or network_egress.decide(network_egress.Rule([host], [u.port or 443]), host, u.port or 443):
+        if not outbound_addresses.HOST.match(host) or ("." not in host and not private) or outbound_addresses.decide(outbound_addresses.Hosts([host], [u.port or 443]), host, u.port or 443):
             raise ValueError(f"{name}：upstream 的域名无效。不能使用 IP 地址；内部短域名需要 private: true")
         ref = VAULT_REF.fullmatch(str(s.get("secret", "")))
         if not ref:
@@ -424,7 +424,7 @@ class App:
     async def _stopped(self, agent: str) -> bool:
         """The kill switch for open requests: requests of one agent share one read."""
         at, task = self.kills.get(agent, (0.0, None))
-        if task is None or time.monotonic() - at > network_egress.KILL_POLL / 2:
+        if task is None or time.monotonic() - at > KILL_POLL / 2:
             task = asyncio.create_task(asyncio.to_thread(_killed, agent))
             self.kills[agent] = (time.monotonic(), task)
         return await asyncio.shield(task)
@@ -508,9 +508,9 @@ class App:
                 self.failures = [t for t in self.failures if now - t < AUTH_WINDOW] + [now]
                 if len(self.failures) <= AUTH_LIMIT:
                     emit("cred_proxy_auth_failed", "credproxy", reason=str(e)[:200], last_logged=len(self.failures) == AUTH_LIMIT)
-            raise Refused(401, f"需要受众为 {AUDIENCE} 的有效令牌（execution-isolation credential-proxy token …）") from None
+            raise Refused(401, f"需要受众为 {AUDIENCE} 的有效令牌（credential-proxy token …）") from None
         if not state["running"] or _killed(agent):
-            raise Refused(403, network_egress.STOPPED)
+            raise Refused(403, STOPPED)
         if bad:
             raise bad
         # The log gets the decoded path without secrets and personal data, and the names of the query parameters, not their values.
@@ -549,7 +549,7 @@ class App:
         end = time.monotonic() + svc.timeout
         try:
             while True:
-                await asyncio.wait({work, left, cut}, timeout=min(network_egress.KILL_POLL, max(0.01, end - time.monotonic())), return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.wait({work, left, cut}, timeout=min(KILL_POLL, max(0.01, end - time.monotonic())), return_when=asyncio.FIRST_COMPLETED)
                 if work.done():
                     return work.result()
                 if cut.done():
@@ -559,7 +559,7 @@ class App:
                 if time.monotonic() >= end:
                     raise Refused(504, "超过时间上限")
                 if await self._stopped(rec["agent"]):
-                    raise Refused(403, network_egress.STOPPED)
+                    raise Refused(403, STOPPED)
         finally:
             work.cancel()
             left.cancel()
@@ -600,7 +600,7 @@ class App:
             out.append((b"content-length", given[b"content-length"]))
         out += [(b"host", svc.netloc.encode()), (b"accept-encoding", b"identity"), (b"connection", b"close")]
         try:  # resolve once and connect to that address: a second lookup could give another one. With `via`, the company proxy resolves.
-            ip = svc.host if svc.via else await network_egress.resolve(network_egress.Rule(private=[svc.host] if svc.private else []), svc.host, svc.port)
+            ip = svc.host if svc.via else await outbound_addresses.resolve(outbound_addresses.Hosts(private=[svc.host] if svc.private else []), svc.host, svc.port)
         except PermissionError as e:
             raise Refused(502, f"上游{e}") from None
         except OSError:
@@ -797,6 +797,7 @@ def arguments(p) -> None:
         seen = _stamp(a.config)
         services = (load if a.action == "check" else read)(a.config)
         if a.action == "check":
+            print(f"{len(services)} 个服务的规则有效", flush=True)
             for problem in (found := check(services)):
                 print(problem)
             print(f"{len(services)} 个服务，{len(found)} 个问题")

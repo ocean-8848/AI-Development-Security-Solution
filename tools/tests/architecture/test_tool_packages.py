@@ -153,7 +153,7 @@ def test_no_circle_when_an_interface_is_loaded():
 
 # Tools that reach each other in a circle. Only the offboarding closes it: it asks every tool what a person left behind, and each of them needs the identities for its own work.
 # All of it is optional, so each of them installs, runs and is tested without the others
-CIRCLE = {"nonhuman_identity", "action_verification", "incident_response", "model_gateway", "component_trust", "execution_isolation"}
+CIRCLE = {"nonhuman_identity", "action_verification", "incident_response", "model_gateway"}
 
 
 def test_the_tools_that_reach_each_other_are_named():

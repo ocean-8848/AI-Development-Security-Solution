@@ -6,13 +6,14 @@ from argparse import ArgumentParser
 import pytest
 from starlette.testclient import TestClient
 
-from endpoint_inventory import device_registry, endpoint_collector, inventory_command, report_service
+from endpoint_inventory import collector_health, device_registry, endpoint_collector, inventory_command, report_service
 from human_approval import reviewers
-from inspection_runtime.state_store import now_iso
+from inspection_runtime.state_store import db, now_iso
 from tool_testing.people import seed
 
 H = 3600
 PLACE = "Claude Code:~/.claude.json"
+OURS = {"version": "1.1.0", "digest": "c0" * 32}  # the collector that is registered in `fleet`
 OK = {"state": "read", "reason": ""}
 READ = {k: OK for k in endpoint_collector.fixed_sources("darwin", False)}  # what the collector names on every computer
 SHARED = dict(account="shared", items=[], sources={k: OK for k in endpoint_collector.fixed_sources("darwin", True)}, standard=None)
@@ -24,7 +25,7 @@ def item(name="npm:postmark-mcp", version="1.0.16", kind="mcp", **more):
 
 
 def data(device, items, ago=0.0, sources=None, **more):
-    return dict(report_version=1, device=device, collected=now_iso(time.time() - ago * H), platform="darwin",
+    return dict(report_version=1, device=device, collected=now_iso(time.time() - ago * H), platform="darwin", collector=OURS,
                 accounts=[dict(account="a1", items=items, sources=READ if sources is None else sources, standard=None), SHARED]) | more
 
 
@@ -33,6 +34,8 @@ def fleet(tmp_path, monkeypatch):
     monkeypatch.setattr(reviewers, "login", reviewers.get)  # a person at a terminal, see test_reviewers.py
     for pid, role in (("adm", "admin"), ("ann", "employee")):
         seed(pid, pid, role, "1", "correct horse battery")
+    with db(collector_health.SCHEMA) as c:
+        c.execute("INSERT INTO approved_collectors VALUES(?,?,'adm',0)", (OURS["digest"], OURS["version"]))
 
     class F:
         web = TestClient(report_service.app())

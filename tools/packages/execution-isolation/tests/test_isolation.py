@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from execution_isolation import disposable_sandbox, network_egress
+from security_policies import outbound_addresses
 from tool_testing.places import TOOLS
 
 SAMPLES = TOOLS / "samples"
@@ -22,7 +23,7 @@ def test_decide(host, port, ok):
 
 @pytest.mark.parametrize("ip,ok", [("8.8.8.8", True), ("127.0.0.1", False), ("169.254.169.254", False), ("10.1.1.1", False), ("::ffff:169.254.169.254", False), ("100.100.100.200", False), ("fd00::1", False)])
 def test_public(ip, ok):
-    assert network_egress.public(ip) is ok
+    assert outbound_addresses.public(ip) is ok
 
 
 def test_egress_config(tmp_path):

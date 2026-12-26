@@ -58,7 +58,7 @@ ANYBODY = {
     "component-trust registry rollback": lambda who: artifact_registry.rollback("x", "x", who),  # the owner or security, see test_posture.py
     "component-trust registry submit": lambda who: artifact_registry.submit(TOOLS / "x", "1.0.0", who),
     "component-trust registry transfer": lambda who: artifact_registry.transfer("x", "sec", who),
-    "execution-isolation credential-proxy token": agent_identities.user_token,  # with --user: a token for the agent in the name of this person
+    "credential-proxy token": agent_identities.user_token,  # with --user: a token for the agent in the name of this person
     "development-review code judge": lambda who: code_audit.judge("x", who, True, "x"),
 }
 IN_A_ROLE = {
@@ -205,7 +205,9 @@ STARTS = {
     "recovery-code": lambda: reviewers.recovery_code("adm"), "reset-passphrase": lambda: reviewers.reset_passphrase("sec", "correct horse battery", "adm"),
     "task-identity issue": lambda: task_identity.issue("x", "endpoint-inventory expected-devices /x", "0-1", 1, TOOLS / "x", "adm"),
     "revoke-device": lambda: device_registry.revoke("x", "adm"), "assign": lambda: snapshot_history.assign("x", "x", "x", "2099-01-01"), "retest": lambda: snapshot_history.retest(1, "sec"),
-    "result_retry": lambda: result_retry.retry("sec"),
+    "result_retry": lambda: result_retry.retry("sec"), "link-external": lambda: credential_vault.link_external("x", "x", "x", ["x"]),
+    "bind-workload": lambda: agent_identities.bind_workload("x", "https://x", "a", "b", "sec"), "unbind-workload": lambda: agent_identities.unbind_workload("x", "sec"),
+    "person-rights grant": lambda: person_rights.grant_user("role:employee", "https://x", ["a"], "sec"), "person-rights remove": lambda: person_rights.grant_user("role:employee", "https://x", ["a"], "sec", True),
 }
 
 
@@ -224,6 +226,24 @@ def test_an_employee_who_is_here_has_not_the_role(monkeypatch, name):
     reviewers.sign_in("ann", "correct horse battery")
     with pytest.raises(reviewers.PeopleError, match="登录，角色是"):
         STARTS[name]()
+
+
+def test_approval_rules_are_changed_and_used_only_by_a_person_who_logged_in(monkeypatch):
+    """Turning the rules on, changing them, turning them off, approving and refusing: a name in the call is not enough for any of them."""
+    state, rules = call_gateway.State(), {"approve": {"R2": {"roles": ["employee"], "self": True}}, "url": "https://x"}
+    state.set_rules(rules, "sec")
+    for who in ("", None, "nobody", "ann"):
+        for new in (rules, None):
+            with pytest.raises(reviewers.PeopleError):
+                state.set_rules(new, who)
+    signed_out(monkeypatch)
+    for new in (rules, None):
+        with pytest.raises(reviewers.PeopleError, match="登录"):
+            state.set_rules(new, "sec")
+    for approve in (True, False):
+        with pytest.raises((call_gateway.ApprovalError, reviewers.PeopleError), match="登录"):
+            state.resolve("x", approve, "sec")
+    assert state.rules() == rules
 
 
 def test_to_revoke_a_component_needs_nobody_and_says_which_account_did_it(monkeypatch):

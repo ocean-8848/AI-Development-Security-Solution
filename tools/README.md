@@ -1,6 +1,6 @@
 # ADSS 工具 MVP
 
-《AI研发安全方案与产品》全部 33 个组件的可运行版本，分成 20 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。旧命令 `adss` 已经去掉，见[从旧命令迁移](#从旧命令迁移)。
+《AI研发安全方案与产品》全部 33 个组件的可运行版本，分成 21 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。旧命令 `adss` 已经去掉，见[从旧命令迁移](#从旧命令迁移)。
 
 - 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
 - 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
@@ -15,7 +15,7 @@
 <!-- five-minutes -->
 ```bash
 export ADSS_HOME=$PWD/demo-state
-uv sync                                                                                   # 装齐 20 个工具
+uv sync                                                                                   # 装齐 21 个工具
 uv run component-trust scan samples/malicious/hidden-unicode --llm off                    # 有隐藏字符的 Skill：拒绝，退出码 2
 uv run reviewer-directory add me --name 我 --role admin --phone 010-1                     # 建第一个管理员：输入两次新口令（至少 12 个字符），记下恢复码
 uv run component-trust package refuse npm:demo-bad-mcp --reason 演示 --by me              # 禁用一个包：要登录，再输入一次口令
@@ -55,10 +55,11 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | `content-labeling` | 为 AI 生成的内容加标识，并检查标识 | 为文件加 AI 生成标识，再检查它 | — | — |
 | `content-protection` | 检查进出模型的内容，控制检索范围，识别敏感数据 | 检查一段文字，拦截密钥和注入 | — | — |
 | `credential-management` | 保管、轮换和审计密钥 | 扫描代码中的密钥 | — | `ai-asset-registry`：audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对 |
+| `credential-proxy` | 让 Agent 调用 API 和 Git，但拿不到真实密钥 | 检查每个 Agent 能用哪些凭证做什么 | — | `nonhuman-identity`：核对 Agent 的令牌，签发令牌；没有它时，代理不启动<br>`credential-management`：真实密钥只在密钥库中；没有它时，代理不启动 |
 | `decision-review` | 记录 AI 参与的决定，并安排人工复核 | 定义一类需要人工复核的决定 | — | — |
 | `development-review` | 需求、设计、代码变更和合并请求的安全评审 | 不使用模型，检查原型和 AI 生成的应用 | — | `ai-asset-registry`：design：定级；code 和 merge-request 的 --registered-only<br>`content-protection`：design、code 和 merge-request：代码和文档送给模型之前的数据分级 |
 | `endpoint-inventory` | 盘点办公终端和日志中的 AI 服务、组件和模型入口 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝 |
-| `execution-isolation` | 在隔离环境中运行程序，并限制出站 | 检查出站策略 | — | `nonhuman-identity`：credential-proxy：核对 Agent 的令牌，签发令牌<br>`credential-management`：credential-proxy：真实密钥只在密钥库中 |
+| `execution-isolation` | 在隔离环境中运行程序，并限制出站 | 检查出站策略 | — | — |
 | `incident-response` | 检测、分诊和处置安全事件 | 对审计日志运行检测规则 | — | `ai-asset-registry`：detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对；agent-risk：资产卡片<br>`component-trust`：处置步骤 revoke_component；没有它时转为人工步骤<br>`content-protection`：处置步骤 take_down<br>`credential-management`：处置步骤 disable_secret 和 disable_secrets_of<br>`model-gateway`：处置步骤 disable_model<br>`nonhuman-identity`：agent-risk；处置步骤 revoke_identity |
 | `model-gateway` | 所有模型调用的入口：认证、白名单、脱敏、额度和日志 | 检查网关配置中会一起失效的备用模型 | `ai-asset-registry`：每次调用都核对模型是否批准<br>`content-protection`：每次调用都给内容分级并检查<br>`credential-management`：提供方的密钥只在密钥库中<br>`nonhuman-identity`：每次调用都核对调用者的令牌 | — |
 | `nonhuman-identity` | Agent 的身份、短期令牌和负责人离职后的核销 | 列出 Agent 身份 | `ai-asset-registry`：每个身份属于一项已登记的资产 | `credential-management`：网页登录：公司登录的客户端密钥只在密钥库中<br>`action-verification`、`credential-management`、`decision-review`、`incident-response`：offboarding：查找离职人员名下的核验、密钥、复核和授权；没有装的工具逐项列出，并返回未完成 |
@@ -185,7 +186,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | K12 | 身份与短期凭证 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`incident-response agent-risk` | `incident_response/agent_risk.py`、`nonhuman_identity/__init__.py`、`nonhuman_identity/agent_identities.py`、`nonhuman_identity/company_login.py`、`nonhuman_identity/company_login_command.py`、`nonhuman_identity/offboarding.py`、`nonhuman_identity/person_rights.py` |
 | K13 | 研发 Agent 基线管理 | `configuration-checks baseline`、`development-review coding-standard` | `configuration_checks/__init__.py`、`configuration_checks/managed_baseline.py`、`development_review/__init__.py`、`development_review/coding_standard.py` |
 | K14 | 一次性沙箱 | `execution-isolation sandbox` | `execution_isolation/__init__.py`、`execution_isolation/disposable_sandbox.py` |
-| K15 | 出站控制与终端检测 | `execution-isolation egress`、`execution-isolation credential-proxy` | `execution_isolation/credential_proxy.py`、`execution_isolation/network_egress.py` |
+| K15 | 出站控制与终端检测 | `execution-isolation egress`、`credential-proxy` | `credential_proxy/__init__.py`、`credential_proxy/proxy_service.py`、`execution_isolation/network_egress.py`、`security_policies/outbound_addresses.py` |
 | K16 | AI 遥测与 SIEM 检测 | `incident-response detection`、`incident-response triage` | `incident_response/__init__.py`、`incident_response/alert_triage.py`、`incident_response/event_detection.py` |
 | K17 | 止损编排 | `incident-response containment` | `incident_response/containment.py` |
 | K18 | 决策记录与质检平台 | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
@@ -253,7 +254,7 @@ uv run configuration-checks runtime                          # 当前环境能�
 | `ADSS_LLM_MODEL` | 更换 Claude 模型 |
 | `ADSS_HOME` | 状态目录，默认 `~/.adss`。Agent 不能写这个目录：用沙箱、另一个系统用户，或把状态放在服务端 |
 | `ADSS_GENERATED_CODE` | Hook 发现恶意代码时：`observe`（默认）只记录，`enforce` 拒绝 |
-| `HOOK_ON_FAULT` | Hook 自己出错时：`block`（默认）阻断，`ask` 由本人决定（Codex 不能询问，按阻断处理），`continue` 按客户端自己的权限继续并提示。用基线文件的 `hook_on_fault` 下发 |
+| `HOOK_ON_FAULT` | Hook 自己出错，或者调用的事件缺少字段、不能判断时：`block`（默认）阻断，`ask` 由本人决定（Codex 不能询问，按阻断处理），`continue` 按客户端自己的权限继续并提示。用基线文件的 `hook_on_fault` 下发 |
 | `RESULT_OUTLET` | 结果出口的配置文件，写绝对路径。Hook 的事件也从这里送出。用基线文件的 `result_outlet` 下发给 Claude Code；Codex 由设备管理另外设置 |
 | `TOOL_CALL_NORMS` | Hook 使用的动作规范文件，例子是 `examples/norms.yaml`。没有设置时，只记录看不出目标的动作 |
 | `KNOWN_ANSWER_BLOCKS` | 网关管理员核对过、可以放行的内容类型，用逗号分隔。只在 `enforce` 模式下需要 |
@@ -541,7 +542,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `adss id` | `nonhuman-identity agent` |
 | `adss offboard` | `nonhuman-identity offboarding` |
 | `adss sandbox` | `execution-isolation sandbox` |
-| `adss cred-proxy` | `execution-isolation credential-proxy` |
+| `adss cred-proxy` | `credential-proxy` |
 | `adss egress` | `execution-isolation egress` |
 | `adss verify` | `action-verification` |
 | `adss baseline` | `configuration-checks baseline` |
@@ -674,7 +675,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `src/adss/agentrisk.py` | `packages/incident-response/src/incident_response/agent_risk.py` |
 | `src/adss/offboarding.py` | `packages/nonhuman-identity/src/nonhuman_identity/offboarding.py` |
 | `src/adss/sandbox.py` | `packages/execution-isolation/src/execution_isolation/disposable_sandbox.py` |
-| `src/adss/credproxy.py` | `packages/execution-isolation/src/execution_isolation/credential_proxy.py` |
+| `src/adss/credproxy.py` | `packages/credential-proxy/src/credential_proxy/proxy_service.py` |
 | `src/adss/egress.py` | `packages/execution-isolation/src/execution_isolation/network_egress.py` |
 | `src/adss/baseline.py` | `packages/configuration-checks/src/configuration_checks/managed_baseline.py` |
 | `src/adss/aiclient.py` | `packages/configuration-checks/src/configuration_checks/client_access.py` |
@@ -745,7 +746,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `/v1/telemetry` 的每一批必须写 `batch` 和 `sent`。发送时间相差 10 分钟以上时拒绝；7 天以前的事件不保存；不认识的字段丢弃并计数 | 自己写的上报程序 | 每批用一个新的 `batch`，重发时不变；校准设备的时钟 |
 | 旧的中心服务不认识新采集器的报告，会拒绝其中一部分；旧采集器没有写到的位置算"这次没有读到" | 已经下发的采集器 | 先升级中心服务，再下发新采集器。换完之前，这些设备列为"不能确定" |
 | `endpoint-inventory affected …` 在没有登记任何设备时返回 3，以前是 1；版本不能比较的设备列为"不确定"，以前列为"仍在" | 读取退出码或 `state` 的脚本 | 3 按"没有做完"处理。版本可以写范围，例如 `"npm:postmark-mcp@>=1.0.0 <1.0.17"`；`npm:x@latest` 不再接受 |
-| 采集器 1.1.0 上报自己的版本和哈希。登记过采集器以后，来自其他采集器的上报列为"来源未确认"，不能证明组件已经移除 | 已经下发的采集器 | 先升级中心服务，再下发新采集器。1.1.0 以前的采集器不能登记，所以等大多数设备升级以后，再运行 `endpoint-inventory approved-collector <文件> --by <管理员>`；之后没有升级的设备列为"不能确定" |
+| 采集器 1.1.0 上报自己的版本和哈希。只有来自登记过的采集器的上报，才能证明组件已经移除。一个采集器都没有登记时，全部上报都是"来源未确认" | 已经下发的采集器；没有登记过采集器的中心服务 | 先升级中心服务，再运行 `endpoint-inventory approved-collector <文件> --by <管理员>` 登记新采集器，然后下发它。1.1.0 以前的采集器不能登记，没有升级的设备列为"来源未确认" |
 | 编码规范是不是最新，与中心登记的批准版本比较 | `endpoint-inventory coverage …` 的使用者 | 用 `endpoint-inventory approved-standard <规范目录> --by <管理员>` 登记一次 |
 
 **定时任务和配置**
@@ -765,6 +766,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 门禁模式下，没有完成的审计写成失败 | 用 `gate` 模式、没有配置模型的合并请求审计 | 配置模型；急需合并时由安全人员运行 `development-review merge-request accept-gaps …` |
 | `scp`、`rsync` 传到别的机器也算上传；认不准的收款地址要人工确认 | 使用 `norms` 的网关和 LiteLLM 插件；策略网关 | 把公司的机器写进规范的 `allowed_targets`；用 `content-protection intent payment-address add` 登记公司的地址 |
 | 服务停着时，到期的会话记录不会清理 | 不是一直运行的网关 | 安装 `deploy/conversation-purge.plist` 或 `deploy/conversation-purge.cron` |
+| 凭证代理是独立的工具 `credential-proxy`，不再是 `execution-isolation` 的子命令，旧写法不转发。令牌的受众 `adss-cred-proxy` 和日志中的组件名 `credproxy` 没有改：已有的授权、密钥库条目和审计日志继续有效 | 运行凭证代理的服务器；用到这条命令的脚本和镜像 | 安装 `credential-proxy[identity,vault]`，命令前面不再写 `execution-isolation`，参数不变，例如 `credential-proxy serve <配置>`。身份和密钥不用重新登记 |
 | Jamf 示例脚本先检查目录的所有者和权限，不满足就退出 | 用 `deploy/jamf/install-standard-policy.sh` 下发规范的企业 | 目录、文件和每一级上级目录改为属于 root，其他用户不能写 |
 
 ## 样本

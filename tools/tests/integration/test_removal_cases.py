@@ -9,7 +9,7 @@ from endpoint_inventory import collector_health, collector_package, device_regis
 from human_approval import reviewers
 from inspection_runtime.state_store import Audit, db
 from tool_testing.people import signed_out
-from tool_testing.scenes.endpoint_inventory import PLACE, READ, data, fleet, item, run  # noqa: F401 - a fixture
+from tool_testing.scenes.endpoint_inventory import OURS, PLACE, READ, data, fleet, item, run  # noqa: F401 - a fixture
 
 REF = "npm:postmark-mcp@>=1.0.0 <1.0.17"
 
@@ -157,7 +157,7 @@ def test_a_collector_that_nobody_registered_proves_no_absence(case, fleet, later
     assert collector_health.approve(tmp_path / "c.pyz", "adm") == ours
     later(5)
     fleet.send(data("M-1", [], collector=ours | {"digest": "ab" * 32}))
-    assert of(case)["M-1"]["state"] == "unsure" and "M-1" in {x["device"] for x in impact_query.affected("npm:never")["unknown"]}
+    assert of(case)["M-1"]["state"] == "unconfirmed" and "M-1" in {x["device"] for x in impact_query.affected("npm:never")["unknown"]}
     run("coverage")
     assert "来源未确认" in capsys.readouterr().out
     with db() as c:  # the last report is from before this service kept the version
@@ -173,6 +173,60 @@ def test_a_collector_that_nobody_registered_proves_no_absence(case, fleet, later
     (tmp_path / "x.pyz").write_bytes(b"x")
     with pytest.raises(ValueError, match="不是"):
         collector_health.approve(tmp_path / "x.pyz", "adm")
+
+
+OTHER = OURS | {"digest": "ab" * 32}
+SOURCES = {  # what the last report is like: (registered collectors, the collector, its places) -> the state
+    "registered": ({OURS["digest"]}, OURS, READ, "cleared"), "nobody registered one": (set(), OURS, READ, "unconfirmed"), "another digest": ({OURS["digest"]}, OTHER, READ, "unconfirmed"),
+    "no digest": ({OURS["digest"]}, None, READ, "unconfirmed"), "failed": ({OURS["digest"]}, OURS, {**READ, "npx": {"state": "failed", "reason": "x"}}, "unsure"),
+    "missing": ({OURS["digest"]}, OURS, {k: v for k, v in READ.items() if k != "npx"}, "unsure"), "failed, and nobody registered one": (set(), OURS, {**READ, "npx": {"state": "failed", "reason": "x"}}, "unsure")}
+
+
+@pytest.mark.parametrize("name", SOURCES)
+def test_only_a_confirmed_source_clears_a_computer(case, fleet, later, name):  # noqa: F811
+    known, collector, places, want = SOURCES[name]
+    if not known:
+        collector_health.remove(OURS["digest"], "adm")
+    later(5)
+    fleet.send(data("M-1", [], 0, places, collector=collector))
+    assert of(case)["M-1"]["state"] == want
+    row = next(x for x in impact_query.affected("npm:postmark-mcp@1.0.16")["rows"] if x["device"] == "M-1")
+    assert row["state"] == ("unsure" if want == "unconfirmed" or not known else "removed")
+
+
+def test_a_collector_that_is_not_registered_any_more_clears_nothing(case, fleet, later):  # noqa: F811
+    later(5)
+    fleet.send(data("M-1", []))
+    assert of(case)["M-1"]["state"] == "cleared"
+    collector_health.remove(OURS["digest"], "adm")
+    assert of(case)["M-1"]["state"] == "unconfirmed"
+
+
+def test_a_new_service_says_that_no_source_is_confirmed_and_what_to_do(case, fleet, later, capsys):  # noqa: F811
+    collector_health.remove(OURS["digest"], "adm")
+    later(5)
+    for d in ("M-1", "M-2", "M-3"):
+        fleet.send(data(d, []))
+    removal_cases.mark(case, ["M-1", "M-2"], "credentials-not-needed", "adm")
+    capsys.readouterr()
+    todo = "endpoint-inventory approved-collector <采集器文件> --by <管理员>"
+    assert run("removal", "show", case) == 1 and "上报说没有，但来源未确认 2" in (out := capsys.readouterr().out) and "新的上报里不再有 0" in out and todo in out
+    assert run("removal", "show", case, "--format", "json") == 1 and todo in capsys.readouterr().out
+    assert run("removal", "export", case, "--by", "adm") == 1 and (out := capsys.readouterr().out).count("上报说没有，但来源未确认") == 2 and todo in out
+    nowhere = removal_cases.progress(removal_cases.start("npm:never", "", "adm"))
+    assert removal_cases.code(nowhere) == 1 and removal_cases.as_csv(nowhere).count(todo) == 3 and todo in removal_cases.text(nowhere, False), "nobody has it, and nobody can be sure of that"
+    assert run("affected", "npm:never") == 1 and todo in capsys.readouterr().out
+    assert run("coverage") == 1 and "（来源未确认）：3 台" in (out := capsys.readouterr().out) and "采集器来源未确认：3 台" in out and todo in out
+    with db(collector_health.SCHEMA) as c:  # registering the file makes the reports count that it has sent already
+        c.execute("INSERT INTO approved_collectors VALUES(?,?,'adm',0)", (OURS["digest"], OURS["version"]))
+    assert run("removal", "show", case) == 0 and "新的上报里不再有 2" in (out := capsys.readouterr().out) and todo not in out
+
+
+def test_the_message_of_a_failure_does_not_confirm_the_report_before_it(case, fleet, later):  # noqa: F811
+    later(5)
+    fleet.send(data("M-1", [], collector=OTHER))
+    assert fleet.send({"device": "M-1", "at": endpoint_collector.now(), "error": "PermissionError", "collector": OURS}, "/v1/problems").status_code == 200
+    assert of(case)["M-1"]["state"] == "unconfirmed"
 
 
 # ---------- why a computer does not tell what it has ----------

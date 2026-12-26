@@ -45,7 +45,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 本节的部分已经实现。没有在真实的 MDM 上验证。
 
-1. 生成采集器：`endpoint-inventory collector-package --out endpoint-collector.pyz`。它是一个文件，只读，不装依赖。再登记它：`endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>`。
+1. 生成采集器：`endpoint-inventory collector-package --out endpoint-collector.pyz`。它是一个文件，只读，不装依赖。下发之前先登记它：`endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>`。没有登记时，全部上报都是"来源未确认"。
 2. 登记每台设备。设备多时，让设备用登记口令自己登记，步骤见下面的"用 Jamf Pro 下发"。只有几台时逐台运行：`endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>`。得到的文件含设备凭证，只发给这一台设备，发送后删除。
 3. 用 MDM 下发采集器并定时运行。做法见下面的"用 Jamf Pro 下发"。读取其他应用的数据可能要在 MDM 中给"完全磁盘访问权限"。没有读到的位置写进报告。
 4. 启动中心服务：`endpoint-inventory serve`。对外监听必须有证书。
@@ -88,7 +88,8 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 |---|---|
 | 已通知 | 出口确认送达后由程序写；由人转发时，用 `removal mark <编号> notified <设备> --by <安全人员>` 填 |
 | 已确认收到 | 安全人员填：`acknowledged` |
-| 新的上报里不再有 | 只由采集器决定，人不能填。处置开始以后要有一次完整的上报，并且每个位置都读到了 |
+| 新的上报里不再有 | 只由采集器决定，人不能填。处置开始以后要有一次完整的上报，每个位置都读到了，并且来自登记过的采集器 |
+| 上报说没有，但来源未确认 | 上报完整，但它的采集器没有登记或已取消登记。处置没有完成。登记采集器，或者把设备换成登记过的版本；命令写在进度中 |
 | 相关凭证已更换 | 安全人员填：`credentials-changed`，或 `credentials-not-needed`。更换以后又发现了这个组件，就要再换一次 |
 
 组件在处置开始以前就已移除的设备也在名单中：它读过的凭证同样要更换。
@@ -104,7 +105,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 - 设备签名只证明发送者持有这台设备的凭证。它不证明采集器没有被换掉。
 - 上报带有采集器的版本和它自己的哈希。中心只认登记过的哈希，其他的列为"来源未确认"。这些设备的上报照常保存，但不能证明某个组件不在，也不能让处置显示"新的上报里不再有"。
 - 哈希由采集器自己计算。设备的管理员能读到凭证，也能发送假的哈希。所以这个办法能发现旧版本、损坏和随意改动，不能发现有意的伪造。要防有意的伪造，靠 MDM 不给员工管理员权限，并核对设备的完整性。
-- 中心没有登记过任何采集器时，不能核对来源，`coverage` 会写明。
+- 中心没有登记过任何采集器时，全部上报都是"来源未确认"。新部署就是这个状态，所以先登记采集器。`coverage`、`affected` 和 `removal show` 都写出登记的命令。
 
 ### 采集失败在哪里看
 
@@ -117,7 +118,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 | 采集器报错 | 采集器上报了错误的类型，不含路径和文字 | 在那台电脑上用 `--print` 运行一次 |
 | 停止上报 | 超过 48 小时没有报告 | 查设备是否在用 |
 | 长期有位置没有读到 | 连续 3 次上报都有。次数用 `--unread-times <N>` 改，加 `--alert` 时产生告警 UC-45 | 多数是没有"完全磁盘访问权限" |
-| 采集器来源未确认 | 哈希没有登记 | 升级采集器 |
+| 采集器来源未确认 | 哈希没有登记，或已取消登记。一个采集器都没有登记时，全部设备都是 | 先登记下发的采集器；已登记时，升级这台设备的采集器 |
 
 ### 用 Jamf Pro 下发
 

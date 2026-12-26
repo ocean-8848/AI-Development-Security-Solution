@@ -99,6 +99,64 @@ def test_a_log_that_cannot_be_written_does_not_hide_the_first_error(monkeypatch,
     assert code == 2 and "no such table" in err and "日志也写不进去" in err
 
 
+# ---------- an event that cannot be judged ----------
+
+def tool(name, inp, event="PreToolUse"):
+    return {"hook_event_name": event, "tool_name": name, "tool_input": inp, "cwd": "/tmp", "session_id": "s1"}
+
+
+MALFORMED = {
+    "empty": {}, "a list": [], "a text": "x", "null": None, "no name": {"tool_name": "Bash", "tool_input": {"command": "ls"}}, "name is a number": {"hook_event_name": 5}, "only a name": {"hook_event_name": "PreToolUse"},
+    "no tool": {"hook_event_name": "PreToolUse", "tool_input": {"command": "ls"}}, "no input": {"hook_event_name": "PreToolUse", "tool_name": "Bash"}, "input is null": tool("Bash", None), "input is a text": tool("Bash", "ls"),
+    "tool is a list": tool(["Bash"], {"command": "ls"}), "no command": tool("Bash", {}), "empty command": tool("Bash", {"command": " "}), "command is a list": tool("Bash", {"command": ["ls"]}), "patch": tool("apply_patch", {}),
+    "skill": tool("Skill", {}), "write without a file": tool("Write", {"content": "x"}), "write without content": tool("Write", {"file_path": "/tmp/a"}), "edit": tool("Edit", {"file_path": "/tmp/a", "old_string": "x"}),
+    "edits": tool("MultiEdit", {"file_path": "/tmp/a", "edits": ["x"]}), "input of another tool": tool("mcp__x__y", "text")}
+
+
+@pytest.mark.parametrize("client", ["claude", "codex"])
+@pytest.mark.parametrize("name", MALFORMED)
+def test_an_event_that_cannot_be_judged_is_a_fault(monkeypatch, capsys, name, client):
+    code, out, err = run(monkeypatch, capsys, json.dumps(MALFORMED[name]), client)
+    assert (code, out) == (2, None) and "没有检查过，所以没有执行" in err
+    (e,) = events("hook_fault")
+    assert e["id"] in err and e["mode"] == "block"
+
+
+@pytest.mark.parametrize("mode,client,want", [("ask", "claude", "ask"), ("ask", "codex", 2), ("continue", "claude", "go on")])
+def test_the_managed_settings_decide_about_a_malformed_call_too(monkeypatch, capsys, mode, client, want):
+    monkeypatch.setenv("HOOK_ON_FAULT", mode)
+    code, out, _ = run(monkeypatch, capsys, MALFORMED["no command"], client)
+    assert (code if want == 2 else out["hookSpecificOutput"]["permissionDecision"] if want == "ask" else out["systemMessage"] and "go on") == want
+    assert run(monkeypatch, capsys, {}, client)[0] == 2, "nobody knows which call this is, so there is nothing to ask about"
+    assert [e["mode"] for e in events("hook_fault")] == ["block" if want == 2 else mode, "block"]
+
+
+def test_a_write_that_cannot_be_read_afterwards_is_a_fault_that_blocks_nothing(monkeypatch, capsys):
+    assert run(monkeypatch, capsys, tool("Write", {}, "PostToolUse"))[:2] == (1, None) and events("hook_fault")[0]["during"] == "PostToolUse"
+
+
+# The inputs that the pages of Claude Code and Codex about hooks show, with the smallest ones that are valid
+NORMAL = [tool("Bash", {"command": "npm test", "description": "Run test suite", "timeout": 120000, "run_in_background": False}), tool("Write", {"file_path": "/tmp/file.txt", "content": "file content"}),
+          tool("Write", {"file_path": "/tmp/__init__.py", "content": ""}), tool("Edit", {"file_path": "/tmp/file.txt", "old_string": "original text", "new_string": "", "replace_all": False}),
+          tool("MultiEdit", {"file_path": "/tmp/file.txt", "edits": [{"old_string": "a", "new_string": "b"}]}), tool("Skill", {"skill": "no-such-skill"}), tool("Skill", {"command": "/no-such-skill"}),
+          tool("apply_patch", {"command": "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch"}), tool("Read", {"file_path": "/tmp/file.txt"}), tool("mcp__memory__read_graph", {}), tool("TaskList", {}),
+          {"hook_event_name": "SessionStart", "source": "startup", "cwd": "/tmp"}, {"hook_event_name": "Stop", "stop_hook_active": True, "cwd": "/tmp"}, tool("Write", {"file_path": "/tmp/no-such-file.txt", "content": "x"}, "PostToolUse"),
+          {"hook_event_name": "UserPromptSubmit", "prompt": "hi"}, {"hook_event_name": "SessionEnd"}, {"hook_event_name": "SubagentStop"}, {"hook_event_name": "PreModelRequest"}, {"hook_event_name": "Notification", "message": "x"}]
+
+
+@pytest.mark.parametrize("client", ["claude", "codex"])
+def test_normal_work_is_no_fault(monkeypatch, capsys, client):
+    for e in NORMAL:
+        assert run(monkeypatch, capsys, e, client)[0] == 0, e
+    assert not events("hook_fault") and not events("hook_unhandled")
+
+
+def test_an_event_that_nobody_knows_is_written_down_and_stops_nothing(monkeypatch, capsys):
+    assert run(monkeypatch, capsys, {"hook_event_name": "Unknown", "prompt": "secret text"}) == (0, None, "")
+    (e,) = events("hook_unhandled")
+    assert e["during"] == "Unknown" and e["client"] == "claude" and "secret text" not in json.dumps(e) and not events("hook_fault")
+
+
 # ---------- "this is wrong" ----------
 
 def test_a_developer_can_say_that_a_judgement_is_wrong(monkeypatch, capsys, tmp_path):

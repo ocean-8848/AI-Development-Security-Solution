@@ -84,7 +84,8 @@ def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict
     unknown += [{"device": d, "person": known[d]["person"], "silent": False, "reason": f"有 {len(x)} 个位置没有读到：{'、'.join(x[:3])}"} for d, x in failed.items() if known[d]["state"] == "fresh" and d not in here]
     unknown += [{"device": d, "person": known[d]["person"], "silent": False, "reason": "采集器来源未确认"} for d in strange - here - failed.keys() if d in known and known[d]["state"] == "fresh"]
     return {"ref": ref, "searched": how, "rows": rows, "unknown": sorted(unknown, key=lambda x: x["device"]), "other_versions": sorted(others),
-            "devices": len([d for d in known.values() if d["state"] != "revoked"]), "enrolled": sum(d["enrolled"] for d in known.values())}
+            "devices": len([d for d in known.values() if d["state"] != "revoked"]), "enrolled": sum(d["enrolled"] for d in known.values()),
+            "next": collector_health.next_step() if strange else ""}
 
 
 def without_names(r: dict) -> dict:
@@ -153,6 +154,8 @@ def text(r: dict) -> str:
         out.append(f"{ {'present': '⛔', 'unsure': '🟡', 'removed': '✅'}[x['state']]} {STATE[x['state']]}  {x['person']}  {x['device']}  {x['client']}  {x['kind']} {x['name']}@{x['version']}  {when}  {x['place']}"
                    + (f"  匹配：{x['match']}" if x["match"] != "确定" else "") + (f"  {x['note']}" if x["note"] else ""))
     out += [f"❓ 未知  {x['person']}  {x['device']}  {x['reason']}" for x in r["unknown"]]
+    if r["next"]:
+        out.append(f"下一步：{r['next']}")
     if r["other_versions"]:
         out.append(f"另有其他版本，没有列出：{'、'.join(r['other_versions'][:10])}")
     return "\n".join(out)

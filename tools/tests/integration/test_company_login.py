@@ -495,3 +495,10 @@ def test_a_stopped_agent_cannot_spend(staff, idp):
     StopControl().kill("buyer", "test")
     with pytest.raises(agent_identities.IdentityError, match="紧急停止"):
         budget_ledger.reserve(gid, "two", 1, "T1", token, "biz")
+
+
+def test_a_file_that_is_not_yaml_is_named_with_its_line(tmp_path):
+    f = tmp_path / "company-login.yaml"
+    f.write_text("clock_skew: 30\nlogin: [\n")
+    with pytest.raises(company_login.OidcError, match=r"company-login\.yaml:3:1：不是合法的 YAML"):
+        company_login.load(f)

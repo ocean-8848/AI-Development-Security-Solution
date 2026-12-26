@@ -6,6 +6,7 @@ import shlex
 
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "fish")
 _SEPARATORS = {";", "&&", "||", "|", "&", "\n", "(", ")", "|&"}
+_BRACKETED = re.compile(r"[<>]\(|[()]|[^()<>]+|[<>]+(?!\()")
 
 
 def segments(command: str) -> list[list[str]]:
@@ -13,17 +14,23 @@ def segments(command: str) -> list[list[str]]:
 
 
 def pipelines(command: str) -> list[list[list[str]]]:
-    """As segments(), with the commands that a pipe joins kept together."""
+    """As segments(), with the commands that a pipe joins kept together. `a <(b) | c` is one line: what b writes goes through a into c."""
     lex = shlex.shlex(command.replace("\\\n", " ").replace("\n", " ; "), posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
     out: list[list[list[str]]] = [[[]]]
-    for tok in lex:
-        if tok in ("|", "|&"):
-            out[-1].append([])
-        elif tok in _SEPARATORS or tok and not tok.strip(";&|()"):  # shlex joins neighbours: ");" and "&&(" are one token
-            out.append([[]])
-        else:
-            out[-1][-1].append(tok)
+    inside: list[str] = []  # the open brackets: "<(" gives its output to the command around it, "(" does not
+    for word in lex:
+        for tok in _BRACKETED.findall(word) if not word.strip(";&|()<>") and ("(" in word or ")" in word) else [word]:  # shlex joins neighbours: ")|" is one token
+            if tok in ("(", "<(", ">("):
+                inside.append(tok)
+            elif tok == ")" and inside and inside.pop() != "(":
+                continue  # the command around it goes on
+            if tok in ("|", "|&"):
+                out[-1].append([])
+            elif tok in _SEPARATORS or tok and not tok.strip(";&|()"):
+                out.append([[]])
+            else:
+                out[-1][-1].append(tok)
     return [p for line in out if (p := [s for s in line if s])]
 
 

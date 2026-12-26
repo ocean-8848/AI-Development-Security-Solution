@@ -22,6 +22,7 @@ ALLOWED = {
     "UC-41": (1, "one developer ran a script three times on a day whose target nobody can read from the outside. Somebody asks once, and there is one alert for the day"),
     "UC-42": (1, "a developer says that a rule was wrong. Each of them gets an answer, so each is an alert"),
     "UC-43": (1, "somebody forgot a passphrase. Whoever takes over an account does the same, so the person is asked once"),
+    "UC-52": (1, "an agent was refused and then took the way that the norms name. The second call waits for a person anyway, who sees the refusal; there is one alert for the session"),
     "UC-36": (3, "a merge request really has a problem that must be fixed. The alert is closed when the author has pushed the repair"),
 }
 
@@ -72,6 +73,11 @@ def week() -> list[dict]:
             for u in range(5):
                 put(d, h + 0.3, "rag_search", "rag", session=f"q{d}-{u}-{h}", user=f"u{u}", docs=[f"K-{r.randrange(200)}" for _ in range(4)], data_level="L2")
             put(d, h + 0.5, "decision", "gate", session=f"s{d}-0", agent="bot0", trust="T2", risk="R3", action="deny")
+        if work:  # a content policy hits now and then: a writer uses a word that the rule knows
+            for i in range(4):
+                put(d, 2 + i * 1.5, "content_policy", "contentpolicy", agent="assistant", subject=f"员工-{i % 2}", action="block")
+        if wd == 2 and w == WEEKS - 1:
+            put(d, 7, "decision", "gate", session=f"s{d}-refused", agent="bot1", trust="T2", risk="R2", action="needs_approval", after_refusal="mail.send")
         for h in (2, 3):  # the nightly task of an agent with an owner
             put(d, h, "automation_run", "external", task="nightly", agent="reporter", owner_active=True)
             put(d, h, "task_effect", "external", task="nightly", agent="reporter", authorized_risk="R1", effect_risk="R1")
@@ -150,12 +156,14 @@ def test_the_quarter_before_is_normal_too(events):
     ("UC-43", [("passphrase_reset", {"user": "lin", "by": "lin", "how": "recovery_code"})]),
     ("UC-44", [("task_identity_used", {"task": "nightly-devices", "unexpected": ["机器"]})]),
     ("UC-45", [("endpoint_unread", {"device": "MAC-7", "severity": "medium"})]),
+    ("UC-51", [("content_policy", {"agent": "assistant", "subject": "员工-9", "action": "block"})] * 10),
+    ("UC-52", [("decision", {"session": "s-x", "agent": "bot2", "trust": "T4", "risk": "R2", "action": "needs_approval", "after_refusal": "http.post"})]),
     ("UC-12", []),
 ])
 def test_what_is_not_normal_is_still_seen_in_this_week(events, uc, more):
     """The guard for the test above: the limits were not simply raised until nothing is left."""
-    extra = [{"time": (END - timedelta(days=5) + timedelta(hours=3 * i if uc != "UC-41" else i)).isoformat(timespec="seconds"), "event": e, "component": "x", **f} for i, (e, f) in enumerate(more)]
+    extra = [{"time": (END - timedelta(days=5) + timedelta(hours={"UC-41": 1, "UC-51": 1 / 12}.get(uc, 3) * i)).isoformat(timespec="seconds"), "event": e, "component": "x", **f} for i, (e, f) in enumerate(more)]
     kept = [e for e in events if e["component"] != "gate" or e["time"] < (END - timedelta(days=4)).isoformat()] if uc == "UC-12" else events
     found = [a for a in alerts(sorted([*kept, *extra], key=lambda e: e["time"])) if a["rule"] == uc]
-    normal = {"UC-26": 1, "UC-41": 1, "UC-42": 1, "UC-43": 1}.get(uc, 0)
+    normal = {"UC-26": 1, "UC-41": 1, "UC-42": 1, "UC-43": 1, "UC-52": 1}.get(uc, 0)
     assert len(found) == 1 + normal

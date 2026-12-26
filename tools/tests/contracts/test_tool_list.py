@@ -13,7 +13,7 @@ from tool_testing.places import TOOLS
 def test_the_list_has_every_tool_with_its_purpose():
     out = subprocess.run([sys.executable, "-m", "inspection_runtime.installed_tools"], capture_output=True, text=True, check=True).stdout
     names = {p.name for p in (TOOLS / "packages").iterdir() if (p / "pyproject.toml").exists()}
-    assert set(installed()) == names and len(names) == 20
+    assert set(installed()) == names and len(names) == 21
     assert all(any(line.split()[0] == n and len(line.split(maxsplit=1)[1]) > 5 for line in out.splitlines()) for n in names)
 
 

@@ -457,6 +457,8 @@ uv run execution-isolation sandbox probe <Skill 目录>               # 运行�
 
 数据外泄需要一条出去的路。限制出站后，多数注入攻击拿不到数据。
 
+K15 由两个工具组成，分开安装和升级：出站代理在 `execution-isolation` 中，凭证代理是 `credential-proxy`。凭证代理是常驻的网络服务，持有真实密钥；沙箱运行不可信的程序。两者不应装在一起。
+
 MVP 能做到：
 
 - 每个 Agent 一份白名单，用代理密码识别 Agent。
@@ -465,7 +467,7 @@ MVP 能做到：
 - 记录域名和字节数，并限制单个连接和每小时累计的上传量。
 - IPv6 中可以通到 IPv4 或内网的地址（NAT64、SIIT、6to4、Teredo、IPv4 兼容地址）一律拒绝。
 - 代理密码至少 16 个字符，从环境变量读取，不能为空，按常量时间比较。认证失败写入审计日志，同一地址一分钟失败 20 次后直接拒绝。
-- 凭证代理（`execution-isolation credential-proxy`）：Agent 只有 K12 的短期令牌。代理核对 Agent、服务、方法和路径，再从密钥库（K11）取出真实凭证，加到请求中。Agent 的环境里没有 GitHub 令牌和 API Key。
+- 凭证代理（`credential-proxy`）：Agent 只有 K12 的短期令牌。代理核对 Agent、服务、方法和路径，再从密钥库（K11）取出真实凭证，加到请求中。Agent 的环境里没有 GitHub 令牌和 API Key。
 - 凭证代理能分开 Git 的读和写，按仓库授权。不跟随跨主机的跳转，拒绝内网地址。返回内容中出现真实凭证时遮盖。停止开关会切断正在进行的请求，请求结束后才报告停止已生效。
 - 凭证代理按 Agent 和服务限制每分钟请求数和每小时上传量，同一主机的全部进程合计。修改配置后约 2 秒生效，新配置有错时继续用旧的；被移除的权限立即切断正在进行的请求。
 - 凭证代理可以经过公司的上级代理，上级代理看不到真实凭证。
@@ -474,8 +476,8 @@ MVP 能做到：
 ```bash
 uv run execution-isolation egress serve examples/egress.yaml
 uv run execution-isolation egress baseline coding-agent            # 审计模式中见到的域名
-uv run execution-isolation credential-proxy check examples/credential-proxy.yaml   # 每个 Agent 能用哪些凭证做什么
-uv run execution-isolation credential-proxy serve examples/credential-proxy.yaml
+uv run credential-proxy check examples/credential-proxy.yaml   # 每个 Agent 能用哪些凭证做什么
+uv run credential-proxy serve examples/credential-proxy.yaml
 ```
 
 | 项目 | 内容 |

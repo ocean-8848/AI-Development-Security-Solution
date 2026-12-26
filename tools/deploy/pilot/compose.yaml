@@ -5,7 +5,7 @@ x-tools: &tools
   build:
     context: ../..
     dockerfile: deploy/Dockerfile
-    args: {TOOLS: "ai-asset-registry,credential-management,execution-isolation,nonhuman-identity,reviewer-directory,tool-gateway"}
+    args: {TOOLS: "ai-asset-registry,credential-management,credential-proxy,nonhuman-identity,reviewer-directory,tool-gateway"}
   image: ${PILOT_IMAGE:-security-tools-pilot}
   restart: unless-stopped
   network_mode: service:caddy
@@ -43,7 +43,7 @@ services:
     healthcheck: {test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8765), 5)"], interval: 30s}
   credential-proxy:
     <<: *tools
-    command: [execution-isolation, credential-proxy, serve, /config/credential-proxy.yaml]
+    command: [credential-proxy, serve, /config/credential-proxy.yaml]
     healthcheck: {test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8797), 5)"], interval: 30s}
   admin:                       # 管理命令：docker compose run --rm admin <命令>
     <<: *tools

@@ -35,7 +35,7 @@ _MAX_DEPTH = 4
 REMOTE_HELP = "请改用安全安装命令，它会先隔离扫描，再安装扫描过的副本：component-trust install "
 # These tools read protected files, and a write of theirs asks who it is
 OWN_COMMANDS = {"action-verification", "agent-assessment", "ai-asset-registry", "coding-agent-hooks", "component-trust", "configuration-checks", "content-labeling", "content-protection",
-                "credential-management", "decision-review", "development-review", "endpoint-inventory", "execution-isolation", "incident-response", "model-gateway", "nonhuman-identity",
+                "credential-management", "credential-proxy", "decision-review", "development-review", "endpoint-inventory", "execution-isolation", "incident-response", "model-gateway", "nonhuman-identity",
                 "phishing-response", "reviewer-directory", "security-dashboard", "tool-gateway"}
 # Programs that only read the paths they are given. What they write goes through a redirection, which is checked by itself.
 _LISTS = {"ls", "stat", "file", "wc", "tree", "du", "test", "[", "[[", "realpath", "readlink", "dirname", "basename", "echo", "printf", "true", "false", "mkdir", "export",

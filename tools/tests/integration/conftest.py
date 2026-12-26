@@ -10,7 +10,7 @@ import yaml
 
 from ai_asset_registry import asset_intake
 from credential_management import credential_vault
-from execution_isolation import credential_proxy
+from credential_proxy import proxy_service
 from inspection_runtime.state_store import Audit
 from nonhuman_identity import agent_identities
 from tool_testing import https_service
@@ -25,10 +25,10 @@ class Client:
     """The proxy in a thread, and one HTTP/1.1 connection for each request."""
 
     def __init__(self, services, only="", path=None):
-        self.app = credential_proxy.App(services, only)
-        self.sock = credential_proxy.listen(path=path)
+        self.app = proxy_service.App(services, only)
+        self.sock = proxy_service.listen(path=path)
         self.path, self.port = path, 0 if path else self.sock.getsockname()[1]
-        self.server = credential_proxy.server(self.app)
+        self.server = proxy_service.server(self.app)
         self.thread = threading.Thread(target=lambda: asyncio.run(self.server.serve(sockets=[self.sock])), daemon=True)
         self.thread.start()
         while not self.server.started:
@@ -70,10 +70,10 @@ def make(upstream, tmp_path):
     """make(…) starts a proxy. The agent `coder` may use the services `api` and `git`; `other` is for somebody else. make.token() is what the agent holds."""
     for pid, role in (("sec", "security"), ("biz", "business"), ("dev", "employee")):
         seed(pid, pid, role, "010-1", "correct horse battery")
-    credential_vault.put("test/api", https_service.SECRET, [credential_proxy.AUDIENCE])
+    credential_vault.put("test/api", https_service.SECRET, [proxy_service.AUDIENCE])
     aid = asset_intake.add(CARD)
     asset_intake.approve(aid, "sec")
-    go_secret = agent_identities.create("coder", aid, "dev", {credential_proxy.AUDIENCE: ["use:api", "use:git", "use:other"], "elsewhere": ["use:api"]}, "service")
+    go_secret = agent_identities.create("coder", aid, "dev", {proxy_service.AUDIENCE: ["use:api", "use:git", "use:other"], "elsewhere": ["use:api"]}, "service")
     running = []
 
     def go(only="", path=None, rules=API, **more):
@@ -84,9 +84,9 @@ def make(upstream, tmp_path):
             "git": base | {"auth": {"type": "basic", "user": "x-access-token"},
                            "agents": {"coder": [{"git": "/acme/shop.git", "access": "write"}, {"git": "/acme/docs.git"}]}},
             "other": base | {"agents": {"somebody-else": API}}}}))
-        running.append(Client(credential_proxy.load(f), only, path))
+        running.append(Client(proxy_service.load(f), only, path))
         return running[-1]
-    go.token = lambda *names, aud=credential_proxy.AUDIENCE: agent_identities.issue("coder", go_secret, aud, [f"use:{n}" for n in names or ("api", "git", "other")])
+    go.token = lambda *names, aud=proxy_service.AUDIENCE: agent_identities.issue("coder", go_secret, aud, [f"use:{n}" for n in names or ("api", "git", "other")])
     go.secret, go.rules = go_secret, API
     yield go
     for r in running:

@@ -23,6 +23,7 @@ members = [
     "content-protection",
     "conversation-records",
     "credential-management",
+    "credential-proxy",
     "decision-review",
     "development-review",
     "endpoint-inventory",
@@ -113,6 +114,7 @@ dependencies = [
     { name = "content-labeling" },
     { name = "content-protection" },
     { name = "credential-management" },
+    { name = "credential-proxy" },
     { name = "decision-review" },
     { name = "development-review" },
     { name = "endpoint-inventory" },
@@ -144,6 +146,7 @@ requires-dist = [
     { name = "content-labeling", editable = "packages/content-labeling" },
     { name = "content-protection", editable = "packages/content-protection" },
     { name = "credential-management", editable = "packages/credential-management" },
+    { name = "credential-proxy", editable = "packages/credential-proxy" },
     { name = "decision-review", editable = "packages/decision-review" },
     { name = "development-review", editable = "packages/development-review" },
     { name = "endpoint-inventory", editable = "packages/endpoint-inventory" },
@@ -635,6 +638,40 @@ requires-dist = [
 provides-extras = ["registry"]
 
 [[package]]
+name = "credential-proxy"
+version = "0.2.0"
+source = { editable = "packages/credential-proxy" }
+dependencies = [
+    { name = "execution-control" },
+    { name = "httpx2" },
+    { name = "human-approval" },
+    { name = "inspection-runtime" },
+    { name = "security-policies" },
+    { name = "uvicorn" },
+]
+
+[package.optional-dependencies]
+identity = [
+    { name = "nonhuman-identity" },
+]
+vault = [
+    { name = "credential-management" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "credential-management", marker = "extra == 'vault'", editable = "packages/credential-management" },
+    { name = "execution-control", editable = "frameworks/execution-control" },
+    { name = "httpx2", specifier = ">=2" },
+    { name = "human-approval", editable = "frameworks/human-approval" },
+    { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
+    { name = "nonhuman-identity", marker = "extra == 'identity'", editable = "packages/nonhuman-identity" },
+    { name = "security-policies", editable = "frameworks/security-policies" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
+provides-extras = ["identity", "vault"]
+
+[[package]]
 name = "cryptography"
 version = "51.0.1"
 source = { registry = "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/" }
@@ -880,33 +917,16 @@ version = "0.2.0"
 source = { editable = "packages/execution-isolation" }
 dependencies = [
     { name = "execution-control" },
-    { name = "httpx2" },
-    { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "security-policies" },
-    { name = "uvicorn" },
-]
-
-[package.optional-dependencies]
-identity = [
-    { name = "nonhuman-identity" },
-]
-vault = [
-    { name = "credential-management" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "credential-management", marker = "extra == 'vault'", editable = "packages/credential-management" },
     { name = "execution-control", editable = "frameworks/execution-control" },
-    { name = "httpx2", specifier = ">=2" },
-    { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
-    { name = "nonhuman-identity", marker = "extra == 'identity'", editable = "packages/nonhuman-identity" },
     { name = "security-policies", editable = "frameworks/security-policies" },
-    { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["identity", "vault"]
 
 [[package]]
 name = "fastmcp"

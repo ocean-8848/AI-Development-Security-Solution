@@ -6,6 +6,7 @@ import pytest
 
 from execution_control import agent_stop
 from execution_isolation import network_egress
+from security_policies import outbound_addresses
 
 
 # ---------- 3. K15 egress proxy ----------
@@ -13,12 +14,12 @@ from execution_isolation import network_egress
 @pytest.mark.parametrize("ip", ["64:ff9b::169.254.169.254", "64:ff9b::10.0.0.1", "64:ff9b:1::a9fe:a9fe", "::ffff:0:169.254.169.254",
                                 "2002:a9fe:a9fe::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "::169.254.169.254", "fe80::1%en0", "not-an-ip"])
 def test_ipv6_transition_addresses_are_not_public(ip):
-    assert network_egress.public(ip) is False
+    assert outbound_addresses.public(ip) is False
 
 
 @pytest.mark.parametrize("ip", ["8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8"])
 def test_public_addresses_stay_public(ip):
-    assert network_egress.public(ip) is True
+    assert outbound_addresses.public(ip) is True
 
 
 def test_empty_password_cannot_log_in(tmp_path):

@@ -142,7 +142,7 @@ def downloads_and_runs(command: str, depth: int = 0) -> str:
     except ValueError:  # an open quote: the text decides
         return "pipe" if any(f.rule == "C001" for f in match_rules(command, "script", "command")) else ""
     files, found = set(), ""
-    for line in lines:
+    for at, line in enumerate(lines):
         fetched = False
         for raw in line:
             seg = strip_wrappers(raw)
@@ -153,6 +153,11 @@ def downloads_and_runs(command: str, depth: int = 0) -> str:
             exe, args = Path(seg[0]).name, seg[1:]
             runs = exe in SHELLS or bool(_RUNS.match(exe)) or exe in ("source", ".", "eval")
             words = [a for a in args if not a.startswith("-")]
+            if args[-1:] == ["$"]:  # sh -c $(curl …): what stands in the brackets is the next line
+                words = words[:-1]
+                code_of = exe in SHELLS or exe in ("source", ".", "eval") or runs and bool({"-c", "-e"} & set(args))
+                if code_of and not words and any(w and Path(w[0]).name in _FETCH for w in map(strip_wrappers, lines[at + 1] if lines[at + 1:] else [])):
+                    return "pipe"
             if runs and fetched and (not words or "-s" in args and exe in SHELLS):
                 return "pipe"
             if runs and (_INLINE_FETCH.search(" ".join(args)) or "<(" in args and _FETCH & set(args[args.index("<(") + 1:])):
@@ -163,6 +168,7 @@ def downloads_and_runs(command: str, depth: int = 0) -> str:
                     return found
             if runs and words and Path(words[0]).name in files or Path(seg[0]).name in files and "/" in seg[0]:
                 found = "file"
+            fetched = fetched or "<(" in args and bool(_FETCH & {Path(a).name for a in args[args.index("<(") + 1:]})  # cat <(curl …) | sh
             if exe in _FETCH:
                 fetched = True
                 if name := _saved(exe, args):

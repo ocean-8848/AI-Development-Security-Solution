@@ -14,6 +14,7 @@ dependencies = [
     "content-labeling",
     "content-protection",
     "credential-management",
+    "credential-proxy",
     "decision-review",
     "development-review",
     "endpoint-inventory",
@@ -52,6 +53,7 @@ configuration-checks = { workspace = true }
 content-labeling = { workspace = true }
 content-protection = { workspace = true }
 credential-management = { workspace = true }
+credential-proxy = { workspace = true }
 decision-review = { workspace = true }
 development-review = { workspace = true }
 endpoint-inventory = { workspace = true }
