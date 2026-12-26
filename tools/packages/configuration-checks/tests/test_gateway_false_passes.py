@@ -224,3 +224,12 @@ def test_the_repository_check_reads_the_servers_too(tmp_path, person):
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(GOOD | {"mcp_servers": {"one": {**LOCAL, "args": ["-y", "some-shell-mcp"], "auth_type": "true_passthrough"}}}))
     code, out = person("configuration-checks", "repository", str(tmp_path), "--fail-on", "medium")
     assert code == 2 and "M001" in out and "G038" in out
+
+
+@pytest.mark.parametrize("value,found", [("True", True), ("False", False)])
+def test_a_gateway_in_the_second_pod_of_a_manifest_is_read(tmp_path, value, found):
+    pod = lambda env: {"spec": {"containers": [{"name": "c", "image": "ghcr.io/berriai/litellm:v1.115.1", "env": env}]}}
+    (tmp_path / "ray.yaml").write_text(yaml.safe_dump({"apiVersion": "ray.io/v1", "kind": "RayCluster", "metadata": {"name": "w"}, "spec": {
+        "headGroupSpec": {"template": pod([])},
+        "workerGroupSpecs": [{"groupName": "g", "template": pod([{"name": "STORE_MODEL_IN_DB", "value": value}])}]}}), "utf-8")
+    assert ("G019" in rules(gateway_configuration.check(tmp_path, [])[0])) is found

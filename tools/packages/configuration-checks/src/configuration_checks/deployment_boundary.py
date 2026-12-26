@@ -199,11 +199,6 @@ def _open_egress(rule: dict) -> str | None:
     return None
 
 
-def pod_of(d: dict) -> tuple[dict, dict]:
-    """(pod spec, labels) of the first pod in a manifest. ({}, {}) when there is none. `pods_of` gives all of them."""
-    return next(((p.spec, p.labels) for p in pods_of(d)[0] if not p.part), ({}, {}))
-
-
 def _limits_egress(policy: dict, ns: str, labels: dict) -> bool:
     """Does this NetworkPolicy restrict what the pod can reach?"""
     spec = policy.get("spec") or {}

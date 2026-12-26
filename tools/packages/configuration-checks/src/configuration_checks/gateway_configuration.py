@@ -14,10 +14,11 @@ from . import component_vulnerabilities, relay_content, vulnerability_records
 from .agentgateway_configuration import agentgateway, is_agentgateway
 from .component_versions import Use, dotenv, expand, read_yaml
 from .compose_environment import environment, words
-from .deployment_boundary import ODD, kube_env, manifests, pod_of
+from .deployment_boundary import ODD, kube_env, manifests
 from .gateway_mcp_servers import mcp_servers
 from .guardrail_settings import guardrails
 from .higress_configuration import higress
+from .kubernetes_pods import pods_of
 from .model_upstreams import FAKE, bare, upstream
 from .version_order import key as version_key, tag_version
 from .vulnerability_records import GATEWAYS as VERSIONS, gateway_table as load_versions, with_advisories
@@ -124,7 +125,7 @@ def running(d: dict, text: str):
                 yield str(svc.get("image", "")).lower(), environment(svc), words(svc.get("entrypoint"), svc.get("command")), str(name), service_line(text, str(name)), not svc.get("env_file")
     elif d.get("apiVersion") or d.get("kind"):
         name = str((d.get("metadata") or {}).get("name"))
-        for c in pod_of(d)[0].get("containers") or []:
+        for c in [c for p in pods_of(d)[0] for c in p.spec.get("containers") or []]:
             yield str(c.get("image", "")).lower(), kube_env(c), words(c.get("command"), c.get("args")), f"{name}/{c.get('name')}", line_of(text, f"name: {name}"), not c.get("envFrom")
 
 

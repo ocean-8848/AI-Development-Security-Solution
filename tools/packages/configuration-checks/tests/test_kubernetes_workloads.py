@@ -183,9 +183,3 @@ def test_a_shape_that_no_check_expects_does_not_hide_the_other_files(tmp_path):
         (tmp_path / f"odd{i}.yaml").write_text(yaml.safe_dump(doc("argoproj.io/v1alpha1", "Workflow", change)))
     f = check(tmp_path, doc("ray.io/v1", "RayCluster", ray(BAD)), POLICY)
     assert {x.file for x in f if x.rule in ("B000", "B028")} == {f"odd{i}.yaml" for i in range(5)} and any(x.rule == "B010" and x.file == "all.yaml" for x in f)
-
-
-def test_pod_of_still_gives_one_pod():
-    assert deployment_boundary.pod_of(doc("apps/v1", "Deployment", {"template": template()})) == (spec(), {"app": "a"})
-    assert deployment_boundary.pod_of({"kind": "ConfigMap"}) == ({}, {})
-    assert deployment_boundary.pod_of(doc("ray.io/v1", "RayCluster", ray()))[0]["containers"]
