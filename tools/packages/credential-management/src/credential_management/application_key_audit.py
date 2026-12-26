@@ -120,6 +120,8 @@ def audit(now: float | None = None) -> Found:
     for names in same.values():
         if len(names) > 1:
             f.add("KEY07", HIGH, "多个条目是同一个值。应用或环境没有真正分开", "、".join(names), "", "IAM-04")
+    for s in credential_vault.ended_in_use():
+        f.add("KEY08", CRIT, "还在使用已停用、泄露或吊销的密钥。写入新值", s["name"], "", "IAM-15")
     for o in credential_vault.retired():
         if o["state"] != "grace" or o["until"] < now:
             f.add("KEY08", CRIT if o["state"] == "leaked" else HIGH, "旧值还没有确认在提供方吊销，它仍然可以使用", o["name"], f"{o['id']}  提供方编号 {credential_vault.shown_number(o['upstream'])}", "IAM-10")

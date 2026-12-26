@@ -21,7 +21,7 @@ from inspection_runtime.local_keys import derive
 from inspection_runtime.state_store import db, emit, in_transaction, new_id, rows
 from security_policies.secret_detection import scan_lines
 from . import external_vault, key_matching
-from .secret_errors import SecretError
+from .secret_errors import BackendError, SecretError
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT);
 CREATE TABLE IF NOT EXISTS leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT);
@@ -29,8 +29,8 @@ CREATE TABLE IF NOT EXISTS vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEX
 CREATE TABLE IF NOT EXISTS vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT);
 CREATE TABLE IF NOT EXISTS vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL);
 CREATE TABLE IF NOT EXISTS key_places(id TEXT PRIMARY KEY, name TEXT, platform TEXT, purpose TEXT, owner TEXT, added REAL);
-CREATE TABLE IF NOT EXISTS key_place_work(old TEXT, place TEXT, name TEXT, opened REAL, changed REAL, PRIMARY KEY(old, place));
-CREATE TABLE IF NOT EXISTS ended_keys(old TEXT PRIMARY KEY, name TEXT, upstream TEXT, fp TEXT);"""
+CREATE TABLE IF NOT EXISTS key_place_work(old TEXT, place TEXT, name TEXT, opened REAL, changed REAL, fp TEXT, PRIMARY KEY(old, place));
+CREATE TABLE IF NOT EXISTS ended_keys(name TEXT, upstream TEXT, fp TEXT, PRIMARY KEY(name, upstream, fp));"""
 # asset: the AI application. upstream: key id at the provider (not the value). revoke: where to revoke it. cap: monthly limit set at the provider.
 META = {"asset", "env", "owner", "provider", "upstream", "revoke", "cap"}
 REVOKERS = ("security", "admin")  # who may end a key at the provider: whatever uses it stops
@@ -44,7 +44,45 @@ def _aes(tenant: str) -> AESGCM:
 
 
 def _fingerprint(value: str) -> str:
-    return hmac.new(derive("vault-fp"), value.encode(), "sha256").hexdigest()
+    """Without white space around it: a line break at the end, as from a file, does not make another key."""
+    return hmac.new(derive("vault-fp"), value.strip().encode(), "sha256").hexdigest()
+
+
+# ---------- a key that ended or leaked does not come back ----------
+# One rule for every way into use. A key is known by the fingerprint of its value and by its number at the provider, not by the name of an entry, a version
+# in Vault or a time. put(), link_external() and a lease that finds another value in Vault ask _refuse(); rollback() and enable() ask _dead().
+
+def _known(c) -> list[tuple[str, str, str]]:
+    """(entry, number at the provider, fingerprint) of every key that is or was here."""
+    return [tuple(r) for r in c.execute("SELECT name, coalesce(json_extract(meta, '$.upstream'), ''), fp FROM vault_meta UNION SELECT name, coalesce(upstream, ''), fp FROM vault_old "
+                                        "UNION SELECT name, upstream, fp FROM ended_keys")]
+
+
+def _dead(c, disabled: Callable[[str], bool] = lambda name: True) -> set[str]:
+    """The marks of all keys that leaked, whose revocation began, or whose entry is disabled. `disabled`: which of the disabled entries count."""
+    start = [tuple(r) for r in c.execute("SELECT upstream, fp FROM ended_keys UNION SELECT upstream, fp FROM vault_old WHERE state='leaked'")]
+    start += [(r["up"], r["fp"]) for r in c.execute("SELECT name, json_extract(meta, '$.upstream') AS up, fp FROM vault_meta JOIN vault USING(name) WHERE state='disabled'").fetchall() if disabled(r["name"])]
+    return key_matching.connected(set().union(*(key_matching.marks(*x) for x in start)), [key_matching.marks(*x[1:]) for x in _known(c)])
+
+
+def _refusal(c, fp: str) -> str:
+    """Why this value may not come into use, or ""."""
+    return ENDED if fp in _dead(c) or c.execute("SELECT 1 FROM vault_old WHERE fp=? AND fp<>''", (fp,)).fetchone() else ""
+
+
+ENDED = "这个值或提供方编号属于已退役、停用、泄露或吊销的密钥。请在提供方生成新的密钥，并核对编号"
+
+
+def _refuse(c, fp: str, meta: dict, now: tuple[str, str] | None = None) -> None:
+    """`now`: number and fingerprint of the entry when it keeps its value, for example to change the list of agents. It stays on the list of open work, so its
+    number stays too. An empty fingerprint: nobody knows whether the value is the same."""
+    if not (now and now[1] == fp) and (why := _refusal(c, fp)):
+        raise SecretError(why)
+    dead, given, kept = _dead(c), meta.get("upstream", now[0] if now else ""), key_matching.marks(*now) if now else set()
+    if (key_matching.marks(given, "") - kept) & dead:
+        raise SecretError(ENDED)
+    if now and given != now[0] and kept & dead:
+        raise SecretError("这个条目的密钥已停用、泄露或吊销，不能只改编号。写入新值")
 
 
 def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant: str = "", grace: int = 86400, **meta) -> None:
@@ -53,7 +91,7 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
     The name is bound to the ciphertext, so boxes cannot be swapped. An old value stays for `grace` seconds for a rollback,
     and stays on the list of open work until somebody confirms that the provider revoked it.
     """
-    if not REF.fullmatch(f"vault://{name}") or not value:
+    if not REF.fullmatch(f"vault://{name}") or not value.strip():
         raise SecretError("名称或值无效")
     who = reviewers.here("保存密钥")
     if bad := set(meta) - META:
@@ -66,18 +104,14 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
             raise SecretError("不能改变密钥所属的客户")
         if c.execute("SELECT 1 FROM vault_external WHERE name=?", (name,)).fetchone():
             raise SecretError("这个条目的值在外部 Vault 中，请在那里写入新值")
-        if c.execute("SELECT 1 FROM vault_old WHERE name=? AND fp=?", (name, fp)).fetchone() or (old and old["state"] == "disabled" and m and m["fp"] == fp):
-            raise SecretError("这个值已经退役或停用，请在提供方生成新的密钥")
-        _refuse_ended(c, meta.get("upstream", ""), fp)
         was = json.loads(m["meta"]) if m else {}
         rotated = bool(old and (not m or m["fp"] != fp))
+        _refuse(c, fp, meta, (was.get("upstream", ""), fp) if old and old["state"] == "active" and not rotated else None)
         begun = was.pop("retired", "")
         if rotated:
             if not begun:  # else begin_revocation() did it
-                back = old["state"] != "disabled" and "ended" not in was  # a key that ended under another name must not come back with rollback()
-                _retire(c, old, m["fp"] if m else "", "grace" if back else "leaked", now + grace if back else 0, was.get("upstream", ""))
-            for k in ("upstream", "ended"):  # the new value has another id at the provider
-                was.pop(k, None)
+                _retire(c, name, m["fp"] if m else "", "leaked" if old["state"] == "disabled" else "grace", was.get("upstream", ""), old["box"], now + grace)
+            was.pop("upstream", None)  # the new value has another id at the provider
         box = nonce + _aes(tenant).encrypt(nonce, value.encode(), name.encode())
         c.execute("INSERT OR REPLACE INTO vault VALUES(?,?,?,?,?,'active')",
                   (name, box, json.dumps(allow), now if rotated or not old else old["rotated"], max_age_days))
@@ -88,29 +122,27 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
     emit("secret_rotated" if rotated else "secret_stored", "secrets", name=name, agents=allow, tenant=tenant, user=who)
 
 
-def _refuse_ended(c, upstream: str, fp: str) -> None:
-    """A key whose revocation began, under whatever name, is not stored again. The row in vault_old goes with the confirmation; ended_keys stays."""
-    if any(key_matching.same_key((upstream, fp), (x["upstream"], x["fp"])) for x in c.execute("SELECT upstream, fp FROM ended_keys")):
-        raise SecretError("这个值或提供方编号属于已经吊销或开始吊销的密钥。请在提供方生成新的密钥，并核对编号")
-
-
-def _retire(c, row, fp: str, state: str, until: float, upstream: str) -> None:
-    c.execute("INSERT INTO vault_old VALUES(?,?,?,?,?,?,?,?)",
-              (new_id("OLD"), row["name"], row["box"] if state == "grace" else b"", fp, time.time(), until, state, upstream))
+def _retire(c, name: str, fp: str, state: str, upstream: str, box: bytes = b"", until: float = 0) -> None:
+    """The entry gets another value: the old one is open work until it ended at the provider. Call this before the entry changes. Only a good value keeps a way back."""
+    if key_matching.marks(upstream, fp) & _dead(c):
+        state = "leaked"
+    back = state == "grace"
+    c.execute("INSERT INTO vault_old VALUES(?,?,?,?,?,?,?,?)", (new_id("OLD"), name, box if back else b"", fp, time.time(), until if back else 0, state, upstream))
 
 
 def rollback(name: str) -> None:
-    """The new value does not work: go back to the last one. A value that leaked never comes back."""
+    """The new value does not work: go back to the last one. A value that leaked or ended, under whatever name, never comes back."""
     who = reviewers.here("恢复旧值")
     with db(SCHEMA) as c:
-        o = c.execute("SELECT * FROM vault_old WHERE name=? AND state='grace' AND until>? ORDER BY retired DESC LIMIT 1", (name, time.time())).fetchone()
+        dead = _dead(c)
+        o = next((x for x in c.execute("SELECT * FROM vault_old WHERE name=? AND state='grace' AND until>? AND length(box)>0 ORDER BY retired DESC", (name, time.time())).fetchall()
+                  if not key_matching.marks(x["upstream"], x["fp"]) & dead), None)
         cur = c.execute("SELECT * FROM vault WHERE name=? AND state='active'", (name,)).fetchone()
         if not o or not cur:
-            raise SecretError("没有可以恢复的旧值：已过宽限期、已泄露，或密钥已停用")
+            raise SecretError("没有可以恢复的旧值：已过宽限期、已泄露或吊销，或密钥已停用")
         m = c.execute("SELECT * FROM vault_meta WHERE name=?", (name,)).fetchone()
         meta = json.loads(m["meta"])
-        meta.pop("ended", None)
-        _retire(c, cur, m["fp"], "failed", 0, meta.get("upstream", ""))
+        _retire(c, name, m["fp"], "failed", meta.get("upstream", ""))
         c.execute("UPDATE vault SET box=? WHERE name=?", (o["box"], name))
         c.execute("UPDATE vault_meta SET fp=?, meta=? WHERE name=?", (o["fp"], json.dumps(meta | {"upstream": o["upstream"]}, ensure_ascii=False), name))
         c.execute("DELETE FROM vault_old WHERE id=?", (o["id"],))
@@ -140,8 +172,10 @@ def unrevoked() -> list[dict]:
 
 
 def ended_in_use() -> list[dict]:
-    """Entries that still hand out a key whose revocation began under another name."""
-    return [s for s in listing() if s["state"] == "active" and s.get("ended")]
+    """Entries that still hand out a key that leaked, ended or was disabled under another name. Computed each time: no mark that a change of the entry could lose."""
+    with db(SCHEMA) as c:
+        dead = _dead(c)
+        return [s for s in listing() if s["state"] == "active" and key_matching.marks(s.get("upstream", ""), s["fp"]) & dead]
 
 
 def shown_number(upstream: str) -> str:
@@ -151,14 +185,15 @@ def shown_number(upstream: str) -> str:
 
 
 def _holds_a_value(c, *texts: str) -> bool:
-    stored, key = {r[0] for r in c.execute("SELECT fp FROM vault_meta UNION SELECT fp FROM vault_old")}, derive("vault-fp")
+    stored, key = {r[0] for r in c.execute("SELECT fp FROM vault_meta UNION SELECT fp FROM vault_old UNION SELECT fp FROM ended_keys")}, derive("vault-fp")
     return any(key_matching.holds_a_value(x, key, stored) for x in texts)
 
 
-def _same_key(c, name: str, upstream: str, fp: str) -> list[str]:
-    """This entry and every other one that has or had the same key: in use, disabled or replaced."""
-    known = c.execute("SELECT name, json_extract(meta, '$.upstream') AS upstream, fp FROM vault_meta UNION ALL SELECT name, upstream, fp FROM vault_old").fetchall()
-    return sorted({name} | {x["name"] for x in known if key_matching.same_key((upstream, fp), (x["upstream"], x["fp"]))})
+def _same_key(c, upstream: str, fp: str) -> list[tuple[str, str, str]]:
+    """Every entry that has or had this key, in use, disabled or replaced, with the number and the fingerprint that it has there."""
+    known = _known(c)
+    mine = key_matching.connected(key_matching.marks(upstream, fp), [key_matching.marks(*x[1:]) for x in known])
+    return [x for x in known if key_matching.marks(*x[1:]) & mine]
 
 
 def _revocation(c, item: str) -> dict:
@@ -179,10 +214,9 @@ def revocation(item: str) -> dict:
     """What a person sees before the key ends at the provider. `item`: a number from retired(), or the name of a disabled entry."""
     with db(SCHEMA) as c:
         r = _revocation(c, item)
-        same = _same_key(c, r["name"], r["upstream"], r["fp"])
-    mine = (r["upstream"], r.pop("fp"))
-    r["used_by"] = [s["name"] for s in listing() if s["state"] == "active" and key_matching.same_key(mine, (s.get("upstream", ""), s["fp"]))]
-    r["places"] = [p for p in places() if p["name"] in same]
+        same = _same_key(c, r["upstream"], r.pop("fp"))
+    r["used_by"] = [s["name"] for s in listing() if s["state"] == "active" and (s["name"], s.get("upstream", ""), s["fp"]) in same]
+    r["places"] = [p for p in places() if p["name"] in {r["name"], *(x[0] for x in same)}]
     return r
 
 
@@ -232,21 +266,22 @@ def places(waiting: bool = False) -> list[dict]:
                 if r["open"] or not waiting]
 
 
+def _remember(c, keys: list[tuple[str, str, str]]) -> None:
+    for name, upstream, fp in keys:
+        number = key_matching.number(upstream)
+        number = "" if number and _holds_a_value(c, upstream) else number  # somebody may have entered the value there
+        c.execute("INSERT OR IGNORE INTO ended_keys VALUES(?,?,?)", (name, number, fp))
+
+
 def _open_places(c, old: str) -> None:
-    """The key of this old version ends, under whatever name it was stored: every place may still have it, it does not come back with rollback(), and an entry in use
-    needs a new value. IGNORE: a place that somebody confirmed after the revocation began stays confirmed."""
+    """The key of this old version ends, under whatever name it was stored. From here on ended_keys remembers it: the number and the fingerprint, never the value.
+    Every place may still have it. IGNORE and the fingerprint: a place that somebody confirmed for this value stays confirmed."""
     r = c.execute("SELECT name, upstream, fp FROM vault_old WHERE id=?", (old,)).fetchone()
-    c.execute("INSERT OR IGNORE INTO ended_keys VALUES(?,?,?,?)", (old, r["name"], r["upstream"], r["fp"]))
-    for name in _same_key(c, r["name"], r["upstream"], r["fp"]):
-        c.execute("INSERT OR IGNORE INTO key_place_work SELECT ?, id, name, ?, 0 FROM key_places WHERE name=?", (old, time.time(), name))
-    same = lambda x, upstream: key_matching.same_key((r["upstream"], r["fp"]), (upstream, x["fp"]))
-    for x in c.execute("SELECT id, upstream, fp FROM vault_old WHERE state='grace'").fetchall():
-        if same(x, x["upstream"]):
-            c.execute("UPDATE vault_old SET until=0 WHERE id=?", (x["id"],))
-    for x in c.execute("SELECT name, fp, meta FROM vault_meta").fetchall():
-        meta = json.loads(x["meta"])
-        if same(x, meta.get("upstream", "")) and not meta.keys() & {"retired", "ended"}:
-            c.execute("UPDATE vault_meta SET meta=? WHERE name=?", (json.dumps(meta | {"ended": time.time()}, ensure_ascii=False), x["name"]))
+    same = _same_key(c, r["upstream"], r["fp"])
+    _remember(c, same)
+    for name in {r["name"], *(x[0] for x in same)}:
+        c.execute("INSERT OR IGNORE INTO key_place_work SELECT ?, id, name, ?, 0, ? FROM key_places p WHERE name=? "
+                  "AND NOT EXISTS (SELECT 1 FROM key_place_work w WHERE w.place=p.id AND w.changed>0 AND w.fp<>'' AND w.fp=?)", (old, time.time(), r["fp"], name, r["fp"]))
 
 
 def confirm_place(place: str) -> None:
@@ -275,6 +310,10 @@ def purge_tenant(tenant: str) -> int:
     who = reviewers.here("删除客户的密钥", "security", "admin")
     with db(SCHEMA) as c:
         names = [r[0] for r in c.execute("SELECT name FROM vault_meta WHERE tenant=?", (tenant,))]
+        dead = _dead(c)
+        for name, upstream, fp in _known(c):  # an entry of somebody else with the same leaked key stays on the list without the one that goes
+            if name in names and key_matching.marks(upstream, fp) & dead:
+                _remember(c, [x for x in _same_key(c, upstream, fp) if x[0] not in names])
         for n in names:
             for t in ("vault", "vault_meta", "vault_old", "vault_external", "leases", "key_places", "key_place_work", "ended_keys"):
                 c.execute(f"DELETE FROM {t} WHERE name=?", (n,))
@@ -314,37 +353,62 @@ def grant(name: str, agent: str, ttl: int = 300, tenant: str = "") -> tuple[str,
 def _external(x: dict, lid: str) -> str:
     if in_transaction():  # it would keep the shared state locked while it waits for the other vault
         raise SecretError("不能在未提交的事务中读取外部密钥库")
-    name = x["name"]
     try:
-        value, version, made = external_vault.client().read(x["mount"], x["path"], x["field"])
-    except SecretError as e:
+        for again in (True, False):  # another reader may have seen a newer version while this answer was on its way
+            value, version, made = external_vault.client().read(x["mount"], x["path"], x["field"])
+            why = _seen(x, lid, _fingerprint(value), version, made)
+            if not why:
+                return value
+        raise BackendError(f"Vault 中的值不能使用：{why}")
+    except BackendError as e:
         with db(SCHEMA) as c:
             c.execute("UPDATE leases SET state='failed' WHERE id=?", (lid,))
-        emit("secret_backend_failed", "secrets", name=name, lease=lid, reason=printable(str(e), 200))
+        emit("secret_backend_failed", "secrets", name=x["name"], lease=lid, reason=printable(str(e), 200))
         raise
-    with db(write=False) as c:  # somebody may have disabled the entry in the meantime
-        if not c.execute("SELECT 1 FROM leases JOIN vault USING(name) WHERE leases.id=? AND leases.state='active' AND vault.state='active'", (lid,)).fetchone():
-            raise SecretError(f"{name} 已停用")
-    if version != x["version"]:
-        with db(SCHEMA) as c:
-            new = c.execute("UPDATE vault_external SET version=? WHERE name=? AND version=?", (version, name, x["version"])).rowcount
-            if new:
-                c.execute("UPDATE vault SET rotated=? WHERE name=?", (made, name))
+
+
+def _seen(x: dict, lid: str, fp: str, version: int, made: float) -> str:
+    """What Vault holds now. Another value is a rotation: the old one becomes open work. Returns why this value may not be used, or ""."""
+    name, new = x["name"], False
+
+    def now(c):  # somebody may have disabled or changed the entry in the meantime
+        r = c.execute("SELECT m.fp, m.meta, v.rotated, x.* FROM leases l JOIN vault v ON v.name=l.name JOIN vault_meta m ON m.name=l.name JOIN vault_external x ON x.name=l.name "
+                      "WHERE l.id=? AND l.state='active' AND v.state='active'", (lid,)).fetchone()
+        if not r or any(r[k] != x[k] for k in ("mount", "path", "field")):
+            raise SecretError(f"{name} 已停用，或登记刚刚改变")
+        return r
+    with db(write=False) as c:
+        r = now(c)
+        if (r["fp"], r["version"]) == (fp, version):
+            return ""
+    with db(SCHEMA) as c:
+        r = now(c)
+        if r["fp"] != fp and (r["fp"] or version != r["version"]):
+            if why := "它比已经读到的版本旧" if (made, version) < (r["rotated"], r["version"]) else _refusal(c, fp):
+                return why
+            new = bool(r["fp"])  # without a fingerprint, from an older version of this tool, nobody knows whether it changed: the number stays
         if new:
-            emit("secret_rotated", "secrets", name=name, version=version, external=True)
-    return value
+            meta = json.loads(r["meta"])
+            _retire(c, name, r["fp"], "grace", meta.pop("upstream", ""))
+            c.execute("UPDATE vault_meta SET meta=? WHERE name=?", (json.dumps(meta, ensure_ascii=False), name))
+            c.execute("UPDATE vault SET rotated=? WHERE name=?", (made, name))  # not for a new version with the same value: that is no rotation
+        c.execute("UPDATE vault_meta SET fp=? WHERE name=?", (fp, name))
+        c.execute("UPDATE vault_external SET version=? WHERE name=?", (version, name))
+    if new:
+        emit("secret_rotated", "secrets", name=name, version=version, external=True)
+    return ""
 
 
 def link_external(name: str, path: str, field: str, allow: list[str], mount: str = "secret", max_age_days: int = 90, tenant: str = "", **meta) -> int:
-    """Register a reference, after one successful read. A local entry of this name moves: its encrypted values are erased here.
-    Returns the version. An entry that was disabled comes back only with a value that was written to Vault afterwards."""
+    """Register a reference, after one successful read. A local entry of this name moves: its encrypted values are erased here. Of the value in Vault only the
+    fingerprint is kept: a new version may hold the same key. Returns the version. An entry that was disabled comes back only with another value that was written afterwards."""
     if not REF.fullmatch(f"vault://{name}") or not external_vault.PATH.fullmatch(path) or not external_vault.PATH.fullmatch(mount) or not field or not allow:
         raise SecretError("名称、路径、字段或授权无效")
     if bad := set(meta) - META:
         raise SecretError(f"未知字段：{sorted(bad)}")
     who = reviewers.here("登记外部密钥库中的条目")
     value, version, made = external_vault.client().read(mount, path, field)
-    now, fp = time.time(), _fingerprint(value)
+    now, fp, place = time.time(), _fingerprint(value), (mount, path, field)
     del value
     with db(SCHEMA) as c:
         old = c.execute("SELECT * FROM vault WHERE name=?", (name,)).fetchone()
@@ -352,32 +416,48 @@ def link_external(name: str, path: str, field: str, allow: list[str], mount: str
         was = c.execute("SELECT * FROM vault_external WHERE name=?", (name,)).fetchone()
         if m and m["tenant"] != tenant:
             raise SecretError("不能改变密钥所属的客户")
-        if c.execute("SELECT 1 FROM vault_old WHERE name=? AND fp=? AND fp<>''", (name, fp)).fetchone():
-            raise SecretError("这个值已经退役，请在提供方生成新的密钥")
-        _refuse_ended(c, meta.get("upstream", ""), fp)
-        if old and old["state"] == "disabled" and (made <= was["stopped"] if was else m and m["fp"] == fp):
+        info, before, off = json.loads(m["meta"]) if m else {}, m["fp"] if m else "", bool(old and old["state"] == "disabled")
+        begun, number = info.pop("retired", ""), info.get("upstream", "")
+        if was and not before and (was["mount"], was["path"], was["field"], was["version"], old["rotated"]) == (*place, version, made):
+            before = fp  # an entry from before fingerprints were kept, and the version that it was registered with
+        if off and (before == fp or was and made <= was["stopped"]):
             raise SecretError("条目已停用。先在提供方吊销，把新值写入 Vault，再登记")
-        info = json.loads(m["meta"]) if m else {}
-        begun = info.pop("retired", "")
+        same = bool(old and before == fp)
+        if was and not before:  # nobody knows whether the value changed. Two different numbers at the provider show it, a new version does not
+            if begun:
+                number = c.execute("SELECT max(upstream) FROM (SELECT upstream FROM vault_old WHERE id=? UNION SELECT upstream FROM ended_keys WHERE name=?)", (begun, name)).fetchone()[0] or ""
+            a, b = key_matching.number(number), key_matching.number(meta.get("upstream", ""))
+            same = not (a and b and a != b)
+            if off and same:
+                raise SecretError("条目已停用，登记时没有保存值的指纹，无法确认 Vault 中是另一个值。用 --upstream 写新密钥的提供方编号；原来没有登记编号时，换一个路径和条目名称")
+        if c.execute("SELECT 1 FROM vault_external x JOIN vault v USING(name) JOIN vault_meta m USING(name) WHERE v.state='disabled' AND m.fp='' AND x.name<>? AND (x.mount, x.path, x.field)=(?,?,?)",
+                     (name, *place)).fetchone():
+            raise SecretError("这个位置属于另一个已停用的条目，无法确认其中是另一个值。换一个路径，写入新的密钥")
+        _refuse(c, fp, meta, (number, before) if same else None)
         if old and not was:
             c.execute("UPDATE vault_old SET box=x'', state=CASE state WHEN 'grace' THEN 'moved' ELSE state END WHERE name=?", (name,))
-            if m and m["fp"] != fp:
-                if not begun:
-                    _retire(c, old, m["fp"], "leaked" if old["state"] == "disabled" else "moved", 0, info.pop("upstream", ""))
-                info.pop("ended", None)
-        elif old and old["state"] == "disabled":  # Vault has a new value; the one that leaked may still work at the provider
+        if old and not same:
             if not begun:
-                _retire(c, old, "", "leaked", 0, info.pop("upstream", ""))
-            info.pop("ended", None)
-        elif was and made > info.get("ended", made):  # written after that key ended, so it is another one
-            info.pop("ended"), info.pop("upstream", None)
-        if old and old["state"] == "disabled":
+                _retire(c, name, before, "leaked" if off else "grace" if was else "moved", number)
+            info.pop("upstream", None)
+        if off:
             stop_reasons.clear("secret", name)  # this is another value; the reasons were about the old one
-        c.execute("INSERT OR REPLACE INTO vault VALUES(?,x'',?,?,?,'active')", (name, json.dumps(allow), made, max_age_days))
-        c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,'',?,?,?)", (name, tenant, m["created"] if m else now, json.dumps(info | meta, ensure_ascii=False)))
+        c.execute("INSERT OR REPLACE INTO vault VALUES(?,x'',?,?,?,'active')", (name, json.dumps(allow), min(old["rotated"], made) if same else made, max_age_days))
+        c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,?,?,?,?)", (name, fp, tenant, m["created"] if m else now, json.dumps(info | meta, ensure_ascii=False)))
         c.execute("INSERT OR REPLACE INTO vault_external VALUES(?,?,?,?,?,0)", (name, mount, path, field, version))
     emit("secret_linked", "secrets", name=name, agents=allow, tenant=tenant, path=f"{mount}/{path}#{field}", version=version, user=who)
     return version
+
+
+def look_external(entry: dict) -> tuple[int, str]:
+    """For check-external: the version in Vault and what is wrong with the value, or "". Changes nothing."""
+    value, version, _ = external_vault.client().read(entry["mount"], entry["path"], entry["field"])
+    fp = _fingerprint(value)
+    with db(SCHEMA) as c:
+        m = c.execute("SELECT fp, meta FROM vault_meta WHERE name=?", (entry["name"],)).fetchone()
+        if m["fp"] != fp:
+            return version, _refusal(c, fp)
+        return version, ENDED if key_matching.marks(json.loads(m["meta"]).get("upstream", ""), fp) & _dead(c) else ""
 
 
 def externals() -> list[dict]:
@@ -423,11 +503,17 @@ def enable(name: str, by: str, case: str = "") -> list[str]:
     by hand; the secret is usable again only when none is left. Returns the ones that are left."""
     reviewers.require(by, "恢复密钥", "security", "admin")
     with db(SCHEMA) as c:
-        if not (r := c.execute("SELECT meta FROM vault LEFT JOIN vault_meta USING(name) WHERE vault.name=?", (name,)).fetchone()):
+        if not (r := c.execute("SELECT meta, fp FROM vault LEFT JOIN vault_meta USING(name) WHERE vault.name=?", (name,)).fetchone()):
             raise SecretError("密钥不存在")
         left = stop_reasons.lift("secret", name, case)
-        if json.loads(r["meta"] or "{}").keys() & {"retired", "ended"}:  # the value may be dead at the provider, whatever the reason was
-            left = [*left, "已经开始在提供方吊销，只能写入新值"]
+        # Another entry with the same key holds this one back while it has a reason of its own; a reason of the same case is lifted in the same step.
+        # Without a reason it does not count: else two entries after one false alarm would wait for each other.
+        others = lambda n: n != name and any(x != case for x in stop_reasons.reasons("secret", n))
+        mine = key_matching.marks(json.loads(r["meta"] or "{}").get("upstream", ""), r["fp"])
+        if "retired" in json.loads(r["meta"] or "{}") or mine & _dead(c, lambda n: False):
+            left = [*left, "这个密钥已泄露，或已经开始在提供方吊销，只能写入新值"]
+        elif mine & _dead(c, others):
+            left = [*left, "同一个密钥在别的条目中也已停用。先解除那里的停用"]
         if not left:
             c.execute("UPDATE vault SET state='active' WHERE name=?", (name,))
     emit("secret_still_disabled" if left else "secret_enabled", "secrets", name=name, left=left, user=by)

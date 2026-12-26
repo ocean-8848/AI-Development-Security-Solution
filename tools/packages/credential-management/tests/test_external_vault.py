@@ -64,8 +64,11 @@ def test_a_disabled_entry_needs_a_newer_value(fake):
     credential_vault.disable("gh/bot", "leak")
     with pytest.raises(SecretError, match="已停用"):
         link()
-    fake.version, fake.made = 2, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))
-    assert link() == 2 and credential_vault.lease("gh/bot", "bot")[1] == VALUE
+    again(fake)
+    with pytest.raises(SecretError, match="已停用"):  # a new version with the same value is no new key
+        link()
+    newer(fake)
+    assert link() == 3 and credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
 
 
 def test_a_local_entry_moves_and_its_ciphertext_is_erased(fake):
@@ -132,8 +135,20 @@ def test_a_wrong_answer_is_refused_and_recorded(fake, answer):
         assert c.execute("SELECT state FROM leases").fetchone()[0] == "failed"
 
 
+def again(fake, value=None):
+    """A new version in Vault. Without `value` the token is the same, as when somebody edits the field next to it."""
+    fake.version += 1
+    fake.made, fake.data = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5 * fake.version)), {"token": value or fake.data["token"], "user": f"u{fake.version}"}
+
+
 def newer(fake):
-    fake.version, fake.made = fake.version + 1, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))
+    again(fake, f"value-of-version-{fake.version + 1}")
+
+
+def before_fingerprints():
+    """As an earlier version of this tool left the entry."""
+    with db() as c:
+        c.execute("UPDATE vault_meta SET fp='' WHERE name IN (SELECT name FROM vault_external)")
 
 
 @pytest.mark.parametrize("more", [{}, {"upstream": "proj_a/key_New"}])
@@ -173,13 +188,19 @@ def test_an_external_entry_with_a_key_that_ended_under_another_name(fake):
     assert in_use() == ["gh/bot"]
     link()
     assert in_use() == ["gh/bot"]  # the same version, the same dead key
+    again(fake)
+    for more in ({}, {"upstream": "proj_a/key_Same"}):
+        link(**more)
+        assert credential_vault.lease("gh/bot", "bot")[1] == VALUE and in_use() == ["gh/bot"]  # another version, the same dead key
+    with pytest.raises(SecretError, match="编号"):
+        link(upstream="proj_a/key_New")
     newer(fake)
     link()
     assert not in_use() and "upstream" not in credential_vault.listing()[0]
 
 
 def ended_elsewhere(number="proj_a/key_Same", value="local-value-1"):
-    """The key ends under the name k. Whatever else has it is marked."""
+    """The key ends under the name k."""
     credential_vault.put("k", value, ["bot"], upstream=number)
     credential_vault.put("k", "local-value-2", ["bot"])
     credential_vault.confirm_revoked(next(r["id"] for r in credential_vault.retired() if r["name"] == "k"))
@@ -190,21 +211,16 @@ def ended_elsewhere(number="proj_a/key_Same", value="local-value-1"):
 def test_the_mark_of_an_ended_key_goes_when_the_entry_gets_a_new_value_from_vault(fake, external, begun):
     if external:
         link(upstream="proj_a/key_Same")
-        credential_vault.disable("gh/bot", "leak")
-        newer(fake)
-        ended_elsewhere()
-        with db() as c:  # that key ended after the new version was written
-            c.execute("UPDATE vault_meta SET meta=json_set(meta, '$.ended', ?) WHERE name='gh/bot'", (time.time() + 60,))
     else:
         credential_vault.put("gh/bot", "local-value-1", ["bot"], upstream="proj_a/key_Same")
-        ended_elsewhere()
-        if begun:
-            credential_vault.disable("gh/bot", "leak")
-    assert "ended" in next(s for s in credential_vault.listing() if s["name"] == "gh/bot")
+    ended_elsewhere()
+    assert [s["name"] for s in credential_vault.ended_in_use()] == ["gh/bot"]
     if begun:
+        credential_vault.disable("gh/bot", "leak")
         credential_vault.begin_revocation("gh/bot", "proj_a/key_Same")
+    newer(fake)
     link(upstream="proj_a/key_New")
-    assert not credential_vault.ended_in_use() and credential_vault.lease("gh/bot", "bot")[1] == VALUE
+    assert not credential_vault.ended_in_use() and credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
     assert [(r["name"], r["upstream"]) for r in credential_vault.retired()] == [("gh/bot", "proj_a/key_Same")]
 
 
@@ -214,6 +230,121 @@ def test_a_key_that_ended_is_not_linked_under_a_new_name(fake, same):
     with pytest.raises(SecretError, match="吊销"):
         link(**({"upstream": "key_Same"} if same == "number" else {}))
     assert not credential_vault.externals()
+
+
+# ---------- a version in Vault is not a value ----------
+
+@pytest.mark.parametrize("old", [False, True], ids=["", "before fingerprints"])
+@pytest.mark.parametrize("begun", [False, True])
+def test_a_leaked_key_does_not_come_back_with_a_new_version(fake, begun, old):
+    link(upstream="proj_a/key_Old")
+    if old:
+        before_fingerprints()
+    credential_vault.disable("gh/bot", "leak")
+    number = credential_vault.begin_revocation("gh/bot", "proj_a/key_Old") if begun else ""
+    again(fake)
+    for more in ({}, {"upstream": "proj_a/key_Old"}, {"upstream": "KEY 1"}):
+        with pytest.raises(SecretError):
+            link(**more)
+    with pytest.raises(SecretError):
+        link("gh/late")  # nor under another name
+    if begun:
+        credential_vault.confirm_revoked(number)
+        with pytest.raises(SecretError):
+            link()
+    assert begun or [s["name"] for s in credential_vault.unrevoked()] == ["gh/bot"]
+    with pytest.raises(SecretError):
+        credential_vault.lease("gh/bot", "bot")
+    newer(fake)
+    link(upstream="proj_a/key_New")
+    assert credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
+    assert [(r["state"], r["upstream"]) for r in credential_vault.retired()] == ([] if begun else [("leaked", "proj_a/key_Old")])
+
+
+def test_an_entry_in_use_from_before_fingerprints_keeps_its_number(fake):
+    link(upstream="proj_a/key_Same")
+    before_fingerprints()
+    again(fake)
+    ended_elsewhere()
+    in_use = lambda: [s["name"] for s in credential_vault.ended_in_use()]
+    credential_vault.lease("gh/bot", "bot")
+    assert in_use() == ["gh/bot"]
+    before_fingerprints()
+    again(fake)
+    link()
+    assert in_use() == ["gh/bot"]
+
+
+@pytest.mark.parametrize("dead", ["disabled", "leaked", "ended", "retired here"])
+def test_a_key_that_is_dead_does_not_come_in_through_vault(fake, person, dead):
+    """`vault kv rollback`, or somebody who writes the old key again."""
+    link()
+    bad = "a-dead-value-0001"
+    if dead == "retired here":
+        again(fake, bad)
+        credential_vault.lease("gh/bot", "bot")
+        newer(fake)
+    else:
+        credential_vault.put("k", bad, ["bot"])
+        credential_vault.disable("k", "leak")
+        if dead != "disabled":
+            credential_vault.put("k", "local-value-2", ["bot"])
+        if dead == "ended":
+            credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
+    good = fake.data["token"]
+    assert credential_vault.lease("gh/bot", "bot")[1] == good
+    again(fake, bad + "\n")
+    with pytest.raises(external_vault.BackendError, match="退役") as e:
+        credential_vault.lease("gh/bot", "bot")
+    assert bad not in str(e.value) and events("secret_backend_failed") and nowhere(bad)
+    for name in ("gh/bot", "gh/late"):
+        with pytest.raises(SecretError):
+            link(name)
+    code, out = person("credential-management", "check-external")
+    assert code == 2 and "退役" in out and "正常" not in out
+    again(fake, good)
+    assert credential_vault.lease("gh/bot", "bot")[1] == good and person("credential-management", "check-external")[0] == 0
+
+
+@pytest.mark.parametrize("by", ["lease", "link"])
+def test_a_value_that_was_rotated_in_vault_is_open_work(fake, by):
+    link(upstream="proj_a/key_Old")
+    newer(fake)
+    credential_vault.lease("gh/bot", "bot") if by == "lease" else link(upstream="proj_a/key_New")
+    old, = credential_vault.retired()
+    assert (old["name"], old["state"], old["upstream"]) == ("gh/bot", "grace", "proj_a/key_Old")
+    credential_vault.confirm_revoked(old["id"])  # the usual order: a new value first, then the old key ends
+    assert not credential_vault.ended_in_use() and credential_vault.listing()[0].get("upstream") == (None if by == "lease" else "proj_a/key_New")
+    with pytest.raises(SecretError):
+        credential_vault.rollback("gh/bot")
+
+
+@pytest.mark.parametrize("by", ["lease", "link"])
+def test_a_new_version_with_the_same_value_is_no_rotation(fake, by):
+    link(upstream="proj_a/key_Old")
+    before = credential_vault.listing()[0]["rotated"]
+    again(fake)
+    credential_vault.lease("gh/bot", "bot") if by == "lease" else link()
+    entry = credential_vault.listing()[0]
+    assert (entry["rotated"], entry["upstream"]) == (before, "proj_a/key_Old") and credential_vault.externals()[0]["version"] == 2
+    assert not credential_vault.retired() and not events("secret_rotated")
+
+
+def test_an_answer_that_was_overtaken_changes_nothing(fake, monkeypatch):
+    link()
+    real, stale = external_vault.Client.read, [("a-version-between", 2, 0.0)]
+    again(fake), newer(fake)
+    credential_vault.lease("gh/bot", "bot")
+    monkeypatch.setattr(external_vault.Client, "read", lambda self, *a: stale.pop() if stale else real(self, *a))
+    assert credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
+    assert len(credential_vault.retired()) == 1
+
+
+def test_check_external_names_a_dead_key_that_is_in_use(fake, person):
+    link(upstream="proj_a/key_Same")
+    ended_elsewhere()
+    code, out = person("credential-management", "check-external")
+    assert code == 2 and "吊销" in out and "正常" not in out
 
 
 def test_a_vault_that_answers_byte_by_byte_is_refused_in_time(fake, monkeypatch):

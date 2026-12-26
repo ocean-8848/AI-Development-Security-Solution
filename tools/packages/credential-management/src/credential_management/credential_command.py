@@ -10,7 +10,7 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.data_types import existing, printable
 from inspection_runtime.state_store import emit
-from . import application_key_audit, credential_vault, external_vault, provider_revocation
+from . import application_key_audit, credential_vault, provider_revocation
 from .secret_errors import BackendError
 
 
@@ -18,7 +18,9 @@ def _check_external() -> int:
     linked, bad = credential_vault.externals(), 0
     for r in linked:
         try:
-            print(f"{r['name']}  正常  版本 {external_vault.client().read(r['mount'], r['path'], r['field'])[1]}")
+            version, why = credential_vault.look_external(r)
+            bad += bool(why)
+            print(f"{r['name']}  {why or '正常'}  版本 {version}")
         except BackendError as e:
             bad += 1
             print(f"{r['name']}  {e}")
@@ -80,7 +82,7 @@ def _pending() -> int:
     for s in credential_vault.unrevoked():
         print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}")
     for s in credential_vault.ended_in_use():
-        print(f"{s['name']}  还在使用，但同一个密钥已在别的条目中吊销或开始吊销。写入新值{'，再运行 link-external' if s['external'] else ''}")
+        print(f"{s['name']}  还在使用，但它的密钥已停用、泄露或吊销（可能登记在别的条目中）。写入新值{'，再运行 link-external' if s['external'] else ''}")
     if n := len(credential_vault.places(waiting=True)):
         print(f"吊销后还有 {n} 处使用位置没有确认更换：credential-management places --open")
     return 0

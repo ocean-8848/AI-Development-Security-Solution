@@ -11,7 +11,7 @@ import pytest
 from credential_management import application_key_audit, credential_vault, provider_revocation
 from credential_management.credential_vault import SecretError
 from human_approval import reviewers
-from inspection_runtime.state_store import Audit
+from inspection_runtime.state_store import Audit, db
 from tool_testing.https_service import certificate
 from tool_testing.people import seed, signed_out
 from tool_testing.scenes.external_vault import nowhere
@@ -93,7 +93,7 @@ def leaked(who="openai", name="llm/prod"):
     credential_vault.put(name, "value-1", ["bot"], upstream=UPSTREAM[who])
     credential_vault.disable(name, "leak")
     credential_vault.put(name, "value-2", ["bot"], upstream="another")
-    return credential_vault.retired()[0]["id"]
+    return next(r["id"] for r in credential_vault.retired() if r["name"] == name)
 
 
 revoke = lambda person, item, types=None, **k: person("credential-management", "revoke-at-provider", item, types=[item] if types is None else types, **k)
@@ -330,8 +330,8 @@ def test_an_old_value_whose_revocation_began_does_not_come_back(server, person):
 
 def test_the_plan_warns_when_an_entry_in_use_has_the_same_number(server, person):
     server("openai")
-    old = leaked()
     credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    old = leaked()
     assert "llm/other" in revoke(person, old, types=[""])[1]
 
 
@@ -370,9 +370,9 @@ SAME = {"number": ("value-3", OPENAI), "number without the project": ("value-3",
 @pytest.mark.parametrize("same", SAME)
 @pytest.mark.parametrize("state", ["active", "disabled", "replaced"])
 def test_the_places_of_the_same_key_under_another_name_are_open_too(server, person, state, same):
-    s, old = server("openai"), leaked()
-    value, upstream = SAME[same]
+    s, (value, upstream) = server("openai"), SAME[same]
     credential_vault.put("llm/other", value, ["bot"], upstream=upstream)
+    old = leaked()
     credential_vault.put("llm/unrelated", "value-9", ["bot"], upstream="proj_abc123/key_Unrelated")
     place(person), place(person, key="llm/other", platform="coze"), place(person, key="llm/unrelated", platform="n8n")
     if state == "disabled":
@@ -390,8 +390,8 @@ def test_the_places_of_the_same_key_under_another_name_are_open_too(server, pers
 
 
 def test_the_only_place_is_under_the_other_name_and_a_person_revoked_the_key(person):
-    old = leaked()
     credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    old = leaked()
     place(person, key="llm/other")
     assert person("credential-management", "confirm-revocation", old)[0] == 0
     assert len(credential_vault.places(waiting=True)) == 1
@@ -399,13 +399,16 @@ def test_the_only_place_is_under_the_other_name_and_a_person_revoked_the_key(per
 
 def test_an_entry_in_use_with_a_revoked_key_stays_on_the_list_until_it_has_a_new_value(server, person):
     server("openai")
-    old = leaked()
     credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    old = leaked()
     assert revoke(person, old)[0] == 0
     pending = lambda: person("credential-management", "pending-revocations")[1]
     assert "llm/other" in pending() and "llm/prod" not in pending()
     credential_vault.put("llm/other", "value-3", ["bot"])  # the same dead value
-    assert "llm/other" in pending()
+    for number in ("", "key-9", "proj_abc123/key_Changed"):  # another number does not make another key
+        with pytest.raises(SecretError, match="编号"):
+            credential_vault.put("llm/other", "value-3", ["bot"], upstream=number)
+    assert "llm/other" in pending() and "KEY08" in {x.rule for x in application_key_audit.audit()}
     credential_vault.disable("llm/other", "x")
     assert credential_vault.enable("llm/other", seeded()) and pending().count("llm/other") == 1  # it is dead, whatever the reason was
     credential_vault.put("llm/other", "value-4", ["bot"])
@@ -414,9 +417,9 @@ def test_an_entry_in_use_with_a_revoked_key_stays_on_the_list_until_it_has_a_new
 
 def test_a_revoked_key_does_not_come_back_under_another_name(server, person):
     server("openai")
-    old = leaked()
     credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
     credential_vault.put("llm/other", "value-4", ["bot"])
+    old = leaked()
     assert revoke(person, old)[0] == 0
     with pytest.raises(SecretError):
         credential_vault.rollback("llm/other")
@@ -425,9 +428,9 @@ def test_a_revoked_key_does_not_come_back_under_another_name(server, person):
 @pytest.mark.parametrize("confirmed", [True, False])
 @pytest.mark.parametrize("same", SAME)
 def test_a_revoked_key_does_not_come_back_after_the_other_name_got_a_new_value(server, person, same, confirmed):
-    s, old = server("openai"), leaked()
-    value, upstream = SAME[same]
+    s, (value, upstream) = server("openai"), SAME[same]
     credential_vault.put("llm/other", value, ["bot"], upstream=upstream)
+    old = leaked()
     s.works = confirmed
     assert revoke(person, old)[0] == (0 if confirmed else 2)
     credential_vault.put("llm/other", "value-4", ["bot"])
@@ -438,9 +441,9 @@ def test_a_revoked_key_does_not_come_back_after_the_other_name_got_a_new_value(s
 
 def test_a_good_older_value_comes_back_and_the_entry_leaves_the_list(server, person):
     server("openai")
-    old = leaked()
     credential_vault.put("llm/other", "value-0", ["bot"])
     credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    old = leaked()
     assert revoke(person, old)[0] == 0 and credential_vault.ended_in_use()
     credential_vault.rollback("llm/other")
     assert credential_vault.lease("llm/other", "bot")[1] == "value-0" and not credential_vault.ended_in_use()
@@ -457,6 +460,120 @@ def test_a_revoked_key_is_not_stored_under_a_new_name(server, person, same, conf
         credential_vault.put("llm/late", value, ["bot"], upstream=upstream)
     credential_vault.put("llm/late", "value-5", ["bot"], upstream="proj_abc123/key_Late")
     assert "llm/late" in {x["name"] for x in credential_vault.listing()}
+
+
+# ---------- a key that leaked and was not revoked yet ----------
+
+@pytest.mark.parametrize("same", SAME)
+@pytest.mark.parametrize("replaced", [True, False])
+def test_a_leaked_key_is_not_stored_under_a_new_name(same, replaced):
+    credential_vault.put("llm/prod", "value-1", ["bot"], upstream=OPENAI)
+    credential_vault.disable("llm/prod", "leak")
+    if replaced:
+        credential_vault.put("llm/prod", "value-2", ["bot"])
+    value, upstream = SAME[same]
+    with pytest.raises(SecretError, match="泄露"):
+        credential_vault.put("llm/late", value, ["bot"], upstream=upstream)
+    with pytest.raises(SecretError):
+        credential_vault.put("llm/late", "value-1\n", ["bot"])  # a line break at the end makes no other key
+
+
+@pytest.mark.parametrize("replaced", [True, False])
+def test_the_same_key_in_use_under_another_name_is_on_the_list_from_the_leak_on(person, replaced):
+    credential_vault.put("llm/other", "value-1", ["bot"])
+    credential_vault.put("llm/other", "value-0", ["bot"])
+    credential_vault.rollback("llm/other")
+    credential_vault.put("llm/prod", "value-1", ["bot"], upstream=OPENAI)
+    credential_vault.disable("llm/prod", "leak")
+    if replaced:
+        credential_vault.put("llm/prod", "value-2", ["bot"])
+    assert "llm/other  还在使用" in person("credential-management", "pending-revocations")[1]
+    credential_vault.put("llm/other", "value-4", ["bot"])
+    with pytest.raises(SecretError):
+        credential_vault.rollback("llm/other")
+    assert not credential_vault.ended_in_use() and ("llm/other", "leaked") in {(r["name"], r["state"]) for r in credential_vault.retired()}
+
+
+def test_a_leaked_key_is_not_enabled_under_another_name():
+    credential_vault.put("llm/other", "value-1", ["bot"])
+    credential_vault.put("llm/prod", "value-1", ["bot"])
+    credential_vault.disable("llm/other", "x")
+    credential_vault.disable("llm/prod", "leak")
+    credential_vault.put("llm/prod", "value-2", ["bot"])
+    assert "只能写入新值" in credential_vault.enable("llm/other", seeded())[0]
+    with pytest.raises(SecretError):
+        credential_vault.lease("llm/other", "bot")
+
+
+def test_two_names_of_one_key_after_a_false_alarm():
+    for n in ("a", "b"):
+        credential_vault.put(n, "value-1", ["bot"])
+    for n in ("a", "b"):
+        credential_vault.disable(n, "by hand")
+    by = seeded()
+    assert credential_vault.enable("a", by)  # b still says that this key leaked
+    assert not credential_vault.enable("b", by) and not credential_vault.enable("a", by)
+    for n in ("a", "b"):
+        credential_vault.disable(n, "CASE-1", "CASE-1")
+    assert not credential_vault.enable("a", by, "CASE-1") and not credential_vault.enable("b", by, "CASE-1")  # one case lifts both
+    credential_vault.disable("a", "CASE-1", "CASE-1"), credential_vault.disable("b", "CASE-2", "CASE-2")
+    assert credential_vault.enable("a", by, "CASE-1")
+
+
+def test_two_entries_that_know_the_key_by_different_marks():
+    """Number only here, value only there: a third entry with both shows that it is one key."""
+    credential_vault.put("by/value", "value-1", ["bot"])
+    credential_vault.put("both", "value-1", ["bot"], upstream=OPENAI)
+    credential_vault.put("by/number", "value-1x", ["bot"], upstream="key_AbCdEfGhIjKl")
+    credential_vault.disable("by/number", "leak")
+    assert [s["name"] for s in credential_vault.ended_in_use()] == ["both", "by/value"]
+    credential_vault.begin_revocation("by/number", "key_AbCdEfGhIjKl")
+    credential_vault.put("both", "value-5", ["bot"])
+    assert [s["name"] for s in credential_vault.ended_in_use()] == ["by/value"]
+
+
+@pytest.mark.parametrize("label", ["KEY 1", "key_1", "k2"])
+def test_a_label_that_is_used_again_and_again_says_nothing_about_the_key(label):
+    credential_vault.put("a", "value-1", ["bot"], provider="azure", upstream=label)
+    credential_vault.put("b", "value-2", ["bot"], provider="azure", upstream=label)
+    credential_vault.put("a", "value-3", ["bot"], upstream=label)
+    credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
+    assert not credential_vault.ended_in_use()
+    credential_vault.put("a", "value-4", ["bot"], upstream=label)
+
+
+@pytest.mark.parametrize("value", ["plain-word-1", "key_plainword1"])
+def test_a_value_in_the_field_for_the_number_does_not_stay_after_the_confirmation(person, value):
+    credential_vault.put("a", value, ["bot"], upstream=value)
+    credential_vault.put("a", "value-2", ["bot"])
+    credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
+    with db() as c:
+        assert value not in str([tuple(r) for t in ("ended_keys", "vault_old", "vault_meta") for r in c.execute(f"SELECT * FROM {t}")])
+    assert place(person, key="a", platform=value)[0] == 3  # and the value of a key that ended is no name of a platform
+
+
+def test_a_place_that_was_confirmed_for_this_value_stays_confirmed(server, person):
+    server("openai")
+    credential_vault.put("llm/other", "value-1", ["bot"], upstream=OPENAI)
+    old = leaked()
+    place(person, key="llm/other")
+    assert revoke(person, old)[0] == 0
+    credential_vault.put("llm/other", "value-4", ["bot"])
+    assert person("credential-management", "confirm-place", credential_vault.places()[0]["id"])[0] == 0
+    left, = credential_vault.retired()
+    assert revoke(person, left["id"], types=[])[0] == 0 and not credential_vault.places(waiting=True)
+    credential_vault.put("llm/other", "value-5", ["bot"])  # another key of the same entry opens it again
+    credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
+    assert len(credential_vault.places(waiting=True)) == 1
+
+
+def test_the_leak_of_a_customer_that_left_still_counts_for_the_others():
+    credential_vault.put("k", "value-1", ["bot"])
+    credential_vault.put("good", "value-7", ["bot"])
+    credential_vault.put("c/key", "value-1", ["bot"], tenant="c1")
+    credential_vault.disable("c/key", "leak")
+    credential_vault.purge_tenant("c1")
+    assert [s["name"] for s in credential_vault.ended_in_use()] == ["k"]
 
 
 def test_what_is_remembered_of_an_ended_key_goes_with_the_customer(person):

@@ -1,19 +1,37 @@
-"""K11 says whether two entries are the same key at the provider, and whether a text holds the value of a key. It stores nothing."""
+"""K11 says which entries are the same key at the provider, and whether a text holds the value of a key. It stores nothing."""
 from __future__ import annotations
 
 import hmac
 import re
-from collections.abc import Container
+from collections.abc import Container, Iterable
 
 from security_policies.secret_detection import IGNORE, scan_lines
 
+NUMBER = re.compile(r"(?:proj_[^/]*/)?((?:key|apikey)_[A-Za-z0-9_-]{3,100})")
 LONGEST = 200  # of a text that is searched: every part of it is compared
 
 
-def same_key(a: tuple[str, str], b: tuple[str, str]) -> bool:
-    """Each is (number at the provider, fingerprint of the value). One of them is enough: often only one was registered. OpenAI's number may stand there without the project."""
-    number = lambda x: re.sub(r"^proj_[^/]*/(?=key_)", "", (x or "").strip())
-    return bool(number(a[0]) and number(a[0]) == number(b[0]) or a[1] and a[1] == b[1])
+def number(upstream: str | None) -> str:
+    """The number at the provider when it stands for one key only: OpenAI's, also written without the project, and Anthropic's. "" for anything else: a label
+    such as `KEY 1` names a slot, exists in every account, and gets a new key again and again. Then only the value tells."""
+    m = NUMBER.fullmatch((upstream or "").strip())
+    return m[1] if m else ""
+
+
+def marks(upstream: str | None, fp: str | None) -> set[str]:
+    """What a key is known by. One common mark is enough for the same key: often only one was registered."""
+    return {x for x in (number(upstream), fp) if x}
+
+
+def connected(start: set[str], known: Iterable[set[str]]) -> set[str]:
+    """All marks of the same keys: one entry may have only the number, another only the value, and a third both."""
+    out, rest, size = set(start), list(known), -1
+    while len(out) != size:
+        size = len(out)
+        for x in rest:
+            if x & out:
+                out |= x
+    return out
 
 
 def holds_a_value(text: str, key: bytes, stored: Container[str]) -> bool:
