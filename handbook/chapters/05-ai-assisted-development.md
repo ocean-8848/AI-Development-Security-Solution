@@ -379,9 +379,17 @@ flowchart TB
 | `use` | 调用什么 | `corp_sign.verify(request, app_id)` |
 | `doc` | 文档在哪里 | 内部文档的地址 |
 | `checks` | 不该出现的写法 | 配置文件中的明文口令 |
-| `needs` | 该出现却没有的调用。Python 要写 `module`，只承认从这个模块导入的函数；其他语言只匹配文字 | 回调函数中没有 `corp_sign.verify` |
+| `needs` | 该出现却没有的调用。Python 要写 `module`，只承认从这个模块导入的函数；其他语言只匹配文字，只能说明"看到调用"。`result` 写返回值怎样用：`decision`（默认）、`used` 或 `raises` | 回调函数中没有 `corp_sign.verify` |
 
 写代码前的提示、Hook 和合并请求审计读取同一个文件。完整的例子在仓库的 `tools/examples/company-standard/`：`standard.md` 是文档，`rules.yaml` 是由它写成的规则。`needs` 只看一个函数或一个文件。调用写在别处时会误报，所以它交给人判断，不阻断合并。
+
+看到调用不等于起作用。对 Python 的入口函数，只有返回值用于判断，并且每条返回路径之前都经过调用，才算满足。下列情况交给人判断，报告写明是哪一种：
+
+- 返回值被丢弃，或者没有用于判断。
+- 调用在 `try` 中，而 `except` 之后继续处理。
+- 只在某个分支里调用。提前拒绝请求时，抛出异常或返回 4xx 状态码，就不算漏掉。
+
+服务在校验失败时抛出异常，不返回结果，就在规则中写 `result: raises`。
 
 以下为**示例**，完整文件是仓库的 `tools/frameworks/security-policies/src/security_policies/resources/secure_coding_standard.yaml`：
 

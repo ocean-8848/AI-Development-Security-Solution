@@ -21,7 +21,7 @@ from inspection_runtime.finding_output import MED
 from inspection_runtime.state_store import today
 from .secret_detection import scan_lines
 from .text_security import scan_text
-from .trusted_calls import calls
+from .trusted_calls import MISSING as ABSENT, PERSON, RESULTS, SEEN, grade
 
 STANDARD = Path(__file__).parent / "resources/secure_coding_standard.yaml"  # the example that comes with the tool
 FILE = "secure_coding_standard.yaml"  # its name in every folder that a tool writes or reads
@@ -92,6 +92,9 @@ def _read(path: Path) -> dict:
                 raise ValueError(f"{r['id']} 的 scope 写 file 或 function；function 只支持 python")
             if c["lang"] == "python" and not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", str(c.get("module") or "")):
                 raise ValueError(f"{r['id']} 的 needs 缺少字段 module：调用的是哪个模块，例如 corp_sign。没有它，项目里同名的函数也会被当成公司的服务")
+            c.setdefault("result", "decision" if c["scope"] == "function" else "used")
+            if c["result"] not in RESULTS:
+                raise ValueError(f"{r['id']} 的 result 写 decision（返回值要用于判断）、used（返回值要用到，例如密钥）或 raises（服务在校验失败时抛出异常）")
             c["at"], c["rx"], c["sev"] = re.compile(c["where"]), re.compile(c["call"]), Severity[c["severity"].upper()]
     for x in d.get("exceptions") or []:
         if miss := {"rule", "path", "until", "approved_by", "reason"} - set(x):
@@ -174,10 +177,14 @@ def _functions(text: str) -> list[tuple[int, int, int, int]] | None:
     return [(min([n.lineno, *(x.lineno for x in n.decorator_list)]), n.body[0].lineno, n.end_lineno, n.lineno) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
 
 
-def missing_calls(d: dict, path: str, text: str, changed: set[int] | None = None, other: Callable[[str], str | None] = lambda path: None) -> list[Finding]:
-    """Entries of a kind that needs a service, without a call of it. `changed`: only where one of these lines is.
-    It reads one file. In Python a call counts when the syntax tree shows that it goes to the module of the rule (trusted_calls.py); a file that Python cannot read shows nothing.
-    In other languages it is a match of text: a call in a comment does not count, but a function of the same name does.
+def needed_calls(d: dict, path: str, text: str, changed: set[int] | None = None, other: Callable[[str], str | None] = lambda path: None) -> list[dict]:
+    """Every entry of a kind that needs a service: rule, state, why, line, severity, title, evidence. The states:
+      satisfied  Python, one entry function: the call is proven, its result decides, and it stands before every return
+      seen       there is a call, and that is all: in other languages, and for a rule about a whole file. No path was looked at
+      person     Python: there is a call, and `why` says what is wrong with it: result thrown away, failure swallowed by `except`, only in one branch
+      missing    no call
+    `changed`: only where one of these lines is. It reads one file. In Python the syntax tree has to show that the call goes to the module of the rule (trusted_calls.py); a file that Python
+    cannot read shows nothing. In other languages it is a match of text: a call in a comment does not count, but a function of the same name does.
     `other` returns another file of the repository, or None: a file there with the name of the module takes its place."""
     if not (lang := language(d, path)) or TEST.search(path):
         return []
@@ -193,12 +200,18 @@ def missing_calls(d: dict, path: str, text: str, changed: set[int] | None = None
                 if at is None or changed is not None and not changed & set(range(first, last + 1)):
                     continue
                 if lang == "python":
-                    there = (places is not None or c["scope"] == "file") and calls(text, start, c["module"], c["rx"], path, other)
+                    state, why = grade(text, start, c["module"], c["rx"], path, other, c["result"]) if places is not None or c["scope"] == "file" else (ABSENT, "")
                 else:
-                    there = any(c["rx"].search(code_part(path, x)) for x in lines[first - 1:last])
-                if not there:
-                    out.append(Finding(r["id"], c["sev"], f"{r['title']}：没有看到对它的调用", path, at, lines[at - 1].strip(), "OUT-07", MISSING))
+                    state, why = SEEN if any(c["rx"].search(code_part(path, x)) for x in lines[first - 1:last]) else ABSENT, ""
+                out.append({"rule": r["id"], "state": state, "why": why, "line": at, "severity": c["sev"], "title": r["title"], "evidence": lines[at - 1].strip()})
     return out
+
+
+def missing_calls(d: dict, path: str, text: str, changed: set[int] | None = None, other: Callable[[str], str | None] = lambda path: None) -> list[Finding]:
+    """The entries that a person has to look at: no call, or a call that does not protect. See needed_calls."""
+    says = {ABSENT: "没有看到对它的调用", PERSON: "需要人判断。看到了调用，但"}
+    return [Finding(x["rule"], x["severity"], f"{x['title']}：{says[x['state']]}{x['why']}", path, x["line"], x["evidence"], "OUT-07", MISSING)
+            for x in needed_calls(d, path, text, changed, other) if x["state"] in says]
 
 
 def fix(d: dict, rule: str) -> str:

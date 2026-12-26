@@ -91,7 +91,7 @@ flowchart TB
     end
     subgraph D["④ 观测与响应"]
         direction TB
-        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-40"]
+        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-40、UC-60、UC-61"]
         d2["✋ 处置 K17<br/>停用 ② 中的对象"]
         d3["只读控制台"]
     end
@@ -197,7 +197,7 @@ flowchart TB
 | 命令 | 做什么 |
 |---|---|
 | `reviewer-directory` | 登记批准人和评审人的身份与口令，处理离职和调岗 |
-| `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描，写完代码后按规范检查 |
+| `coding-agent-hooks` | 由 Claude Code 和 Codex 调用：安装、写入或加载组件之前扫描；修改流水线和控制 Agent 的设置之前询问；写完代码后按规范检查。`--dispute` 登记误报申诉 |
 | `security-dashboard` | 在本机网页中查看全部产品的状态，只读 |
 
 检查类命令的结果可以送到公司的系统。设置变量 `RESULT_OUTLET` 即可，做法见 `tools/README.md`。

@@ -168,3 +168,9 @@
 # An audit that did not finish says nothing about the change. Somebody looks why, before many changes wait or are merged unread.
 - {id: UC-40, title: 合并请求的安全审计没有完成, severity: medium, type: match, group: [project, mr],
    where: {any: [{event: mr_audit, unfinished: true}, {event: mr_audit_error, last: true}, {event: pipeline_audit, conclusion: incomplete}]}}
+# What nobody could judge: `make release` that cannot be read, a remote without an address. One of them says nothing, so they are summed up for a person and a day. Fewer than `count` stay in
+# the timeline of the person and in the log. tool_action comes from the hook, which reads the Makefile, the scripts and the settings of git where they are.
+- {id: UC-60, title: 一天内多次动作无法判断目标，或违反规范而网关看不到, severity: low, type: count, group: [subject, account, day], count: 3, window: 86400,
+   where: {any: [{event: intent, finding: unclear, verdict: [warn, block], stage: execute}, {event: tool_action, finding: [unclear, violation]}]}}
+# A developer says that a decision of the hook was wrong. The security team corrects the rule or explains it. Nothing was allowed by it.
+- {id: UC-61, title: 开发者认为一次拦截是误报, severity: low, type: match, group: [about], where: {event: hook_disputed}}

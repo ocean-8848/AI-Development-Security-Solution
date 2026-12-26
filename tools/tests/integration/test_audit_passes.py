@@ -325,6 +325,9 @@ def test_a_missing_call_is_found_in_the_change_and_goes_to_a_person(repo):
     a = audit(r, std=coding_rules.load(COMPANY), ai=False)
     assert [(x["rule"], x["line"], x["handling"]) for x in a["findings"]] == [("CS20", 1, "person")] and a["conclusion"] == "needs_person"
     commit({"pay.py": "import corp_sign\n" + entry.replace("    return", "    corp_sign.verify(request, APP)\n    return")})
+    (x,) = audit(r, std=coding_rules.load(COMPANY), ai=False)["findings"]
+    assert x["handling"] == "person" and "返回值被丢弃" in x["title"], "the report says what is wrong with the call"
+    commit({"pay.py": "import corp_sign\n" + entry.replace("    return", "    if not corp_sign.verify(request, APP):\n        return \"\", 401\n    return")})
     assert audit(r, std=coding_rules.load(COMPANY), ai=False)["findings"] == []
 
 

@@ -328,6 +328,14 @@
    "hook"
   ],
   [
+   "hook_disputed",
+   "hook"
+  ],
+  [
+   "hook_fault",
+   "hook"
+  ],
+  [
    "hub_call",
    "mcphub"
   ],
@@ -760,6 +768,10 @@
    "identity"
   ],
   [
+   "tool_action",
+   "hook"
+  ],
+  [
    "triage",
    "triage"
   ],
@@ -816,7 +828,10 @@
   "ADSS_SANDBOX",
   "ADSS_SANDBOX_IMAGE",
   "ADSS_STANDARD",
-  "RESULT_OUTLET"
+  "HOOK_ON_FAULT",
+  "KNOWN_ANSWER_BLOCKS",
+  "RESULT_OUTLET",
+  "TOOL_CALL_NORMS"
  ],
  "texts with adss": [
   "#\\s*(noqa|nosec|type:\\s*ignore)|eslint-disable|@ts-(ignore|nocheck)|nosemgrep|NOLINT|adss:allow-secret|gitleaks:allow|pragma:\\s*allowlist",

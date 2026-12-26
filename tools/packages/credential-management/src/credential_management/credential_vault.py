@@ -238,6 +238,15 @@ def scan_tree(root: Path, skipped: list[str] | None = None) -> list[tuple[Findin
     return out
 
 
+def anything_in(root: Path) -> bool:
+    """A file with content that scan_tree looks at, or a file that it could not read and named."""
+    for cur, dirs, names in os.walk(root) if root.is_dir() else [(root.parent, [], [root.name])]:
+        dirs[:] = [d for d in dirs if d not in _SKIP]
+        if any((p := Path(cur) / n).is_file() and not p.is_symlink() and p.stat().st_size for n in names):
+            return True
+    return False
+
+
 def scan_history(repo: Path, limit: int = 2000) -> list[tuple[Finding, str]]:
     """Added lines in every commit: a secret removed from the tree is still in the history."""
     log = subprocess.run(["git", "-C", str(repo), "log", "--all", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", f"-n{limit}", "--format=%x00%h"],

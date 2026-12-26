@@ -18,6 +18,11 @@ ARGUMENTS = ("arguments", "input", "args", "parameters", "action", "operation", 
 # Items of the responses interface that are calls, with the field that holds what is called. A result of the provider (…_output, …_result) is text.
 CALLS = {"tool_use": "input", "server_tool_use": "input", "mcp_tool_use": "input", "function_call": "arguments", "custom_tool_call": "input", "mcp_call": "arguments", "local_shell_call": "action",
          "shell_call": "action", "apply_patch_call": "operation", "code_interpreter_call": "code", "computer_call": "action"}
+# Answers of tools that the provider ran by itself, and blocks that only carry something to see or hear. They are read as text and hold nothing for the client to run.
+RESULTS = {"tool_result", "web_search_tool_result", "web_fetch_tool_result", "code_execution_tool_result", "bash_code_execution_tool_result", "text_editor_code_execution_tool_result", "mcp_tool_result",
+           "tool_search_tool_result", "function_call_output", "custom_tool_call_output", "local_shell_call_output", "shell_call_output", "apply_patch_call_output", "computer_call_output", "web_search_call",
+           "file_search_call", "container_upload"}
+MEDIA = {"image", "image_url", "input_image", "output_image", "image_generation_call", "audio", "input_audio", "output_audio", "video", "video_url", "file", "input_file", "document"}
 DEEPEST = 40
 
 
@@ -28,6 +33,7 @@ class Answer:
     calls: list[dict] = field(default_factory=list)     # {"id", "name", "arguments": text}
     other: list[str] = field(default_factory=list)      # strings of fields without a known name
     unknown: set[str] = field(default_factory=set)      # the names of these fields, and of what cannot be read, such as an image
+    loose: list[tuple] = field(default_factory=list)    # the strings of `other` outside of calls: (unknown name, "block", "field", "media" or "result", field, text)
 
 
 def strings(x) -> list[str]:
@@ -46,26 +52,29 @@ def _call(out: Answer, d: dict, args) -> None:
                       "arguments": args if isinstance(args, str) else json.dumps({} if args is None else args, ensure_ascii=False)})
 
 
-def _unknown(out: Answer, name: str, value, depth: int = 0) -> None:
-    """Read all of it. An object with a name and arguments is a call, wherever it stands."""
+def _unknown(out: Answer, name: str, value, depth: int = 0, block: bool = False, top: tuple = ()) -> None:
+    """Read all of it. An object with a name and arguments is a call, wherever it stands, and is checked as one. The rest goes to `loose`."""
     if value in (None, "", [], {}) or isinstance(value, (bool, int, float)):
         return
     if not depth:
-        out.unknown.add(printable(str(name), 60))
+        top = (printable(str(name), 60), "result" if name in RESULTS else "media" if name in MEDIA else "block" if block else "field")
+        out.unknown.add(top[0])
     if isinstance(value, str):
         out.other.append(value)
+        out.loose.append((*top, str(name), value))
     elif depth > DEEPEST:
         out.other += strings(value)
+        out.loose += [(*top, str(name), x) for x in strings(value)]
     elif isinstance(value, dict):
         key = next((k for k in ARGUMENTS if value.get(k)), None)
         if key and isinstance(value.get("name"), str):
             _call(out, value, value[key])
         for k, v in value.items():
             if k != key or not isinstance(value.get("name"), str):
-                _unknown(out, k, v, depth + 1)
+                _unknown(out, k, v, depth + 1, top=top)
     else:
         for v in value:
-            _unknown(out, name, v, depth + 1)
+            _unknown(out, name, v, depth + 1, top=top)
 
 
 def _parts(out: Answer, parts) -> None:
@@ -100,7 +109,7 @@ def _parts(out: Answer, parts) -> None:
             read |= {"text", "refusal"}
             out.text += strings([p.get("text"), p.get("refusal")])
         else:
-            _unknown(out, str(kind), {k: v for k, v in p.items() if k not in QUIET} | ({"name": p["name"]} if isinstance(p.get("name"), str) else {}))
+            _unknown(out, str(kind), {k: v for k, v in p.items() if k not in QUIET} | ({"name": p["name"]} if isinstance(p.get("name"), str) else {}), block=True)
             continue
         for k, v in p.items():
             if k not in read | QUIET:

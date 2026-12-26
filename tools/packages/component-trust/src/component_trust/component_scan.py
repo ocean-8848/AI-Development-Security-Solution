@@ -8,8 +8,9 @@ import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
+from inspection_runtime import state_files
 from inspection_runtime.cli_support import llm_option
-from inspection_runtime.data_types import SKIP_DIRS, Finding, Report, Severity, Verdict, existing, home, printable
+from inspection_runtime.data_types import SKIP_DIRS, Finding, Report, Severity, Verdict, existing, printable
 from inspection_runtime.finding_output import outcome
 from inspection_runtime.state_store import canonical, sha
 from inspection_runtime.tree_fingerprint import git_programs, tree_digest
@@ -40,12 +41,15 @@ _JS_RUN = re.compile(r"""\beval\b|(?<!instanceof )(?<!: )(?<!<)\bFunction\b(?!\s
 _JS_CHILD = re.compile(r"\bchild_process\b|\bBun\s*\.\s*(spawn|\$)|\bDeno\s*\.\s*(Command|run)\b|\bexeca\b|\bshelljs\b")
 _JS_SPLIT = re.compile(r"""(["'`])\s*\+\s*["'`]""")
 _JS_ESCAPE = re.compile(r"\\u\{?([0-9a-fA-F]{2,6})\}?|\\x([0-9a-fA-F]{2})")
+# Packages that are known to fetch their program while they are installed, and from where. It changes the words of a finding, never the result: anybody can give a package this name.
+KNOWN_DOWNLOADS = {"esbuild": ("registry.npmjs.org",), "puppeteer": ("storage.googleapis.com",), "cypress": ("download.cypress.io",), "electron": ("github.com",)}
+_CAREFUL = "同一文件既从网络读取，又能执行代码或启动程序"
 CODE_EXT = {".js", ".cjs", ".mjs", ".ts", ".py", ".sh"}
 
 
 def revision() -> str:
     """Changes with every change of the rules in the file and of the ones here. A stored result of older rules does not count any more."""
-    return sha(rules_revision() + "".join(p.pattern for p in (_SECRET_SOURCE, _SECRET_FILE, _ENV_DUMP, _NET_SINK, _JS_NET, _JS_FETCH_COMMAND, _JS_RUN, _JS_CHILD)))[:12]
+    return sha(rules_revision() + "".join(p.pattern for p in (_SECRET_SOURCE, _SECRET_FILE, _ENV_DUMP, _NET_SINK, _JS_NET, _JS_FETCH_COMMAND, _JS_RUN, _JS_CHILD)) + canonical(KNOWN_DOWNLOADS) + "C012")[:12]
 
 
 def _downloads_and_runs(text: str, rel: str) -> list[Finding]:
@@ -58,7 +62,7 @@ def _downloads_and_runs(text: str, rel: str) -> list[Finding]:
     if not net:
         return []
     at = run or child
-    return [Finding("C009", Severity.MEDIUM, "同一文件既从网络读取，又能执行代码或启动程序", rel, plain.count("\n", 0, at.start()) + 1, printable(f"{net[0]} → {at[0]}"), "SCM-05")]
+    return [Finding("C009", Severity.MEDIUM, _CAREFUL, rel, plain.count("\n", 0, at.start()) + 1, printable(f"{net[0]} → {at[0]}"), "SCM-05")]
 
 
 # ---------- collecting files ----------
@@ -149,6 +153,27 @@ def _run_at_install(files: list[Path]) -> set[Path]:
     return out & {Path(os.path.normpath(f)) for f in files}
 
 
+def _known_downloads(root: Path, at_install: set[Path], report: Report) -> None:
+    """C012 in the place of C009 for the installer of a known build tool that names only its own source. Both go to a person: C012 tells what to look at, C009 is about content that nobody knows."""
+    manifest = root / "package.json"
+    if not manifest.is_file() or manifest.stat().st_size > MAX_FILE or not (scripts := _install_scripts(manifest)):
+        return
+    name = json.loads(manifest.read_text("utf-8", "replace")).get("name")
+    if not isinstance(name, str) or name not in KNOWN_DOWNLOADS:
+        return
+    hosts, strange = KNOWN_DOWNLOADS[name], False
+    for f in [f for f in report.findings if f.rule == "C009" and (f.file == "package.json" or Path(os.path.normpath(root / f.file)) in at_install)]:
+        said = {h.lower() for h in re.findall(r"https?://(?:[^\s/@\"'`]*@)?([\w.-]+)", (root / f.file).read_text("utf-8", "replace"))}
+        if f.title == _CAREFUL and f.file != "package.json" and said and said <= set(hosts):
+            report.findings.remove(f)
+        else:
+            strange = True  # it reads from somewhere else, or does not say from where: C009 stays
+    if not strange:
+        report.findings.append(Finding("C012", Severity.MEDIUM, f"安装时下载已知构建工具的二进制：{name}。认出的依据只是包名和下载地址，请人核对：1. 名称和发布者是不是官方的；2. 下载地址是不是 {'、'.join(hosts)}，"
+                                       "有没有被环境变量或 .npmrc 改掉；3. 脚本有没有核对版本或哈希；4. 能不能改从内部镜像取这个二进制，再用 --ignore-scripts 安装", "package.json", 1,
+                                       printable("; ".join(f"{k}: {v}" for k, v in scripts.items())), "SCM-14"))
+
+
 def _scan_file(p: Path, rel: str, component: str, report: Report, at_install: bool = False) -> str | None:
     if p.stat().st_size > MAX_FILE:
         report.gaps.append(f"文件过大，未扫描 {printable(rel)}")
@@ -231,7 +256,7 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     rules_rev = revision()
     programs = git_programs(path) if path.is_dir() else []
     key = sha(canonical([report.digest, [[str(p.relative_to(path)), what, _state(p)] for p, what in programs], component, llm, model_id(), rules_rev, version("component-trust"), version("security-policies")]))
-    cache = home() / "cache" / f"{key}.json"
+    cache = state_files.path("cache", f"{key}.json")
     if use_cache and cache.exists():
         return _from_dict(json.loads(cache.read_text("utf-8")), str(path))
     files: dict[str, str] = {}
@@ -252,13 +277,14 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
             rel = str(p.relative_to(path))
             if (t := _scan_file(p, rel, component, report, Path(os.path.normpath(p)) in at_install)) is not None:
                 files[rel] = t
+        if component == "package":
+            _known_downloads(path, at_install, report)
         if component == "skill" and "SKILL.md" not in files:
             report.gaps.append("目录中没有可读的 SKILL.md")
     files = dict(sorted(files.items(), key=lambda kv: (Path(kv[0]).name not in ("SKILL.md", "package.json"), kv[0])))
     review_component(report, files, llm)
     if report.llm != "unavailable":
-        cache.parent.mkdir(exist_ok=True)
-        cache.write_text(json.dumps(report.to_dict(), ensure_ascii=False), "utf-8")
+        state_files.write(json.dumps(report.to_dict(), ensure_ascii=False), "cache", cache.name)
     return report
 
 
@@ -466,6 +492,8 @@ def arguments(p) -> None:
 
     def go(a) -> int:
         cover = []
+        if a.path.is_file() and not a.path.read_bytes().strip():
+            raise ValueError(f"{a.path} 是空文件，没有内容可检查。核对路径")
         if a.kind != "auto":
             targets = [(a.path, a.kind)]
         elif not a.path.is_dir():

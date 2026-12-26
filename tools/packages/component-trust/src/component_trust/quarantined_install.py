@@ -13,8 +13,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from human_approval import reviewers
+from inspection_runtime import state_files
 from inspection_runtime.cli_support import llm_option
-from inspection_runtime.data_types import Report, Verdict, home, printable
+from inspection_runtime.data_types import Report, Verdict, printable
 from inspection_runtime.state_store import canonical, sha
 from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.package_reference import package_of
@@ -29,26 +30,14 @@ class InstallError(RuntimeError):
 
 
 def lock_load() -> dict:
-    p = home() / "lock.json"
+    p = state_files.path("lock.json")
     return json.loads(p.read_text("utf-8")) if p.exists() else {}
 
 
 def lock_put(key: str, value: dict) -> None:
-    """Read, change and replace lock.json under an exclusive lock, so two installs at once both stay recorded.
-    The file is written to a private temporary file (0600) and renamed into place."""
-    import fcntl
-    with open(os.open(home() / "lock.json.lock", os.O_RDWR | os.O_CREAT, 0o600)) as guard:
-        fcntl.flock(guard, fcntl.LOCK_EX)
-        data = lock_load()
-        data[key] = {**value, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        fd, tmp = tempfile.mkstemp(dir=home(), prefix="lock.json.", suffix=".tmp")  # mode 0600
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, home() / "lock.json")
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+    """Under a lock, so two installs at once both stay recorded."""
+    entry = {**value, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    state_files.update(lambda text: json.dumps((json.loads(text) if text else {}) | {key: entry}, ensure_ascii=False, indent=2), "lock.json")
 
 
 def gate_verdict(report: Report, accept_risk: bool, name: str) -> str:

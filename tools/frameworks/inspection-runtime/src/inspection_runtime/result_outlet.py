@@ -4,6 +4,7 @@ A check hands over one envelope. It is written to a table on this computer first
 delivered goes out with the next check, or with `python -m inspection_runtime.result_outlet send`. The table has an upper limit, and what waits for a day or does not fit is an alert. The same envelope can arrive twice: its `id` stays the same, and the
 receiver drops the second one by it. RESULT_OUTLET names the configuration, see tools/examples/result-outlet.yaml. Without it nothing is kept and nothing is sent.
 Only an administrator chooses where results go: the configuration lies outside every repository, and an address may not lead to this computer or into a private network unless `internal_hosts` names the host.
+The proxy variables of the process (HTTPS_PROXY, ALL_PROXY) are not read: whoever sets a variable of a pipeline would see every result. A company that needs a proxy writes `proxy` in the configuration.
 
 Code never leaves here: an envelope says which rule failed in which line, not what the line is, because a hole that is not repaired yet is confidential."""
 from __future__ import annotations
@@ -119,15 +120,18 @@ def load(path: Path) -> dict:
     inside = d.pop("internal_hosts", None) or []
     if not isinstance(inside, list) or not all(isinstance(x, str) and re.fullmatch(r"[\w.:-]+", x) for x in inside):
         raise ValueError("internal_hosts 是主机名的列表，不支持通配符")
+    proxy = d.pop("proxy", None) or ""
     if bad := set(d) - set(SINKS):
-        raise ValueError(f"未知的出口：{'、'.join(map(str, bad))}。可以写 {'、'.join(SINKS)}")
+        raise ValueError(f"未知的出口：{'、'.join(map(str, bad))}。可以写 {'、'.join(SINKS)}，还可以写 internal_hosts 和 proxy")
     if not d:
         raise ValueError("没有写任何出口")
     inside = frozenset(x.lower().rstrip(".") for x in inside)
+    if proxy:
+        _proxy(proxy, inside)
     if d.get("file") and not Path(d["file"]).expanduser().is_absolute():
         raise ValueError("file 要写绝对路径，或者以 ~ 开头")
     if w := d.get("webhook"):
-        w["inside"] = inside
+        w["inside"], w["proxy"] = inside, proxy
         _address(w["url"], inside)
         if len(os.environ.get(w["secret_env"], "")) < 16:
             raise ValueError(f"webhook 的签名密钥要放在变量 {w['secret_env']} 中，至少 16 个字符")
@@ -141,7 +145,7 @@ def load(path: Path) -> dict:
         if not t.get("open") or set(t) - {*ACTIONS, "id_field", "least"}:
             raise ValueError(f"tickets 要有 open，还可以写 still_open、close、id_field 和 least")
         t["least"] = Severity[str(t.get("least", "high")).upper()]
-        t["inside"] = inside
+        t["inside"], t["proxy"] = inside, proxy
         for a in ACTIONS:
             if t.get(a):
                 _address(t[a]["url"], inside)
@@ -159,6 +163,13 @@ def _address(url: str, inside: frozenset[str]) -> None:
         raise ValueError(f"地址必须是 https，并且不能带账号：{u.hostname or url}")
     if "{" in u.netloc or "%" in u.netloc:
         raise ValueError("主机名中不能有字段：结果中的文字不能决定送到哪里")
+    _literal(u.hostname, inside)
+
+
+def _proxy(url: str, inside: frozenset[str]) -> None:
+    u = urlsplit(str(url))
+    if u.scheme != "http" or not u.hostname or not u.port or u.username or u.path.strip("/") or u.query:
+        raise ValueError("proxy 要写成 http://主机名:端口，不能带账号。发往 https 地址的内容在代理中仍然是加密的")
     _literal(u.hostname, inside)
 
 
@@ -270,20 +281,33 @@ def signature(secret: str, id_: str, at: str, body: bytes) -> str:
     return "v1," + base64.b64encode(hmac.new(key, f"{id_}.{at}.".encode() + body, hashlib.sha256).digest()).decode()
 
 
-def _call(method: str, url: str, headers: dict, body: bytes, inside: frozenset[str]):
-    """The connection goes to the address that was checked. The name stays in the Host header and in the certificate that is asked for."""
+def _call(method: str, url: str, headers: dict, body: bytes, inside: frozenset[str], proxy: str = ""):
+    """The connection goes to the address that was checked. The name stays in the Host header and in the certificate that is asked for.
+    With a proxy of the administrator the proxy gets the name, because many of them allow by name; what is in `internal_hosts` is reached without it."""
     import httpx2
     u = httpx2.URL(url)
     host = u.host
     port = u.port or (443 if u.scheme == "https" else 80)
-    for i, ip in enumerate(found := _resolved(host, port, inside)):
+    headers = {"content-type": "application/json", **headers, "host": u.netloc.decode()}
+    if proxy and host.lower().rstrip(".") not in inside:
         try:
-            with httpx2.Client(timeout=WAIT, follow_redirects=False) as c:
-                r = c.request(method, u.copy_with(host=ip), content=body, headers={"content-type": "application/json", **headers, "host": u.netloc.decode()}, extensions={"sni_hostname": host})
+            _resolved(host, port, inside)
+        except NotSent as e:
+            if e.final:
+                raise  # a computer behind a proxy often cannot resolve names outside. An answer that is not allowed still counts
+        p = httpx2.URL(proxy)
+        ways = [(url, p.copy_with(host=ip), {}) for ip in _resolved(p.host, p.port, inside)]
+    else:
+        ways = [(u.copy_with(host=ip), None, {"sni_hostname": host}) for ip in _resolved(host, port, inside)]
+    context = httpx2.create_ssl_context()  # SSL_CERT_FILE counts here: a company has its own authority, and that variable alone moves no connection
+    for i, (to, through, more) in enumerate(ways):
+        try:
+            with httpx2.Client(timeout=WAIT, follow_redirects=False, trust_env=False, verify=context, proxy=through) as c:
+                r = c.request(method, to, content=body, headers=headers, extensions=more)
             break
         except httpx2.ConnectError as e:
-            if i + 1 == len(found):
-                raise NotSent(f"没有连上：{type(e).__name__}", counts=False) from e
+            if i + 1 == len(ways):
+                raise NotSent(f"没有连上{'代理' if through else ''}：{type(e).__name__}", counts=False) from e
         except httpx2.HTTPError as e:
             raise NotSent(f"没有连上：{type(e).__name__}", counts=False) from e
     if not 200 <= r.status_code < 300:
@@ -302,7 +326,7 @@ def _to_file(cfg: str, id_: str, body: str) -> None:
 
 def _to_webhook(cfg: dict, id_: str, body: str) -> None:
     at, data = str(int(time.time())), body.encode()
-    _call("POST", cfg["url"], {"webhook-id": id_, "webhook-timestamp": at, "webhook-signature": signature(os.environ[cfg["secret_env"]], id_, at, data)}, data, cfg["inside"])
+    _call("POST", cfg["url"], {"webhook-id": id_, "webhook-timestamp": at, "webhook-signature": signature(os.environ[cfg["secret_env"]], id_, at, data)}, data, cfg["inside"], cfg["proxy"])
 
 
 def _to_kafka(cfg: dict, id_: str, body: str) -> None:
@@ -343,7 +367,7 @@ def _to_tickets(cfg: dict, id_: str, body: str) -> None:
     if f["action"] != "open" and not values["ticket"] and "{ticket}" in json.dumps(t):
         return  # the ticket was never made
     headers = {k: os.environ[v[4:]] if str(v).startswith("env:") else str(v) for k, v in (t.get("headers") or {}).items()}
-    r = _call(t.get("method", "POST"), _fill(t["url"], values, address=True), headers, json.dumps(_fill(t.get("body") or {}, values), ensure_ascii=False).encode(), cfg["inside"])
+    r = _call(t.get("method", "POST"), _fill(t["url"], values, address=True), headers, json.dumps(_fill(t.get("body") or {}, values), ensure_ascii=False).encode(), cfg["inside"], cfg["proxy"])
     if f["action"] == "open" and cfg.get("id_field"):
         try:
             number = str(r.json()[cfg["id_field"]])

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -31,6 +32,8 @@ def files(root: Path, *patterns: str, limit: int = 5000) -> list[Path]:
     """Regular files below root (or root itself) whose name matches one of the patterns. Symbolic links are not followed."""
     root = existing(root)
     if root.is_file():
+        if not root.stat().st_size:  # one file that somebody named: an empty one is a mistake in the call
+            raise ValueError(f"{root} 是空文件，没有内容可检查。核对路径，或者先生成这个文件")
         return [root]
     if not root.is_dir():
         raise ValueError(f"既不是文件，也不是目录：{root}")
@@ -56,6 +59,14 @@ def yaml_docs(text: str) -> list[dict]:
 RESULTS = ("pass", "review", "reject")  # the exit code of a check is the place in this list
 
 
+_NOTHING = re.compile(r"检查了 0 [个处份]")  # the note with which every check says how much it read
+
+
+def nothing_read(notes: list[str]) -> bool:
+    """A folder without a file of the kind that the check reads. That is normal in a pipeline for many repositories, and it is no evidence that something is safe."""
+    return any(_NOTHING.match(n) for n in notes)
+
+
 def outcome(target: str, code: int, findings: list[Finding], notes: list[str] = (), run: str = "", **more) -> dict:
     """What every check prints with --format json. The first six fields are the same everywhere; `more` belongs to one check.
     ai-asset-registry record-check and endpoint-inventory --check-result read it."""
@@ -71,6 +82,8 @@ def outcome_of(d: object) -> dict:
         raise ValueError(f"不认识 report_version {d['report_version']}。升级读取结果的工具")
     if not isinstance(d.get("target"), str) or d.get("result", RESULTS[0]) not in RESULTS or not isinstance(d.get("findings"), list):
         raise ValueError(f"要有 target（文字）、result（{'、'.join(RESULTS)}）和 findings（列表）。它是检查类命令加 --format json 的输出，见 tools/README.md 的“检查结果的 JSON”")
+    if d.get("result") == RESULTS[0] and not d["findings"] and nothing_read([str(n) for n in d.get("notes") or []]):
+        raise ValueError("这次检查没有读到任何内容，不能作为通过的依据。核对检查的路径，再运行一次")
     return d
 
 
@@ -85,7 +98,8 @@ def conclude(findings: list[Finding], component: str, target: str, fmt: str = "t
     if fmt == "json":
         print(json.dumps(outcome(target, code, findings, notes, run_id, **more), ensure_ascii=False, indent=2))
         return code
-    print(f"{['✅ 通过', '🟡 需要人工评审', '⛔ 不通过'][code]}  {printable(target)}  （{len(findings)} 条发现）")
+    empty = not findings and nothing_read(notes)
+    print(f"{'⚪ 没有内容可检查，不表示通过' if empty else ['✅ 通过', '🟡 需要人工评审', '⛔ 不通过'][code]}  {printable(target)}  （{len(findings)} 条发现）")
     for f in findings:
         print(f"   [{f.severity.name}] {f.rule} {f.title}  {printable(f.file)}:{f.line}  ({f.control})" + (f"\n        {f.evidence}" if f.evidence else ""))
     for n in notes:

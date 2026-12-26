@@ -65,7 +65,7 @@ LEGACY = {"approve", "oob_approved", "jit_approved", "asset_approved", "risk_acc
 def test_every_rule_event_has_a_source():
     """An event a rule waits for is written by one of our components or listed as external. Otherwise the rule can never fire."""
     code = "\n".join(p.read_text("utf-8") for _, p in source_files())
-    ours = set(re.findall(r'emit\(\s*"([a-z_]+)"', code)) | set(re.findall(r'event="([a-z_]+)"', code))
+    ours = set(re.findall(r'emit\(\s*"([a-z_]+)"', code)) | set(re.findall(r'event="([a-z_]+)"', code)) | set(re.findall(r'events\.append\(\("([a-z_]+)"', code))
     external = event_detection.external_events()
     for r in event_detection.load():
         if r["type"] in ("silence", "unregistered_model") and "where" not in r:

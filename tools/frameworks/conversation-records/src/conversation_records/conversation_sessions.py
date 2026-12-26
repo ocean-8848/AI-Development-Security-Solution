@@ -306,7 +306,8 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
                 if v != "allow":  # talk about allowed work is nobody's business
                     _keep(c, e["id"], norms.evidence_days, now, said=asked, call=args if call_id else "")
                 events.append(("intent", shown | {k: e[k] for k in ("id", "tool", "action", "target", "asset", "level", "stage", "initiator", "result", "verdict", "norm")}
-                               | {"trust": trust, "how": i.how, "finding": tool_call_intent.finding(i, v), "enforced": False}))
+                               | {"trust": trust, "how": i.how, "finding": tool_call_intent.finding(i, v), "enforced": False}
+                               | ({"day": now_iso(now)[:10]} if not i.target else {})))  # what nobody can judge is summed up for a person and a day (UC-60)
             return e | {"guide": guide}
 
         key = lambda name: _mac("asset", name)

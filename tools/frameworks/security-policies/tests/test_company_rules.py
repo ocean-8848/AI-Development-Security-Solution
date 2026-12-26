@@ -8,7 +8,7 @@ from tool_testing.places import TOOLS
 FILE = TOOLS / "examples/company-standard/rules.yaml"
 STD = coding_rules.load(FILE)
 ENTRY = '@app.post("/pay/callback")\ndef callback(request):\n    order = request.json()\n    return settle(order)\n'
-CHECKED = "import corp_sign\n" + ENTRY.replace("    order", "    corp_sign.verify(request, APP)\n    order", 1)
+CHECKED = "import corp_sign\n" + ENTRY.replace("    order", "    if not corp_sign.verify(request, APP):\n        return \"\", 401\n    order", 1)
 
 
 def found(text, path="pay.py", changed=None, d=STD):
@@ -44,9 +44,77 @@ def test_a_call_that_goes_to_the_module_counts(before, call):
     assert found(entry(before, call)) == []
 
 
-def test_other_places_of_a_real_call():
-    assert found("import corp_sign\n@router.post('/webhook')\n@guard(corp_sign.verify('x'))\ndef callback(request):\n    return 1\n") == []
-    assert found("@router.post('/webhook')\nasync def callback(request):\n    import corp_sign\n    async with lock:\n        await corp_sign.verify(request)\n") == []
+def state(body, before="import corp_sign\n", d=STD):
+    text = before + '@router.post("/webhook")\nasync def callback(request):\n' + "".join(f"    {x}\n" for x in body.split("\n"))
+    (x,) = [x for x in coding_rules.needed_calls(d, "pay.py", text) if x["rule"] == "CS20"]
+    assert bool(coding_rules.missing_calls(d, "pay.py", text)) == (x["state"] in ("missing", "person"))
+    return x["state"], x["why"]
+
+
+SATISFIED = [
+    "if not corp_sign.verify(request):\n    return '', 401\nreturn process(request)", "ok = await corp_sign.verify(request)\nif not ok:\n    raise Denied()\nreturn process(request)",
+    "async with lock:\n    if not await corp_sign.verify(request):\n        abort(403)\n    return process(request)", "answer = corp_sign.verify(request)\nvalid = answer.ok\nif valid:\n    return process(request)\nreturn 'bad'",
+    "if not request.headers.get('X-Sign') or not corp_sign.verify(request):\n    return Response(status=401)\nreturn process(request)", "if len(request.body) > 9:\n    return JSONResponse({'e': 1}, status_code=status.HTTP_413_TOO_LARGE)\nif not corp_sign.verify(request):\n    raise Denied()\nreturn process(request)",
+    "try:\n    ok = corp_sign.verify(request)\nexcept ServiceError:\n    raise HTTPException(503)\nif not ok:\n    return '', 401\nreturn process(request)", "try:\n    order = request.json()\nexcept ValueError:\n    return 'bad json', 400\nif not corp_sign.verify(request):\n    abort(401)\nreturn process(order)",
+    "assert corp_sign.verify(request)\nreturn process(request)", "return process(request) if corp_sign.verify(request) else ('', 401)", "if kind == 'a':\n    ok = corp_sign.verify(request, 'a')\nelse:\n    ok = corp_sign.verify(request, 'b')\nif not ok:\n    abort(401)\nreturn process(request)",
+    "match corp_sign.verify(request):\n    case True:\n        return process(request)\n    case _:\n        abort(401)", "if (ok := corp_sign.verify(request)) is False:\n    abort(401)\nreturn process(request)", "while not corp_sign.verify(request):\n    abort(401)\nreturn process(request)",
+]
+
+
+@pytest.mark.parametrize("body", SATISFIED)
+def test_a_result_that_decides_before_every_return_is_enough(body):
+    assert state(body) == ("satisfied", "")
+
+
+@pytest.mark.parametrize("body,why", [
+    ("corp_sign.verify(request)\nreturn process(request)", "丢弃"), ("await corp_sign.verify(request)\nreturn process(request)", "丢弃"), ("ok = corp_sign.verify(request)\nreturn process(request)", "丢弃"), ("_ = corp_sign.verify(request)\nreturn process(request)", "丢弃"),
+    ("ok = corp_sign.verify(request)\nlog.info(ok)\nreturn process(request)", "没有用于判断"), ("return process(request, corp_sign.verify(request))", "没有用于判断"),
+    ("if not corp_sign.verify(request):\n    log.warning('bad')\nreturn process(request)", "两种结果都继续"),
+    ("try:\n    if not corp_sign.verify(request):\n        abort(401)\nexcept Exception:\n    pass\nreturn process(request)", "try"), ("try:\n    if not corp_sign.verify(request):\n        abort(401)\nexcept Exception as e:\n    log.error(e)\nreturn process(request)", "try"),
+    ("try:\n    if not corp_sign.verify(request):\n        abort(401)\nexcept Exception:\n    return process(request)\nreturn process(request)", "try"), ("with contextlib.suppress(Exception):\n    if not corp_sign.verify(request):\n        abort(401)\nreturn process(request)", "try"),
+    ("if PROD:\n    if not corp_sign.verify(request):\n        abort(401)\nreturn process(request)", "分支"), ("if PROD and not corp_sign.verify(request):\n    abort(401)\nreturn process(request)", "分支"),
+    ("if request.debug:\n    return process(request)\nif not corp_sign.verify(request):\n    abort(401)\nreturn process(request)", "分支"), ("if request.debug or corp_sign.verify(request):\n    return process(request)\nabort(401)", "分支"),
+    ("for x in items:\n    if not corp_sign.verify(x):\n        abort(401)\nreturn process(request)", "分支"), ("match kind:\n    case 'a':\n        if not corp_sign.verify(request):\n            abort(401)\nreturn process(request)", "分支"),
+    ("if request.debug:\n    return process(request), 400\nif not corp_sign.verify(request):\n    abort(401)\nreturn process(request)", "分支"), ("while busy():\n    if not corp_sign.verify(request):\n        abort(401)\nreturn process(request)", "分支"),
+    ("if PROD:\n    if not corp_sign.verify(request):\n        abort(401)\nprocess(request)", "分支")])
+def test_a_call_that_does_not_protect_goes_to_a_person_with_the_reason(body, why):
+    got, said = state(body)
+    assert got == "person" and why in said
+
+
+def test_the_finding_says_what_is_wrong():
+    (f,) = coding_rules.missing_calls(STD, "pay.py", "import corp_sign\n" + ENTRY.replace("    order", "    corp_sign.verify(request)\n    order", 1))
+    assert "需要人判断" in f.title and "返回值被丢弃" in f.title and f.engine == coding_rules.MISSING
+
+
+def test_a_service_that_raises_or_gives_a_value_is_written_into_the_rule(tmp_path):
+    """The way for a service without a result to look at: the standard says so, once, for everybody."""
+    def standard(result):
+        d = yaml.safe_load(FILE.read_text("utf-8"))
+        d["rules"][0]["needs"][0]["result"] = result
+        (p := tmp_path / f"{result}.yaml").write_text(yaml.safe_dump(d, allow_unicode=True), "utf-8")
+        return coding_rules.load(p)
+    alone = "corp_sign.verify(request)\nreturn process(request)"
+    assert state(alone)[0] == "person" and state(alone, d=standard("raises"))[0] == "satisfied" and state(alone, d=standard("used"))[0] == "person"
+    assert state("try:\n    corp_sign.verify(request)\nexcept Exception:\n    pass\nreturn process(request)", d=standard("raises"))[0] == "person"
+    assert state("text = corp_sign.verify(request)\nreturn process(text)", d=standard("used"))[0] == "satisfied"
+    with pytest.raises(ValueError, match="result"):
+        standard("maybe")
+
+
+def test_decorators():
+    assert state("return 1", "import corp_sign\n@corp_sign.verify('x')\n")[0] == "satisfied", "the service stands around the function"
+    assert state("return 1", "import corp_sign\n@guard(corp_sign.verify('x'))\n")[0] == "person"
+
+
+def test_where_no_path_is_read_the_answer_is_only_that_there_is_a_call(tmp_path):
+    assert [x["state"] for x in coding_rules.needed_calls(STD, "a.py", "import corp_kms\nengine = create_engine(corp_kms.get('db'))\n")] == ["seen"]
+    d = yaml.safe_load(FILE.read_text("utf-8"))
+    d["languages"]["javascript"] = ["*.js"]
+    d["rules"][0]["needs"].append({"lang": "javascript", "severity": "high", "scope": "file", "where": "app\\.post", "call": "corpSign\\.verify\\("})
+    (p := tmp_path / "s.yaml").write_text(yaml.safe_dump(d, allow_unicode=True), "utf-8")
+    js = lambda text: [x["state"] for x in coding_rules.needed_calls(coding_rules.load(p), "a.js", text)]
+    assert js("app.post('/x', r => { corpSign.verify(r); go(r) })") == ["seen"] and js("app.post('/x', go)") == ["missing"]
 
 
 @pytest.mark.parametrize("before,call", [

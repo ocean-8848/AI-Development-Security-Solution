@@ -18,9 +18,9 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 
 from human_approval import reviewers
-from inspection_runtime import local_keys
+from inspection_runtime import local_keys, state_files
 from .archive_paths import stays_inside
-from inspection_runtime.data_types import Severity, Verdict, existing, home
+from inspection_runtime.data_types import Severity, Verdict, existing
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows, sha, today
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.tree_fingerprint import tree_digest
@@ -81,9 +81,11 @@ def unpack(data: bytes, dest: Path) -> None:
 
 
 def _blob(digest: str) -> Path:
-    p = home() / "registry"
-    p.mkdir(exist_ok=True, mode=0o700)
-    return p / f"{digest}.zip"
+    return state_files.path("registry", f"{digest}.zip")
+
+
+def _data(digest: str) -> bytes:
+    return _blob(digest).read_bytes()
 
 
 def _files(data: bytes) -> dict[str, str]:
@@ -97,7 +99,7 @@ def changes(c, name: str, data: bytes, head: dict, tools) -> dict | None:
     if not old:
         return None
     o = max(old, key=lambda r: tuple(map(int, r["version"].split("."))))
-    blob = _blob(o["digest"]).read_bytes()
+    blob = _data(o["digest"])
     a, b = _files(blob), _files(data)
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         oh = front_matter(z.read("SKILL.md").decode("utf-8", "replace")) if "SKILL.md" in a else {}
@@ -217,7 +219,7 @@ def submit(src: Path, version: str, publisher: str, origin: str = "internal", ll
         c.execute("INSERT OR IGNORE INTO reg_owners VALUES(?,?)", (name, publisher))
         c.execute("INSERT OR REPLACE INTO reg VALUES(?,?,?,?,?,?,?,NULL,?,NULL,NULL,NULL)",
                   (name, version, publisher, digest, tree, state, time.time(), json.dumps(info, ensure_ascii=False)))
-    _blob(digest).write_bytes(data)
+    state_files.write(data, "registry", f"{digest}.zip")
     emit("registry_submit", "registry", name=name, version=version, user=publisher, digest=digest, verdict=info["verdict"], state=state)
     return {"name": name, "version": version, "digest": digest, "state": state, **info}
 
@@ -245,7 +247,7 @@ def publish(name: str, version: str, reviewer: str) -> dict:
         wait = r["submitted"] + COOLDOWN[info["origin"]] - time.time()
         if wait > 0:
             raise RegistryError(f"外部组件还在冷静期，剩余 {wait / 86400:.1f} 天")
-        if sha(_blob(r["digest"]).read_bytes()) != r["digest"]:
+        if sha(_data(r["digest"])) != r["digest"]:
             raise RegistryError("存储的内容与登记的哈希不同")
         m = canonical({"name": name, "version": version, "sha256": r["digest"], "tree": r["tree"], "publisher": r["publisher"], "reviewer": reviewer,
                        "at": now_iso(), "allowed_tools": info["allowed_tools"], "audience": info.get("audience", [EVERYONE]),
@@ -275,7 +277,7 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
         r = _get(c, name, version)
     if r["state"] != "published":
         raise RegistryError(f"状态是 {r['state']}，不能安装")
-    m = verify(r["manifest"], r["sig"], _blob(r["digest"]).read_bytes())
+    m = verify(r["manifest"], r["sig"], _data(r["digest"]))
     aud = m.get("audience", [EVERYONE])
     if EVERYONE not in aud:
         if not user:
@@ -292,7 +294,7 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
 
 def _place(r: dict, dest: Path, device: str, user: str = "") -> Path:
     name = r["name"]
-    data = _blob(r["digest"]).read_bytes()
+    data = _data(r["digest"])
     m = verify(r["manifest"], r["sig"], data)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{name}-"))
@@ -360,9 +362,7 @@ def sync(device: str = "local") -> list[str]:
     for i in bad:
         p = Path(i["path"])
         if p.is_dir() and f"skill:{p}" in lock_load():
-            q = home() / "quarantine" / f"{i['name']}-{i['version']}-{int(time.time() * 1000)}"
-            q.parent.mkdir(exist_ok=True, mode=0o700)
-            shutil.move(p, q)
+            state_files.move_in(p, "quarantine", f"{i['name']}-{i['version']}-{int(time.time() * 1000)}")
             out.append(str(p))
         with db(SCHEMA) as c:
             c.execute("DELETE FROM reg_installs WHERE name=? AND device=? AND path=?", (i["name"], device, i["path"]))
@@ -396,7 +396,7 @@ def renew(name: str, reviewer: str) -> dict:
         if who["role"] not in ("security", "reviewer", "admin") or reviewer in (owner, r["publisher"]):
             raise RegistryError("由负责人和发布者以外的评审人员复审")
         m = {**json.loads(r["manifest"]), "reviewer": reviewer, "at": now_iso(), "review_by": time.time() + REVIEW_DAYS * 86400}
-        verify(r["manifest"], r["sig"], _blob(r["digest"]).read_bytes())
+        verify(r["manifest"], r["sig"], _data(r["digest"]))
         sig = base64.b64encode(local_keys.signing_key().sign(canonical(m).encode())).decode()
         c.execute("UPDATE reg SET manifest=?, sig=?, reviewer=? WHERE name=? AND version=?", (canonical(m), sig, reviewer, name, r["version"]))
     emit("registry_renew", "registry", name=name, version=r["version"], user=reviewer)
@@ -431,7 +431,7 @@ def rescan(llm: str = "off") -> list[dict]:
     out = []
     for r in live:
         with tempfile.TemporaryDirectory() as d:
-            unpack(_blob(r["digest"]).read_bytes(), Path(d))
+            unpack(_data(r["digest"]), Path(d))
             rep = scan_path(Path(d), "skill", llm, use_cache=False)
         if any(f.severity >= Severity.HIGH for f in rep.findings):
             revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})))
