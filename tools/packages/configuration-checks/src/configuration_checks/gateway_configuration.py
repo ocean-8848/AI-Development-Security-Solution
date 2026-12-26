@@ -17,7 +17,7 @@ from . import component_vulnerabilities, relay_content, vulnerability_records
 from .agentgateway_configuration import agentgateway, is_agentgateway
 from .component_versions import read_yaml
 from .compose_environment import environment, words
-from .deployment_boundary import kube_env, manifests, pod_of
+from .deployment_boundary import ODD, kube_env, manifests, pod_of
 from .guardrail_settings import guardrails
 from .higress_configuration import higress
 from .model_upstreams import FAKE, bare, upstream
@@ -158,6 +158,25 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str
     return f
 
 
+def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known: dict) -> tuple[Found, int, list]:
+    """The findings of one file, how many configurations it has, and its Higress plugins, which are read together with those of other files."""
+    f, n, plugins = Found(), 0, []
+    for d in docs:
+        if "model_list" in d:
+            f += litellm(d, text, rel, approved)
+            n += 1
+        elif is_agentgateway(d):
+            f += agentgateway(d, text, rel)
+            n += 1
+        if d.get("kind") == "WasmPlugin":
+            plugins.append((d, rel, text))
+        for img, env, cmd, name, ln, complete in running(d, text):
+            if GATEWAY_IMAGE.search(img):
+                f += image(img, env, rel, name, ln, cmd, complete, known)
+                n += 1
+    return f, n, plugins
+
+
 def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[Found, list[str]]:
     f, n, plugins, others, known = Found(), 0, [], [], load_versions(versions)
     root = path if path.is_dir() else path.parent
@@ -170,19 +189,16 @@ def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[F
                 f.add("G036", MED, "看起来是网关配置，但不能解析，没有检查", rel, "修正 YAML 语法；模板先渲染再检查", "CLD-39")
                 n += 1
             continue
-        for d in docs:
-            if "model_list" in d:
-                f += litellm(d, text, rel, approved)
-                n += 1
-            elif is_agentgateway(d):
-                f += agentgateway(d, text, rel)
-                n += 1
-            if d.get("kind") == "WasmPlugin":
-                plugins.append((d, rel, text))
-            for img, env, cmd, name, ln, complete in running(d, text):
-                if GATEWAY_IMAGE.search(img):
-                    f += image(img, env, rel, name, ln, cmd, complete, known)
-                    n += 1
+        try:
+            found, count, more = _documents(docs, text, rel, approved, known)
+        except ODD:  # one such file must not hide what is wrong in the others
+            found, count, more = Found(), 0, []
+            if LOOKS.search(text):
+                f.add("G036", MED, "结构和预期不同，没有检查", rel, "对照网关、Compose 或 Kubernetes 的格式修正", "CLD-39")
+                count = 1
+        f += found
+        n += count
+        plugins += more
         # LiteLLM has its own table above; the versions of the others come from the vulnerability data
         others += [u for u in read_yaml(text, rel, p.parent) if u.component and u.component.name in ("One API", "New API", "Higress")]
     notes = [known["note"]]

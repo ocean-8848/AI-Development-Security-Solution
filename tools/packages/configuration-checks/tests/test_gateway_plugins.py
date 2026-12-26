@@ -118,3 +118,11 @@ def test_a_second_document_and_a_list_are_read(tmp_path):
     p, bad = tmp_path / "a.yaml", yaml.safe_load((GATEWAY / "litellm-bad.yaml").read_text())
     p.write_text(yaml.safe_dump_all([{"a": 1}, {"kind": "List", "items": [{"b": 1}, bad]}]))
     assert "G005" in rules(gateway_configuration.check(p, [])[0])
+
+
+@pytest.mark.parametrize("odd", ["model_list: {a: 1}\ngeneral_settings: [1]\n", "services: {a: {image: 'ghcr.io/berriai/litellm:v1.2.3', environment: 7}}\n"])
+def test_an_odd_file_does_not_hide_the_others(tmp_path, odd):
+    (tmp_path / "a.yaml").write_text(odd)
+    (tmp_path / "b.yaml").write_text((GATEWAY / "litellm-bad.yaml").read_text())
+    f = gateway_configuration.check(tmp_path, [])[0]
+    assert "G005" in rules(f) and [x.severity for x in f if x.file == "a.yaml"][:1] == [MED]

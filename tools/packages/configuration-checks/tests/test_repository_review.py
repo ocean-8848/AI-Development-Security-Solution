@@ -378,3 +378,21 @@ def test_json_has_the_fields_of_every_check(tmp_path, capsys):
 def test_nothing_to_check_is_not_a_pass(tmp_path, capsys):
     assert run(put(tmp_path / "repo", {"a.md": "x"})) == 0
     assert "不表示通过" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name,odd", [("a.yml", {"services": [1]}), ("a.yml", {"services": {"a": {"image": "x:1", "volumes": 5}}}), ("a.yaml", pod({"env": 7})), ("a.yaml", pod() | {"spec": {"containers": [1]}})])
+def test_an_odd_file_does_not_hide_the_others_from_the_deployment_check(tmp_path, name, odd):
+    f, _ = deployment_boundary.check(put(tmp_path, {name: odd, "z.yml": compose(privileged=True), "z.yaml": pod({"securityContext": {"privileged": True}})}))
+    assert {(x.rule, x.file) for x in f} >= {("B000", name), ("B010", "z.yml"), ("B010", "z.yaml")}
+
+
+def test_a_patch_without_an_image_reports_what_it_sets_and_not_what_it_leaves_out(tmp_path):
+    d = pod({"securityContext": {"privileged": True}})
+    del d["spec"]["containers"][0]["image"]
+    f, _ = deployment_boundary.check(put(tmp_path, {"p.yaml": d}))
+    assert "B010" in {x.rule for x in f} and not {"B006", "B022", "B023", "B024"} & {x.rule for x in f}
+
+
+def test_every_document_of_a_compose_file_and_every_item_of_a_list_is_read(tmp_path):
+    put(tmp_path, {"c.yml": yaml.safe_dump_all([compose(), compose(privileged=True)]), "l.yaml": {"apiVersion": "v1", "kind": "List", "items": [pod({"securityContext": {"privileged": True}})]}})
+    assert {x.file for x in deployment_boundary.check(tmp_path)[0] if x.rule == "B010"} == {"c.yml", "l.yaml"}

@@ -16,7 +16,8 @@ S = "{tools}/samples"
 CHECKS = [
     f"component-trust scan {S}/benign/changelog --llm off", f"component-trust scan {S}/malicious/hidden-unicode --llm off", f"component-trust scan {S}/benign --llm off",
     f"configuration-checks deployment {S}/deploy/good", f"configuration-checks deployment {S}/deploy/bad", f"configuration-checks workflow {S}/workflow", f"configuration-checks cloud-development {S}/cloud",
-    f"configuration-checks model-gateway {S}/gateway", "configuration-checks runtime", "configuration-checks client-access check --gateway https://gw.example",
+    f"configuration-checks model-gateway {S}/gateway", f"configuration-checks component-vulnerabilities check {S}/aivuln/bad",
+    f"configuration-checks repository {S}/deploy/good --fail-on medium", f"configuration-checks repository {S}/deploy/bad --fail-on medium", "configuration-checks runtime", "configuration-checks client-access check --gateway https://gw.example",
     f"credential-management app-check {S}/appkeys/bad", "credential-management audit", f"development-review prototype {S}/proto", "development-review changes HEAD~1 HEAD --repo {repo}",
     "agent-assessment admission {tools}/examples/external-agent.yaml",
 ]

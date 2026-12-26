@@ -48,9 +48,6 @@ def values(docs: list[dict], text: str, file: str) -> Found:
     return f
 
 
-PROBE = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "probe", "labels": {"a": "b"}}, "spec": {"containers": [{"name": "c", "image": "ollama/ollama:1"}]}}
-
-
 def _configmap(d: dict, file: str, text: str, approved: list[str]) -> Found:
     """A gateway configuration inside a ConfigMap, as a rendered chart has it."""
     f = Found()
@@ -145,7 +142,7 @@ class Folder:
         if manifests:
             kind = "Kubernetes 清单"
             for d in manifests:  # alone first, so that one bad manifest cannot stop the others
-                deployment_boundary.kubernetes([(PROBE, rel, ""), (d, rel, text)])
+                deployment_boundary.kubernetes([(deployment_boundary.PROBE, rel, ""), (d, rel, text)])
                 f += _configmap(d, rel, text, self.approved)
             plugins = [(d, rel, text) for d in manifests if d["kind"] == "WasmPlugin"]
             higress(plugins, self.approved)

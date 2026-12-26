@@ -288,6 +288,11 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
     return f
 
 
+# One manifest is tried together with this workload, so that a shape no check expects shows before all of them are read together
+PROBE = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "probe", "labels": {"a": "b"}}, "spec": {"containers": [{"name": "c", "image": "ollama/ollama:1"}]}}
+ODD = (AttributeError, TypeError, KeyError, ValueError, IndexError)  # what the checks raise for a value of another type, such as a number in place of a list
+
+
 def manifests(docs: list[dict]) -> list[dict]:
     """`kind: List` holds other manifests."""
     out = []
@@ -312,13 +317,19 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
                 else:
                     f.add("B000", MED, "无法解析的 YAML", rel, "", "CLD-12")
                 continue
-            docs = manifests(docs)
-            if any("apiVersion" in d and "kind" in d for d in docs):
-                k8s += [(d, rel, text) for d in docs if d.get("kind")]
-            elif any("services" in d for d in docs):
-                f += compose(text, rel)
-            else:
-                continue
+            try:
+                docs = manifests(docs)
+                if any("apiVersion" in d and "kind" in d for d in docs):
+                    new = [(d, rel, text) for d in docs if d.get("kind")]
+                    for one in new:
+                        kubernetes([(PROBE, rel, ""), one])
+                    k8s += new
+                elif any("services" in d for d in docs):
+                    f += compose(text, rel)
+                else:
+                    continue
+            except ODD:  # one such file must not hide what is wrong in the others
+                f.add("B000", MED, "结构和预期不同，没有检查", rel, "对照 Compose 或 Kubernetes 的格式修正", "CLD-12")
         n += 1
         f += [x for x, _ in scan_lines(text, rel)]
     f += kubernetes(k8s)
