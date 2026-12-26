@@ -12,7 +12,7 @@ from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
-from configuration_checks.personal_agent_channels import channels
+from configuration_checks.personal_agent_channels import channels, shown
 from inspection_runtime import config_files
 from inspection_runtime.data_types import existing
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, read
@@ -139,16 +139,13 @@ class _TooMuch(ValueError):
     pass
 
 
-def _cut(name: object) -> str:
-    """A name that the file chose, such as the id of an agent. It is repeated for everything inside it, so its length has a limit."""
-    return x if len(x := str(name)) <= 60 else x[:59] + "…"
-
-
 class _Settings:
     """Reads one value at a time. A value that OpenClaw does not document is a finding and never a safe value."""
 
     def __init__(self, f: Found, file: str):
         self.f, self.file, self.access_groups, self.members, self.steps = f, file, {}, {}, 0
+        self.for_all: dict | None = None  # what tools.deny, tools.allow and tools.alsoAllow say about `exec`
+        self.not_written: list[str] = []
 
     def step(self, n: int = 1) -> None:
         """Counts the work. A small file can ask for the same long list once for each of many agents or accounts; one limit covers every such pair."""
@@ -159,9 +156,14 @@ class _Settings:
     def unread(self, why: str, what: str) -> None:
         _unread(self.f, self.file, why, what)
 
-    @staticmethod
-    def wildcard(x: object) -> bool:
-        return isinstance(x, str) and (x.strip() == "*" or x.strip().endswith(":*"))
+    def text(self, x: object) -> str:
+        """One text that is compared. A long one costs more: a file of one megabyte can be one name that is compared again for each of many agents."""
+        t = str(x)
+        self.step(1 + len(t) // 100)
+        return t.strip()
+
+    def wildcard(self, x: object) -> bool:
+        return isinstance(x, str) and ((t := self.text(x)) == "*" or t.endswith(":*"))
 
     def senders(self, v: object, where: str) -> tuple[bool, bool]:
         """A list of people: does it name anybody, and does it let everybody in? https://docs.openclaw.ai/channels/access-groups"""
@@ -170,17 +172,25 @@ class _Settings:
         if not isinstance(v, list):
             self.unread(f"{where} 不是列表", "这个设置")
             return True, False
-        self.step(1 + len(v))
+        self.step()
         if not all(isinstance(x, str | int) for x in v):
             self.unread(f"{where} 中有不是编号的内容", "这个名单")
         everyone = False
-        for x in map(str, v):
+        named = False
+        for x in map(self.text, v):
             everyone |= self.wildcard(x)
+            named |= bool(x.rsplit(":", 1)[-1].strip())  # OpenClaw drops an empty name, and a list of empty names is an empty list
             if "${" in x:
                 self.unread(f"{where} 中有来自环境变量的值", "这个名单")
-            if x.strip().lower().startswith("accessgroup:"):
+            if x[:12].lower() == "accessgroup:":
                 everyone |= self._access_group(x.split(":", 1)[1].strip(), where)
-        return bool(v), everyone
+        return named, everyone
+
+    def members_of(self, name: str) -> list:
+        """Everybody in a group of accessGroups, for all channels. What is no fixed list was reported by _access_group."""
+        g = self.access_groups.get(name)
+        members = g.get("members") if isinstance(g, dict) else None
+        return [m for ms in members.values() if isinstance(ms, list) for m in ms] if isinstance(members, dict) else []
 
     def _access_group(self, name: str, where: str) -> bool:
         """Does this group of accessGroups let everybody in? A name that is not defined lets nobody in."""
@@ -190,8 +200,7 @@ class _Settings:
         if name not in self.members:
             members = g.get("members") if isinstance(g, dict) and g.get("type") == "message.senders" else None
             fixed = isinstance(members, dict) and all(isinstance(m, list) for m in members.values())
-            everybody = [m for ms in members.values() for m in ms] if fixed else []
-            self.step(len(everybody))
+            everybody = self.members_of(name) if fixed else []
             if not fixed or any("${" in str(m) or not isinstance(m, str) for m in everybody):
                 self.unread(f"{where} 引用的 accessGroups 不是固定的名单", "这个名单")
             self.members[name] = any(map(self.wildcard, everybody))
@@ -207,10 +216,11 @@ class _Settings:
     def choice(self, d: dict, name: str, known: tuple, default: str | None, where: str) -> str | None:
         """The value, `default` when it is not there, or "?" for one that cannot be judged, such as ${VARIABLE}."""
         v = d.get(name)
+        self.step()
         if v is None or isinstance(v, str) and v in known:
             return v or default
         # Somebody can put a credential in the wrong place, so only the name of a variable is repeated
-        shown = v if isinstance(v, str) and re.fullmatch(r"\$\{[A-Z_][A-Z0-9_]*\}", v) else f"{len(v)} 个字符" if isinstance(v, str) else "不是文字"
+        shown = v if isinstance(v, str) and re.fullmatch(r"\$\{[A-Z_][A-Z0-9_]{0,60}\}", v) else f"{len(v)} 个字符" if isinstance(v, str) else "不是文字"
         _unread(self.f, self.file, f"{where}{name} 的值不在文档中，或者来自环境变量（{shown}）", "这个设置")
         return "?"
 
@@ -273,19 +283,21 @@ def _can_run(s: _Settings, *layers: tuple[str, dict]) -> bool:
     """Is the tool `exec` there at all? https://docs.openclaw.ai/gateway/config-tools/tool-policy. The first layer is for all agents, the second for this one."""
     def names(where: str, t: dict, key: str) -> list[str]:
         v = t.get(key) or []
-        s.step(1 + len(v) if isinstance(v, list) else 1)
+        s.step()
         if not isinstance(v, list) or any(not isinstance(x, str) or "${" in x for x in v):
             s.unread(f"{where}{key} 不是文字的列表，或者有来自环境变量的值", "能不能运行命令")
-        return [n for x in v if (n := str(x).strip().lower())] if isinstance(v, list) else []  # OpenClaw drops an empty name, and an empty list allows everything
+        return [n for x in v if (n := s.text(x).lower())] if isinstance(v, list) else []  # OpenClaw drops an empty name, and an empty list allows everything
     # As in src/agents/tool-policy-shared.ts: "bash" and "group:runtime" are whole names, and a pattern is compared with "exec" only
     has = lambda ns: any(n in ("bash", "group:runtime") or _pattern(n, "exec") for n in ns)
-    rows = [{k: names(where, t, k) for k in ("deny", "allow", "alsoAllow")} for where, t in layers]
-    if any(has(r["deny"]) for r in rows):
-        return False
-    if any(r["allow"] and not has(r["allow"]) for r in rows):
+    def layer(where: str, t: dict) -> dict:
+        n = {k: names(where, t, k) for k in ("deny", "allow", "alsoAllow")}
+        return {"deny": has(n["deny"]) or bool(n["allow"]) and not has(n["allow"]), "allow": has(n["allow"] + n["alsoAllow"])}
+    s.for_all = s.for_all or layer(*layers[0])  # once, and not again for each agent
+    rows = [s.for_all, layer(*layers[1])]
+    if any(r["deny"] for r in rows):
         return False
     profile = next((t["profile"] for _, t in reversed(layers) if t.get("profile")), None)
-    return profile not in ("minimal", "messaging") or any(has(r["allow"] + r["alsoAllow"]) for r in rows)
+    return profile not in ("minimal", "messaging") or any(r["allow"] for r in rows)
 
 
 def _elevated(s: _Settings, *layers: tuple[str, dict]) -> tuple[bool, bool]:
@@ -295,17 +307,50 @@ def _elevated(s: _Settings, *layers: tuple[str, dict]) -> tuple[bool, bool]:
         e = s.part(t, "elevated", where)
         if e.get("enabled") is False:
             return False, False
-        lists = [s.senders(v, f"{where}elevated.allowFrom.{k}") for k, v in s.part(e, "allowFrom", where + "elevated.").items()]
+        lists = [s.senders(v, f"{where}elevated.allowFrom.{shown(k, i)}") for i, (k, v) in enumerate(s.part(e, "allowFrom", where + "elevated.").items(), 1)]
         named |= any(x[0] for x in lists)
         everybody.append(any(x[1] for x in lists) if lists else None)
     first, own = everybody
     return named, bool(first) and own is not False  # both lists must let the person in
 
 
+CODE_MODE = {"enabled", "executor", "mode", "timeoutMs", "memoryLimitBytes", "maxOutputBytes", "maxSnapshotBytes", "maxPendingToolCalls", "snapshotTtlSeconds", "searchDefaultLimit", "maxSearchLimit"}
+
+
+def _code_mode(s: _Settings, tools: dict, defaults: dict, own: dict, mine: dict, where: str, add) -> None:
+    """Code of the model that runs in the process of the Gateway, also for an agent with a sandbox. https://docs.openclaw.ai/tools/code-mode/configuration and
+    /executors, and the order of resolveCodeModeConfig in src/agents/code-mode-runtime.ts: model of the agent, agent, model for all, all, and at the end "auto"."""
+    def read_one(t: dict, at: str) -> dict | None:
+        v = t.get("codeMode")
+        if isinstance(v, dict) and v.keys() - CODE_MODE:
+            s.unread(f"{at}codeMode 中有不认识的设置", " Code Mode")
+        return v if v is None or isinstance(v, dict) else {"enabled": v}
+
+    everyone, agent = read_one(tools, "tools."), read_one(mine, where + "tools.") or {}
+    executor = s.choice(everyone or {}, "executor", ("node", "quickjs"), None, "tools.codeMode.")
+    if (s.choice(agent, "executor", ("node", "quickjs"), None, where + "tools.codeMode.") or executor) == "quickjs":
+        return  # a virtual machine without access to this computer
+    fix = "把 tools.codeMode 设为 false，或者把 executor 设为 quickjs"
+    chosen = agent.get("enabled")
+    for models, at in ((s.part(own, "models", where), where), (s.part(defaults, "models", "agents.defaults.") if chosen is None else {}, "agents.defaults.")):
+        s.step(len(models))
+        for i, m in enumerate(models.values(), 1):
+            if isinstance(m, dict) and m.get("codeMode") is not None and m["codeMode"] is not False:
+                add("O012", MED, "模型写的代码在 Gateway 进程中运行，不经过沙箱", f"{at}models 的第 {i} 个模型打开了 codeMode，它优先于 tools.codeMode。改为 false，或者把 executor 设为 quickjs", "CLD-26")
+    at = where + "tools." if chosen is not None else "tools."
+    if chosen is None:  # an object without `enabled` is off
+        chosen = "auto" if everyone is None else False if everyone.get("enabled") is None else everyone["enabled"]
+    if chosen is True:
+        add("O012", MED, "模型写的代码在 Gateway 进程中运行，不经过沙箱", f"{at}codeMode 是打开的。{fix}", "CLD-26")
+    elif chosen is not False:
+        s.unread(f"{at}codeMode {'没有写，默认是 auto' if everyone is None and at == 'tools.' else '是 auto' if chosen == 'auto' else '的值不在文档中'}：对很多常用模型是打开的，模型写的代码在 Gateway 进程中运行，不经过沙箱。{fix}", " Code Mode")
+
+
 def _execution(s: _Settings, d: dict, add) -> bool:
     """https://docs.openclaw.ai/tools/exec#modes and https://docs.openclaw.ai/gateway/sandboxing. True when an agent runs commands freely."""
     agents, tools = s.part(d, "agents"), s.part(d, "tools")
-    base = s.choice(s.part(s.part(agents, "defaults", "agents."), "sandbox", "agents.defaults."), "mode", ("off", "non-main", "all"), "off", "agents.defaults.sandbox.")
+    defaults = s.part(agents, "defaults", "agents.")
+    base = s.choice(s.part(defaults, "sandbox", "agents.defaults."), "mode", ("off", "non-main", "all"), "off", "agents.defaults.sandbox.")
     pairs = []
     for rows in (agents.get("entries"), agents.get("list")):  # the list is the older form. Both can be there
         if isinstance(rows, dict):
@@ -318,15 +363,16 @@ def _execution(s: _Settings, d: dict, add) -> bool:
     free = False
     if any(isinstance(t, dict) and t.get("byProvider") for t in (tools, *(own.get("tools") for _, own in pairs if isinstance(own, dict)))):
         s.unread("tools.byProvider 可以为某个模型另外设置工具和运行命令的方式", " tools.byProvider")
-    for name, own in pairs:
+    for at, (name, own) in enumerate(pairs, 1):
         s.step()
-        name = _cut(name)
+        name = shown(name, at)
         where = f"agents.entries.{name}."
         if not isinstance(own, dict):
             _unread(s.f, s.file, f"{where[:-1]} 下面不是设置", "这个 Agent")
             continue
         mine = s.part(own, "tools", where)
         layers = ("tools.", tools), (where + "tools.", mine)
+        _code_mode(s, tools, defaults, own, mine, where, add)
         can_run = _can_run(s, *layers)
         sandbox = s.choice(s.part(own, "sandbox", where), "mode", ("off", "non-main", "all"), None, where + "sandbox.") or base
         if s.choice(own, "newSessionPermissionMode", ("read-only", "guarded", "workspace", "full"), None, where) == "full":
@@ -375,8 +421,8 @@ def _includes(d: object, level: int = 0) -> bool:
 
 
 @cache
-def _known() -> dict:
-    return config_files.mapping(SETTINGS)["settings"]
+def _known(part: str = "settings") -> dict:
+    return config_files.mapping(SETTINGS)[part]
 
 
 def _not_judged(s: _Settings, v: object, known: object, where: str) -> list[str]:
@@ -396,24 +442,37 @@ def _not_judged(s: _Settings, v: object, known: object, where: str) -> list[str]
     return out
 
 
-def _tell_not_judged(s: _Settings, d: dict) -> None:
-    names, rows = list(dict.fromkeys(_not_judged(s, d, _known(), ""))), [""]
+def _not_written(s: _Settings, d: dict) -> list[str]:
+    """The settings that are absent and whose default opens something, with the value to write."""
+    out = []
+    for path, value in _known("write").items():
+        v = d
+        for name in path.split("."):
+            v = v.get(name) if isinstance(v, dict) else v  # something that is no setting was already reported
+        if v is None:
+            out.append(f"{path}={json.dumps(value).strip(chr(34))}")
+    return out + s.not_written
+
+
+def _tell(s: _Settings, title: str, names: list[str]) -> None:
+    names, rows = list(dict.fromkeys(names)), [""]
     for n in names:
         if len(rows[-1]) + len(n) > 150:  # a finding prints 160 characters
             rows.append("")
         rows[-1] += ("、" if rows[-1] else "") + n
     for row in filter(None, rows[:10]):
-        s.f.add("O001", MED, "这些设置没有检查，要由人判断它们是否开放连接、放行命令或放行消息", s.file, row, "CLD-15")
+        s.f.add("O001", MED, title, s.file, row, "CLD-15")
     if more := sum(row.count("、") + 1 for row in rows[10:]):
-        s.f.add("O001", MED, "这些设置没有检查，要由人判断它们是否开放连接、放行命令或放行消息", s.file, f"另外还有 {more} 项", "CLD-15")
+        s.f.add("O001", MED, title, s.file, f"另外还有 {more} 项", "CLD-15")
 
 
 def settings(path: Path) -> tuple[Found, list[str]]:
     p = existing(path / "openclaw.json" if path.is_dir() else path)
     f, file = Found(), p.name
     notes = ["检查了 1 份 OpenClaw 配置文件", OFFICE, "只判断四类设置：监听地址、登录验证、运行命令和消息通道。其他设置中，不认识的都转人工。完整的检查用 openclaw security audit --json，再用 import-audit 读入",
-             "没有读启动参数、环境变量、会话中的临时设置和执行批准的文件，也没有判断按群和按发信人设置的工具权限。它们可以改变实际的结果",
-             "名单中写的是群的编号时，这个群的每个成员都能发消息。要由人核对名单中是人还是群"]
+             "没有读启动参数、环境变量、会话中的临时设置和执行批准的文件和已安装的插件，也没有判断按群和按发信人设置的工具权限。它们可以改变实际的结果",
+             "没有写的设置，只检查文档说明默认会放行的那些",
+             "名单中写的是群的编号时，这个群的每个成员都能发消息。能认出的已经列出，其他的要由人核对"]
     try:
         d = json5(read(p, MOST_BYTES))
         known = isinstance(d, dict) and d.keys() & {"gateway", "agents", "channels", "tools"}
@@ -431,8 +490,9 @@ def settings(path: Path) -> tuple[Found, list[str]]:
     try:
         s.access_groups = s.part(d, "accessGroups")
         _gateway(s, d, add)
-        channels(s, d, _execution(s, d, add), add)
-        _tell_not_judged(s, d)
+        channels(s, d, _execution(s, d, add), add, _known("write_for_channels"))
+        _tell(s, "这些设置没有检查，要由人判断它们是否开放连接、放行命令或放行消息", _not_judged(s, d, _known(), ""))
+        _tell(s, "没有检查这些没有写的设置：它们的默认值会放行。写成下面的值，或者由人判断", _not_written(s, d))
     except _TooMuch as e:  # what was found until here stays
         _unread(f, file, e, "全部内容")
     return Found({(x.rule, x.title, x.evidence): x for x in f}.values()), notes  # a value of all agents is read once for each agent

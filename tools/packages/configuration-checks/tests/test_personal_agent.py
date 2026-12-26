@@ -26,10 +26,36 @@ def audit(tmp_path, data):
     return personal_agent.audit_result(f)[0]
 
 
-def config(tmp_path, text):
+WRITE = {**personal_agent._known("write"), "tools.codeMode": False}  # what a careful file says because the default is open
+
+
+def closed(d):
+    """The file, with every setting written whose absence is a finding. A test about one of them, or about an absent one, uses `as_it_is`."""
+    d = json.loads(json.dumps(d))
+    if not {"gateway", "tools"} <= d.keys():
+        return d
+    for path, value in WRITE.items():
+        *above, last = path.split(".")
+        at = d
+        for name in above:
+            at = at.setdefault(name, {}) if isinstance(at, dict) else None
+        if isinstance(at, dict):
+            at.setdefault(last, value)
+    channels = d.get("channels")
+    for name in ("discord", "mattermost", "slack"):
+        if isinstance(channels, dict) and isinstance(channels.get(name), dict):
+            channels[name].setdefault("allowBots", False)
+    return d
+
+
+def as_it_is(tmp_path, text):
     f = tmp_path / "openclaw.json"
     f.write_text(text if isinstance(text, str) else json.dumps(text), "utf-8")
     return personal_agent.settings(f)[0]
+
+
+def config(tmp_path, text):
+    return as_it_is(tmp_path, text if isinstance(text, str) or not isinstance(text, dict) else closed(text))
 
 
 rules = lambda found: {x.rule for x in found}
@@ -177,7 +203,9 @@ def test_one_dangerous_setting_is_found_alone(tmp_path, change, rule, severity):
     SAFE | {"channels": {"telegram": {"dmPolicy": "allowlist", "allowFrom": ["123"], "groups": {"*": {"requireMention": True}}}, "slack": {"dmPolicy": "disabled", "allowFrom": ["*"]}}},
     channel("whatsapp", groupPolicy="allowlist", groupAllowFrom=["+15550100"], groups={"1@g.us": {}}), channel("whatsapp", groupPolicy="disabled", groupAllowFrom=["*"]),
     channel("telegram", groupAllowFrom=["1"], groups={"-1": {"allowFrom": ["2"], "topics": {"7": {"allowFrom": ["3"]}}}, "-2": {"enabled": False, "allowFrom": ["*"]}}),
-    channel("discord", guilds={"1": {"users": ["2"], "channels": {"3": {"enabled": True}}}, "4": {"roles": ["5"]}}), channel("slack", channels={"C1": {"users": ["U1"]}}),
+    channel("discord", guilds={"1": {"users": ["2"], "channels": {"3": {"enabled": True}}}, "4": {"roles": ["5"]}}), channel("discord", guilds={"1": {"users": ["2"], "roles": ["5"], "channels": {"3": {"users": []}, "4": {"users": None}}}}),
+    channel("feishu", groupAllowFrom=["oc_x"], groups={"oc_x": {"allowFrom": ["ou_1"]}}), channel("feishu", groupAllowFrom=["oc_x"], groups={"*": {"allowFrom": ["ou_1"]}}), channel("feishu", groupAllowFrom=["oc_x"], groupSenderAllowFrom=["ou_1"]),
+    channel("signal", groupAllowFrom=["+15550100", "uuid:x", "signal:+15550101", "01234567-89ab-cdef-0123-456789abcdef"]), channel("feishu", groupPolicy="disabled", groupAllowFrom=["oc_x"]), channel("msteams", groupAllowFrom=["accessGroup:team"]), channel("slack", channels={"C1": {"users": ["U1"]}}),
     channel("matrix", dm={"policy": "allowlist", "allowFrom": ["@a:example.org"]}, groupAllowFrom=["@a:example.org"], groups={"!r": {"tools": {"allow": ["*"]}}}),
     channel("whatsapp", groupAllowFrom=["accessGroup:ops", "accessGroup:missing"]) | {"accessGroups": {"ops": {"type": "message.senders", "members": {"*": ["+15550100"]}}}},
     FULL | {"tools": {"exec": {"mode": "full"}, "deny": ["bash"]}}, FULL | {"tools": {"exec": {"mode": "full"}, "deny": ["ex*"]}}, BOX | {"tools": FULL["tools"] | {"elevated": {"enabled": False, "allowFrom": {"whatsapp": ["*"]}}}},
@@ -216,7 +244,15 @@ def test_a_file_or_value_that_cannot_be_judged_is_not_a_pass(tmp_path, change):
     channel("whatsapp", groupAllowFrom=["accessGroup:all"]) | {"accessGroups": {"all": {"type": "message.senders", "members": {"whatsapp": ["*"]}}}},
     # a group on the list, and nobody says who in it may write: upstream reports it for Discord, and the page of zalouser says "any sender"
     channel("discord", allowFrom=["2"], guilds={"1": {}}), channel("slack", channels={"C1": {"enabled": True}}), channel("feishu", groupAllowFrom=["oc_1"], groups={"oc_1": {}}),
-    channel("telegram", groups={"-1": {"topics": {"7": {"allowFrom": ["1"]}}}})])
+    channel("telegram", groups={"-1": {"topics": {"7": {"allowFrom": ["1"]}}}}),
+    # a list in a channel replaces the one above it, also when it is empty or has only an empty name
+    *(channel("discord", guilds={"1": {"users": ["9"], "channels": {"2": x}}}) for x in ({"users": []}, {"users": [""]}, {"users": ["user:"]})), channel("discord", guilds={"1": {"roles": ["9"], "channels": {"2": {"roles": []}}}}),
+    channel("feishu", groupSenderAllowFrom=["ou_1"], groups={"oc_1": {"allowFrom": []}}), channel("googlechat", groupAllowFrom=["users/1"], groups={"spaces/1": {"users": []}}),
+    channel("whatsapp", groupAllowFrom=["1"], groups={"1@g.us": {}}, accounts={"a": {"groupAllowFrom": []}}),
+    # the list names whole groups and not people
+    channel("feishu", groupPolicy="allowlist", groupAllowFrom=["oc_x"]), channel("feishu", groupAllowFrom=["oc_x", "oc_y"], groups={"oc_x": {"allowFrom": ["ou_1"]}}), channel("feishu", accounts={"a": {"groupAllowFrom": ["oc_x"]}}),
+    channel("signal", groupAllowFrom=["group:abc="]), channel("signal", groupAllowFrom=["signal:group:abc="]), channel("signal", groupAllowFrom=["+15550100", "q83vEjRWeJA="]), channel("imessage", groupAllowFrom=["chat_id:123"]), channel("imessage", allowFrom=["imessage:chat_guid:x"]),
+    channel("msteams", groupAllowFrom=["19:abc@thread.tacv2"]), channel("signal", groupAllowFrom=["accessGroup:g"]) | {"accessGroups": {"g": {"type": "message.senders", "members": {"signal": ["group:abc="]}}}}])
 def test_a_group_in_which_everybody_may_command_is_found(tmp_path, change):
     assert {(x.rule, x.severity) for x in config(tmp_path, change)} == {("O013", MED)}
 
@@ -259,7 +295,7 @@ def test_a_tool_pattern_is_read_as_openclaw_reads_it(tmp_path, tools, want):
 @pytest.mark.parametrize("change,name", [
     (gateway(nodes={"pairing": {"autoApproveCidrs": ["0.0.0.0/0"]}}), "autoApproveCidrs"), (gateway(auth=AUTH | {"allowTailscale": True}), "allowTailscale"), (gateway(controlUi={"dangerouslyAllowHostHeaderOriginFallback": True}), "dangerouslyAllowHostHeaderOriginFallback"),
     (gateway(controlUi={"allowedOrigins": ["*"]}), "allowedOrigins"), (gateway(http={"endpoints": {"chatCompletions": {"enabled": True}}}), "chatCompletions"), (gateway(tools={"allow": ["exec"]}), "gateway.tools.allow"), (gateway(publicOrigin="https://example.org"), "publicOrigin"),
-    (SAFE | {"tools": SAFE["tools"] | {"openclaw": {"autoApproveChanges": True}}}, "autoApproveChanges"), (SAFE | {"tools": SAFE["tools"] | {"codeMode": True}}, "codeMode"), (SAFE | {"tools": {"exec": {"mode": "allowlist", "safeBins": ["bash"]}}}, "safeBins"),
+    (SAFE | {"tools": SAFE["tools"] | {"openclaw": {"autoApproveChanges": True}}}, "autoApproveChanges"), (SAFE | {"tools": {"exec": {"mode": "allowlist", "safeBins": ["bash"]}}}, "safeBins"),
     (entry(tools={"openclaw": {"autoApproveChanges": True}}), "autoApproveChanges"), (entry(tools={"exec": {"applyPatch": {"workspaceOnly": False}}}), "applyPatch"), (entry(runtime={"type": "acp"}), "runtime"),
     (SAFE | {"agents": {"defaults": {"tools": {"exec": {"mode": "full"}}}}}, "agents.defaults.tools"), (SAFE | {"agents": {"defaults": {"elevatedDefault": "full"}}}, "elevatedDefault"),
     (BOX | {"agents": {"defaults": {"sandbox": {"mode": "all", "docker": {"binds": ["/:/host"]}}}}}, "binds"), (BOX | {"agents": {"defaults": {"sandbox": {"mode": "all", "backend": "ssh"}}}}, "backend"),
@@ -269,6 +305,66 @@ def test_a_tool_pattern_is_read_as_openclaw_reads_it(tmp_path, tools, want):
 def test_a_setting_that_nobody_judged_goes_to_a_person_by_name(tmp_path, change, name):
     f = config(tmp_path, change)
     assert [x.severity for x in f if x.rule == "O001" and name in x.evidence] == [MED]
+
+
+CODE = "模型写的代码"
+MODEL = "anthropic/claude-opus-5-6"
+code = lambda v: SAFE | {"tools": SAFE["tools"] | {"codeMode": v}}
+model = lambda v: {"models": {MODEL: {"codeMode": v}}}
+QUICK = {"enabled": True, "executor": "quickjs"}
+
+
+@pytest.mark.parametrize("change,rule", [
+    (code(None), "O001"), (code("auto"), "O001"), (code({"enabled": "auto"}), "O001"), (code("${X}"), "O001"), (code(0), "O001"), (code(True), "O012"), (code({"enabled": True, "executor": "node"}), "O012"),
+    # the order of OpenClaw: model of the agent, agent, model for all, all
+    (code(False) | {"agents": {"defaults": model(True)}}, "O012"), (code(False) | {"agents": {"entries": {"a": model(True)}}}, "O012"), (code(False) | {"agents": {"list": [{"id": "a", **model(True)}]}}, "O012"),
+    (code(False) | {"agents": {"defaults": model("${X}")}}, "O012"), (code(False) | {"agents": {"entries": {"a": {"tools": {"codeMode": "auto"}}}}}, "O001"), (code(False) | {"agents": {"entries": {"a": {"tools": {"codeMode": True}}}}}, "O012"),
+    (code(False) | {"agents": {"entries": {"a": model(True) | {"tools": {"codeMode": False}}}}}, "O012"), (code(QUICK) | {"agents": {"entries": {"a": {"tools": {"codeMode": {"executor": "node"}}}}}}, "O012"),
+    (code({"executor": "node"}) | {"agents": {"defaults": model(True)}}, "O012")])
+def test_code_of_the_model_outside_the_sandbox_is_no_pass(tmp_path, change, rule):
+    """Without the setting it is on for many common models, and a sandbox does not hold it."""
+    f = as_it_is(tmp_path, {**closed(change), "agents": {"defaults": {}, **change.get("agents", {})}} | {"tools": closed(change)["tools"] | {"codeMode": change["tools"]["codeMode"]}})
+    assert [(x.rule, x.severity) for x in f] == [(rule, MED)] and "codeMode" in f[0].evidence and CODE in f[0].title + f[0].evidence
+
+
+@pytest.mark.parametrize("change", [
+    code(False), code({"executor": "node"}), code({"timeoutMs": 5000}), code(QUICK), code({"enabled": "auto", "executor": "quickjs"}), code(QUICK) | {"agents": {"defaults": model(True), "entries": {"a": model(True)}}},
+    code(False) | {"agents": {"defaults": model(False)}}, code(False) | {"agents": {"defaults": model(True), "entries": {"a": {"tools": {"codeMode": False}}}}}, code(True) | {"agents": {"entries": {"a": {"tools": {"codeMode": False}}}}}])
+def test_code_of_the_model_that_is_off_or_isolated_passes(tmp_path, change):
+    assert config(tmp_path, change) == []
+
+
+@pytest.mark.parametrize("wrong", [{"enabled": False, "runtime": "x"}, {"enabled": True, "executor": "${X}"}, []])
+def test_a_code_mode_that_is_not_understood_goes_to_a_person(tmp_path, wrong):
+    assert "O001" in rules(config(tmp_path, code(wrong)))
+
+
+@pytest.mark.parametrize("path", WRITE)
+def test_an_absent_setting_with_an_open_default_is_no_pass(tmp_path, path):
+    d = closed(SAFE)
+    *above, last = path.split(".")
+    at = d
+    for name in above:
+        at = at[name]
+    del at[last]
+    f = as_it_is(tmp_path, d)
+    assert [(x.rule, x.severity) for x in f] == [("O001", MED)] and path in f[0].evidence and "没有检查" in f[0].title
+
+
+@pytest.mark.parametrize("path", WRITE)
+def test_the_value_that_a_person_is_told_to_write_passes_and_no_other(tmp_path, path):
+    known = personal_agent._known()
+    for name in path.split("."):
+        known = known[name]
+    assert path == "tools.codeMode" or known == [WRITE[path]]
+
+
+@pytest.mark.parametrize("name", ["discord", "mattermost", "slack"])
+def test_other_bots_that_may_write_by_default_are_no_pass(tmp_path, name):
+    d = closed(SAFE)
+    assert ["allowBots" in x.evidence for x in as_it_is(tmp_path, d | {"channels": {name: {}}})] == [True]
+    assert ["accounts.a.allowBots" in x.evidence for x in as_it_is(tmp_path, d | {"channels": {name: {"accounts": {"a": {}, "b": {"allowBots": False}}}}})] == [True]
+    assert as_it_is(tmp_path, d | {"channels": {name: {"allowBots": False, "accounts": {"a": {}}}}}) == [] == as_it_is(tmp_path, d | {"channels": {name: {"enabled": False}, "telegram": {}}})
 
 
 def test_every_setting_that_was_not_judged_is_named_or_counted(tmp_path):
@@ -306,6 +402,12 @@ people = [str(i) for i in range(BIG)]
     json.dumps(channel("slack", allowFrom=people, accounts={str(i): {} for i in range(BIG)})), json.dumps(channel("slack", **{f"k{i}": 1 for i in range(20_000)}, accounts={str(i): {} for i in range(BIG)})),
     json.dumps(channel("slack", allowFrom=["accessGroup:g"] * 20_000, dmPolicy="open") | {"accessGroups": {"g": {"type": "message.senders", "members": {"slack": people}}}}),
     json.dumps(channel("telegram", groups={"n" * 300_000: {"topics": {str(i): {"groupPolicy": "open"} for i in range(20_000)}}})),
+    # one long text that is compared again for each agent or account
+    *(json.dumps(SAFE | {"tools": {key: ["e" + "*x" * 390_000]}, "agents": {"entries": {str(i): {} for i in range(BIG)}}}) for key in ("deny", "allow", "alsoAllow")),
+    json.dumps(SAFE | {"tools": {"elevated": {"allowFrom": {"x": ["A" * 700_000]}}}, "agents": {"entries": {str(i): {} for i in range(BIG)}}}),
+    *(json.dumps(channel("feishu", **c, accounts={str(i): {} for i in range(BIG)})) for c in ({"dmPolicy": "${" + "A" * 700_000}, {"dmPolicy": "${" + "A" * 700_000 + "}"}, {"allowFrom": ["A:" * 350_000]}, {"groupAllowFrom": ["group" * 140_000]}, {"new": ["A" * 700_000]})),
+    json.dumps(channel("signal", groupAllowFrom=["accessGroup:g"], accounts={str(i): {} for i in range(BIG)}) | {"accessGroups": {"g": {"type": "message.senders", "members": {"signal": ["+" + "1 " * 350_000 + "x"]}}}}),
+    json.dumps(SAFE | {"agents": {"defaults": {"models": {str(i): {"codeMode": True} for i in range(BIG)}}, "entries": {str(i): {} for i in range(BIG)}}}),
     json.dumps(SAFE)[:-1] + ',"channels":{"telegram":' + '{"groups":{"1":' * 20_000 + "{}" + "}}" * 20_000 + "}}"])
 def test_a_small_hostile_file_does_not_hang_and_is_no_pass(tmp_path, text):
     began = time.monotonic()
@@ -332,7 +434,7 @@ def test_json5_is_read_as_openclaw_reads_it(tmp_path):
     text = """// it's a "comment"
     { gateway:{bind:'l\\x61n',/* , } */auth:{mode:"to\\
 ken",token:"https://x/y // no comment ,}",},}, 'tools':{exec:{mode:'ask',timeoutSeconds:+0x10,backgroundMs:.5,cleanupMs:1.,approvalRunningNoticeMs:-Infinity},},}"""
-    assert rules(config(tmp_path, text)) == {"O010"}
+    assert "O010" in rules(config(tmp_path, text)) and not any("不是完整的 JSON5" in x.evidence for x in config(tmp_path, text))
     assert personal_agent.json5(text)["gateway"] == {"bind": "lan", "auth": {"mode": "token", "token": "https://x/y // no comment ,}"}}
     assert personal_agent.json5(text)["tools"]["exec"]["timeoutSeconds"] == 16
 
@@ -361,6 +463,23 @@ def test_no_part_of_a_wrong_value_is_printed(tmp_path, capsys, text):
 def test_no_part_of_an_unknown_name_is_printed(tmp_path, capsys):
     (tmp_path / "openclaw.json").write_text(json.dumps(SAFE | {SECRET: 1, "gateway": SAFE["gateway"] | {SECRET: SECRET}}))
     assert start("configuration-checks", "personal-agent", "check-config", tmp_path) == 1 and "51Habcd" not in capsys.readouterr().out
+
+
+KEY = "sk-ant-51Habcd0123456789abcdef"
+
+
+@pytest.mark.parametrize("change", [
+    {"channels": {KEY: {"dmPolicy": "open"}}}, {"channels": {KEY: 1}}, {"agents": {"entries": {KEY: {"tools": {"exec": {"mode": "full"}}}}}}, {"agents": {"list": [{"id": KEY, "newSessionPermissionMode": "full"}]}},
+    {"channels": {"slack": {"accounts": {KEY: {"dmPolicy": "open"}}}}}, {"channels": {"telegram": {"groups": {KEY: {"groupPolicy": "open", "topics": {KEY: 1}}}}}}, {"channels": {"telegram": {KEY: {"x": ["*"]}, "new": {KEY: ["*"]}}}},
+    {"tools": {"exec": {"mode": "ask"}, "elevated": {"allowFrom": {KEY: "x"}}}}, {"agents": {"defaults": {"models": {KEY: {"codeMode": True}}}}}])
+def test_a_credential_in_the_place_of_a_name_is_not_printed(tmp_path, capsys, change):
+    (tmp_path / "openclaw.json").write_text(json.dumps(closed(SAFE | change)))
+    assert start("configuration-checks", "personal-agent", "check-config", tmp_path) != 0 and "51Habcd" not in capsys.readouterr().out
+
+
+def test_a_short_name_or_a_number_is_printed(tmp_path):
+    f = config(tmp_path, channel("discord", guilds={"123456789012345678": {}}, accounts={"work": {"dmPolicy": "open"}}))
+    assert any("guilds.123456789012345678" in x.evidence for x in f) and any("accounts.work" in x.evidence for x in f)
 
 
 def test_the_name_of_a_variable_is_printed(tmp_path):

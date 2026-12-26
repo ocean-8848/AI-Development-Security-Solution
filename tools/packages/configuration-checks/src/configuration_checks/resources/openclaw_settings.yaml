@@ -6,6 +6,7 @@
 # A name has below it: `any` (also everything inside it), a list (only these values need no person), or the settings inside it.
 # `_` lists names with `any`. `*` stands for a part of a name, such as the id of an agent, and for each item of a list.
 # The names that the program judges itself are here too, under "judged".
+# A list must have the default of OpenClaw in it, or the setting must be in `write` at the end: a file that says nothing gets the default.
 
 shared:
   sandbox: &sandbox
@@ -30,7 +31,7 @@ shared:
       _: [mode, security, ask, host,  # judged
           node, strictInlineEval, commandHighlighting, grantExpiryDays, reviewer, backgroundMs, approvalRunningNoticeMs, timeoutSeconds, cleanupMs, notifyOnExit, notifyOnExitEmptySuccess]
       applyPatch: {enabled: any, allowModels: any, workspaceOnly: [true]}
-    codeMode: [false]  # its default executor runs code on this computer without a sandbox
+    codeMode: any  # judged, also when it is absent
     openclaw: {autoApproveChanges: [false]}
     fs: {workspaceOnly: [true]}
     swarm: [false]
@@ -52,7 +53,7 @@ shared:
         experimental, skills, params, skipBootstrap, skipOptionalBootstrapFiles, silentReply, repoRoot, userTimezone, startupContext, contextPruning, promptCacheKeepWarm, contextHandoff, contextLimits, compaction,
         blockStreamingDefault, blockStreamingBreak, blockStreamingChunk, blockStreamingCoalesce, timeoutSeconds, mediaMaxMb, imageMaxDimensionPx, imageQuality, typingIntervalSeconds, typingMode, humanDelay,
         maxConcurrent, memory, tts, skillsLimits, identity, publicCard, groupChat]
-    models: {"*": {_: [alias, params, codeMode, streaming]}}  # `agentRuntime` can choose a program with its own rules for commands
+    models: {"*": {_: [alias, params, codeMode, streaming]}}  # `codeMode` is judged. `agentRuntime` can choose a program with its own rules for commands
     embeddedAgent: {executionContract: any, cyberFailover: any, projectSettingsPolicy: [sanitize, ignore]}
     subagents: {_: [delegationMode, allowAgents, model, thinking, requireAgentId, maxConcurrent, maxSpawnDepth, maxChildrenPerAgent, archiveAfterMinutes, runTimeoutSeconds, announceTimeoutMs]}
     runtime: {type: [embedded]}
@@ -80,7 +81,7 @@ shared:
     allowBots: [false]
     configWrites: [false]  # somebody in the chat can change this file
     dangerouslyAllowNameMatching: [false]
-    execApprovals: {enabled: [false]}
+    execApprovals: {enabled: [false, auto]}  # with "auto", the default, the owners approve that the file names elsewhere. Other `approvers` go to a person
     network: {autoSelectFamily: any, dnsResultOrder: any, dangerouslyAllowPrivateNetwork: [false]}
     mode: [socket]
     accounts: {"*": *channel}
@@ -119,7 +120,7 @@ settings:
       allowExternalEmbedUrls: [false]
       dangerouslyAllowHostHeaderOriginFallback: [false]
       dangerouslyDisableDeviceAuth: [false]
-      embedSandbox: [strict]
+      embedSandbox: [strict, scripts]  # with "scripts", the default, a page has no access to the control page. "trusted" gives it
     terminal: {enabled: [false]}
     cliAgents: {enabled: [false]}
     allowRealIpFallback: [false]
@@ -137,3 +138,24 @@ settings:
     modelByChannel: any
     defaults: {_: [groupPolicy, contextVisibility, botLoopProtection, implicitMentions]}
     "*": *channel
+
+# Settings whose default opens something in the four subjects. When one is absent, the file does not say what the owner wants, so a person has to look.
+# The value is the one that needs no person. `tools.codeMode` and `gateway.bind` have rules of their own in the program.
+# Not here: `configWrites` (without `commands.config`, which is off, nobody in a chat can change the file), `plugins` (which plugins are installed is not in this file; the notes say so),
+# `tools.exec.applyPatch.workspaceOnly` (`tools.fs.workspaceOnly` covers it), `tools.openclaw.autoApproveChanges` (only sessions with full access do not ask then, and those are found)
+# and `elevatedDefault` (without a list in `tools.elevated.allowFrom` it changes nothing).
+write:
+  acp.enabled: false  # other agents such as Codex start outside the sandbox, and tools.exec does not apply to them
+  browser.enabled: false
+  cron.triggers.enabled: false  # scripts at fixed times
+  gateway.cliAgents.enabled: false
+  gateway.terminal.enabled: false  # a shell on this computer for administrators
+  gateway.nodes.allowSkills: false
+  gateway.nodes.browser.mode: "off"
+  gateway.nodes.pairing.autoApproveLocal: false
+  gateway.nodes.pairing.sshVerify: false
+  gateway.nodes.pluginTools.enabled: false
+  tools.fs.workspaceOnly: true
+  tools.swarm: false
+write_for_channels:  # other channels ignore bots, or have no such setting. https://docs.openclaw.ai/channels/bot-loop-protection
+  allowBots: {value: false, channels: [discord, mattermost, slack]}
