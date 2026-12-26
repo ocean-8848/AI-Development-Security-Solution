@@ -19,12 +19,12 @@ from pathlib import Path
 
 import yaml
 
-from . import dlp, guard, secretstore
+from . import dlp, guard, people, secretstore
 from .llm import option
 from .models import Verdict, home, printable
-from .people import at_terminal, human_confirms, human_types, record_approval
+from .people import PeopleError, at_terminal, human_confirms, human_types, record_approval
 from .scan import scan_tools, show, tool_fingerprint
-from .store import Audit, canonical, db, in_transaction, sha
+from .store import Audit, canonical, db, emit, in_transaction, sha
 from .textrules import normalise
 
 ACTIONS = ["allow", "allow_log", "needs_approval", "deny"]  # ordered by strictness. Old policy files write "approve"
@@ -42,10 +42,16 @@ APPROVAL_TTL = 30 * 60
 AFTER_REFUSAL = 10 * 60  # an action with side effects this soon after a refusal is marked in the audit log
 LIST_TIMEOUT = 30  # seconds. One server that never answers must not take the tools of the others away
 MIN_DRILLS = 10  # fewer answers give no verdict on the approvers
+UNDO = {"R0": "只读，没有需要撤销的内容", "R1": "读取机密数据或写入隔离环境，读出的内容不能收回", "R2": "有外部副作用，可以撤销",
+        "R3": "不可逆或高影响，不能撤销"}  # handbook chapter 01, section 4.2
 
 
 class PolicyError(RuntimeError):
     pass
+
+
+class ApprovalError(PolicyError):
+    """This person may not decide on this request."""
 
 
 # ---------- policy ----------
@@ -252,7 +258,10 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS gate_approvals(id TEXT PRIMARY KEY, sessi
  UNIQUE(session, digest, created));
 CREATE TABLE IF NOT EXISTS gate_spend(day TEXT, agent TEXT, tool TEXT, total REAL, PRIMARY KEY(day, agent, tool));
 CREATE TABLE IF NOT EXISTS gate_killed(agent TEXT PRIMARY KEY, reason TEXT);
-CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);"""
+CREATE TABLE IF NOT EXISTS gate_drills(id TEXT PRIMARY KEY, detail TEXT, why TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS gate_lowered(session TEXT PRIMARY KEY, tool TEXT, trust TEXT, injected INTEGER);
+CREATE TABLE IF NOT EXISTS gate_decisions(id TEXT PRIMARY KEY, person TEXT, approved INTEGER, day TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS gate_rules(one INTEGER PRIMARY KEY CHECK(one=1), rules TEXT, person TEXT, at REAL);"""
 OLD_TABLES = {  # gate.db of earlier versions: table -> how one row goes into the shared database
     "killed": "INSERT OR IGNORE INTO gate_killed(agent, reason) VALUES(:agent, :reason)",
     "approvals": "INSERT OR IGNORE INTO gate_approvals VALUES(:id, :session, :digest, :detail, :created, :status)",
@@ -297,7 +306,7 @@ class State:
             raise RuntimeError("State 不能在未提交的事务中使用")
         import_old_state()
         with db(write=False) as c:
-            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_drills'").fetchone()
+            ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_rules'").fetchone()  # the newest table
         if not ready:
             with db(SCHEMA):
                 pass
@@ -335,10 +344,95 @@ class State:
                 "SELECT id, detail, created FROM gate_approvals WHERE status='pending' AND created>? ORDER BY created",
                 (time.time() - APPROVAL_TTL,))]
 
-    def resolve(self, rid: str, approved: bool) -> bool:
+    def resolve(self, rid: str, approved: bool, person: str | None = None, **seen) -> bool:
+        """False: the request is gone. With approval rules in force, `person` has logged in, and what they may do is checked here, in the
+        transaction that makes the change. The audit event comes before the commit: no approval without a name in the log."""
+        try:
+            with db() as c:
+                row = c.execute("SELECT detail FROM gate_approvals WHERE id=? AND status='pending' AND created>?",
+                                (rid, time.time() - APPROVAL_TTL)).fetchone()
+                if not row:
+                    return False
+                d, rules = json.loads(row[0]), self.rules()
+                if (rules is None) != (person is None):
+                    raise ApprovalError("审批规则已启用，审批人需要登录" if person is None else "审批规则没有启用")
+                if rules and (why := self.why_not(d, person) if approved else self.why_hidden(d, person)):
+                    raise ApprovalError(why)
+                c.execute("UPDATE gate_approvals SET status=?, created=? WHERE id=?", ("approved" if approved else "denied", time.time(), rid))
+                if person:
+                    c.execute("INSERT INTO gate_decisions VALUES(?,?,?,?,?)", (rid, person, int(approved), date.today().isoformat(), time.time()))
+                    info = {"agent": d["agent"], "tool": d["tool"], "risk": d["risk"], "args_sha256": sha(canonical(d["args"])),
+                            "requester": requester(rules, d["agent"]), "ok": True, **seen}
+                    if approved:
+                        record_approval("tool_call", rid, person, "gate", **info)
+                    else:
+                        emit("reject", "gate", id=rid, user=person, **info)
+                return True
+        except ApprovalError as e:
+            emit("approval_refused", "gate", id=rid, user=person or "", approve=approved, reason=str(e))
+            raise
+
+    def rules(self) -> dict | None:
+        """The approval rules in force (module approvals). They are stored beside the requests, so the page and the terminal cannot differ."""
+        with db(write=False) as c:
+            row = c.execute("SELECT rules FROM gate_rules").fetchone()
+            return json.loads(row[0]) if row else None
+
+    def set_rules(self, rules: dict | None, person: str) -> None:
+        """What was approved under other rules and not used yet is void."""
         with db() as c:
-            return c.execute("UPDATE gate_approvals SET status=?, created=? WHERE id=? AND status='pending' AND created>?",
-                             ("approved" if approved else "denied", time.time(), rid, time.time() - APPROVAL_TTL)).rowcount == 1
+            c.execute("DELETE FROM gate_rules")
+            if rules is not None:
+                c.execute("INSERT INTO gate_rules VALUES(1,?,?,?)", (canonical(rules), person, time.time()))
+            c.execute("UPDATE gate_approvals SET status='void' WHERE status='approved'")
+            emit("approval_rules", "gate", user=person, active=rules is not None, rules_sha256=sha(canonical(rules)))
+
+    def why_hidden(self, d: dict, person: str) -> str | None:
+        """Why this person may not read or refuse a request. The arguments can hold confidential data."""
+        rules = self.rules() or {}
+        try:
+            role = people.get(person)["role"]
+        except PeopleError as e:
+            return str(e)
+        if role in rules.get("approve", {}).get(d.get("risk"), {}).get("roles", []) or _same(requester(rules, d.get("agent", "")), person):
+            return None
+        return f"你的角色（{role}）不能审批 {d.get('risk')} 请求"
+
+    def why_not(self, d: dict, person: str) -> str | None:
+        """Why this person may not approve this request now. None: they may. Whatever the rules do not name is not allowed."""
+        if why := self.why_hidden(d, person):
+            return why
+        rules = self.rules()
+        rule, role, asked = rules["approve"].get(d["risk"]), people.get(person)["role"], requester(rules, d["agent"])
+        if not rule or role not in rule["roles"]:
+            return f"你的角色（{role}）不能批准 {d['risk']} 请求"
+        if d["risk"] == "R3" or not rule["self"]:  # for R3 whatever the stored rules say (IAM-08)
+            if not asked:
+                return "不知道这次请求由谁发起，不能确认审批人是另一个人。请管理员在审批配置中登记这个 Agent 的使用人"
+            if _same(asked, person):
+                return f"你是发起人。{d['risk']} 请求必须由另一个人批准"
+        if (n := len(canonical(d["args"]))) > rules["max_chars"]:
+            return f"参数有 {n} 个字符，超过 {rules['max_chars']}，无法认真读完。请拆分成几次操作"
+        with db(write=False) as c:
+            used = c.execute("SELECT COUNT(*) FROM gate_decisions WHERE person=? AND day=? AND approved=1",
+                             (person, date.today().isoformat())).fetchone()[0]
+        return f"你今天已经批准 {used} 次，达到每人每天的上限" if used >= rules["daily_limit"] else None  # AGT-14
+
+    def how_to_approve(self, rid: str) -> str:
+        """For the text that the agent passes on to its user."""
+        rules = self.rules()
+        return f"请审批人打开 {rules['url']}/r/{rid}，登录后决定" if rules else f"请用户本人在终端运行：adss gate approve {rid}"
+
+    def lower(self, session: str, tool: str, trust: str, injected: bool) -> None:
+        with db() as c:
+            c.execute("INSERT OR REPLACE INTO gate_lowered VALUES(?,?,?,?)", (session, tool, trust, int(injected)))
+
+    def trigger(self, session: str) -> str:
+        """What gave the session its trust level, for the approver (AGT-12)."""
+        with db(write=False) as c:
+            r = c.execute("SELECT * FROM gate_lowered WHERE session=?", (session,)).fetchone()
+        return f"会话读过 {r['tool']} 返回的 {r['trust']} 内容" + ("，其中检测到提示注入" if r["injected"] else "") if r else \
+            "会话没有读过信任等级更低的内容"
 
     def consume(self, session: str, digest: str) -> str | None:
         """Use an approval once, for exactly these arguments in this session."""
@@ -377,6 +471,19 @@ class State:
         with db(write=False) as c:
             row = c.execute("SELECT reason FROM gate_killed WHERE agent IN (?, '*')", (agent,)).fetchone()
             return (row[0] or "没有写原因") if row else None
+
+
+def requester(rules: dict, agent: str) -> str:
+    """The person an agent works for, by the approval rules. "": unknown, or not in the directory."""
+    who = rules["requesters"].get(agent) or next((agent[len(p) + 1:] for p in rules["person_in_agent"] if agent.startswith(p + ":")), "")
+    try:
+        return people.get(who)["id"] if who else ""
+    except PeopleError:
+        return ""
+
+
+def _same(a: str, b: str) -> bool:
+    return bool(a) and a.casefold() == b.casefold()
 
 
 def drill_outcome(typed: str, tool: str) -> str:
@@ -463,14 +570,18 @@ class Engine:
             digest = sha(canonical([tool, args, t, risk, why, data]))
             used = self.state.consume(self.session, digest)
             if not used:
-                rid = self.state.request(self.session, digest, {
-                    "agent": p.agent, "tool": tool, "args": args, "trust": t, "risk": risk, "reasons": why, "data": data}, self._drill(tool))
+                rid = self.state.request(self.session, digest, self._detail(tool, args, risk, why, data), self._drill(tool))
                 return Decision("needs_approval", t, risk, why, rid, data)
             action = "allow_log"
             why.append("已由人工批准")
         if amount is not None and not self.state.reserve(p.agent, tool, amount, tp.daily_sum["max"]):
             return Decision("deny", t, risk, [*why, "超过当日累计上限"], used, data)
         return Decision(action, t, risk, why, used, data)
+
+    def _detail(self, tool: str, args: dict, risk: str, why: list[str], data: dict | None) -> dict:
+        """What the approver sees."""
+        return {"agent": self.policy.agent, "tool": tool, "args": args, "trust": self.trust, "risk": risk, "reasons": why, "data": data,
+                "trigger": self.state.trigger(self.session)}
 
     def _grade(self, tp: ToolPolicy, args: dict) -> tuple[str, list[str], bool]:
         """(risk, reasons, refuse). More data than the tool may receive is R3: what has left cannot be called back.
@@ -510,8 +621,7 @@ class Engine:
             if d["tool"] == tool:
                 risk, why, _ = self._grade(p.tools[tool], d["args"])
                 if p.matrix[self.trust][risk] == "needs_approval":
-                    found.append(({"agent": p.agent, "tool": tool, "args": d["args"], "trust": self.trust, "risk": risk,
-                                   "reasons": why, "data": self._data(p.tools[tool], d["args"])}, d["why"]))
+                    found.append((self._detail(tool, d["args"], risk, why, self._data(p.tools[tool], d["args"])), d["why"]))
         return random.choice(found) if found else None
 
     def observe(self, tool: str, injected: bool, hits: list[dict], result=None) -> None:
@@ -522,6 +632,8 @@ class Engine:
         before = self.trust
         tp = self.policy.tools.get(tool)
         self.trust = max(self.trust, "T4" if injected or not tp else tp.result_trust)
+        if self.trust > before or injected:
+            self.state.lower(self.session, tool, self.trust, injected)
         declared = (tp.result_level if tp else None) or UNLABELLED
         found, names = _found(tp, result, hits)
         level = max(declared, found)
@@ -757,7 +869,7 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
                 hint = "。需要时，请用户在新会话中重新发起" if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
                 raise ToolError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
             if d.action == "needs_approval":
-                raise ToolError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。请用户本人在终端运行：adss gate approve {d.approval}。"
+                raise ToolError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。{engine.state.how_to_approve(d.approval)}。"
                                 "批准后，用完全相同的参数重试。不要尝试自行批准。")
             judge = None
             if policy.llm_results:
@@ -834,15 +946,24 @@ def command(a) -> int:
         for rid, d, _ in state.pending():
             print(f"{rid}  {d['tool']}  {d['trust']} × {d['risk']}{'  数据 ' + d['data']['level'] if d.get('data') else ''}  {printable(json.dumps(d['args'], ensure_ascii=False))}")
     elif a.action in ("approve", "reject"):
+        # With approval rules in force the terminal asks for the same login as the page, before it shows anything.
+        rules = state.rules()
+        person = people.login(a.by or (input("人员编号：").strip() if at_terminal() else ""))["id"] if rules else None
         item = next((d for rid, d, _ in state.pending() if rid == a.id), None)
         if not item:
             print("请求不存在或已过期", file=sys.stderr)
+            return 2
+        if person and (why := state.why_not(item, person) if a.action == "approve" else state.why_hidden(item, person)):
+            emit("approval_refused", "gate", id=a.id, user=person, approve=a.action == "approve", reason=why)
+            print(why, file=sys.stderr)
             return 2
 
         def ask(d: dict) -> str | None:
             for k in ("agent", "tool", "trust", "risk"):
                 print(f"{k:>6}: {printable(str(d[k]))}")
             print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
+            print(f"  触发: {printable(d.get('trigger') or '没有记录', 400)}")
+            print(f"  撤销: {UNDO.get(d['risk'], '未知')}")
             if x := d.get("data"):  # absent in requests of an older version, and when the policy has no levels
                 print(f"  数据: 会话读过 {x['level']}{'（' + printable(x['from'], 400) + '）' if x['from'] else ''}，本工具最高接收 {x['max'] or '不限'}")
                 for h in x["repeats"]:
@@ -865,8 +986,10 @@ def command(a) -> int:
         if a.action == "approve" and typed != item["tool"]:
             print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
             return 2
-        ok = state.resolve(a.id, a.action == "approve")
-        if a.action == "approve":
+        ok = state.resolve(a.id, a.action == "approve", person, **({"via": "terminal"} if person else {}))
+        if person:
+            pass  # resolve() has written the event
+        elif a.action == "approve":
             record_approval("tool_call", a.id, getpass.getuser(), "gate", agent=item["agent"], tool=item["tool"], ok=ok)
         else:
             audit.write(event="reject", id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, user=getpass.getuser())
@@ -910,7 +1033,9 @@ def register(sub) -> None:
         x.add_argument("policy", type=Path)
         option(x)
     for n in ("approve", "reject"):
-        s.add_parser(n).add_argument("id")
+        x = s.add_parser(n)
+        x.add_argument("id")
+        x.add_argument("--by", help="审批人的人员编号；启用审批规则后需要登录")
     x = s.add_parser("kill")
     x.add_argument("agent", help="Agent 名称，* 表示全部")
     x.add_argument("--reason", default="人工停止")
