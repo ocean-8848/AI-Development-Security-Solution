@@ -253,7 +253,7 @@ uv run configuration-checks runtime                          # 当前环境能�
 | `ADSS_LLM_MODEL` | 更换 Claude 模型 |
 | `ADSS_HOME` | 状态目录，默认 `~/.adss`。Agent 不能写这个目录：用沙箱、另一个系统用户，或把状态放在服务端 |
 | `ADSS_GENERATED_CODE` | Hook 发现恶意代码时：`observe`（默认）只记录，`enforce` 拒绝 |
-| `HOOK_ON_FAULT` | Hook 自己出错时：`block`（默认）阻断，`ask` 由本人决定（Codex 不能询问，按阻断处理），`continue` 按客户端自己的权限继续并提示。用基线文件的 `hook_on_fault` 下发 |
+| `HOOK_ON_FAULT` | Hook 自己出错，或者调用的事件缺少字段、不能判断时：`block`（默认）阻断，`ask` 由本人决定（Codex 不能询问，按阻断处理），`continue` 按客户端自己的权限继续并提示。用基线文件的 `hook_on_fault` 下发 |
 | `RESULT_OUTLET` | 结果出口的配置文件，写绝对路径。Hook 的事件也从这里送出。用基线文件的 `result_outlet` 下发给 Claude Code；Codex 由设备管理另外设置 |
 | `TOOL_CALL_NORMS` | Hook 使用的动作规范文件，例子是 `examples/norms.yaml`。没有设置时，只记录看不出目标的动作 |
 | `KNOWN_ANSWER_BLOCKS` | 网关管理员核对过、可以放行的内容类型，用逗号分隔。只在 `enforce` 模式下需要 |
@@ -713,7 +713,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `/v1/telemetry` 的每一批必须写 `batch` 和 `sent`。发送时间相差 10 分钟以上时拒绝；7 天以前的事件不保存；不认识的字段丢弃并计数 | 自己写的上报程序 | 每批用一个新的 `batch`，重发时不变；校准设备的时钟 |
 | 旧的中心服务不认识新采集器的报告，会拒绝其中一部分；旧采集器没有写到的位置算"这次没有读到" | 已经下发的采集器 | 先升级中心服务，再下发新采集器。换完之前，这些设备列为"不能确定" |
 | `endpoint-inventory affected …` 在没有登记任何设备时返回 3，以前是 1；版本不能比较的设备列为"不确定"，以前列为"仍在" | 读取退出码或 `state` 的脚本 | 3 按"没有做完"处理。版本可以写范围，例如 `"npm:postmark-mcp@>=1.0.0 <1.0.17"`；`npm:x@latest` 不再接受 |
-| 采集器 1.1.0 上报自己的版本和哈希。登记过采集器以后，来自其他采集器的上报列为"来源未确认"，不能证明组件已经移除 | 已经下发的采集器 | 先升级中心服务，再下发新采集器。1.1.0 以前的采集器不能登记，所以等大多数设备升级以后，再运行 `endpoint-inventory approved-collector <文件> --by <管理员>`；之后没有升级的设备列为"不能确定" |
+| 采集器 1.1.0 上报自己的版本和哈希。只有来自登记过的采集器的上报，才能证明组件已经移除。一个采集器都没有登记时，全部上报都是"来源未确认" | 已经下发的采集器；没有登记过采集器的中心服务 | 先升级中心服务，再运行 `endpoint-inventory approved-collector <文件> --by <管理员>` 登记新采集器，然后下发它。1.1.0 以前的采集器不能登记，没有升级的设备列为"来源未确认" |
 | 编码规范是不是最新，与中心登记的批准版本比较 | `endpoint-inventory coverage …` 的使用者 | 用 `endpoint-inventory approved-standard <规范目录> --by <管理员>` 登记一次 |
 
 **定时任务和配置**
