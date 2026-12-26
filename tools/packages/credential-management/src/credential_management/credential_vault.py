@@ -27,9 +27,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, al
 CREATE TABLE IF NOT EXISTS leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT);
 CREATE TABLE IF NOT EXISTS vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEXT, created REAL, meta TEXT);
 CREATE TABLE IF NOT EXISTS vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT);
-CREATE TABLE IF NOT EXISTS vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL);"""
+CREATE TABLE IF NOT EXISTS vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL);
+CREATE TABLE IF NOT EXISTS key_places(id TEXT PRIMARY KEY, name TEXT, platform TEXT, purpose TEXT, owner TEXT, added REAL);
+CREATE TABLE IF NOT EXISTS key_place_work(old TEXT, place TEXT, name TEXT, opened REAL, changed REAL, PRIMARY KEY(old, place));"""
 # asset: the AI application. upstream: key id at the provider (not the value). revoke: where to revoke it. cap: monthly limit set at the provider.
 META = {"asset", "env", "owner", "provider", "upstream", "revoke", "cap"}
+REVOKERS = ("security", "admin")  # who may end a key at the provider: whatever uses it stops
 REF = re.compile(r"vault://([A-Za-z0-9_./-]+)")
 
 
@@ -66,8 +69,10 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
             raise SecretError("这个值已经退役或停用，请在提供方生成新的密钥")
         was = json.loads(m["meta"]) if m else {}
         rotated = bool(old and (not m or m["fp"] != fp))
+        begun = was.pop("retired", "")
         if rotated:
-            _retire(c, old, m["fp"] if m else "", "leaked" if old["state"] == "disabled" else "grace", now + grace, was.get("upstream", ""))
+            if not begun:  # else begin_revocation() did it
+                _retire(c, old, m["fp"] if m else "", "leaked" if old["state"] == "disabled" else "grace", now + grace, was.get("upstream", ""))
             was.pop("upstream", None)  # the new value has another id at the provider
         box = nonce + _aes(tenant).encrypt(nonce, value.encode(), name.encode())
         c.execute("INSERT OR REPLACE INTO vault VALUES(?,?,?,?,?,'active')",
@@ -101,20 +106,120 @@ def rollback(name: str) -> None:
     emit("secret_rolled_back", "secrets", name=name, user=who)
 
 
-def confirm_revoked(old_id: str) -> None:
-    """A person revoked the old value at the provider. Only then is the rotation finished (IAM-10)."""
+def confirm_revoked(old_id: str, by: str = "person") -> None:
+    """The old value ended at the provider. Only then is the rotation finished (IAM-10). `by`: a person looked there, or "provider": provider_revocation.py read the state."""
     who = reviewers.here("确认旧值已吊销")
     with db(SCHEMA) as c:
         r = c.execute("SELECT name FROM vault_old WHERE id=?", (old_id,)).fetchone()
         if not r:
             raise SecretError("没有这个旧版本")
+        _open_places(c, old_id, r["name"])
         c.execute("DELETE FROM vault_old WHERE id=?", (old_id,))
-    emit("secret_revoked_upstream", "secrets", name=r["name"], old=old_id, user=who)
+    emit("secret_revoked_upstream", "secrets", name=r["name"], old=old_id, user=who, confirmed_by=by)
 
 
 def retired() -> list[dict]:
     with db(SCHEMA) as c:
         return rows(c.execute("SELECT id, name, retired, until, state, upstream FROM vault_old ORDER BY retired"))
+
+
+def unrevoked() -> list[dict]:
+    """Disabled entries whose value may still work at the provider, and that are not among retired() yet because nobody replaced them or began to revoke them."""
+    return [s for s in listing() if s["state"] == "disabled" and not s.get("retired")]
+
+
+def _revocation(c, item: str) -> dict:
+    if not (r := c.execute("SELECT id, name, upstream FROM vault_old WHERE id=?", (item,)).fetchone()):
+        v = c.execute("SELECT state, meta FROM vault LEFT JOIN vault_meta USING(name) WHERE name=?", (item,)).fetchone()
+        if not v:
+            raise SecretError("没有这个旧版本或条目。用 pending-revocations 查看")
+        if v["state"] != "disabled":
+            raise SecretError(f"{item} 还在使用。先运行 disable，或写明旧版本的编号")
+        meta = json.loads(v["meta"] or "{}")
+        if begun := meta.get("retired"):
+            raise SecretError(f"{item} 已经开始吊销，编号 {begun}。用 pending-revocations 查看它是否还没有确认")
+        r = {"id": "", "name": item, "upstream": meta.get("upstream", "")}
+    return dict(r)
+
+
+def revocation(item: str) -> dict:
+    """What a person sees before the key ends at the provider. `item`: a number from retired(), or the name of a disabled entry."""
+    with db(SCHEMA) as c:
+        r = _revocation(c, item)
+    r["used_by"] = [s["name"] for s in listing() if s["state"] == "active" and r["upstream"] and s.get("upstream") == r["upstream"]]
+    r["places"] = [p for p in places() if p["name"] == r["name"]]
+    return r
+
+
+def begin_revocation(item: str, upstream: str = "") -> str:
+    """From here on the value may be dead at the provider: it never comes back here, it is on the list of open work, and so are its places. Returns the number.
+    `upstream`: what the person saw; another number in the meantime stops this."""
+    who = reviewers.here("在提供方吊销密钥", *REVOKERS)
+    with db(SCHEMA) as c:
+        r = _revocation(c, item)
+        if r["upstream"] != upstream:
+            raise SecretError("登记的提供方编号刚刚改变，请重新运行")
+        if r["id"]:
+            c.execute("UPDATE vault_old SET box=x'', until=0 WHERE id=?", (r["id"],))
+        else:
+            m = c.execute("SELECT fp, meta FROM vault_meta WHERE name=?", (item,)).fetchone()
+            r["id"] = new_id("OLD")
+            c.execute("INSERT INTO vault_old VALUES(?,?,x'',?,?,0,'leaked',?)", (r["id"], item, m["fp"], time.time(), upstream))
+            meta = {k: v for k, v in json.loads(m["meta"]).items() if k != "upstream"} | {"retired": r["id"]}
+            c.execute("UPDATE vault_meta SET meta=? WHERE name=?", (json.dumps(meta, ensure_ascii=False), item))
+        _open_places(c, r["id"], r["name"])
+    emit("provider_revocation_started", "secrets", name=r["name"], old=r["id"], user=who)
+    return r["id"]
+
+
+# ---------- where a key is used ----------
+
+def add_place(name: str, platform: str, purpose: str, owner: str) -> str:
+    """A platform where somebody entered this key. Never the value: a text that looks like a secret, or holds a value of this vault, is refused."""
+    who, texts = reviewers.here("登记密钥的使用位置"), (platform, purpose, owner)
+    if any(not x.strip() or len(x) > 200 or not x.isprintable() for x in texts):
+        raise SecretError("平台、用途和负责人都要写，每项一行，最多 200 个字符")
+    with db(SCHEMA) as c:
+        if not c.execute("SELECT 1 FROM vault WHERE name=?", (name,)).fetchone():
+            raise SecretError("密钥库中没有这个名称")
+        stored = {r[0] for r in c.execute("SELECT fp FROM vault_meta UNION SELECT fp FROM vault_old")}
+        if any(scan_lines(x, "") or stored & {_fingerprint(w) for w in x.split()} for x in texts):
+            raise SecretError("内容像是密钥的值。这里只写平台、用途和负责人")
+        pid = new_id("PL")
+        c.execute("INSERT INTO key_places VALUES(?,?,?,?,?,?)", (pid, name, platform, purpose, owner, time.time()))
+    emit("key_place_added", "secrets", name=name, place=pid, platform=platform, owner=owner, user=who)
+    return pid
+
+
+def places(waiting: bool = False) -> list[dict]:
+    """`open`: how many revocations this place has not followed yet. `waiting`: only those places."""
+    with db(SCHEMA) as c:
+        return [r for r in rows(c.execute("SELECT id, name, platform, purpose, owner, (SELECT count(*) FROM key_place_work w WHERE w.place=p.id AND changed=0) AS open FROM key_places p ORDER BY name, added"))
+                if r["open"] or not waiting]
+
+
+def _open_places(c, old: str, name: str) -> None:
+    """Every place may still have the value that ended. IGNORE: one that somebody confirmed after the revocation began stays confirmed."""
+    c.execute("INSERT OR IGNORE INTO key_place_work SELECT ?, id, name, ?, 0 FROM key_places WHERE name=?", (old, time.time(), name))
+
+
+def confirm_place(place: str) -> None:
+    """A person changed the key at this place, or saw that it was changed. Nothing here can look into the platform."""
+    who = reviewers.here("确认使用位置已更换密钥")
+    with db(SCHEMA) as c:
+        if not c.execute("UPDATE key_place_work SET changed=? WHERE place=? AND changed=0", (time.time(), place)).rowcount:
+            raise SecretError("没有这个位置，或它没有等待更换")
+    emit("key_place_changed", "secrets", place=place, user=who)
+
+
+def remove_place(place: str) -> None:
+    who = reviewers.here("删除密钥的使用位置")
+    with db(SCHEMA) as c:
+        if c.execute("SELECT 1 FROM key_place_work WHERE place=? AND changed=0", (place,)).fetchone():
+            raise SecretError("这个位置还在等待更换。先处理，再用 confirm-place 确认")
+        if not c.execute("DELETE FROM key_places WHERE id=?", (place,)).rowcount:
+            raise SecretError("没有这个位置")
+    emit("key_place_removed", "secrets", place=place, user=who)
 
 
 def purge_tenant(tenant: str) -> int:
@@ -125,7 +230,7 @@ def purge_tenant(tenant: str) -> int:
     with db(SCHEMA) as c:
         names = [r[0] for r in c.execute("SELECT name FROM vault_meta WHERE tenant=?", (tenant,))]
         for n in names:
-            for t in ("vault", "vault_meta", "vault_old", "vault_external", "leases"):
+            for t in ("vault", "vault_meta", "vault_old", "vault_external", "leases", "key_places", "key_place_work"):
                 c.execute(f"DELETE FROM {t} WHERE name=?", (n,))
             stop_reasons.clear("secret", n)
     emit("secret_tenant_purged", "secrets", tenant=tenant, names=names, user=who)
@@ -206,9 +311,10 @@ def link_external(name: str, path: str, field: str, allow: list[str], mount: str
         if old and old["state"] == "disabled" and (made <= was["stopped"] if was else m and m["fp"] == fp):
             raise SecretError("条目已停用。先在提供方吊销，把新值写入 Vault，再登记")
         info = json.loads(m["meta"]) if m else {}
+        begun = info.pop("retired", "")
         if old and not was:
             c.execute("UPDATE vault_old SET box=x'', state=CASE state WHEN 'grace' THEN 'moved' ELSE state END WHERE name=?", (name,))
-            if m and m["fp"] != fp:
+            if m and m["fp"] != fp and not begun:
                 _retire(c, old, m["fp"], "leaked" if old["state"] == "disabled" else "moved", 0, info.pop("upstream", ""))
         if old and old["state"] == "disabled":
             stop_reasons.clear("secret", name)  # this is another value; the reasons were about the old one
@@ -262,9 +368,12 @@ def enable(name: str, by: str, case: str = "") -> list[str]:
     by hand; the secret is usable again only when none is left. Returns the ones that are left."""
     reviewers.require(by, "恢复密钥", "security", "admin")
     with db(SCHEMA) as c:
-        if not c.execute("SELECT 1 FROM vault WHERE name=?", (name,)).fetchone():
+        if not (r := c.execute("SELECT meta FROM vault LEFT JOIN vault_meta USING(name) WHERE vault.name=?", (name,)).fetchone()):
             raise SecretError("密钥不存在")
-        if not (left := stop_reasons.lift("secret", name, case)):
+        left = stop_reasons.lift("secret", name, case)
+        if json.loads(r["meta"] or "{}").get("retired"):  # the value may be dead at the provider, whatever the reason was
+            left = [*left, "已经开始在提供方吊销，只能写入新值"]
+        if not left:
             c.execute("UPDATE vault SET state='active' WHERE name=?", (name,))
     emit("secret_still_disabled" if left else "secret_enabled", "secrets", name=name, left=left, user=by)
     return left

@@ -75,6 +75,8 @@
   "inventory_sources(device TEXT, account TEXT, source TEXT, state TEXT, reason TEXT, at REAL, PRIMARY KEY(device, account, source))",
   "inventory_standard(device TEXT, account TEXT, version TEXT, sha256 TEXT, origin TEXT, owner TEXT, places TEXT, at REAL, PRIMARY KEY(device, account))",
   "jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,\n approver TEXT, until REAL)",
+  "key_place_work(old TEXT, place TEXT, name TEXT, opened REAL, changed REAL, PRIMARY KEY(old, place))",
+  "key_places(id TEXT PRIMARY KEY, name TEXT, platform TEXT, purpose TEXT, owner TEXT, added REAL)",
   "killed(moved_to_adss_db TEXT)",
   "knowledge_shifts(scenario TEXT, doc TEXT, version TEXT, PRIMARY KEY(scenario, doc, version))",
   "leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT)",
@@ -522,6 +524,18 @@
    "identity"
   ],
   [
+   "key_place_added",
+   "secrets"
+  ],
+  [
+   "key_place_changed",
+   "secrets"
+  ],
+  [
+   "key_place_removed",
+   "secrets"
+  ],
+  [
    "key_usage_gap",
    "secrets"
   ],
@@ -680,6 +694,14 @@
   [
    "playbook_undo",
    "playbook"
+  ],
+  [
+   "provider_revocation_started",
+   "secrets"
+  ],
+  [
+   "provider_revocation_unconfirmed",
+   "secrets"
   ],
   [
    "purge_error",

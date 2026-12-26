@@ -10,7 +10,7 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.data_types import existing, printable
 from inspection_runtime.state_store import emit
-from . import application_key_audit, credential_vault, external_vault
+from . import application_key_audit, credential_vault, external_vault, provider_revocation
 from .secret_errors import BackendError
 
 
@@ -41,6 +41,49 @@ def _link_arguments(s) -> None:
     s.add_parser("check-external", help="登录外部 Vault，逐个读取登记的条目。只显示版本，不显示值")
 
 
+def _place_arguments(s) -> None:
+    x = s.add_parser("revoke-at-provider", help="在 OpenAI 或 Anthropic 吊销密钥：显示、由人确认、调用，再读回状态")
+    x.add_argument("item", help="pending-revocations 中的编号，或已停用条目的名称"), reviewers.by_option(x)
+    x = s.add_parser("add-place", help="登记密钥用在哪个平台。不写密钥的值")
+    x.add_argument("name")
+    for k, h in (("platform", "平台，例如 dify"), ("purpose", "用途"), ("owner", "负责人")):
+        x.add_argument(f"--{k}", required=True, help=h)
+    reviewers.by_option(x)
+    x = s.add_parser("places", help="密钥的使用位置")
+    x.add_argument("--key", help="只看这个条目")
+    x.add_argument("--platform", help="只看这个平台")
+    x.add_argument("--open", action="store_true", help="只看吊销后还没有确认更换的位置")
+    for name, h in (("confirm-place", "确认这个位置已换成新的密钥"), ("remove-place", "密钥不再用在这个位置")):
+        x = s.add_parser(name, help=h)
+        x.add_argument("id"), reviewers.by_option(x)
+
+
+def _revoke(a) -> int:
+    why = provider_revocation.revoke(a.item)
+    print(f"没有确认吊销：{why}。它仍在 pending-revocations 中。核对后重新运行，会先读取状态" if why else "已吊销，提供方确认")
+    if n := len(credential_vault.places(waiting=True)):
+        print(f"{n} 处使用位置等待更换：credential-management places --open")
+    return 2 if why else 0
+
+
+def _places(a) -> int:
+    found = [p for p in credential_vault.places(waiting=a.open) if a.key in (None, p["name"]) and (not a.platform or a.platform.lower() == p["platform"].lower())]
+    for p in found:
+        print(f"{p['id']}  {p['name']}  {p['platform']}  {p['purpose']}  负责人 {p['owner']}{'  ⛔ 等待更换' if p['open'] else ''}")
+    print(f"{len(found)} 处" if found else "没有登记的位置符合条件。没有登记，不表示没有使用")
+    return 0
+
+
+def _pending() -> int:
+    for r in credential_vault.retired():
+        print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {r['upstream'] or '未登记'}")
+    for s in credential_vault.unrevoked():
+        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {s.get('upstream') or '未登记'}")
+    if n := len(credential_vault.places(waiting=True)):
+        print(f"吊销后还有 {n} 处使用位置没有确认更换：credential-management places --open")
+    return 0
+
+
 def arguments(p) -> None:
     s = p.add_subparsers(dest="action", required=True)
     x = s.add_parser("put", help="保存或轮换。值从终端或标准输入读取，不作为参数")
@@ -49,7 +92,7 @@ def arguments(p) -> None:
     x.add_argument("--max-age", type=int, default=90, help="轮换周期（天）")
     x.add_argument("--grace", type=int, default=24, help="轮换后旧值可以恢复的时间（小时）")
     x.add_argument("--tenant", default="", help="客户自带的密钥：客户编号")
-    for k, h in (("asset", "AI 应用"), ("env", "环境：dev、test、prod"), ("owner", "负责人"), ("provider", "提供方"), ("upstream", "提供方控制台中的密钥编号，不是值"),
+    for k, h in (("asset", "AI 应用"), ("env", "环境：dev、test、prod"), ("owner", "负责人"), ("provider", "提供方"), ("upstream", "提供方的密钥编号，不是值。OpenAI 写 proj_…/key_…，Anthropic 写 apikey_…"),
                  ("revoke", "吊销地址或步骤"), ("cap", "提供方设置的月消费上限")):
         x.add_argument(f"--{k}", help=h)
     reviewers.by_option(x)
@@ -71,11 +114,12 @@ def arguments(p) -> None:
     x.add_argument("--write-baseline", action="store_true")
     application_key_audit.add_actions(s)
     _link_arguments(s)
+    _place_arguments(s)
 
     def run(a) -> int:
         if a.action in application_key_audit.ACTIONS:
             return application_key_audit.ACTIONS[a.action](a)
-        if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant", "link-external"):
+        if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant", "link-external", "revoke-at-provider", "add-place", "confirm-place", "remove-place"):
             reviewers.login_as(a.by)
         if a.action == "put":
             credential_vault.put(a.name, getpass.getpass("密钥的值：") if sys.stdin.isatty() else sys.stdin.read().strip(), a.agent, a.max_age, a.tenant, a.grace * 3600,
@@ -92,8 +136,17 @@ def arguments(p) -> None:
             credential_vault.rollback(a.name)
             print("已恢复旧值。失败的新值仍要在提供方吊销")
         elif a.action == "pending-revocations":
-            for r in credential_vault.retired():
-                print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {r['upstream'] or '未登记'}")
+            return _pending()
+        elif a.action == "revoke-at-provider":
+            return _revoke(a)
+        elif a.action == "places":
+            return _places(a)
+        elif a.action == "add-place":
+            print(f"已登记 {credential_vault.add_place(a.name, a.platform, a.purpose, a.owner)}")
+        elif a.action == "confirm-place":
+            credential_vault.confirm_place(a.id)
+        elif a.action == "remove-place":
+            credential_vault.remove_place(a.id)
         elif a.action == "confirm-revocation":
             credential_vault.confirm_revoked(a.id)
         elif a.action == "purge-tenant":
