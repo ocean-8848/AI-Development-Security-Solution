@@ -161,7 +161,7 @@ def test_a_row_without_an_application_id_is_not_a_person_without_grants(day, tmp
     day(1), remove()
     day(2)
     out = google(tokens(tmp_path / "x.csv", row, ["bob@corp.example"], ["cat@corp.example"], ["dan@corp.example"]))
-    assert out["gone"] == 2 and "没有应用编号" in " ".join(out["gaps"])  # bob's, and the one of cat
+    assert out["gone"] == 2 and "没有应用编号" in " ".join(out["unread"])  # bob's, and the one of cat
     assert app(CHATGPT)["state"] == {"gone": 1, "unchecked": 1} and app("")["group"] in ("unapproved", "unknown")
     assert start(*LIST) == 1 and "没有应用编号" in capsys.readouterr().out
     with pytest.raises(ValueError, match="没有应用编号"):
@@ -408,3 +408,190 @@ def test_the_commands_from_the_import_to_the_check(day, capsys):
     day(26)
     code, got = run("import-check", S / "entra-check.json", *asks, "--exported-at", "2026-12-21T10:00")
     assert code == 1 and "确认删除 1，仍在 0，没有核对 1" in got.out
+
+
+# ---------- a list that is not whole ----------
+
+GRAPH_ID, SECOND_API = "00000001-0000-4000-8000-000000000000", "00000004-0000-4000-8000-000000000000"
+NEXT = {"@odata.nextLink": "https://graph.microsoft.com/v1.0/next"}
+
+
+def sample(name):
+    return json.loads((S / name).read_text())
+
+
+def api(resource, *value, **more):
+    return {"@odata.context": f"https://graph.microsoft.com/v1.0/$metadata#servicePrincipals('{resource}')/appRoleAssignedTo", "value": list(value), **more}
+
+
+@pytest.mark.parametrize("pages,missing", [
+    (lambda r: [{"value": r, **NEXT}], "不完整"),
+    (lambda r: [{"value": r, **NEXT}, api(SECOND_API)], "不完整"),  # the whole list of a second API says nothing about the first
+    (lambda r: [api(GRAPH_ID, **NEXT), api(SECOND_API, **NEXT)], "2 个 API"),
+    (lambda r: [api(GRAPH_ID, *r, **NEXT), api(GRAPH_ID)], "不完整"),  # pages 1 and 3 look exactly like this
+    (lambda r: [api(GRAPH_ID, *r), {"value": []}], "看不出是哪个 API"),
+    (lambda r: [api(SECOND_API)], "没有 Microsoft Graph"),
+    (lambda r: [], "没有读应用权限"),
+    (lambda r: [api(GRAPH_ID, *r), api(SECOND_API)], ""),
+    (lambda r: [api(GRAPH_ID)], "")])
+def test_each_list_of_app_roles_has_to_be_whole(day, tmp_path, pages, missing):
+    files = [written(tmp_path / f"{i}.json", p) for i, p in enumerate(pages(sample("entra-app-roles.json")["value"]))]
+    unread = application_grants.import_entra([S / "entra-grants.json"], [S / "entra-principals.json"], files, "corp", time.time(), "sec")["unread"]
+    assert bool(unread) == bool(missing) and missing in " ".join(unread)
+    assert application_grants.imports()[0]["unread"] == unread
+
+
+@pytest.mark.parametrize("pages", [lambda v: [{"value": v, **NEXT}], lambda v: [{"value": v[:1], **NEXT}, {"value": v[1:]}], lambda v: [{"value": v[1:]}, {"value": v[:1]}]])
+def test_an_import_that_is_not_whole_is_no_pass_and_neither_is_the_list(day, tmp_path, capsys, pages):
+    ok = [g for g in sample("entra-grants.json")["value"] if g["id"] == "example-grant-3"]  # approved: nothing else would make the result 1
+    ok = [ok[0], {**ok[0], "id": "example-grant-4", "resourceId": SECOND_API}]
+    asks = ("--principals", S / "entra-principals.json", "--app-roles", written(tmp_path / "r.json", api(GRAPH_ID)), "--tenant", "corp", "--by", "sec", "--exported-at", "2026-12-20T09:00")
+    files = [written(tmp_path / f"g{i}.json", p) for i, p in enumerate(pages(ok))]
+    assert start("nonhuman-identity", "application-grants", "import-entra", "--grants", *files, *asks) == 1
+    assert "[没有读完]" in capsys.readouterr().out
+    assert start(*LIST) == 1 and "[没有读完]" in capsys.readouterr().out
+    assert start(*LIST, "--format", "json") == 1 and json.loads(capsys.readouterr().out)["imports"][0]["unread"]
+    # The way out: all pages in one file, of the same moment
+    assert start("nonhuman-identity", "application-grants", "import-entra", "--grants", written(tmp_path / "all.json", {"value": ok}), *asks) == 0
+    capsys.readouterr()
+    assert start(*LIST) == 0 and "从第一页" in capsys.readouterr().out
+
+
+def test_google_a_file_that_is_not_whole_stays_open_until_a_list_of_as_many_people(day, tmp_path, capsys):
+    head, row = "user,clientId,displayText,anonymous,nativeApp,userKey,scopes\n", f"ann@corp.example,{MEETING},M,,,,openid"
+    cut = written(tmp_path / "1.csv", head + "bob@corp.example,,,,,,\ncat@corp.example,,,,,,\n" + row)
+    assert start("nonhuman-identity", "application-grants", "import-google", cut, "--tenant", "corp.example", "--by", "sec", "--exported-at", "2026-12-20T09:00") == 1
+    assert start(*LIST) == 1
+    day(1), google(tokens(tmp_path / "2.csv", ["bob@corp.example"]))
+    assert start(*LIST) == 1, "a list of one person does not make up for the other one"
+    day(2), google(tokens(tmp_path / "3.csv", *[[f"{p}@corp.example"] for p in ("ann", "bob", "cat")]))
+    capsys.readouterr()
+    assert start(*LIST) == 0 and "3 人" in capsys.readouterr().out
+
+
+def test_google_the_last_person_of_a_file_may_have_had_more_rows(day, tmp_path):
+    rows_ = [["dan@corp.example"], ["ann@corp.example", "aaa", "A", "", "", "", "openid"], ["ann@corp.example", "bbb", "B", "", "", "", "openid"]]
+    google(tokens(tmp_path / "1.csv", *rows_))
+    day(1), remove("bbb")
+    day(2)
+    out = google(tokens(tmp_path / "2.csv", *rows_[:2]))
+    assert out["gone"] == 0 and "最后一人" in " ".join(out["gaps"]) and app("bbb")["state"] == {"unchecked": 1}
+    day(3)
+    out = google(tokens(tmp_path / "3.csv", rows_[1], rows_[0], ["ann@corp.example", "ccc", "C", "", "", "", "openid"], ["eve@corp.example"]))
+    assert out["gone"] == 0 and "排在一起" in " ".join(out["gaps"]), "sorted by another program: the end of the file shows nothing"
+    day(4)
+    google(tokens(tmp_path / "4.csv", rows_[1], rows_[0]))
+    assert app("bbb")["state"] == {"gone": 1}
+
+
+def test_a_row_with_more_fields_than_columns_is_not_read(day, tmp_path):
+    google("google-tokens.csv")
+    day(1), remove()
+    head = "user,clientId,displayText,anonymous,nativeApp,userKey,scopes\n"
+    day(2)
+    out = google(written(tmp_path / "x.csv", head + f"ann@corp.example,{MEETING},a,b,,,openid,more,{CHATGPT}\nbob@corp.example,,,,,,\n"))
+    assert out["gone"] == 1 and out["unread"] and app(CHATGPT)["state"] == {"gone": 1, "unchecked": 1}
+
+
+# ---------- what an answer or a list may not close ----------
+
+def test_entra_a_list_that_still_names_the_person_closes_nothing(day, tmp_path):
+    entra()
+    more = sample("entra-grants.json")
+    more["value"].append({**more["value"][0], "id": "example-grant-5", "clientId": SECOND_API})
+    day(1), entra(grants=[written(tmp_path / "1.json", more)])
+    day(2), remove(CLAUDE, "entra", "corp")
+    day(3), entra(grants=[written(tmp_path / "2.json", {"value": more["value"][1:]})])
+    assert app(CLAUDE)["state"] == {"unchecked": 1, "still": 1}
+
+
+def answer(path, *status, date="2026-12-21T09:00:00", control=200):
+    ids = [f"example-grant-{i + 1}" for i in range(len(status))]
+    return written(path, {"responses": [{"id": "tenant", "status": control, "body": {"id": GRAPH_ID}},
+                                        *({"id": i, "status": s, "body": {"error": {"innerError": {"date": date}}} if s != 200 else {}} for i, s in zip(ids, status))]})
+
+
+def check(path, at=None, tenant="corp"):
+    return application_grants.import_check(path, tenant, at or time.time(), "sec")
+
+
+def test_an_answer_is_used_once_and_in_order(day, tmp_path):
+    entra()
+    day(1), remove(CLAUDE, "entra", "corp")
+    day(26), check(answer(tmp_path / "1.json", 404, 429))
+    with pytest.raises(ValueError, match="完全相同"):
+        check(tmp_path / "1.json")
+    with pytest.raises(ValueError, match="更早"):
+        check(answer(tmp_path / "2.json", 404, 404), at=T + 25 * HOUR)
+    assert app(CLAUDE)["state"] == {"gone": 1, "unchecked": 1}
+
+
+def test_an_answer_that_does_not_show_its_tenant_is_refused(day, tmp_path):
+    entra()
+    day(1), remove(CLAUDE, "entra", "corp")
+    day(26)
+    with pytest.raises(ValueError, match="tenant"):
+        check(answer(tmp_path / "1.json", 404, 404, control=403))
+    assert app(CLAUDE)["state"] == {"unchecked": 2}
+
+
+def test_an_answer_for_a_wrong_tenant_or_for_nothing_is_refused_and_can_be_used_afterwards(day, tmp_path):
+    entra()
+    file = answer(tmp_path / "1.json", 404, 404)
+    day(1)
+    for tenant in ("crop", "corp"):  # never imported; nothing to be removed yet
+        with pytest.raises(ValueError, match="没有等待核对的删除"):
+            check(file, tenant=tenant)
+    with pytest.raises(ValueError, match="corp"):  # the same company under a second name
+        application_grants.import_entra([written(tmp_path / "g.json", {**sample("entra-grants.json"), "n": 1})], [S / "entra-principals.json"], [], "crop", time.time(), "sec")
+    remove(CLAUDE, "entra", "corp")
+    day(26)
+    with pytest.raises(ValueError, match="crop 没有等待"):
+        check(file, tenant="crop")
+    assert check(file)["gone"] == 2
+
+
+def test_a_list_of_the_moment_of_the_last_sighting_closes_nothing(day, tmp_path):
+    google("google-tokens.csv")
+    remove()
+    with application_grants.db(application_grants.SCHEMA) as c:
+        c.execute("UPDATE application_grants SET asked=?, seen=? WHERE client=?", (T, T + 2 * HOUR, CHATGPT))  # an answer 200 came after the list
+    day(1)
+    assert google("google-tokens-after.csv")["gone"] == 0 and app(CHATGPT)["state"] == {"still": 2}
+
+
+def test_a_request_has_no_more_questions_than_graph_takes(day, tmp_path):
+    g = sample("entra-grants.json")
+    g["value"] = [{**g["value"][0], "id": f"g{i}", "principalId": f"p{i}"} for i in range(25)]
+    entra(grants=[written(tmp_path / "g.json", g)])
+    remove(CLAUDE, "entra", "corp")
+    ask, left = application_grants.check_request("corp")
+    assert len(ask["requests"]) == 20 and left == 6
+
+
+def test_no_scope_at_all_is_not_low_access(day, tmp_path):
+    google(tokens(tmp_path / "t.csv", ["ann@corp.example", "x1", "Some Tool", "", "", "", ""], ["dan@corp.example"]))
+    assert app("x1")["access"] == ["other"] and app("x1")["group"] == "unknown"
+
+
+# ---------- files that were damaged on the way ----------
+
+@pytest.mark.parametrize("which", ["import-entra", "import-check"])
+def test_a_file_that_was_cut_off_is_named_and_a_byte_order_mark_does_no_harm(day, tmp_path, capsys, which):
+    entra()
+    day(1), remove(CLAUDE, "entra", "corp")
+    day(26)
+    source = S / ("entra-grants.json" if which == "import-entra" else "entra-check.json")
+    cut, mark = written(tmp_path / "cut.json", source.read_text()[:300]), written(tmp_path / "mark.json", "\ufeff" + source.read_text())
+    argv = lambda f: ("nonhuman-identity", "application-grants", which, *(("--grants", f, "--principals", S / "entra-principals.json", "--app-roles", S / "entra-app-roles.json") if which == "import-entra" else (f,)),
+                      "--tenant", "corp", "--by", "sec", "--exported-at", "2026-12-21T10:00")
+    assert start(*argv(cut)) == 3
+    err = capsys.readouterr().err
+    assert "cut.json" in err and "JSON" in err and "Traceback" not in err
+    assert start(*argv(mark)) == (0 if which == "import-entra" else 1)  # 1: one of the two answers is a 429
+
+
+def test_many_rows_of_one_person_and_application_do_not_grow_into_one_long_text(day, tmp_path):
+    google(tokens(tmp_path / "t.csv", *[["ann@corp.example", "x1", "T", "", "", "", f"https://www.googleapis.com/auth/{i % 9}"] for i in range(40_000)], ["dan@corp.example"]))
+    with application_grants.db(application_grants.SCHEMA) as c:
+        assert len(c.execute("SELECT scopes FROM application_grants").fetchone()[0].split()) == 9
