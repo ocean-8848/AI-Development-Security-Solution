@@ -236,6 +236,17 @@ def _container(add, c: dict, pod: dict, part: bool = False) -> None:
             add("B015", HIGH, "清单中有明文密钥", e["name"], "CLD-02")
 
 
+def _once(look):
+    """`look` with a memory: many workflows can run the same pods and many policies can select them, so the same question comes again and again."""
+    known = {}
+
+    def ask(*about):
+        if (key := repr(about)) not in known:
+            known[key] = look(*about)
+        return known[key]
+    return ask
+
+
 def _runs(d: dict, users: dict[tuple, list[dict]]) -> list[tuple[str, dict]]:
     """(namespace, labels of the controller) for each place where the pods of this manifest run. The pods of an Argo template run where the workflow is that uses it."""
     key = library(d)
@@ -253,13 +264,17 @@ def _runs(d: dict, users: dict[tuple, list[dict]]) -> list[tuple[str, dict]]:
             elif k not in seen:
                 seen.add(k)
                 todo.append((k, u))
+    if not out:  # templates that only refer to each other: somebody can start each of them
+        out = {(ns, ""): {} for _, ns, _ in seen if ns is not None}
     return [(ns, own) for (ns, _), own in out.items()]
 
 
 def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
     """docs: (manifest, file, text). Policies and workloads can be in different files, so all are read first."""
     f = Found()
-    policies = [d for d, _, _ in docs if d.get("kind") == "NetworkPolicy"]
+    policies: dict[str, list[dict]] = {}
+    for d in [d for d, _, _ in docs if d.get("kind") == "NetworkPolicy"]:
+        policies.setdefault(_namespace(d), []).append(d)
     services = [(d, file) for d, file, _ in docs if d.get("kind") in ("Service", "Ingress")]
     no_token = {(_namespace(d), _name(d)) for d, _, _ in docs if d.get("kind") == "ServiceAccount" and d.get("automountServiceAccountToken") is False}
     bound = {(s.get("namespace") or _namespace(d), s.get("name")) for d, _, _ in docs if d.get("kind") in ("RoleBinding", "ClusterRoleBinding") for s in d.get("subjects") or [] if s.get("kind") == "ServiceAccount"}
@@ -270,6 +285,17 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
     for d, *_, uses in read:
         for x in dict.fromkeys(uses):
             users.setdefault(x, []).append(d)
+    limits = _once(lambda ns, labels: [p for p in policies.get(ns, []) if _limits_egress(p, ns, labels)])
+
+    @_once
+    def egress(runs: list, labels: dict) -> tuple[list[str], list[dict]]:
+        """(the namespaces in which no policy limits this pod, the policies that do)"""
+        mine = [(ns, limits(ns, labels | own)) for ns, own in runs]
+        return list(dict.fromkeys(ns for ns, ps in mine if not ps)), list({id(p): p for _, ps in mine for p in ps}.values())
+
+    @_once
+    def public(runs: list, labels: dict) -> list[tuple]:
+        return list({(how, id(s)): (how, s, sfile) for ns, own in runs for how, s, sfile in _public(services, ns, labels | own)}.values())
     for d, file, text, pods, gaps, _ in read:
         kind, meta = d.get("kind"), d.get("metadata") or {}
         name, runs = meta.get("name") or meta.get("generateName") or "?", _runs(d, users)
@@ -282,12 +308,12 @@ def kubernetes(docs: list[tuple[dict, str, str]]) -> Found:
             if not (patch and why == NO_POD):
                 f.add("B028", MED, "没有检查：读不出容器设置，请人工确认", file, f"{kind}/{name}{' ' * bool(where)}{where}: {why}", "CLD-11", ln)
         for pod in pods:
-            _pod(f, pod, f"{kind}/{name}{' ' * bool(pod.where)}{pod.where}", (name, file, ln), runs, policies, services, no_token, bound, kind in RUNTIMES)
+            _pod(f, pod, f"{kind}/{name}{' ' * bool(pod.where)}{pod.where}", (name, file, ln), runs, egress, public, no_token, bound, kind in RUNTIMES)
     return f
 
 
-def _pod(f: Found, found: Pod, title: str, place: tuple[str, str, int], runs: list[tuple[str, dict]], policies: list[dict], services: list, no_token: set, bound: set, runtime: bool) -> None:
-    """One pod. `runs`: see _runs(). `runtime`: a template of KServe; the InferenceService that uses it sets the account and the labels, and is checked for them."""
+def _pod(f: Found, found: Pod, title: str, place: tuple[str, str, int], runs: list[tuple[str, dict]], egress, public, no_token: set, bound: set, runtime: bool) -> None:
+    """One pod. `runs`: see _runs(). `egress` and `public`: see kubernetes(). `runtime`: a template of KServe; the InferenceService that uses it sets the account and the labels, and is checked for them."""
     pod, labels, (name, file, ln) = found.spec, found.labels, place
     add = lambda r, s, t, ev, c: f.add(r, s, t, file, f"{title}: {ev}", c, ln)
     for k in HOST:
@@ -302,8 +328,11 @@ def _pod(f: Found, found: Pod, title: str, place: tuple[str, str, int], runs: li
         _image(f, image, file, title, ln)
         _container(add, c, pod, found.part)
         if ai := ai_service(image, name):
-            for how, s, sfile in {(how, id(s)): (how, s, sfile) for ns, own in runs for how, s, sfile in _public(services, ns, labels | own)}.values():
+            for how, s, sfile in public(runs, labels):
                 f.add("B014", HIGH, f"{ai[0]} 通过 {how} 对外开放", sfile, (s.get("metadata") or {}).get("name"), "CLD-09")
+    psc = pod.get("securityContext") or {}
+    if found.part and (psc.get("runAsNonRoot") is False or psc.get("runAsUser") == 0):  # the containers that get it can be in another manifest
+        add("B006", MED, "没有要求非 root 运行", "Pod 的 securityContext", "CLD-11")
     agentic = any("agent" in str(x).lower() or "sandbox" in str(x).lower() for x in [name, *labels.values()])
     if agentic and not found.part and not pod.get("runtimeClassName"):
         add("B021", MED, "运行 Agent 的 Pod 没有使用隔离运行时（gVisor、Kata）", "没有 runtimeClassName", "CLD-14")
@@ -314,10 +343,10 @@ def _pod(f: Found, found: Pod, title: str, place: tuple[str, str, int], runs: li
         add("B020", LOW if used else MED, "挂载集群令牌，并且绑定了权限：确认只有需要的权限" if used else "自动挂载集群令牌，被注入的 Agent 可以调用集群 API", "automountServiceAccountToken 不是 false", "CLD-11")
     if found.part:
         return
-    mine = [(ns, [p for p in policies if _limits_egress(p, ns, labels | own)]) for ns, own in runs]
-    for ns in dict.fromkeys(ns for ns, ps in mine if not ps):
+    free, limiting = egress(runs, labels)
+    for ns in free:
         add("B017", HIGH, "没有限制出站的 NetworkPolicy", f"命名空间 {ns}", "CLD-10")
-    for p in {id(p): p for _, ps in mine for p in ps}.values():
+    for p in limiting:
         for r in (p.get("spec") or {}).get("egress") or []:
             if why := _open_egress(r):
                 add("B018", HIGH, "出站策略等于没有限制", f"{p['metadata']['name']}：{why}", "CLD-10")

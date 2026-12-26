@@ -3,11 +3,12 @@
 Manifests that a controller puts together are not merged here: when one changes the pods of another, a person looks at both. Known limits:
 a step with a templateRef runs with the account and the pod labels of its own workflow, and is checked with those of the template. The token of the KServe workers
 is checked only in a workerSpec that sets it or has containers. A Kustomization is not run: a local path that is not in the checked folder, a JSON patch in a file of its own,
-and changes such as namespace or images are not seen."""
+a patch in a file of its own that changes only the account or the labels of a pod, and changes such as namespace or images are not seen."""
 from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 from typing import NamedTuple
 
 import yaml
@@ -49,6 +50,8 @@ IN_ARGO = ("container", "script", "containerSet", "sidecars", "initContainers", 
 ARGO_ELSEWHERE = {"steps", "dag", "suspend", "http", "data", "template", "templateRef", "specRef"}  # no container of its own, or it is found further down
 # What a workflow sets for the pods of a template from another manifest
 ARGO_CHANGES = ("podSpecPatch", "templateDefaults", "podMetadata", "serviceAccountName", "automountServiceAccountToken", "securityContext")
+TEMPLATE = re.compile(r"(?i)^template$|(pod|job|leader|worker)Template$")  # the name of a place with a pod in its spec
+POD_SETTINGS = {"automountServiceAccountToken", "serviceAccountName", "serviceAccount", "securityContext"}  # a patch can set these for the whole pod and name no container
 KUSTOMIZE = "kustomize.config.k8s.io"
 REMOTE = re.compile(r"://|^git(@|::)|^(www\.)?(github|gitlab|bitbucket)\.(com|org)[/:]|\?(ref|version)=")
 NO_POD = "没有读到 Pod 规格"
@@ -75,10 +78,11 @@ def _on_host(n: dict) -> bool:
     return any(n.get(k) is True for k in HOST) or any(isinstance(v, dict) and v.get("hostPath") for v in (n["volumes"] if isinstance(n.get("volumes"), list) else []))
 
 
-def _patch(text: object) -> dict | None:
+@lru_cache(maxsize=16)  # a small file can repeat one patch many times
+def _patch(text: str) -> dict | None:
     """A patch that stands as text in a manifest. None: it cannot be read here, or it removes settings, so what is left is not known."""
     try:
-        docs = yaml_docs(str(text))
+        docs = yaml_docs(text)
     except yaml.YAMLError:
         return None
     if len(docs) != 1 or any(not isinstance(k, str) for k in docs[0]) or re.search(r': null|"\$patch"', json.dumps(docs[0], default=str)):
@@ -98,13 +102,20 @@ def _argo(flow: dict, raw: dict) -> tuple[dict, dict, list[str]]:
     pod["initContainers"] = [*(t.get("initContainers") or []), *(t.get("sidecars") or [])]
     pod["volumes"] = [*(flow.get("volumes") or []), *(t.get("volumes") or [])]
     for patch in filter(None, (flow.get("podSpecPatch"), t.get("podSpecPatch"))):
-        if (change := _patch(patch)) is None:  # {{a parameter}} is known only when the workflow runs
+        if (change := _patch(str(patch))) is None:  # {{a parameter}} is known only when the workflow runs
             gaps.append("podSpecPatch 不能解析，或者它删除了设置")
             continue
         pod = _merge(pod, {k: v for k, v in change.items() if k not in IN_POD})
         for k in IN_POD:  # a patch names a container again and has no image, so only what it sets is reported
             pod[k] = [*(pod.get(k) or []), *(change.get(k) or [])]
     return pod, ((flow.get("podMetadata") or {}).get("labels") or {}) | ((t.get("metadata") or {}).get("labels") or {}), gaps
+
+
+def _elsewhere(p: Pod, own: dict) -> list[str]:
+    """What this patch of a pod changes and what only the other manifests can judge: the rights of the account, and the policies that select the labels.
+    `own`: the label that the controller adds, which is no change."""
+    account = p.spec.get("automountServiceAccountToken") is None and (p.spec.get("serviceAccountName") or p.spec.get("serviceAccount"))
+    return ["账号"] * bool(account) + ["标签"] * bool(p.labels.keys() - own.keys())
 
 
 def _kustomization(d: dict) -> tuple[list[Pod], list[tuple[str, str]]]:
@@ -120,13 +131,19 @@ def _kustomization(d: dict) -> tuple[list[Pod], list[tuple[str, str]]]:
     patches += [(f"patchesStrategicMerge[{i}]", x) for i, x in enumerate(d.get("patchesStrategicMerge") or []) if "\n" in str(x)]
     patches += [(f"patchesJson6902[{i}]", x.get("patch")) for i, x in enumerate(d.get("patchesJson6902") or [])]  # with a path too: no check reads a JSON patch
     for where, text in patches:
-        change = _patch(text)
-        if not change or not change.get("kind") or change["kind"] in ("NetworkPolicy", "ServiceAccount", "RoleBinding", "ClusterRoleBinding"):  # these decide about the pods of other manifests
+        if len(pods) + len(gaps) > MOST:
+            return pods[:MOST], [("", f"补丁中的 Pod 和没有读出的内容超过 {MOST} 个，没有全部检查")]
+        change = _patch(str(text))
+        # A Kustomization in a patch is not opened: each level can repeat the next one, and the work would have no end
+        if not change or not change.get("kind") or group(change) == KUSTOMIZE or change["kind"] in ("NetworkPolicy", "ServiceAccount", "RoleBinding", "ClusterRoleBinding"):  # these decide about the pods of other manifests
             gaps.append((where, "补丁改变的内容没有检查"))
             continue
         more, odd, _ = pods_of(change)
         pods += [p._replace(where=f"{where}{' ' * bool(p.where)}{p.where}", part=True) for p in more]
         gaps += [(where, why) for _, why in odd if why != NO_POD]
+        gaps += [(f"{where}{' ' * bool(p.where)}{p.where}", f"补丁改变 Pod 的{what}，合起来的结果没有检查") for p in more for what in _elsewhere(p, name_label(change))]
+        if not more and group(change) == "argoproj.io" and (sets := [k for k in ARGO_CHANGES if k in str(change.get("spec"))]):
+            gaps.append((where, f"补丁中的 {'、'.join(sets)} 会改变 Pod，合起来的结果没有检查"))
     return pods, gaps
 
 
@@ -166,6 +183,7 @@ def pods_of(d: dict, libraries: frozenset | set = frozenset()) -> tuple[list[Pod
         if boxes:
             add(place(path), {**n, "containers": boxes}, labels)
         else:
+            add(place(path), n, labels, True)
             gaps.append((place(path), NO_POD))
         if isinstance(n.get("workerSpec"), dict):  # without containers it changes the workers of the runtime
             add(place((*path, "workerSpec")), n["workerSpec"], labels, not n["workerSpec"].get("containers"))
@@ -173,6 +191,8 @@ def pods_of(d: dict, libraries: frozenset | set = frozenset()) -> tuple[list[Pod
     def other(ref: dict, key: str, path: tuple, around: dict) -> None:
         """Argo: a template from another manifest. `around`: the workflow that uses it and can change its pods."""
         lib = ("ClusterWorkflowTemplate", None, str(ref.get("name"))) if ref.get("clusterScope") is True else ("WorkflowTemplate", ns, str(ref.get("name")))
+        if lib == library(d):  # a step of its own: nothing comes from another manifest
+            return
         uses.append(lib)
         if lib not in libraries:
             gaps.append((place((*path, key)), f"引用的 {lib[0]} {lib[2]} 不在检查的文件中"))
@@ -195,6 +215,9 @@ def pods_of(d: dict, libraries: frozenset | set = frozenset()) -> tuple[list[Pod
             return
         if not isinstance(n, dict):
             return
+        if path and "spec" not in n and TEMPLATE.search(path[-1]) and n.get("metadata"):  # only the labels of the pod
+            n = {**n, "spec": {}}
+        in_pod = path[-1:] == ("spec",) and (TEMPLATE.search(path[-2]) if len(path) > 1 else kind == "Pod")
         before, skip = len(gaps) + whole, ("status", "metadata", "templateDefaults") if not path or flow else ()
         if api == "argoproj.io" and isinstance(n.get("templates"), list):
             flow, skip = n, ("templateDefaults", "volumes", "metadata")
@@ -215,7 +238,7 @@ def pods_of(d: dict, libraries: frozenset | set = frozenset()) -> tuple[list[Pod
         elif isinstance(n.get("containers"), list) and n["containers"]:
             add(place(path), n, {**(labels or {}), **own})
             skip = IN_POD
-        elif _on_host(n) or isinstance(n.get("initContainers"), list):
+        elif _on_host(n) or isinstance(n.get("initContainers"), list) or in_pod and (labels or n.keys() & POD_SETTINGS):
             add(place(path), n, {**(labels or {}), **own}, True)
             skip = IN_POD
         elif isinstance(n.get("image"), str) or isinstance(n.get("securityContext"), dict) and n["securityContext"].get("privileged"):  # a container that a controller adds, for example the autoscaler of Ray
