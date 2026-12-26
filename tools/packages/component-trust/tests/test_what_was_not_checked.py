@@ -201,3 +201,18 @@ def test_the_bom_gives_the_hash_of_a_model_or_says_that_there_is_none(monkeypatc
     said = lambda x: [p["value"] for p in x["properties"] if p["name"] == "adss:hash"]
     assert a["hashes"] == [{"alg": "SHA-256", "content": "ab" * 32}] and said(a) == []
     assert "hashes" not in b and said(b) == ["没有记录"] and "hashes" not in c and said(c) == ["卡片中的 sha256 不是 64 位十六进制，没有采用"]
+
+
+@pytest.mark.parametrize("held", [{"env": ["K=blue-whale"]}, {"env": "K=blue-whale"}, {"headers": [{"name": "X", "value": "blue-whale"}]}, {"environment": {"TEAM": "blue-whale"}}])
+def test_no_form_of_env_or_headers_reaches_the_model(held):
+    from component_trust import client_config
+    server = {"command": "node", "args": ["a.js"], **held}
+    for out in (client_config.redact_config({"x": server}), client_config.without_values({"mcp": {"x": server}})):
+        assert "blue-whale" not in str(out) and "a.js" in str(out)
+
+
+def test_a_deeply_nested_package_file_does_not_end_the_scan(tmp_path):
+    from component_trust import component_scan
+    p = tmp_path / "package.json"
+    p.write_text('{"a":' * 50_000 + "1" + "}" * 50_000)
+    assert component_scan._install_scripts(p) == {}

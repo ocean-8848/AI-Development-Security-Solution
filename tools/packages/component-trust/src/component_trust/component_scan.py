@@ -170,7 +170,7 @@ def _install_scripts(p: Path) -> dict[str, str]:
     try:
         scripts = json.loads(p.read_text("utf-8", "replace")).get("scripts") or {}
         return {s: str(scripts[s]) for s in ("preinstall", "install", "postinstall") if s in scripts}
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError):
         return {}
 
 
