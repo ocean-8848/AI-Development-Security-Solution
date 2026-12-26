@@ -39,7 +39,8 @@ STOPS = {
 NO_DECISION = {
     # a program proves itself with a secret or a token of its own
     "action_verification.budget_ledger.reserve": "token of the agent, inside what a person granted", "action_verification.budget_ledger.submit": "token and one-time ticket",
-    "action_verification.out_of_band.redeem": "one-time ticket of a released request", "nonhuman_identity.agent_identities.issue": "client secret",
+    "action_verification.out_of_band.redeem": "one-time ticket of a released request", "nonhuman_identity.agent_identities.issue": "client secret, or the token of a workload that a person bound",
+    "nonhuman_identity.company_login.finish": "a code of the identity provider and the state of this browser, once",
     "endpoint_inventory.report_store.receive": "signature of the device", "endpoint_inventory.report_store.receive_events": "signature of the device",
     "endpoint_inventory.device_registry.join": "a token that an admin made; the computer must be in the list and not have joined before",
     "endpoint_inventory.collector_health.reported": "after the signature was checked", "endpoint_inventory.collector_health.failed": "after the signature was checked",
@@ -49,7 +50,7 @@ NO_DECISION = {
     # somebody asks for something, another person decides
     "action_verification.out_of_band.request": "a request", "ai_asset_registry.asset_intake.add": "a declaration, approve() decides",
     "ai_asset_registry.asset_intake.change": "a declaration; every change that matters ends the approval", "ai_asset_registry.asset_intake.record_check": "a result, the approver sees where it is from",
-    "decision_review.decision_records.appeal": "a request", "nonhuman_identity.agent_identities.request_jit": "a request", "phishing_response.mail_reports.report": "anybody reports",
+    "decision_review.decision_records.appeal": "a request", "nonhuman_identity.agent_identities.request_jit": "a request", "nonhuman_identity.company_login.begin": "somebody wants to log in, finish() decides", "phishing_response.mail_reports.report": "anybody reports",
     "phishing_response.mail_reports.fell": "signed mark of the drill", "tool_gateway.call_gateway.State.request": "a request", "component_trust.package_check.check": "a result of the check",
     "component_trust.component_scan.scan_path": "the result of a scan, to use it again", "component_trust.quarantined_install.lock_put": "what stands where, after the scan or a person let it in",
     # does part of its work without a person, and that part only makes things stricter: the tests below
@@ -60,7 +61,7 @@ NO_DECISION = {
     "configuration_checks.vulnerability_update.update": "public data, not a decision: the log has the source and who ran it, and a loss of half of the records is refused without --force and then named in the log",
     "content_protection.retrieval_access.waiting": "moves marks of an older version",
     **{f"conversation_records.conversation_sessions.{x}": "what happened in a conversation" for x in ("follow", "record", "release")},
-    "conversation_records.conversation_sessions.purge": "deletes what is past its date", "credential_management.credential_vault.lease": "the list of agents was given with put()",
+    "conversation_records.conversation_sessions.purge": "deletes what is past its date", "credential_management.credential_vault.grant": "the list of agents was given with put()",
     "decision_review.decision_records.monitor": "goes to manual by itself", "decision_review.decision_records.seed": "test cases for the reviewers", "decision_review.decision_records.submit": "a result of the model",
     "coding_agent_hooks.client_events.before_stop": "what the hook saw", "development_review.code_audit.run": "a result", "development_review.coding_standard.record": "a result",
     "development_review.merge_request_audit.audit": "a result", **{f"development_review.gitlab_adapter.{x}": "the queue" for x in ("again", "claim", "enqueue", "serve", "step")},

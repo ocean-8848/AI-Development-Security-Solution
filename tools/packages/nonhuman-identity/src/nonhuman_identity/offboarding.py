@@ -137,6 +137,10 @@ def transfer(kind: str, item: str, to: str, by: str) -> str:
     reviewers.get(to)
     if who["role"] not in ("security", "admin") and by != x["owner"]:
         raise OffboardingError("只有当前负责人或安全角色可以移交")
+    if to == x["owner"]:
+        raise OffboardingError(f"{to} 已经是负责人")
+    if to == by:
+        raise OffboardingError("不能移交给自己，需要另一人办理（IAM-08）")
     secret = ""
     with db(SCHEMA) as c:
         if kind == "identity":

@@ -42,7 +42,7 @@ _GATE_SELF_APPROVE = re.compile(r"(?:\btool[-_]gateway\b(?!\s+shared-mcp)[\s\S]{
 _PACKAGES = r"(?:tool_gateway|execution_control|human_approval|nonhuman_identity|incident_response|credential_management|content_protection|ai_asset_registry|component_trust|action_verification|" \
             r"model_gateway|inspection_runtime|security_policies|decision_review|phishing_response|conversation_records)"
 _SENSITIVE = r"(?:resolve|write_pins|resume|start_task|end_task|empty_store|restore|end_revocation|approve(?:_jit)?|release(?:_batch)?|change_role|deactivate|add|_enter|transfer|" \
-             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback)"
+             r"accept_absent_owner|withdraw_exception|undo|enable(?:_model)?|set_state|sign_risk|accept_risk|set_level|record_check|publish|register_address|record_approval|close|settle|rollback|bind_workload|grant_user|link_external)"
 _CALLS_INTERFACE = re.compile(rf"(?:\bimport\s+{_PACKAGES}\b|\bfrom\s+{_PACKAGES}\b|(?:import_module|__import__|run_module)\s*\(\s*['\"]{_PACKAGES})[\s\S]*?\b{_SENSITIVE}\s*\(|"
                               rf"\b{_PACKAGES}(?:\.\w+)*\b[\s\S]*?\bgetattr\s*\(|\bstate_store\b[\s\S]*?\bdb\s*\(")
 _DISABLE_GUARDS = re.compile(r"disableAllHooks|bypassPermissions|dangerously-skip-permissions|approval_policy\W{0,5}never", re.I)

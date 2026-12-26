@@ -24,7 +24,7 @@ def have():
 
 
 def test_the_record_is_complete():
-    assert len(COMMANDS) == 52 and len(WANT) == 307
+    assert len(COMMANDS) == 55 and len(WANT) == 320
     assert shape.text(WANT) == shape.FILE.read_text("utf-8")
 
 

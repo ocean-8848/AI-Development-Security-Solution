@@ -8,6 +8,7 @@ import re
 import secrets
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -15,28 +16,31 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from execution_control import stop_reasons
 from human_approval import reviewers
-from inspection_runtime.data_types import SKIP_DIRS, Finding
+from inspection_runtime.data_types import SKIP_DIRS, Finding, printable
 from inspection_runtime.local_keys import derive
-from inspection_runtime.state_store import db, emit, new_id, rows
+from inspection_runtime.state_store import db, emit, in_transaction, new_id, rows
 from security_policies.secret_detection import scan_lines
+from . import external_vault
+from .secret_errors import SecretError
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT);
 CREATE TABLE IF NOT EXISTS leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT);
 CREATE TABLE IF NOT EXISTS vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEXT, created REAL, meta TEXT);
-CREATE TABLE IF NOT EXISTS vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT);"""
+CREATE TABLE IF NOT EXISTS vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT);
+CREATE TABLE IF NOT EXISTS vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL);"""
 # asset: the AI application. upstream: key id at the provider (not the value). revoke: where to revoke it. cap: monthly limit set at the provider.
 META = {"asset", "env", "owner", "provider", "upstream", "revoke", "cap"}
 REF = re.compile(r"vault://([A-Za-z0-9_./-]+)")
-
-
-class SecretError(ValueError):
-    pass
 
 
 # ---------- vault ----------
 
 def _aes(tenant: str) -> AESGCM:
     return AESGCM(derive(f"vault:{tenant}" if tenant else "vault"))
+
+
+def _fingerprint(value: str) -> str:
+    return hmac.new(derive("vault-fp"), value.encode(), "sha256").hexdigest()
 
 
 def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant: str = "", grace: int = 86400, **meta) -> None:
@@ -50,12 +54,14 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
     who = reviewers.here("保存密钥")
     if bad := set(meta) - META:
         raise SecretError(f"未知字段：{sorted(bad)}")
-    nonce, now, fp = secrets.token_bytes(12), time.time(), hmac.new(derive("vault-fp"), value.encode(), "sha256").hexdigest()
+    nonce, now, fp = secrets.token_bytes(12), time.time(), _fingerprint(value)
     with db(SCHEMA) as c:
         old = c.execute("SELECT * FROM vault WHERE name=?", (name,)).fetchone()
         m = c.execute("SELECT * FROM vault_meta WHERE name=?", (name,)).fetchone()
         if m and m["tenant"] != tenant:
             raise SecretError("不能改变密钥所属的客户")
+        if c.execute("SELECT 1 FROM vault_external WHERE name=?", (name,)).fetchone():
+            raise SecretError("这个条目的值在外部 Vault 中，请在那里写入新值")
         if c.execute("SELECT 1 FROM vault_old WHERE name=? AND fp=?", (name, fp)).fetchone() or (old and old["state"] == "disabled" and m and m["fp"] == fp):
             raise SecretError("这个值已经退役或停用，请在提供方生成新的密钥")
         was = json.loads(m["meta"]) if m else {}
@@ -119,7 +125,7 @@ def purge_tenant(tenant: str) -> int:
     with db(SCHEMA) as c:
         names = [r[0] for r in c.execute("SELECT name FROM vault_meta WHERE tenant=?", (tenant,))]
         for n in names:
-            for t in ("vault", "vault_meta", "vault_old", "leases"):
+            for t in ("vault", "vault_meta", "vault_old", "vault_external", "leases"):
                 c.execute(f"DELETE FROM {t} WHERE name=?", (n,))
             stop_reasons.clear("secret", n)
     emit("secret_tenant_purged", "secrets", tenant=tenant, names=names, user=who)
@@ -128,7 +134,14 @@ def purge_tenant(tenant: str) -> int:
 
 def lease(name: str, agent: str, ttl: int = 300, tenant: str = "") -> tuple[str, str]:
     """Return (lease id, value). For the broker and the gateway, never for a model. `tenant` comes from the login, not from the request."""
+    lid, value = grant(name, agent, ttl, tenant)
+    return lid, value if isinstance(value, str) else value()
+
+
+def grant(name: str, agent: str, ttl: int = 300, tenant: str = "") -> tuple[str, str | Callable[[], str]]:
+    """The decision and the record of a lease. The value of an external entry comes as a function, because the call to that vault can take seconds."""
     with db(SCHEMA) as c:
+        x = c.execute("SELECT * FROM vault_external WHERE name=?", (name,)).fetchone()
         r = c.execute("SELECT * FROM vault WHERE name=? AND state='active'", (name,)).fetchone()
         m = c.execute("SELECT tenant FROM vault_meta WHERE name=?", (name,)).fetchone()
         own = m["tenant"] if m else ""
@@ -139,10 +152,77 @@ def lease(name: str, agent: str, ttl: int = 300, tenant: str = "") -> tuple[str,
     emit("secret_lease", "secrets", name=name, agent=agent, ok=bool(ok), lease=lid if ok else "", tenant=tenant)
     if not ok:
         raise SecretError(f"{agent} 无权使用 {name}，或密钥已停用")
+    if x:
+        return lid, lambda: _external(dict(x), lid)
     try:
         return lid, _aes(own).decrypt(r["box"][:12], r["box"][12:], name.encode()).decode()
     except InvalidTag as e:
         raise SecretError("密钥库损坏，或主密钥不匹配") from e
+
+
+def _external(x: dict, lid: str) -> str:
+    if in_transaction():  # it would keep the shared state locked while it waits for the other vault
+        raise SecretError("不能在未提交的事务中读取外部密钥库")
+    name = x["name"]
+    try:
+        value, version, made = external_vault.client().read(x["mount"], x["path"], x["field"])
+    except SecretError as e:
+        with db(SCHEMA) as c:
+            c.execute("UPDATE leases SET state='failed' WHERE id=?", (lid,))
+        emit("secret_backend_failed", "secrets", name=name, lease=lid, reason=printable(str(e), 200))
+        raise
+    with db(write=False) as c:  # somebody may have disabled the entry in the meantime
+        if not c.execute("SELECT 1 FROM leases JOIN vault USING(name) WHERE leases.id=? AND leases.state='active' AND vault.state='active'", (lid,)).fetchone():
+            raise SecretError(f"{name} 已停用")
+    if version != x["version"]:
+        with db(SCHEMA) as c:
+            new = c.execute("UPDATE vault_external SET version=? WHERE name=? AND version=?", (version, name, x["version"])).rowcount
+            if new:
+                c.execute("UPDATE vault SET rotated=? WHERE name=?", (made, name))
+        if new:
+            emit("secret_rotated", "secrets", name=name, version=version, external=True)
+    return value
+
+
+def link_external(name: str, path: str, field: str, allow: list[str], mount: str = "secret", max_age_days: int = 90, tenant: str = "", **meta) -> int:
+    """Register a reference, after one successful read. A local entry of this name moves: its encrypted values are erased here.
+    Returns the version. An entry that was disabled comes back only with a value that was written to Vault afterwards."""
+    if not REF.fullmatch(f"vault://{name}") or not external_vault.PATH.fullmatch(path) or not external_vault.PATH.fullmatch(mount) or not field or not allow:
+        raise SecretError("名称、路径、字段或授权无效")
+    if bad := set(meta) - META:
+        raise SecretError(f"未知字段：{sorted(bad)}")
+    who = reviewers.here("登记外部密钥库中的条目")
+    value, version, made = external_vault.client().read(mount, path, field)
+    now, fp = time.time(), _fingerprint(value)
+    del value
+    with db(SCHEMA) as c:
+        old = c.execute("SELECT * FROM vault WHERE name=?", (name,)).fetchone()
+        m = c.execute("SELECT * FROM vault_meta WHERE name=?", (name,)).fetchone()
+        was = c.execute("SELECT * FROM vault_external WHERE name=?", (name,)).fetchone()
+        if m and m["tenant"] != tenant:
+            raise SecretError("不能改变密钥所属的客户")
+        if c.execute("SELECT 1 FROM vault_old WHERE name=? AND fp=? AND fp<>''", (name, fp)).fetchone():
+            raise SecretError("这个值已经退役，请在提供方生成新的密钥")
+        if old and old["state"] == "disabled" and (made <= was["stopped"] if was else m and m["fp"] == fp):
+            raise SecretError("条目已停用。先在提供方吊销，把新值写入 Vault，再登记")
+        info = json.loads(m["meta"]) if m else {}
+        if old and not was:
+            c.execute("UPDATE vault_old SET box=x'', state=CASE state WHEN 'grace' THEN 'moved' ELSE state END WHERE name=?", (name,))
+            if m and m["fp"] != fp:
+                _retire(c, old, m["fp"], "leaked" if old["state"] == "disabled" else "moved", 0, info.pop("upstream", ""))
+        if old and old["state"] == "disabled":
+            stop_reasons.clear("secret", name)  # this is another value; the reasons were about the old one
+        c.execute("INSERT OR REPLACE INTO vault VALUES(?,x'',?,?,?,'active')", (name, json.dumps(allow), made, max_age_days))
+        c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,'',?,?,?)", (name, tenant, m["created"] if m else now, json.dumps(info | meta, ensure_ascii=False)))
+        c.execute("INSERT OR REPLACE INTO vault_external VALUES(?,?,?,?,?,0)", (name, mount, path, field, version))
+    emit("secret_linked", "secrets", name=name, agents=allow, tenant=tenant, path=f"{mount}/{path}#{field}", version=version, user=who)
+    return version
+
+
+def externals() -> list[dict]:
+    """The references into the external vault, never values."""
+    with db(SCHEMA) as c:
+        return rows(c.execute("SELECT name, mount, path, field, version FROM vault_external ORDER BY name"))
 
 
 def resolve(value, agent: str, tenant: str = ""):
@@ -165,6 +245,7 @@ def disable(name: str, reason: str, case: str = "") -> list[str]:
         stop_reasons.add("secret", name, reason, case, before="早先停用，没有记录原因" if old["state"] == "disabled" else None)
         c.execute("UPDATE vault SET state='disabled' WHERE name=?", (name,))
         c.execute("UPDATE leases SET state='revoked' WHERE name=?", (name,))
+        c.execute("UPDATE vault_external SET stopped=? WHERE name=?", (time.time(), name))
         users = [r[0] for r in c.execute("SELECT DISTINCT agent FROM leases WHERE name=? AND until>?", (name, time.time() - 86400))]
     emit("secret_disabled", "secrets", name=name, reason=reason, agents=users, case=case, account=reviewers.account())
     return users
@@ -201,8 +282,8 @@ def listing() -> list[dict]:
     """Names and rules, never values."""
     with db(SCHEMA) as c:
         return [{**r, "allow": json.loads(r["allow"]), **json.loads(r.pop("meta") or "{}")} for r in rows(c.execute(
-            "SELECT v.name, allow, rotated, max_age_days, state, fp, tenant, created, meta, (SELECT max(until) FROM leases l WHERE l.name=v.name) AS last_used "
-            "FROM vault v LEFT JOIN vault_meta m ON m.name=v.name ORDER BY v.name"))]
+            "SELECT v.name, allow, rotated, max_age_days, state, fp, tenant, created, meta, coalesce(x.mount || '/' || x.path || '#' || x.field, '') AS external, (SELECT max(until) FROM leases l WHERE l.name=v.name) AS last_used "
+            "FROM vault v LEFT JOIN vault_meta m ON m.name=v.name LEFT JOIN vault_external x ON x.name=v.name ORDER BY v.name"))]
 
 
 def overdue() -> list[dict]:

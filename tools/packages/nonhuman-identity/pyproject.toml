@@ -9,10 +9,13 @@ dependencies = [
     "human-approval",
     "inspection-runtime",
     "ai-asset-registry",
+    "httpx2>=2",
     "pyjwt>=2.10",
+    "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
+company-login = ["credential-management"]
 offboarding = ["action-verification", "credential-management", "decision-review", "incident-response"]
 
 [project.scripts]
@@ -28,6 +31,7 @@ steps = [
 ai-asset-registry = "每个身份属于一项已登记的资产"
 
 [tool.tool-map.optional]
+company-login = "网页登录：公司登录的客户端密钥只在密钥库中"
 offboarding = "offboarding：查找离职人员名下的核验、密钥、复核和授权；没有装的工具逐项列出，并返回未完成"
 
 [build-system]

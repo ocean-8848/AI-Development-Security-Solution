@@ -32,12 +32,12 @@ steps = [
 ]
 
 [tool.tool-map.optional]
-registry = "detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对"
+registry = "detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对；agent-risk：资产卡片"
 scanner = "处置步骤 revoke_component；没有它时转为人工步骤"
 content = "处置步骤 take_down"
 vault = "处置步骤 disable_secret 和 disable_secrets_of"
 models = "处置步骤 disable_model"
-identity = "处置步骤 revoke_identity"
+identity = "agent-risk；处置步骤 revoke_identity"
 
 [build-system]
 requires = ["hatchling"]
