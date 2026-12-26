@@ -221,7 +221,9 @@ def coverage(a) -> int:
                 if state in STANDARD_SAYS:
                     print(f"🟡 {client} 的公司编码规范：{STANDARD_SAYS[state]}，{count} 份")
         for x in c["collectors"]:
-            print(f"{ {'confirmed': '✅', 'unconfirmed': '🟡', 'unregistered': '❓'}[x['source']]} 采集器 {x['version']}（{ {'confirmed': '已登记', 'unconfirmed': '来源未确认', 'unregistered': '中心没有登记任何采集器，不能核对来源'}[x['source']]}）：{x['devices']} 台")
+            print(f"{ {'confirmed': '✅', 'unconfirmed': '🟡'}[x['source']]} 采集器 {x['version']}（{ {'confirmed': '已登记', 'unconfirmed': '来源未确认'}[x['source']]}）：{x['devices']} 台")
+        if any(x["source"] == "unconfirmed" for x in c["collectors"]):
+            print(f"下一步：{collector_health.next_step()}")
         for k, n in report_service.counts(c)["troubles"].items():
             print(f"🟡 {collector_health.KINDS[k]}：{n} 台")
         for x in (x for x in c["troubles"] if who and x["kind"] not in ("never", "silent")):

@@ -437,6 +437,10 @@
    "hook"
   ],
   [
+   "hook_unhandled",
+   "hook"
+  ],
+  [
    "hub_call",
    "mcphub"
   ],

@@ -175,7 +175,7 @@ def receive_problem(device: str, body: bytes, signature: str) -> dict:
         raise ValueError("报告中的设备和签名的设备不同")
     if abs(time.time() - timestamp(p.at)) > SENT_WITHIN:
         raise ValueError(f"发送时间和本机相差超过 {SENT_WITHIN // 60} 分钟")
-    collector_health.failed(device, p.collector.version, p.collector.digest, p.error)
+    collector_health.failed(device, p.collector.version, p.error)
     return {"noted": True}
 
 

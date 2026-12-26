@@ -3,7 +3,7 @@
 State is written in two ways only: rows through state_store.db(), files through state_files.py. A statement is a write unless its text shows that it reads: SQL from a
 constant, a variable, an f-string or a parameter is followed to where it comes from, and what cannot be followed counts as a write. direct() finds the other ways:
 a database that a module opens by itself, and a file that it writes without state_files.py.
-Not seen: a program that is started and writes (`subprocess`), and an extension in C."""
+Not seen: a program that is started and writes, see started_programs.py for those, and an extension in C."""
 import ast
 import re
 
