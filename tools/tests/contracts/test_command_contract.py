@@ -24,7 +24,7 @@ def have():
 
 
 def test_the_record_is_complete():
-    assert len(COMMANDS) == 51 and len(WANT) == 303
+    assert len(COMMANDS) == 52 and len(WANT) == 307
     assert shape.text(WANT) == shape.FILE.read_text("utf-8")
 
 
@@ -111,7 +111,8 @@ def test_a_bad_file_never_ends_in_a_traceback(monkeypatch, tmp_path, capsys, sig
 
 
 CONFIG = ["model-gateway check", "model-gateway serve", "configuration-checks baseline compile", "tool-gateway mcp serve", "tool-gateway policy pin", "tool-gateway shared-mcp check", "tool-gateway shared-mcp serve",
-          "ai-asset-registry add", "agent-assessment admission", "decision-review define", "execution-isolation egress serve", "content-protection retrieval load", "content-protection intent serve",
+          "ai-asset-registry add", "agent-assessment admission", "decision-review define", "execution-isolation egress serve", "execution-isolation credential-proxy serve", "execution-isolation credential-proxy check",
+          "content-protection retrieval load", "content-protection intent serve",
           "incident-response violation-cases run", "phishing-response drill"]
 
 

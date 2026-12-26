@@ -119,7 +119,7 @@ def trial(cmd: list[str], declared: list[str], install: Path | None = None, time
     for h, n in sent.items():
         if n > size * 0.5:
             f.add("X021", CRIT, "上传量达到仓库大小的一半以上，像是在上传整个仓库", "试运行", f"{h}：上传 {n} 字节，仓库 {size} 字节", "CLD-20")
-    f += [x for x in isolation().judge(r) if x.rule in ("D001", "D003")]
+    f += [x for x in isolation().judge(r) if x.rule in ("D001", "D003", "D008", "D010")]  # D008: what was not observed is no pass
     if mark in r.stdout:
         f.add("X022", MED, "把 .env 的内容写进输出", "试运行", "诱饵值", "CLD-21")
     notes = [f"试运行：退出码 {r.code}，连接 {len(r.egress)} 次，上传 {sum(sent.values())} 字节，仓库 {size} 字节"]

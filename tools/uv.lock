@@ -874,16 +874,33 @@ version = "0.2.0"
 source = { editable = "packages/execution-isolation" }
 dependencies = [
     { name = "execution-control" },
+    { name = "httpx2" },
+    { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "security-policies" },
+    { name = "uvicorn" },
+]
+
+[package.optional-dependencies]
+identity = [
+    { name = "nonhuman-identity" },
+]
+vault = [
+    { name = "credential-management" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "credential-management", marker = "extra == 'vault'", editable = "packages/credential-management" },
     { name = "execution-control", editable = "frameworks/execution-control" },
+    { name = "httpx2", specifier = ">=2" },
+    { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
+    { name = "nonhuman-identity", marker = "extra == 'identity'", editable = "packages/nonhuman-identity" },
     { name = "security-policies", editable = "frameworks/security-policies" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
+provides-extras = ["identity", "vault"]
 
 [[package]]
 name = "fastmcp"

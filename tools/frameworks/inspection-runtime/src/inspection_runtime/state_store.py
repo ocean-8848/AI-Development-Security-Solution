@@ -107,6 +107,16 @@ def db(schema: str = "", write: bool = True):
         con.close()
 
 
+def held_open() -> sqlite3.Connection:
+    """For a server with many short transactions: keep the result as long as the server runs, and use db() as always.
+    While one connection is open, SQLite does not fold the write-ahead log into the file, with a disk flush, at the end of every transaction."""
+    with db(write=False):
+        pass
+    con = sqlite3.connect(home() / "adss.db", check_same_thread=False)
+    con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()  # SQLite opens the file at the first use
+    return con
+
+
 @contextmanager
 def joined(schema: str = ""):
     """The open transaction of the caller, for a step whose result must be kept or undone together with what the caller writes."""
