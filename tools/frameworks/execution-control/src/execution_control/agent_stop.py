@@ -103,9 +103,7 @@ class StopControl:
 
     def killed(self, agent: str) -> str | None:
         """The reason, when this agent, the gateway that it is a session of, or everything is stopped."""
-        with db(write=False) as c:
-            row = c.execute(f"SELECT reason FROM gate_killed WHERE {_COVERS.format(stop='gate_killed.agent', agent=':a')}", {"a": agent}).fetchone()
-        return (row[0] or "没有写原因") if row else None
+        return _reason(agent)
 
     def refuse_stopped(self, agent: str) -> None:
         """For a step that must see the switch inside its own transaction."""
@@ -178,6 +176,21 @@ class StopControl:
         while (e := self.stop_effect(agent))["left"] and time.monotonic() < end:
             time.sleep(0.2)
         return e
+
+
+def stopped(agent: str) -> str | None:
+    """As StopControl().killed(), also for a step that is in a transaction of its own, where StopControl refuses to start: this only reads."""
+    if not in_transaction():
+        return StopControl().killed(agent)
+    with db(write=False) as c:
+        ready = c.execute("SELECT 1 FROM sqlite_master WHERE name='gate_killed'").fetchone()
+    return _reason(agent) if ready else None
+
+
+def _reason(agent: str) -> str | None:
+    with db(write=False) as c:
+        row = c.execute(f"SELECT reason FROM gate_killed WHERE {_COVERS.format(stop='gate_killed.agent', agent=':a')}", {"a": agent}).fetchone()
+    return (row[0] or "没有写原因") if row else None
 
 
 def _alive(pid: int) -> bool:

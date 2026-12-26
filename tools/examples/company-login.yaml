@@ -1,0 +1,41 @@
+# K12 接入公司的身份提供方（OIDC）。名称和地址都是虚构的。
+# 放到状态目录（ADSS_HOME，默认 ~/.adss）中的 company-login.yaml，或用环境变量 COMPANY_LOGIN 指定。
+#   nonhuman-identity company-login check examples/company-login.yaml   # 检查配置，连接身份提供方，核对人员和角色
+#   nonhuman-identity company-login whoami < token.txt                  # 这个令牌被认作谁
+clock_skew: 30                              # 秒，允许的时钟误差，最多 120
+# allow_http_localhost: true                # 只用于测试：允许本机的 http 地址
+
+login:                                      # 员工登录
+  issuer: https://login.corp.example/realms/staff   # 和身份提供方写的完全一样，包括末尾的斜线
+  # ca_file: corp-ca.pem                    # 内部 CA。相对路径从本文件所在目录算起
+  algorithms: [RS256, ES256]                # 只能是非对称算法
+  max_lifetime: 3600                        # 网关接受的令牌有效期上限，秒（IAM-05）
+  person:                                   # 令牌中的哪个值对应人员目录中的哪个人（reviewer-directory list）
+    claim: sub                              # sub 不变也不重用。邮箱和用户名可能被改成别人的
+    map:
+      f1c5a3e0-7a55-4d0e-9d0e-000000000001: ann
+      f1c5a3e0-7a55-4d0e-9d0e-000000000002: bob
+    # same_id: true                         # 代替 map：这个值就是人员目录中的编号。只用于员工不能自己修改的字段，例如工号
+  roles:                                    # 组只确认通讯录中的角色，不提升权限：两边一致才能登录
+    claim: groups
+    map:
+      dept-security: security
+      all-staff: employee
+  web:                                      # 本工具集的网页的登录（授权码 + PKCE）
+    client_id: security-tools-web
+    client_secret: vault://company-login/web    # credential-management put company-login/web --agent company-login
+    redirect_uris: [https://approvals.corp.example/login/callback]
+    scopes: [openid, groups]
+  mcp:                                      # 多人共用的 MCP 网关（tool-gateway shared-mcp serve）
+    resource: https://mcp-hub.corp.example/mcp      # 员工的 Agent 看到的地址
+    audiences: [https://mcp-hub.corp.example/mcp]   # 令牌的 aud 只能是这些值。身份提供方不支持 RFC 8707 时，写 MCP 客户端的 client_id
+    scopes: [openid, groups]
+
+# 工作负载身份：运行平台签发的令牌代替 Agent 的客户端凭证。这里只写信任谁，哪个工作负载是哪个 Agent 由安全人员绑定：
+#   nonhuman-identity agent create coder --no-secret --asset … --owner … --mode service --grant https://api.corp.example=read --by <安全人员>
+#   nonhuman-identity agent bind-workload coder --issuer https://kubernetes.default.svc.cluster.local --audience nonhuman-identity --subject system:serviceaccount:agents:coder --by <安全人员>
+workload_issuers:
+  - issuer: https://kubernetes.default.svc.cluster.local
+    jwks_file: cluster-jwks.json            # kubectl get --raw /openid/v1/jwks > cluster-jwks.json。集群轮换密钥后要更新
+  - issuer: https://gitlab.corp.example     # CI。sub 要写到受保护的分支，例如 project_path:pay/agent:ref_type:branch:ref:main
+    ca_file: corp-ca.pem

@@ -607,8 +607,10 @@ source = { editable = "packages/credential-management" }
 dependencies = [
     { name = "cryptography" },
     { name = "execution-control" },
+    { name = "httpx2" },
     { name = "human-approval" },
     { name = "inspection-runtime" },
+    { name = "pyyaml" },
     { name = "security-policies" },
 ]
 
@@ -622,8 +624,10 @@ requires-dist = [
     { name = "ai-asset-registry", marker = "extra == 'registry'", editable = "packages/ai-asset-registry" },
     { name = "cryptography", specifier = ">=44" },
     { name = "execution-control", editable = "frameworks/execution-control" },
+    { name = "httpx2", specifier = ">=2" },
     { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "security-policies", editable = "frameworks/security-policies" },
 ]
 provides-extras = ["registry"]
@@ -1508,12 +1512,17 @@ source = { editable = "packages/nonhuman-identity" }
 dependencies = [
     { name = "ai-asset-registry" },
     { name = "execution-control" },
+    { name = "httpx2" },
     { name = "human-approval" },
     { name = "inspection-runtime" },
     { name = "pyjwt" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
+company-login = [
+    { name = "credential-management" },
+]
 offboarding = [
     { name = "action-verification" },
     { name = "credential-management" },
@@ -1525,15 +1534,18 @@ offboarding = [
 requires-dist = [
     { name = "action-verification", marker = "extra == 'offboarding'", editable = "packages/action-verification" },
     { name = "ai-asset-registry", editable = "packages/ai-asset-registry" },
+    { name = "credential-management", marker = "extra == 'company-login'", editable = "packages/credential-management" },
     { name = "credential-management", marker = "extra == 'offboarding'", editable = "packages/credential-management" },
     { name = "decision-review", marker = "extra == 'offboarding'", editable = "packages/decision-review" },
     { name = "execution-control", editable = "frameworks/execution-control" },
+    { name = "httpx2", specifier = ">=2" },
     { name = "human-approval", editable = "frameworks/human-approval" },
     { name = "incident-response", marker = "extra == 'offboarding'", editable = "packages/incident-response" },
     { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
     { name = "pyjwt", specifier = ">=2.10" },
+    { name = "pyyaml", specifier = ">=6" },
 ]
-provides-extras = ["offboarding"]
+provides-extras = ["company-login", "offboarding"]
 
 [[package]]
 name = "openapi-pydantic"

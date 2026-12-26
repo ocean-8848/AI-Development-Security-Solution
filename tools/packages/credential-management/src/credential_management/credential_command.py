@@ -10,7 +10,35 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.data_types import existing, printable
 from inspection_runtime.state_store import emit
-from . import application_key_audit, credential_vault
+from . import application_key_audit, credential_vault, external_vault
+from .secret_errors import BackendError
+
+
+def _check_external() -> int:
+    linked, bad = credential_vault.externals(), 0
+    for r in linked:
+        try:
+            print(f"{r['name']}  正常  版本 {external_vault.client().read(r['mount'], r['path'], r['field'])[1]}")
+        except BackendError as e:
+            bad += 1
+            print(f"{r['name']}  {e}")
+    print(f"{len(linked)} 个外部条目，{bad} 个问题")
+    return 2 if bad else 0
+
+
+def _link_arguments(s) -> None:
+    x = s.add_parser("link-external", help="登记外部 HashiCorp Vault（KV v2）中的条目。值留在那里，这里只保存引用。连接写在状态目录的 external-vault.yaml")
+    x.add_argument("name")
+    x.add_argument("--path", required=True, help="条目在挂载点中的路径，不带 data/")
+    x.add_argument("--field", required=True)
+    x.add_argument("--mount", default="secret")
+    x.add_argument("--agent", action="append", required=True)
+    x.add_argument("--max-age", type=int, default=90, help="轮换周期（天）")
+    x.add_argument("--tenant", default="", help="客户自带的密钥：客户编号")
+    for k in sorted(credential_vault.META):
+        x.add_argument(f"--{k}")
+    reviewers.by_option(x)
+    s.add_parser("check-external", help="登录外部 Vault，逐个读取登记的条目。只显示版本，不显示值")
 
 
 def arguments(p) -> None:
@@ -42,15 +70,21 @@ def arguments(p) -> None:
     x.add_argument("--baseline", type=Path, help="已处理发现的指纹文件")
     x.add_argument("--write-baseline", action="store_true")
     application_key_audit.add_actions(s)
+    _link_arguments(s)
 
     def run(a) -> int:
         if a.action in application_key_audit.ACTIONS:
             return application_key_audit.ACTIONS[a.action](a)
-        if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant"):
+        if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant", "link-external"):
             reviewers.login_as(a.by)
         if a.action == "put":
             credential_vault.put(a.name, getpass.getpass("密钥的值：") if sys.stdin.isatty() else sys.stdin.read().strip(), a.agent, a.max_age, a.tenant, a.grace * 3600,
                 **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})
+        elif a.action == "link-external":
+            v = credential_vault.link_external(a.name, a.path, a.field, a.agent, a.mount, a.max_age, a.tenant, **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})
+            print(f"已登记 {a.name}，外部 Vault 中的版本 {v}")
+        elif a.action == "check-external":
+            return _check_external()
         elif a.action == "disable":
             print("已停用。24 小时内使用过它的 Agent：", "、".join(credential_vault.disable(a.name, a.reason)) or "无")
             print("还要在提供方吊销。停用保险库中的条目不会让已泄露的值失效")
@@ -59,7 +93,7 @@ def arguments(p) -> None:
             print("已恢复旧值。失败的新值仍要在提供方吊销")
         elif a.action == "pending-revocations":
             for r in credential_vault.retired():
-                print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'failed': '不可用'})[r['state']]}  提供方编号 {r['upstream'] or '未登记'}")
+                print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {r['upstream'] or '未登记'}")
         elif a.action == "confirm-revocation":
             credential_vault.confirm_revoked(a.id)
         elif a.action == "purge-tenant":

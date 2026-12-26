@@ -536,6 +536,12 @@ def verdicts() -> dict[str, str]:
         return {r["id"]: r["verdict"] for r in c.execute("SELECT id, verdict FROM alert_verdicts")}
 
 
+def confirmed(since: float) -> set[str]:
+    """The alerts that a person called an attack after this time."""
+    with db(SCHEMA) as c:
+        return {r["id"] for r in c.execute("SELECT id FROM alert_verdicts WHERE verdict='malicious' AND at>?", (since,))}
+
+
 def revision(aid: str) -> tuple[str, str, int]:
     """(state, time of the last event, number of events). When it differs from before, somebody or something changed the alert."""
     with joined(SCHEMA) as c:

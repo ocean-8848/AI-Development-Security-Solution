@@ -1,0 +1,12 @@
+# K11 外部密钥库：HashiCorp Vault，KV v2。复制到 状态目录中的 external-vault.yaml（默认 ~/.adss/external-vault.yaml），chmod 600。
+# 真实的值只在 Vault 中。这里只保存引用、授权名单和租约记录，不缓存值。Vault 不可用、令牌失效或证书不对时，请求被拒绝。
+#   credential-management link-external github/shop-bot --mount secret --path github/shop-bot --field token --agent <Agent>
+#   credential-management check-external                     # 逐个读取，只显示版本
+# Vault 的策略只给读取需要的条目：path "secret/data/github/*" { capabilities = ["read"] }
+# 已经在本机库中的条目用同一个名称 link-external，就迁移过去：本机的密文被删除，旧值列入 credential-management pending-revocations，等待在提供方吊销。
+address: https://vault.corp.example.com:8200             # 只能是 https
+# ca_file: corp-ca.pem                                   # 相对于这个文件
+# namespace: team-a                                      # Vault Enterprise
+timeout: 3                                               # 秒，最多 10
+auth: {type: token_file, path: vault-token}              # 权限 600。每次读取，Vault Agent 可以随时更新它（mode = 0600）
+# auth: {type: approle, role_id: 编号, secret_id_file: vault-secret-id}     # 可以加 mount。secret_id 要能多次使用，令牌到期前会重新登录

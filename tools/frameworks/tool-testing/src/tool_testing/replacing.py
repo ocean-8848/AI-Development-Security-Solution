@@ -2,7 +2,7 @@
 import importlib
 import importlib.util
 
-INTERFACES = ("api", "offboarding_api")
+INTERFACES = ("api", "offboarding_api", "company_login_api")
 
 
 def replace_everywhere(monkeypatch, module, name: str, value) -> None:
