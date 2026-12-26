@@ -2,7 +2,7 @@
 from inspection_runtime import cli_support
 
 COMMANDS = {
-    "": ("asset_intake", "K01 资产清单与准入"),
+    "": ("asset_commands", "K01 资产清单与准入"),
 }
 
 
