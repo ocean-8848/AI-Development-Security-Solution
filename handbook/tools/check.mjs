@@ -588,7 +588,6 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   const known = new Set([...present, ...dirsOf(present)]), tops = new Set(tracked.filter(f => f.includes('/')).map(f => f.split('/')[0]));
   // Page → what it writes that is not a path of this repository. An exception is valid on that page only
   const NOT_HERE = [
-    ['CLAUDE.md', 'tools/src/adss'],                                // the old layout, which section 0 tells about
     ['CLAUDE.md', 'handbook/products/P01'],                         // short for the pages P01 to P06
     ['docs/research/notes-products-pentest.md', 'docs/safety.md'],  // a file of another project
     ['docs/research/notes-gateway-and-accounts.md', './logs'],      // the default folder of another project

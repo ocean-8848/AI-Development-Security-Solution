@@ -2,22 +2,18 @@
 
 本仓库有两部分：`handbook/` 是安全方案和产品说明，`tools/` 是产品的 MVP（命令 `adss`，演示级别）。第一次来先读根目录的 `README.md`。这些规则来自本项目真实发生过的返工。人和 Agent 都适用。
 
-## 0. 工具目录正在换布局，先读这一节
+## 0. 工具的布局
 
-`tools/` 正在从一个包（`tools/src/adss/`，命令 `adss`）拆成 20 个可以单独安装的工具。新布局在分支 `improve/premortem-hardening`，即将合入 `main`。合入之前 `main` 上还是旧布局，但不要再按旧布局工作：
+`tools/` 有 20 个工具，每个能单独安装和运行。
 
-- 不在 `tools/src/adss/` 和 `tools/tests/test_*.py` 新增或修改文件。在旧布局上的改动每一处都要再手工移植一次，两边同时改会反复冲突。
-- 改 `tools/` 的工作从 `origin/improve/premortem-hardening` 开分支；合入之后从 `main` 开。只改 `handbook/` 的章节正文和 `handbook/radar/items.json` 不受影响。
-- 新布局：
-  - 工具在 `tools/packages/<工具>/`，各有自己的 `pyproject.toml`（`[tool.tool-map]` 写依赖和核心任务）、`src/` 和 `tests/`。每个工具能单独安装和运行。
-  - 公共框架在 `tools/frameworks/<框架>/`。工具只依赖框架，工具之间不互相导入。
-  - 跨工具的测试在 `tools/tests/{integration,contracts,architecture}/`。
-- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不再用作命令名，也不用 `gateplug`、`gwhooks` 这类缩写。旧名和新名的对照在 `tools/migration.json`。没有 `adss` 总命令，也不留旧命令的转发。
-- 完成之前除第 3 节的命令外，还要运行 `(cd handbook/tools && node check.selftest.mjs)` 和 `(cd tools && uv run python ci/check_isolation.py)`。后一条把每个工具装进空环境，运行它的核心任务和它自己的测试。
-- 已有的架构规则由 `tools/tests/architecture` 检查：写接口要知道是谁在操作；没有读完或看不懂的内容转人工，不算通过；每条检测规则有处置剧本。
+- 工具在 `tools/packages/<工具>/`，各有自己的 `pyproject.toml`、`src/` 和 `tests/`。`pyproject.toml` 的 `[tool.tool-map]` 写核心任务和需要其他工具的理由。
+- 公共框架在 `tools/frameworks/<框架>/`。框架不依赖工具。
+- 工具之间只有一条路：在自己的 `other_tools.py` 中调用对方的 `api.py`，并在 `pyproject.toml` 中声明是必需还是可选。其他位置不导入别的工具。
+- 跨工具的测试在 `tools/tests/{integration,contracts,architecture}/`。只测一个工具的测试放在这个工具的 `tests/`。
+- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不用作命令名，也不用 `gateplug`、`gwhooks` 这类缩写。没有总命令，也不留旧命令的转发。旧名和新名的对照在 `tools/migration.json`。
+- `tools/tests/architecture` 检查这些边界，也检查写接口要知道是谁在操作。它失败时先改产品代码；确实是例外时，写进测试的清单并说明理由。
+- 没有读完或看不懂的内容转人工，不算通过。每条检测规则有处置剧本。
 - 监测只用于安全：不做处罚流程和用途审查，不保存会话原文。MDM 指 Jamf 这类产品。
-
-本节在新布局合入 `main` 后改写为正式规则；届时第 1、2 节中写 `tools/src/adss/*.py`、`cli.py` 和 `gate.py` 的地方以新布局为准。
 
 ## 1. 每个事实只有一个来源
 
@@ -30,9 +26,11 @@
 | 事件等级的判定条件和响应时限 | 第 15 章 5.4 节 | T02 第 3 节的两栏 |
 | 控制属于哪个阶段 | 第 17 章清单的分组 | — |
 | 产品名称、做到的控制、风险和难点 | `handbook/products/P01`–`P06` 的产品小节 | 各章"落实控制的产品"、P00 目录 |
-| 模块对应哪个组件 | `tools/src/adss/*.py` 第一行的 K 编号 | `tools/README.md` 的组件表 |
+| 模块对应哪个组件 | `tools/packages/` 和 `tools/frameworks/` 中每个模块第一行的 K 编号 | `tools/README.md` 的组件表 |
+| 工具的用途、核心任务和依赖 | `tools/packages/<工具>/pyproject.toml` | `tools/README.md` 的工具表 |
+| 旧命令和旧文件对应的新位置 | `tools/migration.json` | `tools/README.md` 的迁移表 |
 | T、R、L、S 分级 | 第 01 章 4.2 节和第 5 节 | — |
-| 决策矩阵 | 第 07 章 4.0 节 | `gate.py` 和交互工具由人同步，`check.mjs` 比较 |
+| 决策矩阵 | 第 07 章 4.0 节 | `tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py` 和交互工具由人同步，`check.mjs` 比较 |
 | 实物图和结构图的图标 | `handbook/tools/figures.mjs`、`objects.mjs` | `handbook/figures/*.svg`，禁止手工修改 |
 | 治理的 12 层：风险、方案、参考的产品、三条线 | `handbook/tools/layers.mjs` | 第 01 章 2.2 节和 2.4 节的表、分层治理地图 |
 | 风险的根本原因、根本的办法和只能减轻的办法 | `handbook/tools/layers.mjs` 的 `ROOTS` | 第 01 章 3.4 节 |
@@ -62,8 +60,10 @@ P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只�
 
 **增加一个组件**
 1. 在 `docs/research/components.md` 写参考产品和不采用的部分。
-2. 写 `tools/src/adss/<模块>.py`：第一行写 K 编号；`register(sub)` 注册命令；在 `cli.py` 的 `COMPONENTS` 中加入模块名。测试要有应该通过和应该失败的样本。
-3. 在 P01–P06 写产品小节，在 P00 目录、第 19 章第 10 节矩阵和 P09 各加一行。
+2. 先找能放进去的工具，在它的 `src/` 中加模块。用途和已有的 20 个工具都不同时，才新建 `tools/packages/<工具>/`，并加进 `tools/pyproject.toml` 的依赖和来源。
+3. 模块第一行写 K 编号；`register(sub)` 注册命令；在这个工具的 `cli.py` 的 `COMMANDS` 中加一行。测试要有应该通过和应该失败的样本。
+4. 命令的参数有意改变时，运行 `(cd tools && uv run python tests/contracts/command_shape.py)` 重新记录，并在差异中确认只有这次的改动。
+5. 在 P01–P06 写产品小节，在 P00 目录、第 19 章第 10 节矩阵和 P09 各加一行。
 
 **声明产品做到一条控制**
 1. 必须有一个会失败的测试：去掉功能，测试就不通过。
@@ -88,10 +88,12 @@ P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只�
 ## 3. 完成之前
 
 ```bash
-(cd handbook/tools && node figures.mjs && node sync.mjs && node build.mjs && node check.mjs)
+(cd handbook/tools && node figures.mjs && node sync.mjs && node build.mjs && node check.mjs && node check.selftest.mjs)
 (cd tools && uv run pytest -q)
+(cd tools && uv run python ci/check_isolation.py)
 ```
 
+- 最后一条把每个工具装进空环境，运行它的核心任务和它自己的测试。
 - 第一次构建前，在 `handbook/tools` 运行 `npm ci`。
 - 改了页面或图时，在浏览器中打开 `handbook/dist/index.html` 检查。
 - 给 `check.mjs` 增加规则时，先造一个应该失败的样本，确认它真的失败。
