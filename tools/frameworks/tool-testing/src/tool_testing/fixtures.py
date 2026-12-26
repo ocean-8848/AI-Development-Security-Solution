@@ -27,6 +27,8 @@ def isolated(tmp_path, monkeypatch):
         from . import people
         monkeypatch.setattr(people.reviewers, "_somebody_here", lambda roles: people.really_here(roles) or "operator")
         monkeypatch.setattr(people.reviewers, "_logins", {})
+    if importlib.util.find_spec("development_review"):  # no test waits for a model that is busy
+        monkeypatch.setattr(importlib.import_module("development_review.model_patience"), "_sleep", lambda s: None)
 
 
 @pytest.fixture

@@ -17,7 +17,7 @@ CHECKS = [
     f"component-trust scan {S}/benign/changelog --llm off", f"component-trust scan {S}/malicious/hidden-unicode --llm off", f"component-trust scan {S}/benign --llm off",
     f"configuration-checks deployment {S}/deploy/good", f"configuration-checks deployment {S}/deploy/bad", f"configuration-checks workflow {S}/workflow", f"configuration-checks cloud-development {S}/cloud",
     f"configuration-checks model-gateway {S}/gateway", "configuration-checks runtime", "configuration-checks client-access check --gateway https://gw.example",
-    f"credential-management app-check {S}/appkeys/bad", "credential-management audit", f"development-review prototype {S}/proto", "development-review changes HEAD HEAD --repo {repo}",
+    f"credential-management app-check {S}/appkeys/bad", "credential-management audit", f"development-review prototype {S}/proto", "development-review changes HEAD~1 HEAD --repo {repo}",
     "agent-assessment admission {tools}/examples/external-agent.yaml",
 ]
 
@@ -35,6 +35,9 @@ def repo(tmp_path):
     folder = tmp_path / "repo"
     subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "init.defaultBranch=main", "init", "-q", folder], check=True)
     subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"], cwd=folder, check=True)
+    (folder / "notes.md").write_text("one line\n")  # without a change there is nothing to check, and no result
+    subprocess.run(["git", "add", "."], cwd=folder, check=True)
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "y"], cwd=folder, check=True)
     return folder
 
 

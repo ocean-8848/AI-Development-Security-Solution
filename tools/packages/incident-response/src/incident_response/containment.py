@@ -13,7 +13,8 @@ import yaml
 
 from human_approval import reviewers
 from execution_control.agent_stop import StopControl
-from inspection_runtime.data_types import home, printable
+from inspection_runtime import state_files
+from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import Audit, canonical, db, emit, new_id, now_iso, rows
 from inspection_runtime.tool_links import MissingTool
 from . import event_detection
@@ -27,9 +28,14 @@ ROLES = ("security", "admin")
 
 
 def load(path: Path | None = None) -> dict:
-    """A playbook without a step that stops something would report a containment that never happened, so it is refused."""
+    """A playbook without a step that stops something would report a containment that never happened, so it is refused. A review (`kind: review`) stops nothing
+    and never has a case: it says what to look at, how to judge it, and when the alert can be closed."""
     books = yaml.safe_load((path or Path(__file__).parent / "resources/containment_playbooks.yaml").read_text("utf-8"))
     for name, book in books.items():
+        if book.get("kind") == "review":
+            if "steps" in book or not book.get("look") or not isinstance(book["look"], list) or not book.get("normal") or not book.get("close_when") or book.get("attack", "contain-agent") not in books:
+                raise ValueError(f"复核剧本 {name} 无效：要有 look、normal 和 close_when，不能有 steps；attack 是另一个剧本的名称")
+            continue
         for s in book["steps"]:
             if ("manual" in s) == ("do" in s) or s.get("do", "snapshot") not in ACTIONS or not isinstance(s.get("containment", False), bool):
                 raise ValueError(f"剧本 {name} 的步骤无效：{s}")
@@ -110,9 +116,7 @@ def _snapshot(case: str, **_):
     keys = {v for v in json.loads(r["params"]).values() if v}
     ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source", "key", "task", "server") if e.get(k)}
           or keys & {printable(str(x)) for k in ("changed", "unregistered") for x in e.get(k) or []}]
-    p = home() / "cases"
-    p.mkdir(exist_ok=True, mode=0o700)
-    (p / f"{case}.jsonl").write_text("\n".join(map(canonical, ev)), "utf-8")
+    state_files.write("\n".join(map(canonical, ev)), "cases", f"{case}.jsonl")
     return f"已保存 {len(ev)} 条相关记录", None
 
 
@@ -190,7 +194,7 @@ CHECKS = {"block_keys": _keys_dead, "kill_agent": _agent_stopped, "revoke_identi
 def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
-    return {"agent": pick("agent"), "session": pick("session"), "user": pick("user") or pick("subject"), "model": pick("model"), "component": pick("object"),
+    return {**{k: pick(k) for k in ("project", "mr", "device", "source", "case", "subject")}, "alert": alert.get("id", ""), "agent": pick("agent"), "session": pick("session"), "user": pick("user") or pick("subject"), "model": pick("model"), "component": pick("object"),
             "target": pick("source") or pick("doc"), "key": pick("key"), "task": pick("task")}
 
 
@@ -201,11 +205,31 @@ def _in_registry(name: str) -> bool:
         return False
 
 
+def book_of(alert: dict) -> str:
+    """The playbook of an alert, never none: an alert of an older version or of a rule file of the company can name one that is not here."""
+    books, rule = load(), next((r for r in event_detection.load() if r["id"] == alert["rule"]), {})
+    return next((x for x in (alert["playbook"], rule.get("playbook")) if x in books), event_detection.GENERAL)
+
+
+def is_review(name: str) -> bool:
+    return load().get(name, {}).get("kind") == "review"
+
+
+def _review(book: dict) -> list[str]:
+    return [*(f"看：{x}" for x in book["look"]), f"判断标准：{book['normal']}",
+            f"结论是正常：incident-response detection close {{alert}} --by <自己的编号> --verdict benign --note <原因>",
+            f"结论是需要改进：incident-response detection improve {{alert}} --by <自己的编号> --owner <负责人> --action <要改什么>",
+            *([f"发现攻击或正在造成损失：incident-response containment start {book['attack']} --alert {{alert}} --by <自己的编号>"] if book.get("attack") else []),
+            f"关闭条件：{book['close_when']}"]
+
+
 def plan(name: str, params: dict) -> list[dict]:
     """The steps with their values. A step whose value is unknown, or that cannot work on this object, becomes a manual step."""
     book = load().get(name)
     if not book:
         raise ValueError(f"没有这个剧本：{name}")
+    if book.get("kind") == "review":
+        book = {"steps": [{"manual": x} for x in _review(book)]}
     out = []
     for s in book["steps"]:
         must = {"containment": True} if s.get("containment") else {}
@@ -226,6 +250,8 @@ def run(name: str, params: dict, by: str, alert: str = "") -> str:
     """The caller has authenticated `by`. A step that fails does not stop the others: containment goes on."""
     if reviewers.require(by, "处置")["role"] not in ROLES:
         raise ValueError("只有安全人员可以执行处置")
+    if is_review(name):
+        raise ValueError(f"{name} 是复核，没有要停用的对象" + (f"。运行 incident-response containment plan {alert}，照它的步骤写结论" if alert else ""))
     if alert:
         event_detection.get(alert)  # an unknown alert stops here, before anything is switched off
     steps, case = plan(name, params), new_id("CASE")
@@ -345,9 +371,7 @@ def finish(case: str, n: int, by: str, note: str) -> dict:
 def respond(alert_id: str, by: str) -> str:
     reviewers.require(by, "执行处置", *ROLES)
     a = event_detection.get(alert_id)
-    if not a["playbook"]:
-        raise ValueError("这类告警没有剧本，需要人工处理")
-    return run(a["playbook"], params_of(a), by, alert_id)
+    return run(book_of(a), params_of(a), by, alert_id)
 
 
 def undo(case: str, by: str) -> list[str]:
@@ -429,7 +453,7 @@ def arguments(p) -> None:
     x = s.add_parser("run")
     x.add_argument("alert"), x.add_argument("--by", required=True)
     x = s.add_parser("start", help="没有告警时，由安全人员直接启动剧本")
-    x.add_argument("playbook", choices=list(load()))
+    x.add_argument("playbook", choices=[k for k, b in load().items() if b.get("kind") != "review"])
     x.add_argument("params", nargs="*", metavar="名称=值", help="例如 target=wiki；写了 --alert 时，没有写的从告警中取")
     x.add_argument("--alert", default="", help="这次处置回应哪一条告警")
     x.add_argument("--by", required=True)
@@ -460,8 +484,12 @@ def arguments(p) -> None:
     def go(a) -> int:
         if a.action == "plan":
             al = event_detection.get(a.alert)
-            for i, x in enumerate(plan(al["playbook"], params_of(al)), 1):
-                print(f"  {i}. {'【必要止损】' if x.get('containment') else ''}" + (f"自动：{x['do']} {x['with']}" if "do" in x else f"人工：{x['manual']}"))
+            name = book_of(al)
+            print(f"{event_detection.explain(al).rpartition('下一步：')[0]}\n剧本：{load()[name]['title']}" + ("（复核，不停用任何对象）" if is_review(name) else ""))
+            for i, x in enumerate(plan(name, params_of(al)), 1):
+                print(f"  {i}. {'【必要止损】' if x.get('containment') else ''}" + (f"自动：{x['do']} {x['with']}" if "do" in x else x["manual"] if is_review(name) else f"人工：{x['manual']}"))
+            if not is_review(name):
+                print(f"执行：incident-response containment run {a.alert} --by <自己的编号>")
         elif a.action == "run":
             reviewers.login(a.by)
             return steps(respond(a.alert, a.by))

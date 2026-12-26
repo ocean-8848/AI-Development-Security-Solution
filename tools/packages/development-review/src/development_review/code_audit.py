@@ -181,7 +181,7 @@ def _completion(c, aid: str) -> dict:
 GAP_ROLES = ("security", "business", "admin")
 
 
-def accept_gaps(aid: str, person: str, note: str) -> list[str]:
+def accept_gaps(aid: str, person: str, note: str, change: str = "") -> list[str]:
     """Somebody answers for what an incomplete audit did not check. The report stays incomplete, and another person signs it (AUD-09)."""
     reviewers.require(person, "接受审计缺口（AUD-09）", *GAP_ROLES)
     if not note.strip():
@@ -195,7 +195,7 @@ def accept_gaps(aid: str, person: str, note: str) -> list[str]:
         if not (missing := json.loads(done["open"])):
             raise ValueError("这次审计没有缺口需要接受")
         c.execute("UPDATE audit_completion SET accepted_by=?, note=?, at=? WHERE audit=?", (person, note, time.time(), aid))
-    reviewers.record_approval("audit_gaps", aid, person, "audit", gaps=missing, note=note)
+    reviewers.record_approval("audit_gaps", aid, person, "audit", change, gaps=missing, note=note)
     return missing
 
 
@@ -263,7 +263,7 @@ def arguments(p) -> None:
     x = s.add_parser("sign")
     x.add_argument("id"), x.add_argument("--by", required=True)
     x = s.add_parser("accept-gaps", help="接受没有完成的部分；报告仍然标为不完整，由另一个人签字")
-    x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True, help="为什么可以接受，或者怎样人工补审")
+    x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True, help="为什么可以接受，或者怎样人工补审"), reviewers.change_option(x)
     s.add_parser("show").add_argument("id")
 
     def go(a) -> int:
@@ -287,7 +287,7 @@ def arguments(p) -> None:
             for g in get(a.id)["open"]:
                 print("  [没有完成]", g)
             reviewers.login(a.by)
-            accept_gaps(a.id, a.by, a.note)
+            accept_gaps(a.id, a.by, a.note, a.change)
         else:
             print(json.dumps(get(a.id), ensure_ascii=False, indent=2))
         return 0

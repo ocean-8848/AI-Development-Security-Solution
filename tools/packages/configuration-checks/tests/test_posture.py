@@ -336,3 +336,17 @@ def test_what_the_hook_does_when_it_fails_is_part_of_the_managed_settings(tmp_pa
     f.write_text(yaml.safe_dump(d | {"hook_on_fault": "allow"}, allow_unicode=True), "utf-8")
     with pytest.raises(ValueError, match="hook_on_fault"):
         managed_baseline.load(f)
+
+
+def test_the_managed_settings_say_where_the_events_of_the_hook_go(tmp_path):
+    import yaml
+    from configuration_checks import managed_baseline
+    from tool_testing.places import TOOLS
+    d, f = yaml.safe_load((TOOLS / "examples/baseline.yaml").read_text("utf-8")), tmp_path / "b.yaml"
+    assert "RESULT_OUTLET" not in managed_baseline.claude(managed_baseline.load(TOOLS / "examples/baseline.yaml"))["env"]
+    f.write_text(yaml.safe_dump(d | {"result_outlet": "/etc/adss/result-outlet.yaml"}, allow_unicode=True), "utf-8")
+    assert managed_baseline.claude(managed_baseline.load(f))["env"]["RESULT_OUTLET"] == "/etc/adss/result-outlet.yaml"
+    for bad in ("outlet.yaml", "~/outlet.yaml", 7):
+        f.write_text(yaml.safe_dump(d | {"result_outlet": bad}, allow_unicode=True), "utf-8")
+        with pytest.raises(ValueError, match="绝对路径"):
+            managed_baseline.load(f)

@@ -13,6 +13,7 @@ RULES = {r["id"]: r for r in (RULES if isinstance(RULES, list) else RULES["rules
 WEEKLY = ("UC-25", "UC-31")
 ORDINARY = {
     "asset": "the normal way of an asset; a gap in it is a `risk`", "audit_report": "the normal end of an audit; a gap in it is `audit_gaps`", "component": "the normal way into the registry",
+    "document_release": "to read a document in quarantine is the check, and the daily work of a security reviewer. UC-50 sees the same one again and again", "source_release": "the same for a source",
     "verified_request": "called back over the registered number", "handover": "work goes to the next owner", "elevation": "asked for by one person, given by another, ends by itself",
     "tool_call": "the confirmation that a rule asks for", "tool_list": "a new list of tools was read", "triage_level": "set for a rule after a trial, not for one case",
     "intent_timeline": "two people looked at one person's timeline, and the log names them", "insight_reveal": "two people looked at one case", "payment_address": "the finance team keeps its list",

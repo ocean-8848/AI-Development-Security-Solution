@@ -162,7 +162,7 @@ def test_the_review_of_a_merge_request_in_the_image_uses_the_company_rule(compan
     r, commit, _ = repo
     commit({"pay.py": BAD})
     monkeypatch.delenv("ADSS_STANDARD", raising=False)
-    for has, code in ((company, 2), (None, 0)):
+    for has, code in ((company, 2), (None, 1)):
         etc = image_folder(has, tmp_path / str(bool(has)))
         monkeypatch.setattr(coding_rules, "MANAGED", {"darwin": str(etc), "linux": str(etc)})
         assert start("development-review", "merge-request", "run", "main", "--repo", r, "--no-ai", "--out", tmp_path / "out") == code

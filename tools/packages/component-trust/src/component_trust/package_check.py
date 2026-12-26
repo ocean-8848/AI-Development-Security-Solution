@@ -121,7 +121,7 @@ def refuse(eco: str, name: str, version: str | None, reason: str, person: str | 
         emit("package_refused", "registry", package=package, version=version or ANY, person=person)
 
 
-def accept(eco: str, name: str, version: str | None, person: str | None, days: int, digest: str = "") -> str:
+def accept(eco: str, name: str, version: str | None, person: str | None, days: int, digest: str = "", change: str = "") -> str:
     """A person at a terminal suspends a refusal, or lets one content through that needs a review, for a limited time. What the scan refused stays refused."""
     reviewers.require(person, "放行包", *ROLES)
     if not 1 <= days <= ACCEPT_DAYS:
@@ -138,7 +138,7 @@ def accept(eco: str, name: str, version: str | None, person: str | None, days: i
         raise RuntimeError("没有确认，结论不变")
     with db(SCHEMA) as con:
         con.execute("INSERT OR REPLACE INTO package_acceptances VALUES(?,?,?,?,?,?)", (package, version or ANY, ANY if no else digest, person, time.time() + days * 86400, time.time()))
-        reviewers.record_approval("package", f"{package}@{version or ANY}", person, "registry", digest=digest, days=days)
+        reviewers.record_approval("package", f"{package}@{version or ANY}", person, "registry", change, digest=digest, days=days)
     return lookup(eco, name, version, digest)["state"]
 
 
@@ -179,7 +179,7 @@ def arguments(p) -> None:
     x.add_argument("--by", required=True, metavar="PERSON")
     x = s.add_parser("accept", help="由人在终端暂停一条禁用，或放行一份需要评审的内容，到期后失效")
     x.add_argument("ref"), x.add_argument("--by", required=True, metavar="PERSON")
-    x.add_argument("--days", type=int, required=True, help=f"有效天数，最多 {ACCEPT_DAYS}"), x.add_argument("--digest", default="", metavar="SHA256", help="放行的内容，见 package check 的结果")
+    x.add_argument("--days", type=int, required=True, help=f"有效天数，最多 {ACCEPT_DAYS}"), x.add_argument("--digest", default="", metavar="SHA256", help="放行的内容，见 package check 的结果"), reviewers.change_option(x)
     s.add_parser("list", help="列出全部结论")
 
     def run(a) -> int:
@@ -195,7 +195,7 @@ def arguments(p) -> None:
             return 0
         if a.action == "accept":
             reviewers.login(a.by)
-            print(ICON[accept(eco, name, version, a.by, a.days, a.digest)])
+            print(ICON[accept(eco, name, version, a.by, a.days, a.digest, a.change)])
             return 0
         try:
             r = check(eco, name, version or "", a.llm) if a.action == "check" else lookup(eco, name, version, a.digest, a.source.rstrip("/"))

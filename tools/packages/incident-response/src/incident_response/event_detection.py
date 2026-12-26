@@ -11,38 +11,57 @@ from pathlib import Path
 import yaml
 
 from human_approval import reviewers
+from conversation_records.conversation_sessions import pseudonym
+from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
-from inspection_runtime.state_store import Audit, canonical, db, emit, joined, rows, sha, timestamp, today
+from inspection_runtime.state_store import Audit, canonical, db, emit, joined, new_id, rows, sha, timestamp, today
 from inspection_runtime.tool_links import MissingTool
 from . import violation_cases
 from .other_tools import assets
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL);
-CREATE TABLE IF NOT EXISTS alert_assets(alert TEXT, asset TEXT, since REAL, state TEXT, fix TEXT, evidence TEXT, person TEXT, at REAL, PRIMARY KEY(alert, asset));"""
+CREATE TABLE IF NOT EXISTS alert_assets(alert TEXT, asset TEXT, since REAL, state TEXT, fix TEXT, evidence TEXT, person TEXT, at REAL, PRIMARY KEY(alert, asset));
+CREATE TABLE IF NOT EXISTS improvements(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, action TEXT, owner TEXT, due REAL, state TEXT, person TEXT, evidence TEXT, at REAL);"""
 SETTLED = ("已销账", "已停用")
 # What a person still has to work on. "partial": a containment step failed. "waiting": a manual step is not done. The other states are
 # "handled" (every step of the playbook is done), "closed" and "auto_closed" (somebody wrote a conclusion).
 HISTORY = 30 * 86400
 UNRESOLVED = ("open", "partial", "waiting")
 _RANK = ["low", "medium", "high", "critical"]
+LIMITS = {"count", "limit", "window", "factor", "floor", "history", "ratio"}  # what a company can set without its own rule file
+GENERAL = "review-general"  # the playbook of an alert whose rule names none
+TOGETHER = "；"              # between the groups of an alert for one cause
 TYPES = {"match", "count", "distinct", "sum", "sequence", "spike", "new_value", "unregistered_model", "silence"}
 
 
-def load(path: Path | None = None) -> list[dict]:
+def load(path: Path | None = None, limits: Path | None = None) -> list[dict]:
+    """`limits`: a file of the company with other thresholds, {UC-25: {count: 15}}. The limits that come with the product were tried on a sample, not on real data."""
     rs = yaml.safe_load((path or Path(__file__).parent / "resources/event_detection_rules.yaml").read_text("utf-8"))
     for r in rs:
         if r.get("type") not in TYPES or not r.get("id"):
             raise ValueError(f"检测规则无效：{r.get('id')}")
-        ext = r.get("external", [])
-        if not isinstance(ext, list) or not all(isinstance(x, str) and x for x in ext):
-            raise ValueError(f"检测规则无效：{r['id']} 的 external 必须是事件名列表")
+        for k in ("external", "relayed"):
+            ext = r.get(k, [])
+            if not isinstance(ext, list) or not all(isinstance(x, str) and x for x in ext):
+                raise ValueError(f"检测规则无效：{r['id']} 的 {k} 必须是事件名列表")
+    if limits:
+        own, known = config_files.mapping(limits), {r["id"]: r for r in rs}
+        for uc, x in own.items():
+            if uc not in known or not isinstance(x, dict) or not x or set(x) - (LIMITS & set(known[uc])) or not all(type(v) in (int, float) and v > 0 for v in x.values()):
+                raise ValueError(f"{limits}：{uc} 无效。写已有的规则编号，每个值是大于 0 的数，并且规则本身有这一项{'：' + '、'.join(sorted(LIMITS & set(known[uc]))) if uc in known else ''}")
+            known[uc].update(x)
     return rs
 
 
 def external_events(rule_file: Path | None = None) -> set[str]:
     """Event names that `detection ingest` may write: the ones a rule says come from outside. Everything else is ours to write."""
     return {x for r in load(rule_file) for x in r.get("external", [])}
+
+
+def relayed_events(rule_file: Path | None = None) -> set[str]:
+    """Events that our own tool wrote on another computer, such as the hook of a developer. They come only inside an envelope of the result outlet, and only the rules that name them under `relayed` read them."""
+    return {x for r in load(rule_file) for x in r.get("relayed", [])}
 
 
 def _one(want, have, event: dict) -> bool:
@@ -86,22 +105,34 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
     t, out = rule["type"], []
     if t != "silence":
         # Events from `detection ingest` are not written by our components: they must not match or teach a rule that trusts our
-        # own fields, such as the UC-06 baseline of known hosts. A rule reads only the outside events it names in `external`.
-        ext = set(rule.get("external", []))
+        # own fields, such as the UC-06 baseline of known hosts. A rule reads only the outside events it names in `external` or `relayed`.
+        ext = {*rule.get("external", []), *rule.get("relayed", [])}
         events = [e for e in events if e.get("component") != "external" or e.get("event") in ext]
-    if each := rule.get("each"):
+    if (each := rule.get("each")) and rule.get("merge"):
+        whole = {}  # each part -> its event
+        for e in (e for e in events if matches(rule["where"], e)):  # a part does not have the other fields any more
+            whole.update({id(x): (x, e) for x in _apart(e, each)})
+        found = evaluate({k: v for k, v in rule.items() if k not in ("each", "merge")} | {"where": {}}, [x for x, _ in whole.values()], now)
+        return _one_cause([(g, [whole[id(x)][1] for x in ev]) for g, ev in found])
+    if each:
         events = [x for e in events for x in _apart(e, each)]
     if t == "silence":
-        day, per = 86400, defaultdict(lambda: [0, 0])
+        day, per = 86400, defaultdict(lambda: [0, 0, 0, False])  # today, the seven days before, the same day a week ago, and whether the source is older than that
         for e in events:
             age = now - _ts(e)
             if 0 <= age < day:
                 per[e.get("component", "gate")][0] += 1
-            elif age < 8 * day:
+            elif day <= age < 8 * day:
                 per[e.get("component", "gate")][1] += 1
+            if 7 * day <= age < 8 * day:
+                per[e.get("component", "gate")][2] += 1
+            if age >= 8 * day:
+                per[e.get("component", "gate")][3] = True
         # A source with few events a day is quiet by nature, so it needs at least ten a day to count.
-        for c, (n, past) in per.items():
-            if (mean := past / 7) >= 10 and n < mean * rule["ratio"]:
+        # A day that was quiet a week ago too is a weekend, not a source that stopped.
+        for c, (n, past, same, old) in per.items():
+            low = lambda usual: n < usual * rule["ratio"]
+            if (mean := past / 7) >= 10 and low(mean) and (not old or same >= mean * rule["ratio"] or same >= 10 and low(same)):
                 out.append((c, [{"last_24h": n, "daily_mean": round(mean, 1)}]))
         return out
     if t == "sequence":
@@ -145,6 +176,18 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
     return out
 
 
+def _one_cause(found: list[tuple[str, list[dict]]]) -> list[tuple[str, list[dict]]]:
+    """Results that rest on the same events are one alert that names all their groups. Two results belong together when half the events of the smaller one are in the other."""
+    out: list[tuple[list[str], dict]] = []
+    for g, ev in found:
+        names, mine = [g], {id(e): e for e in ev}
+        for x in [x for x in out if 2 * len(x[1].keys() & mine.keys()) >= min(len(x[1]), len(mine))]:
+            names, mine = x[0] + names, x[1] | mine
+            out.remove(x)
+        out.append((names, mine))
+    return [(TOGETHER.join(sorted(set(names))), sorted(ev.values(), key=_ts)) for names, ev in out]
+
+
 def _unknown_model(model: str, e: dict) -> bool:
     """What the gateway found when it made the call. A review that is due since then is work for the owner (UC-24, `ai-asset-registry due`), not a call to an unknown
     model. A call from before the gateway wrote this counts only when nobody ever registered the model: today's approval says nothing about that day."""
@@ -185,8 +228,9 @@ def _bursts(rule: dict, es: list[dict]) -> list[list[dict]]:
 
 def _size(rule: dict, win: list[dict]) -> float:
     """What the rule compares with its limit: the events, the sum of a field, or its different values."""
-    if rule["type"] == "count":
-        return len(win)
+    if rule["type"] == "count":  # once_per: several events for the same change or case are one decision
+        once = [next((f"{k}|{x[k]}" for k in rule.get("once_per", ()) if x.get(k)), None) for x in win]
+        return once.count(None) + len(set(once) - {None})
     if rule["type"] == "sum":
         return sum(_field(x, rule["field"]) or 0 for x in win)
     values = [x.get(rule["field"]) for x in win]
@@ -198,43 +242,72 @@ def _group(rule: dict, e: dict) -> str:
     return "|".join(vals) if any(vals) else ""
 
 
-def ingest(text: str, rule_file: Path | None = None) -> int:
-    """Write outside events to the audit log as component "external". Only event names a rule lists under `external` are taken,
-    so an outside log cannot write egress, model_call or other events of our own components. The whole file is checked first:
-    one bad line and nothing is written."""
-    allowed, events = external_events(rule_file), []
-    for i, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
-            continue
+def read_outside(text: str, rule_file: Path | None = None) -> tuple[list[dict], dict[str, int]]:
+    """The events in a file from outside, and what was left out with the reason. A line is an event, or an envelope of the result outlet, which can hold several.
+    An event of its own must be one that a rule lists under `external`, so an outside log cannot write egress, model_call or other events of our own components: one bad line
+    and nothing is taken. An envelope brings what a rule lists under `relayed`; the rest in it is counted. A receiver can get the same envelope twice, so its number is kept and taken once."""
+    allowed, relayed, events, left, seen = external_events(rule_file), relayed_events(rule_file), [], defaultdict(int), None
+    lines = [(i, line) for i, line in enumerate(text.splitlines(), 1) if line.strip()]
+    if not lines:
+        raise ValueError("文件是空的，没有内容可检查，不能当作“没有事件”的依据。核对导出是否成功。确实没有事件时，这一次不用导入")
+    for i, line in lines:
         try:
             e = json.loads(line)
         except ValueError as x:
             raise ValueError(f"第 {i} 行不是有效的 JSON") from x
+        if isinstance(e, dict) and "envelope_version" in e:
+            inside = e.get("events", [])
+            if not isinstance(e.get("id"), str) or not e["id"] or not isinstance(inside, list) or not all(isinstance(x, dict) and isinstance(x.get("event"), str) for x in inside):
+                raise ValueError(f"第 {i} 行：检查结果的 id 或 events 无效")
+            seen = {x.get("envelope") for x in Audit().read() if x.get("component") == "external"} if seen is None else seen
+            if e["id"] in seen:
+                left["已经导入过"] += 1
+                continue
+            seen.add(e["id"])
+            take = [{**x, "envelope": e["id"]} for x in inside if x["event"] in relayed]
+            left["没有规则读取的事件"] += len(inside) - len(take)
+            left["没有事件的检查结果"] += not inside
+            events += take
+            continue
         if not isinstance(e, dict) or not isinstance(e.get("event"), str):
             raise ValueError(f"第 {i} 行没有 event")
         if e["event"] not in allowed:
             raise ValueError(f"第 {i} 行：事件 {e['event'][:60]!r} 不能导入，只能导入 {sorted(allowed)}")
         events.append(e)
+    return events, {k: n for k, n in left.items() if n}
+
+
+def take(events: list[dict]) -> int:
+    """Write them to the audit log as component "external", with the time of now."""
     for e in events:
-        emit(e.pop("event"), "external", **{k: v for k, v in e.items() if k not in ("time", "prev", "component")})
+        emit(e["event"], "external", **{k: v for k, v in e.items() if k not in ("event", "time", "prev", "component")})
     return len(events)
 
 
-def run(rule_file: Path | None = None, events: list[dict] | None = None, now: float | None = None) -> list[dict]:
+def ingest(text: str, rule_file: Path | None = None) -> int:
+    return take(read_outside(text, rule_file)[0])
+
+
+def run(rule_file: Path | None = None, events: list[dict] | None = None, now: float | None = None, limits: Path | None = None) -> list[dict]:
     """Evaluate all rules. Returns the new alerts. Running twice gives no duplicates."""
     audit = Audit()
     now = now or time.time()
     events = [(e, now - _ts(e)) for e in (audit.read() if events is None else events) if "time" in e]
     # A rule that counts over a quarter needs the events of a quarter
-    found = [(r, g, ev) for r in load(rule_file) for keep in [max(HISTORY, r.get("window", 0))] for g, ev in evaluate(r, [e for e, age in events if age < keep], now)]
+    found = [(r, g, ev) for r in load(rule_file, limits) for keep in [max(HISTORY, r.get("window", 0))] for g, ev in evaluate(r, [e for e, age in events if age < keep], now)]
     n, bad = audit.verify()
     if bad:
-        found.append(({"id": "UC-00", "title": "审计日志被修改", "severity": "critical"}, f"第 {bad} 条", [{"line": bad}]))
+        found.append(({"id": "UC-00", "title": "审计日志被修改", "severity": "critical", "playbook": "review-log"}, f"第 {bad} 条", [{"line": bad}]))
     new = []
     with db(SCHEMA) as c:
         for r, g, ev in found:
             a = as_alert(r, g, ev, now)
             old = c.execute("SELECT * FROM alerts WHERE id=?", (a["id"],)).fetchone()
+            if r.get("type") == "silence" and (same := c.execute(f"SELECT * FROM alerts WHERE rule=? AND grp=? AND state IN ({','.join('?' * len(UNRESOLVED))})", (a["rule"], g, *UNRESOLVED)).fetchone()):
+                old, a["id"], a["count"] = same, same["id"], same["count"] + (a["last"] > same["last"])  # still silent: the same alert, and for how many days
+            elif r.get("merge") and (same := _same_cause(c, a)):  # it had fewer groups when it was found
+                old, a["id"] = same, same["id"]
+                c.execute("UPDATE alerts SET grp=? WHERE id=?", (a["grp"], a["id"]))
             if not old:
                 c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')",
                           (*(a[k] for k in ("id", "rule", "title", "severity", "grp", "first", "last", "count")), canonical(a["evidence"]), a["playbook"]))
@@ -250,10 +323,17 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
                     c.execute("UPDATE alerts SET state='open', severity=?, note=?, evidence=? WHERE id=?",
                               (max(old["severity"], a["severity"], key=_RANK.index), f"{old['note']}（{old['state']}之后又有 {len(later)} 条新事件，重新打开）",
                                canonical(_short(later)), a["id"]))
-            new.append({"id": a["id"], "rule": a["rule"], "title": a["title"], "severity": a["severity"], "group": g, "count": a["count"], "reopened": bool(old)})
+            new.append({"id": a["id"], "rule": a["rule"], "title": a["title"], "severity": a["severity"], "group": g, "count": a["count"], "reopened": bool(old), "text": explain({**a, "state": "open", "note": ""})})
     for a in new:
         emit("alert", "siem", id=a["id"], rule=a["rule"], severity=a["severity"], group=a["group"], reopened=a["reopened"])
     return new
+
+
+def _same_cause(c, a: dict):
+    """The stored alert of the same rule that has one of these groups and an event in the same time."""
+    mine = set(a["grp"].split(TOGETHER))
+    return next((x for x in c.execute("SELECT * FROM alerts WHERE rule=? ORDER BY first", (a["rule"],)).fetchall()
+                 if mine & set(x["grp"].split(TOGETHER)) and x["first"] <= a["last"] and x["last"] >= a["first"]), None)
 
 
 def _short(ev: list[dict]) -> list[dict]:
@@ -270,7 +350,7 @@ def as_alert(r: dict, g: str, ev: list[dict], now: float) -> dict:
     first = ev[0].get("time", today(now).isoformat())
     return {"id": "AL-" + sha(canonical([r["id"], g, first]))[:8], "rule": r["id"], "title": r["title"], "severity": _severity(r, ev), "grp": g,
             "first": first, "last": ev[-1].get("time", first), "count": len(ev), "evidence": _short(ev),
-            "playbook": r["each"][ev[0]["finding"]] if r.get("each") else r.get("playbook", "")}
+            "playbook": (r["each"][ev[0]["finding"]] if r.get("each") and not r.get("merge") else r.get("playbook", "")) or GENERAL}
 
 
 def alerts(state: str | None = None) -> list[dict]:
@@ -283,6 +363,87 @@ def get(aid: str) -> dict:
     if a := next((x for x in alerts() if x["id"] == aid), None):
         return a | {"assets": affected(aid)}
     raise ValueError(f"没有这条告警：{aid}")
+
+
+# What an alert says to the person who gets it: what happened, who is involved, and one command.
+
+PEOPLE = ("user", "approver", "account", "approver_team", "author", "person")
+NAMES = {"agent": "Agent", "session": "会话", "user": "用户", "approver": "批准人", "approver_team": "批准人的团队", "account": "本机账号", "device": "设备", "project": "项目", "mr": "合并请求", "model": "模型",
+         "subject": "对象", "object": "对象", "source": "来源", "key": "密钥", "task": "任务", "app": "应用", "customer": "客户", "scenario": "场景", "doc": "文档", "case": "案件", "sink": "出口", "rule": "检查项",
+         "team": "团队", "reason": "原因", "reason_code": "原因代码", "missing_check": "缺少的检查", "control": "控制", "cause": "原因", "changed": "被修改的组件", "unregistered": "未登记的组件", "server": "未登记的服务",
+         "asset": "资产", "day": "日期", "about": "被申诉的判定"}
+CAUSES = {"model": "模型暂时不可用", "setup": "没有设置模型", "change": "改动太大或读不完"}
+
+
+def _masked(name: str, value: object) -> str:
+    text = printable(str(value), 120)
+    return text if name not in PEOPLE or text.startswith("员工-") else pseudonym(text)
+
+
+def _about(alert: dict) -> str:
+    """The group of an alert in words. Its parts are read from an event, because a value can contain the sign between them."""
+    rule, last = next((r for r in load() if r["id"] == alert["rule"]), {}), (alert["evidence"] or [{}])[-1]
+    if rule.get("merge"):
+        return "、".join(f"{NAMES.get(f, f)} {_masked(f, v)}" for f, _, v in (g.partition("|") for g in alert["grp"].split(TOGETHER)))
+    named = []
+    for k in rule.get("group", []):
+        if k in ("event", "finding") or not last.get(k):
+            continue
+        name = str(last.get("finding") or k) if k == "object" else k
+        named.append(f"{NAMES.get(name, name)} {CAUSES.get(last[k], last[k]) if k == 'cause' else _masked(name, last[k])}")
+    if rule.get("type") == "new_value" and last.get(rule["field"]):
+        named.append(f"新的{'域名' if rule['field'] == 'host' else '网络'} {printable(str(last[rule['field']]), 120)}")
+    return "、".join(named) or printable(alert["grp"], 120)
+
+
+def involved(alert: dict) -> list[str]:
+    """The people whom the events name, as pseudonyms. Who they are stands in the evidence, for those who work on the alert."""
+    return list(dict.fromkeys(_masked(k, e[k]) for e in alert["evidence"] if isinstance(e, dict) for k in (*PEOPLE, "subject") if e.get(k) and isinstance(e[k], str) and (k != "subject" or e[k].startswith("员工-"))))
+
+
+def next_step(alert: dict) -> str:
+    """One command. A case that began is continued; else the plan is shown, which switches nothing off."""
+    if alert["state"] in ("partial", "waiting") and re.fullmatch(r"CASE-\w+", alert["note"]):
+        return f"incident-response containment show {alert['note']}"
+    return f"incident-response containment plan {alert['id']}"
+
+
+def explain(alert: dict) -> str:
+    who = involved(alert)
+    return (f"{alert['title']}：{_about(alert)}，{alert['count']} 次，最近一次 {alert['last'][:16].replace('T', ' ')} UTC。"
+            + (f"涉及 {'、'.join(who[:5])}{f' 等 {len(who)} 人' if len(who) > 5 else ''}" if who else "涉及的人：没有记录") + f"。下一步：{next_step(alert)}")
+
+
+# What a review of an alert leads to: the work was normal, or something has to be improved.
+
+def improve(aid: str, by: str, owner: str, action: str, days: int = 30) -> str:
+    """Closes the alert with a piece of work for somebody. Returns its number."""
+    reviewers.require(by, "生成改进事项")
+    if not action.strip() or not owner.strip() or days < 1:
+        raise ValueError("写明要改什么、谁负责和多少天内完成")
+    alert, iid = get(aid), new_id("IMP")
+    if alert["state"] not in UNRESOLVED:
+        raise ValueError(f"告警 {aid} 已经有结论")
+    _close(aid, by, f"需要改进：{iid} {printable(action, 300)}", "closed", "")
+    with db(SCHEMA) as c:
+        c.execute("INSERT INTO improvements VALUES(?,?,?,?,?,?,'open',?,'',?)", (iid, aid, alert["rule"], printable(action, 500), printable(owner, 80), time.time() + days * 86400, by, time.time()))
+    emit("improvement", "siem", id=iid, alert=aid, rule=alert["rule"], state="open", owner=owner, user=by)
+    return iid
+
+
+def improved(iid: str, by: str, evidence: str) -> None:
+    reviewers.require(by, "完成改进事项")
+    if not evidence.strip():
+        raise ValueError("写明改了什么，以及怎样确认有效")
+    with db(SCHEMA) as c:
+        if not c.execute("UPDATE improvements SET state='done', evidence=? WHERE id=? AND state='open'", (f"{by}：{printable(evidence, 500)}", iid)).rowcount:
+            raise ValueError(f"没有未完成的改进事项 {iid}")
+    emit("improvement", "siem", id=iid, state="done", user=by)
+
+
+def improvements(open_only: bool = True) -> list[dict]:
+    with db(SCHEMA) as c:
+        return rows(c.execute("SELECT * FROM improvements" + (" WHERE state='open'" if open_only else "") + " ORDER BY due"))
 
 
 # DET-17: an incident ends asset by asset. People name the assets that it affected; the alert stays open until each one is settled.
@@ -431,8 +592,15 @@ def otel(events: list[dict]) -> list[dict]:
 def arguments(p) -> None:
     s = p.add_subparsers(dest="action", required=True)
     x = s.add_parser("run", help="运行检测规则")
-    x.add_argument("--rules", type=Path)
+    x.add_argument("--rules", type=Path), x.add_argument("--limits", type=Path, metavar="文件", help="公司自己的阈值，例如 {UC-25: {count: 15}}。产品自带的阈值依据的是样本，不是真实数据")
     s.add_parser("alerts")
+    x = s.add_parser("improve", help="复核的结论是需要改进：关闭告警，并生成有负责人和期限的改进事项")
+    x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--owner", required=True, help="谁负责"), x.add_argument("--action", required=True, dest="what", help="要改什么")
+    x.add_argument("--days", type=int, default=30, help="多少天内完成")
+    x = s.add_parser("improvements", help="列出没有完成的改进事项")
+    x.add_argument("--all", action="store_true", help="也列出已经完成的")
+    x = s.add_parser("improved", help="一个改进事项已经完成")
+    x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--evidence", required=True, help="改了什么，怎样确认有效")
     s.add_parser("show").add_argument("id")
     x = s.add_parser("close")
     x.add_argument("id"), x.add_argument("--by", required=True), x.add_argument("--note", required=True)
@@ -442,21 +610,31 @@ def arguments(p) -> None:
     x = s.add_parser("settle", help="一个受影响的资产已经整改、验证并重新准入，或者已经停用")
     x.add_argument("id"), x.add_argument("asset"), x.add_argument("--by", required=True)
     x.add_argument("--fix", required=True, help="整改项"), x.add_argument("--evidence", required=True, help="验证结果和复测证据")
-    x = s.add_parser("ingest", help="导入外部事件（每行一个 JSON，需要 event 字段；只能是规则 external 中列出的事件）")
+    x = s.add_parser("ingest", help="导入外部事件（每行一个 JSON：一个事件，需要 event 字段，只能是规则 external 中列出的；或者结果出口送来的一份检查结果）")
     x.add_argument("file", type=Path)
     x.add_argument("--rules", type=Path)
     s.add_parser("otel", help="按 OpenTelemetry GenAI 约定导出")
 
     def go(a) -> int:
         if a.action == "run":
-            new = run(a.rules)
+            new = run(a.rules, limits=a.limits)
             for x in new:
-                print(f"🚨 {x['id']}  [{x['severity']}] {x['rule']} {x['title']}  {x['group']}  × {x['count']}{'  重新打开' if x['reopened'] else ''}")
+                print(f"🚨 {x['id']}  [{x['severity']}] {x['rule']} {x['text']}{'  重新打开' if x['reopened'] else ''}")
             print(f"{len(new)} 条新告警")
             return 1 if new else 0
         if a.action == "alerts":
             for x in alerts():
-                print(f"{x['id']}  {x['state']:<9}{x['severity']:<9}{x['rule']} {x['title']}  {x['grp']}")
+                print(f"{x['id']}  {x['state']:<9}{x['severity']:<9}{x['rule']} {explain(x) if x['state'] in UNRESOLVED else x['title'] + '。' + x['note']}")
+        elif a.action == "improve":
+            reviewers.login(a.by)
+            print(f"已生成改进事项 {improve(a.id, a.by, a.owner, a.what, a.days)}，告警 {a.id} 已关闭。完成后运行 incident-response detection improved <编号> --by <人员> --evidence <依据>")
+        elif a.action == "improvements":
+            for x in improvements(not a.all):
+                print(f"{x['id']}  {x['state']}  {x['rule']} {x['alert']}  负责人 {x['owner']}  期限 {time.strftime('%Y-%m-%d', time.gmtime(x['due']))}  {x['action']}")
+        elif a.action == "improved":
+            reviewers.login(a.by)
+            improved(a.id, a.by, a.evidence)
+            print(f"{a.id} 已完成")
         elif a.action == "show":
             print(json.dumps(get(a.id), ensure_ascii=False, indent=2))
         elif a.action == "close":
@@ -471,7 +649,8 @@ def arguments(p) -> None:
             for x in affected(a.id):
                 print(f"{x['state']}  {x['asset']}  {printable(x['fix'], 200)}")
         elif a.action == "ingest":
-            print(f"导入 {ingest(a.file.read_text('utf-8'), a.rules)} 条")
+            events, left = read_outside(a.file.read_text("utf-8"), a.rules)
+            print(f"导入 {take(events)} 条" + "".join(f"；{k} {n} 条，没有导入" for k, n in left.items()))
         else:
             for x in otel(Audit().read()):
                 print(json.dumps(x, ensure_ascii=False))

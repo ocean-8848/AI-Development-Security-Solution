@@ -40,13 +40,13 @@ def lock_put(key: str, value: dict) -> None:
     state_files.update(lambda text: json.dumps((json.loads(text) if text else {}) | {key: entry}, ensure_ascii=False, indent=2), "lock.json")
 
 
-def gate_verdict(report: Report, accept_risk: bool, name: str) -> str:
+def gate_verdict(report: Report, accept_risk: bool, name: str, change: str = "") -> str:
     """Return who lets it in: "scan", or the login name of the person who accepted the risk."""
     if report.verdict == Verdict.PASS:
         return "scan"
     if accept_risk and reviewers.human_confirms(name, f"⚠️  裁决为 {report.verdict.name}。你将接受这个风险。"):
         person = getpass.getuser()
-        reviewers.record_approval("install", name, person, "install", verdict=report.verdict.name, digest=report.digest)
+        reviewers.record_approval("install", name, person, "install", change, verdict=report.verdict.name, digest=report.digest)
         return person
     raise InstallError(f"裁决为 {report.verdict.name}，未安装。人工复核后，由本人在终端中加 --accept-risk 重新运行。")
 
@@ -84,7 +84,7 @@ def _checkout(source: str, work: Path) -> tuple[Path, str]:
     return target, commit
 
 
-def install_skill(source: str, client: str, scope: str, llm: str, accept_risk: bool, cwd: Path | None = None) -> Path:
+def install_skill(source: str, client: str, scope: str, llm: str, accept_risk: bool, cwd: Path | None = None, change: str = "") -> Path:
     with tempfile.TemporaryDirectory(prefix="adss-") as tmp:
         src, commit = _checkout(source, Path(tmp))
         if not (src / "SKILL.md").is_file():
@@ -105,7 +105,7 @@ def install_skill(source: str, client: str, scope: str, llm: str, accept_risk: b
                    [f"~ {f}" for f in files if f in before and before[f] != files[f]]
             print("与已登记版本的差异：" + (", ".join(printable(d) for d in diff) or "无"))
         show(report)
-        by = gate_verdict(report, accept_risk, name)
+        by = gate_verdict(report, accept_risk, name, change)
         if dest.exists() and not old:
             raise InstallError(f"目标已存在且不是由 adss 安装：{dest}")
         # Install the scanned copy, and prove that it is the scanned copy.
@@ -152,7 +152,7 @@ def scan_mcp(name: str, server: dict, llm: str) -> tuple[Report, dict]:
     return r, info
 
 
-def install_mcp(name: str, server: dict, client: str, scope: str, llm: str, accept_risk: bool) -> None:
+def install_mcp(name: str, server: dict, client: str, scope: str, llm: str, accept_risk: bool, change: str = "") -> None:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):  # a leading - would be read as an option of the client
         raise InstallError("Server 名称只允许字母、数字、- 和 _，并以字母或数字开头")
     if "url" in server:
@@ -163,7 +163,7 @@ def install_mcp(name: str, server: dict, client: str, scope: str, llm: str, acce
         raise InstallError("启动命令无效")
     report, info = scan_mcp(name, server, llm)
     show(report)
-    by = gate_verdict(report, accept_risk, name)
+    by = gate_verdict(report, accept_risk, name, change)
     if client == "claude":
         cmd = ["claude", "mcp", "add", "--scope", scope]
         cmd += ["--transport", "http", name, server["url"]] if "url" in server else [name, "--", server["command"], *server["args"]]
@@ -203,7 +203,7 @@ def arguments(p) -> None:
         x.add_argument("source" if what == "skill" else "name")
         x.add_argument("--client", choices=["claude", "codex"], default="claude")
         x.add_argument("--scope", choices=["user", "project"], default="user")
-        x.add_argument("--accept-risk", action="store_true", help="人工接受风险，只能在终端中使用")
+        x.add_argument("--accept-risk", action="store_true", help="人工接受风险，只能在终端中使用"), reviewers.change_option(x)
         llm_option(x)
         if what == "mcp":
             x.add_argument("--url")
@@ -212,12 +212,12 @@ def arguments(p) -> None:
     def go(a) -> int:
         try:
             if a.what == "skill":
-                print(f"已安装：{install_skill(a.source, a.client, a.scope, a.llm, a.accept_risk)}")
+                print(f"已安装：{install_skill(a.source, a.client, a.scope, a.llm, a.accept_risk, change=a.change)}")
                 return 0
             if bool(a.url) == bool(a.command):
                 raise InstallError("在 --url 和 -- <启动命令> 中选择一个")
             server = {"url": a.url} if a.url else {"command": a.command[0], "args": a.command[1:]}
-            install_mcp(a.name, server, a.client, a.scope, a.llm, a.accept_risk)
+            install_mcp(a.name, server, a.client, a.scope, a.llm, a.accept_risk, a.change)
             print(f"已安装：{a.name}")
             return 0
         except InstallError as e:

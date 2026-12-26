@@ -4,6 +4,7 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import platform
 import re
 import sys
 import traceback
@@ -16,7 +17,7 @@ from inspection_runtime.data_types import printable
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.shell_syntax import SHELLS, inline_code, segments, strip_wrappers
 from inspection_runtime import result_outlet
-from inspection_runtime.state_store import Audit, emit, new_id, today
+from inspection_runtime.state_store import Audit, emit, new_id, now_iso, today
 from security_policies import coding_rules, generated_code_inspection, instruction_files
 from security_policies.redaction import redact_sensitive
 from .other_tools import components
@@ -347,6 +348,13 @@ def after_write(event: dict) -> str | None:
     return coding_rules.message(d, found)
 
 
+def _hand_over(number: str, result: str, events: list[dict], findings: list[dict] = [], now: bool = False) -> None:
+    """The events of this computer for the company, by the outlet that RESULT_OUTLET names. Without one they stay here. A decision is only kept: it must not wait for a receiver, because
+    a client that gives up on the hook goes on without it. The start and the end of a turn and a dispute send what is kept."""
+    result_outlet.publish(lambda: result_outlet.envelope(number, "coding-agent-hooks", number, result, findings, covered=(),
+                                                         events=[{**e, "time": now_iso(), "device": platform.node()[:80]} for e in events]), now=now)
+
+
 def note_actions(event: dict) -> None:
     """Which place a command sends something to, or which data it deletes, with the Makefile, the scripts and the settings of git and rclone of this folder. A gateway cannot read those.
     It is written down and nothing is stopped. TOOL_CALL_NORMS names the file with the norms of the company; without it only what nobody can read is written down."""
@@ -354,11 +362,15 @@ def note_actions(event: dict) -> None:
         return
     from security_policies import repository_files, tool_call_intent
     norms = tool_call_intent.Norms.load(Path(name)) if (name := os.environ.get("TOOL_CALL_NORMS")) else None
-    for e in repository_files.seen("Bash", event.get("tool_input") or {}, Path(event.get("cwd") or "."), norms):
-        if e["finding"] in ("violation", "unclear"):
-            emit("tool_action", "hook", **e, account=getpass.getuser(), day=today().isoformat(), session=str(event.get("session_id", ""))[:80])
+    found = [{**e, "account": getpass.getuser(), "day": today().isoformat(), "session": str(event.get("session_id", ""))[:80]}
+             for e in repository_files.seen("Bash", event.get("tool_input") or {}, Path(event.get("cwd") or "."), norms) if e["finding"] in ("violation", "unclear")]
+    for e in found:
+        emit("tool_action", "hook", **e)
+    if found:
+        _hand_over(new_id("HA"), "review", [{"event": "tool_action", **e} for e in found])
 
 
+SEND_AT_ONCE = 20  # envelopes for each sink at the start of a session and at the end of a turn
 _SEEN = "CREATE TABLE IF NOT EXISTS hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))"
 
 
@@ -400,11 +412,14 @@ def main(client: str, llm: str) -> int:
         name = event.get("hook_event_name")
         if name == "SessionStart":
             if msg := session_start(Path(event.get("cwd") or ".")):
-                print(json.dumps({"systemMessage": msg, "hookSpecificOutput": {"hookEventName": name, "additionalContext": msg}}, ensure_ascii=False))
+                print(json.dumps({"systemMessage": msg, "hookSpecificOutput": {"hookEventName": name, "additionalContext": msg}}, ensure_ascii=False), flush=True)
+            result_outlet.catch_up(SEND_AT_ONCE)
             return 0
         if name in ("PostToolUse", "Stop"):
             if msg := (after_write if name == "PostToolUse" else before_stop)(event):
-                print(json.dumps({"decision": "block", "reason": "ADSS：" + msg}, ensure_ascii=False))
+                print(json.dumps({"decision": "block", "reason": "ADSS：" + msg}, ensure_ascii=False), flush=True)
+            if name == "Stop":
+                result_outlet.catch_up(SEND_AT_ONCE)
             return 0
         if name != "PreToolUse":
             return 0
@@ -421,9 +436,11 @@ def main(client: str, llm: str) -> int:
             reason += "\nCodex 不能在这里询问你，所以没有执行。让 Agent 把改动写成补丁文件或列出命令，由你看过后在自己的编辑器或终端中完成"
         number = new_id("HK")
         # The reason can hold a path or a title, never the command: that is what somebody works on
-        emit("hook_decision", "hook", id=number, decision=decision, tool=str(event.get("tool_name", ""))[:80], reasons=[printable(x, 160) for x in reason.split("\n")][:10],
-             client=client, session=str(event.get("session_id", ""))[:80])
-        reason += f"\n认为这是误报：在自己的终端中运行 coding-agent-hooks --dispute {number} --note <为什么>。安全团队会看到并修改规则，这一次不会自动放行"
+        said = {"id": number, "decision": decision, "tool": str(event.get("tool_name", ""))[:80], "reasons": [printable(x, 160) for x in reason.split("\n")][:10],
+                "client": client, "session": str(event.get("session_id", ""))[:80]}
+        emit("hook_decision", "hook", **said)
+        _hand_over(number, "reject" if decision == "deny" else "review", [{"event": "hook_decision", **said, "account": getpass.getuser()}])
+        reason += f"\n认为这是误报：在自己的终端中运行 coding-agent-hooks --dispute {number} --note <为什么>。由安全团队处理，这一次不会自动放行"
         print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": decision,
                                                  "permissionDecisionReason": "ADSS：" + reason}}, ensure_ascii=False))
         return 0
@@ -448,7 +465,9 @@ def _fault(e: Exception, client: str, name: str | None, mode: str) -> str:
     what = printable(f"{type(e).__name__}: {e}", 300)
     log = os.path.join(os.environ.get("ADSS_HOME") or str(Path.home() / ".adss"), "audit.jsonl")
     try:
-        emit("hook_fault", "hook", id=number, error=type(e).__name__, detail=printable(redact_sensitive(str(e))[0], 300), at=at, client=client, during=str(name or "")[:40], mode=mode, account=getpass.getuser())
+        said = {"id": number, "error": type(e).__name__, "detail": printable(redact_sensitive(str(e))[0], 300), "at": at, "client": client, "during": str(name or "")[:40], "mode": mode, "account": getpass.getuser()}
+        emit("hook_fault", "hook", **said)
+        _hand_over(number, "review", [{"event": "hook_fault", **said}])
         return f"{what}（{at}）。日志：{log}，编号 {number}"
     except Exception as x:  # noqa: BLE001 - a full disk must not hide the first error
         return f"{what}（{at}）。日志也写不进去：{log}，{type(x).__name__}"
@@ -486,22 +505,43 @@ def dispute(number: str, note: str) -> int:
         return 0
     about = str(next(iter(found.get("reasons") or []), "")).partition("：")[0]
     text = printable(redact_sensitive(note)[0], 300)
-    emit("hook_disputed", "hook", id=number, about=about, reasons=found.get("reasons"), decision=found.get("decision"), tool=found.get("tool"), note=text, account=getpass.getuser())
-    result_outlet.publish(lambda: result_outlet.envelope(number, "coding-agent-hooks", number, "review", [
+    said = {"id": number, "about": about, "reasons": found.get("reasons"), "decision": found.get("decision"), "tool": found.get("tool"), "note": text, "account": getpass.getuser()}
+    emit("hook_disputed", "hook", **said)
+    sent = f"{number}-D"  # the decision has the number itself, and a receiver drops the second envelope with one number
+    _hand_over(sent, "review", [{"event": "hook_disputed", **said}], [
         {"id": result_outlet.finding_id("coding-agent-hooks", number, "dispute"), "rule": "hook-dispute", "severity": "LOW", "title": f"开发者认为这是误报：{about}。{text}", "file": "", "line": 0,
-         "control": "", "owner": "", "owner_from": "", "source": "person"}], covered=()))
-    print(f"已登记 {number}。安全团队会在告警 UC-42 中看到。这一次没有放行：急用时由你本人在自己的终端中执行")
+         "control": "", "owner": "", "owner_from": "", "source": "person"}], now=True)
+    where = (f"没有配置结果出口，这条申诉只在本机，安全团队看不到。把编号 {number} 和原因发给安全团队" if not os.environ.get("RESULT_OUTLET") else
+             "还没有送到公司的系统。用 coding-agent-hooks --status 查看原因" if result_outlet.undelivered(sent) else "已经送到公司的系统，由安全团队处理（告警 UC-42）")
+    print(f"已登记 {number}。{where}。这一次没有放行：急用时由你本人在自己的终端中执行")
     return 0
+
+
+def status() -> int:
+    """Where the events of this hook go. 1 when nobody but this computer has them."""
+    log = os.path.join(os.environ.get("ADSS_HOME") or str(Path.home() / ".adss"), "audit.jsonl")
+    if not (name := os.environ.get("RESULT_OUTLET")):
+        print(f"没有配置结果出口（变量 RESULT_OUTLET）。Hook 的拒绝、询问、故障、申诉和看不清的动作，这些事件只在本机：{log}\n"
+              "下一步：管理员在托管基线中写 result_outlet，再下发一次。在那之前，把申诉的编号和原因直接发给安全团队")
+        return 1
+    cfg, left = result_outlet.load(Path(name)), result_outlet.status()
+    print(f"事件送往：{'、'.join(s for s in result_outlet.SINKS if cfg.get(s))}（配置 {name}）。本机也留一份：{log}")
+    for r in left:
+        print(f"{r['sink']}\t{result_outlet.STATES[r['state']]}\t{r['n']}\t{r['note']}")
+    bad = [r for r in left if r["state"] in ("refused", "dropped")]
+    print("被拒绝的由人重新发送：python -m human_approval.result_retry --by <人员>" if bad else "等待的事件在会话开始和每轮结束时补送")
+    return 1 if bad else 0
 
 
 def arguments(p) -> None:
     p.add_argument("--client", choices=["claude", "codex"], help="由哪个客户端调用；事件从标准输入读取")
     p.add_argument("--dispute", metavar="编号", help="登记：这次拦截或询问是误报。由本人在自己的终端中运行")
     p.add_argument("--note", default="", help="为什么是误报")
+    p.add_argument("--status", action="store_true", help="查看这台电脑上的事件送到哪里，还有多少没有送到")
     llm_option(p)
 
     def go(a) -> int:
-        if bool(a.client) == bool(a.dispute):
-            p.error("--client 和 --dispute 要写其中一个")
-        return dispute(a.dispute, a.note) if a.dispute else main(a.client, a.llm)
+        if sum(map(bool, (a.client, a.dispute, a.status))) != 1:
+            p.error("--client、--dispute 和 --status 要写其中一个")
+        return status() if a.status else dispute(a.dispute, a.note) if a.dispute else main(a.client, a.llm)
     p.set_defaults(fn=go)

@@ -62,10 +62,13 @@ NO_DECISION = {
     "conversation_records.conversation_sessions.purge": "deletes what is past its date", "credential_management.credential_vault.lease": "the list of agents was given with put()",
     "decision_review.decision_records.monitor": "goes to manual by itself", "decision_review.decision_records.seed": "test cases for the reviewers", "decision_review.decision_records.submit": "a result of the model",
     "coding_agent_hooks.client_events.before_stop": "what the hook saw", "development_review.code_audit.run": "a result", "development_review.coding_standard.record": "a result",
-    "development_review.merge_request_audit.audit": "a result", **{f"development_review.gitlab_adapter.{x}": "the queue" for x in ("claim", "enqueue", "serve", "step")},
+    "development_review.merge_request_audit.audit": "a result", **{f"development_review.gitlab_adapter.{x}": "the queue" for x in ("again", "claim", "enqueue", "serve", "step")},
+    "development_review.unfinished_audit.keep": "a result: an audit that did not finish is run again", "development_review.unfinished_audit.step": "runs the audit again; whether the change may be merged says the policy of the administrator",
+    "development_review.finding_objections.add": "a request of a developer, answer() decides", **{f"development_review.finding_objections.{x}": "which comments were written" for x in ("told", "untold")},
     "endpoint_inventory.endpoint_alerts.update": "an alert", "endpoint_inventory.snapshot_history.save": "a snapshot", "execution_isolation.network_egress.Proxy.serve_client": "a connection",
     **{f"execution_control.agent_stop.StopControl.{x}": "order and effect of a stop" for x in ("begin", "end", "number", "stop_effect")}, "execution_control.agent_stop.import_old_stops": "an older version",
     **{f"incident_response.{x}": "an alert or a suggestion" for x in ("alert_triage.replay", "alert_triage.run", "alert_triage.sample", "event_detection.run", "event_detection.reopen", "violation_cases.run")},
+    "incident_response.containment._snapshot": "a copy of the entries of the log for a case that a person opened",
     "incident_response.event_detection.auto_close": "only for rules that set_level() allowed", "inspection_runtime.result_outlet.keep": "a result", "inspection_runtime.result_outlet.send": "a result",
     "inspection_runtime.state_store.db": "the transaction itself", "inspection_runtime.state_files.update": "the way for files itself",
     "tool_gateway.call_gateway.import_old_state": "an older version", "model_gateway.model_routing.handle": "a call",
@@ -95,7 +98,6 @@ ELSEWHERE = {
 }
 # These do write state without the common way.
 OLDER = {"execution_control.agent_stop.import_old_stops", "tool_gateway.call_gateway.import_old_state"}  # gate.db, the file of an older version; its rows go into adss.db
-NOT_YET = {"incident_response.containment._snapshot"}  # writes cases/<number>.jsonl by itself: to be moved to state_files.write()
 
 FOUND = write_functions.read(code_map.sources())
 
@@ -141,8 +143,8 @@ DIRECT, STATE = write_functions.direct(code_map.sources()), write_functions.open
 
 
 def test_nothing_writes_a_file_or_opens_a_database_without_a_reason():
-    assert not DIRECT.keys() - ELSEWHERE.keys() - OLDER - NOT_YET, "state goes through state_store.db() or state_files; for another place write the reason into ELSEWHERE"
-    assert not (ELSEWHERE.keys() | OLDER | NOT_YET) - DIRECT.keys(), "gone"
+    assert not DIRECT.keys() - ELSEWHERE.keys() - OLDER, "state goes through state_store.db() or state_files; for another place write the reason into ELSEWHERE"
+    assert not (ELSEWHERE.keys() | OLDER) - DIRECT.keys(), "gone"
 
 
 def test_what_writes_elsewhere_has_no_path_in_the_state_directory():

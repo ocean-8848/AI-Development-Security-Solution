@@ -452,7 +452,7 @@ def set_state(aid: str, state: str, by: str) -> None:
     emit("asset_state", "assets", asset=a["id"], state=state, user=by)
 
 
-def accept_risk(aid: str, control: str, text: str, compensating: str, person: str, days: int) -> str:
+def accept_risk(aid: str, control: str, text: str, compensating: str, person: str, days: int, change: str = "") -> str:
     """Write a risk acceptance with its first signature. It covers a gap only after everybody in SIGNERS has signed (sign_risk)."""
     reviewers.require(person, "接受风险")
     a = get(aid)
@@ -467,7 +467,7 @@ def accept_risk(aid: str, control: str, text: str, compensating: str, person: st
         rid = f"RA-{today().year}-{c.execute('SELECT count(*) FROM risks').fetchone()[0] + 1:03d}"
         _sign(c, a, {"id": rid, "control": control, "expires": expires, "signatures": []}, person)
         c.execute("INSERT INTO risks VALUES(?,?,'acceptance',?,?,?,?,?,'open')", (rid, a["id"], control, text, compensating, person, expires))
-    _record_signature(a["id"], rid, person)
+    _record_signature(a["id"], rid, person, change)
     return rid
 
 
@@ -485,7 +485,7 @@ def risk(rid: str) -> dict:
     return next(x for x in get(r["asset"])["risks"] if x["id"] == rid)
 
 
-def sign_risk(rid: str, person: str, shown: str = "") -> list[str]:
+def sign_risk(rid: str, person: str, shown: str = "", change: str = "") -> list[str]:
     """Add one signature for the card and the results of today. Returns who still has to sign. The caller has authenticated `person`. `shown` as in approve()."""
     reviewers.require(person, "签署风险接受")
     with db(SCHEMA) as c:
@@ -497,7 +497,7 @@ def sign_risk(rid: str, person: str, shown: str = "") -> list[str]:
         _sign(c, get(r["asset"]), r, person)
         if person not in [s["person"] for s in r["signatures"]]:
             c.execute("UPDATE risks SET accepted_by=accepted_by||'、'||? WHERE id=?", (person, rid))
-    return _record_signature(r["asset"], rid, person)
+    return _record_signature(r["asset"], rid, person, change)
 
 
 def signed_by(person: str) -> list[dict]:
@@ -534,9 +534,9 @@ def _sign(c, a: dict, r: dict, person: str) -> None:
     c.executemany("INSERT OR IGNORE INTO signature_basis VALUES(?,?,?)", [(r["id"], person, i) for i in sorted(items)])  # what was signed before stays signed
 
 
-def _record_signature(aid: str, rid: str, person: str) -> list[str]:
+def _record_signature(aid: str, rid: str, person: str, change: str = "") -> list[str]:
     r = risk(rid)
-    reviewers.record_approval("risk", aid, person, "assets", id=rid, control=r["control"], expires=r["expires"], complete=not r["missing"])
+    reviewers.record_approval("risk", aid, person, "assets", change, id=rid, control=r["control"], expires=r["expires"], complete=not r["missing"])
     return r["missing"]
 
 
@@ -593,10 +593,10 @@ def arguments(p) -> None:
     x.add_argument("id")
     for f in ("control", "text", "compensating", "by"):
         x.add_argument(f"--{f}", required=True)
-    x.add_argument("--days", type=int, default=90)
+    x.add_argument("--days", type=int, default=90), reviewers.change_option(x)
     x = s.add_parser("sign-risk", help="在风险接受上签字；签齐才生效（GOV-06）")
     x.add_argument("id")
-    x.add_argument("--by", required=True)
+    x.add_argument("--by", required=True), reviewers.change_option(x)
     x = s.add_parser("record-check", help="把检查命令的 JSON 结果记到资产上；没有通过时不能批准")
     x.add_argument("id")
     x.add_argument("name", help="检查的名称，例如 deployment；复测用同一个名称")
@@ -659,7 +659,7 @@ def arguments(p) -> None:
             return 2 if blocked else 0
         elif a.action == "accept-risk":
             reviewers.login(a.by)
-            rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days)
+            rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days, a.change)
             print(rid, signed(risk(rid)["missing"]), day_ends(risk(rid)["expires"]), sep="  ")
         elif a.action == "sign-risk":
             r = risk(a.id)
@@ -668,7 +668,7 @@ def arguments(p) -> None:
                             ("现在的缺口", "；".join(open_problems(r["asset"], r["control"])) or "没有")):
                 print(f"{name}：{printable(v, 400)}")
             reviewers.login(a.by)
-            print(a.id, signed(sign_risk(a.id, a.by, shown)))
+            print(a.id, signed(sign_risk(a.id, a.by, shown, a.change)))
         elif a.action == "lineage":
             print(yaml.safe_dump(lineage(a.id), allow_unicode=True, sort_keys=False))
         elif a.action == "due":

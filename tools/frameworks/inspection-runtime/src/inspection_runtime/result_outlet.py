@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS result_findings(id TEXT PRIMARY KEY, tool TEXT, objec
 CREATE TABLE IF NOT EXISTS result_outlet_trouble(sink TEXT, kind TEXT, n INTEGER, told INTEGER, PRIMARY KEY(sink, kind));"""
 SINKS = ("file", "webhook", "kafka", "tickets")
 ACTIONS = ("open", "still_open", "close")
+STATES = {"waiting": "等待", "sent": "已送出", "refused": "被拒绝", "dropped": "没有保存"}
 MAX_TRIES = 20            # answers with an error. A receiver that does not answer at all is tried for ever
 LEASE, WAIT = 60, 5       # seconds: one process sends a row at a time; how long a check waits for a receiver
 MAX_WAITING, MAX_BYTES = 5_000, 200_000_000  # of one sink. What comes after that is counted and not kept
@@ -258,8 +259,9 @@ def keep(cfg: dict, env: dict, basis: dict[str, str]) -> None:
                 _put(c, f"{env['id']}:{r['id']}", "tickets", {"action": "close", **about, "id": r["id"]})
 
 
-def publish(make: Callable[[], dict], basis: dict[str, str] | None = None) -> None:
-    """The one call of a check; `make` returns its envelope and is not asked when there is no outlet. Whatever goes wrong here is said on stderr; the check keeps its own result."""
+def publish(make: Callable[[], dict], basis: dict[str, str] | None = None, now: bool = True) -> None:
+    """The one call of a check; `make` returns its envelope and is not asked when there is no outlet. Whatever goes wrong here is said on stderr; the check keeps its own result.
+    `now=False`: keep it and send nothing, for a caller that somebody waits for. catch_up() sends it later."""
     if not (name := os.environ.get("RESULT_OUTLET")):
         return
     try:
@@ -267,7 +269,7 @@ def publish(make: Callable[[], dict], basis: dict[str, str] | None = None) -> No
         env = make()
         _outside(Path(name), Path(env["object"]))
         keep(cfg, env, basis or {})
-        if not in_transaction():  # the caller holds the database: the next check sends it
+        if now and not in_transaction():  # the caller holds the database: the next check sends it
             send(cfg)
     except Exception as e:  # noqa: BLE001 - a check must not fail because its result cannot be sent
         print(f"检查结果没有送出：{printable(str(e) or type(e).__name__, 300)}", file=sys.stderr)
@@ -419,13 +421,19 @@ def send(cfg: dict, limit: int = 200) -> int:
     return done
 
 
-def catch_up() -> None:
+def catch_up(limit: int = 200) -> None:
     """For a service: what is due goes out also when there is nothing to check."""
     if name := os.environ.get("RESULT_OUTLET"):
         try:
-            send(load(Path(name)))
+            send(load(Path(name)), limit)
         except Exception as e:  # noqa: BLE001 - as in publish
             print(f"检查结果没有送出：{printable(str(e) or type(e).__name__, 300)}", file=sys.stderr)
+
+
+def undelivered(id_: str) -> bool:
+    """Whether an envelope, or a ticket that belongs to it, has not arrived at every sink."""
+    with db(SCHEMA) as c:
+        return not (got := [r["state"] for r in c.execute("SELECT state FROM result_outbox WHERE id=? OR substr(id, 1, ?)=?", (id_, len(id_) + 1, f"{id_}:"))]) or any(x != "sent" for x in got)
 
 
 def status() -> list[dict]:
@@ -457,7 +465,7 @@ def main(argv: list[str]) -> int:
         return 3
     left = status()
     for r in left:
-        print(f"{r['sink']}\t{ {'waiting': '等待', 'sent': '已送出', 'refused': '被拒绝', 'dropped': '没有保存'}[r['state']]}\t{r['n']}\t{r['note']}")
+        print(f"{r['sink']}\t{STATES[r['state']]}\t{r['n']}\t{r['note']}")
     return 1 if any(r["state"] != "sent" for r in left) else 0
 
 

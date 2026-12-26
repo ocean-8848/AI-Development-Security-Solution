@@ -43,6 +43,8 @@ def model(found=(), deviations=(), by_skill=(), seen=None, down=()):
             seen.append((schema.__name__, system, user))
         if schema.__name__ in down:
             raise JudgeUnavailable("返回 502")
+        if schema.__name__ == "Ready":
+            return schema(ready="yes"), prefer
         if schema.__name__ == "Deviations":
             return schema(deviations=list(deviations)), prefer
         if schema.__name__ == "Vulns":
@@ -367,9 +369,9 @@ def test_every_command_of_the_review_skill_runs_as_it_is_written(repo, tmp_path)
     prefix, = [c for c in commands if c.startswith("uv run")]
     for c in [c for c in commands if c != prefix]:
         done = shell(line(c), r, tmp_path)
-        assert done.returncode == 0 and "Traceback" not in done.stderr and "<" not in line(c), (c, done.stdout, done.stderr)
+        assert done.returncode == ("--no-ai" in c) and "Traceback" not in done.stderr and "<" not in line(c), (c, done.stdout, done.stderr)
     done = shell(line(f"{prefix} --offline development-review merge-request run main --no-ai".replace("uv run ", "uv run --no-sync ")), r, tmp_path)
-    assert done.returncode == 0 and "规范版本" in done.stdout, done.stderr
+    assert done.returncode == 1 and "只做了规则检查，没有做模型审计" in done.stdout and "规范版本" in done.stdout, done.stderr
 
 
 def job(name, wanted):

@@ -78,3 +78,4 @@ def test_every_rule_event_has_a_source():
         missing = wanted - ours - external - LEGACY
         assert not missing, (r["id"], missing)
     assert not external & ours, "an outside event name is also written by our components"
+    assert event_detection.relayed_events() <= ours - external, "what comes from the same tool on another computer has its own list and its own way in"

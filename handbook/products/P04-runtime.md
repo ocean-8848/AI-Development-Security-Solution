@@ -249,7 +249,7 @@ MVP 能做到：
 uv run content-protection retrieval load <数据源.yaml> --by <人员>     # 载入数据源、成员和文档。没有人登录时，新的文档等待放行。退出码 1 表示有文档等待人工处理
 uv run content-protection retrieval ask --user <用户> <问题>           # 需要模型端点
 uv run content-protection retrieval take-down <来源或文档> --reason <原因>
-uv run content-protection retrieval release <文档或来源> --by <人员>   # 人工放行一篇文档，或恢复一个来源
+uv run content-protection retrieval release <文档或来源> --by <人员>   # 人工放行一篇文档，或恢复一个来源。同一变更分几次放行时，加同一个 --change <变更单号>
 uv run content-protection retrieval release-batch <来源> --by <人员>   # 看过清单，一次放行这个来源中下线的文档
 ```
 

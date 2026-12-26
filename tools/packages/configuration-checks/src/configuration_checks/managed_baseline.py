@@ -23,7 +23,7 @@ UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
         "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
 CODEX_DEFAULTS = "/etc/codex/managed_config.toml"  # the same place on macOS and Linux
-FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins", "packages", "hook_on_fault"}
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins", "packages", "hook_on_fault", "result_outlet"}
 PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
 
 
@@ -50,6 +50,8 @@ def load(path: Path) -> dict:
             raise ValueError("packages.min_age_days 是 1 到 90 的整数，单位是天")
     if d.get("hook_on_fault", "block") not in ("block", "ask", "continue"):
         raise ValueError("hook_on_fault 写 block（默认，阻断）、ask（由本人决定）或 continue（按客户端自己的权限继续）")
+    if (to := d.get("result_outlet")) is not None and not (isinstance(to, str) and re.fullmatch(r"/[^\x00-\x1f]+", to)):
+        raise ValueError("result_outlet 写出口配置文件在员工电脑上的绝对路径，例如 /etc/adss/result-outlet.yaml")
     for p in d.get("plugins") or []:
         if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
             raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
@@ -64,7 +66,7 @@ def load(path: Path) -> dict:
 
 def claude(d: dict) -> dict:
     login = d["login"]
-    env, providers = {"HOOK_ON_FAULT": d["hook_on_fault"]} if d.get("hook_on_fault") else {}, []  # what our hook does when it does not work itself
+    env, providers = {k: d[f] for k, f in (("HOOK_ON_FAULT", "hook_on_fault"), ("RESULT_OUTLET", "result_outlet")) if d.get(f)}, []  # what our hook does when it does not work itself, and where its events go
     if login.get("claude_org"):
         providers.append("anthropic")
     if login.get("bedrock"):

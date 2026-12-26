@@ -163,6 +163,14 @@ def _new_dependencies(f: Found, repo: Path, base: str, head: str, path: str, sta
         f.add("R008", sev, "新增依赖" + (f"：{hit[1]}" if hit else ""), path, f"{dep} {new[dep]}", "SCM-10")
 
 
+def need_changes(repo: Path, base: str, head: str) -> None:
+    """For a command that a person or a pipeline starts. Two commits without a change between them are a wrong call, and no change that passed."""
+    if any(not r or r.startswith("-") for r in (base, head)):
+        raise ValueError("提交范围无效")
+    if not run_git(repo, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", f"{base}...{head}").strip():
+        raise ValueError(f"{base}..{head} 之间没有改动，没有内容可检查。核对两个提交的顺序，以及目标分支有没有取到最新：git fetch origin <目标分支>")
+
+
 def check(repo: Path, base: str, head: str = "HEAD", requester: str = "", approver: str = "", online: bool = False) -> tuple[Found, list[str]]:
     for r in (base, head):
         if r.startswith("-"):
@@ -206,6 +214,7 @@ def arguments(p) -> None:
     p.add_argument("--format", choices=["text", "json"], default="text")
 
     def go(a) -> int:
+        need_changes(a.repo, a.base, a.head)
         f, notes = check(a.repo, a.base, a.head, a.requester, a.approver, a.online)
         return conclude(f, "prgate", f"{a.base}..{a.head}", a.format, notes)
     p.set_defaults(fn=go)

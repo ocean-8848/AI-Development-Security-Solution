@@ -1,4 +1,6 @@
-# K16 detection rules. UC-01 to UC-12 are in handbook 15 section 5.3, UC-13 and later in the same section.
+# K16 detection rules. All of them are in handbook 15 section 5.3.
+# Every rule names a playbook. Where a person first has to find out whether anything is wrong at all it is a review, which stops nothing.
+# The limits were tried on a sample of a normal week (tests/integration/test_normal_week.py), not on real data: set your own with `detection run --limits`.
 # where: field -> value | list of values | {gte, lte, contains, nonempty, not, differs_from: another field of the same event}. A list under `any` means one of the blocks is enough.
 - {id: UC-01, title: T4 污染会话尝试 R2 及以上操作, severity: high, type: match, group: [session], playbook: contain-agent,
    where: {event: decision, trust: T4, risk: {gte: R2}}}
@@ -28,17 +30,17 @@
 - {id: UC-08, title: 拒绝事件突增, severity: medium, type: count, group: [agent], count: 10, window: 600, playbook: contain-agent,
    where: {any: [{event: decision, action: deny}, {event: model_call, decision: deny}, {event: egress, decision: deny}]}}
 # human_approval covers every kind of approval. The other names are from logs written before it existed.
-- {id: UC-09, title: 人工确认疲劳, severity: low, type: count, group: [approver], count: 20, window: 600,
+- {id: UC-09, title: 人工确认疲劳, severity: low, type: count, playbook: review-approvals, group: [approver], count: 20, window: 600,
    where: {event: [human_approval, approve, oob_approved, jit_approved, asset_approved, risk_accepted, registry_publish]}}
 - {id: UC-10, title: 调用了未登记的模型，或返回的版本与请求不同, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
-- {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, group: [source], external: [inference_access], where: {event: inference_access, via_gateway: false}}
-- {id: UC-12, title: 日志采集中断, severity: high, type: silence, ratio: 0.5}
+- {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, playbook: review-direct-inference, group: [source], external: [inference_access], where: {event: inference_access, via_gateway: false}}
+- {id: UC-12, title: 日志采集中断, severity: high, type: silence, playbook: review-silence, ratio: 0.5}
 - {id: UC-13, title: 诱饵凭证被读取或外发, severity: critical, type: match, group: [agent], playbook: contain-agent, external: [canary_used],
    where: {any: [{event: sandbox_run, canaries: {nonempty: true}}, {event: canary_used}]}}
 - {id: UC-14, title: 单个 Agent 大量上传, severity: high, type: sum, group: [agent], field: bytes_up, limit: 10000000, window: 3600, playbook: contain-agent, where: {event: egress}}
-- {id: UC-15, title: 使用个人账号或未批准的 AI 服务, severity: medium, type: match, group: [event],
+- {id: UC-15, title: 使用个人账号或未批准的 AI 服务, severity: medium, type: match, playbook: review-unapproved-ai, group: [event],
    where: {any: [{event: account_report, users: {gte: 1}}, {event: shadow_report, unapproved: {nonempty: true}}]}}
-- {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}
+- {id: UC-16, title: 登录或令牌连续失败, severity: medium, type: count, playbook: review-login-failures, group: [agent, user], count: 5, window: 900, where: {event: [token_denied, login_failed]}}
 - {id: UC-17, title: 模型密钥在网关之外被使用, severity: high, type: match, group: [key], playbook: leaked-provider-key, where: {event: key_usage_gap}}
 # UC-18 to UC-20 read what the business systems export. A missing field is an alert too: otherwise leaving it out would hide the violation.
 - id: UC-18
@@ -55,12 +57,13 @@
       - {event: task_effect, authorized_risk: R2, effect_risk: R3}
       - {event: task_effect, authorized_risk: {not: [R0, R1, R2, R3]}}
       - {event: task_effect, effect_risk: {not: [R0, R1, R2, R3]}}
-- {id: UC-19, title: 异常输出仍被自动执行, severity: high, type: match, group: [event, app], external: [output_check],
+- {id: UC-19, title: 异常输出仍被自动执行, severity: high, type: match, playbook: review-output-check, group: [event, app], external: [output_check],
    where: {event: output_check, result: {not: ok}, action: {not: [stop, retry, review]}}}
 - id: UC-20
   title: 对象归属违规
   severity: high
   type: match
+  playbook: review-object-access
   group: [event, customer]
   external: [object_access]
   where:
@@ -81,66 +84,90 @@
     any:
       - {event: [token_denied, task_denied], reason: owner_left}
       - {event: automation_run, owner_active: {not: true}, exception: {nonempty: false}}
-# Written by `decision-review monitor <场景>`. A correct new policy also moves the results, so a person compares them and there is no playbook.
-- {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, group: [scenario, doc], where: {event: knowledge_shift}}
+# Written by `decision-review monitor <场景>`. A correct new policy also moves the results, so a person compares them.
+- {id: UC-22, title: 知识源变更后业务结论明显变化, severity: medium, type: match, playbook: review-knowledge-shift, group: [scenario, doc], where: {event: knowledge_shift}}
 - {id: UC-23, title: 连续会话中的违规意图, severity: medium, severity_from: level, type: match, group: [case], playbook: violation-containment, where: {event: insight_case, component: insight, level: [high, medium]}}
-# Written by K12 at every token that it issues after the review of the asset was due. A person completes the review, so there is no playbook.
-- {id: UC-24, title: 资产复审已到期，身份仍在宽限期内取得令牌, severity: medium, type: match, group: [agent], where: {event: identity_grace}}
-# The two rules below look at the ways around the normal process, each of them allowed. Often is not wrong by itself, so a person reviews the process and there is no
-# playbook. UC-09 sees a rush of minutes; these see a habit of weeks. Both limits are proposals.
-# UC-25: a release, a signed risk, an accepted gap, or a receipt that stands in for a check of the program. A finished manual step is normal work and does not count.
+# Written by K12 at every token that it issues after the review of the asset was due. A person completes the review.
+- {id: UC-24, title: 资产复审已到期，身份仍在宽限期内取得令牌, severity: medium, type: match, playbook: review-overdue-asset, group: [agent], where: {event: identity_grace}}
+# The two rules below look at the ways around the normal process, each of them allowed. Often is not wrong by itself, so a person reviews the process.
+# UC-09 sees a rush of minutes; these see a habit of weeks. Both limits are proposals.
+# UC-25: a way around a check: a signed risk, an accepted gap, a release without reading each document, or a receipt that stands in for a check of the program.
+# To read a document in quarantine and release it is the check itself, and the daily work of a security reviewer: it does not count, and neither does a finished manual step.
 - id: UC-25
   title: 同一人持续使用例外通道
   severity: low
   type: count
+  playbook: review-approvals
   group: [approver]
   count: 10
   window: 604800
+  once_per: [change, case]  # the same change or case released in parts is one decision
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, package, empty_store, agent_resume, identity_restore]}
+      - {event: human_approval, kind: [document_release_batch, risk, absent_owner, audit_gaps, finding_dismissed, install, package, empty_store, agent_resume, identity_restore]}
       - {event: human_approval, kind: task, source: {nonempty: true}}  # somebody said that a source from outside was checked
       - {event: playbook_step, by_hand: true, status: done, step: {not: manual}}
-# UC-26: emergency_release is what the release or ticket system exports: team, reason, missing_check. Three times the same one is the limit of GOV-11.
+# UC-26: emergency_release is what the release or ticket system exports: team, reason, missing_check, change. Three times the same one is the limit of GOV-11.
+# A fast release that left out no check (missing_check is there and empty) is no way around one. Without the field nobody knows, so it counts.
+# merge: what one series of events brings over the limit in several fields is one alert, not one for each field.
 - id: UC-26
   title: 同一原因反复走例外
   severity: medium
   type: count
+  playbook: review-repeats
   group: [finding, object]
   count: 3
   window: 7776000
-  each: {team: "", reason: "", reason_code: "", missing_check: "", control: "", source: ""}
+  each: {team: "", reason: "", reason_code: "", missing_check: "", control: ""}
+  merge: true
+  once_per: [change]
   external: [emergency_release]
   where:
     any:
-      - {event: emergency_release}
+      - {event: emergency_release, missing_check: {not: ["", [], none, 无]}}
       - {event: human_approval, kind: risk, complete: true}
-      - {event: human_approval, kind: document_release_batch}
 # UC-31 and UC-32 see what UC-25 misses when several people share the releases. approver_team is whom the approver reports to.
 - id: UC-31
   title: 一个团队或同一来源集中使用例外通道
   severity: low
   type: count
+  playbook: review-approvals
   group: [finding, object]
   count: 20
   window: 604800
   each: {approver_team: "", source: ""}
+  merge: true
+  once_per: [change, case]
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, package, empty_store, agent_resume, identity_restore]}
+      - {event: human_approval, kind: [document_release_batch, risk, absent_owner, audit_gaps, finding_dismissed, install, package, empty_store, agent_resume, identity_restore]}
       - {event: human_approval, kind: task, source: {nonempty: true}}
 - id: UC-32
   title: 同一对象反复被放行
   severity: medium
   type: count
+  playbook: review-repeats
   group: [finding, object]
   count: 3
   window: 7776000
   each: {subject: ""}
+  once_per: [change, case]
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, absent_owner, audit_gaps, install, package, empty_store, agent_resume, identity_restore]}
+      - {event: human_approval, kind: [absent_owner, audit_gaps, finding_dismissed, install, package, empty_store, agent_resume, identity_restore]}
       - {event: human_approval, kind: task, source: {nonempty: true}}
+# UC-50: a document is edited and read again, some every month. Three times in a week without one change behind it is somebody trying until it goes through.
+- id: UC-50
+  title: 同一文档或数据源一周内反复被放行
+  severity: medium
+  type: count
+  playbook: review-repeats
+  group: [finding, object]
+  count: 3
+  window: 604800
+  each: {subject: ""}
+  once_per: [change]
+  where: {event: human_approval, kind: [document_release, document_release_batch, source_release]}
 # The keys that people use at a gateway: our own (model_call) and LiteLLM through its log (gateway_use). `network` is a /24 or /48.
 - {id: UC-27, title: 网关密钥从没有见过的网络使用, severity: medium, type: new_value, group: [subject], field: network, history: 20, playbook: leaked-gateway-key,
    where: {event: [model_call, gateway_use], network: {nonempty: true}}}
@@ -148,34 +175,40 @@
    where: {event: [model_call, gateway_use]}}
 - {id: UC-29, title: 网关密钥在允许的来源之外使用, severity: high, type: match, group: [subject], playbook: leaked-gateway-key, where: {event: model_call, outside: true}}
 # What a model wrote. Text that explains an attack does not count, only a tool call.
-- {id: UC-30, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, group: [agent, session], where: {event: generated_code, in_calls: {contains: code}}}
+- {id: UC-30, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, playbook: review-generated-code, group: [agent, session], where: {event: generated_code, in_calls: {contains: code}}}
 # UC-33 to UC-35 come from the inventory when something begins on a computer, not again on every day on which it goes on.
 # asset is kind:name@version. The playbook removes it from the computers; a component of our own registry is also revoked there (UC-05).
 - {id: UC-33, title: 终端上有高风险或被禁用的组件, severity: high, type: match, group: [device, object], each: {asset: remove-component}, where: {event: endpoint_risk, component: shadow}}
-# B001 another address, B002 a key of a provider, B003 a coding agent and no use of the gateway. For B003 a person asks first, so there is no playbook.
-- {id: UC-34, title: 终端绕过公司 AI 网关, severity: medium, severity_from: severity, type: match, group: [device, rule, subject], where: {event: gateway_bypass, component: shadow}}
-- {id: UC-35, title: 终端停止上报盘点, severity: medium, type: match, group: [device], where: {event: endpoint_silent, component: shadow}}
+# B001 another address, B002 a key of a provider, B003 a coding agent and no use of the gateway. For B003 a person asks first.
+- {id: UC-34, title: 终端绕过公司 AI 网关, severity: medium, severity_from: severity, type: match, playbook: review-gateway-bypass, group: [device, rule, subject], where: {event: gateway_bypass, component: shadow}}
+- {id: UC-35, title: 终端停止上报盘点, severity: medium, type: match, playbook: review-silent-endpoint, group: [device], where: {event: endpoint_silent, component: shadow}}
 # UC-36 to UC-38 follow a finding of the review after the review: open, merged all the same, or not delivered to the system that hands it to somebody.
-- {id: UC-36, title: 合并请求中有必须修复的安全问题, severity: medium, type: match, group: [project, mr], external: [pipeline_audit],
+- {id: UC-36, title: 合并请求中有必须修复的安全问题, severity: medium, type: match, playbook: review-open-finding, group: [project, mr], external: [pipeline_audit],
    where: {any: [{event: mr_audit, conclusion: blocked}, {event: pipeline_audit, conclusion: blocked}]}}  # pipeline_audit: an audit on another machine
-- {id: UC-37, title: 带着必须修复的问题合并，或没有完成审计就合并, severity: high, type: match, group: [project, mr],
+- {id: UC-37, title: 带着必须修复的问题合并，或没有完成审计就合并, severity: high, type: match, playbook: review-unsafe-merge, group: [project, mr],
    where: {event: mr_merged, conclusion: [blocked, incomplete, not_audited]}}
-- {id: UC-38, title: 检查结果没有送到接收端, severity: medium, type: match, group: [sink], where: {event: result_undelivered}}
+- {id: UC-38, title: 检查结果没有送到接收端, severity: medium, type: match, playbook: review-undelivered, group: [sink], where: {event: result_undelivered}}
 # UC-39: to stop something needs no login, so that anybody can do it in an emergency. Whoever stops much in a few minutes wants to put a team out of work,
 # or handles an incident that the others have to know about. A containment case is one decision of a person who logged in, and does not count.
-- {id: UC-39, title: 短时间内大量停用, severity: high, type: count, group: [account], count: 5, window: 600,
+- {id: UC-39, title: 短时间内大量停用, severity: high, type: count, playbook: review-many-stops, group: [account], count: 5, window: 600,
    where: {event: [kill, secret_disabled, identity_revoked, model_disabled, rag_take_down, registry_revoke], case: ["", null]}}
 # An audit that did not finish says nothing about the change. Somebody looks why, before many changes wait or are merged unread.
-- {id: UC-40, title: 合并请求的安全审计没有完成, severity: medium, type: match, group: [project, mr],
-   where: {any: [{event: mr_audit, unfinished: true}, {event: mr_audit_error, last: true}, {event: pipeline_audit, conclusion: incomplete}]}}
+- {id: UC-40, title: 合并请求的安全审计没有完成, severity: medium, type: match, playbook: review-unfinished-audit, group: [project, mr],
+   where: {any: [{event: mr_audit, unfinished: true, cause: {not: [model, setup]}}, {event: mr_audit_error, last: true}, {event: pipeline_audit, conclusion: incomplete}]}}
 # What nobody could judge: `make release` that cannot be read, a remote without an address. One of them says nothing, so they are summed up for a person and a day. Fewer than `count` stay in
 # the timeline of the person and in the log. tool_action comes from the hook, which reads the Makefile, the scripts and the settings of git where they are.
-- {id: UC-41, title: 一天内多次动作无法判断目标，或违反规范而网关看不到, severity: low, type: count, group: [subject, account, day], count: 3, window: 86400,
+- {id: UC-41, title: 一天内多次动作无法判断目标，或违反规范而网关看不到, severity: low, type: count, playbook: review-unclear-actions, relayed: [tool_action], group: [subject, account, device, day], count: 3, window: 86400,
    where: {any: [{event: intent, finding: unclear, verdict: [warn, block], stage: execute}, {event: tool_action, finding: [unclear, violation]}]}}
 # A developer says that a decision of the hook was wrong. The security team corrects the rule or explains it. Nothing was allowed by it.
-- {id: UC-42, title: 开发者认为一次拦截是误报, severity: low, type: match, group: [about], where: {event: hook_disputed}}
+- {id: UC-42, title: 开发者认为一次拦截是误报, severity: low, type: match, playbook: review-dispute, group: [about], relayed: [hook_disputed], where: {event: hook_disputed}}
 # UC-43 and UC-44: the ways past the login of a person. Both are normal work, and whoever takes over an account or a job uses them too.
-- {id: UC-43, title: 口令被重置，或者用了恢复码, severity: high, type: match, group: [user], where: {event: passphrase_reset}}
-- {id: UC-44, title: 任务身份在预期之外使用, severity: high, type: match, group: [task],
+- {id: UC-43, title: 口令被重置，或者用了恢复码, severity: high, type: match, playbook: review-passphrase-reset, group: [user], where: {event: passphrase_reset}}
+- {id: UC-44, title: 任务身份在预期之外使用, severity: high, type: match, playbook: review-task-identity, group: [task],
    where: {any: [{event: task_identity_used, unexpected: {nonempty: true}}, {event: task_identity_refused}]}}
-- {id: UC-45, title: 终端盘点长期读不全, severity: medium, type: match, group: [device], where: {event: endpoint_unread}}
+- {id: UC-45, title: 终端盘点长期读不全, severity: medium, type: match, playbook: review-unread-endpoint, group: [device], where: {event: endpoint_unread}}
+# UC-46: the same, because the model service is away or not set. It is one trouble for all merge requests, so it is one alert that counts them. The service audits them again by itself.
+- {id: UC-46, title: 模型不可用，合并请求等待补审, severity: medium, type: match, playbook: review-unfinished-audit, group: [cause], where: {event: mr_audit, unfinished: true, cause: [model, setup]}}
+# The project may merge when only the rules have finished. What the late audit finds is in the target branch by then.
+- {id: UC-47, title: 合并之后的补审发现问题, severity: high, type: match, playbook: review-unsafe-merge, group: [project, mr], where: {event: mr_follow_up, state: problem}}
+- {id: UC-48, title: 补审长时间没有完成, severity: medium, type: match, playbook: review-unfinished-audit, group: [project, mr], where: {event: mr_follow_up, state: [late, stuck]}}
+- {id: UC-49, title: 对审计发现的异议超过时限没有答复, severity: low, type: match, playbook: review-objection, group: [project], where: {event: mr_objection, state: late}}

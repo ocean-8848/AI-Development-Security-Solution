@@ -169,8 +169,8 @@ def stop(kind: str, item: str, by: str, reason: str) -> None:
         emit("task_stopped", "offboarding", task=item, reason=reason, user=by)
 
 
-def exempt(kind: str, item: str, by: str, days: int, reason: str) -> None:
-    reviewers.accept_absent_owner(kind, item, _item(kind, item)["owner"], by, days, reason)
+def exempt(kind: str, item: str, by: str, days: int, reason: str, change: str = "") -> None:
+    reviewers.accept_absent_owner(kind, item, _item(kind, item)["owner"], by, days, reason, change)
 
 
 def arguments(p) -> None:
@@ -188,7 +188,7 @@ def arguments(p) -> None:
         else:
             x.add_argument("--reason", required=True)
         if n == "exempt":
-            x.add_argument("--days", type=int, required=True, help=f"最多 {reviewers.EXCEPTION_DAYS} 天")
+            x.add_argument("--days", type=int, required=True, help=f"最多 {reviewers.EXCEPTION_DAYS} 天"), reviewers.change_option(x)
 
     def go(a) -> int:
         if a.action == "list":
@@ -222,6 +222,6 @@ def arguments(p) -> None:
             elif a.action == "stop":
                 stop(a.kind, a.item, a.by, a.reason)
             else:
-                exempt(a.kind, a.item, a.by, a.days, a.reason)
+                exempt(a.kind, a.item, a.by, a.days, a.reason, a.change)
         return 0
     p.set_defaults(fn=go)

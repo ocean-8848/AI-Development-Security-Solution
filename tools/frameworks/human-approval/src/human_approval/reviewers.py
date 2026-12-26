@@ -1,10 +1,12 @@
 """Human identities for approvals and reviews. An agent identity (K12) can never log in here."""
 from __future__ import annotations
 
+import argparse
 import getpass
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import sys
 import time
@@ -304,7 +306,7 @@ def accountable(kind: str, item: str, owner: str) -> bool:
         return active(owner) or exception_until(kind, item, owner) is not None
 
 
-def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, reason: str) -> None:
+def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, reason: str, change: str = "") -> None:
     require(by, "批准例外", *EXCEPTION_ROLES)
     if by == owner:
         raise PeopleError("例外要由负责人以外的安全角色批准")
@@ -312,7 +314,7 @@ def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, re
         raise PeopleError(f"例外要写理由，期限为 1–{EXCEPTION_DAYS} 天")
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO owner_exceptions VALUES(?,?,?,?,?,?)", (kind, item, owner, time.time() + days * 86400, by, reason))
-    record_approval("absent_owner", f"{kind}:{item}", by, "people", owner=owner, days=days, reason=reason)
+    record_approval("absent_owner", f"{kind}:{item}", by, "people", change, owner=owner, days=days, reason=reason)
 
 
 def authenticate(pid: str, passphrase: str) -> dict | None:
@@ -350,11 +352,23 @@ def human_confirms(phrase: str, prompt: str) -> bool:
     return human_types(phrase, prompt) == phrase
 
 
-def record_approval(kind: str, subject: str, person: str, component: str, **fields) -> None:
-    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule. `team`: whom the person reports to, so that UC-31 sees people who share."""
+def _change_number(text: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][\w.#/!-]{0,63}", text):
+        raise argparse.ArgumentTypeError("变更单号只含字母、数字和 _ . # / ! -，最多 64 个字符，例如 CHG-1234")
+    return text
+
+
+def change_option(p) -> None:
+    """For a command that writes an exception down. The number is what the person says: nothing here asks the ticket system for it."""
+    p.add_argument("--change", type=_change_number, metavar="变更单号", help="这次放行属于哪个变更，例如 CHG-1234。写同一单号的几次放行，检测规则只算一次")
+
+
+def record_approval(kind: str, subject: str, person: str, component: str, change: str = "", **fields) -> None:
+    """Every yes of a person is this one event. UC-09 counts it, so a new kind needs no new rule. `team`: whom the person reports to, so that UC-31 sees people who share.
+    `change`: the ticket behind it. The rules that look at habits count one change once."""
     with db(SCHEMA) as c:
         r = c.execute("SELECT manager FROM people WHERE id=?", (person,)).fetchone()
-    emit("human_approval", component, kind=kind, subject=subject, approver=person, approver_team=(r["manager"] or "") if r else "", **fields)
+    emit("human_approval", component, kind=kind, subject=subject, approver=person, approver_team=(r["manager"] or "") if r else "", **({"change": change} if change else {}), **fields)
 
 
 def login(pid: str) -> dict:

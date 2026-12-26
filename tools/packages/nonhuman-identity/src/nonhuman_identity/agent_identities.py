@@ -216,12 +216,12 @@ def revoke_agent(agent: str, reason: str, case: str = "") -> None:
     emit("identity_revoked", "identity", agent=agent, reason=reason, case=case, account=reviewers.account())
 
 
-def restore(agent: str, by: str) -> tuple[list[str], str]:
+def restore(agent: str, by: str, change: str = "") -> tuple[list[str], str]:
     """A person takes back what people revoked by hand. The reason of a containment case ends only with that case, see end_revocation()."""
-    return end_revocation(agent, "", by)
+    return end_revocation(agent, "", by, change)
 
 
-def end_revocation(agent: str, case: str, by: str) -> tuple[list[str], str]:
+def end_revocation(agent: str, case: str, by: str, change: str = "") -> tuple[list[str], str]:
     """One reason ends: that of a containment case that is undone, or, without a case, the ones that people gave by hand. Returns (the reasons that
     are left, the new client secret). The identity works again only when no reason is left, and only with a new secret: nobody can say who saw the
     old one. "" when there is nothing to restore. Old tokens stay invalid."""
@@ -238,7 +238,7 @@ def end_revocation(agent: str, case: str, by: str) -> tuple[list[str], str]:
             return left, ""
         _has_owner(r)  # raises, and the reason stays: hand the identity over, then undo again
         c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent))
-    reviewers.record_approval("identity_restore", agent, by, "identity", agent=agent, **({"case": case} if case else {}))
+    reviewers.record_approval("identity_restore", agent, by, "identity", change, agent=agent, **({"case": case} if case else {}))
     return [], secret
 
 
@@ -310,7 +310,7 @@ def arguments(p) -> None:
     x.add_argument("--reason", required=True)
     x = s.add_parser("restore")
     x.add_argument("agent")
-    x.add_argument("--by", required=True)
+    x.add_argument("--by", required=True), reviewers.change_option(x)
     x = s.add_parser("request-jit", help="申请一次临时权限，由另一人批准")
     x.add_argument("agent")
     x.add_argument("--audience", required=True)
@@ -333,7 +333,7 @@ def arguments(p) -> None:
             print("已吊销")
         elif a.action == "restore":
             reviewers.login(a.by)
-            left, secret = restore(a.agent, a.by)
+            left, secret = restore(a.agent, a.by, a.change)
             if left:
                 print(f"人工吊销已解除，但身份仍然停用：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
                 return 1

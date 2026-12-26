@@ -751,7 +751,7 @@ def command(a) -> int:
             print("未恢复", file=sys.stderr)
             return 2
         left = state.resume(a.agent, getpass.getuser())
-        reviewers.record_approval("agent_resume", a.agent, getpass.getuser(), "gate", agent=a.agent, left=left)
+        reviewers.record_approval("agent_resume", a.agent, getpass.getuser(), "gate", a.change, agent=a.agent, left=left)
         if left:
             print(f"人工停止已解除，但它仍然停止：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
             return 1
@@ -766,14 +766,14 @@ def command(a) -> int:
             print("未登记", file=sys.stderr)
             return 2
         trust = state.start_task(a.task, a.by or getpass.getuser(), a.source, a.checked)
-        reviewers.record_approval("task", a.task, a.by or getpass.getuser(), "gate", agent="", source=a.source or "", checked=a.checked, trust=trust)
+        reviewers.record_approval("task", a.task, a.by or getpass.getuser(), "gate", a.change, agent="", source=a.source or "", checked=a.checked, trust=trust)
         print(f"已登记任务 {printable(a.task)}，等级 {trust}")
     elif a.action == "store-empty":
         if not reviewers.human_confirms(a.store, "确认：这个存储现在是空的。清空之前写入的内容不能再被读到。"):
             print("未登记", file=sys.stderr)
             return 2
         state.empty_store(a.store, getpass.getuser())
-        reviewers.record_approval("empty_store", a.store, getpass.getuser(), "gate", agent="")
+        reviewers.record_approval("empty_store", a.store, getpass.getuser(), "gate", a.change, agent="")
         print(f"已登记存储 {printable(a.store)}")
     elif a.action == "verify":
         n, bad = audit.verify()
@@ -791,15 +791,17 @@ def arguments(p) -> None:
     x.add_argument("task")
     x.add_argument("--from", dest="source", help="继续哪个任务，或使用哪个任务的结果")
     x.add_argument("--checked", default="", help="核对对象、动作和最终参数时用的独立可信来源；与 --by 一起形成新授权")
-    x.add_argument("--by", default="", help="核对人，本人在终端登录")
-    s.add_parser("store-empty", help="登记一个空的记忆或其他存储；没有登记的按 T4 读出").add_argument("store")
+    x.add_argument("--by", default="", help="核对人，本人在终端登录"), reviewers.change_option(x)
+    x = s.add_parser("store-empty", help="登记一个空的记忆或其他存储；没有登记的按 T4 读出")
+    x.add_argument("store"), reviewers.change_option(x)
     for n in ("approve", "reject"):
         s.add_parser(n).add_argument("id")
     x = s.add_parser("kill")
     x.add_argument("agent", help="Agent 名称，* 表示全部")
     x.add_argument("--reason", default="人工停止")
     s.add_parser("stop-status", help="核实停止命令是否已经生效").add_argument("agent")
-    s.add_parser("resume").add_argument("agent")
+    x = s.add_parser("resume")
+    x.add_argument("agent"), reviewers.change_option(x)
     s.add_parser("pending")
     s.add_parser("verify")
     s.add_parser("drills", help="审批人拦住了多少测试请求").add_argument("--min", type=float, default=0.8, help="拦截率的下限，默认 0.8")

@@ -442,7 +442,7 @@ def _may_release(c, target: str, by: str) -> None:
     reviewers.require(by, "放行", *(() if owner and owner["owner"] == by else RELEASE_ROLES))
 
 
-def release(doc: str, by: str) -> None:
+def release(doc: str, by: str, change: str = "") -> None:
     """A person has read a quarantined document and accepts this version of it. Other versions that were taken down stay down. The number of a source that was taken down opens the source again; its documents
     still need a release each."""
     with db(SCHEMA) as c:
@@ -452,7 +452,7 @@ def release(doc: str, by: str) -> None:
             _release(c, dict(r), by)
         elif r or not c.execute("UPDATE rag_sources SET state='online' WHERE id=? AND state='offline'", (doc,)).rowcount:
             raise RagError("文档不在隔离区，或没有访问控制列表；也没有这个已下线的数据源")
-    reviewers.record_approval("document_release" if r else "source_release", doc, by, "rag", source=r["source"] if r else doc)
+    reviewers.record_approval("document_release" if r else "source_release", doc, by, "rag", change, source=r["source"] if r else doc)
 
 
 def _release(c, doc: dict, by: str) -> None:
@@ -484,7 +484,7 @@ def waiting(source: str) -> tuple[list[dict], list[dict]]:
         return _waiting(c, source)
 
 
-def release_batch(source: str, by: str, shown: list[str]) -> int:
+def release_batch(source: str, by: str, shown: list[str], change: str = "") -> int:
     """One signature for the list that the person saw: document@version. When one of them is different by now, nothing is released."""
     with db(SCHEMA) as c:
         _may_release(c, source, by)
@@ -493,7 +493,7 @@ def release_batch(source: str, by: str, shown: list[str]) -> int:
             raise RagError(f"没有放行任何文档：清单为空，或显示之后有变化（{'、'.join(gone) if shown else '空'}）。重新看一次清单")
         for x in shown:
             _release(c, now[x], by)
-    reviewers.record_approval("document_release_batch", source, by, "rag", source=source, docs=sorted(shown), count=len(shown))
+    reviewers.record_approval("document_release_batch", source, by, "rag", change, source=source, docs=sorted(shown), count=len(shown))
     return len(shown)
 
 
@@ -556,10 +556,10 @@ def arguments(p) -> None:
     x.add_argument("--delete", action="store_true")
     x = s.add_parser("release", help="放行隔离区中的一篇文档，或恢复一个已下线的数据源")
     x.add_argument("doc", help="文档编号或数据源编号")
-    x.add_argument("--by", required=True)
+    x.add_argument("--by", required=True), reviewers.change_option(x)
     x = s.add_parser("release-batch", help="列出一个数据源中曾经下线、等待放行的文档，看过清单后一次放行")
     x.add_argument("source")
-    x.add_argument("--by", required=True)
+    x.add_argument("--by", required=True), reviewers.change_option(x)
 
     def run(a) -> int:
         if a.action == "load":
@@ -601,10 +601,10 @@ def arguments(p) -> None:
                 return 1 if single else 0
             print(f"{a.by} 看过以上清单，放行 {len(batch)} 篇中的这些版本。")
             reviewers.login(a.by)
-            print("已放行", release_batch(a.source, a.by, [f"{d['id']}@{d['version']}" for d in batch]), "篇")
+            print("已放行", release_batch(a.source, a.by, [f"{d['id']}@{d['version']}" for d in batch], a.change), "篇")
             return 1 if single else 0
         else:
             reviewers.login(a.by)
-            release(a.doc, a.by)
+            release(a.doc, a.by, a.change)
         return 0
     p.set_defaults(fn=run)

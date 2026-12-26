@@ -8,9 +8,11 @@ services:
     image: adss
     restart: unless-stopped
     env_file: mr-audit.env
-    command: [sh, -c, 'exec development-review merge-request serve --host 0.0.0.0 --gitlab "$$GITLAB_URL" --group "$$GITLAB_GROUP" --mode "$$AUDIT_MODE"']
+    command: [sh, -c, 'exec development-review merge-request serve --host 0.0.0.0 --gitlab "$$GITLAB_URL" --group "$$GITLAB_GROUP" --mode "$$AUDIT_MODE" --policy "$$AUDIT_POLICY"']
     ports: ["127.0.0.1:8795:8795"]
     volumes: ["data:/data"]          # 队列和审计日志。只运行一个副本
+    # 按项目风险处理没有完成的审计：复制 examples/merge-request-policy.yaml 为 deploy/merge-request-policy.yaml，在 volumes 中加上
+    # "./merge-request-policy.yaml:/etc/merge-request-policy.yaml:ro"，再在 mr-audit.env 中写 AUDIT_POLICY=/etc/merge-request-policy.yaml
     # 把结果送到公司的系统：复制 examples/result-outlet.yaml 为 deploy/result-outlet.yaml，在 volumes 中加上 "./result-outlet.yaml:/etc/result-outlet.yaml:ro"，
     # 再在 mr-audit.env 中写 RESULT_OUTLET=/etc/result-outlet.yaml 和签名密钥
     read_only: true

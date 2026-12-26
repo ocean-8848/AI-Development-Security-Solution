@@ -58,6 +58,7 @@ class Fake:
     def __init__(self, repo, git, tmp_path):
         self.repo, self.git, self.notes, self.threads, self.status, self.fail, self.auth = repo, git, [], [], [], {}, set()
         self.www, self.strict, self.about, self.issues = tmp_path / "www", False, {}, []  # about: more fields of the merge request
+        self.said, self.tickets = [], []  # the texts of the statuses; issues that the client opened
         subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(self.www / "group/app.git")], check=True, capture_output=True)
         self.push()
         fake = self
@@ -113,6 +114,14 @@ class Fake:
             return 200, [{"head_commit_sha": self.head, "base_commit_sha": self.base, "start_commit_sha": self.base}]
         if path.endswith("/notes") and method == "GET":
             return 200, self.notes
+        if path.endswith("/discussions") and method == "GET":
+            return 200, [{"id": f"d{n['id']}", "notes": [n]} for n in self.notes]
+        if m := re.search(r"/discussions/d(\d+)$", path):
+            next(x for x in self.notes if x["id"] == int(m[1]))["resolved"] = body["resolved"]
+            return 200, {}
+        if path == "/projects/12/issues":
+            self.tickets.append(body)
+            return 201, {"iid": len(self.tickets), "web_url": f"https://gitlab.invalid/issues/{len(self.tickets)}"}
         if path.endswith("/notes") or path.endswith("/discussions"):
             note = {"id": len(self.notes) + 1, "author": {"id": 99}, "body": body["body"], "position": body.get("position")}
             self.notes.append(note)
@@ -122,7 +131,7 @@ class Fake:
             n["body"] = body["body"]
             return 200, n
         if m := re.search(r"/statuses/(\w+)$", path):
-            self.status.append((m[1], body["state"]))
+            self.status.append((m[1], body["state"])), self.said.append(body["description"])
             return 201, {}
         return 404, {}
 

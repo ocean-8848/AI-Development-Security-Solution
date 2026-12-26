@@ -58,3 +58,33 @@ def test_a_command_without_words(capsys):
 def test_a_repository_without_code_registers_nothing(person, capsys, tmp_path):
     code, *_ = person("content-protection", "sensitive-data", "register", str(tmp_path), "--by", "ann")
     assert code == 3
+
+
+@pytest.fixture
+def same(tmp_path):
+    """A repository whose two branches are the same."""
+    import subprocess
+    git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=x", "-c", "user.email=x@example.com", *a], check=True, capture_output=True)
+    git("init", "-q", "-b", "main"), (tmp_path / "a.py").write_text("x = 1\n"), git("add", "."), git("commit", "-qm", "a"), git("branch", "work")
+    return tmp_path
+
+
+@pytest.mark.parametrize("words", [["development-review", "changes"], ["development-review", "merge-request", "run", "--no-ai"]], ids=" ".join)
+def test_two_commits_without_a_change_between_them_are_a_mistake_in_the_call(capsys, same, words):
+    assert start(*words, "main", "work", "--repo", str(same)) == 3
+    out = capsys.readouterr()
+    assert "没有内容可检查" in out.err and "git fetch" in out.err and not out.out
+
+
+def test_the_service_answers_an_empty_merge_request_and_calls_it_no_pass(same):
+    from development_review import merge_request_audit
+    r = merge_request_audit.audit(same, "main", "work", use=[])
+    assert merge_request_audit.headline(r) == "⚪ 没有内容可检查，不表示通过" and merge_request_audit.to_envelope(r)["result"] == "review"
+
+
+@pytest.mark.parametrize("text", ["", "\n \n"])
+def test_an_empty_file_of_events_is_no_sign_that_nothing_happened(capsys, tmp_path, text):
+    (f := tmp_path / "events.jsonl").write_text(text)
+    assert start("incident-response", "detection", "ingest", str(f)) == 3
+    out = capsys.readouterr()
+    assert "没有内容可检查" in out.err and "导入" not in out.out
