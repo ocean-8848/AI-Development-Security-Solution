@@ -21,6 +21,8 @@ configuration-checks = "configuration_checks.cli:main"
 core-task = "检查部署文件，生成编码 Agent 的托管基线"
 steps = [
   { run = ["deployment", "{tools}/samples/deploy/bad"], exit = 2, says = "B014" },
+  { run = ["repository", "{tools}/samples/deploy/bad", "--fail-on", "high"], exit = 2, says = "修复" },
+  { run = ["component-vulnerabilities", "check", "{tools}/samples/aivuln/bad"], exit = 2, says = "V001" },
   { run = ["baseline", "compile", "{tools}/examples/baseline.yaml", "--out", "baseline"] },
 ]
 

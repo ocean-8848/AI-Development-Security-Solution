@@ -1,0 +1,34 @@
+# 示例：AI 部署文件和网关配置的检查，GitLab CI。
+#
+# 只读，不联网检查，默认只报告。要改成门禁：
+#   1. 把 FAIL_ON 改为 high，并删除 allow_failure
+#      退出码：0 没有达到等级的新发现；1 有文件不能检查；2 有新发现；3 参数或基线错误
+#   2. Settings > Merge requests 中打开 Pipelines must succeed
+#   3. 用 CODEOWNERS 让安全团队评审本文件和基线文件，否则开发者能在自己的合并请求里接受自己的发现。
+#      更严的做法与 gitlab-mr-audit.yml 相同：配置放在安全团队的项目中
+# 生成基线：configuration-checks repository . --format baseline --owner 姓名 --reason 理由 --expires 年-月-日 > .configuration-checks-baseline.yml
+
+configuration-checks:
+  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/Dockerfile 构建，按摘要固定
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    FAIL_ON: ""
+  script:  # 报告先写在仓库外面：configuration-checks repository 不写入被检查的目录
+    - set -- . --out /tmp/configuration-checks
+    - if [ -f .configuration-checks-baseline.yml ]; then set -- "$@" --baseline .configuration-checks-baseline.yml; fi
+    - if [ -n "$FAIL_ON" ]; then set -- "$@" --fail-on "$FAIL_ON"; fi
+    - code=0; configuration-checks repository "$@" || code=$?
+    - mkdir -p configuration-checks; if [ -d /tmp/configuration-checks ]; then cp /tmp/configuration-checks/* configuration-checks/; fi
+    - exit $code
+  allow_failure: true
+  artifacts:
+    when: always
+    expire_in: 30 days
+    access: developer
+    paths: [configuration-checks/]
+    reports:
+      codequality: configuration-checks/gl-code-quality-report.json

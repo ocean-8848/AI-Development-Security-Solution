@@ -199,6 +199,10 @@
    "(from a variable)"
   ],
   [
+   "check",
+   "repository-review"
+  ],
+  [
    "code_standard",
    "hook"
   ],
@@ -893,6 +897,10 @@
   [
    "two_people_refused",
    "people"
+  ],
+  [
+   "vulnerability_data_updated",
+   "component-vulnerabilities"
   ]
  ],
  "sources": [

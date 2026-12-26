@@ -1,0 +1,5 @@
+# 教学样本：在 2026-12-26 的数据中没有匹配的公告。以后可能出现新的公告。
+services:
+  n8n: {image: "docker.n8n.io/n8nio/n8n:3.4.1"}
+  ollama: {image: "ollama/ollama:0.35.0"}
+  web: {image: "nginx:1.29"}

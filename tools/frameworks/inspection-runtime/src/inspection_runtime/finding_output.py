@@ -5,10 +5,9 @@ import json
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote
 
-import yaml
-
-from . import result_outlet
+from . import config_files, result_outlet
 from .data_types import SKIP_DIRS, Finding, Severity, existing, printable
 from .state_store import emit, new_id
 
@@ -26,6 +25,13 @@ class Found(list):
 def line_of(text: str, needle: str) -> int:
     i = text.find(needle)
     return text.count("\n", 0, i) + 1 if i >= 0 else 1
+
+
+def service_line(text: str, name: str) -> int:
+    """The line where a Compose service starts, not an earlier volume or value with the same name."""
+    start = re.search(r"(?m)^services\s*:", text)
+    m = re.compile(rf"(?m)^[ \t]+[\"']?{re.escape(name)}[\"']?[ \t]*:").search(text, start.end() if start else 0)
+    return text.count("\n", 0, m.start()) + 1 if m else line_of(text, f"{name}:")
 
 
 def files(root: Path, *patterns: str, limit: int = 5000) -> list[Path]:
@@ -53,7 +59,8 @@ def read(p: Path, limit: int = 5_000_000) -> str:
 
 
 def yaml_docs(text: str) -> list[dict]:
-    return [d for d in yaml.safe_load_all(text) if isinstance(d, dict)]
+    """The documents of a file that somebody else wrote. Raises yaml.YAMLError, also for one that is made to grow without end."""
+    return config_files.documents(text)
 
 
 RESULTS = ("pass", "review", "reject")  # the exit code of a check is the place in this list
@@ -105,6 +112,19 @@ def conclude(findings: list[Finding], component: str, target: str, fmt: str = "t
     for n in notes:
         print(f"   [说明] {n}")
     return code
+
+
+LEVELS = {CRIT: "error", HIGH: "error", MED: "warning", LOW: "note"}
+
+
+def sarif(findings: list[tuple[Finding, str]], program: str) -> dict:
+    """SARIF 2.1.0 for a code host. `findings`: each one with its path as the host knows it, from the root of the repository."""
+    rules, results = {}, []
+    for f, path in findings:
+        rules.setdefault(f.rule, {"id": f.rule, "shortDescription": {"text": f.title}})
+        results.append({"ruleId": f.rule, "level": LEVELS[f.severity], "message": {"text": f"{f.title}：{f.evidence}（{f.control}）"},
+                        "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(path)}, "region": {"startLine": f.line}}}]})
+    return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json", "runs": [{"tool": {"driver": {"name": program, "rules": list(rules.values())}}, "results": results}]}
 
 
 def path_check(p, check, component: str, *extra) -> None:

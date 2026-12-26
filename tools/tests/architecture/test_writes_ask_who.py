@@ -57,6 +57,7 @@ NO_DECISION = {
     "component_trust.artifact_registry.sync": "takes from a device what was revoked, and puts back only what a person who logged in named in rollback()",
     # what the products write down while they run
     "content_protection.retrieval_access.answer": "where an answer came from", "content_protection.retrieval_access.remember": "memory of one person", "content_protection.retrieval_access.forget": "memory of one person",
+    "configuration_checks.vulnerability_update.update": "public data, not a decision: the log has the source and who ran it, and a loss of half of the records is refused without --force and then named in the log",
     "content_protection.retrieval_access.waiting": "moves marks of an older version",
     **{f"conversation_records.conversation_sessions.{x}": "what happened in a conversation" for x in ("follow", "record", "release")},
     "conversation_records.conversation_sessions.purge": "deletes what is past its date", "credential_management.credential_vault.lease": "the list of agents was given with put()",
@@ -82,7 +83,7 @@ BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verificat
 # Where a function opens a database or writes a file without state_store.db() and state_files. None of them writes into the state directory.
 ELSEWHERE = {
     # a file that the person named on the command line
-    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "configuration_checks.managed_baseline.arguments", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
+    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
                      "development_review.coding_standard.arguments", "development_review.coding_standard.sync", "development_review.design_review.arguments", "development_review.merge_request_audit.write",
                      "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill"), "an output that was asked for"),
     "inspection_runtime.result_outlet._to_file": "the file in the configuration of the administrator",

@@ -1,4 +1,4 @@
-"""K29 check of a self-hosted model gateway: LiteLLM, One API, New API configuration, and a live test that fits any OpenAI-compatible gateway."""
+"""K29 check of a self-hosted model gateway: LiteLLM, One API, New API, Higress, Portkey and agentgateway configuration, and a live test that fits any OpenAI-compatible gateway."""
 from __future__ import annotations
 
 import re
@@ -10,16 +10,24 @@ from pathlib import Path
 import yaml
 
 from inspection_runtime import config_files
-from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, files, line_of, read
+from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, files, line_of, read, service_line, yaml_docs
 from inspection_runtime.state_store import today
 from security_policies import model_pinning
-from .compose_environment import environment
+from . import component_vulnerabilities, relay_content, vulnerability_records
+from .agentgateway_configuration import agentgateway, is_agentgateway
+from .component_versions import read_yaml
+from .compose_environment import environment, words
+from .deployment_boundary import kube_env, manifests, pod_of
+from .guardrail_settings import guardrails
+from .higress_configuration import higress
+from .model_upstreams import FAKE, bare, upstream
 
 VERSIONS = Path(__file__).parent / "resources/gateway_versions.yaml"  # malicious and vulnerable releases, with the day of the last look at the advisories
 WEAK = re.compile(r"^(sk-1234|sk-test|123456|password|admin|root|changeme|random_string|secret|test)\w{0,4}$", re.I)
-OFFICIAL = ["openai.com", "anthropic.com", "googleapis.com", "amazonaws.com", "azure.com", "deepseek.com", "bigmodel.cn", "z.ai", "aliyuncs.com",
-            "volces.com", "moonshot.cn", "minimaxi.com", "tencentcloudapi.com", "baidubce.com",
-            "mistral.ai", "cohere.com", "groq.com", "x.ai", "siliconflow.cn"]
+# From 4.6 on, a Claude ID without a date is one fixed snapshot (platform.claude.com/docs/en/about-claude/models/model-ids-and-versions, 2026-12).
+CLAUDE_FIXED = re.compile(r"claude-[a-z]+-(4-[6-9]|[5-9]|[1-9]\d)(-\d{1,2})?(-v1(:0)?)?$")
+# Callbacks of litellm 1.115.1 that send no prompt to a log: numbers only, or a change of the tool call (integrations/).
+NO_LOG = {"prometheus", "websearch_interception", "code_interpreter_interception"}
 
 
 def _version(text: str) -> tuple | None:
@@ -45,30 +53,21 @@ def load_versions(path: Path = VERSIONS) -> dict:
     return {"note": note, "malicious": {exact[str(x)] for x in d["litellm"]["malicious"]}, "minimum": exact[str(d["litellm"]["minimum"])]}
 
 
-def _upstream(f: Found, url: str, file: str, where: str, approved: list[str], line: int) -> None:
-    host = (re.match(r"https?://([^/:\s]+)", url) or [None, ""])[1].lower()
-    if not host or host in ("localhost", "127.0.0.1") or "." not in host:
-        return
-    if url.startswith("http://"):
-        f.add("G001", HIGH, "上游地址没有加密", file, f"{where}: {url}", "CLD-38", line)
-    known = approved or OFFICIAL
-    if not any(host == d or host.endswith("." + d) for d in known):
-        f.add("G002", HIGH, "上游不在批准清单中，可能是转售的中转 API：它能看到并修改全部内容", file, f"{where}: {host}", "CLD-38", line)
-
-
 def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
     f, g, s = Found(), d.get("general_settings") or {}, d.get("litellm_settings") or {}
     for m in d.get("model_list") or []:
         p, n = m.get("litellm_params") or {}, str(m.get("model_name"))
         key = str(p.get("api_key") or "")
         ln = line_of(text, n)
-        if key and not key.startswith("os.environ/"):
+        if key and not key.startswith("os.environ/") and not FAKE.search(key):
             f.add("G003", HIGH, "上游密钥写在配置文件中", file, n, "CLD-36", ln)
         if p.get("api_base"):
-            _upstream(f, str(p["api_base"]), file, n, approved, ln)
+            upstream(f, str(p["api_base"]), file, n, approved, ln)
         if "*" in n or "*" in str(p.get("model", "")):
             f.add("G004", MED, "通配模型：新模型不经批准就能使用", file, f"{n} → {p.get('model')}", "MDL-12", ln)
-        elif p.get("model") and not model_pinning.pinned(str(p["model"])):
+        elif str(p.get("model")).startswith("auto_router/"):
+            continue  # a rule that selects other aliases of this list, not a model
+        elif p.get("model") and not model_pinning.pinned(str(p["model"])) and not CLAUDE_FIXED.search(str(p["model"])):
             f.add("G004", MED, "会漂移的别名：名称中没有日期或版本编号，提供方更换模型时没有通知", file, f"{n} → {p.get('model')}", "MDL-12", ln)
     mk = str(g.get("master_key") or "")
     if not mk:
@@ -87,16 +86,46 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
     if s.get("user_url_validation") is False:
         f.add("G010", HIGH, "关闭了内网地址检查", file, "user_url_validation: false", "CLD-39", line_of(text, "user_url_validation"))
     cbs = [str(x) for k in ("callbacks", "success_callback", "failure_callback") for x in ([s[k]] if isinstance(s.get(k), str) else s.get(k) or [])]
+    cbs = [x for x in dict.fromkeys(cbs) if x not in NO_LOG]
     if cbs and not s.get("turn_off_message_logging"):
         f.add("G011", HIGH, "把完整的提示词和回答发送给外部日志平台", file, "、".join(cbs), "CLD-37", line_of(text, "callback"))
+    # litellm 1.115.1: proxy_server.py sets each of litellm_settings on the module; with set_verbose, is_debugging_on() prints the raw request (_logging.py, litellm_logging.py).
+    if s.get("set_verbose") is True:
+        f.add("G028", HIGH, "调试模式会把完整的请求写进日志", file, "set_verbose: true", "CLD-37", line_of(text, "set_verbose"))
     for e in g.get("pass_through_endpoints") or []:
         f.add("G012", HIGH if not e.get("auth") else MED, "透传接口绕过护栏" + ("，而且没有鉴权" if not e.get("auth") else ""), file,
-              f"{e.get('path')} → {e.get('target')}", "CLD-39", line_of(text, str(e.get("path"))))
+              f"{e.get('path')} → {bare(e.get('target'))}", "CLD-39", line_of(text, str(e.get("path"))))
+    f += guardrails(d, text, file)
     return f
 
 
-def image(img: str, env: dict[str, str], file: str, name: str, ln: int, known: dict | None = None) -> Found:
+def running(d: dict, text: str):
+    """(image, environment, command, name, line, all variables are in the file) for each container of a Compose file or a Kubernetes manifest."""
+    if isinstance(d.get("services"), dict):
+        for name, svc in d["services"].items():
+            if isinstance(svc, dict):
+                yield str(svc.get("image", "")).lower(), environment(svc), words(svc.get("entrypoint"), svc.get("command")), str(name), service_line(text, str(name)), not svc.get("env_file")
+    elif d.get("apiVersion") or d.get("kind"):
+        name = str((d.get("metadata") or {}).get("name"))
+        for c in pod_of(d)[0].get("containers") or []:
+            yield str(c.get("image", "")).lower(), kube_env(c), words(c.get("command"), c.get("args")), f"{name}/{c.get('name')}", line_of(text, f"name: {name}"), not c.get("envFrom")
+
+
+# A file that cannot be parsed matters here only when it looks like one of these
+LOOKS = re.compile(r"(?m)^[ \t]*[\"']?(model_list|general_settings|litellm_settings)[\"']?\s*:|^\s*kind:\s*WasmPlugin|image:.*(litellm|one-api|new-api|portkeyai/gateway|higress)")
+GATEWAY_IMAGE = re.compile(r"litellm|one-api|new-api|portkeyai/gateway")
+
+
+def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str = "", complete: bool = True, known: dict | None = None) -> Found:
     f, known = Found(), known or load_versions()
+    if "portkeyai/gateway" in img:
+        # @portkey-ai/gateway 1.15.2, build/start-server.js: the console and /log/stream have no authentication and are on
+        # unless --headless or one of these two variables is given; the image starts it without any of them.
+        if complete and "--headless" not in cmd and "production" not in (env.get("NODE_ENV"), env.get("ENVIRONMENT")):
+            f.add("G029", HIGH, "日志控制台没有鉴权：能连到端口的人都能看到请求和回答", file, f"{name}: 没有 --headless，也没有 NODE_ENV=production", "CLD-37", ln)
+        # The same file: without this variable, a caller can send requests to localhost and host.docker.internal with x-portkey-custom-host.
+        if complete and not env.get("TRUSTED_CUSTOM_HOSTS"):
+            f.add("G033", MED, "调用方可以让网关请求它自己的主机", file, f"{name}: 没有设置 TRUSTED_CUSTOM_HOSTS", "CLD-39", ln)
     if "litellm" in img:
         v = _version(img.rsplit("/", 1)[-1])
         if v in known["malicious"]:
@@ -105,17 +134,20 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, known: d
             f.add("G021", HIGH, f"低于 {'.'.join(map(str, known['minimum']))}，有公开漏洞", file, img, "CLD-35", ln)
         elif not v and "@sha256:" not in img:
             f.add("G022", MED, "无法判断版本", file, img, "CLD-35", ln)
-        if not env.get("LITELLM_SALT_KEY"):
+        # litellm 1.115.1: _logging.py, proxy_cli.py (--detailed_debug, DETAILED_DEBUG); debug prints the raw request
+        if debug := [x for x, on in (("LITELLM_LOG", env.get("LITELLM_LOG", "").upper() == "DEBUG"), ("DETAILED_DEBUG", env.get("DETAILED_DEBUG", "").lower() in ("true", "1")), ("--detailed_debug", "--detailed_debug" in cmd)) if on]:
+            f.add("G028", HIGH, "调试模式会把完整的请求写进日志", file, f"{name}: {'、'.join(debug)}", "CLD-37", ln)
+        if complete and not env.get("LITELLM_SALT_KEY"):
             f.add("G023", MED, "没有设置 LITELLM_SALT_KEY：数据库中的上游密钥用主密钥加密", file, name, "CLD-36", ln)
         for k in ("NO_DOCS", "NO_OPENAPI"):
-            if str(env.get(k, "")).lower() != "true":
+            if complete and str(env.get(k, "")).lower() != "true":
                 f.add("G024", LOW, "接口文档对外公开", file, f"{name}: {k} 不是 True", "CLD-39", ln)
     if re.search(r"(one|new)-api", img):
         if "one-api" in img:
             f.add("G025", HIGH, "One API 首次启动会创建 root/123456。确认已经修改，并且没有暴露过", file, img, "CLD-35", ln)
         else:
-            f.add("G025", MED, "New API 的初始化接口没有鉴权：先完成初始化，再开放网络", file, img, "CLD-35", ln)
-        if not env.get("SESSION_SECRET") or WEAK.match(env["SESSION_SECRET"]):
+            f.add("G025", MED, "New API 的初始化接口没有鉴权：先完成初始化，再开放网络。旧版的默认账号是 root/123456，确认已经修改", file, img, "CLD-35", ln)
+        if complete and not env.get("SESSION_SECRET") or WEAK.match(env.get("SESSION_SECRET", "")):
             f.add("G026", HIGH, "SESSION_SECRET 没有设置或是示例值", file, name, "CLD-35", ln)
         for k in ("DEBUG", "ERROR_LOG_ENABLED"):
             if str(env.get(k, "")).lower() == "true":
@@ -127,27 +159,48 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, known: d
 
 
 def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[Found, list[str]]:
-    f, n, known = Found(), 0, load_versions(versions)
+    f, n, plugins, others, known = Found(), 0, [], [], load_versions(versions)
     root = path if path.is_dir() else path.parent
     for p in files(path, "*.yml", "*.yaml"):
         text, rel = read(p), str(p.relative_to(root))
         try:
-            d = yaml.safe_load(text)
+            docs = manifests(yaml_docs(text))
         except yaml.YAMLError:
-            continue
-        if not isinstance(d, dict):
-            continue
-        if "model_list" in d:
-            f += litellm(d, text, rel, approved)
-            n += 1
-        for name, svc in (d.get("services") or {}).items():
-            img = str((svc or {}).get("image", "")).lower()
-            if re.search(r"litellm|one-api|new-api", img):
-                f += image(img, environment(svc), rel, name, line_of(text, f"{name}:"), known)
+            if LOOKS.search(text):
+                f.add("G036", MED, "看起来是网关配置，但不能解析，没有检查", rel, "修正 YAML 语法；模板先渲染再检查", "CLD-39")
                 n += 1
+            continue
+        for d in docs:
+            if "model_list" in d:
+                f += litellm(d, text, rel, approved)
+                n += 1
+            elif is_agentgateway(d):
+                f += agentgateway(d, text, rel)
+                n += 1
+            if d.get("kind") == "WasmPlugin":
+                plugins.append((d, rel, text))
+            for img, env, cmd, name, ln, complete in running(d, text):
+                if GATEWAY_IMAGE.search(img):
+                    f += image(img, env, rel, name, ln, cmd, complete, known)
+                    n += 1
+        # LiteLLM has its own table above; the versions of the others come from the vulnerability data
+        others += [u for u in read_yaml(text, rel, p.parent) if u.component and u.component.name in ("One API", "New API", "Higress")]
+    notes = [known["note"]]
+    if others:
+        data = vulnerability_records.load()
+        notes += filter(None, [component_vulnerabilities.old(data)])
+        for u in dict.fromkeys(others):
+            n += u.component.name == "Higress"
+            if u.version:
+                f += component_vulnerabilities.summary(u, data)
+            else:
+                f.add("G022", MED, f"无法判断 {u.component.name} 的版本", u.file, u.raw, "CLD-35", u.line)
+    found, more = higress(plugins, approved)
+    f += found
+    n += len(plugins)
     if not n:
-        raise ValueError("没有找到 LiteLLM、One API 或 New API 的配置")
-    return f, [known["note"], f"检查了 {n} 处网关配置。网络暴露和容器权限用 configuration-checks deployment 检查"]
+        raise ValueError("没有找到 LiteLLM、One API、New API、Higress、Portkey 或 agentgateway 的配置")
+    return f, [*notes, f"检查了 {n} 处网关配置。网络暴露和容器权限用 configuration-checks deployment 检查", *more]
 
 
 # ---------- live test ----------
@@ -201,6 +254,7 @@ def arguments(p) -> None:
     import os
     p.add_argument("path", type=Path, nargs="?")
     p.add_argument("--probe", metavar="URL", help="测试你自己管理的网关")
+    p.add_argument("--content", action="store_true", help="和 --probe 一起使用：再测试上游是否改写命令、截断输入、加入隐藏提示或破坏流式回答（通常 4 至 6 个请求，约 5000 个输入 Token）")
     p.add_argument("--token-env", help="保存有效令牌的环境变量名")
     p.add_argument("--model")
     p.add_argument("--approve-upstream", action="append", default=[], metavar="域名")
@@ -210,6 +264,12 @@ def arguments(p) -> None:
     def run(a) -> int:
         if bool(a.path) == bool(a.probe):
             raise ValueError("在配置路径和 --probe 中选择一个")
-        f, notes = check(a.path, a.approve_upstream, a.versions or VERSIONS) if a.path else probe(a.probe, os.environ.get(a.token_env or "", ""), a.model or "")
+        token = os.environ.get(a.token_env or "", "")
+        if a.content and not (a.probe and token and a.model):
+            raise ValueError("--content 需要 --probe、--token-env（变量不能为空）和 --model")
+        f, notes = check(a.path, a.approve_upstream, a.versions or VERSIONS) if a.path else probe(a.probe, token, a.model or "")
+        if a.content:
+            found, more = relay_content.probe(a.probe, token, a.model)
+            f, notes = f + found, notes + more
         return conclude(f, "gwaudit", str(a.path or a.probe), a.format, notes)
     p.set_defaults(fn=run)
