@@ -20,7 +20,7 @@ from inspection_runtime.tree_fingerprint import EXCLUDED, git_programs, tree_dig
 from security_policies import instruction_files, package_reference, text_security
 from security_policies.model_review import JudgeUnavailable, judge, model_id
 from security_policies.text_security import match_rules, near, rules_revision, scan_text
-from . import client_config, source_readings
+from . import client_config, imported_verdicts, other_scanner_results, source_readings
 from .client_config import parse_config, redact_config, scan_mcp_servers, scan_settings, servers_in, without_values
 from .component_discovery import COVERAGE, coverage, discover, imported_files, is_skill
 from .source_readings import DOC_EXT, across_files, merged, scan_source, text_of
@@ -341,7 +341,7 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     key = sha(canonical([report.digest, git, path.name if path.is_file() else "", report.gaps, component, llm, model_id(), revision(), version("component-trust"), version("security-policies")]))
     cache = state_files.path("cache", f"{key}.json")
     if use_cache and cache.exists():
-        return _from_dict(json.loads(cache.read_text("utf-8")), str(path))
+        return imported_verdicts.add_to(_from_dict(json.loads(cache.read_text("utf-8")), str(path)))
     if path.is_file():
         files, complete = _read_file(path, component, imported, report), True
     else:
@@ -350,8 +350,9 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     if component != "readme" or llm != "off":  # see `arguments`: the model is not meant to read these, and `show` says that only the rules did
         review_component(report, files, llm)
     if report.llm != "unavailable" and complete:
-        state_files.write(json.dumps(report.to_dict(), ensure_ascii=False), "cache", cache.name)
-    return report
+        # The last three only for own_verdicts(). `git`: what lies in a .git directory is not in the digest, so this verdict is not about the digest alone
+        state_files.write(json.dumps(report.to_dict() | {"rules": revision(), "at": time.time(), "git": bool(git)}, ensure_ascii=False), "cache", cache.name)
+    return imported_verdicts.add_to(report)  # after the cache: a verdict of somebody else is not a result of this computer
 
 
 def _read_file(path: Path, component: str, imported: dict[str, Path], report: Report) -> dict[str, str]:
@@ -408,6 +409,24 @@ def scan_snippet(text: str, kind: str, name: str, llm: str = "on") -> Report:
     r.findings = merged(scan_source(text, text.encode("utf-8", "replace"), name, component), _config(text, p, name, component, r))
     review_component(r, {name: text}, llm)
     return r
+
+
+def own_verdicts() -> list[dict]:
+    """What the scans on this computer said, one for each content, to give it to others. A result of older rules counts only when it was a refusal and nobody looked again.
+    Not in it: what waits only for the model, and results without the fields that say when and with which rules."""
+    best: dict[str, tuple] = {}
+    for p in state_files.path("cache").glob("*.json"):
+        d = json.loads(p.read_text("utf-8"))
+        if "rules" not in d or d["git"]:
+            continue
+        r, now = _from_dict(d, ""), d["rules"] == revision()
+        if by_rules(r).verdict != Verdict.PASS or r.verdict == Verdict.PASS:
+            if now or r.verdict == Verdict.REJECT:
+                rank = (now, r.verdict, r.llm != "off", d["at"])
+                if r.digest not in best or rank > best[r.digest][0]:
+                    best[r.digest] = rank, {"kind": "component", "digest": r.digest, "verdict": r.verdict.name, "model_looked": r.llm != "off", "rules": d["rules"], "at": d["at"],
+                                            "found": sorted({f.rule for f in r.findings if f.severity > Severity.LOW})}
+    return [best[k][1] for k in sorted(best)]
 
 
 # ---------- MCP tool lists ----------
@@ -527,6 +546,7 @@ def arguments(p) -> None:
     p.add_argument("--fail-on", choices=["review", "reject"], default="review")
     p.add_argument("--no-cache", action="store_true")
     p.add_argument("--no-instruction-files", action="store_true", help="已确认这个仓库没有指令文件；没有发现时不要求人工复核")
+    p.add_argument("--other-scanner-sarif", type=Path, action="append", default=[], metavar="FILE", help="另一个扫描器对同一份内容的 SARIF 2.1.0 结果，例如 Cisco skill-scanner。只会让结论变严；空的或失败的结果算没有检查。可以写多次")
     llm_option(p)
 
     def go(a) -> int:
@@ -545,6 +565,7 @@ def arguments(p) -> None:
             cover = [coverage(a.path, targets, skipped, a.no_instruction_files)]
         # A README is for people, and there are many of them: rules only, no model, also with --llm on. So "off" leaves nothing out here, and no person is asked for each one
         reports = [scan_path(path, kind, "off" if kind == "readme" else a.llm, not a.no_cache) for path, kind in targets] + cover
+        reports += [other_scanner_results.read(f, a.path) for f in a.other_scanner_sarif]
         if a.format == "json":
             print(json.dumps(combined(a.path, reports), ensure_ascii=False, indent=2))
         elif a.format == "sarif":

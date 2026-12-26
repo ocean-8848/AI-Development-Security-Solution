@@ -16,11 +16,11 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.bounded_download import PackageError
 from inspection_runtime.cli_support import llm_option
-from inspection_runtime.data_types import Report, printable
+from inspection_runtime.data_types import Report, Severity, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
 from security_policies.package_reference import exact, package_name, split_spec
-from . import package_fetch
-from .component_scan import revision, scan_path
+from . import imported_verdicts, package_fetch
+from .component_scan import NOT_JUDGED, revision, scan_path
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version));
 CREATE TABLE IF NOT EXISTS package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version));
@@ -46,7 +46,22 @@ def _reference(eco: str, name: str) -> str:
 def lookup(eco: str, name: str, version: str | None, digest: str = "", source: str = "") -> dict:
     """{"state": "unchecked" | "pass" | "review" | "reject", …}. Reads only the local database, so a Hook can wait for it.
     `digest`: SHA-256 of the file that is about to be installed. Without it the answer is never "pass". `source`: the registry that it comes from, when the caller knows it.
-    A result of older rules is unchecked again when it was good; a bad one stays bad until somebody checks it again."""
+    A result of older rules is unchecked again when it was good; a bad one stays bad until somebody checks it again.
+    A verdict of another computer (imported_verdicts.py) can only make the answer stricter, and the first reason names whose it is."""
+    out = _own(eco, name, version, digest, source)
+    others = imported_verdicts.about_package(out["package"], out["version"], digest)
+    if not others:
+        return out
+    worst, text = others[0]["verdict"], imported_verdicts.says(others[0])
+    if worst == "REJECT":
+        return out | {"state": "reject", "reasons": [text, *out["reasons"]]}
+    if worst == "REVIEW" and out["state"] in ("pass", "unchecked") and not _accepted(out["package"], version, digest):
+        return out | {"state": "review", "reasons": [text, *out["reasons"]]}
+    return out | {"reasons": [*out["reasons"], f"{text}。本机没有检查过，不算通过"]} if out["state"] == "unchecked" else out
+
+
+def _own(eco: str, name: str, version: str | None, digest: str = "", source: str = "") -> dict:
+    """The answer from the results and the refusals of this computer."""
     if digest and not DIGEST.fullmatch(digest):
         raise ValueError("摘要是 64 位小写十六进制的 SHA-256")
     package = _reference(eco, name)
@@ -91,9 +106,11 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
         return known  # refused by a person, there is nothing to look at
     with tempfile.TemporaryDirectory(prefix="adss-") as tmp:
         _, digest, findings = package_fetch.fetch(eco, name, version, Path(tmp))
-        if digest and (known := lookup(eco, name, version, digest, source))["state"] != "unchecked":
-            return known
+        if digest and _own(eco, name, version, digest, source)["state"] != "unchecked":  # a review of another computer does not replace the scan here
+            return lookup(eco, name, version, digest, source)
         r = scan_path(Path(tmp), "package", llm) if digest else Report(package, "package", "")
+    others = [f for f in r.findings if f.engine == "imported"]  # about the unpacked content. Kept in the table, they would become a result of this computer
+    r.findings = [f for f in r.findings if f.engine != "imported"]
     r.findings += findings
     with db(SCHEMA) as con:
         if digest and con.execute("SELECT 1 FROM package_content_verdicts WHERE package=? AND version=? AND source=? AND digest NOT IN (?,'')", (package, version, source, digest)).fetchone():
@@ -103,8 +120,11 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
         con.execute("INSERT OR REPLACE INTO package_content_verdicts VALUES(?,?,?,?,?,?,?,?,?)", (package, version, digest, source, r.verdict.name, canonical(reasons), r.llm, revision(), time.time()))
         emit("package_checked", "registry", package=package, version=version, digest=digest, source=source, verdict=r.verdict.name, llm=r.llm)
     out = lookup(eco, name, version, digest, source)
-    # The model did not answer: the next question starts again, and until then a person decides
-    return out if out["state"] != "unchecked" else out | {"state": "review", "reasons": reasons}
+    if out["state"] == "unchecked":  # The model did not answer: the next question starts again, and until then a person decides
+        out |= {"state": "review", "reasons": reasons}
+    if others and out["state"] != "reject":
+        out |= {"state": "reject" if max(f.severity for f in others) >= Severity.HIGH else "review", "reasons": [*(f.title for f in others), *out["reasons"]]}
+    return out
 
 
 def refuse(eco: str, name: str, version: str | None, reason: str, person: str | None) -> None:
@@ -144,6 +164,22 @@ def known() -> list[dict]:
     with db(SCHEMA) as con:
         return rows(con.execute("SELECT package, version, 'reject' AS verdict, reason AS why, at FROM package_refusals UNION ALL SELECT package, version, lower(verdict), digest, at FROM package_content_verdicts "
                                 "UNION ALL SELECT package, version, 'accepted', '到 ' || date(until, 'unixepoch') || '，' || person, at FROM package_acceptances ORDER BY package, version, at"))
+
+
+def own_verdicts() -> list[dict]:
+    """The results and refusals of this computer, to give them to others. Without who refused, and without a refusal that a person suspended.
+    A result of older rules counts only when it was a refusal. What waits only for the model is no result."""
+    with db(SCHEMA) as con:
+        found = rows(con.execute("SELECT * FROM package_content_verdicts ORDER BY package, version, at"))
+        no = rows(con.execute("SELECT * FROM package_refusals ORDER BY package, version"))
+    out = [{"kind": "refusal", "package": r["package"], "version": r["version"], "verdict": "REJECT", "reason": r["reason"], "at": r["at"]} for r in no if not _accepted(r["package"], r["version"], ANY)]
+    for r in found:
+        reasons = json.loads(r["reasons"])
+        if r["verdict"] == "REJECT" or r["rules"] == revision() and r["llm"] != "unavailable" and reasons != [NOT_JUDGED]:
+            ids = sorted({m[0] for x in reasons if (m := re.match(r"[A-Z]\d{3}(?= )|LLM-\w+(?= )", x))})
+            out.append({"kind": "package", "package": r["package"], "version": r["version"], "digest": r["digest"], "source": r["source"], "verdict": r["verdict"], "model_looked": r["llm"] not in ("off", "unavailable"),
+                        "rules": r["rules"], "at": r["at"], "found": ids})
+    return out
 
 
 def reference(text: str) -> tuple[str, str, str | None]:

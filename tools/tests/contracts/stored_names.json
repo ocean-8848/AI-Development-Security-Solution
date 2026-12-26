@@ -62,6 +62,7 @@
   "handovers(kind TEXT, item TEXT, from_person TEXT, to_person TEXT, by TEXT, at REAL)",
   "hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))",
   "hub_task_credentials(digest TEXT PRIMARY KEY, task TEXT, person TEXT, role TEXT, client TEXT, issued REAL, expires REAL,\n revoked REAL)",
+  "imported_verdicts(issuer TEXT, name TEXT, kind TEXT, package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, model_looked INTEGER, rules TEXT, found TEXT, reason TEXT, at REAL,\n PRIMARY KEY(issuer, kind, package, version, digest, source))",
   "improvements(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, action TEXT, owner TEXT, due REAL, state TEXT, person TEXT, evidence TEXT, at REAL)",
   "intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)",
   "intent_exceptions(user TEXT, action TEXT, target TEXT, until REAL, person TEXT, reason TEXT, PRIMARY KEY(user, action, target))",
@@ -150,7 +151,8 @@
   "vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT)",
   "vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL)",
   "vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEXT, created REAL, meta TEXT)",
-  "vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT)"
+  "vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT)",
+  "verdict_imports(issuer TEXT PRIMARY KEY, made REAL, content TEXT, at REAL)"
  ],
  "events": [
   [
@@ -976,6 +978,14 @@
   [
    "two_people_refused",
    "people"
+  ],
+  [
+   "verdicts_exported",
+   "registry"
+  ],
+  [
+   "verdicts_imported",
+   "registry"
   ],
   [
    "vulnerability_data_updated",

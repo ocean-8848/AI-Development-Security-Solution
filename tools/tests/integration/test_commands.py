@@ -267,7 +267,7 @@ def examples():
 
 
 # These files start a program themselves. An example that is not found there is a command that nobody checks
-STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
+STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, "tools/deploy/github-component-scan.yml": 2, "tools/deploy/gitlab-component-scan.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
 UNREAD_GAP = r"""["',\s]+"""
 
 
