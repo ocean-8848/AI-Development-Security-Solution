@@ -20,7 +20,7 @@ from inspection_runtime.data_types import SKIP_DIRS, Finding, printable
 from inspection_runtime.local_keys import derive
 from inspection_runtime.state_store import db, emit, in_transaction, new_id, rows
 from security_policies.secret_detection import scan_lines
-from . import external_vault
+from . import external_vault, key_matching
 from .secret_errors import SecretError
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT);
@@ -73,7 +73,8 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
         if rotated:
             if not begun:  # else begin_revocation() did it
                 _retire(c, old, m["fp"] if m else "", "leaked" if old["state"] == "disabled" else "grace", now + grace, was.get("upstream", ""))
-            was.pop("upstream", None)  # the new value has another id at the provider
+            for k in ("upstream", "ended"):  # the new value has another id at the provider
+                was.pop(k, None)
         box = nonce + _aes(tenant).encrypt(nonce, value.encode(), name.encode())
         c.execute("INSERT OR REPLACE INTO vault VALUES(?,?,?,?,?,'active')",
                   (name, box, json.dumps(allow), now if rotated or not old else old["rotated"], max_age_days))
@@ -99,6 +100,7 @@ def rollback(name: str) -> None:
             raise SecretError("没有可以恢复的旧值：已过宽限期、已泄露，或密钥已停用")
         m = c.execute("SELECT * FROM vault_meta WHERE name=?", (name,)).fetchone()
         meta = json.loads(m["meta"])
+        meta.pop("ended", None)
         _retire(c, cur, m["fp"], "failed", 0, meta.get("upstream", ""))
         c.execute("UPDATE vault SET box=? WHERE name=?", (o["box"], name))
         c.execute("UPDATE vault_meta SET fp=?, meta=? WHERE name=?", (o["fp"], json.dumps(meta | {"upstream": o["upstream"]}, ensure_ascii=False), name))
@@ -113,7 +115,7 @@ def confirm_revoked(old_id: str, by: str = "person") -> None:
         r = c.execute("SELECT name FROM vault_old WHERE id=?", (old_id,)).fetchone()
         if not r:
             raise SecretError("没有这个旧版本")
-        _open_places(c, old_id, r["name"])
+        _open_places(c, old_id)
         c.execute("DELETE FROM vault_old WHERE id=?", (old_id,))
     emit("secret_revoked_upstream", "secrets", name=r["name"], old=old_id, user=who, confirmed_by=by)
 
@@ -128,9 +130,31 @@ def unrevoked() -> list[dict]:
     return [s for s in listing() if s["state"] == "disabled" and not s.get("retired")]
 
 
+def ended_in_use() -> list[dict]:
+    """Entries that still hand out a key whose revocation began under another name."""
+    return [s for s in listing() if s["state"] == "active" and s.get("ended")]
+
+
+def shown_number(upstream: str) -> str:
+    """The number at the provider, for a list. Somebody may have entered the value there."""
+    with db(SCHEMA) as c:
+        return "未登记" if not upstream else "不显示：内容像是密钥的值" if _holds_a_value(c, upstream) else upstream
+
+
+def _holds_a_value(c, *texts: str) -> bool:
+    stored, key = {r[0] for r in c.execute("SELECT fp FROM vault_meta UNION SELECT fp FROM vault_old")}, derive("vault-fp")
+    return any(key_matching.holds_a_value(x, key, stored) for x in texts)
+
+
+def _same_key(c, name: str, upstream: str, fp: str) -> list[str]:
+    """This entry and every other one that has or had the same key: in use, disabled or replaced."""
+    known = c.execute("SELECT name, json_extract(meta, '$.upstream') AS upstream, fp FROM vault_meta UNION ALL SELECT name, upstream, fp FROM vault_old").fetchall()
+    return sorted({name} | {x["name"] for x in known if key_matching.same_key((upstream, fp), (x["upstream"], x["fp"]))})
+
+
 def _revocation(c, item: str) -> dict:
-    if not (r := c.execute("SELECT id, name, upstream FROM vault_old WHERE id=?", (item,)).fetchone()):
-        v = c.execute("SELECT state, meta FROM vault LEFT JOIN vault_meta USING(name) WHERE name=?", (item,)).fetchone()
+    if not (r := c.execute("SELECT id, name, upstream, fp FROM vault_old WHERE id=?", (item,)).fetchone()):
+        v = c.execute("SELECT state, meta, fp FROM vault LEFT JOIN vault_meta USING(name) WHERE name=?", (item,)).fetchone()
         if not v:
             raise SecretError("没有这个旧版本或条目。用 pending-revocations 查看")
         if v["state"] != "disabled":
@@ -138,7 +162,7 @@ def _revocation(c, item: str) -> dict:
         meta = json.loads(v["meta"] or "{}")
         if begun := meta.get("retired"):
             raise SecretError(f"{item} 已经开始吊销，编号 {begun}。用 pending-revocations 查看它是否还没有确认")
-        r = {"id": "", "name": item, "upstream": meta.get("upstream", "")}
+        r = {"id": "", "name": item, "upstream": meta.get("upstream", ""), "fp": v["fp"]}
     return dict(r)
 
 
@@ -146,8 +170,10 @@ def revocation(item: str) -> dict:
     """What a person sees before the key ends at the provider. `item`: a number from retired(), or the name of a disabled entry."""
     with db(SCHEMA) as c:
         r = _revocation(c, item)
-    r["used_by"] = [s["name"] for s in listing() if s["state"] == "active" and r["upstream"] and s.get("upstream") == r["upstream"]]
-    r["places"] = [p for p in places() if p["name"] == r["name"]]
+        same = _same_key(c, r["name"], r["upstream"], r["fp"])
+    mine = (r["upstream"], r.pop("fp"))
+    r["used_by"] = [s["name"] for s in listing() if s["state"] == "active" and key_matching.same_key(mine, (s.get("upstream", ""), s["fp"]))]
+    r["places"] = [p for p in places() if p["name"] in same]
     return r
 
 
@@ -167,7 +193,7 @@ def begin_revocation(item: str, upstream: str = "") -> str:
             c.execute("INSERT INTO vault_old VALUES(?,?,x'',?,?,0,'leaked',?)", (r["id"], item, m["fp"], time.time(), upstream))
             meta = {k: v for k, v in json.loads(m["meta"]).items() if k != "upstream"} | {"retired": r["id"]}
             c.execute("UPDATE vault_meta SET meta=? WHERE name=?", (json.dumps(meta, ensure_ascii=False), item))
-        _open_places(c, r["id"], r["name"])
+        _open_places(c, r["id"])
     emit("provider_revocation_started", "secrets", name=r["name"], old=r["id"], user=who)
     return r["id"]
 
@@ -182,8 +208,7 @@ def add_place(name: str, platform: str, purpose: str, owner: str) -> str:
     with db(SCHEMA) as c:
         if not c.execute("SELECT 1 FROM vault WHERE name=?", (name,)).fetchone():
             raise SecretError("密钥库中没有这个名称")
-        stored = {r[0] for r in c.execute("SELECT fp FROM vault_meta UNION SELECT fp FROM vault_old")}
-        if any(scan_lines(x, "") or stored & {_fingerprint(w) for w in x.split()} for x in texts):
+        if _holds_a_value(c, *texts):
             raise SecretError("内容像是密钥的值。这里只写平台、用途和负责人")
         pid = new_id("PL")
         c.execute("INSERT INTO key_places VALUES(?,?,?,?,?,?)", (pid, name, platform, purpose, owner, time.time()))
@@ -198,9 +223,20 @@ def places(waiting: bool = False) -> list[dict]:
                 if r["open"] or not waiting]
 
 
-def _open_places(c, old: str, name: str) -> None:
-    """Every place may still have the value that ended. IGNORE: one that somebody confirmed after the revocation began stays confirmed."""
-    c.execute("INSERT OR IGNORE INTO key_place_work SELECT ?, id, name, ?, 0 FROM key_places WHERE name=?", (old, time.time(), name))
+def _open_places(c, old: str) -> None:
+    """The key of this old version ends, under whatever name it was stored: every place may still have it, it does not come back with rollback(), and an entry in use
+    needs a new value. IGNORE: a place that somebody confirmed after the revocation began stays confirmed."""
+    r = c.execute("SELECT name, upstream, fp FROM vault_old WHERE id=?", (old,)).fetchone()
+    for name in _same_key(c, r["name"], r["upstream"], r["fp"]):
+        c.execute("INSERT OR IGNORE INTO key_place_work SELECT ?, id, name, ?, 0 FROM key_places WHERE name=?", (old, time.time(), name))
+    same = lambda x, upstream: key_matching.same_key((r["upstream"], r["fp"]), (upstream, x["fp"]))
+    for x in c.execute("SELECT id, upstream, fp FROM vault_old WHERE state='grace'").fetchall():
+        if same(x, x["upstream"]):
+            c.execute("UPDATE vault_old SET until=0 WHERE id=?", (x["id"],))
+    for x in c.execute("SELECT name, fp, meta FROM vault_meta").fetchall():
+        meta = json.loads(x["meta"])
+        if same(x, meta.get("upstream", "")) and not meta.keys() & {"retired", "ended"}:
+            c.execute("UPDATE vault_meta SET meta=? WHERE name=?", (json.dumps(meta | {"ended": time.time()}, ensure_ascii=False), x["name"]))
 
 
 def confirm_place(place: str) -> None:
@@ -316,6 +352,12 @@ def link_external(name: str, path: str, field: str, allow: list[str], mount: str
             c.execute("UPDATE vault_old SET box=x'', state=CASE state WHEN 'grace' THEN 'moved' ELSE state END WHERE name=?", (name,))
             if m and m["fp"] != fp and not begun:
                 _retire(c, old, m["fp"], "leaked" if old["state"] == "disabled" else "moved", 0, info.pop("upstream", ""))
+                info.pop("ended", None)
+        elif old and old["state"] == "disabled" and not begun:  # Vault has a new value; the one that leaked may still work at the provider
+            _retire(c, old, "", "leaked", 0, info.pop("upstream", ""))
+            info.pop("ended", None)
+        elif was and made > info.get("ended", made):  # written after that key ended, so it is another one
+            info.pop("ended"), info.pop("upstream", None)
         if old and old["state"] == "disabled":
             stop_reasons.clear("secret", name)  # this is another value; the reasons were about the old one
         c.execute("INSERT OR REPLACE INTO vault VALUES(?,x'',?,?,?,'active')", (name, json.dumps(allow), made, max_age_days))
@@ -371,7 +413,7 @@ def enable(name: str, by: str, case: str = "") -> list[str]:
         if not (r := c.execute("SELECT meta FROM vault LEFT JOIN vault_meta USING(name) WHERE vault.name=?", (name,)).fetchone()):
             raise SecretError("密钥不存在")
         left = stop_reasons.lift("secret", name, case)
-        if json.loads(r["meta"] or "{}").get("retired"):  # the value may be dead at the provider, whatever the reason was
+        if json.loads(r["meta"] or "{}").keys() & {"retired", "ended"}:  # the value may be dead at the provider, whatever the reason was
             left = [*left, "已经开始在提供方吊销，只能写入新值"]
         if not left:
             c.execute("UPDATE vault SET state='active' WHERE name=?", (name,))

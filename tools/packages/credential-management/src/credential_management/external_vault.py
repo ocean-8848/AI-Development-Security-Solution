@@ -97,7 +97,7 @@ class Client:
         end, data = time.monotonic() + 2 * self.cfg.timeout, bytearray()
         try:
             with self.http.stream(method, path, headers={"X-Vault-Token": token} if token else {}, json=body) as r:
-                for part in r.iter_raw(65536):
+                for part in r.iter_raw():  # as it arrives: with a size it would wait for that many bytes, and the time limit below would not be reached
                     data += part
                     if len(data) > MAX_ANSWER or time.monotonic() > end:
                         raise BackendError("Vault 的回答过大或过慢")

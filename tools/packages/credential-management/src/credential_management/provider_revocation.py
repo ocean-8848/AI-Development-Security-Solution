@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import time
+import threading
 from dataclasses import dataclass
 
 from human_approval import reviewers
@@ -69,20 +69,38 @@ def _http(who: str, admin: str):
     return httpx2.Client(base_url=HOSTS[who], verify=ssl.create_default_context(), trust_env=False, follow_redirects=False, timeout=TIMEOUT, headers=head | {"Accept-Encoding": "identity"})
 
 
+def _receive(http, method: str, path: str, body: dict | None) -> bytes:
+    """The time limits of the client are for one read. A server that sends a byte now and then would never reach them, so another thread waits for the answer."""
+    import httpx2
+    got, end = [], BackendError("提供方的回答过大或过慢")
+
+    def ask() -> None:
+        data = bytearray()
+        try:
+            with http.stream(method, path, json=body) as r:
+                if r.status_code != 200:
+                    raise BackendError(f"提供方返回 {r.status_code}" + (f"：{WHY[r.status_code]}" if r.status_code in WHY else ""))
+                for part in r.iter_raw():
+                    data += part
+                    if len(data) > MAX_ANSWER:
+                        raise end
+            got.append(bytes(data))
+        except (httpx2.HTTPError, httpx2.InvalidURL, OSError) as e:  # the type only
+            got.append(BackendError(f"没有得到提供方的回答（{type(e).__name__}）"))
+        except BaseException as e:  # raised again below, in the thread of the caller
+            got.append(e)
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    t.join(2 * TIMEOUT)
+    out = got[0] if got else end
+    if isinstance(out, BaseException):
+        raise out
+    return out
+
+
 def _ask(http, method: str, path: str, body: dict | None = None) -> dict:
     """The answer to a request that worked. The text of an error is never shown: it is from outside and could repeat what was sent."""
-    import httpx2
-    end, data = time.monotonic() + 2 * TIMEOUT, bytearray()
-    try:
-        with http.stream(method, path, json=body) as r:
-            if r.status_code != 200:
-                raise BackendError(f"提供方返回 {r.status_code}" + (f"：{WHY[r.status_code]}" if r.status_code in WHY else ""))
-            for part in r.iter_raw(65536):
-                data += part
-                if len(data) > MAX_ANSWER or time.monotonic() > end:
-                    raise BackendError("提供方的回答过大或过慢")
-    except (httpx2.HTTPError, httpx2.InvalidURL, OSError) as e:  # the type only
-        raise BackendError(f"没有得到提供方的回答（{type(e).__name__}）") from None
+    data = _receive(http, method, path, body)
     try:
         out = json.loads(data)
     except (ValueError, RecursionError):
@@ -127,9 +145,9 @@ def revoke(item: str) -> str:
         now = _read(http, who, project, key)
         print(f"条目 {old['name']}，提供方 {who}\n  名称 {now.name}\n  编号 {key.partition('_')[0]}_…{key[-4:]}\n  项目或工作区 {now.place}\n  类型 {now.kind}\n  最后使用 {now.last_used}\n  状态 {now.status}")
         if old["used_by"]:
-            print(f"  注意：正在使用的条目 {'、'.join(old['used_by'])} 登记了同一个编号，吊销后也会失效")
+            print(f"  注意：正在使用的条目 {'、'.join(old['used_by'])} 是同一个密钥，吊销后也会失效")
         for p in old["places"]:
-            print(f"  使用位置 {p['id']}  {p['platform']}  {p['purpose']}  负责人 {p['owner']}")
+            print(f"  使用位置 {p['id']}  {p['name']}  {p['platform']}  {p['purpose']}  负责人 {p['owner']}")
         if now.ended:  # an earlier call whose answer was lost, or somebody did it in the console
             credential_vault.confirm_revoked(credential_vault.begin_revocation(item, old["upstream"]), "provider")
             return ""

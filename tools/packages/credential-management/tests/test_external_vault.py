@@ -132,6 +132,67 @@ def test_a_wrong_answer_is_refused_and_recorded(fake, answer):
         assert c.execute("SELECT state FROM leases").fetchone()[0] == "failed"
 
 
+def newer(fake):
+    fake.version, fake.made = fake.version + 1, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))
+
+
+@pytest.mark.parametrize("more", [{}, {"upstream": "proj_a/key_New"}])
+def test_a_leaked_value_stays_on_the_list_after_the_entry_has_a_new_one(fake, more):
+    link(upstream="proj_a/key_Old")
+    credential_vault.disable("gh/bot", "leak")
+    assert [s["name"] for s in credential_vault.unrevoked()] == ["gh/bot"]
+    newer(fake)
+    link(**more)
+    assert [(r["name"], r["state"], r["upstream"]) for r in credential_vault.retired()] == [("gh/bot", "leaked", "proj_a/key_Old")]
+    assert credential_vault.listing()[0].get("upstream") == more.get("upstream")  # the old number is not the one of the new value
+
+
+def test_a_link_after_a_revocation_that_began_adds_no_second_item(fake):
+    link(upstream="proj_a/key_Old")
+    credential_vault.disable("gh/bot", "leak")
+    old = credential_vault.begin_revocation("gh/bot", "proj_a/key_Old")
+    newer(fake)
+    link()
+    assert [r["id"] for r in credential_vault.retired()] == [old]
+
+
+def test_a_local_entry_that_moves_after_its_revocation_began_adds_no_second_item(fake):
+    credential_vault.put("gh/bot", "local-value-1", ["bot"], upstream="proj_a/key_Old")
+    credential_vault.disable("gh/bot", "leak")
+    old = credential_vault.begin_revocation("gh/bot", "proj_a/key_Old")
+    link()
+    assert [r["id"] for r in credential_vault.retired()] == [old]
+
+
+def test_an_external_entry_with_a_key_that_ended_under_another_name(fake):
+    link(upstream="proj_a/key_Same")
+    credential_vault.put("k", "local-value-1", ["bot"], upstream="proj_a/key_Same")
+    credential_vault.put("k", "local-value-2", ["bot"])
+    credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
+    in_use = lambda: [s["name"] for s in credential_vault.ended_in_use()]
+    assert in_use() == ["gh/bot"]
+    link()
+    assert in_use() == ["gh/bot"]  # the same version, the same dead key
+    newer(fake)
+    link()
+    assert not in_use() and "upstream" not in credential_vault.listing()[0]
+
+
+def test_a_vault_that_answers_byte_by_byte_is_refused_in_time(fake, monkeypatch):
+    link()
+
+    def drip(self):
+        self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+        for _ in range(80):
+            time.sleep(0.1)
+            self.wfile.write(b" ")
+    monkeypatch.setattr(fake.RequestHandlerClass, "do_GET", drip)
+    start = time.monotonic()
+    with pytest.raises(external_vault.BackendError):
+        credential_vault.lease("gh/bot", "bot")
+    assert time.monotonic() - start < 4
+
+
 def test_a_slow_vault_is_refused_in_time(fake):
     link()
     fake.delay, start = 5, time.time()

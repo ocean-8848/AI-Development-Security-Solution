@@ -76,9 +76,11 @@ def _places(a) -> int:
 
 def _pending() -> int:
     for r in credential_vault.retired():
-        print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {r['upstream'] or '未登记'}")
+        print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {credential_vault.shown_number(r['upstream'])}")
     for s in credential_vault.unrevoked():
-        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {s.get('upstream') or '未登记'}")
+        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}")
+    for s in credential_vault.ended_in_use():
+        print(f"{s['name']}  还在使用，但同一个密钥已在别的条目中吊销或开始吊销。写入新值{'，再运行 link-external' if s['external'] else ''}")
     if n := len(credential_vault.places(waiting=True)):
         print(f"吊销后还有 {n} 处使用位置没有确认更换：credential-management places --open")
     return 0

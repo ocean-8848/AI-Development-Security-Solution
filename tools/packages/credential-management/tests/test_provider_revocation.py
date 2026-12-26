@@ -47,6 +47,13 @@ class Fake(BaseHTTPRequestHandler):
             time.sleep(s.delay)
             status, out, head = s.answer or (200, {"object": "organization.project.api_key.deleted", "id": s.key["id"], "deleted": True} if self.command == "DELETE" else s.key, {})
         raw = out if isinstance(out, bytes) else json.dumps(out).encode()
+        if s.drip.get(self.command):  # one byte at a time, each well within the time limit of a read
+            start = b"HTTP/1.1 200 OK\r\nX-Slow: " if s.drip[self.command] == "headers" else b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n"
+            self.wfile.write(start)
+            for _ in range(80):
+                time.sleep(0.1)
+                self.wfile.write(b" ")
+            return
         self.send_response(status)
         for k, v in ({"Content-Length": str(len(raw))} | head).items():
             self.send_header(k, v)
@@ -63,7 +70,7 @@ def server(tmp_path, monkeypatch):
     def start(who):
         s = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
         s.daemon_threads, s.handle_error = True, lambda *a: None
-        s.seen, s.reads, s.answer, s.works, s.delay, s.key = [], [], None, True, 0, KEY[who]
+        s.seen, s.reads, s.answer, s.works, s.delay, s.drip, s.key = [], [], None, True, 0, {}, KEY[who]
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
         s.socket = ctx.wrap_socket(s.socket, server_side=True)
@@ -212,6 +219,28 @@ def test_a_time_out_stays_open_until_the_state_is_read(server, person):
     assert not credential_vault.retired()
 
 
+@pytest.mark.parametrize("gone", [None, 0, True, "1711557933", -1])
+def test_inactive_at_openai_without_the_time_of_the_revocation_is_not_revoked(server, person, gone):
+    s, old = server("openai"), leaked()  # it may have expired, or somebody disabled it
+    s.reads = [(200, s.key, {}), (200, s.key | {"status": "inactive", "deleted_at": gone}, {})]
+    assert revoke(person, old)[0] == 2 and is_open(old)
+
+
+def test_a_delete_that_was_about_another_key(server, person):
+    s, old = server("openai"), leaked()
+    s.answer = (200, {"id": "key_other", "deleted": True}, {})
+    assert revoke(person, old)[0] == 2 and is_open(old)
+
+
+@pytest.mark.parametrize("part", ["headers", "body"])
+@pytest.mark.parametrize("step", ["GET", "POST"])
+def test_an_answer_that_comes_byte_by_byte_ends_in_time(server, person, step, part):
+    s, old = server("anthropic"), leaked("anthropic")
+    s.drip, start = {step: part}, time.monotonic()
+    code, _ = revoke(person, old, types=[] if step == "GET" else None)
+    assert code == (3 if step == "GET" else 2) and time.monotonic() - start < 4 and is_open(old)
+
+
 # ---------- the admin key goes to the provider and nowhere else ----------
 
 @BOTH
@@ -306,6 +335,93 @@ def test_the_plan_warns_when_an_entry_in_use_has_the_same_number(server, person)
     assert "llm/other" in revoke(person, old, types=[""])[1]
 
 
+def test_the_number_changed_after_the_person_saw_the_plan(server, person, monkeypatch):
+    s = server("openai")
+    credential_vault.put("llm/prod", "value-1", ["bot"], upstream=OPENAI)
+    credential_vault.disable("llm/prod", "leak")
+
+    def meanwhile(*a, **k):
+        credential_vault.enable("llm/prod", seeded())
+        credential_vault.put("llm/prod", "value-1", ["bot"], upstream="proj_abc123/key_Other")
+        credential_vault.disable("llm/prod", "leak")
+        return True
+    monkeypatch.setattr(reviewers, "human_confirms", meanwhile)
+    monkeypatch.setattr(reviewers, "here", lambda *a: "sec")
+    with pytest.raises(SecretError, match="刚刚改变"):
+        provider_revocation.revoke("llm/prod")
+    assert calls(s) == [("GET", READ["openai"])] and not credential_vault.retired()
+
+
+def test_a_disabled_key_is_on_the_list_once(server, person):
+    s = server("openai")
+    credential_vault.put("llm/prod", "value-1", ["bot"], upstream=OPENAI)
+    credential_vault.disable("llm/prod", "leak")
+    listed = lambda: person("credential-management", "pending-revocations")[1].count("llm/prod")
+    assert listed() == 1
+    s.works = False
+    assert revoke(person, "llm/prod")[0] == 2 and listed() == 1
+
+
+# ---------- one key under several names ----------
+
+SAME = {"number": ("value-3", OPENAI), "number without the project": ("value-3", "key_AbCdEfGhIjKl"), "value": ("value-1", "")}
+
+
+@pytest.mark.parametrize("same", SAME)
+@pytest.mark.parametrize("state", ["active", "disabled", "replaced"])
+def test_the_places_of_the_same_key_under_another_name_are_open_too(server, person, state, same):
+    s, old = server("openai"), leaked()
+    value, upstream = SAME[same]
+    credential_vault.put("llm/other", value, ["bot"], upstream=upstream)
+    credential_vault.put("llm/unrelated", "value-9", ["bot"], upstream="proj_abc123/key_Unrelated")
+    place(person), place(person, key="llm/other", platform="coze"), place(person, key="llm/unrelated", platform="n8n")
+    if state == "disabled":
+        credential_vault.disable("llm/other", "leak")
+    if state == "replaced":
+        credential_vault.put("llm/other", "value-4", ["bot"])
+    plan = revoke(person, old, types=[""])[1]
+    assert "coze" in plan and "n8n" not in plan and ("正在使用的条目 llm/other" in plan) == (state == "active")
+    s.works = False
+    assert revoke(person, old)[0] == 2  # not confirmed: the key may be dead all the same, so the places are open now
+    assert [p["platform"] for p in credential_vault.places(waiting=True)] == ["coze", "dify"]
+    s.works = True
+    code, out = revoke(person, old)
+    assert code == 0 and "2 处" in out and "coze" in person("credential-management", "places", "--open")[1]
+
+
+def test_the_only_place_is_under_the_other_name_and_a_person_revoked_the_key(person):
+    old = leaked()
+    credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    place(person, key="llm/other")
+    assert person("credential-management", "confirm-revocation", old)[0] == 0
+    assert len(credential_vault.places(waiting=True)) == 1
+
+
+def test_an_entry_in_use_with_a_revoked_key_stays_on_the_list_until_it_has_a_new_value(server, person):
+    server("openai")
+    old = leaked()
+    credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    assert revoke(person, old)[0] == 0
+    pending = lambda: person("credential-management", "pending-revocations")[1]
+    assert "llm/other" in pending() and "llm/prod" not in pending()
+    credential_vault.put("llm/other", "value-3", ["bot"])  # the same dead value
+    assert "llm/other" in pending()
+    credential_vault.disable("llm/other", "x")
+    assert credential_vault.enable("llm/other", seeded()) and pending().count("llm/other") == 1  # it is dead, whatever the reason was
+    credential_vault.put("llm/other", "value-4", ["bot"])
+    assert not credential_vault.ended_in_use()
+
+
+def test_a_revoked_key_does_not_come_back_under_another_name(server, person):
+    server("openai")
+    old = leaked()
+    credential_vault.put("llm/other", "value-3", ["bot"], upstream=OPENAI)
+    credential_vault.put("llm/other", "value-4", ["bot"])
+    assert revoke(person, old)[0] == 0
+    with pytest.raises(SecretError):
+        credential_vault.rollback("llm/other")
+
+
 # ---------- the places where a key is used ----------
 
 def place(person, *more, key="llm/prod", platform="dify", owner="ann"):
@@ -324,12 +440,29 @@ def test_places_by_key_and_by_platform(person):
 
 def test_a_place_holds_no_secret(person):
     credential_vault.put("llm/prod", "plain-word", ["bot"])
-    for text in ("ghp_" + "a1B2" * 9, "uses plain-word", "two\nlines", ""):
+    credential_vault.put("llm/short", "ab-1", ["bot"])
+    token = "ghp_" + "a1B2" * 9
+    for text in (token, "uses plain-word", "two\nlines", "", "key=plain-word", "plain-word,", "'plain-word'", "密钥plain-word在这里", "xplain-wordx", "key=ab-1;",
+                 f"{token} adss:allow-secret", f"{token} adss:alladss:allow-secretow-secret"):
         assert place(person, platform=text)[0] == 3
         with pytest.raises(SecretError) as e:
             credential_vault.add_place("llm/prod", "dify", text, "ann")
         assert not text or text not in str(e.value)
     assert not credential_vault.places()
+    assert place(person, platform="tab-12")[0] == 0  # the short value inside a longer word is a coincidence
+
+
+def test_a_value_in_the_field_for_the_number_is_not_shown(person):
+    credential_vault.put("a", "plain-word-1", ["bot"], upstream="plain-word-1")
+    credential_vault.disable("a", "leak")
+    credential_vault.put("b", "value-1", ["bot"], upstream="ghp_" + "a1B2" * 9)
+    credential_vault.put("b", "value-2", ["bot"])
+    credential_vault.put("c", "value-3", ["bot"], upstream="key-number-7")
+    credential_vault.put("c", "value-4", ["bot"])
+    out = person("credential-management", "pending-revocations")[1]
+    assert "plain-word-1" not in out and "ghp_" not in out and out.count("像是密钥的值") == 2 and "key-number-7" in out
+    credential_vault.put("a", "plain-word-2", ["bot"])
+    assert "plain-word-1" not in str(application_key_audit.audit()) and "ghp_" not in str(application_key_audit.audit())
 
 
 def test_after_a_revocation_every_place_is_open_until_somebody_confirms_it(server, person):

@@ -122,7 +122,7 @@ def audit(now: float | None = None) -> Found:
             f.add("KEY07", HIGH, "多个条目是同一个值。应用或环境没有真正分开", "、".join(names), "", "IAM-04")
     for o in credential_vault.retired():
         if o["state"] != "grace" or o["until"] < now:
-            f.add("KEY08", CRIT if o["state"] == "leaked" else HIGH, "旧值还没有确认在提供方吊销，它仍然可以使用", o["name"], f"{o['id']}  提供方编号 {o['upstream'] or '未登记'}", "IAM-10")
+            f.add("KEY08", CRIT if o["state"] == "leaked" else HIGH, "旧值还没有确认在提供方吊销，它仍然可以使用", o["name"], f"{o['id']}  提供方编号 {credential_vault.shown_number(o['upstream'])}", "IAM-10")
     return f
 
 
