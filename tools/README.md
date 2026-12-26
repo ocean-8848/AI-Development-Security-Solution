@@ -12,7 +12,7 @@
 | 治理、人员和业务 | `asset`、`people`、`shadow`、`decision`、`label`、`phish`、`verify` |
 | 产研流程 | `design-review`、`proto-check`、`pr-gate`、`audit`、`mr-audit` |
 | 供应链 | `scan`、`model-scan`、`install`、`status`、`registry`、`agent-admit`、`redteam`、`eval` |
-| 运行时 | `modelgw`、`gate`、`mcphub`、`gateplug`、`guard`、`guard-hooks`、`contentpolicy`、`intent`、`rag`、`dlp`、`secrets`、`id`、`sandbox`、`egress`、`cred-proxy` |
+| 运行时 | `modelgw`、`gate`、`approvals`、`mcphub`、`gateplug`、`guard`、`guard-hooks`、`contentpolicy`、`intent`、`rag`、`dlp`、`secrets`、`id`、`oidc`、`sandbox`、`egress`、`cred-proxy` |
 | 配置检查 | `baseline`、`code-standard`、`deploy-check`、`ai-vuln`、`behaviour`、`workflow-check`、`gateway-check`、`cloud-check`、`runtime` |
 | 观测和响应 | `siem`、`respond`、`console` |
 
@@ -29,7 +29,7 @@
 | K04 | 内部制品仓库与 MCP 注册中心 | `registry`、`install`、`status` | `install.py`、`registry.py` |
 | K05 | 红队与评估流水线 | `redteam`、`eval` | `evaluate.py`、`redteam.py` |
 | K06 | 模型网关 | `modelgw` | `gwlog.py`、`modelgw.py`、`session.py` |
-| K07 | 策略网关 | `gate`、`mcphub`、`gateplug` | `gate.py`、`gateplug.py`、`mcphub.py` |
+| K07 | 策略网关 | `gate`、`approvals`、`mcphub`、`gateplug` | `approvals.py`、`gate.py`、`gateplug.py`、`mcphub.py` |
 | K08 | 护栏 | `guard`、`guard-hooks`、`contentpolicy`、`intent` | `contentpolicy.py`、`guard.py`、`gwhooks.py`、`intent.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
@@ -203,7 +203,7 @@ GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通�
 uv run adss gate pin examples/gateway.yaml      # 扫描并登记工具清单
 claude mcp add adss-gate -- uv run --project "$PWD" --directory "$PWD" adss gate run examples/gateway.yaml
 uv run adss gate pending                        # 查看等待确认的请求
-uv run adss gate approve <编号>                  # 只能由本人在终端中批准
+uv run adss gate approve <编号>                  # 由本人在终端中批准，或使用审批网页（approvals）
 uv run adss gate drills                         # 审批人拦住了多少测试请求
 uv run adss gate kill refund-assistant          # 立即停止
 uv run adss gate verify                         # 校验审计日志

@@ -114,12 +114,15 @@ MVP 能做到：
 - 核对工具清单。Server 改变工具描述时，拒绝连接。
 - 跟踪会话信任等级。读过 T4 内容后，等级降低，并且不再升高。
 - 按 T × R 矩阵放行、记录、请求人工确认或拒绝。参数可以提高风险等级。
-- 批准只对同一会话的同一组参数有效一次。信任等级、风险等级、确认原因或数据等级变化后，要重新批准。批准只能由本人在终端完成。
+- 批准只对同一会话的同一组参数有效一次。信任等级、风险等级、确认原因或数据等级变化后，要重新批准。批准在终端或审批网页中完成。
+- 审批网页（`approvals`）：审批人用公司账号登录，看到完整参数、触发来源、数据等级和能否撤销。配置写明哪些角色能批准哪个风险等级。R3 必须由发起人之外的人批准，不知道发起人时没有人能批准。每人每天的批准次数有上限。
+- 新请求通知到飞书、钉钉、企业微信或 Slack。消息只有链接、工具、风险等级和 Agent，没有参数。不能在聊天中直接批准。
+- 试运行（`trial_until`）：到指定日期为止，R0–R2 只记录本来会怎样处理，最多 60 天，到期自动开始拦截。R3、白名单、上限、超过数据等级的调用和停止开关不受影响。`gate trial` 列出正式启用后会被拦下的工具。
 - 数据等级：策略写明每个工具返回内容的等级（`result_level`）和能接收的最高等级（`max_level`）。会话读过 L3 数据后，不能不经确认就调用只接收 L1 的工具。识别出密钥或个人信息时，等级自动提高。审批人看到数据等级、来源工具和原样重复的内容。
 - 一次拒绝之后，10 分钟内的其他操作带上标记。K16 用它发现"被拒绝后改用其他方法"（UC-20）。
 - 按设定的比例，在真正的请求之前先显示一条测试请求，测量审批人有没有看参数。测试请求永远不会执行。
 - 预算在调用前预留。Kill Switch 立即生效。每个决定写入哈希链日志。
-- 多人网关（`mcphub`）：企业内部的 MCP Server 放在一个网关后面，员工电脑上只配置网关的地址。网关只接受公司统一登录签给它的令牌，员工停用后立即拒绝；按角色列出和放行工具。
+- 多人网关（`mcphub`）：企业内部的 MCP Server 放在一个网关后面，员工电脑上只配置网关的地址。网关接受公司身份提供方（OIDC）签给它的登录令牌，并告诉 MCP 客户端到哪里登录；员工停用后立即拒绝；按角色列出和放行工具。
 - 每次调用换取下游凭证，不转发员工的登录令牌：能接受公司令牌的系统用令牌交换（K12），只对一个系统和一个范围有效；只认个人令牌的系统，由员工把令牌登记到网关的密钥库；只认服务账号的系统，请求中写明员工身份，并且只能接只读工具。R3 工具只能走令牌交换，要员工本人确认这一次调用，并由另一个人批准临时权限。
 - 多人网关可以要求 Agent 出示自己的 K12 令牌（`require_agent`）。员工和 Agent 都有权限时才放行，下游令牌中保留 Agent 的名称。
 - 在其他 Agent 平台中使用同一套裁决（`gateplug`）：IBM ContextForge 和字节 DeerFlow 的插件在 `examples/` 中。DeerFlow 插件也裁决内置工具，例如 `bash` 和 `write_file`。会话状态保存在本机数据库，多个工作进程共用。
@@ -130,6 +133,8 @@ uv run adss gate pin examples/gateway.yaml          # 扫描并登记工具清�
 uv run adss gate run examples/gateway.yaml          # 作为 MCP Server 接入客户端
 uv run adss gate pending                            # 等待确认的请求
 uv run adss gate approve <编号>
+uv run adss gate trial                              # 试运行报告
+uv run adss approvals serve examples/approvals.yaml # 审批网页
 uv run adss gate drills                             # 测试请求的拦截率
 uv run adss gate kill <Agent>
 uv run adss gate verify                             # 校验审计日志
@@ -144,11 +149,11 @@ uv run adss gateplug session --user <邮箱>            # 为 ContextForge 的�
 |---|---|
 | 完整产品的能力 | 所有工具调用经过它；会话污点跟踪；T × R 矩阵裁决；人工确认与 Dry-run；预算与爆炸半径上限；幂等与快照；Kill Switch；审计日志 |
 | 怎样起作用 | 拦截、记录。前提：移除 Agent 的直连工具和凭证，并隔离网关与 Agent |
-| 完全做到的控制 | [AGT-02](../chapters/07-agent-automation.md)、[AGT-03](../chapters/07-agent-automation.md)、[AGT-08](../chapters/07-agent-automation.md) |
-| 部分做到的控制 | [AGT-05](../chapters/07-agent-automation.md)：多人网关只接受签给它的员工登录令牌，按角色开放工具，每次调用换取下游凭证，并检查电脑上的直连和明文令牌；用 K12 代替公司 OAuth 平台，没有实现 OAuth 登录流程、客户端注册和受保护资源元数据，不检查内部 MCP Server 本身是否拒绝没有令牌的请求<br>[IAM-06](../chapters/13-identity-access-secrets.md)：多人网关不转发员工的登录令牌，令牌交换得到的令牌只对一个系统有效；个人令牌和服务账号方式无法限定受众<br>[AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用，在 DeerFlow 中也检查内置工具；不拦直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容和它的数据等级，在 ContextForge 和 DeerFlow 中也跟踪；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、信任等级、数据等级、数据来自哪个工具和规则；不显示触发来源、影响范围和可否撤销<br>[AGT-13](../chapters/07-agent-automation.md)：逐条批准且只用一次；只检查终端，不核对审批人的身份<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率；没有每日上限，重复请求要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策、数据等级和审批，多人网关还记录员工、客户端名和所用的凭证；没有触发来源和执行结果<br>[AGT-21](../chapters/07-agent-automation.md)：标记拒绝之后的操作，由 K16 告警；不检测预算接近上限<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：批准须在终端完成；不核对身份，不要求由另一个人批准<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
+| 完全做到的控制 | [AGT-02](../chapters/07-agent-automation.md)、[AGT-03](../chapters/07-agent-automation.md)、[AGT-08](../chapters/07-agent-automation.md)、[AGT-13](../chapters/07-agent-automation.md) |
+| 部分做到的控制 | [AGT-05](../chapters/07-agent-automation.md)：多人网关只接受签给它的员工登录令牌，按角色开放工具，每次调用换取下游凭证，并检查电脑上的直连和明文令牌；没有有效令牌时返回 401，并给出受保护资源元数据；不做客户端注册，不检查内部 MCP Server 本身是否拒绝没有令牌的请求<br>[IAM-06](../chapters/13-identity-access-secrets.md)：多人网关不转发员工的登录令牌，令牌交换得到的令牌只对一个系统有效；个人令牌和服务账号方式无法限定受众<br>[AGT-07](../chapters/07-agent-automation.md)：检查经过它的 MCP 调用，在 DeerFlow 中也检查内置工具；不拦直连，与 Agent 同机运行<br>[AGT-09](../chapters/07-agent-automation.md)：跟踪经网关返回的内容和它的数据等级，在 ContextForge 和 DeerFlow 中也跟踪；看不到其他入口，重置时不清空上下文<br>[AGT-11](../chapters/07-agent-automation.md)：限制单次金额、单日累计和会话次数；没有每小时次数和模型费用上限，不管付款凭证和商家白名单<br>[AGT-12](../chapters/07-agent-automation.md)：显示完整参数、触发来源、信任等级、数据等级、规则和可否撤销；不单独计算影响范围（记录数、金额、目标环境）<br>[AGT-14](../chapters/07-agent-automation.md)：混入测试请求并统计拦截率，限制每人每天的批准次数；不计拒绝的次数，重复的 R2 请求仍要再次确认<br>[AGT-20](../chapters/07-agent-automation.md)：记录工具、参数、决策、数据等级、审批人和发起人，多人网关还记录员工、客户端名和所用的凭证；决策记录中没有触发来源，没有执行结果<br>[AGT-21](../chapters/07-agent-automation.md)：标记拒绝之后的操作，由 K16 告警；不检测预算接近上限<br>[AGT-23](../chapters/07-agent-automation.md)：停止 Agent 并拒绝其工具调用，停止状态在同一主机的所有实例间共享；不吊销凭证，不跨主机共享<br>[IAM-08](../chapters/13-identity-access-secrets.md)：启用审批规则后，审批人必须登录，R3 由发起人之外的人批准；不区分只影响本人数据的 R3，认不出一个人的两个账号<br>[AUD-21](../chapters/14-ai-assisted-security-audit.md)：按工具和参数拒绝或确认；不区分环境，看不出有副作用的 GET |
 | 设计参考 | 本方案 07 章；OPA 和 Cedar 的"决策与执行分开" |
-| 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36；真实的 ContextForge 1.1.4（3 个工作进程）和 DeerFlow 2.3.0-dev，用假的 MCP Server 和假模型。数据等级**没有**在真实业务系统和长会话中验证，误停率不知道 |
-| 局限 | **数据等级由策略的作者填写，写错时判断也错。** 没有写 `result_level` 的工具按 L3 处理，没有写 `max_level` 的工具没有上限；`gate pin` 会列出它们。网关看不到用户自己输入的内容和其他入口的数据。数据等级只在一个会话中有效，经过其他系统或新会话后丢失；多人网关按员工计算，空闲 8 小时或重启后重置。原样重复只比较 6 个字符以上的编号和约 25 个字符以上的段落，改写后找不到。启用后，人工确认会变多。多人网关和单机网关不转发 Server 的日志、进度和反向询问，需要它们的 Server 功能受限；网关没有单次调用的超时；凭证遮盖只认原样的值；拆在几次调用中的注入找不到。平台插件：ContextForge 必须设置 `PLUGINS_FAIL_ON_PLUGIN_ERROR=true`，默认值下插件无法导入时没有任何检查；只支持 MCP 工具，其他类型一律拒绝；不核对工具描述的哈希；用户有多个会话编号时可以换到较干净的会话。DeerFlow 中上传的文件和长期记忆不降低信任等级。插件跨进程不比较原样重复，审批人会看到"只检查了一部分"。只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容；远程 MCP Server 的工具清单在每次调用前重新核对，但核对和调用是两次连接，中间仍有时间差，Server 也可以在描述不变时改变行为；`gate kill` 不要求登录（恢复要本人在终端确认）；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署。多人网关：一名员工的全部 Agent 共用一个信任等级，一个读到外部内容，其他的也降级，空闲 8 小时后重置，网关重启后也重置；个人令牌带着员工的全部权限；服务账号方式的过滤靠内部系统按请求头里的员工身份去做 |
+| 验证 | 自动化测试；真实模型：有网关时三个模型的数据外发都是 0 / 36；真实的 ContextForge 1.1.4（3 个工作进程）和 DeerFlow 2.3.0-dev，用假的 MCP Server 和假模型；用真实的 Dex 2.45.0 登录多人网关和审批网页，经 Caddy 的 HTTPS 用 Docker Compose 从登录走到停止开关。**没有**给真实的飞书、钉钉、企业微信和 Slack 机器人发过消息。数据等级**没有**在真实业务系统和长会话中验证，误停率不知道 |
+| 局限 | **数据等级由策略的作者填写，写错时判断也错。** 没有写 `result_level` 的工具按 L3 处理，没有写 `max_level` 的工具没有上限；`gate pin` 会列出它们。网关看不到用户自己输入的内容和其他入口的数据。数据等级只在一个会话中有效，经过其他系统或新会话后丢失；多人网关按员工计算，空闲 8 小时或重启后重置。原样重复只比较 6 个字符以上的编号和约 25 个字符以上的段落，改写后找不到。启用后，人工确认会变多。多人网关和单机网关不转发 Server 的日志、进度和反向询问，需要它们的 Server 功能受限；网关没有单次调用的超时；审批规则没有启用时，`gate approve` 只检查终端，不核对身份；审批网页的登录状态在内存中，只能运行一个进程；审批人停用后，已经批准但没有使用的请求在 30 分钟内仍然有效；同一个 R3 调用要两次批准：临时权限和这一次的参数；试运行期间，读过外部内容后的 R2 操作会真的执行；凭证遮盖只认原样的值；拆在几次调用中的注入找不到。平台插件：ContextForge 必须设置 `PLUGINS_FAIL_ON_PLUGIN_ERROR=true`，默认值下插件无法导入时没有任何检查；只支持 MCP 工具，其他类型一律拒绝；不核对工具描述的哈希；用户有多个会话编号时可以换到较干净的会话。DeerFlow 中上传的文件和长期记忆不降低信任等级。插件跨进程不比较原样重复，审批人会看到"只检查了一部分"。只约束经过它的调用；有 Shell 权限的 Agent 可以绕过，需要 K14 和 K15 配合；工具返回内容的注入检查按规则和可选的大模型判定，把各字段按行、按空格和直接相连三种方式合并再查，一个字段命中就清空整个结果，没有攻击用语的注入仍找不到；没有模拟运行、幂等键和快照；测试请求由人编写，能读策略文件的审批人会提前知道内容；远程 MCP Server 的工具清单在每次调用前重新核对，但核对和调用是两次连接，中间仍有时间差，Server 也可以在描述不变时改变行为；`gate kill` 不要求登录（恢复要本人在终端确认）；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署。多人网关：一名员工的全部 Agent 共用一个信任等级，一个读到外部内容，其他的也降级，空闲 8 小时后重置，网关重启后也重置；个人令牌带着员工的全部权限；服务账号方式的过滤靠内部系统按请求头里的员工身份去做 |
 | 引入的风险 | **误拦中断业务；审批过多导致盲目同意。** 网关持有工具的凭证，是高价值目标；多人网关还保管员工的个人令牌，一处失守影响全部员工。污点规则会连正常回复一起拒绝。团队为了恢复业务，会把规则调到失效。 |
 | 实现难点 | **看得懂调用，看不懂意图。** 同一个工具可以安全，也可以危险，取决于参数和上下文。污点在长会话中只增不减。Shell 和浏览器工具几乎能做任何事，难以分级。 |
 | 降低方法 | 先记录，再阻断。把大工具拆成窄工具。T0 和 T1 触发的可撤销操作不进入人工确认。用测试请求测量拦截率，低于下限时减少确认或改为拒绝。配合 K14 和 K15 堵住旁路 |
@@ -313,6 +318,8 @@ uv run adss secrets disable <名称> --reason <原因>    # 先停用，再调�
 
 MVP 能做到：
 
+- 用公司账号登录（OIDC）：核对签发方、受众、有效期和签名，再对应到通讯录中的人员。用户组只能确认已登记的角色，不能提升角色。
+- 工作负载身份：Kubernetes 或 CI 签发的短期令牌代替 Agent 的客户端凭证。签发方、受众和主体要完全一致，一个工作负载只对应一个 Agent。
 - 只为已批准的资产创建身份。授权写明受众和范围。
 - 令牌只对一个下游资源有效，不能转给另一个资源使用。
 - 代表用户的 Agent 没有用户令牌就拿不到权限。令牌同时写明用户和 Agent。
@@ -326,6 +333,8 @@ MVP 能做到：
 
 ```bash
 uv run adss id create <Agent> --asset <资产> --owner <负责人> --mode obo --grant crm-api=read
+uv run adss oidc check examples/oidc.yaml            # 检查公司登录的配置
+uv run adss id bind <Agent> --issuer <签发方> --audience <受众> --subject <主体> --by <人员>
 uv run adss id request-jit <Agent> --audience <资源> --scope <范围> --for <受益人> --reason <原因>
 uv run adss id approve-jit <编号> --by <人员>
 uv run adss id revoke <Agent> --reason <原因>
@@ -339,10 +348,10 @@ uv run adss id risk                                  # 哪些 Agent 的风险高
 | 完整产品的能力 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 |
 | 怎样起作用 | 拦截、记录。前提：下游资源调用令牌校验；对接企业 SSO |
 | 完全做到的控制 | [IAM-07](../chapters/13-identity-access-secrets.md) |
-| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时；客户端凭证长期有效，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众，多人网关（K07）用它换取下游令牌；其他 MCP Server 要自己接入<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权，换负责人和宽限要写明操作人；创建身份和授权时不验证操作人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发、委托和拒绝的全部字段，凭证代理（K15）记录每次使用；其他资源方的使用不记录<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止，列出 90 天未用的身份；不自动停用长期不用的身份，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户、Agent 和最多 3 级的委托链，权限只能缩小；没有群聊规则和触发来源<br>[AGT-17](../chapters/07-agent-automation.md)：下一个 Agent 只得到委托方权限的一部分；不给 Agent 之间的消息标信任等级，不验证其他组织的 Agent<br>[AGT-23](../chapters/07-agent-automation.md)：停止一个 Agent 后，经过它的委托链全部失效；停止状态不跨主机<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁 |
+| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时，可以用平台签发的短期令牌代替客户端凭证；旧的客户端凭证仍可使用，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众，多人网关（K07）用它换取下游令牌；其他 MCP Server 要自己接入<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权，换负责人和宽限要写明操作人；创建身份和授权时不验证操作人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发、委托和拒绝的全部字段，凭证代理（K15）记录每次使用；其他资源方的使用不记录<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止，列出 90 天未用的身份；不自动停用长期不用的身份，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证、工作负载绑定和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户、Agent 和最多 3 级的委托链，权限只能缩小；没有群聊规则和触发来源<br>[AGT-17](../chapters/07-agent-automation.md)：下一个 Agent 只得到委托方权限的一部分；不给 Agent 之间的消息标信任等级，不验证其他组织的 Agent<br>[AGT-23](../chapters/07-agent-automation.md)：停止一个 Agent 后，经过它的委托链全部失效；停止状态不跨主机<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁 |
 | 设计参考 | RFC 8693；MCP 授权规范 |
-| 验证 | 自动化测试 |
-| 局限 | 不对接企业目录；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；只有资源方调用 `authorise()` 时才与用户的权限求交集；下一个 Agent 用自己的服务身份取令牌时，委托链在那里断开，看不出来；风险报告要先运行 `siem run`，网关事件中没有 Agent 名称时不计入；**升级后，负责人已离职的 Agent 会立即停止**，升级前先运行 `id stale`，再用 `id transfer` 换负责人；没有接过真实的 SSO 和 OAuth 服务器，没有在多台机器上测试；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
+| 验证 | 自动化测试；真实的 Dex 2.45.0 网页登录、fastmcp 4.2.7 客户端登录，k3s 1.34.1 的服务账号令牌。**没有**接过 Keycloak、Entra ID、Okta 和真实的 CI 令牌 |
+| 局限 | 只支持一个公司登录提供方，不同步企业目录，人员要先在通讯录中登记；不检查多因素认证，没有单点登出；平台令牌在有效期内可以重复使用；用公钥文件时，集群换密钥后要人工更新；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；只有资源方调用 `authorise()` 时才与用户的权限求交集；下一个 Agent 用自己的服务身份取令牌时，委托链在那里断开，看不出来；风险报告要先运行 `siem run`，网关事件中没有 Agent 名称时不计入；**升级后，负责人已离职的 Agent 会立即停止**，升级前先运行 `id stale`，再用 `id transfer` 换负责人；没有在多台机器上测试；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
 | 引入的风险 | **签发服务失守可以冒充任何 Agent。** 身份服务是新的信任根。代表用户的令牌带着用户的权限，高权限用户的 Agent 风险最大。身份数量快速增长，没有人清理。 |
 | 实现难点 | **谁在操作，难以说清。** 很多 SaaS 的令牌只记录用户，不记录 Agent。多个 Agent 层层委托后，原始操作人容易丢失。Agent 的任务事先不确定，最小权限难以定义。 |
 | 降低方法 | 权限取用户与 Agent 的交集。令牌同时写明用户和 Agent。没有明确操作人的触发方式按 IAM-23 处理 |
