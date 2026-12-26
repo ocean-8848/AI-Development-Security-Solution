@@ -63,7 +63,13 @@ def _nothing():
 def mapping(path: Path | str) -> dict:
     """A YAML file that consists of `key: value`."""
     with naming(path):
-        d = yaml.safe_load(Path(path).read_text("utf-8"))
+        return mapping_of(Path(path).read_text("utf-8"), path)
+
+
+def mapping_of(text: str, path: Path | str) -> dict:
+    """The same for text that is a part of a file."""
+    with naming(path):
+        d = yaml.safe_load(text)
         if not isinstance(d, dict):
             raise ValueError(f"{path}：{'是空文件' if d is None else '最外层不是“键: 值”'}。对照 tools/examples/ 中的同类文件修改")
         return d

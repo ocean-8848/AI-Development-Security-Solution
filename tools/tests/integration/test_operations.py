@@ -75,6 +75,9 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-33": [{"event": "endpoint_risk", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "asset": "mcp:npm:x@1.0.0", "severity": "high", "rules": ["REFUSED-PACKAGE"]}],
         "UC-34": [{"event": "gateway_bypass", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "rule": "B001", "subject": "Codex → relay.example.net", "severity": "high"}],
         "UC-35": [{"event": "endpoint_silent", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "reason": "停止上报"}],
+        "UC-36": [{"event": "pipeline_audit", "component": "external", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "blocked"}],
+        "UC-37": [{"event": "mr_merged", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "not_audited"}],
+        "UC-38": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

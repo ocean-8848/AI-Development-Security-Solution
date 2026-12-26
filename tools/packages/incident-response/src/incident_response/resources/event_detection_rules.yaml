@@ -155,3 +155,9 @@
 # B001 another address, B002 a key of a provider, B003 a coding agent and no use of the gateway. For B003 a person asks first, so there is no playbook.
 - {id: UC-34, title: 终端绕过公司 AI 网关, severity: medium, severity_from: severity, type: match, group: [device, rule, subject], where: {event: gateway_bypass, component: shadow}}
 - {id: UC-35, title: 终端停止上报盘点, severity: medium, type: match, group: [device], where: {event: endpoint_silent, component: shadow}}
+# UC-36 to UC-38 follow a finding of the review after the review: open, merged all the same, or not delivered to the system that hands it to somebody.
+- {id: UC-36, title: 合并请求中有必须修复的安全问题, severity: medium, type: match, group: [project, mr], external: [pipeline_audit],
+   where: {any: [{event: mr_audit, conclusion: blocked}, {event: pipeline_audit, conclusion: blocked}]}}  # pipeline_audit: an audit on another machine
+- {id: UC-37, title: 带着必须修复的问题合并，或没有完成审计就合并, severity: high, type: match, group: [project, mr],
+   where: {event: mr_merged, conclusion: [blocked, incomplete, not_audited]}}
+- {id: UC-38, title: 检查结果没有送到接收端, severity: medium, type: match, group: [sink], where: {event: result_undelivered}}

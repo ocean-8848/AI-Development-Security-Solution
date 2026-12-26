@@ -18,7 +18,7 @@ def test_the_example_baseline_can_be_copied(person, tmp_path, monkeypatch):
     code, _ = person("configuration-checks", "baseline", "compile", str(mine), "--out", str(here / "out"))
     ours, _ = person("configuration-checks", "baseline", "compile", str(ROOT / "examples/baseline.yaml"), "--out", str(tmp_path / "ours"))
     files = lambda d: {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file()}
-    assert code == ours == 0 and files(here / "out") == files(tmp_path / "ours") and len(files(here / "out")) == 14
+    assert code == ours == 0 and files(here / "out") == files(tmp_path / "ours") and len(files(here / "out")) == 15
 
 
 def test_a_standard_of_the_company_is_found_next_to_the_baseline(tmp_path):

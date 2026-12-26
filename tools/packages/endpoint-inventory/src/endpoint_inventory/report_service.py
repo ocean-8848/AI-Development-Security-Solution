@@ -19,7 +19,7 @@ def coverage(fresh_hours: float = device_registry.FRESH_HOURS) -> dict:
     late = [{"device": d["device"], "person": d["person"], "state": d["state"], "last": now_iso(d["last"])[:16] if d["last"] else "", "expected": d["expected"]} for d in known if d["state"] != "fresh"]
     return {"expected": len(expected), "fresh": len(fresh), "percent": round(100 * len(fresh) / len(expected), 1) if expected else None,
             "late": sorted(late, key=lambda x: (x["last"], x["device"])), "unlisted": sorted(d["device"] for d in known if not d["expected"]) if expected else [], "failed": report_store.failed_sources(),
-            "standard": [{k: x[k] for k in ("device", "client", "state", "version", "digest")} for x in report_store.standards()]}
+            "standard": [{k: x[k] for k in ("device", "account", "version", "sha256", "origin", "owner", "places")} for x in report_store.standards()]}
 
 
 def app():

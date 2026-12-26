@@ -40,6 +40,7 @@ PLACES = {
 USER_NPM = [".npm-global/lib/node_modules", ".nvm/versions/node/*/lib/node_modules", ".local/share/fnm/node-versions/*/installation/lib/node_modules", ".bun/install/global/node_modules"]
 USER_PYTHON = ["Library/Python", ".local/lib", ".local/share/uv/tools", ".local/pipx/venvs"]
 EXTENSIONS = {"VS Code": ".vscode/extensions", "Cursor": ".cursor/extensions", "Windsurf": ".windsurf/extensions"}
+RULES_FILE = "secure_coding_standard.yaml"  # deploy/install-standard.sh puts it next to CLAUDE.md
 BLOCK = re.compile(r"<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->", re.S)
 
 
@@ -286,19 +287,37 @@ def brew_packages(c: Collection, root: Path) -> None:
 # ---------- the whole computer ----------
 
 def standard(c: Collection, managed: Path) -> dict:
-    """Whether the coding standard of the company is where the clients read it, with a digest that the central service compares."""
-    out = {}
-    for name, path, pick in (("claude", managed / "CLAUDE.md", lambda t: t), ("codex", c.home / ".codex/AGENTS.md", lambda t: (BLOCK.search(t) or [""])[0])):
+    """The state of the company's coding standard, with the fields of `development-review coding-standard check --host --format json`: which rules file is installed, and for each place
+    whether it is there. No YAML and no template here, so a text counts as `current` when it names the version and owner of the rules file; its digest lets the central service see other texts."""
+    about, found, unreadable = {"version": "", "sha256": "", "origin": "example", "owner": ""}, {}, set()
+
+    def text(client: str, path: Path, pick: Callable[[Path], str]) -> str:
         try:
-            text = pick(path.read_text("utf-8", "replace")) if path.is_file() else ""
-            for p in (managed / "managed-settings.json", *([Path(client_settings.PROFILE)] if managed == Path(PLACES["darwin"]["standard"]) else [])):
-                if name == "claude" and not text.strip() and p.is_file():  # the baseline puts the same text here
-                    text = str(client_settings.parse(p).get("claudeMd") or "")
-            version = re.search(r"规范（([^，）]{1,40})", text)
-            out[name] = {"state": "installed" if text.strip() else "missing", "digest": sha(text) if text.strip() else "", "version": version[1] if version else ""}
-        except (OSError, ValueError) as e:
-            out[name] = {"state": "unreadable", "digest": "", "version": "", "reason": type(e).__name__}
-    return out
+            found[client] = pick(path) if path.is_file() else ""
+        except (OSError, ValueError):
+            found[client] = ""
+            unreadable.add(client)
+        return found[client]
+
+    plain = lambda p: p.read_text("utf-8", "replace")
+    if rules := text("hook", managed / RULES_FILE, plain):
+        field = lambda k: (re.search(rf"""^{k}:[ 	]*["']?([^"'#
+]{{1,100}}?)["']?[ 	]*(?:#.*)?$""", rules, re.M) or ["", ""])[1]
+        about = {"version": field("version"), "sha256": hashlib.sha256((managed / RULES_FILE).read_bytes()).hexdigest(), "origin": "managed", "owner": field("owner")}
+    if not text("claude", managed / "CLAUDE.md", plain).strip() and "claude" not in unreadable:
+        text("claude", client_settings.claude_managed(managed), lambda p: str(client_settings.parse(p).get("claudeMd") or ""))  # the baseline puts the same text here
+    agents = c.home / ".codex/AGENTS.md"  # there, but without our part: somebody took it out, which counts as changed
+    text("codex", agents, lambda p: (BLOCK.search(plain(p)) or [""])[0])
+    places = []
+    for client in ("claude", "hook", "codex"):
+        said = re.search(r"规范（([^，）]{1,40})，([^）]{1,100})）", found[client]) if client != "hook" else None
+        version = said[1] if said else about["version"] if client == "hook" else ""
+        state = "unreadable" if client in unreadable else "missing" if not found[client].strip() and (client != "codex" or not agents.is_file()) else \
+            "current" if client == "hook" or said and about["version"] and (said[1], said[2]) == (about["version"], about["owner"]) else "changed"
+        if client == "codex" and (c.home / ".codex/AGENTS.override.md").is_file():
+            state = "overridden"
+        places.append({"client": client, "state": state, "version": version, "digest": sha(found[client]) if found[client].strip() else ""})
+    return {**about, "places": places}
 
 
 def collect_home(home: Path, managed: Path, client_managed: dict[str, Path] | None = None) -> dict:
@@ -328,7 +347,7 @@ def collect_shared(places: dict) -> dict:
     for kind, read in (("npm", npm_packages), ("python", python_packages), ("brew", brew_packages)):
         for p in places[kind]:
             c.source(f"{kind}:{p}", Path(p), lambda r=Path(p), f=read: f(c, r))
-    return {"account": "shared", "items": c.items, "sources": c.sources, "standard": {}}
+    return {"account": "shared", "items": c.items, "sources": c.sources, "standard": None}
 
 
 def homes(root: Path) -> Iterator[Path]:
@@ -360,7 +379,7 @@ def report(device: str, home: Path | None = None) -> dict:
             try:
                 accounts.append(as_owner(h))
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:  # one person's directory does not stop the others
-                accounts.append({"account": sha(h.name)[:12], "items": [], "sources": {"home": {"state": "failed", "reason": type(e).__name__}}, "standard": {}})
+                accounts.append({"account": sha(h.name)[:12], "items": [], "sources": {"home": {"state": "failed", "reason": type(e).__name__}}, "standard": None})
         accounts.append(collect_shared(places))
     return {"report_version": REPORT_VERSION, "device": device, "collected": now(), "platform": sys.platform, "accounts": accounts}
 

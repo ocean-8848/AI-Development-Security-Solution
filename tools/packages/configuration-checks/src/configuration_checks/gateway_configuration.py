@@ -4,17 +4,18 @@ from __future__ import annotations
 import re
 import socket
 import threading
+from datetime import date
 from pathlib import Path
 
 import yaml
 
+from inspection_runtime import config_files
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, files, line_of, read
+from inspection_runtime.state_store import today
 from security_policies import model_pinning
 from .compose_environment import environment
 
-# As of 2026-12-07, from the advisories of the project. Update this table with the advisories, not from memory.
-LITELLM_BAD = {(1, 82, 7), (1, 82, 8), (1, 107, 0)}          # malicious releases
-LITELLM_MIN = (1, 108, 25)                                   # fix of GHSA-mr5r-2ffj-28wp; also above 1.83.7, 1.84.0, 1.100.4 and 1.103.10
+VERSIONS = Path(__file__).parent / "resources/gateway_versions.yaml"  # malicious and vulnerable releases, with the day of the last look at the advisories
 WEAK = re.compile(r"^(sk-1234|sk-test|123456|password|admin|root|changeme|random_string|secret|test)\w{0,4}$", re.I)
 OFFICIAL = ["openai.com", "anthropic.com", "googleapis.com", "amazonaws.com", "azure.com", "deepseek.com", "bigmodel.cn", "z.ai", "aliyuncs.com",
             "volces.com", "moonshot.cn", "minimaxi.com", "tencentcloudapi.com", "baidubce.com",
@@ -24,6 +25,24 @@ OFFICIAL = ["openai.com", "anthropic.com", "googleapis.com", "amazonaws.com", "a
 def _version(text: str) -> tuple | None:
     m = re.search(r"(?<![\d.])v?(\d+)\.(\d+)\.(\d+)", text)
     return tuple(map(int, m.groups())) if m else None
+
+
+@config_files.named
+def load_versions(path: Path = VERSIONS) -> dict:
+    """{as_of, note, malicious, minimum}. An entry that cannot be read is an error: with an empty table every version would pass."""
+    d = config_files.mapping(path)
+    if type(d["as_of"]) is not date:
+        raise ValueError(f"as_of 不是日期：{d['as_of']}")
+    if type(d["stale_after_days"]) is not int or d["stale_after_days"] < 1:
+        raise ValueError("stale_after_days 要是大于 0 的整数")
+    if not isinstance(d["litellm"], dict):
+        raise ValueError("litellm 要有 malicious 和 minimum")
+    exact = {str(x): _version(str(x)) for x in [*d["litellm"]["malicious"], d["litellm"]["minimum"]]}
+    if bad := [x for x, v in exact.items() if not v]:
+        raise ValueError(f"不是版本号：{'、'.join(bad)}")
+    age = (today() - d["as_of"]).days
+    note = f"漏洞版本表截至 {d['as_of']}" + (f"，已经 {age} 天没有更新，之后公布的漏洞没有检查。对照 {d.get('source', '项目的安全公告')} 更新，或用 --versions 指定新的表" if age > d["stale_after_days"] else "")
+    return {"note": note, "malicious": {exact[str(x)] for x in d["litellm"]["malicious"]}, "minimum": exact[str(d["litellm"]["minimum"])]}
 
 
 def _upstream(f: Found, url: str, file: str, where: str, approved: list[str], line: int) -> None:
@@ -76,14 +95,14 @@ def litellm(d: dict, text: str, file: str, approved: list[str]) -> Found:
     return f
 
 
-def image(img: str, env: dict[str, str], file: str, name: str, ln: int) -> Found:
-    f = Found()
+def image(img: str, env: dict[str, str], file: str, name: str, ln: int, known: dict | None = None) -> Found:
+    f, known = Found(), known or load_versions()
     if "litellm" in img:
         v = _version(img.rsplit("/", 1)[-1])
-        if v in LITELLM_BAD:
+        if v in known["malicious"]:
             f.add("G020", CRIT, "这个版本被植入恶意代码。隔离主机并更换全部密钥", file, img, "CLD-35", ln)
-        elif v and v < LITELLM_MIN:
-            f.add("G021", HIGH, f"低于 {'.'.join(map(str, LITELLM_MIN))}，有公开漏洞", file, img, "CLD-35", ln)
+        elif v and v < known["minimum"]:
+            f.add("G021", HIGH, f"低于 {'.'.join(map(str, known['minimum']))}，有公开漏洞", file, img, "CLD-35", ln)
         elif not v and "@sha256:" not in img:
             f.add("G022", MED, "无法判断版本", file, img, "CLD-35", ln)
         if not env.get("LITELLM_SALT_KEY"):
@@ -107,8 +126,8 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int) -> Found
     return f
 
 
-def check(path: Path, approved: list[str]) -> tuple[Found, list[str]]:
-    f, n = Found(), 0
+def check(path: Path, approved: list[str], versions: Path = VERSIONS) -> tuple[Found, list[str]]:
+    f, n, known = Found(), 0, load_versions(versions)
     root = path if path.is_dir() else path.parent
     for p in files(path, "*.yml", "*.yaml"):
         text, rel = read(p), str(p.relative_to(root))
@@ -124,11 +143,11 @@ def check(path: Path, approved: list[str]) -> tuple[Found, list[str]]:
         for name, svc in (d.get("services") or {}).items():
             img = str((svc or {}).get("image", "")).lower()
             if re.search(r"litellm|one-api|new-api", img):
-                f += image(img, environment(svc), rel, name, line_of(text, f"{name}:"))
+                f += image(img, environment(svc), rel, name, line_of(text, f"{name}:"), known)
                 n += 1
     if not n:
         raise ValueError("没有找到 LiteLLM、One API 或 New API 的配置")
-    return f, [f"检查了 {n} 处网关配置。网络暴露和容器权限用 configuration-checks deployment 检查"]
+    return f, [known["note"], f"检查了 {n} 处网关配置。网络暴露和容器权限用 configuration-checks deployment 检查"]
 
 
 # ---------- live test ----------
@@ -185,11 +204,12 @@ def arguments(p) -> None:
     p.add_argument("--token-env", help="保存有效令牌的环境变量名")
     p.add_argument("--model")
     p.add_argument("--approve-upstream", action="append", default=[], metavar="域名")
+    p.add_argument("--versions", type=Path, metavar="文件", help="漏洞版本表；默认用工具自带的")
     p.add_argument("--format", choices=["text", "json"], default="text")
 
     def run(a) -> int:
         if bool(a.path) == bool(a.probe):
             raise ValueError("在配置路径和 --probe 中选择一个")
-        f, notes = check(a.path, a.approve_upstream) if a.path else probe(a.probe, os.environ.get(a.token_env or "", ""), a.model or "")
+        f, notes = check(a.path, a.approve_upstream, a.versions or VERSIONS) if a.path else probe(a.probe, os.environ.get(a.token_env or "", ""), a.model or "")
         return conclude(f, "gwaudit", str(a.path or a.probe), a.format, notes)
     p.set_defaults(fn=run)

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from security_policies import coding_rules
-from . import gitlab_adapter, merge_request_audit
+from . import audit_skills, gitlab_adapter, merge_request_audit
 
 
 def arguments(p) -> None:
@@ -16,6 +16,9 @@ def arguments(p) -> None:
     x.add_argument("--repo", type=Path, default=Path(".")), x.add_argument("--out", type=Path, help="报告目录；不写时只打印")
     x.add_argument("--no-ai", action="store_true", help="只用规则，代码不发给模型")
     x.add_argument("--project", default="", help="项目路径，用来匹配登记的例外")
+    x.add_argument("--mr", type=int, default=0, help="合并请求的 IID，写进送出的结果"), x.add_argument("--author", default="", help="合并请求的作者；CODEOWNERS 没有写负责人时用")
+    x.add_argument("--requirement", type=Path, action="append", default=[], metavar="文件", help="需求文字，用来找出偏离，可以写多次；它不能减少检查")
+    m = s.add_parser("prompt", help="打印模型审计用的提示，给员工自己的 Agent 使用")
     y = s.add_parser("publish", help="把 report.json 写到 GitLab 的合并请求")
     y.add_argument("report", type=Path), y.add_argument("--project", required=True, help="项目 ID"), y.add_argument("--mr", type=int, required=True, help="合并请求的 IID")
     y.add_argument("--no-status", action="store_true", help="不写提交状态；在流水线中由任务的退出码表示")
@@ -31,15 +34,23 @@ def arguments(p) -> None:
         q.add_argument("--mode", choices=("advise", "gate"), default="advise", help="advise（默认）：只提醒，不影响合并；gate：高危问题阻断合并")
     for q in (z, w):
         q.add_argument("--group", action="append", default=[], help="群组 ID，包括子群组中的全部项目，可以写多次")
+    for q in (x, z, m):
+        q.add_argument("--standard", type=Path), q.add_argument("--skill", type=Path, action="append", default=[], metavar="目录", help="公司的审计 Skill，可以写多次；只增加发现")
     for q in (x, z):
-        q.add_argument("--standard", type=Path), q.add_argument("--model", action="append"), q.add_argument("--online", action="store_true", help="向 npm 和 PyPI 查询新增依赖")
+        q.add_argument("--model", action="append"), q.add_argument("--online", action="store_true", help="向 npm 和 PyPI 查询新增依赖")
         q.add_argument("--registered-only", action="store_true", help="只使用资产清单中批准处理 L3 的模型")
     for q in (y, z, w):
         q.add_argument("--gitlab", default=os.environ.get("CI_SERVER_URL", ""), help="GitLab 地址，默认取 CI_SERVER_URL")
 
     def go(a) -> int:
+        if a.action in ("run", "serve", "prompt"):
+            std, skills = coding_rules.load(a.standard), [audit_skills.load(f) for f in a.skill]
+        if a.action == "prompt":
+            print("\n\n".join(merge_request_audit.task(std, k) for k in [None, *(k for k in skills if not k.program)]))
+            return 0
         if a.action == "run":
-            r = merge_request_audit.audit(a.repo, a.base, a.head, coding_rules.load(a.standard), a.model, ai=not a.no_ai, online=a.online, project=a.project, registered_only=a.registered_only)
+            asked = {"mr": a.mr, "author": a.author, "requirement": [{"source": f.name, "text": f.read_text("utf-8")} for f in a.requirement]}
+            r = merge_request_audit.audit(a.repo, a.base, a.head, std, a.model, ai=not a.no_ai, online=a.online, project=a.project, registered_only=a.registered_only, skills=skills, about=asked)
             if a.out:
                 merge_request_audit.write(r, a.out)
             print(merge_request_audit.markdown(r))
@@ -67,8 +78,8 @@ def arguments(p) -> None:
             return 0
         if not a.project and not a.group:
             raise ValueError("没有项目：写 --project 或 --group")
-        std = coding_rules.load(a.standard)
-        run = lambda repo, base, head, project: merge_request_audit.audit(repo, base, head, std, a.model, online=a.online, project=project, registered_only=a.registered_only)
+        run = lambda repo, base, head, project, asked: merge_request_audit.audit(repo, base, head, std, a.model, online=a.online, project=project, registered_only=a.registered_only,
+                                                                                          skills=skills, about=asked)
         gl = gitlab_adapter.GitLab(a.gitlab, token)
         return gitlab_adapter.serve(gl, secret, list(dict.fromkeys(a.project + gitlab_adapter.in_groups(gl, a.group))), run, a.host, a.port, a.sweep, a.group, a.mode == "gate")
     p.set_defaults(fn=go)

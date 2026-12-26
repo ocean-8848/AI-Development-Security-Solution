@@ -55,7 +55,8 @@ def load(path: Path) -> dict:
         own = None if name == "default" else path.parent / str(name)  # default: the standard that comes with the tool, wherever this file is
         if own and not own.is_file():
             raise ValueError(f"{path}：coding_standard 找不到文件 {own}。" + ("这是旧版本中自带规范的位置，改为 coding_standard: default" if coding_rules.OLD_PLACE.search(own.as_posix()) else "相对路径从基线文件所在的目录算起。写 default 时，使用工具自带的规范"))
-        d["coding_standard"] = coding_rules.core(coding_rules.load(own))
+        std = coding_rules.load(own or coding_rules.STANDARD)
+        d["coding_standard"], d["standard_file"] = coding_rules.core(std), Path(std["source"]["path"]).read_text("utf-8")
     return d
 
 
@@ -268,7 +269,8 @@ def build(d: dict) -> dict[str, str]:
     js = lambda x: json.dumps(x, ensure_ascii=False, indent=2) + "\n"
     defaults = {"codex-managed_config.toml": t} if (t := codex_defaults(d)) else {}
     return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), **defaults, "chrome-policy.json": js(chrome(d)),
-            "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), "squid-egress.conf": egress(d), **packages(d), **profiles(d), **{k: js(v) for k, v in aws(d).items()}}
+            "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), "squid-egress.conf": egress(d), **packages(d), **profiles(d), **{k: js(v) for k, v in aws(d).items()},
+            **({coding_rules.FILE: d["standard_file"]} if d.get("standard_file") else {})}  # the hook checks with it: the same version as the text in claudeMd
 
 
 def _covers(want, have, path: str = "") -> list[str]:

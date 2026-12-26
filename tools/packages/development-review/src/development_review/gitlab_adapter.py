@@ -14,9 +14,11 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from inspection_runtime import result_outlet
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, rows
-from .merge_request_audit import HEAD, code, markdown
+from .merge_request_audit import HEAD, code, last_of, markdown
+from .repository_history import run_git
 
 MARK = "<!-- adss-mr-audit -->"
 FINDING = re.compile(r"<!-- adss-finding:([0-9a-f]{20}) -->")
@@ -79,7 +81,7 @@ class GitLab:
         """The merge request into a bare repository. No files are written, so filters, hooks and submodules of the change cannot run.
         The credential goes through the environment: it is not in the arguments and not in a file."""
         auth = base64.b64encode(f"oauth2:{self._token}".encode()).decode()
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ADSS_"))} | {
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "ADSS_", "RESULT_OUTLET", "TICKET_"))} | {
             "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_COUNT": "2",
             "GIT_CONFIG_KEY_0": f"http.{self.url}/.extraHeader", "GIT_CONFIG_VALUE_0": f"Authorization: Basic {auth}",
             "GIT_CONFIG_KEY_1": "http.followRedirects", "GIT_CONFIG_VALUE_1": "false"}
@@ -94,7 +96,7 @@ class GitLab:
 # ---------- write the report ----------
 
 def _thread(x: dict) -> str:
-    who = "规则" if x["source"] == "rule" else "AI 发现，待人工验证"
+    who = "规则" if x["source"] == "rule" else "待人工验证" if x["source"] != "ai" else "AI 发现，待人工验证"
     return (f"<!-- adss-finding:{x['id']} -->\n**代码安全审计**（{who}）：{code(x['rule'] + ' ' + x['title'])}\n\n{code(x['evidence'])}\n\n{code(x['advice'], 400)}\n\n"
             "由评审人确认。成立时修复；不成立时回复理由，再解决这个讨论。")
 
@@ -278,6 +280,22 @@ def wanted(event: dict) -> tuple[str, int, str] | None:
     return (str(event["project"]["id"]), int(a["iid"]), sha) if re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
 
 
+def merged(event: dict) -> tuple[str, int, str] | None:
+    """(project, iid, commit) when somebody merged. The commit is the last one of the merge request, the one that was audited."""
+    a = event.get("object_attributes") or {}
+    if event.get("object_kind") != "merge_request" or a.get("action") != "merge":
+        return None
+    sha = str((a.get("last_commit") or {}).get("id", ""))
+    return (str(event["project"]["id"]), int(a["iid"]), sha) if re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
+
+
+def note_merge(project: str, iid: int, sha: str) -> None:
+    """What the audit had said about the commit when it was merged. Nobody is stopped here: the detection rules read it."""
+    r = last_of(sha)
+    emit("mr_merged", "mraudit", project=r["project"] if r and r["project"] else project, mr=iid, head=sha, conclusion=r["conclusion"] if r else "not_audited", audit=r["id"] if r else "",
+         must_fix=sum(x["handling"] == "block" for x in r["findings"]) if r else 0)
+
+
 def enqueue(project: str, iid: int, sha: str) -> bool:
     """One job for one commit, however often GitLab sends the event. A failed job starts again."""
     with db(QUEUE) as c:
@@ -297,6 +315,33 @@ def _finish(j: dict, state: str, note: str = "", due: float = 0) -> None:
         c.execute("UPDATE mr_jobs SET state=?, note=?, due=? WHERE project=? AND iid=? AND sha=?", (state, note, due, j["project"], j["iid"], j["sha"]))
 
 
+DESIGN = re.compile(r"(?<![\w./-])((?:[\w-]+/)*(?:docs?|design|specs?|requirements?)/[\w./-]+\.(?:md|txt))(?![\w/])", re.I)
+
+
+def about(gl: GitLab, project: str, mr: dict) -> dict:
+    """Who wrote the merge request and what was asked for. All of it is text that somebody chose, so it goes on as data."""
+    out = {"mr": mr["iid"], "author": str((mr.get("author") or {}).get("username", "")), "link": str(mr.get("web_url") or ""), "requirement": [], "gaps": []}
+    if text := str(mr.get("description") or ""):
+        out["requirement"].append({"source": "合并请求的描述", "text": text})
+    try:
+        for x in gl.call("GET", f"/projects/{quote(project, safe='')}/merge_requests/{int(mr['iid'])}/closes_issues")[:5]:
+            out["requirement"].append({"source": f"关联的工单 {x.get('iid') or x.get('id')}", "text": f"{x.get('title', '')}\n{x.get('description') or ''}"})
+    except GitLabError as e:
+        out["gaps"].append(f"没有取到关联的工单：{e}")
+    return out
+
+
+def design_documents(repo: Path, commit: str, description: str) -> list[dict]:
+    """Design documents of the repository that the description names, at most three."""
+    out = []
+    for name in list(dict.fromkeys(DESIGN.findall(description)))[:3]:
+        try:
+            out.append({"source": f"设计文档 {name}", "text": run_git(repo, "show", f"{commit}:{name}")})
+        except ValueError:  # not in this commit
+            continue
+    return out
+
+
 def process(gl: GitLab, j: dict, run, gate: bool = True) -> str:
     p = f"/projects/{quote(j['project'], safe='')}"
     mr = gl.call("GET", f"{p}/merge_requests/{j['iid']}")
@@ -310,11 +355,12 @@ def process(gl: GitLab, j: dict, run, gate: bool = True) -> str:
         raise GitLabError("GitLab 还没有准备好差异")
     if gate:
         gl.status(j["project"], j["sha"], "running", "正在审计")
-    path = gl.call("GET", p)["path_with_namespace"]
+    path, asked = gl.call("GET", p)["path_with_namespace"], about(gl, j["project"], mr)
     with tempfile.TemporaryDirectory(prefix="adss-mr-") as d:
         repo = Path(d) / "repo.git"
         gl.fetch(path, j["iid"], repo)
-        r = run(repo, refs["base_sha"], j["sha"], path)
+        asked["requirement"] += design_documents(repo, j["sha"], str(mr.get("description") or ""))
+        r = run(repo, refs["base_sha"], j["sha"], path, asked)
     return publish(gl, j["project"], j["iid"], r, gate=gate)
 
 
@@ -372,13 +418,17 @@ def app(secret: str, projects: list[str], wake: threading.Event | None = None):
             await run_in_threadpool(emit, "mr_webhook_refused", "mraudit", peer=str(request.client.host if request.client else "?"))
             return JSONResponse({"error": "签名无效"}, 401)
         try:
-            job = wanted(json.loads(body))
+            event = json.loads(body)
+            job, done = wanted(event), merged(event)
         except (ValueError, KeyError, TypeError, AttributeError):
             return JSONResponse({"error": "内容无效"}, 400)
-        if not job:
+        if not job and not done:
             return JSONResponse({"state": "ignored"})
-        if job[0] not in projects:
+        if (job or done)[0] not in projects:
             return JSONResponse({"error": "项目不在允许列表中"}, 403)
+        if done:
+            await run_in_threadpool(note_merge, *done)
+            return JSONResponse({"state": "merged"})
         new = await run_in_threadpool(enqueue, *job)
         if wake:
             wake.set()
@@ -402,6 +452,7 @@ def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: in
                     swept = time.time()
                     projects += [p for p in in_groups(gl, groups or []) if p not in projects]  # a new project needs no restart
                     sweep(gl, projects)
+                result_outlet.catch_up()
                 while not stop.is_set() and step(gl, run, gate=gate):
                     pass
             except Exception as e:  # GitLab or the disk is away for a moment

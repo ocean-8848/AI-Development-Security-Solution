@@ -266,40 +266,53 @@ def decide(event: dict, llm: str = "on") -> tuple[str, str] | None:
     return result, "\n".join(dict.fromkeys(reasons))
 
 
+def standard_state() -> str:
+    """Empty when the company standard is there and can be read. The checks after a write use it, so a person learns at the start when they will not."""
+    try:
+        return coding_rules.notice(coding_rules.load())
+    except (OSError, ValueError, KeyError) as e:
+        return f"编码规范读不出来，写代码后的检查不能完成。{e}"
+
+
 def session_start(cwd: Path) -> str | None:
+    lines = [x for x in (_components_state(cwd), standard_state()) if x]
+    return "ADSS：" + "\n".join(lines) if lines else None
+
+
+def _components_state(cwd: Path) -> str:
     from inspection_runtime.data_types import Verdict
     lines = []
     try:
         found = components().status(cwd)
     except MissingTool as e:
-        return f"ADSS：没有检查已安装的 Skill。{e}"
+        return f"没有检查已安装的 Skill。{e}"
     for s in found:
         if s["state"] == "ok":
             continue
         r = components().scan_path(s["path"], "skill", "off")  # rules only: start-up must stay fast
         if s["state"] == "changed" or r.verdict == Verdict.REJECT:
             lines.append(f"- {printable(s['path'].name, 64)}：{'内容与登记版本不一致' if s['state'] == 'changed' else '未登记'}，规则扫描 {r.verdict.name}")
-    return "ADSS：以下已安装的 Skill 需要复核，复核前不要使用：\n" + "\n".join(lines[:20]) if lines else None
+    return "以下已安装的 Skill 需要复核，复核前不要使用：\n" + "\n".join(lines[:20]) if lines else ""
 
 
 def after_write(event: dict) -> str | None:
     """New code against the company coding standard. The code is already on disk, so this asks the agent to correct it (OUT-07 decides later)."""
     d, cwd = coding_rules.load(), Path(event.get("cwd") or ".")
-    changed = {}
+    changed, now_there = {}, {}
     for path, text in _written(event.get("tool_name", ""), event.get("tool_input") or {}):
         full = Path(os.path.normpath(_resolve(path, cwd)))
         name = full.relative_to(cwd).as_posix() if full.is_relative_to(cwd) else full.name
         lines, first = text.splitlines(), 1
         try:  # the place in the file, when the new text is there once
-            now = full.read_text("utf-8")
+            now = now_there[name] = full.read_text("utf-8")
             first = now.count("\n", 0, now.index(text)) + 1 if text and now.count(text) == 1 else 1
         except (OSError, ValueError):
             pass
         changed[name] = list(enumerate(lines, first))
-    found = coding_rules.feedback(d, changed)
+    found = coding_rules.feedback(d, changed, whole=now_there.get)
     if not found:
         return None
-    emit("code_standard", "hook", at="write", rules=sorted({x.rule for x in found}), session=str(event.get("session_id", ""))[:80])
+    emit("code_standard", "hook", at="write", rules=sorted({x.rule for x in found}), standard=d["source"]["version"], origin=d["source"]["origin"], session=str(event.get("session_id", ""))[:80])
     return coding_rules.message(d, found)
 
 
@@ -328,12 +341,12 @@ def before_stop(event: dict) -> str | None:
             changed[name] = list(enumerate(p.read_text("utf-8", "replace").splitlines(), 1))
     found, session = [], str(event.get("session_id", ""))[:80]
     with db(_SEEN) as c:
-        for x in coding_rules.feedback(d, changed, HIGH):
+        for x in coding_rules.feedback(d, changed, HIGH, lambda name: (root / name).read_text("utf-8", "replace") if (root / name).is_file() and not (root / name).is_symlink() else None):
             if c.execute("INSERT OR IGNORE INTO hook_reported VALUES(?,?)", (session, sha(f"{x.rule}|{x.file}|{x.evidence}"))).rowcount:
                 found.append(x)
     if not found:
         return None
-    emit("code_standard", "hook", at="stop", rules=sorted({x.rule for x in found}), session=session)
+    emit("code_standard", "hook", at="stop", rules=sorted({x.rule for x in found}), standard=d["source"]["version"], origin=d["source"]["origin"], session=session)
     return coding_rules.message(d, found)
 
 

@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS component_spans_name ON component_spans(name);
 CREATE INDEX IF NOT EXISTS component_spans_digest ON component_spans(digest);
 CREATE INDEX IF NOT EXISTS component_spans_device ON component_spans(device, account);
 CREATE TABLE IF NOT EXISTS inventory_sources(device TEXT, account TEXT, source TEXT, state TEXT, reason TEXT, at REAL, PRIMARY KEY(device, account, source));
-CREATE TABLE IF NOT EXISTS inventory_standard(device TEXT, account TEXT, client TEXT, state TEXT, digest TEXT, version TEXT, at REAL, PRIMARY KEY(device, account, client));
+CREATE TABLE IF NOT EXISTS inventory_standard(device TEXT, account TEXT, version TEXT, sha256 TEXT, origin TEXT, owner TEXT, places TEXT, at REAL, PRIMARY KEY(device, account));
 CREATE TABLE IF NOT EXISTS telemetry_inbox(id INTEGER PRIMARY KEY, device TEXT, source TEXT, event TEXT, session TEXT, tool TEXT, decision TEXT, component TEXT, digest TEXT, at REAL, received REAL,
  UNIQUE(device, source, event, session, tool, component, digest, at));
 CREATE INDEX IF NOT EXISTS telemetry_component ON telemetry_inbox(component, at);"""
@@ -58,18 +58,27 @@ class Source(Strict):
     reason: Text
 
 
-class Standard(Strict):
-    state: Literal["installed", "missing", "unreadable"]
-    digest: Digest
+class Place(Strict):
+    client: Literal["claude", "hook", "codex"]
+    state: Literal["current", "missing", "changed", "overridden", "unreadable"]
     version: Text
-    reason: Text = ""
+    digest: Digest
+
+
+class Standard(Strict):
+    """The same names as in the result of `development-review coding-standard check --host --format json`."""
+    version: Text
+    sha256: Digest
+    origin: Literal["managed", "example"]
+    owner: Text
+    places: Annotated[list[Place], Field(max_length=3)]
 
 
 class Account(Strict):
     account: Annotated[str, Field(pattern=r"^[a-z0-9]{1,40}$")]
     items: Annotated[list[Any], Field(max_length=50_000)]  # checked one by one
     sources: Annotated[dict[Text, Source], Field(max_length=20_000)]
-    standard: dict[Literal["claude", "codex"], Standard]
+    standard: Standard | None  # None: no home directory, or it was not read
 
 
 class Report(Strict):
@@ -128,7 +137,9 @@ def receive(device: str, body: bytes, signature: str) -> dict:
             gone += left
             con.execute("DELETE FROM inventory_sources WHERE device=? AND account=?", (device, a.account))
             con.executemany("INSERT INTO inventory_sources VALUES(?,?,?,?,?,?)", [(device, a.account, printable(k, 400), states[k], printable(s.reason), at) for k, s in a.sources.items() if states[k] == "failed"])
-            con.executemany("INSERT OR REPLACE INTO inventory_standard VALUES(?,?,?,?,?,?,?)", [(device, a.account, k, s.state, s.digest, printable(s.version), at) for k, s in a.standard.items()])
+            if s := a.standard:
+                con.execute("INSERT OR REPLACE INTO inventory_standard VALUES(?,?,?,?,?,?,?,?)", (device, a.account, printable(s.version), s.sha256, s.origin, printable(s.owner),
+                            json.dumps([x.model_dump() | {"version": printable(x.version)} for x in s.places], ensure_ascii=False), at))
         emit("endpoint_report", "shadow", device=device, items=total, invalid=invalid, added=len(new), removed=gone, digest=sha(body))
         _announce(device, new)
     return {"items": total, "added": len(new), "removed": gone, "invalid": invalid}
@@ -199,7 +210,7 @@ def failed_sources() -> dict[str, list[str]]:
 
 def standards() -> list[dict]:
     with db(SCHEMA) as con:
-        return rows(con.execute("SELECT * FROM inventory_standard ORDER BY device, account, client"))
+        return [r | {"places": json.loads(r["places"])} for r in rows(con.execute("SELECT * FROM inventory_standard ORDER BY device, account"))]
 
 
 # ---------- the inbox for the next stage ----------

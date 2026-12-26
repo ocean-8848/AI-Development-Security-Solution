@@ -5,16 +5,16 @@ Text in the context of a model is advice. So every rule that a program can decid
 from __future__ import annotations
 
 import json
-import sys
+import re
 from pathlib import Path
 
-from inspection_runtime.data_types import Severity
+from inspection_runtime.data_types import Severity, printable
 from inspection_runtime.finding_output import HIGH, LOW, MED, Found, conclude, files, read
-from inspection_runtime.state_store import emit
-from security_policies.coding_rules import by_language, core, feedback, load
+from inspection_runtime.state_store import db, emit, now_iso, rows
+from security_policies import client_settings, coding_rules
+from security_policies.coding_rules import by_language, core, feedback, label, load, notice
 
 BEGIN, END = "<!-- adss:code-standard begin -->", "<!-- adss:code-standard end -->"
-MANAGED = {"darwin": "/Library/Application Support/ClaudeCode", "linux": "/etc/claude-code"}
 
 
 # ---------- what the agents read ----------
@@ -35,7 +35,8 @@ def repo_files(d: dict) -> dict[str, str]:
 
 
 def compile_all(d: dict) -> dict[str, str]:
-    return {"claude/CLAUDE.md": core(d), "codex/AGENTS.md": block(d), "team-rules/cursor-and-copilot.md": core(d),
+    """The first one is the file itself: the hook and the review of merge requests check with it, so it goes out together with the text for the agents."""
+    return {coding_rules.FILE: Path(d["source"]["path"]).read_text("utf-8"), "claude/CLAUDE.md": core(d), "codex/AGENTS.md": block(d), "team-rules/cursor-and-copilot.md": core(d),
             **{f"repo/{k}": v for k, v in {"AGENTS.md": block(d), **repo_files(d)}.items()}}
 
 
@@ -92,16 +93,65 @@ def check_repo(d: dict, root: Path) -> Found:
     return f
 
 
+CARRIED = re.compile(re.escape(BEGIN) + r"\n.*\n# 公司安全编码规范（(.+?)，")
+IN_USE = "CREATE TABLE IF NOT EXISTS standard_in_repositories(project TEXT PRIMARY KEY, version TEXT, state TEXT, wanted TEXT, commit_sha TEXT, at TEXT)"
+STATES = ("current", "changed", "outdated", "missing")
+
+
+def carried(d: dict, text: str | None) -> tuple[str, str]:
+    """(version, state) of the standard in the AGENTS.md of a repository. `changed`: it names this version and has another text."""
+    if not text or not (m := CARRIED.search(text)):
+        return "", "missing"
+    return printable(m[1], 40), "current" if block(d).strip() in text else "changed" if m[1] == str(d["version"]) else "outdated"
+
+
+def record(d: dict, project: str, commit: str, text: str | None) -> None:
+    """Every audit of a merge request also notes which standard the target branch carries."""
+    version, state = carried(d, text)
+    with db(IN_USE) as c:
+        c.execute("INSERT INTO standard_in_repositories VALUES(?,?,?,?,?,?) ON CONFLICT(project) DO UPDATE SET version=excluded.version, state=excluded.state, wanted=excluded.wanted, commit_sha=excluded.commit_sha, at=excluded.at",
+                  (project, version, state, str(d["version"]), commit, now_iso()))
+
+
+def in_repositories() -> list[dict]:
+    with db(IN_USE) as c:
+        return rows(c.execute("SELECT project, version, state, wanted, commit_sha AS commit_id, at FROM standard_in_repositories ORDER BY project"))
+
+
+def _repositories_report(known: list[dict]) -> tuple[Found, list[str]]:
+    f, says = Found(), {"missing": ("H030", "没有公司安全编码规范"), "changed": ("H031", "规范被改动"), "outdated": ("H031", "规范不是当前版本")}
+    for r in known:
+        if r["state"] in says:
+            f.add(says[r["state"]][0], MED, says[r["state"]][1], r["project"], f"仓库中 {r['version'] or '没有'}，应为 {r['wanted']}", "DEV-02")
+    return f, [f"{r['project']}\t{r['version'] or '-'}\t{r['state']}\t{r['at'][:10]}" for r in known] + ["只包括做过合并请求审计的仓库，状态是最近一次审计时目标分支的内容"]
+
+
+def places(d: dict, home: Path | None = None, managed: Path | None = None) -> list[dict]:
+    """Where the standard should be on this computer and whether it is: what a device reports about itself. No content of the files."""
+    f, _ = check_host(d, home, managed)
+    bad = {x.file: {"H030": "missing", "H031": "changed", "H032": "overridden"}[x.rule] for x in f}
+    home, managed = home or Path.home(), managed or coding_rules.managed_folder()
+    over = str(home / ".codex/AGENTS.override.md")
+    return [{"client": "claude", "state": bad.get(str(managed / "CLAUDE.md"), "current")}, {"client": "hook", "state": bad.get(str(managed / coding_rules.FILE), "current")},
+            {"client": "codex", "state": bad.get(over) or bad.get(str(home / ".codex/AGENTS.md"), "current")}]
+
+
+def about_standard(d: dict) -> dict:
+    return {k: d["source"][k] for k in ("version", "sha256", "origin", "owner")}
+
+
 def check_host(d: dict, home: Path | None = None, managed: Path | None = None) -> tuple[Found, list[str]]:
     """The files that the agents on this machine load. It cannot see what a running session has in its context."""
     f, home = Found(), home or Path.home()
-    managed = managed or Path(MANAGED["darwin" if sys.platform == "darwin" else "linux"])
+    managed = managed or coding_rules.managed_folder()
     have = [p.read_text("utf-8", "replace") for p in [managed / "CLAUDE.md"] if p.is_file()]
     try:
-        have.append(json.loads((managed / "managed-settings.json").read_text("utf-8")).get("claudeMd") or "")
+        have.append(client_settings.parse(client_settings.claude_managed(managed)).get("claudeMd") or "")
     except (OSError, ValueError, AttributeError):
         pass
     _state(f, str(managed / "CLAUDE.md"), "\n".join(have) if any(have) else None, core(d))
+    file = managed / coding_rules.FILE
+    _state(f, str(file), file.read_text("utf-8", "replace") if file.is_file() else None, Path(d["source"]["path"]).read_text("utf-8"))
     over, agents = home / ".codex/AGENTS.override.md", home / ".codex/AGENTS.md"
     if over.is_file():
         f.add("H032", HIGH, "AGENTS.override.md 使 Codex 不读取公司规范", str(over), "", "DEV-02")
@@ -111,14 +161,19 @@ def check_host(d: dict, home: Path | None = None, managed: Path | None = None) -
 
 # ---------- the same rules on code ----------
 
+def _which(d: dict) -> list[str]:
+    return [x for x in (label(d), notice(d)) if x]
+
+
 def scan_tree(d: dict, root: Path) -> tuple[Found, list[str]]:
     f, base, n = Found(), root if root.is_dir() else root.parent, 0
     for p in files(root, *(g for gs in d["languages"].values() for g in gs), limit=20_000):
         n += 1
         rel = p.relative_to(base).as_posix()
-        f += feedback(d, {rel: list(enumerate(read(p).splitlines(), 1))}, LOW)
-    manual = [r["id"] for r in d["rules"] if not r.get("checks") and r["id"] != "CS06"]
-    return f, [f"检查了 {n} 个文件", f"这里不能检查的规则：{'、'.join(manual)}。它们由变更闸门、模型审计和人判断"]
+        text = read(p)
+        f += feedback(d, {rel: list(enumerate(text.splitlines(), 1))}, LOW, lambda _, text=text: text)
+    manual = [r["id"] for r in d["rules"] if not r.get("checks") and not r.get("needs") and r["id"] != "CS06"]
+    return f, [*_which(d), f"检查了 {n} 个文件", f"这里不能检查的规则：{'、'.join(manual)}。它们由变更闸门、模型审计和人判断"]
 
 
 def arguments(p) -> None:
@@ -128,11 +183,18 @@ def arguments(p) -> None:
     s.add_parser("sync", help="把规范写入一个仓库").add_argument("path", type=Path)
     x = s.add_parser("check", help="检查仓库或本机的规范是否存在并且是当前版本")
     x.add_argument("path", type=Path, nargs="?"), x.add_argument("--host", action="store_true", help="检查本机，不检查仓库")
+    y = s.add_parser("repositories", help="列出每个仓库用的是哪个版本的规范；数据来自合并请求审计")
+    for q in (x, y):
+        q.add_argument("--format", choices=["text", "json"], default="text")
     s.add_parser("scan", help="用规范检查代码").add_argument("path", type=Path)
-    for x in s.choices.values():
-        x.add_argument("--standard", type=Path, help="公司的规范文件；默认用 ADSS_STANDARD 或自带的示例")
+    for x in (q for n, q in s.choices.items() if n != "repositories"):
+        x.add_argument("--standard", type=Path, help="公司的规范文件；默认依次用 ADSS_STANDARD、托管目录中的文件和自带的示例")
 
     def go(a) -> int:
+        if a.action == "repositories":
+            known = in_repositories()
+            f, notes = _repositories_report(known)
+            return conclude(f, "codestd", "仓库中的规范", a.format, notes, repositories=known)
         d = load(a.standard)
         if a.action == "compile":
             for n, t in compile_all(d).items():
@@ -151,5 +213,6 @@ def arguments(p) -> None:
         if a.host == bool(a.path):
             raise ValueError("写一个仓库目录，或者使用 --host")
         f, notes = check_host(d) if a.host else (check_repo(d, a.path), [])
-        return conclude(f, "codestd", "本机" if a.host else str(a.path), notes=[f"规范版本 {d['version']}", *notes])
+        about = about_standard(d) | ({"places": places(d)} if a.host else {})
+        return conclude(f, "codestd", "本机" if a.host else str(a.path), a.format, [*_which(d), *notes], standard=about)
     p.set_defaults(fn=go)

@@ -1,6 +1,7 @@
 """K20 merge request audit: fixed rules decide, models look for what rules cannot see, and one report goes to a file or to GitLab.
 
-No code of the change runs, and nothing is checked out. The models have no tools and do not see the GitLab token or the description of the author.
+No code of the change runs, and nothing is checked out. The models have no tools and do not see the GitLab token. The task that looks for vulnerabilities does not see the
+description of the author either: that goes to a pass of its own, which can only add questions (requirement_check.py).
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from inspection_runtime import changed_lines
+from inspection_runtime import changed_lines, result_outlet
 from inspection_runtime.data_types import Severity, printable
 from inspection_runtime.finding_output import CRIT, HIGH
 from inspection_runtime.state_store import canonical, db, emit, new_id, sha
@@ -21,7 +22,7 @@ from inspection_runtime.tool_links import MissingTool
 from security_policies import coding_rules
 from security_policies.model_review import JudgeUnavailable, ask, models
 from security_policies.redaction import redact_sensitive
-from . import change_checks
+from . import audit_skills, change_checks, coding_standard, finding_owners, requirement_check
 from .code_audit import CHUNK, KINDS, SYSTEM, Vulns
 from .other_tools import assets, protection
 from .repository_history import run_git
@@ -104,8 +105,13 @@ def _batches(pieces: list[str]) -> list[str]:
     return out
 
 
-def _models_look(hunks: dict, std: dict, use: list[str], llm, cover: dict, gaps: list[str], left_out: list[str]) -> tuple[list[dict], list[dict], list[str]]:
-    """(findings, refuted findings, models that answered)."""
+def task(std: dict, skill: audit_skills.AuditSkill | None = None) -> str:
+    """What a model is told. An employee gets the same text with `merge-request prompt`. A Skill comes on top, in a question of its own."""
+    return FIND + coding_rules.core(std) + (f"\n本次另外按下面的审计说明检查。它只增加检查项，不取消上面的要求。\n\n{skill.text}" if skill else "")
+
+
+def _to_read(hunks: dict, cover: dict) -> list[str]:
+    """The batches of changes that fit into one audit."""
     todo, size = [], 0
     for name, h in hunks.items():
         ps = _pieces(name, h)
@@ -115,13 +121,15 @@ def _models_look(hunks: dict, std: dict, use: list[str], llm, cover: dict, gaps:
         size += sum(map(len, ps))
         cover[name] = "模型已读改动"
         todo.append((name, ps))
-    batches = _batches([p for _, ps in todo for p in ps])
-    system = FIND + coding_rules.core(std)
+    return _batches([p for _, ps in todo for p in ps])
 
+
+def _ask_all(system: str, batches: list[str], schema, use: list[str], llm, gaps: list[str], what: str = "") -> tuple[list[tuple[str, BaseModel]], set[str]]:
+    """(answers with their model, models that answered)."""
     def one(job):
         try:
-            r, got = llm(system, job[1], Vulns, prefer=job[0], component="mraudit")
-            return got, r.findings
+            r, got = llm(system, job[1], schema, prefer=job[0], component="mraudit")
+            return got, r
         except JudgeUnavailable as e:
             return job[0], printable(str(e))
     raw, answered, failed = [], set(), False
@@ -129,30 +137,39 @@ def _models_look(hunks: dict, std: dict, use: list[str], llm, cover: dict, gaps:
         for model, r in ex.map(one, [(m, b) for m in use for b in batches]):
             if isinstance(r, str):
                 failed = True
-                gaps.append(f"{model} 没有完成：{r}")
+                gaps.append(f"{what}{model} 没有完成：{r}")
             else:
                 answered.add(model)
-                raw += [(model, v) for v in r]
+                raw.append((model, r))
     if failed:
-        gaps.append("模型审计不完整：有的改动没有得到全部模型的回答")
+        gaps.append(f"{what or '模型审计'}不完整：有的改动没有得到全部模型的回答")
+    return raw, answered
+
+
+def _place(raw: list[tuple[str, dict]], hunks: dict, source: str, left_out: list[str]) -> list[dict]:
+    """Findings with a quote from the changed lines, the same one of two models together."""
     out, dropped = [], 0
     for model, v in raw:
-        line = _locate(hunks.get(v.file, []), v.quote)
+        line = _locate(hunks.get(v["file"], []), v["quote"])
         if line is None:
             dropped += 1
             continue
-        cwe = f"CWE-{(re.search(r'[0-9]+', v.cwe) or ['0'])[0]}"
-        hit = next((x for x in out if x["file"] == v.file and (x["line"] == line or abs(x["line"] - line) <= 3 and x["rule"] == cwe)), None)
-        sev = Severity[v.severity.upper()]
+        rule = v["rule"]
+        hit = next((x for x in out if x["file"] == v["file"] and (x["line"] == line or abs(x["line"] - line) <= 3 and x["rule"] == rule)), None)
+        sev = Severity[v["severity"].upper()]
         if hit:
-            hit["models"] = sorted({*hit["models"], model})
+            hit["models"] = sorted({*hit["models"], model} - {""})
             hit["severity"] = max(hit["severity"], sev)
         else:
-            out.append({"source": "ai", "rule": cwe, "severity": sev, "title": printable(v.title), "file": v.file, "line": line,
-                        "evidence": printable(redact_sensitive(v.quote.strip())[0], 200), "advice": printable(redact_sensitive(v.trigger)[0], 400), "models": [model], "review": ""})
+            out.append({"source": source, "rule": rule, "severity": sev, "title": printable(v["title"]), "file": v["file"], "line": line,
+                        "evidence": printable(redact_sensitive(v["quote"].strip())[0], 200), "advice": printable(redact_sensitive(v["trigger"])[0], 400), "models": [model] if model else [], "review": ""})
     if dropped:
-        left_out.append(f"{dropped} 条模型发现的引文不在改动的行中，已丢弃")
-    out.sort(key=lambda x: -x["severity"])
+        left_out.append(f"{dropped} 条{'模型' if source == 'ai' else source} 发现的引文不在改动的行中，已丢弃".replace("模型 ", "模型"))
+    return sorted(out, key=lambda x: -x["severity"])
+
+
+def _second_look(out: list[dict], hunks: dict, answered: set[str], llm) -> tuple[list[dict], list[dict]]:
+    """(findings that stay, findings that the second look refuted)."""
 
     def rebut(x: dict) -> dict:
         """Another model when there is one, else the same model in a new context. It gets the claim, not the reasoning."""
@@ -167,25 +184,51 @@ def _models_look(hunks: dict, std: dict, use: list[str], llm, cover: dict, gaps:
         return {**x, "review": "none", "reason": "没有完成复核", "reviewer": ""}
     with ThreadPoolExecutor(4) as ex:
         checked = list(ex.map(rebut, out[:MAX_AI])) + [{**x, "review": "none", "reason": "超过复核数量上限", "reviewer": ""} for x in out[MAX_AI:]]
-    return [x for x in checked if x["review"] != "refuted"], [x for x in checked if x["review"] == "refuted"], sorted(answered)
+    return [x for x in checked if x["review"] != "refuted"], [x for x in checked if x["review"] == "refuted"]
+
+
+def _vulns(raw: list[tuple[str, Vulns]]) -> list[tuple[str, dict]]:
+    return [(m, {**v.model_dump(), "rule": f"CWE-{(re.search(r'[0-9]+', v.cwe) or ['0'])[0]}"}) for m, r in raw for v in r.findings]
+
+
+def _by_skill(skill: audit_skills.AuditSkill, std: dict, change: dict, hunks: dict, batches: list[str], use: list[str], llm, requirement: list[dict], gaps: list[str], left_out: list[str]) -> list[dict]:
+    """One audit Skill of the company. Its model does not see the requirement; a program gets it as data."""
+    source = f"skill:{skill.name}"
+    if skill.program:
+        try:
+            files = [(n, "".join(_pieces(n, h))) for n, h in hunks.items()]
+            raw = [("", f.model_dump()) for f in audit_skills.run(skill, audit_skills.request({**change, "files": files}, std, coding_rules.core(std), requirement))]
+        except audit_skills.SkillFailed as e:
+            gaps.append(f"审计 Skill {skill.name} 没有完成：{e}")
+            return []
+    else:
+        answers, _ = _ask_all(task(std, skill), batches, Vulns, use, llm, gaps, f"审计 Skill {skill.name} ")
+        raw = _vulns(answers)
+    return _place(raw, hunks, source, left_out)
 
 
 def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, use: list[str] | None = None, llm=ask, ai: bool = True,
-          online: bool = False, project: str = "", registered_only: bool = False) -> dict:
-    """Works on a normal or a bare repository. The result is data for the report; it holds no secret."""
+          online: bool = False, project: str = "", registered_only: bool = False, skills: list[audit_skills.AuditSkill] | None = None, about: dict | None = None) -> dict:
+    """Works on a normal or a bare repository. The result is data for the report; it holds no secret.
+    `about`, what GitLab says about the merge request: mr, author, link, requirement [{source, text}], gaps."""
     if any(not r or r.startswith("-") for r in (base, head)):
         raise ValueError("提交范围无效")
     std, start = std or coding_rules.load(), time.time()
+    about, skills = about or {}, skills or []
     sha_of = lambda r: run_git(repo, "rev-parse", "--verify", f"{r}^{{commit}}").strip()
     base_sha, head_sha = sha_of(base), sha_of(head)
     diff = lambda n: run_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", f"--unified={n}", f"{base_sha}...{head_sha}")
     zero = changed_lines.parse_diff(diff(0))
-    gaps, left_out, cover = [], [], {}
+    gaps, left_out, cover = [x for x in [coding_rules.notice(std)] if x], [], {}
 
     # 1. Rules: the same answer every time
     fixed, _ = change_checks.check(repo, base_sha, head_sha, online=online)
     fixed = [f for f in fixed if f.rule != "R004"]  # who approves is a rule of the platform; it is not known here
     own = [f for path, d in zero.items() for f in coding_rules.check_lines(std, path, d["added"])]
+    if any(r.get("needs") for r in std["rules"]):
+        own += [f for path, d in zero.items() if d["added"] and coding_rules.language(std, path)
+                for f in coding_rules.missing_calls(std, path, run_git(repo, "show", f"{head_sha}:{path}"), {n for n, _ in d["added"]})]
+    unsure = {(f.rule, f.file, f.line) for f in own if f.engine == coding_rules.MISSING}  # the call can be in another file, so a person decides
     at = {(f.file, f.line) for f in own if f.rule == "CS07"}
     fixed = [f for f in fixed if not (f.rule == "R007" and (f.file, f.line) in at)] + own
     rows, waived = [], []
@@ -193,6 +236,7 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
         x = {"source": "rule", "rule": f.rule, "severity": f.severity, "title": f.title, "file": f.file, "line": f.line,
              "evidence": printable(redact_sensitive(f.evidence)[0], 200), "advice": coding_rules.fix(std, f.rule), "models": [], "review": ""}
         (waived if coding_rules.excepted(std, f.rule, f.file, project) else rows).append(x)
+    gaps += about.get("gaps", [])
     if not online:
         gaps.append("没有查询新增依赖是否真实存在")
 
@@ -200,6 +244,11 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
     refuted, answered, use = [], [], list(use or models()[:2])
     if registered_only and (bad := [m for m in use if not assets().approved(m, "model") or assets().data_limit(assets().get(m)["card"]) < "L3"]):
         raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}（AUD-01）")
+    requirement, compared = requirement_check.usable(about.get("requirement", [])), False
+    rows += requirement_check.steering(requirement)
+    if requirement and _restricted("\n".join(r["text"] for r in requirement), sent=bool(ai and use)):
+        requirement = []
+        gaps.append("需求含有 L4 内容，没有送给模型")
     hunks = {}
     for name, h in _hunks(diff(30)).items():
         if zero[name]["status"] == "D":
@@ -219,10 +268,23 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
             ai_state = "failed"
         else:
             before = len(gaps)
-            found, refuted, answered = _models_look(hunks, std, use, llm, cover, gaps, left_out)
+            batches = _to_read(hunks, cover)
+            raw, models_in = _ask_all(task(std), batches, Vulns, use, llm, gaps)
+            found, refuted = _second_look(_place(_vulns(raw), hunks, "ai", left_out), hunks, models_in, llm)
+            answered = sorted(models_in)
             cwe = {r["id"]: r.get("cwe") for r in std["rules"]}
             known = {(x["file"], x["line"], cwe.get(x["rule"])) for x in rows}
             rows += [x for x in found if (x["file"], x["line"], x["rule"]) not in known]  # the rule already reports it
+            for skill in skills:
+                more, no = _second_look(_by_skill(skill, std, {"project": project, "base": base_sha, "head": head_sha}, hunks, batches, use, llm, requirement, gaps, left_out), hunks, models_in, llm)
+                known = {(x["file"], x["line"], cwe.get(x["rule"], x["rule"])) for x in rows}
+                rows, refuted = rows + [x for x in more if (x["file"], x["line"], x["rule"]) not in known], refuted + no
+            if requirement:
+                raw, _ = _ask_all(requirement_check.DEVIATE, [requirement_check.question(requirement, b) for b in batches], requirement_check.Deviations, use, llm, gaps, "偏离分析 ")
+                more, dropped = requirement_check.place([(m, v) for m, r in raw for v in r.deviations], requirement, lambda file, quote: _locate(hunks.get(file, []), quote))
+                rows, compared = rows + more, bool(raw)
+                if dropped:
+                    left_out.append(f"{dropped} 条偏离分析的引文不在需求或改动中，已丢弃")
             ai_state = "partial" if len(gaps) > before else "done"
             if not answered:
                 ai_state = "failed"
@@ -236,24 +298,59 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
     if ai_state in ("off", "failed"):
         cover.update({n: "模型没有读，只用规则检查" for n in hunks if not cover.get(n, "").startswith("没有送审")})
 
+    if skills and ai_state in ("off", "failed"):
+        gaps.append(f"审计 Skill 没有运行：{'、'.join(s.name for s in skills)}")
+    if not compared:  # before the conclusion is read, a person must know that nobody compared the change with what was asked for
+        left_out.append(requirement_check.NONE if not requirement else "未做偏离分析：没有用模型" if not ai else "未做偏离分析：没有要核对的代码" if not hunks else "未做偏离分析：模型没有回答")
+    finding_owners.assign(repo, base_sha, project, str(about.get("author", "")), rows)
     seen: dict[str, int] = {}
     for x in rows:
         key = f"{x['rule']}|{x['file']}|{re.sub(r'[ \t]+', ' ', x['evidence'])}"
         seen[key] = seen.get(key, 0) + 1
         x["id"] = sha(f"{key}|{seen[key]}")[:20]  # no line number: the finding keeps its number when lines above it change
-        x["handling"] = ("block" if x["source"] == "rule" and x["severity"] >= HIGH and (x["rule"] not in PERSON) and (x["rule"] != "R008" or x["severity"] == CRIT)
+        x["handling"] = ("block" if x["source"] == "rule" and x["severity"] >= HIGH and (x["rule"] not in PERSON) and (x["rule"], x["file"], x["line"]) not in unsure and (x["rule"] != "R008" or x["severity"] == CRIT)
                          else "person" if x["severity"] >= HIGH else "note")
     rows.sort(key=lambda x: (["block", "person", "note"].index(x["handling"]), -x["severity"], x["file"], x["line"]))
     has = {x["handling"] for x in rows}
     conclusion = "blocked" if "block" in has else "needs_person" if "person" in has else "incomplete" if ai and ai_state in ("failed", "partial") else "no_finding"
-    out = {"id": new_id("MRA"), "project": project, "base": base_sha, "head": head_sha, "conclusion": conclusion, "standard": str(std["version"]), "prompt": PROMPT_VERSION,
-           "models": answered, "ai": ai_state, "files": cover, "gaps": list(dict.fromkeys(gaps)), "notes": left_out, "waived": len(waived), "seconds": round(time.time() - start, 1),
+    look = lambda h: sha(canonical([[m, t] for m, _, t in h if m != "@"]))[:20]
+    out = {"id": new_id("MRA"), "project": project, "mr": int(about.get("mr") or 0), "link": str(about.get("link", "")), "base": base_sha, "head": head_sha, "conclusion": conclusion, "standard": str(std["version"]), "standard_source": {k: std["source"][k] for k in ("origin", "version", "owner", "sha256")}, "prompt": PROMPT_VERSION,
+           "models": answered, "ai": ai_state, "skills": [{"name": s.name, "sha256": s.sha256, "kind": "program" if s.program else "text"} for s in skills], "requirement": [r["source"] for r in requirement] if compared else [],
+           "basis": {n: look(h) for n, h in hunks.items()} | ({requirement_check.PLACE: sha(canonical(requirement))[:20]} if requirement else {}), "files": cover, "gaps": list(dict.fromkeys(gaps)), "notes": left_out, "waived": len(waived), "seconds": round(time.time() - start, 1),
            "findings": [{**x, "severity": x["severity"].name} for x in rows], "refuted": [{**x, "severity": x["severity"].name} for x in refuted]}
     with db(SCHEMA) as c:
         c.execute("INSERT INTO mr_audits VALUES(?,?,?,?,?,?,?)", (out["id"], project, base_sha, head_sha, conclusion, canonical(out), time.time()))
-    emit("mr_audit", "mraudit", id=out["id"], project=project, head=head_sha, conclusion=conclusion, models=answered, prompt=PROMPT_VERSION, files=len(cover),
+    emit("mr_audit", "mraudit", id=out["id"], project=project, mr=out["mr"], head=head_sha, conclusion=conclusion, standard=std["source"]["version"], origin=std["source"]["origin"], models=answered, prompt=PROMPT_VERSION, files=len(cover),
          findings=len(rows), refuted=len(refuted), rules=sorted({x["rule"] for x in rows}), gaps=len(gaps))
+    if project:
+        coding_standard.record(std, project, base_sha, _shown(repo, base_sha, "AGENTS.md"))
+    result_outlet.publish(lambda: to_envelope(out), out["basis"])
     return out
+
+
+def _shown(repo: Path, commit: str, name: str) -> str | None:
+    try:
+        return run_git(repo, "show", f"{commit}:{name}")
+    except ValueError:
+        return None
+
+
+def to_envelope(r: dict) -> dict:
+    """The report as the common envelope. Only a source that looked at everything is named in `covered`: the findings of the others cannot disappear in this run."""
+    where = f"{r['project'] or '没有写项目'}" + (f"!{r['mr']}" if r["mr"] else "")
+    full = r["ai"] in ("done", "none")
+    covered = ["rule", *(["ai", *(f"skill:{s['name']}" for s in r["skills"])] if full else []), *(["requirement"] if full and r["requirement"] else [])]
+    found = [{"id": result_outlet.finding_id("mraudit", where, x["id"]), "rule": x["rule"], "severity": x["severity"], "title": x["title"], "file": x["file"], "line": x["line"],
+              "control": "OUT-07", "owner": x["owner"], "owner_from": x["owner_from"], "source": x["source"], "handling": x["handling"]} for x in r["findings"]]
+    return result_outlet.envelope(r["id"], "mraudit", where, {"blocked": "reject", "no_finding": "pass"}.get(r["conclusion"], "review"), found, r["head"], tuple(covered),
+                                  link=r["link"], standard={k: r["standard_source"][k] for k in ("version", "sha256", "origin")}, notes=r["gaps"] + r["notes"])
+
+
+def last_of(head: str) -> dict | None:
+    """The newest audit of a commit."""
+    with db(SCHEMA) as c:
+        got = c.execute("SELECT report FROM mr_audits WHERE head=? ORDER BY at DESC LIMIT 1", (head,)).fetchone()
+    return json.loads(got[0]) if got else None
 
 
 # ---------- report ----------
@@ -269,6 +366,19 @@ def code(text: object, limit: int = 200) -> str:
     return f"`{t}`" if t else "—"
 
 
+def _who(x: dict) -> str:
+    """Where a finding comes from, and how sure it is."""
+    if x["source"] == "rule" or x["rule"] == requirement_check.STEERING:
+        return "规则"
+    name = {"ai": "AI", "requirement": "AI 偏离分析"}.get(x["source"], f"审计 Skill {code(x['source'].removeprefix('skill:'))}")
+    return "，".join(filter(None, (name, f"{len(x['models'])} 个模型" if x["models"] else "", REVIEW[x["review"]], "待人工验证")))
+
+
+def _of(r: dict) -> str:
+    s = r.get("standard_source")  # a report of an older version has none
+    return f"，规范哈希 {code(s['sha256'][:12])}" if s else ""
+
+
 def markdown(r: dict, gate: bool = True) -> str:
     out = [f"## 代码安全审计：{HEAD[r['conclusion']] if gate or r['conclusion'] != 'blocked' else '🟠 有高危问题，建议合并前修复'}", ""]
     out += [] if gate else ["本报告只作风险提醒，不影响合并。", ""]
@@ -281,8 +391,8 @@ def markdown(r: dict, gate: bool = True) -> str:
             continue
         table = ["| 等级 | 问题 | 位置 | 代码 | 说明 |", "|---|---|---|---|---|"]
         for x in rows[:MD_LIMIT]:
-            who = "规则" if x["source"] == "rule" else f"AI，{len(x['models'])} 个模型，{REVIEW[x['review']]}，待人工验证"
-            table.append(f"| {SEV[x['severity']]} | {code(x['rule'] + ' ' + x['title'])}（{who}） | {code(x['file'] + ':' + str(x['line']))} | {code(x['evidence'], 120)} | {code(x['advice'], 300)} |")
+            who = _who(x)
+            table.append(f"| {SEV[x['severity']]} | {code(x['rule'] + ' ' + x['title'])}（{who}） | {code(x['file'] + ':' + str(x['line']))} | {code(x['evidence'], 120)} | {code(x['advice'], 300)}{'。建议负责人 ' + code(x['owner']) if x.get('owner') else ''} |")
         if len(rows) > MD_LIMIT:
             table.append(f"\n还有 {len(rows) - MD_LIMIT} 条，见 report.json。")
         out += ([f"### {title}", "", *table, ""] if h != "note" else ["<details><summary>提示</summary>", "", *table, "", "</details>", ""])
@@ -290,7 +400,9 @@ def markdown(r: dict, gate: bool = True) -> str:
         out += [f"<details><summary>复核认为不成立的 AI 发现：{len(r['refuted'])} 条</summary>", "", *[f"- {code(x['file'] + ':' + str(x['line']))} {code(x['title'])}：{code(x['reason'], 300)}" for x in r["refuted"][:MD_LIMIT]], "", "</details>", ""]
     read = sum(v == "模型已读改动" for v in r["files"].values())
     out += ["### 检查了什么", "", f"- 规则检查了全部 {len(r['files'])} 个文件的改动，模型读了其中 {read} 个。只看改动和前后 30 行，没有运行代码。",
-            f"- 模型：{'、'.join(map(code, r['models'])) or '没有'}。规范版本 {code(r['standard'])}，提示版本 {code(r['prompt'])}，提交 {code(r['head'][:12])}。"]
+            f"- 模型：{'、'.join(map(code, r['models'])) or '没有'}。规范版本 {code(r['standard'])}{_of(r)}，提示版本 {code(r['prompt'])}，提交 {code(r['head'][:12])}。"]
+    out += [f"- 审计 Skill：{'、'.join(code(s['name'] + ' ' + s['sha256'][:12]) for s in r['skills'])}。"] if r.get("skills") else []
+    out += [f"- 需求偏离分析：对照了 {'、'.join(map(code, r['requirement']))}。检出率没有用真实模型测量过。"] if r.get("requirement") else []
     out += [f"- 没有覆盖：{code(g, 300)}" for g in r["gaps"]] + [f"- {code(g, 300)}" for g in r["notes"]]
     out += [f"- {code(n)}：{code(why)}" for n, why in list(r["files"].items())[:MD_LIMIT] if why != "模型已读改动"]
     if r["waived"]:
@@ -302,7 +414,7 @@ def markdown(r: dict, gate: bool = True) -> str:
 def code_quality(r: dict) -> list[dict]:
     """GitLab Code Quality format. The merge request shows it in every tier."""
     level = {"CRITICAL": "blocker", "HIGH": "critical", "MEDIUM": "major", "LOW": "minor"}
-    return [{"description": f"{x['rule']} {x['title']}" + ("（AI 发现，待人工验证）" if x["source"] == "ai" else ""), "check_name": x["rule"], "fingerprint": x["id"],
+    return [{"description": f"{x['rule']} {x['title']}" + ("" if x["source"] == "rule" else "（待人工验证）" if x["source"] != "ai" else "（AI 发现，待人工验证）"), "check_name": x["rule"], "fingerprint": x["id"],
              "severity": level[x["severity"]], "location": {"path": x["file"], "lines": {"begin": x["line"]}}} for x in r["findings"]]
 
 

@@ -1,0 +1,18 @@
+# 通用 JSON：给有入站 Webhook 的工单系统或自动化平台。它按 key 找到同一张工单，所以不需要记录工单编号。字段名按对方的要求修改。
+tickets:
+  least: high
+  open:
+    method: POST
+    url: https://tickets.corp.example.com/hooks/security
+    headers: {Authorization: "env:TICKET_AUTHORIZATION"}
+    body: {key: "{id}", state: open, summary: "{rule} {title}", severity: "{severity}", where: "{object} {file}:{line}", assignee: "{owner}"}
+  still_open:
+    method: POST
+    url: https://tickets.corp.example.com/hooks/security
+    headers: {Authorization: "env:TICKET_AUTHORIZATION"}
+    body: {key: "{id}", state: open}
+  close:
+    method: POST
+    url: https://tickets.corp.example.com/hooks/security
+    headers: {Authorization: "env:TICKET_AUTHORIZATION"}
+    body: {key: "{id}", state: closed}

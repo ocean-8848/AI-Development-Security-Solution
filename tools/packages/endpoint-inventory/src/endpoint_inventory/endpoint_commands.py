@@ -84,6 +84,8 @@ def affected(a) -> int:
     print({"text": impact_query.text, "csv": lambda x: impact_query.as_csv(x).rstrip("\n"), "json": lambda x: json.dumps(impact_query.as_check(x), ensure_ascii=False, indent=2)}[a.format](r))
     return impact_query.code(r)
 
+STANDARD_SAYS = {"missing": "没有安装", "changed": "与安装的规则文件不是同一个版本", "overridden": "被 AGENTS.override.md 覆盖", "unreadable": "文件不能读取"}
+
 
 def coverage(a) -> int:
     asked("coverage")
@@ -91,7 +93,7 @@ def coverage(a) -> int:
     if a.alert:
         late = [{"rule": "SILENT", "device": x["device"], "user": x["person"], "severity": "medium", "subject": {"never": "从来没有上报", "silent": "停止上报"}[x["state"]]} for x in c["late"]]
         print(f"新增 {endpoint_alerts.update('endpoint_silent', ('SILENT',), late)} 条告警事件", file=sys.stderr)
-    missing = [x for x in c["standard"] if x["state"] != "installed"]
+    wrong = [(s["device"], x) for s in c["standard"] for x in s["places"] if x["state"] != "current"]
     if a.format == "json":
         print(json.dumps(c, ensure_ascii=False, indent=2))
     else:
@@ -102,11 +104,11 @@ def coverage(a) -> int:
             print(f"🟡 {d}  已登记，但不在公司的设备清单中")
         for d, x in c["failed"].items():
             print(f"🟡 {d}  {len(x)} 个位置没有读到：{'、'.join(x[:5])}")
-        for x in missing:
-            print(f"🟡 {x['device']}  {x['client']} 没有读到公司编码规范：{'没有安装' if x['state'] == 'missing' else '文件不能读取'}")
-        for (name, version), n in sorted(Counter((x["client"], x["version"] or "版本不明") for x in c["standard"] if x["state"] == "installed").items()):
-            print(f"✅ {name} 的编码规范 {version}：{n} 份")
-    return 1 if c["late"] or c["failed"] or c["unlisted"] or missing or not c["expected"] else 0
+        for device, x in wrong:
+            print(f"🟡 {device}  {x['client']} 的公司编码规范：{STANDARD_SAYS[x['state']]}")
+        for (version, digest), n in sorted(Counter((x["version"] or "版本不明", x["sha256"][:12]) for x in c["standard"] if x["origin"] == "managed").items()):
+            print(f"✅ 编码规范的规则文件 {version}（哈希 {digest}）：{n} 份")
+    return 1 if c["late"] or c["failed"] or c["unlisted"] or wrong or not c["expected"] else 0
 
 
 def reconcile(a) -> int:

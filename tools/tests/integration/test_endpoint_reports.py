@@ -25,7 +25,7 @@ def item(name="npm:postmark-mcp", version="1.0.16", kind="mcp", **more):
 
 def data(device, items, ago=0.0, sources=None, **more):
     return dict(report_version=1, device=device, collected=now_iso(time.time() - ago * H), platform="darwin",
-                accounts=[dict(account="a1", items=items, sources=READ if sources is None else sources, standard={})]) | more
+                accounts=[dict(account="a1", items=items, sources=READ if sources is None else sources, standard=None)]) | more
 
 
 @pytest.fixture
@@ -273,10 +273,11 @@ def test_where_the_coding_standard_is_missing(fleet, tmp_path, capsys):
     f = tmp_path / "mdm.csv"
     f.write_text("device,person\nM-1,wang\nM-2,li\nM-3,zhao\n")
     run("expected-devices", f)
-    for d, state in (("M-1", "installed"), ("M-2", "missing"), ("M-3", "installed")):
-        r = data(d, [])
-        r["accounts"][0]["standard"] = {"claude": {"state": state, "digest": "", "version": "2026.12" if state == "installed" else ""}}
+    for d, state in (("M-1", "current"), ("M-2", "missing"), ("M-3", "current")):
+        r, have = data(d, []), state == "current"
+        r["accounts"][0]["standard"] = {"version": "2026.12" if have else "", "sha256": "ab" * 32 if have else "", "owner": "安全团队" if have else "", "origin": "managed" if have else "example",
+                                        "places": [{"client": "claude", "state": state, "version": "2026.12" if have else "", "digest": ""}]}
         assert fleet.send(r).status_code == 200
     assert run("coverage") == 1
     out = capsys.readouterr().out
-    assert "M-2  claude 没有读到公司编码规范：没有安装" in out and "claude 的编码规范 2026.12：2 份" in out and "覆盖率 100.0%" in out
+    assert "M-2  claude 的公司编码规范：没有安装" in out and "规则文件 2026.12（哈希 abababababab）：2 份" in out and "覆盖率 100.0%" in out

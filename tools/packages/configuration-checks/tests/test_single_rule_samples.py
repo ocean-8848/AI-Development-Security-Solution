@@ -73,3 +73,96 @@ def test_one_mistake_in_a_workflow(rule, text):
     ("I009", lambda: cloud_development.vscode({"chat.tools.autoApprove": True}, "", "f"))])
 def test_one_mistake_in_an_editor_or_container_file(rule, found):
     assert rules(found()) == {rule}
+
+
+# ---------- K29 the table of versions ----------
+
+def versions(tmp_path, **change):
+    d = yaml.safe_load(gateway_configuration.VERSIONS.read_text("utf-8")) | change
+    p = tmp_path / "versions.yaml"
+    p.write_text(yaml.safe_dump(d, allow_unicode=True), "utf-8")
+    return p
+
+
+def compose(tmp_path, version):
+    p = tmp_path / "compose.yaml"
+    p.write_text(yaml.safe_dump({"services": {"gw": {"image": f"ghcr.io/berriai/litellm:v{version}", "environment": IMAGE_ENV}}}), "utf-8")
+    return p
+
+
+def test_a_production_gateway_passes_and_a_malicious_version_is_refused(person, tmp_path):
+    code, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.110.0")))
+    assert code == 0 and "版本表截至 2026-12-07" in out
+    code, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.82.7")))
+    assert code == 2 and "G020" in out
+
+
+def test_the_table_of_versions_is_data(person, tmp_path):
+    ours = versions(tmp_path, litellm={"malicious": ["1.110.0"], "minimum": "1.109.0", "minimum_reason": "x"})
+    check = lambda v: person("configuration-checks", "model-gateway", str(compose(tmp_path, v)), "--versions", str(ours))
+    assert "G020" in check("1.110.0")[1] and "G021" in check("1.108.30")[1] and check("1.111.0")[0] == 0
+
+
+@pytest.mark.parametrize("age,says", [(30, False), (31, True)])
+def test_an_old_table_says_so(person, tmp_path, age, says):
+    from datetime import timedelta
+
+    from inspection_runtime.state_store import today
+    ours = versions(tmp_path, as_of=today() - timedelta(age), stale_after_days=30)
+    _, out = person("configuration-checks", "model-gateway", str(compose(tmp_path, "1.110.0")), "--versions", str(ours))
+    assert ("没有更新" in out) == says
+
+
+@pytest.mark.parametrize("change,says", [({"as_of": "soon"}, "as_of"), ({"stale_after_days": 0}, "stale_after_days"), ({"litellm": {"malicious": ["x"], "minimum": "1.0.0"}}, "版本号"), ({"litellm": None}, "litellm")])
+def test_a_broken_table_is_not_an_empty_one(tmp_path, change, says):
+    with pytest.raises(ValueError, match=says):
+        gateway_configuration.load_versions(versions(tmp_path, **change))
+
+
+# ---------- K32 GitLab pipelines ----------
+
+IMAGE = "registry.example.com/agent@sha256:" + "b" * 64
+
+
+def pipeline(top=None, **job):
+    a = {"image": IMAGE, "timeout": "10m", "rules": [{"if": '$CI_PIPELINE_SOURCE == "merge_request_event"'}], "script": ["claude -p hi"]} | job
+    return yaml.safe_dump({**(top or {}), "a": {k: v for k, v in a.items() if v is not None}}, width=10_000)
+
+
+@pytest.mark.parametrize("rule,text", [
+    ("I010", pipeline(script=["claude -p hi", 'bash -c "echo $CI_MERGE_REQUEST_TITLE"'])), ("I010", pipeline(script=["claude -p hi", 'eval "$CI_COMMIT_MESSAGE"'])),
+    ("I011", pipeline(image="node:22")), ("I011", pipeline(image={"name": "node:22"})), ("I011", pipeline({"include": [{"project": "x/y", "file": "a.yml", "ref": "main"}]})),
+    ("I011", pipeline({"include": "https://ci.example.net/a.yml"})), ("I011", pipeline({"include": [{"component": "gitlab.example.com/x/y@~latest"}]})),
+    ("I012", pipeline(variables={"T": "$PROD_DEPLOY_TOKEN"})), ("I012", pipeline(script=['claude -p "$NPM_TOKEN"'])), ("I012", pipeline({"variables": {"T": "$PROD_DEPLOY_TOKEN"}})),
+    ("I014", pipeline(script=["claude -p hi --dangerously-skip-permissions"])), ("I015", pipeline(script=["claude -p hi", "helm upgrade x y"])),
+    ("I015", pipeline(environment={"name": "production"})), ("I017", pipeline(timeout=None))])
+def test_one_mistake_in_a_gitlab_pipeline(rule, text):
+    assert rules(cloud_development.gitlab(pipeline(), "f")) == set()
+    assert rules(cloud_development.gitlab(text, "f")) == {rule}
+
+
+@pytest.mark.parametrize("text", [
+    pipeline({"include": [{"local": "/ci/a.yml"}, {"template": "Jobs/SAST.gitlab-ci.yml"}, {"project": "x/y", "file": "a.yml", "ref": SHA}, {"component": f"gitlab.example.com/x/y@{SHA}"},
+                          {"remote": "https://ci.example.net/a.yml", "integrity": "sha256-x"}]}),
+    pipeline(variables={"ANTHROPIC_API_KEY": "$REVIEW_ANTHROPIC_API_KEY"}), pipeline(script=["claude -p hi", 'echo "$CI_MERGE_REQUEST_TITLE"']),
+    pipeline(timeout=None, extends=".base", top={".base": {"timeout": "5m"}}), pipeline(timeout=None, top={"default": {"timeout": "5m"}}),
+    "a: {image: 'node:22', script: [npm test], environment: production}", "b: {script: !reference [.x, script]}"])
+def test_a_normal_gitlab_pipeline_passes(text):
+    assert rules(cloud_development.gitlab(text, "f")) == set()
+
+
+def test_a_template_job_counts_only_through_the_job_that_uses_it():
+    """A hidden job never runs. What it holds counts for the job that extends it, over several levels and for lists of names."""
+    base = {".x": {"script": ["claude -p hi --yolo"], "image": IMAGE, "timeout": "5m"}, ".y": {"extends": ".x"}}
+    assert rules(cloud_development.gitlab(yaml.safe_dump(base), "f")) == set()
+    assert rules(cloud_development.gitlab(yaml.safe_dump({**base, "job": {"extends": [".y"], "stage": "test"}}), "f")) == {"I014"}
+    assert rules(cloud_development.gitlab(yaml.safe_dump({".x": {"extends": ".x"}, "job": {"extends": ".x", "script": ["claude -p hi"], "image": IMAGE, "timeout": "5m"}}), "f")) == set(), "a circle ends"
+
+
+@pytest.mark.parametrize("name", [".gitlab-ci.yml", "ci/agent.gitlab-ci.yml"])
+def test_the_gitlab_file_of_a_repository_is_read(person, tmp_path, name):
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_text(pipeline(script=["claude -p hi --yolo"]))
+    assert "I014" in person("configuration-checks", "cloud-development", str(tmp_path))[1]
+    (tmp_path / name).write_text("a: [")
+    assert "I000" in person("configuration-checks", "cloud-development", str(tmp_path))[1]

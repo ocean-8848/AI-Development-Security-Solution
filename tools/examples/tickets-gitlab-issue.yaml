@@ -1,0 +1,24 @@
+# 每条高危发现建一个 GitLab issue。接口按 GitLab 官方文档写，没有连过真实的 GitLab。
+# 关闭由重新检查决定：发现消失后才发送 close。有人提前关闭、而问题还在时，still_open 重新打开它。
+# 可以用的字段：{id} {rule} {severity} {title} {file} {line} {control} {owner} {owner_from} {tool} {object} {version} {link} {ticket}
+tickets:
+  least: high                             # 这个等级和更高的才建工单
+  id_field: iid                           # 建工单的回答中，工单编号在哪个字段
+  open:
+    method: POST
+    url: https://gitlab.example.com/api/v4/projects/123/issues
+    headers: {PRIVATE-TOKEN: "env:TICKET_TOKEN"}   # env: 后面是保存令牌的变量名
+    body:
+      title: "[{severity}] {rule} {title}"
+      description: "发现编号：`{id}`\n\n检查对象：`{object}`\n\n位置：`{file}:{line}`\n\n建议的负责人：{owner}\n\n修复后重新检查。发现消失时，本工单自动关闭。"
+      confidential: true                  # 没有修复的漏洞只给项目成员看
+  still_open:
+    method: PUT
+    url: https://gitlab.example.com/api/v4/projects/123/issues/{ticket}
+    headers: {PRIVATE-TOKEN: "env:TICKET_TOKEN"}
+    body: {state_event: reopen}           # 需要核实：对没有关闭的 issue 发送 reopen 时，你的 GitLab 版本返回什么
+  close:
+    method: PUT
+    url: https://gitlab.example.com/api/v4/projects/123/issues/{ticket}
+    headers: {PRIVATE-TOKEN: "env:TICKET_TOKEN"}
+    body: {state_event: close}

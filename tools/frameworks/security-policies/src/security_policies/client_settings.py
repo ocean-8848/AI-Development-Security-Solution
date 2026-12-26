@@ -82,6 +82,14 @@ def scalars(text: str) -> list[tuple[str, str]]:
 
 PROFILE = "/Library/Managed Preferences/com.anthropic.claudecode.plist"  # a configuration profile from MDM. Claude Code puts it above its managed file
 
+MANAGED_FOLDER = "/Library/Application Support/ClaudeCode"  # on macOS
+
+
+def claude_managed(folder: Path) -> Path:
+    """The one source of managed settings that Claude Code uses: with a configuration profile it does not read managed-settings.json (its default, `managedSourcesBehavior: first-wins`)."""
+    profile = Path(PROFILE)
+    return profile if folder == Path(MANAGED_FOLDER) and profile.is_file() else folder / "managed-settings.json"
+
 
 def parse(path: Path) -> dict:
     """The content of one file. Raises OSError or ValueError."""

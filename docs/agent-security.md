@@ -69,25 +69,17 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 ### 用 Jamf Pro 下发
 
-> 💡 注意：下面的示例没有在真实的 Jamf 上验证。依据是 2026 年 12 月能打开的 Jamf 官方文档（11.20 至 11.35 版）。其他 MDM 用同类做法。
+步骤、脚本和需要核实的地方只写在一处：[`tools/deploy/jamf/README.md`](../tools/deploy/jamf/README.md)。其他 MDM 用同类做法。没有在真实的 Jamf 上验证。
 
-| 目的 | 在 Jamf Pro 中怎样做 | 本仓库的文件 |
-|---|---|---|
-| 定时运行采集器（推荐） | 用策略运行一次安装脚本。脚本安装每 6 小时运行一次的 LaunchDaemon | `tools/deploy/install-collector.sh`、`endpoint-collector.plist` |
-| 定时运行采集器（另一种） | 用[策略运行脚本](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Running_Scripts_Using_a_Policy)：触发条件 Recurring Check-in，频率 [Once every day](https://learn.jamf.com/r/en-US/jamf-pro-documentation-11.21.0/Execution_Frequency_for_Policies)。参数 4 写 Python 路径 | `tools/deploy/jamf/run-collector.sh` |
-| 下发 Claude Code、Chrome 和 Edge 的设置 | 配置描述文件的 [Application & Custom Settings](https://developer.jamf.com/jamf-pro/docs/application-custom-settings)。每个 plist 一个描述文件，文件名就是偏好域 | `configuration-checks baseline compile <基线> --out <目录>` 生成的三个 `.plist` |
-| 下发 Codex 的设置和编码规范 | 用策略运行安装脚本 | `tools/deploy/install-standard.sh` |
-| 找出多久没有上报的设备 | [扩展属性](https://learn.jamf.com/r/en-US/jamf-pro-documentation-current/Extension_Attribute_Input_Types_macOS)，类型 Integer。智能分组条件：大于 48，或等于 -1 | `tools/deploy/jamf/extension-attribute-report-age.sh` |
-| 找出指向外部地址的设备 | 扩展属性，类型 String。智能分组条件：包含"外部地址" | `tools/deploy/jamf/extension-attribute-model-address.sh` |
-| 覆盖率的总数 | [设备清单 API](https://developer.jamf.com/jamf-pro/reference/get_v4-computers-inventory) | `endpoint-inventory expected-devices --jamf <地址>` |
+上报中的 `standard` 写明编码规范的状态，字段与 `development-review coding-standard check --host --format json` 相同：
 
-使用前核实：
+| 字段 | 意思 |
+|---|---|
+| `version`、`owner`、`sha256` | 规则文件的版本、负责人和哈希。没有安装时为空 |
+| `origin` | `managed`：已安装公司的规则文件；`example`：没有安装，Hook 用自带的示例 |
+| `places` | 三个位置（`claude`、`hook`、`codex`）的状态：`current`、`missing`、`changed`、`overridden`。采集器另有 `unreadable`，并附每个位置的 `version` 和 `digest` |
 
-- 扩展属性的脚本在设备提交清单时运行，所以结果比实际情况晚。
-- 扩展属性的内容只来自采集器写的 `status.json`：上次成功的时间和模型地址的主机名。本机管理员可以改写它。准确的结论以中心服务为准。
-- API 的路径随版本改变。默认是 v4。旧版本用 `--token-path` 和 `--inventory-path` 指定。
-- **需要核实**：策略脚本的前三个参数由 Jamf 填写，自定义参数从第 4 个开始；智能分组对整数的比较条件；"完全磁盘访问权限"描述文件对 Python 的写法。
-- **没有解决**：怎样把每台设备不同的凭证文件安全地送到设备。不要用扩展属性和载荷变量传凭证：能看清单的人和本机用户可能读到它。试点时由管理员逐台放置。
+采集器不解析规则，只比较版本和负责人。文字被改动而版本没有改时，它仍报 `current`。要确认文字，在那台电脑上运行上面的命令。员工变量 `ADSS_STANDARD` 指定的文件，采集器看不到。
 
 ## 可运行范围：K02 离线批次
 

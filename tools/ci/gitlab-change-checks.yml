@@ -1,0 +1,24 @@
+# 示例：受保护分支上的变更闸门。合并请求的目标是受保护分支时，用固定规则检查这次改动：Agent 的提交和签署、删除或弱化的测试、修改流水线和指令文件、密钥、新增依赖、过大的变更。
+# 不用模型，也不需要令牌。模型审计见 gitlab-mr-audit.yml。
+#
+# 放置方法和原因与 gitlab-mr-audit.yml 相同：放在安全团队的项目中，由业务项目的 CI/CD configuration file 引入。
+# 要挡住合并，业务项目还要打开 Settings > Merge requests > Pipelines must succeed。
+#
+# 派生仓库的合并请求：流水线默认在派生仓库中运行，用的是派生仓库的配置，所以这个任务不会运行。
+# 由主项目的成员在主项目中运行一次流水线，或者使用集中服务（deploy/compose.yaml）。
+
+change-checks:
+  stage: test
+  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/Dockerfile 构建，按摘要固定
+  timeout: 10 minutes
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_PROTECTED == "true"
+  variables:
+    GIT_DEPTH: "0"                  # 需要共同祖先
+    GIT_SUBMODULE_STRATEGY: none
+    GIT_CONFIG_COUNT: "1"           # 代码由 Runner 取回，镜像用另一个用户运行，Git 默认会拒绝
+    GIT_CONFIG_KEY_0: safe.directory
+    GIT_CONFIG_VALUE_0: $CI_PROJECT_DIR
+  script:  # 只读 git 对象，不安装依赖，不运行仓库中的代码
+    - development-review changes "$CI_MERGE_REQUEST_DIFF_BASE_SHA" "${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}" --requester "$GITLAB_USER_LOGIN"
+  allow_failure: {exit_codes: [1]}  # 1：需要人判断，只提醒。2：不通过，任务失败

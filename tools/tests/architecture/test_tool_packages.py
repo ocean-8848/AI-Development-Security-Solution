@@ -33,7 +33,8 @@ DISTRIBUTION = {"yaml": "pyyaml", "jwt": "pyjwt", "PIL": "pillow"}
 
 SHARED_TABLES = {t: "conversation_records.conversation_sessions" for t in ("sess", "sess_heads", "sess_seen", "sess_turns", "sess_records", "sess_calls", "sess_withheld", "intents", "evidence")} | \
     {t: "execution_control.agent_stop" for t in ("gate_killed", "gate_running", "gate_stops", "gate_order", "killed")} | {"stop_reasons": "execution_control.stop_reasons"} | \
-    {t: "human_approval.reviewers" for t in ("people", "login_failures", "owner_exceptions")} | {"payment_addresses": "security_policies.generated_code_inspection"} | {"statements": "inspection_runtime.state_store"}
+    {t: "human_approval.reviewers" for t in ("people", "login_failures", "owner_exceptions")} | {"payment_addresses": "security_policies.generated_code_inspection"} | {"statements": "inspection_runtime.state_store"} | \
+    {t: "inspection_runtime.result_outlet" for t in ("result_outbox", "result_findings")}
 
 
 def bare(requirement: str) -> str:
@@ -73,6 +74,8 @@ def used(src: dict[str, str]) -> dict[str, dict[str, set[str]]]:
                     by_accessor[found[0].split(".")[0]] = "optional" if found[1] else "required"
                     if own in SHARED:
                         out[own]["other"].add(found[0])
+        soft = {a.module.partition(".")[0] for w in ast.walk(ast.parse(text)) if isinstance(w, ast.With) and len(w.body) == 1 and isinstance(a := w.body[0], ast.ImportFrom)
+                and isinstance(call := w.items[0].context_expr, ast.Call) and getattr(call.func, "id", "") == "optional_package" and [getattr(x, "value", "") for x in call.args] == [a.module.replace("_", "-")]}
         for package, member, inner in imported(text):
             if package == own or package in sys.stdlib_module_names:
                 continue
@@ -82,7 +85,7 @@ def used(src: dict[str, str]) -> dict[str, dict[str, set[str]]]:
                 else:
                     out[own]["other"].add(f"{name} imports {package}.{member}")
             else:
-                out[own]["required"].add(DISTRIBUTION.get(package, package.replace("_", "-")))
+                out[own]["optional" if own in SHARED and inner and package in soft and package not in TOOLS else "required"].add(DISTRIBUTION.get(package, package.replace("_", "-")))
     return out
 
 
@@ -125,10 +128,21 @@ def test_both_forms_of_an_accessor_are_read():
     assert used({"tool_gateway": "import yaml\nfrom security_policies import redaction"})["tool_gateway"]["required"] == {"pyyaml", "security-policies"}
 
 
+def test_a_package_of_others_is_optional_only_with_the_hint():
+    """A shared part may offer a feature that needs one more package, when it says what to install. At the start of the module, or without the hint, the package is required."""
+    soft = 'def f():\n    with optional_package("confluent-kafka"):\n        from confluent_kafka import Producer\n    return Producer\n'
+    kind = lambda text, own="inspection_runtime": {k for k, v in used({own: "", f"{own}.a": text})[own].items() if v}
+    assert kind(soft) == {"optional"}
+    for text in (soft.replace("confluent-kafka", "other"), "def f():\n    from confluent_kafka import Producer", soft + "import confluent_kafka\n".replace("import confluent_kafka", "import yaml"),
+                 'with optional_package("confluent-kafka"):\n    from confluent_kafka import Producer\n'):
+        assert "required" in kind(text), text
+    assert kind(soft, "tool_gateway") == {"required"}
+
+
 def test_required_dependencies_have_no_circle():
     graph = {n: declared(n)[0] & set(DESCRIBED) for n in DESCRIBED if n != "tool-testing"}
     assert order(graph) == []
-    assert not [n for n in SHARED if declared(n)[0] & {t.replace("_", "-") for t in TOOLS} or declared(n)[1]], "a shared part needs a tool"
+    assert not [n for n in SHARED if declared(n)[0] & {t.replace("_", "-") for t in TOOLS} or declared(n)[1] & set(DESCRIBED)], "a shared part needs a tool"
     assert order({"a": {"b"}, "b": {"a"}})
 
 

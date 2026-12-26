@@ -1,6 +1,7 @@
 """The collector: what it finds in a made-up home directory, what it never sends, and that it runs alone as one file."""
 import json
 import os
+import plistlib
 import subprocess
 import sys
 
@@ -63,7 +64,24 @@ def test_everything_that_is_installed(person):
     assert (plugin["installed"], plugin["installed_basis"], plugin["source"]) == ("2026-12-01T08:00:00.000Z", "record", "corp/plugins") and plugin["digest"]
     skill = next(x for x in r["items"] if x["name"] == "report")
     assert skill["digest"] == tree_digest(person / ".claude/skills/report") and skill["installed_basis"] == "file" and skill["place"] == "~/.claude/skills/report"
-    assert r["standard"]["codex"]["state"] == "installed" and r["standard"]["codex"]["version"] == "2026.12" and r["standard"]["claude"]["state"] == "missing"
+    at = {x["client"]: (x["state"], x["version"]) for x in r["standard"]["places"]}
+    assert at == {"claude": ("missing", ""), "hook": ("missing", ""), "codex": ("changed", "2026.12")} and (r["standard"]["origin"], r["standard"]["version"]) == ("example", "")
+
+
+def test_a_profile_replaces_the_managed_file(person, tmp_path, monkeypatch):
+    """Claude Code does not read managed-settings.json when there is a configuration profile, so a standard that is only in the file does not count."""
+    folder, profile = tmp_path / "ClaudeCode", tmp_path / "p.plist"
+    put(folder / "managed-settings.json", {"claudeMd": "# 公司安全编码规范（1，安全团队）"})
+    monkeypatch.setattr(endpoint_collector.client_settings, "MANAGED_FOLDER", str(folder))
+    monkeypatch.setattr(endpoint_collector.client_settings, "PROFILE", str(profile))
+    claude = lambda: endpoint_collector.collect_home(person, folder, {})["standard"]["places"][0]
+    assert claude()["version"] == "1"
+    profile.write_bytes(plistlib.dumps({"permissions": {}}))
+    assert claude()["state"] == "missing"
+    profile.write_bytes(plistlib.dumps({"claudeMd": "# 公司安全编码规范（2，安全团队）"}))
+    assert claude()["version"] == "2"
+    profile.write_text("broken")
+    assert claude()["state"] == "unreadable"
 
 
 def test_what_it_never_sends(person):
