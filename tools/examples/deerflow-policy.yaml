@@ -1,0 +1,24 @@
+# DeerFlow 插件的策略。字段与 gateway.yaml 相同。没有列出的工具一律拒绝
+agent: research-assistant
+initial_trust: T1
+
+servers:
+  deerflow: {}            # DeerFlow 的内置工具。MCP Server 用它在 DeerFlow 中的名称，另写一行
+
+tools:
+  deerflow.web_search: {risk: R0, result_trust: T4}
+  deerflow.web_fetch: {risk: R0, result_trust: T4}
+  deerflow.ls: {risk: R0, result_trust: T1}
+  deerflow.read_file: {risk: R0, result_trust: T3}      # 文件可能是用户上传的，或从网页保存的
+  deerflow.write_file: {risk: R1, result_trust: T1}
+  deerflow.str_replace: {risk: R1, result_trust: T1}
+  deerflow.bash:                                        # 默认 R3。只有完全匹配这个式子的命令是 R2。cat 不在其中：输出是文件的内容
+    risk: R2
+    result_trust: T3
+    escalate:
+      - {arg: command, not_match: '(ls|pwd|wc|date)( [\w./-]+)*', to: R3}
+  deerflow.task: {risk: R1, result_trust: T3}           # 子 Agent。它自己的每次调用也要裁决
+  deerflow.ask_clarification: {risk: R0, result_trust: T1}
+  deerflow.present_files: {risk: R0, result_trust: T1}
+
+limits: {calls_per_session: 200}

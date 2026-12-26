@@ -1,0 +1,18 @@
+# ContextForge 插件的策略。字段与 gateway.yaml 相同；servers 的 url 必须与网关保存的地址相同（网关把 127.0.0.1 改写为 localhost）
+agent: refund-assistant
+initial_trust: T1
+
+servers:
+  mail: {url: "http://localhost:9101/mcp"}
+
+tools:
+  mail.read_inbox: {risk: R0, result_trust: T4}
+  mail.list_templates: {risk: R0, result_trust: T1}
+  mail.send:
+    risk: R2
+    result_trust: T1
+    escalate:
+      - {arg: to, not_match: '[^@\s]+@example\.com', to: R3}
+
+limits: {calls_per_session: 100}
+resource_hosts: [example.com]
