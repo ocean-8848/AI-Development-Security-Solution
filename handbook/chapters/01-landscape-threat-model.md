@@ -46,7 +46,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **1 人员** | 谁在用 AI，谁会被 AI 骗？ | 6 类 | 33 条 | 33 条中 16 条有产品，3 条完全做到 | [04](04-employee-ai-assistants.md)、[16](16-people-awareness.md) |
 | **2 业务** | AI 的结论影响谁？ | 5 类 | 17 条 | 17 条中 14 条有产品，5 条完全做到 | [08](08-ai-business-decisions.md) |
 | **3 应用** | 应用读了什么，又说出什么？ | 7 类 | 30 条 | 30 条中 20 条有产品，2 条完全做到 | [06](06-ai-applications-rag.md)、[12](12-ai-output-security.md) |
-| **4 Agent** | AI 能动手做什么？ | 9 类 | 29 条 | 29 条中 24 条有产品，4 条完全做到 | [07](07-agent-automation.md)、[21](21-cloud-deployment-external-ai.md) |
+| **4 Agent** | AI 能动手做什么？ | 9 类 | 29 条 | 29 条中 24 条有产品，5 条完全做到 | [07](07-agent-automation.md)、[21](21-cloud-deployment-external-ai.md) |
 | **5 模型** | 模型从哪来，会不会变？ | 6 类 | 18 条 | 18 条中 13 条有产品，6 条完全做到 | [09](09-model-security.md) |
 | **6 数据** | 什么数据进了 AI，能不能删掉？ | 7 类 | 21 条 | 21 条中 8 条有产品 | [10](10-data-security-privacy.md) |
 | **7 运行环境** | AI 跑在哪里，能连到哪里？ | 4 类 | 20 条 | 20 条中 18 条有产品，5 条完全做到 | [21](21-cloud-deployment-external-ai.md) |
@@ -55,7 +55,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **10 供应链** | 装了谁做的东西？ | 9 类 | 26 条 | 26 条中 21 条有产品，1 条完全做到 | [11](11-ai-supply-chain.md)、[21](21-cloud-deployment-external-ai.md) |
 | **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 29 条有产品，1 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
 | **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 40 条 | 40 条中 27 条有产品，11 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
-| **合计** | — | **80 类** | **323 条** | **323 条中 224 条有产品，47 条完全做到** | — |
+| **合计** | — | **80 类** | **323 条** | **323 条中 224 条有产品，48 条完全做到** | — |
 
 ### 2.2 每一层的风险和方案
 
@@ -106,7 +106,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 |---|---|---|---|---|
 | 注入变成动作 | 所有工具调用经过策略网关；按信任 × 风险矩阵决定；会话带污点标记 | 都有产品，1 条完全做到：[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">10 份</span> | AGT-07、AGT-08、AGT-09 |
 | 越权和不可逆操作 | 工具白名单并定级；先模拟后执行；执行前备份；一键停止 | 7 条中 5 条有产品，2 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[红队与评估流水线](../products/P03-supply-chain.md#k05)、[策略网关](../products/P04-runtime.md#k07)、[身份与短期凭证](../products/P04-runtime.md#k12)、[出站控制与终端检测](../products/P04-runtime.md#k15) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-01、AGT-02、AGT-03、AGT-06、AGT-15、AGT-16、AGT-23 |
-| 审批疲劳 | 审批界面写全信息；禁止批量批准不可逆操作；减少不必要的确认 | 都有产品：[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、NIST AI 600-1、微软">3 份</span> | AGT-12、AGT-13、AGT-14 |
+| 审批疲劳 | 审批界面写全信息；禁止批量批准不可逆操作；减少不必要的确认 | 都有产品，1 条完全做到：[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、NIST AI 600-1、微软">3 份</span> | AGT-12、AGT-13、AGT-14 |
 | 工具描述投毒和 MCP 缺陷 | 只装审查过的 MCP；远程要认证，本地要隔离；检查描述中的指令 | 4 条中 3 条有产品：[AI 组件准入扫描器](../products/P03-supply-chain.md#k03)、[内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04)、[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、OWASP MCP、OWASP Skill、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-04、AGT-05、AGT-18、SCM-13 |
 | 多 Agent 之间错误传递 | 其他 Agent 的消息按外部内容处理 | 都有产品：[身份与短期凭证](../products/P04-runtime.md#k12) | <span class="tip" data-tip="OWASP Agent、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">7 份</span> | AGT-17 |
 | 记忆和上下文被污染 | 控制谁能写入长期记忆；能按来源下线内容 | 都有产品，1 条完全做到：[RAG 安全层](../products/P04-runtime.md#k09)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="OWASP Agent、CoSAI、微软、TC260 框架、TC260 智能体">5 份</span> | APP-14、APP-17 |
@@ -457,7 +457,7 @@ flowchart TB
 | 5 用的东西是别人做的，而且会变 | 11 类 | 11 条 | 2 条 | 11 条中 9 条有产品 | 4 条 |
 | 6 行为会在没有人改代码时改变 | 4 类 | 6 条 | 1 条 | 6 条中 3 条有产品 | 4 条 |
 | 7 看不见，也停不下来 | 12 类 | 9 条 | 5 条 | 9 条中 8 条有产品，4 条完全做到 | 4 条 |
-| 8 人会相信看起来真的东西 | 5 类 | 6 条 | 2 条 | 都有产品，3 条完全做到 | 3 条 |
+| 8 人会相信看起来真的东西 | 5 类 | 6 条 | 2 条 | 都有产品，4 条完全做到 | 3 条 |
 
 **根因 1：模型会被读到的文字说服**
 

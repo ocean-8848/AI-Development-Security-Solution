@@ -33,7 +33,7 @@
 | K08 | 护栏 | `guard`、`guard-hooks`、`contentpolicy`、`intent` | `contentpolicy.py`、`guard.py`、`gwhooks.py`、`intent.py` |
 | K09 | RAG 安全层 | `rag` | `rag.py` |
 | K10 | DLP 与敏感数据识别 | `dlp` | `dlp.py` |
-| K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py` |
+| K11 | 密钥管理与密钥扫描 | `secrets` | `appsecrets.py`、`secretstore.py`、`vaultbackend.py` |
 | K12 | 身份与短期凭证 | `id`、`oidc` | `agentrisk.py`、`identity.py`、`oidc.py` |
 | K13 | 研发 Agent 基线管理 | `baseline`、`code-standard` | `baseline.py`、`codestd.py` |
 | K14 | 一次性沙箱 | `sandbox` | `sandbox.py` |
@@ -259,6 +259,8 @@ ADSS_HOOKS_TOKEN=<至少 16 个字符> uv run adss guard-hooks serve examples/no
 ```bash
 uv run adss cred-proxy check examples/credproxy.yaml   # 每个 Agent 能用哪些凭证做什么
 uv run adss cred-proxy serve examples/credproxy.yaml
+uv run adss secrets link --help                        # 真实密钥放在公司的 HashiCorp Vault，见 examples/vault.yaml
+ADSS_CRED_TOKEN=<短期令牌> uv run adss sandbox run --cred-proxy 8797 -- <命令>   # 在沙箱中使用
 ```
 
 Agent 只有短期令牌。代理核对方法和路径，再从密钥库取出 GitHub 令牌或 API Key，加到请求中。`git` 和 `gh` 的设置写在示例文件中。
