@@ -8,6 +8,7 @@ import re
 
 import ipaddress
 import json
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,8 @@ from security_policies import answer_form, content_inspection, generated_code_in
 from security_policies.model_pinning import FLOATING, pinned
 from security_policies.redaction import PII, redact_sensitive
 from . import gateway_keys
+from .content_policy_checks import ContentChecks
+from .message_text import Refused, texts_of, values, walk
 from .other_tools import assets, identities, protection, vault
 
 AUDIENCE = "adss-model-gateway"
@@ -34,12 +37,6 @@ CREATE TABLE IF NOT EXISTS gw_sessions(session TEXT PRIMARY KEY, agent TEXT, tru
 TRUST = ("T0", "T1", "T2", "T3", "T4")
 PASS = {"temperature", "top_p", "stop", "tools", "tool_choice", "response_format", "seed", "presence_penalty", "frequency_penalty", "reasoning_effort"}
 MAX_BODY = 4_000_000
-
-
-class Refused(Exception):
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = status
 
 
 @dataclass
@@ -75,12 +72,13 @@ class Config:
     norms_mode: str = "observe"        # observe: record only. enforce: withhold an answer with a call that a norm blocks
     trusted_proxies: list[str] = field(default_factory=list)  # only these may say in X-Forwarded-For and X-ADSS-Device where a request came from
     generated_code: str = "observe"    # the same for malicious code and unregistered payment addresses in a tool call
+    policy: object = None                # content policy for requests, tool results and answers; the other checks stay on
 
     @classmethod
     @config_files.named
     def load(cls, path: Path) -> "Config":
         raw = config_files.mapping(path)
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode", "generated_code", "trusted_proxies"}:
+        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode", "generated_code", "trusted_proxies", "content_policy"}:
             raise ValueError(f"未知的网关字段：{unknown}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
@@ -107,7 +105,8 @@ class Config:
             ipaddress.ip_network(x)
         return cls(models, raw["callers"], content_inspection.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
                    tool_call_intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None,
-                   raw.get("norms_mode", "observe"), raw.get("trusted_proxies", []), raw.get("generated_code", "observe"))
+                   raw.get("norms_mode", "observe"), raw.get("trusted_proxies", []), raw.get("generated_code", "observe"),
+                   protection().ContentPolicy.load(Path(path).parent / raw["content_policy"]) if raw.get("content_policy") else None)
 
 
 def common_causes(cfg: Config) -> list[str]:
@@ -167,58 +166,6 @@ def _limits(who: dict[str, tuple[int, int]], estimate: int) -> None:
 def _settle(who: dict, estimate: int, actual: int) -> None:
     with db(SCHEMA) as c:
         c.executemany("UPDATE gw_usage SET tokens=max(0, tokens+?) WHERE day=? AND caller=?", [(actual - estimate, today().isoformat(), n) for n in who])
-
-
-_MAX_DEPTH = 32
-_MAX_STRINGS = 20_000
-
-
-def _walk(x, fn, depth: int = 0, counter: list | None = None):
-    """Apply fn to every string of a JSON value, keys included. Anything else than JSON is refused (default deny)."""
-    counter = counter if counter is not None else [0]
-    if depth > _MAX_DEPTH:
-        raise Refused(400, "请求嵌套过深，无法检查")
-    if isinstance(x, str):
-        counter[0] += 1
-        if counter[0] > _MAX_STRINGS:
-            raise Refused(400, "请求中的字段过多，无法检查")
-        return fn(x)
-    if isinstance(x, bool) or x is None or isinstance(x, (int, float)):
-        return x
-    if isinstance(x, list):
-        return [_walk(v, fn, depth + 1, counter) for v in x]
-    if isinstance(x, dict):
-        out = {}
-        for k, v in x.items():
-            if not isinstance(k, str):
-                raise Refused(400, "字段名无效")
-            if fn(k) != k:  # a field name is not redacted in place: the request is refused
-                raise Refused(400, "字段名中含有敏感数据或注入内容")
-            out[k] = _walk(v, fn, depth + 1, counter)
-        return out
-    raise Refused(400, "请求含有无法检查的值")
-
-
-def _values(x) -> list[tuple[str, str]]:
-    """(field name, string value) of a JSON value in order. A string in a list takes the name of the field that holds the list."""
-    out: list[tuple[str, str]] = []
-    stack: list[tuple[str, object]] = [("", x)]
-    while stack:
-        key, v = stack.pop()
-        if isinstance(v, str):
-            out.append((key, v))
-        elif isinstance(v, list):
-            stack.extend((key, i) for i in reversed(v))
-        elif isinstance(v, dict):
-            stack.extend((str(k), i) for k, i in reversed(list(v.items())))
-    return out
-
-
-def _texts(content) -> list[str]:
-    """The text of a message content: the string, or its text parts in order."""
-    if isinstance(content, str):
-        return [content]
-    return [p["text"] for p in content or [] if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)]
 
 
 LABELS = {"cn_mobile": "手机", "email": "邮箱", "cn_id_card": "身份证", "bank_card": "银行卡"}
@@ -316,7 +263,7 @@ def _inspect(messages: list, caller: dict, extra: dict | None = None,
                         raise Refused(400, "消息格式无效")
                     parts.append({"type": "text", "text": one(p["text"], role)})
                 elif caller.get("images"):
-                    parts.append(_walk(p, lambda t: one(t, role)))
+                    parts.append(walk(p, lambda t: one(t, role)))
                 else:
                     raise Refused(400, "图片和文件无法检查，这个调用方没有获准发送")
             texts = [p["text"] for p in parts if p.get("type") == "text"]
@@ -333,10 +280,10 @@ def _inspect(messages: list, caller: dict, extra: dict | None = None,
         if m.get("tool_calls"):
             if not isinstance(m["tool_calls"], list):
                 raise Refused(400, "消息格式无效")
-            m["tool_calls"] = _walk(m["tool_calls"], lambda t: one(t, "assistant"))
+            m["tool_calls"] = walk(m["tool_calls"], lambda t: one(t, "assistant"))
         out.append(m)
-    sent = _walk(extra or {}, lambda t: one(t, "tools"))
-    fields = _values(sent)
+    sent = walk(extra or {}, lambda t: one(t, "tools"))
+    fields = values(sent)
     extra_texts = [v for _, v in fields]
     if len(extra_texts) > 1:  # tool descriptions and other fields: a secret or an instruction split over them
         joined(extra_texts, "tools")
@@ -347,13 +294,13 @@ def _inspect(messages: list, caller: dict, extra: dict | None = None,
         if 1 < len(same) < len(extra_texts):
             joined(same, "tools")
     # Across messages: a secret or an instruction split over several messages, or over messages and tool descriptions.
-    texts = [t for m in out for t in _texts(m.get("content"))]
+    texts = [t for m in out for t in texts_of(m.get("content"))]
     if len(texts) + len(extra_texts) > 1:
         joined(texts + extra_texts, "request", injection=False)
-    own = [t for m in out if m["role"] != "tool" for t in _texts(m.get("content"))]
+    own = [t for m in out if m["role"] != "tool" for t in texts_of(m.get("content"))]
     if len(own) > 1 and caller.get("injection") == "block":
         joined(own, "user")  # refuses an instruction split over the caller's own messages
-    tool_texts = [t for m in out if m["role"] == "tool" for t in _texts(m.get("content"))]
+    tool_texts = [t for m in out if m["role"] == "tool" for t in texts_of(m.get("content"))]
     if len(tool_texts) > 1 and (blocked := joined(tool_texts, "tool")):
         out = [m | {"content": blocked} if m["role"] == "tool" else m for m in out]
     return out, sent, before, after, hits
@@ -365,7 +312,7 @@ def _guard_output(x, allow: list[str], hits: list[dict]):
         g = content_inspection.check(text, "output", allow)
         hits.extend(g.hits)
         return g.text
-    return _walk(x, one)
+    return walk(x, one)
 
 
 def _thoughts(content) -> list[dict]:
@@ -436,6 +383,13 @@ def network(address: str) -> str:
     return str(ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 48}", strict=False))
 
 
+def _content_checks(cfg: Config, user: str, subject: str, agent: str, alias: str) -> ContentChecks:
+    try:
+        return ContentChecks(cfg.policy, cfg.policy.who(user, agent, alias), subject)
+    except ValueError as e:  # deactivated since the token was checked
+        raise Refused(403, str(e)) from e
+
+
 def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "", translate=None, source: str = "", device: str = "") -> tuple[dict, str]:
     """One chat completion. Returns (OpenAI response, upstream model). `translate` turns another protocol's request into this one,
     after the caller is known, so a refused request of any protocol is in the log."""
@@ -446,14 +400,15 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
     claimed = trust if trust in TRUST else "T4"
     log = {"id": rid, "session": session, "trust": claimed, "trust_claimed": trust if trust in TRUST else "invalid", "agent": "", "user": "",
            "model": "", "data_level": "L1"}
-    running = ""
+    running, content, withheld = "", None, False
     try:
         try:
             claims = identities().check(token, AUDIENCE, "model:invoke")
         except (identities().IdentityError, ValueError) as e:
             raise Refused(401, str(e)) from e
         agent = claims["act"]["sub"]
-        log |= {"agent": agent, "user": claims["sub"] if claims["sub"] == agent else conversation_sessions.pseudonym(claims["sub"])}
+        person = claims["sub"] != agent
+        log |= {"agent": agent, "user": conversation_sessions.pseudonym(claims["sub"]) if person else claims["sub"]}
         log |= {"subject": log["user"], "network": network(source)}
         if gateway_keys.blocked(claims["sub"]):
             raise Refused(403, "这个人的网关密钥已停用，请联系安全团队")
@@ -473,7 +428,12 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if not isinstance(body.get("messages"), list) or not body["messages"]:
             raise Refused(400, "需要 messages")
         pseudo = Pseudonyms() if caller.get("pseudonymize") else None
-        messages, extra, before, after, hits = _inspect(body["messages"], caller, {k: v for k, v in body.items() if k in PASS}, pseudo)
+        given, extra = body["messages"], {k: v for k, v in body.items() if k in PASS}
+        if cfg.policy:  # on the original text: _inspect would already have removed the secrets that a rule can block
+            content = _content_checks(cfg, claims["sub"] if person else "", log["user"] if person else "", agent, alias)
+            given = content.request(given, ("rules",))
+            extra = walk(extra, lambda t: content.one(t, "system").text)  # tool definitions: written by the application, like the system prompt
+        messages, extra, before, after, hits = _inspect(given, caller, extra, pseudo)
         # Without a number from the client, the history says which session this is. A past that this gateway never saw has no record of its source: T4 (AGT-09)
         sid, seen_before = (session, _session_known(session) or not conversation_sessions.past(body["messages"])) if session else conversation_sessions.locate(claims["sub"], agent, body["messages"])
         log |= {"session": sid, "history_known": seen_before}
@@ -495,12 +455,14 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         limit = min(asked, int(caller.get("max_output", 4096)))
         estimate = max(1, len(json.dumps(messages, ensure_ascii=False)) // 2 + limit)
         who = {agent: (caller.get("rpm", 30), caller.get("daily_tokens", 200_000))}
-        if claims["sub"] != agent:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
+        if person:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
             who[f"{agent}|{claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
         _limits(who, estimate)
-        sent = extra | {"messages": messages, "max_tokens": limit}
         used, data, errors = 0, None, []
         try:
+            if content:  # the classifier costs money: only after the limits, and it sees the redacted text
+                messages = content.request(messages, ("classifier",))
+            sent = extra | {"messages": messages, "max_tokens": limit}
             for t in targets:
                 # Before each request that goes out, also before the next provider: the one before may have taken minutes
                 if reason := StopControl().killed(agent):
@@ -541,7 +503,11 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         if not isinstance(msg, dict):
             raise Refused(502, "上游模型返回的格式无效")
         raw = _guard_output(msg, cfg.resource_hosts, out_hits)
-        msg = _client_form(raw)
+        if content:  # before the output check, which would already have shortened what a rule looks for
+            shown, withheld = content.answer(_client_form(msg), messages)
+            msg = _guard_output(shown, cfg.resource_hosts, out_hits)
+        else:
+            msg = _client_form(raw)
         if pseudo is not None:  # after the output check: the person's own data coming back is not a leak
             if isinstance(msg.get("content"), str):
                 msg["content"] = pseudo.restore(msg["content"])
@@ -550,12 +516,13 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
                 if isinstance(f, dict) and isinstance(f.get("arguments"), str):
                     f["arguments"] = pseudo.restore(f["arguments"])
             log["pseudonyms"] = len(pseudo.back)
-        finish = data["choices"][0].get("finish_reason")
+        finish = "content_filter" if withheld else data["choices"][0].get("finish_reason")
         # Also what the client does not get, such as thinking: it shows what the model was up to. Text and calls are those with the real values
-        text = msg.get("content")
+        made = _client_form(raw) if withheld else msg
+        text = made.get("content")
         blocks = _thoughts(raw.get("content")) + (text if isinstance(text, list) else [{"type": "text", "text": text}])
         rest = {k: v for k, v in raw.items() if k not in ("content", "tool_calls", "function_call")}
-        code, decision = generated_code_inspection.inspect_answer(rest | {"content": blocks, "tool_calls": msg.get("tool_calls")}), "allow"
+        code, decision = generated_code_inspection.inspect_answer(rest | {"content": blocks, "tool_calls": made.get("tool_calls")}), "withheld" if withheld else "allow"
         if generated_code_inspection.report(code, "modelgw", cfg.generated_code, id=rid, session=sid, agent=agent, subject=log["user"]):
             msg, finish, decision = generated_code_inspection.refusal(code), "stop", "withheld"  # the history of the client will hold this text, so the session does too
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
@@ -585,6 +552,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
     finally:
         if running:
             StopControl().end(running)
+        if content:
+            log["policy_hits"] = content.record(id=rid, session=log["session"])
         emit("model_call", "modelgw", **log, latency_ms=round((time.time() - start) * 1000))
 
 
@@ -843,7 +812,10 @@ def arguments(p) -> None:
         if a.action == "serve":
             import uvicorn
             from conversation_records import conversation_sessions
-            served = app(Config.load(a.config), a.port)
+            cfg = Config.load(a.config)
+            for problem in cfg.policy.problems(cfg.callers, cfg.models) if cfg.policy else ():
+                print(f"内容策略：{problem}", file=sys.stderr)
+            served = app(cfg, a.port)
             conversation_sessions.keep_purging()
             uvicorn.run(served, host="127.0.0.1", port=a.port, log_level="warning")
         elif a.action == "gateway-key":

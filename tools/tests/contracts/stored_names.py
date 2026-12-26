@@ -32,7 +32,7 @@ def read(files: Iterable[Path]) -> dict[str, list]:
         for n in ast.walk(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
                 tables |= {f"{name}({re.sub(r'\\s+', ' ', columns).strip()}" for name, columns in CREATE.findall(n.value)}
-                variables |= set(re.findall(r"\b(?:ADSS_[A-Z_]+|RESULT_OUTLET(?:_[A-Z]+)*|HOOK_ON_FAULT|TOOL_CALL_NORMS|KNOWN_ANSWER_BLOCKS)\b", n.value))
+                variables |= set(re.findall(r"\b(?:ADSS_[A-Z_]+|RESULT_OUTLET(?:_[A-Z]+)*|HOOK_ON_FAULT|TOOL_CALL_NORMS|KNOWN_ANSWER_BLOCKS|GATEWAY_GUARDRAILS_TOKEN)\b", n.value))
                 headers |= set(re.findall(r"由 adss [a-z-]+ 生成", n.value))
                 if "adss" in n.value and not NOT_DATA.search(n.value):
                     marks.add(n.value)

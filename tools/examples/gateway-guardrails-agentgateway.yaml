@@ -1,0 +1,31 @@
+# agentgateway 接入 本方案的护栏。用提交 86fef7a（2026-12-24）从源代码构建的程序验证过 /v1/chat/completions 和 /v1/responses。
+# 1. 启动：GATEWAY_GUARDRAILS_TOKEN=<至少 16 个字符> content-protection gateway-guardrails serve examples/norms.yaml
+# 2. 把 promptGuard 一节合并到 agentgateway 的配置
+# 只查文字：agentgateway 不把工具调用发给 webhook，所以禁止的工具调用会通过。工具调用要用 K03 Hook 或 K07 检查。
+binds:
+- port: 3000
+  listeners:
+  - routes:
+    - matches:                            # 只开放下面 routes 中写明格式的路径。没有写明的路径按 chat 格式读，读不出回答的文字就不检查
+      - path: {exact: /v1/chat/completions}
+      - path: {exact: /v1/responses}
+      backends:
+      - ai:
+          name: model
+          hostOverride: model.example.com:443
+          provider:
+            openAI: {}
+      policies:
+        backendTLS: {}                    # 模型服务用 https
+        ai:
+          routes: {/v1/chat/completions: completions, /v1/responses: responses}
+          promptGuard:
+            streaming: Enabled            # 必须写。默认是 Disabled：流式回答完全不检查
+            request:
+            - webhook: &content-protection
+                target: {host: "127.0.0.1:8798"}
+                headers: {authorization: '"Bearer <GATEWAY_GUARDRAILS_TOKEN 的值>"'}   # CEL 表达式，所以有两层引号
+                failureMode: failClosed   # 默认值。failOpen 会在 护栏停止时放行
+                action: reject            # 默认值。audit 只记录
+            response:
+            - webhook: *content-protection

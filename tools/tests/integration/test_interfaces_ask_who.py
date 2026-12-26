@@ -133,6 +133,7 @@ OTHERS = {
     # A name must be logged in; without one the function asks who is here. The tests are below
     **{x: "reviewers.here()" for x in ("component-trust registry install", "development-review merge-request setup", "endpoint-inventory assign")},
     **{f"component-trust registry {x}": "the component must exist first, see below" for x in ("publish", "renew")},
+    "content-protection content-policy check": "tries the policy as it would be for this person, and changes nothing",
     "development-review changes": "development-review has its own tests",
 }
 

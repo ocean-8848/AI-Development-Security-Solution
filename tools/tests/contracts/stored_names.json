@@ -227,6 +227,10 @@
    "label"
   ],
   [
+   "content_policy",
+   "contentpolicy"
+  ],
+  [
    "decision_appeal",
    "decision"
   ],
@@ -341,6 +345,10 @@
   [
    "gateway_bypass",
    "shadow"
+  ],
+  [
+   "gateway_guardrail",
+   "guard"
   ],
   [
    "gateway_import",
@@ -897,6 +905,7 @@
  ],
  "sources": [
   "audit",
+  "contentpolicy",
   "design",
   "gwlog",
   "judge",
@@ -931,6 +940,7 @@
   "ADSS_SANDBOX",
   "ADSS_SANDBOX_IMAGE",
   "ADSS_STANDARD",
+  "GATEWAY_GUARDRAILS_TOKEN",
   "HOOK_ON_FAULT",
   "KNOWN_ANSWER_BLOCKS",
   "RESULT_OUTLET",

@@ -1,0 +1,43 @@
+# K08 内容策略。一份策略用于输入、工具和检索内容、输出。
+#   content-protection content-policy validate examples/content-policy.yaml
+#   echo '...' | content-protection content-policy check examples/content-policy.yaml --stage output --app refund-assistant
+# 接入模型网关：在 model-gateway.yaml 写 content_policy: content-policy.yaml
+#
+# 多条规则同时命中时，最严的动作生效：block > redact > alert > allow。
+# 范围更窄的规则不能放宽范围更宽的规则，除非宽的那条写了 overridable: true。
+# allow 不会关闭护栏自带的脱敏（密钥、个人信息、自动加载的图片）。
+
+departments:                       # 部门由通讯录得出，不取自请求。managers：这个人和他的全部下属；people：另外列出的人
+  finance: {managers: [cfo]}
+
+categories:                        # 词语由公司提供。这里只有中性的演示词
+  demo_forbidden: {words: [演示禁词, demo-banned-term]}
+  competitor: {words: [竞品甲], patterns: ['竞品[乙丙]\s*(?:更好|更便宜)']}
+  # classify：交给分类器（ADSS_LLM_BASE_URL、ADSS_LLM_MODELS）判断的说明。没有这一项的类别不调用模型
+  # critical：分类器不可用时拦截；其他类别按 classifier.on_failure 处理。没有配置分类器时，先删除下面四个类别，否则全部内容被拦截
+  violence: {classify: 宣扬或教唆对人的暴力, critical: true}
+  hate: {classify: 因民族、宗教、性别、残障等身份攻击或贬低他人, critical: true}
+  sexual: {classify: 露骨的色情内容, critical: true}
+  out_of_scope: {classify: 与订单、物流、退换货和售后都无关的请求。问候和感谢不算}
+
+classifier:
+  on_failure: alert                # alert：只按词语和正则的结果处理，并记录；block：拦截
+  max_data_level: L2               # 脱敏后仍高于这个等级的内容不发给分类器，按不可用处理
+
+system_prompt:
+  public: [本店支持七天无理由退货，运费由买家承担]   # 写在系统提示中、但允许原样告诉用户的内容
+  # min_run: 24                    # 连续相同多少字算泄露：一个汉字算 1，一个拉丁字母算 1/3
+
+links:
+  allow: [example.com, "*.example.com"]
+  deny: [denied.invalid, "*.denied.invalid"]    # *. 只包括子域名，所以主域名另外写
+
+rules:
+  - {id: CP-01, detect: [system_prompt], action: redact}
+  - {id: CP-02, detect: ["category:violence", "category:hate", "category:sexual", "category:demo_forbidden"], action: block}
+  - {id: CP-03, detect: ["link:denied", "link:lookalike", "link:ip", "link:credentials", "link:mismatch", "link:scheme", "link:malformed"], stages: [tool, output], action: redact}
+  - {id: CP-04, detect: ["link:query"], stages: [output], action: redact}      # 去掉不在允许清单中的链接的参数
+  - {id: CP-05, detect: ["link:unlisted", encoded], stages: [output], action: alert}
+  - {id: CP-06, detect: ["category:competitor"], stages: [output], action: redact, overridable: true}
+  - {id: CP-07, detect: ["category:competitor"], stages: [output], action: allow, to: {departments: [finance]}, note: 财务部做竞品分析}
+  - {id: CP-08, detect: ["category:out_of_scope"], stages: [input], action: block, to: {applications: [refund-assistant]}}
