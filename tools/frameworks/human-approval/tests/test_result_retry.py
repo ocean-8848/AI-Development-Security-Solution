@@ -2,7 +2,7 @@
 import pytest
 import yaml
 
-from human_approval import result_retry, reviewers
+from human_approval import result_retry, reviewers, task_identity
 from inspection_runtime import result_outlet
 from inspection_runtime.state_store import Audit, db
 from tool_testing.people import seed
@@ -32,3 +32,11 @@ def test_the_command_asks_for_the_person(refused, monkeypatch, capsys):
     monkeypatch.setattr(reviewers, "login", reviewers.get)
     assert result_retry.main(["--by", "sec"]) == 0 and refused.read_text() == "{}\n"
     assert [e["user"] for e in Audit().read() if e["event"] == "result_retry"] == ["sec"]
+
+
+def test_a_job_sends_again_without_a_person(refused, tmp_path, monkeypatch):
+    seed("boss", "B", "admin", "1", "correct horse battery")
+    f = task_identity.issue("resend", "python -m human_approval.result_retry", "0-23", 30, tmp_path / "id.json", "boss")
+    reviewers.sign_out()
+    assert result_retry.main(["--task-identity", str(f)]) == 0 and refused.read_text() == "{}\n"
+    assert [e["user"] for e in Audit().read() if e["event"] == "result_retry"] == ["task:resend"]

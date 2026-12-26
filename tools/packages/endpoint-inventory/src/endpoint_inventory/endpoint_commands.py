@@ -5,14 +5,15 @@ import getpass
 import json
 import os
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
-from human_approval import reviewers
+from human_approval import reviewers, task_identity
 from inspection_runtime.data_types import printable
 from inspection_runtime.finding_output import conclude
-from inspection_runtime.state_store import emit
-from . import approved_standard, collector_package, device_directory, device_registry, endpoint_alerts, impact_query, report_service, usage_reconciliation
+from inspection_runtime.state_store import emit, now_iso
+from . import approved_standard, collector_health, collector_package, device_directory, device_registry, endpoint_alerts, impact_query, removal_cases, report_service, usage_reconciliation
 from .endpoint_collector import usable
 
 
@@ -34,7 +35,7 @@ def with_names(a) -> str:
 
 def package(a) -> int:
     digest = collector_package.build(a.out)
-    print(f"{a.out}  SHA-256 {digest}")
+    print(f"{a.out}  SHA-256 {digest}\n下发之前登记它：endpoint-inventory approved-collector {a.out} --by <管理员>")
     return 0
 
 
@@ -55,18 +56,102 @@ def revoke(a) -> int:
 def expect(a) -> int:
     if bool(a.csv) == bool(a.jamf):
         raise ValueError("写一个 CSV 文件，或者用 --jamf 写 Jamf Pro 的地址")
-    reviewers.login(a.by)
+    who = task_identity.who_runs(a, task_identity.EXPECTED)
     if a.jamf:
-        who, secret = os.environ.get("JAMF_CLIENT_ID"), os.environ.get("JAMF_CLIENT_SECRET")
-        if not who or not secret:
+        client, secret = os.environ.get("JAMF_CLIENT_ID"), os.environ.get("JAMF_CLIENT_SECRET")
+        if not client or not secret:
             raise ValueError("在环境变量 JAMF_CLIENT_ID 和 JAMF_CLIENT_SECRET 中写 API 客户端的编号和密钥")
-        found, notes = device_directory.jamf(a.jamf, who, secret, a.token_path, a.inventory_path)
-        n = device_registry.replace(found, a.by)
+        found, notes = device_directory.jamf(a.jamf, client, secret, a.token_path, a.inventory_path)
+        n = device_registry.replace(found, who)
         print(*notes, sep="\n", end="\n" if notes else "")
     else:
-        n = device_registry.expect(a.csv.read_text("utf-8"), a.by)
+        n = device_registry.expect(a.csv.read_text("utf-8"), who)
     print(f"公司共有 {n} 台设备。以前的清单已替换")
     return 0
+
+
+def contacts(a) -> int:
+    who = task_identity.who_runs(a, task_identity.CONTACTS)
+    print(f"已导入 {removal_cases.contacts(a.csv.read_text('utf-8'), who)} 人的联系方式。以前的对照表已替换")
+    return 0
+
+
+def tokens(a) -> int:
+    if a.device and a.task_identity:
+        raise ValueError("让登记过的设备再登记一次，要由管理员办理：写 --by，不写 --task-identity")
+    who = task_identity.who_runs(a, task_identity.TOKENS)
+    n = device_registry.issue_tokens(a.out, a.hours, who, tuple(a.device or ()))
+    print(f"{a.out}：{n} 台设备的登记令牌，{a.hours:g} 小时内有效，每个只能由它的设备用一次。发送后删除这个文件")
+    return 0
+
+
+def batch(a) -> int:
+    if a.do == "end":
+        device_registry.end_batch(a.name)
+        print(f"批量登记口令 {a.name} 已停用。已经登记的设备不受影响")
+    elif a.do == "issue":
+        reviewers.login(a.by)
+        print(device_registry.issue_batch(a.name, a.uses, a.days, a.by))
+        print(f"只显示这一次。最多 {a.uses} 台，{a.days} 天内有效。填到 Jamf 策略的参数 5。用完后运行 endpoint-inventory enrollment-batch end {a.name}", file=sys.stderr)
+    else:
+        for x in device_registry.batches():
+            print(f"{x['name']:<24}{'已停用' if x['revoked'] else '有效' if x['expires'] > time.time() and x['left_uses'] else '已到期或用完'}  用了 {x['uses'] - x['left_uses']}/{x['uses']} 次  到期 {now_iso(x['expires'])[:16]} UTC  {x['by']}")
+    return 0
+
+
+def approve_collector(a) -> int:
+    reviewers.login(a.by)
+    if a.remove:
+        collector_health.remove(a.file, a.by)
+        print("已取消登记。还在用它的设备列为“来源未确认”")
+        return 0
+    d = collector_health.approve(Path(a.file), a.by)
+    print(f"已登记采集器 {d['version']}（哈希 {d['digest'][:12]}）。上报中写了别的哈希的设备，列为“来源未确认”")
+    return 0
+
+
+def removal(a) -> int:
+    if a.do == "list":
+        for x in removal_cases.listing():
+            print(f"{x['id']}  {now_iso(x['created'])[:16]} UTC  {x['ref']}")
+        return 0
+    names = a.do in ("export", "notify") or getattr(a, "names", False)
+    if a.do in ("start", "mark") or names:
+        if not a.by:
+            raise ValueError("--names 要同时写 --by，并在终端登录")
+        reviewers.login(a.by)
+    if a.do == "start":
+        case = removal_cases.start(a.ref, a.todo, a.by)
+        print(f"处置编号 {case}\n通知受影响的人：endpoint-inventory removal notify {case} --by {a.by}\n看进度：endpoint-inventory removal show {case}")
+        return 0
+    if a.do == "mark":
+        print(f"已填写 {removal_cases.mark(a.id, a.device, a.state, a.by, a.note)} 台：{removal_cases.MARKS[a.state]}")
+        return 0
+    if names:
+        device_registry.may_see_names(a.by)
+    asked(f"removal {a.do}", a.id, a.by if names else "")
+    if a.do == "notify":
+        r = removal_cases.notify(a.id, a.by)
+        if r["unreachable"]:
+            print(f"{len(r['unreachable'])} 台设备的使用者没有联系方式，没有单独通知到：{'、'.join(r['unreachable'][:10])}。用 endpoint-inventory contacts <CSV> --by <管理员> 导入", file=sys.stderr)
+        if r["outlet"]:
+            print(f"已送出 {len(r['sent'])} 台" if not r["queued"] else f"没有送达：{len(r['queued'])} 台的通知已保存，等接收端恢复。原因：python -m inspection_runtime.result_outlet status。恢复后再运行一次这条命令")
+            return 1 if r["queued"] or r["unreachable"] else 0
+        print("没有送出任何通知：没有配置结果出口（变量 RESULT_OUTLET）。下面是要通知的人，由你转发；转发后用 endpoint-inventory removal mark … 填 notified", file=sys.stderr)
+    p = removal_cases.progress(a.id)
+    if a.do in ("export", "notify"):
+        text = removal_cases.as_csv(p)
+        if a.out:
+            device_registry.write_private(a.out, text)
+            print(f"{a.out}：{text.count(chr(10)) - 1} 台没有完成")
+        else:
+            print(text, end="")
+        return 1 if a.do == "notify" else removal_cases.code(p)
+    p = p if names else removal_cases.without_names(p)
+    print(json.dumps(p, ensure_ascii=False, indent=2) if a.format == "json" else removal_cases.text(p, names))
+    if not names:
+        print("没有列出人名和设备编号。需要时加 --names --by <人员代号>", file=sys.stderr)
+    return removal_cases.code(p)
 
 
 def reader(a) -> int:
@@ -106,7 +191,7 @@ def affected(a) -> int:
     if a.alert:
         print(f"已写入 {impact_query.announce(r)} 条告警事件。下一步：incident-response detection run", file=sys.stderr)
     r = r if who else impact_query.without_names(r)
-    if not who:
+    if not who and r["enrolled"]:
         print("没有列出人名和设备编号。需要时加 --names --by <人员代号>", file=sys.stderr)
     print({"text": impact_query.text, "csv": lambda x: impact_query.as_csv(x).rstrip("\n"), "json": lambda x: json.dumps(impact_query.as_check(x), ensure_ascii=False, indent=2)}[a.format](r))
     return impact_query.code(r)
@@ -117,10 +202,12 @@ STANDARD_SAYS = {"missing": "没有安装", "changed": "内容不是批准的规
 def coverage(a) -> int:
     who = with_names(a)
     asked("coverage", names_for=who)
-    c = report_service.coverage(a.fresh_hours)
+    c = report_service.coverage(a.fresh_hours, a.unread_times)
     if a.alert:
-        late = [{"rule": "SILENT", "device": x["device"], "user": x["person"], "severity": "medium", "subject": {"never": "从来没有上报", "silent": "停止上报"}[x["state"]]} for x in c["late"]]
-        print(f"新增 {endpoint_alerts.update('endpoint_silent', ('SILENT',), late)} 条告警事件", file=sys.stderr)
+        why = {x["device"]: collector_health.KINDS[x["kind"]] for x in c["troubles"] if x["kind"] in ("credential", "error")}
+        late = [{"rule": "SILENT", "device": x["device"], "user": x["person"], "severity": "medium", "subject": {"never": "从来没有上报", "silent": "停止上报"}[x["state"]] + (f"：{why[x['device']]}" if x["device"] in why else "")} for x in c["late"]]
+        new = endpoint_alerts.update('endpoint_silent', ('SILENT',), late) + endpoint_alerts.update('endpoint_unread', ('UNREAD',), collector_health.as_alerts(c["troubles"]))
+        print(f"新增 {new} 条告警事件", file=sys.stderr)
     wrong = [(s["device"], x) for s in c["standard"] for x in s["places"] if x["state"] != "current"]
     if a.format == "json":
         print(json.dumps(c if who else report_service.counts(c), ensure_ascii=False, indent=2))
@@ -133,6 +220,12 @@ def coverage(a) -> int:
                 client, _, state = x.partition(":")
                 if state in STANDARD_SAYS:
                     print(f"🟡 {client} 的公司编码规范：{STANDARD_SAYS[state]}，{count} 份")
+        for x in c["collectors"]:
+            print(f"{ {'confirmed': '✅', 'unconfirmed': '🟡', 'unregistered': '❓'}[x['source']]} 采集器 {x['version']}（{ {'confirmed': '已登记', 'unconfirmed': '来源未确认', 'unregistered': '中心没有登记任何采集器，不能核对来源'}[x['source']]}）：{x['devices']} 台")
+        for k, n in report_service.counts(c)["troubles"].items():
+            print(f"🟡 {collector_health.KINDS[k]}：{n} 台")
+        for x in (x for x in c["troubles"] if who and x["kind"] not in ("never", "silent")):
+            print(f"🟡 {x['device']}  {x['person']}  {collector_health.KINDS[x['kind']]}  {x['note']}")
         for x in c["late"] if who else []:
             print(f"❓ {x['device']}  {x['person']}  " + (f"最近上报 {x['last']} UTC" if x["last"] else "从来没有上报"))
         for d in c["unlisted"] if who else []:
@@ -146,7 +239,7 @@ def coverage(a) -> int:
                 print(f"🟡 {device}  {x['client']} 的公司编码规范：{STANDARD_SAYS[x['state']]}")
         for (version, digest), n in sorted(Counter((x["version"] or "版本不明", x["sha256"][:12]) for x in c["standard"] if x["origin"] == "managed").items()):
             print(f"{'✅' if digest == (c['approved_standard'] or '')[:12] else '❓'} 编码规范的规则文件 {version}（哈希 {digest}）：{n} 份")
-    return 1 if c["late"] or c["failed"] or c["unlisted"] or wrong or not c["expected"] else 0
+    return 1 if c["late"] or c["failed"] or c["unlisted"] or wrong or c["troubles"] or not c["expected"] else 0
 
 
 def reconcile(a) -> int:
@@ -178,7 +271,35 @@ def arguments(s) -> None:
     x.add_argument("--jamf", metavar="URL", help="从 Jamf Pro 的 API 读取，设备编号是序列号")
     x.add_argument("--token-path", default=device_directory.TOKEN_PATH, help="Jamf Pro 取令牌的路径，旧版本不同")
     x.add_argument("--inventory-path", default=device_directory.INVENTORY_PATH, help="Jamf Pro 设备清单的路径，旧版本不同")
+    task_identity.option(x)
+    x = add("enrollment-tokens", tokens, "给总表中还没有登记的设备各生成一个登记令牌，每个只能用一次")
+    x.add_argument("--out", type=Path, required=True, metavar="CSV", help="写到这个文件：设备编号和令牌"), x.add_argument("--hours", type=float, default=24, help="有效期，最多 168 小时")
+    x.add_argument("--device", action="append", metavar="SERIAL", help="只给这一台，可以写多次。登记过的设备重装后用它，旧凭证在登记时停用")
+    task_identity.option(x)
+    t = add("enrollment-batch", batch, "批量登记口令：MDM 策略给所有设备同一个口令，限台数、限期").add_subparsers(dest="do", required=True)
+    x = t.add_parser("issue", help="生成一个，只显示一次")
+    x.add_argument("name"), x.add_argument("--uses", type=int, required=True, help="最多登记多少台"), x.add_argument("--days", type=int, default=7, help="有效期，最多 30 天")
     admin(x)
+    t.add_parser("end", help="立即停用，不需要登录").add_argument("name")
+    t.add_parser("list", help="列出：用了几次、何时到期")
+    x = add("contacts", contacts, "导入人员代号和联系方式的对照表，用来通知受影响的人")
+    x.add_argument("csv", type=Path, help="含 person 和 contact 列：邮箱，或工单系统的受理人"), task_identity.option(x)
+    x = add("approved-collector", approve_collector, "登记下发的采集器。中心用哈希判断上报来自哪个版本")
+    x.add_argument("file", help="collector-package 生成的文件；和 --remove 一起时写哈希"), x.add_argument("--remove", action="store_true", help="取消登记一个旧版本"), admin(x)
+    t = add("removal", removal, "收到投毒通报以后：通知每个人，跟踪到组件移除、凭证更换").add_subparsers(dest="do", required=True)
+    x = t.add_parser("start", help="从一条通报开始一次处置")
+    x.add_argument("ref", help="和 affected 相同：包名、版本或版本范围、内容指纹"), x.add_argument("--todo", default="", help="要每个人做什么；不写时用默认的说明")
+    x.add_argument("--by", required=True, help="security 或 admin，在终端登录")
+    x = t.add_parser("notify", help="经结果出口通知；没有配置出口时输出清单，并说明没有送出")
+    x.add_argument("id"), x.add_argument("--out", type=Path, metavar="CSV"), x.add_argument("--by", required=True, help="security 或 admin，在终端登录")
+    x = t.add_parser("mark", help="填写人才知道的事")
+    x.add_argument("id"), x.add_argument("state", choices=list(removal_cases.MARKS), help="、".join(f"{k} {v}" for k, v in removal_cases.MARKS.items()))
+    x.add_argument("device", nargs="+"), x.add_argument("--note", default=""), x.add_argument("--by", required=True, help="security 或 admin，在终端登录")
+    x = t.add_parser("show", help="看进度")
+    x.add_argument("id"), x.add_argument("--format", choices=["text", "json"], default="text"), x.add_argument("--names", action="store_true", help="列出人和设备。要写 --by"), x.add_argument("--by", help="security 或 admin，在终端登录")
+    x = t.add_parser("export", help="导出还没有完成的设备，CSV")
+    x.add_argument("id"), x.add_argument("--out", type=Path, metavar="CSV"), x.add_argument("--by", required=True, help="security 或 admin，在终端登录")
+    t.add_parser("list", help="列出全部处置")
     x = add("reader", reader, "生成或停用读取令牌")
     x.add_argument("name"), x.add_argument("--days", type=int, default=90), x.add_argument("--remove", action="store_true")
     x.add_argument("--scope", action="append", choices=list(device_registry.SCOPES), help="可以问什么，可以写多次：coverage 覆盖率的统计，affected 影响范围，names 回答中含人名和设备编号（默认不含）")
@@ -188,11 +309,12 @@ def arguments(s) -> None:
     x = add("serve", serve, "启动中心服务，接收终端的报告")
     x.add_argument("--host", default="127.0.0.1"), x.add_argument("--port", type=int, default=8796), x.add_argument("--tls-cert"), x.add_argument("--tls-key")
     x = add("affected", affected, "查一个组件影响了谁：人、设备、安装时间、是否还在、哪些设备不知道")
-    x.add_argument("ref", help="npm:postmark-mcp@1.0.16、插件市场/插件名，或内容指纹")
+    x.add_argument("ref", help="npm:postmark-mcp、npm:postmark-mcp@1.0.16、\"npm:postmark-mcp@>=1.0.0 <1.0.17\"、\"pypi:pkg>=1.0,<2.0\"、插件市场/插件名，或内容指纹")
     x.add_argument("--format", choices=["text", "json", "csv"], default="text", help="csv 是处置清单，可以导入工单系统")
     x.add_argument("--alert", action="store_true", help="给每台仍有它的设备写一条告警事件")
     y = add("coverage", coverage, "列出多久没有上报的设备和覆盖率")
     y.add_argument("--format", choices=["text", "json"], default="text"), y.add_argument("--alert", action="store_true", help="给新出现的失联设备写告警事件")
+    y.add_argument("--unread-times", type=int, default=collector_health.UNREAD_RUNS, metavar="N", help="连续 N 次上报都有位置没有读到时告警（默认 3，建议值）")
     for p in (x, y):
         p.add_argument("--names", action="store_true", help="列出人员代号、设备编号和位置。要写 --by"), p.add_argument("--by", metavar="PERSON", help="和 --names 一起写：security 或 admin，要在终端登录")
     z = add("reconcile", reconcile, "对账：装有编码 Agent 却没有网关使用记录，或者配置指向外部地址")

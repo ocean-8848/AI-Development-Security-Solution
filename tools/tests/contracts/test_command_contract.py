@@ -24,7 +24,7 @@ def have():
 
 
 def test_the_record_is_complete():
-    assert len(COMMANDS) == 49 and len(WANT) == 269
+    assert len(COMMANDS) == 49 and len(WANT) == 291
     assert shape.text(WANT) == shape.FILE.read_text("utf-8")
 
 
@@ -81,9 +81,7 @@ def signed_in(monkeypatch):
 def with_files(words: str, p, file) -> list[str]:
     named = {o for a in paths(p) for o in a.option_strings}
     argv, small = words.split(" "), iter(shape.smallest(p))
-    for a in p._actions:
-        if a.__class__.__name__ == "_HelpAction" or not (a.required if a.option_strings else a.nargs in (None, "+")):
-            continue
+    for a in shape.needed(p):
         flag = [next(small)] if a.option_strings else []
         value = next(small)
         argv += [*flag, str(file) if a in paths(p) else "1.0.0" if a.dest == "version" else value]

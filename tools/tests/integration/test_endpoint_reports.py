@@ -5,10 +5,8 @@ import socket
 import subprocess
 import sys
 import time
-from argparse import ArgumentParser
 
 import pytest
-from starlette.testclient import TestClient
 
 from component_trust import package_check
 from conversation_records import gateway_log_import
@@ -17,52 +15,8 @@ from human_approval import reviewers
 from incident_response import containment, event_detection
 from inspection_runtime.data_types import home
 from inspection_runtime.state_store import Audit, emit, now_iso
-from tool_testing.people import seed, somebody
-
-H = 3600
-OK = {"state": "read", "reason": ""}
-READ = {k: OK for k in endpoint_collector.fixed_sources("darwin", False)}  # what the collector names on every computer
-SHARED = dict(account="shared", items=[], sources={k: OK for k in endpoint_collector.fixed_sources("darwin", True)}, standard=None)
-
-
-def item(name="npm:postmark-mcp", version="1.0.16", kind="mcp", **more):
-    return dict(account="a1", client="Claude Code", kind=kind, name=name, version=version, digest="", config="", scope="user", place="~/.claude.json", source="", installed="2026-12-01T08:00:00Z",
-                installed_basis="file", modified="", problem="") | {"from": "Claude Code:~/.claude.json"} | more
-
-
-def data(device, items, ago=0.0, sources=None, **more):
-    return dict(report_version=1, device=device, collected=now_iso(time.time() - ago * H), platform="darwin",
-                accounts=[dict(account="a1", items=items, sources=READ if sources is None else sources, standard=None), SHARED]) | more
-
-
-@pytest.fixture
-def fleet(tmp_path, monkeypatch):
-    monkeypatch.setattr(reviewers, "login", reviewers.get)  # a person at a terminal, see test_reviewers.py
-    for pid, role in (("adm", "admin"), ("ann", "employee")):
-        seed(pid, pid, role, "1", "correct horse battery")
-
-    class F:
-        web = TestClient(report_service.app())
-        config = {}
-
-        def enroll(self, device, person):
-            self.config[device] = json.loads(device_registry.enroll(device, person, "https://inv.corp.example", tmp_path / "out", "adm").read_text())
-
-        def send(self, d, path="/v1/reports", sign_as=None):
-            body = endpoint_collector.canonical(d).encode()
-            c = self.config[sign_as or d["device"]]
-            return self.web.post(path, content=body, headers={"X-Device": d["device"], "X-Signature": endpoint_collector.signature(c["credential"], body)})
-    f = F()
-    for d, p in (("M-1", "wang"), ("M-2", "li"), ("M-3", "zhao")):
-        f.enroll(d, p)
-    return f
-
-
-def run(*argv):
-    p = ArgumentParser()
-    inventory_command.arguments(p)
-    a = p.parse_args([str(x) for x in argv])
-    return a.fn(a)
+from tool_testing.people import somebody
+from tool_testing.scenes.endpoint_inventory import H, OK, PLACE, READ, SHARED, data, fleet, item, run  # noqa: F401 - a fixture
 
 
 def states(ref):
@@ -112,7 +66,6 @@ def test_a_place_that_was_not_read_is_no_removal(fleet):
     assert states("npm:postmark-mcp") == ({("M-1", "wang", "removed")}, ["M-2", "M-3"]), "read to the end, and it is not there"
 
 
-PLACE = "Claude Code:~/.claude.json"
 BROKEN = item() | {"prompt": "x"}
 UNREAD = {
     "no account": dict(accounts=[]), "only the shared packages": dict(accounts=[SHARED]), "no source": dict(accounts=[dict(account="a1", items=[], sources={}, standard=None), SHARED]),

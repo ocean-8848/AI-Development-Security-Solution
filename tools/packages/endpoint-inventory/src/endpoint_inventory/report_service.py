@@ -1,6 +1,8 @@
 """K02 The one central service for what computers report. Computers write with their own credential; people and tools read with a token, and every question is logged.
 
     POST /v1/reports     the inventory of a computer          X-Device, X-Signature: HMAC-SHA256 of the body
+    POST /v1/enroll      a new computer changes its enrollment token for a credential of its own
+    POST /v1/problems    the collector could not make its report. Signed like a report
     POST /v1/telemetry   events of agents and Hooks           the same. Stored for the next stage
     GET  /v1/affected    ?ref=npm:postmark-mcp@1.0.16         Authorization: Bearer <read token> with the scope `affected`. &format=csv: the list for a ticket system
     GET  /v1/coverage                                         the same, with the scope `coverage`
@@ -11,16 +13,17 @@ from __future__ import annotations
 
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import emit, now_iso
-from . import approved_standard, device_registry, impact_query, report_store
+from . import approved_standard, collector_health, device_registry, impact_query, report_store
 
 
-def coverage(fresh_hours: float = device_registry.FRESH_HOURS) -> dict:
+def coverage(fresh_hours: float = device_registry.FRESH_HOURS, unread_runs: int = collector_health.UNREAD_RUNS) -> dict:
     """How many of the company's computers have reported lately. Without the list of MDM the total is not known."""
-    known = [d for d in device_registry.devices(fresh_hours).values() if d["state"] != "revoked"]
+    everyone = device_registry.devices(fresh_hours)
+    known = [d for d in everyone.values() if d["state"] != "revoked"]
     expected = [d for d in known if d["expected"]]
     fresh = [d for d in expected if d["state"] == "fresh"]
     late = [{"device": d["device"], "person": d["person"], "state": d["state"], "last": now_iso(d["last"])[:16] if d["last"] else "", "expected": d["expected"]} for d in known if d["state"] != "fresh"]
-    return {"expected": len(expected), "fresh": len(fresh), "percent": round(100 * len(fresh) / len(expected), 1) if expected else None,
+    return {"collectors": collector_health.versions(everyone), "troubles": collector_health.troubles(everyone, unread_runs), "expected": len(expected), "fresh": len(fresh), "percent": round(100 * len(fresh) / len(expected), 1) if expected else None,
             "late": sorted(late, key=lambda x: (x["last"], x["device"])), "unlisted": sorted(d["device"] for d in known if not d["expected"]) if expected else [], "failed": report_store.failed_sources(),
             "standard": [{k: x[k] for k in ("device", "account", "version", "sha256", "origin", "owner", "places")} for x in report_store.standards()],
             "approved_standard": next((x["hook"] for x in approved_standard.approved()), None)}
@@ -29,7 +32,7 @@ def coverage(fresh_hours: float = device_registry.FRESH_HOURS) -> dict:
 def counts(c: dict) -> dict:
     """The coverage without a person or a computer in it."""
     places = [x for s in c["standard"] for x in s["places"]]
-    return {k: c[k] for k in ("expected", "fresh", "percent", "approved_standard")} | {k: len(c[k]) for k in ("late", "unlisted", "failed")} | \
+    return {k: c[k] for k in ("expected", "fresh", "percent", "approved_standard", "collectors")} | {"troubles": {k: n for k in collector_health.KINDS if (n := sum(x["kind"] == k for x in c["troubles"]))}} | {k: len(c[k]) for k in ("late", "unlisted", "failed")} | \
         {"standard": {f"{client}:{state}": sum((x["client"], x["state"]) == (client, state) for x in places) for client, state in sorted({(x["client"], x["state"]) for x in places})}}
 
 
@@ -89,5 +92,6 @@ def app():
     async def health(_):
         return JSONResponse({"ok": True})
 
-    return Starlette(routes=[Route("/healthz", health), Route("/v1/reports", writer(report_store.receive), methods=["POST"]), Route("/v1/telemetry", writer(report_store.receive_events), methods=["POST"]),
+    return Starlette(routes=[Route("/healthz", health), Route("/v1/reports", writer(report_store.receive), methods=["POST"]), Route("/v1/problems", writer(report_store.receive_problem), methods=["POST"]),
+                             Route("/v1/enroll", writer(report_store.receive_joining), methods=["POST"]), Route("/v1/telemetry", writer(report_store.receive_events), methods=["POST"]),
                              Route("/v1/affected", question("affected", affected)), Route("/v1/coverage", question("coverage", covered))])

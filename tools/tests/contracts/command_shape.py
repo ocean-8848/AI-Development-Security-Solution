@@ -48,12 +48,16 @@ def leaves():
     return [(path, q) for p in PROGRAMS for path, _, q in tree(parser(p), (p,)) if not subcommands(q)]
 
 
+def needed(p: argparse.ArgumentParser) -> list[argparse.Action]:
+    """The arguments that a call cannot leave out. Where one of several has to be given, it is the first."""
+    first = [g._group_actions[0] for g in p._mutually_exclusive_groups if g.required]
+    return [a for a in p._actions if a in first or not isinstance(a, argparse._HelpAction) and (a.required if a.option_strings else a.nargs in (None, "+"))]
+
+
 def smallest(p: argparse.ArgumentParser) -> list[str]:
     """The shortest arguments that the parser accepts."""
     out = []
-    for a in p._actions:
-        if isinstance(a, argparse._HelpAction) or not (a.required if a.option_strings else a.nargs in (None, "+")):
-            continue
+    for a in needed(p):
         value = min(map(str, a.choices)) if a.choices is not None else "{}" if getattr(a.type, "__name__", "") == "loads" else "1"
         out += [*a.option_strings[:1], value]
     return out

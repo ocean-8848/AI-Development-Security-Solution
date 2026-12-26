@@ -21,7 +21,7 @@ from human_approval import reviewers
 from inspection_runtime import local_keys
 from .archive_paths import stays_inside
 from inspection_runtime.data_types import Severity, Verdict, existing, home
-from inspection_runtime.state_store import canonical, db, emit, now_iso, rows, sha, today
+from inspection_runtime.state_store import canonical, db, emit, new_id, now_iso, rows, sha, today
 from inspection_runtime.tool_links import MissingTool
 from inspection_runtime.tree_fingerprint import tree_digest
 from security_policies.redaction import redact_sensitive
@@ -425,7 +425,9 @@ def due(at: float | None = None) -> list[dict]:
 
 
 def rescan(llm: str = "off") -> list[dict]:
-    """New rules find old problems. A component that is now rejected is revoked at once."""
+    """New rules find old problems. A component that is now rejected is revoked at once. All of them carry the number of this scan: it is one decision of a rule,
+    and not somebody who stops much in a few minutes (UC-39)."""
+    scan = new_id("SCAN")
     with db(SCHEMA) as c:
         live = rows(c.execute("SELECT * FROM reg WHERE state='published'"))
     out = []
@@ -434,8 +436,9 @@ def rescan(llm: str = "off") -> list[dict]:
             unpack(_blob(r["digest"]).read_bytes(), Path(d))
             rep = scan_path(Path(d), "skill", llm, use_cache=False)
         if any(f.severity >= Severity.HIGH for f in rep.findings):
-            revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})))
+            revoke(r["name"], r["version"], "重新扫描未通过：" + "、".join(sorted({f.rule for f in rep.findings})), scan)
             out.append({"name": r["name"], "version": r["version"], "rules": sorted({f.rule for f in rep.findings})})
+    emit("registry_rescan", "registry", scan=scan, looked=len(live), revoked=len(out), account=reviewers.account())
     return out
 
 

@@ -9,9 +9,9 @@ from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
 from development_review import code_audit, gitlab_adapter, merge_request_audit
-from endpoint_inventory import approved_standard, device_registry, snapshot_history
+from endpoint_inventory import approved_standard, collector_health, device_registry, removal_cases, snapshot_history
 from execution_control.agent_stop import StopControl
-from human_approval import result_retry, reviewers
+from human_approval import result_retry, reviewers, task_identity
 from incident_response import alert_triage, containment, event_detection, violation_cases
 from inspection_runtime.state_store import Audit
 from model_gateway import gateway_keys, model_routing
@@ -79,6 +79,16 @@ IN_A_ROLE = {
     "endpoint-inventory coverage": device_registry.may_see_names,
     "endpoint-inventory enroll": lambda who: device_registry.enroll("x", "x", "https://x", TOOLS / "x", who),
     "endpoint-inventory expected-devices": lambda who: device_registry.expect("device,person\nx,x\n", who),
+    "endpoint-inventory approved-collector": lambda who: collector_health.approve(TOOLS / "x", who),
+    "endpoint-inventory approved-collector --remove": lambda who: collector_health.remove("a" * 64, who),
+    "endpoint-inventory contacts": lambda who: removal_cases.contacts("person,contact\nx,x\n", who),
+    "endpoint-inventory enrollment-batch issue": lambda who: device_registry.issue_batch("x", 1, 1, who),
+    "endpoint-inventory enrollment-tokens": lambda who: device_registry.issue_tokens(TOOLS / "x", 1, who),
+    "endpoint-inventory removal export": device_registry.may_see_names,
+    "endpoint-inventory removal mark": lambda who: removal_cases.mark("x", ["x"], "notified", who),
+    "endpoint-inventory removal notify": lambda who: removal_cases.notify("x", who),
+    "endpoint-inventory removal show": device_registry.may_see_names,
+    "endpoint-inventory removal start": lambda who: removal_cases.start("npm:x", "", who),
     "endpoint-inventory reader": lambda who: device_registry.add_reader("x", 1, who, ("coverage",)),
     "endpoint-inventory reader --remove": lambda who: device_registry.remove_reader("x", who),
     "endpoint-inventory retest": lambda who: snapshot_history.retest(1, who),
@@ -101,6 +111,9 @@ IN_A_ROLE = {
     "human_approval.result_retry": lambda who: result_retry.retry(who),
     "reviewer-directory add": lambda who: reviewers.add("new", "new", "admin", "1", "correct horse battery", by=who),
     "reviewer-directory change-role": lambda who: reviewers.change_role("ann", "admin", who, nothing),
+    "reviewer-directory recovery-code": reviewers.recovery_code,
+    "reviewer-directory reset-passphrase": lambda who: reviewers.reset_passphrase("sec", "correct horse battery", who),
+    "reviewer-directory task-identity issue": lambda who: task_identity.issue("x", "endpoint-inventory expected-devices /x", "0-1", 1, TOOLS / "x", who),
     "reviewer-directory deactivate": lambda who: reviewers.deactivate("sec", who, nothing),
     "tool-gateway policy resume": lambda who: StopControl().resume("x", who),
 }
@@ -173,6 +186,11 @@ STARTS = {
     "merge-request setup": lambda: gitlab_adapter.setup(None, ["1"], HOOK, SECRET, apply=True), "merge-request undo": lambda: gitlab_adapter.undo(None, ["1"], HOOK),
     "enroll": lambda: device_registry.enroll("x", "x", "https://x", TOOLS / "x", "adm"), "expected-devices": lambda: device_registry.replace({"x": "x"}, "adm"),
     "reader": lambda: device_registry.add_reader("x", 1, "adm", ("coverage",)), "reader --remove": lambda: device_registry.remove_reader("x", "adm"),
+    "approved-collector": lambda: collector_health.approve(TOOLS / "x", "adm"), "contacts": lambda: removal_cases.contacts("person,contact\nx,x\n", "adm"),
+    "enrollment-batch": lambda: device_registry.issue_batch("x", 1, 1, "adm"), "enrollment-tokens": lambda: device_registry.issue_tokens(TOOLS / "x", 1, "adm"),
+    "removal start": lambda: removal_cases.start("npm:x", "", "sec"), "removal mark": lambda: removal_cases.mark("x", ["x"], "notified", "sec"), "removal notify": lambda: removal_cases.notify("x", "sec"),
+    "recovery-code": lambda: reviewers.recovery_code("adm"), "reset-passphrase": lambda: reviewers.reset_passphrase("sec", "correct horse battery", "adm"),
+    "task-identity issue": lambda: task_identity.issue("x", "endpoint-inventory expected-devices /x", "0-1", 1, TOOLS / "x", "adm"),
     "revoke-device": lambda: device_registry.revoke("x", "adm"), "assign": lambda: snapshot_history.assign("x", "x", "x", "2099-01-01"), "retest": lambda: snapshot_history.retest(1, "sec"),
     "result_retry": lambda: result_retry.retry("sec"),
 }

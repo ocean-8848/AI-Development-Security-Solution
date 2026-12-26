@@ -30,6 +30,7 @@ from security_policies.package_reference import package_name, package_of, publis
 from security_policies.provider_catalog import BASE_VARS, CREDENTIAL_FILES, KEY_VARS, RC_FILES, assignments, provider_key, stored_credentials
 
 REPORT_VERSION = 1
+COLLECTOR_VERSION = "1.1.0"  # a new number for every change that goes to the computers: the central service counts computers by it
 MAX_FILES, MAX_BYTES = 5_000, 200_000_000  # of one component
 # Where things are, for each platform. A new platform is a new entry here; the rest of the file stays the same
 PLACES = {
@@ -454,7 +455,17 @@ def report(device: str, home: Path | None = None) -> dict:
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:  # one person's directory does not stop the others
                 accounts.append({"account": sha(h.name)[:12], "items": [], "sources": {"home": {"state": "failed", "reason": type(e).__name__}}, "standard": None})
         accounts.append(collect_shared(places, everybody))
-    return {"report_version": REPORT_VERSION, "device": device, "collected": now(), "platform": sys.platform, "accounts": accounts}
+    return {"report_version": REPORT_VERSION, "device": device, "collected": now(), "platform": sys.platform, "collector": myself(), "accounts": accounts}
+
+
+def myself() -> dict:
+    """Which collector this says it is. The central service compares the digest with the ones that an admin registered. A program that somebody put here can say anything, see docs/agent-security.md."""
+    file = Path(sys.argv[0])
+    try:
+        digest = hashlib.sha256(file.read_bytes()).hexdigest() if file.suffix == ".pyz" else ""
+    except OSError:
+        digest = ""
+    return {"version": COLLECTOR_VERSION, "digest": digest}
 
 
 # ---------- sending ----------
@@ -476,14 +487,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # the report goes to the address in the configuration and nowhere else
 
 
-def send(config: dict, data: dict) -> dict:
+def send(config: dict, data: dict, path: str = "/v1/reports") -> dict:
+    if config.get("client_certificate"):
+        raise ValueError("配置中写了 client_certificate。用 MDM 签发的证书代替设备凭证，现在只留了配置位置，还没有实现")
     body = canonical(data).encode()
-    r = urllib.request.Request(usable(config["server"]) + "/v1/reports", body, {"Content-Type": "application/json", "X-Device": config["device"], "X-Signature": signature(config["credential"], body)})
+    return post(config["server"], path, body, {"X-Device": config["device"], "X-Signature": signature(config["credential"], body)})
+
+
+def post(server: str, path: str, body: bytes, headers: dict) -> dict:
+    r = urllib.request.Request(usable(server) + path, body, {"Content-Type": "application/json", **headers})
     try:
         with urllib.request.build_opener(NoRedirect).open(r, timeout=60) as answer:
             return json.loads(answer.read(100_000))
     except urllib.error.HTTPError as e:
-        raise ValueError(f"服务拒绝了这份报告：HTTP {e.code} {e.read(300).decode('utf-8', 'replace')}") from None
+        raise ValueError(f"服务拒绝了请求：HTTP {e.code} {e.read(300).decode('utf-8', 'replace')}") from None
     except urllib.error.URLError as e:
         raise ValueError(f"连不上服务：{e.reason}") from None
 
@@ -497,6 +514,26 @@ def note(path: Path, data: dict) -> None:
     new.replace(path)
 
 
+def enroll(server: str, device: str, token: str, target: Path) -> None:
+    """Change an enrollment token for the credential of this computer, and keep it where only the daemon can read it."""
+    if target.exists():
+        raise ValueError(f"{target} 已经存在：这台设备登记过。凭证失效时先删除它，再用管理员重新生成的令牌登记")
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,95}", device):
+        raise ValueError("--device 写设备的序列号，和设备总表中的一样")
+    answer = post(server, "/v1/enroll", canonical({"device": device, "token": token.strip()}).encode(), {})
+    text = json.dumps({"device": answer["device"], "server": usable(server), "credential": answer["credential"]})
+    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def complain(config: dict, error: Exception) -> None:
+    """The report could not be made. Say so to the service, with the kind of the error only, so that this computer is not just silent."""
+    try:
+        send(config, {"device": config["device"], "at": now(), "error": type(error).__name__[:60], "collector": myself()}, "/v1/problems")
+    except (OSError, ValueError, KeyError):
+        pass  # then the service sees that nothing arrives
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="endpoint-collector", description="只读盘点这台电脑上的 AI 组件")
     p.add_argument("--config", type=Path, help="设备凭证文件，在中心服务登记这台设备时生成")
@@ -504,17 +541,28 @@ def main(argv: list[str] | None = None) -> int:
     what = p.add_mutually_exclusive_group(required=True)
     what.add_argument("--print", action="store_true", help="输出报告，不发送")
     what.add_argument("--send", action="store_true", help="签名后发送到配置文件中的服务")
+    what.add_argument("--enroll", metavar="SERVER", help="向这个中心服务登记，凭证写到 --config。登记令牌从标准输入读取")
+    p.add_argument("--device", help="和 --enroll 一起写：这台设备的序列号")
     p.add_argument("--status", type=Path, help="上报成功后，把时间和模型地址的主机名写进这个文件，供 MDM 读取")
     a = p.parse_args(argv)
     try:
         if a.status and not a.send:
             raise ValueError("--status 只和 --send 一起使用")
-        if a.send and not a.config:
-            raise ValueError("--send 需要 --config")
+        if (a.send or a.enroll) and not a.config:
+            raise ValueError("--send 和 --enroll 需要 --config")
+        if a.enroll:
+            enroll(a.enroll, a.device or "", sys.stdin.read(500), a.config)
+            print(f"已登记 {a.device}，凭证写到 {a.config}")
+            return 0
         config = json.loads(a.config.read_text("utf-8")) if a.config else {"device": "local"}
         if a.config and a.config.stat().st_mode & 0o077:
             raise ValueError(f"{a.config} 含有设备凭证，其他用户不能读取：chmod 600")
-        data = report(config["device"], a.home)
+        try:
+            data = report(config["device"], a.home)
+        except Exception as e:
+            if a.send:
+                complain(config, e)
+            raise
         print(json.dumps(send(config, data) if a.send else data, ensure_ascii=False, indent=None if a.send else 1))
         if a.status:
             note(a.status, data)

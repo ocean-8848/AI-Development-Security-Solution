@@ -82,6 +82,8 @@ MVP 能做到：
 uv run reviewer-directory add adm1 --name 管理员 --role admin --phone 13800000001                                          # 目录为空时，第一个人必须是 admin
 uv run reviewer-directory add sec1 --name 安全评审人 --role security --phone 13800000000 --by adm1                         # 之后增加和停用人员都要管理员登录
 uv run reviewer-directory add biz1 --name 业务部门负责人 --role business --phone 13800000002 --by adm1
+uv run reviewer-directory reset-passphrase <人员> --by adm1                                                                # 忘了口令：另一名管理员办理，本人输入新口令
+uv run reviewer-directory recover adm1                                                                                     # 第一个管理员忘了口令：用恢复码
 uv run reviewer-directory change-role <人员> --role <新角色> --by adm1                                                      # 调岗。新角色无权批准的事项立即失效
 uv run ai-asset-registry add examples/agent-card.yaml                                                                      # 登记，显示等级、理由和缺口。加 --by <申报人> 时本人登录
 uv run configuration-checks deployment samples/deploy/good --format json > deploy.json                                     # 另外三项必需检查用同样的方法
@@ -125,7 +127,11 @@ MVP 能做到：
 - 给出包名和版本，或者内容指纹，列出人、设备、安装时间、是否还在。没有上报的设备单独列为"未知"。结果可以输出为 JSON 或 CSV，交给工单系统。
 - 只有报告写明"这个位置读完了"，里面没有的组件才算已卸载。空清单、格式不对的条目和没有写到的位置都算"这次没有读到"，这台设备列为"不能确定"。
 - 默认不显示人名和设备编号。命令行加 `--names --by <人员>`，由安全人员登录后查看。读取令牌写明范围：覆盖率统计、受影响名单、是否含人名。每次查询写入审计日志：谁查的、查什么、有没有人名。
-- 登记设备、停用设备凭证、导入设备总数和生成读取令牌，都要管理员登录。
+- 查询条件可以是包名、精确版本、npm 和 PyPI 的版本范围，或者内容指纹。版本写成 `latest` 或不能比较的设备，列为"不能确定"。
+- 从一条通报开始一次处置，经结果出口通知每个人，再跟踪每台设备：已通知、已确认收到、新的上报里不再有、相关凭证已更换。"不再有"只由采集器的完整上报决定，人不能填。没有配置出口时输出清单，并写明没有送出。
+- 设备用登记令牌或批量登记口令换取自己的凭证。中心核对序列号在设备总表中，并且以前没有登记过。
+- 按版本统计采集器。分开列出从未上报、凭证失效、采集器报错和长期读不全，最后一种产生告警（UC-72）。没有登记过的采集器列为"来源未确认"，它的上报不能证明组件已经移除。
+- 登记设备、停用设备凭证、导入设备总数和生成读取令牌，都要管理员登录。每天更新设备总数可以用任务身份：管理员签发，只能运行这一条命令，有期限。
 - 编码规范是不是最新，由中心服务与批准的哈希比较，不看电脑自己的说法。
 - 从 Jamf Pro 的 API 或 CSV 读取设备总数，计算覆盖率，列出多久没有上报。
 - 给出 Jamf Pro 的下发示例：定时策略、扩展属性和 LaunchDaemon，见仓库的 `tools/deploy/jamf/README.md`。
@@ -143,6 +149,10 @@ uv run endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com
 uv run endpoint-inventory approved-standard <规范目录> --by <管理员>         # 批准一个版本的编码规范
 uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                 # 有没有、几台；不显示人名
 uv run endpoint-inventory affected npm:postmark-mcp@1.0.16 --names --by <安全人员> --format csv > 处置清单.csv
+uv run endpoint-inventory removal start "npm:postmark-mcp@>=1.0.0 <1.0.17" --by <安全人员>   # 开始一次处置
+uv run endpoint-inventory removal notify <处置编号> --by <安全人员>            # 通知每个人
+uv run endpoint-inventory removal show <处置编号>                           # 看进度
+uv run endpoint-inventory enrollment-batch issue <名称> --uses 500 --by <管理员>   # 批量登记口令，由 MDM 下发
 uv run endpoint-inventory reader <名称> --scope coverage --by <管理员>       # 给仪表盘的读取令牌
 uv run endpoint-inventory coverage --alert                              # 多久没有上报、覆盖率
 uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com --alert
@@ -155,10 +165,10 @@ ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console   # macOS�
 | 完整产品的能力 | 识别 AI 服务流量；与资产清单比对；按网址类别阻断；阻断页引导到批准工具 |
 | 怎样起作用 | 检查、生成。前提：由代理或 DNS 提供日志，由网关执行阻断 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；盘点终端上的本地模型运行工具；不读取费用报销记录，不找模型文件<br>[GOV-10](../chapters/02-ai-governance.md)：从代理、DNS、CSV 和出站日志中发现影子 AI，并与资产清单比对；由人运行命令，没有每月自动运行，也不检查某个月有没有做<br>[SCM-18](../chapters/11-ai-supply-chain.md)：按终端上报查出装有某个组件的人、设备和安装时间，列出不能确定的设备；不移除组件，不推送撤销，不定位服务器，不轮换凭证 |
+| 部分做到的控制 | [USE-08](../chapters/04-employee-ai-assistants.md)：输出未批准的域名；不执行阻断，也没有阻断页<br>[USE-12](../chapters/04-employee-ai-assistants.md)：汇总代理、DNS 和 CSV 日志；盘点终端上的本地模型运行工具；不读取费用报销记录，不找模型文件<br>[GOV-10](../chapters/02-ai-governance.md)：从代理、DNS、CSV 和出站日志中发现影子 AI，并与资产清单比对；由人运行命令，没有每月自动运行，也不检查某个月有没有做<br>[SCM-18](../chapters/11-ai-supply-chain.md)：按终端上报查出装有某个组件的人、设备和安装时间，列出不能确定的设备；通知每个人，按新的完整上报判断是否移除，并记录凭证有没有更换；不自己移除组件，不推送撤销，不定位服务器，不轮换凭证，不核实凭证是不是真的更换了 |
 | 设计参考 | CASB 的应用目录和日志导入 |
 | 验证 | 自动化测试 |
-| 局限 | 日志部分依赖代理；看不到手机和个人电脑。目录约 80 个常见服务，来自公开资料，没有逐条核实，要每月更新。采集器只支持 macOS，需要 Python 3.11；没有在真实的 Jamf 和 root 权限下验证。怎样把每台设备的凭证安全地送到设备，还没有自动的办法。浏览器扩展和 npm、Homebrew 包没有内容指纹；不采集项目的依赖锁文件和 `.env`；每个用户最多看 200 个项目。明文凭证只按固定的文件位置和格式识别，其他位置和环境变量中的凭证看不到。组件的指纹不含 `.git`；其中有会执行的 Hook 或配置时只作标记。采集器不以 root 运行时，读不到其他账号，这些账号列为"不能确定"。登记设备要逐台运行命令，没有批量登记。`expected-devices` 要有人登录，不能放进定时任务。遥测只检查字段的格式，设备把会话文字编码后放进工具名等字段时，看不出来。对账中只要有一个对不上的假名，没有记录的人就都是"不能确定"；要减少这种情况，先把网关的使用者登记为设备的使用人。Qwen、Windsurf 等客户端的配置位置需要核实。安装时间多数取自文件时间，可以被改写。设备的管理员能停用或伪造自己设备的上报。历史没有自动清理 |
+| 局限 | 日志部分依赖代理；看不到手机和个人电脑。目录约 80 个常见服务，来自公开资料，没有逐条核实，要每月更新。采集器只支持 macOS，需要 Python 3.11；没有在真实的 Jamf 和 root 权限下验证。批量登记口令在有效期内可以被人用来冒充另一台在册、还没有登记的设备。设备签名只证明持有凭证，不证明采集器没有被换掉；采集器的哈希由它自己报告，设备的管理员可以伪造。浏览器扩展和 npm、Homebrew 包没有内容指纹；不采集项目的依赖锁文件和 `.env`；每个用户最多看 200 个项目。明文凭证只按固定的文件位置和格式识别，其他位置和环境变量中的凭证看不到。组件的指纹不含 `.git`；其中有会执行的 Hook 或配置时只作标记。采集器不以 root 运行时，读不到其他账号，这些账号列为"不能确定"。用 MDM 签发的证书代替设备凭证，只留了配置位置。结果出口只给出数量，不给出每一条的状态，所以有别的结果没有送达时，通知也算没有送达。出口送到以后，程序不知道本人有没有看到。遥测只检查字段的格式，设备把会话文字编码后放进工具名等字段时，看不出来。对账中只要有一个对不上的假名，没有记录的人就都是"不能确定"；要减少这种情况，先把网关的使用者登记为设备的使用人。Qwen、Windsurf 等客户端的配置位置需要核实。安装时间多数取自文件时间，可以被改写。设备的管理员能停用或伪造自己设备的上报。历史没有自动清理 |
 | 引入的风险 | **记录员工的上网行为，涉及隐私。** 产品集中保存"谁在什么时间访问了什么"和"谁的电脑上装了什么"。超出安全用途时，它会变成员工监控。误判会让正常使用者被追责。 |
 | 实现难点 | **加密流量和个人设备看不到。** 新服务每天出现，目录总是落后。SaaS 内嵌的 AI 与原服务同一个域名。手机热点和个人电脑不经过公司网络。 |
 | 降低方法 | 启用前告知员工（USE-17）。报告默认只显示部门和服务，需要时再查个人。把发现当作需求信号，不当作处罚依据 |

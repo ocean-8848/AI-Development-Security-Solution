@@ -168,3 +168,8 @@
 # An audit that did not finish says nothing about the change. Somebody looks why, before many changes wait or are merged unread.
 - {id: UC-40, title: 合并请求的安全审计没有完成, severity: medium, type: match, group: [project, mr],
    where: {any: [{event: mr_audit, unfinished: true}, {event: mr_audit_error, last: true}, {event: pipeline_audit, conclusion: incomplete}]}}
+# UC-70 and UC-71: the ways past the login of a person. Both are normal work, and whoever takes over an account or a job uses them too.
+- {id: UC-70, title: 口令被重置，或者用了恢复码, severity: high, type: match, group: [user], where: {event: passphrase_reset}}
+- {id: UC-71, title: 任务身份在预期之外使用, severity: high, type: match, group: [task],
+   where: {any: [{event: task_identity_used, unexpected: {nonempty: true}}, {event: task_identity_refused}]}}
+- {id: UC-72, title: 终端盘点长期读不全, severity: medium, type: match, group: [device], where: {event: endpoint_unread}}

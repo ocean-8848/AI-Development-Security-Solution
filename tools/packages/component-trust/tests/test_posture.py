@@ -9,6 +9,7 @@ import pytest
 from component_trust import artifact_registry, model_file_scan
 from human_approval import reviewers
 from inspection_runtime.data_types import Severity
+from inspection_runtime.state_store import Audit
 from tool_testing.answers import approvals
 from tool_testing.places import TOOLS
 from tool_testing.replacing import replace_everywhere
@@ -126,6 +127,8 @@ def test_registry_rescan_revokes(tmp_path, staff, monkeypatch):
         return r
     replace_everywhere(monkeypatch, artifact_registry, "scan_path", stricter)
     assert artifact_registry.rescan()[0]["rules"] == ["C999"] and artifact_registry.listing()[0]["state"] == "revoked"
+    revoked, scan = [e for e in Audit().read() if e["event"] in ("registry_revoke", "registry_rescan")][-2:]
+    assert revoked["case"] == scan["scan"] and scan["scan"].startswith("SCAN-") and scan["revoked"] == 1, "UC-39 counts only what has no number"
 
 
 def test_registry_audience_limits_who_installs(tmp_path, staff):

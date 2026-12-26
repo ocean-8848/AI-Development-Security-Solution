@@ -19,6 +19,8 @@ def update(event: str, rules: tuple[str, ...], found: list[dict]) -> int:
             x, new = now[key], new + 1
             if event == "endpoint_silent":
                 emit("endpoint_silent", "shadow", device=x["device"], user=x["user"], severity=x["severity"], reason=x["subject"])
+            elif event == "endpoint_unread":
+                emit("endpoint_unread", "shadow", device=x["device"], user=x["user"], severity=x["severity"], reason=x["subject"])
             else:
                 emit("gateway_bypass", "shadow", device=x["device"], user=x["user"], rule=x["rule"], subject=x["subject"], severity=x["severity"])
     return new

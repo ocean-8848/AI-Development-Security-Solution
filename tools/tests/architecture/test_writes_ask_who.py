@@ -31,6 +31,8 @@ STOPS = {
     "ai_asset_registry.asset_intake.close_risk": "takes back an acceptance, the gap is open again",
     "component_trust.artifact_registry.revoke": "a component stops; the same version never comes back, and only rollback() puts an older one on a device",
     "decision_review.decision_records.drop_reviews": "discards what people who left began; the decision waits for somebody else",
+    "endpoint_inventory.device_registry.end_batch": "no more computers can join; only issue_batch() makes a new passphrase",
+    "human_approval.task_identity.revoke": "a job stops; only issue() gives it a new credential",
     "incident_response.alert_triage.lower": "takes back the leave to close alerts; only set_level() gives it",
 }
 # Nobody can ask at this place, and nothing is granted or resumed here. The value says why
@@ -39,7 +41,11 @@ NO_DECISION = {
     "action_verification.budget_ledger.reserve": "token of the agent, inside what a person granted", "action_verification.budget_ledger.submit": "token and one-time ticket",
     "action_verification.out_of_band.redeem": "one-time ticket of a released request", "nonhuman_identity.agent_identities.issue": "client secret",
     "endpoint_inventory.report_store.receive": "signature of the device", "endpoint_inventory.report_store.receive_events": "signature of the device",
+    "endpoint_inventory.device_registry.join": "a token that an admin made; the computer must be in the list and not have joined before",
+    "endpoint_inventory.collector_health.reported": "after the signature was checked", "endpoint_inventory.collector_health.failed": "after the signature was checked",
+    "endpoint_inventory.collector_health.refused": "keeps that a signature was wrong, and changes nothing else",
     "endpoint_inventory.device_registry.seen": "after the signature was checked", "human_approval.reviewers.authenticate": "this is the question",
+    "human_approval.reviewers.recover": "the code that only this admin has, once",
     # somebody asks for something, another person decides
     "action_verification.out_of_band.request": "a request", "ai_asset_registry.asset_intake.add": "a declaration, approve() decides",
     "ai_asset_registry.asset_intake.change": "a declaration; every change that matters ends the approval", "ai_asset_registry.asset_intake.record_check": "a result, the approver sees where it is from",

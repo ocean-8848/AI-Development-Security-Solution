@@ -60,7 +60,7 @@ flowchart TB
 
 MVP 能做到：
 
-- 40 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-40。
+- 43 条检测规则，对应 [15 章](../chapters/15-monitoring-detection-response.md)的 UC-01 至 UC-40 和 UC-70 至 UC-72。
 - 支持匹配、计数、去重计数、有序序列、突增、新值和日志中断。
 - 告警带证据和建议的剧本。重复运行不产生重复告警。
 - 事件缺少会话编号时，匹配类规则（例如 UC-03）仍然告警，对象写成"没有 session"。
@@ -197,7 +197,7 @@ uv run incident-response containment undo <处置编号> --by <安全人员>    
 | 部分做到的控制 | [DET-16](../chapters/15-monitoring-detection-response.md)：自动停止 Agent、吊销令牌、撤销仓库中的组件、停用模型和知识源，分别记录下达和确认生效的时间，必要步骤没有确认生效就不算止损；用户会话、设备上的组件、调度任务和提供方的密钥由人处理并填写回执，程序看不到这些对象，不核实，也不强制先止损再调查<br>[APP-17](../chapters/06-ai-applications-rag.md)：由安全人员启动下线剧本；没有告警自动触发<br>[MDL-18](../chapters/09-model-security.md)：停用模型并可撤销停用；回滚到旧版本是人工步骤<br>[DAT-15](../chapters/10-data-security-privacy.md)：由安全人员启动下线剧本；不评估影响，不跟踪通知时限<br>[SCM-18](../chapters/11-ai-supply-chain.md)：从内部仓库撤销并统计安装数；设备清理和凭证轮换由人工完成<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌并停用密钥库条目；不在提供方吊销 API Key<br>[IAM-15](../chapters/13-identity-access-secrets.md)：先停用库中的密钥并列出调查步骤；不在提供方吊销<br>[AUD-24](../chapters/14-ai-assisted-security-audit.md)：停止 Agent、断开代理连接并吊销令牌；没有测试后的清理步骤<br>[DET-02](../chapters/15-monitoring-detection-response.md)：提供吊销、停用和停止动作；没有上线前的可用性检查，不记录备份人员有没有实际操作过<br>[DET-15](../chapters/15-monitoring-detection-response.md)：停止 Agent 并保存相关日志；不保存会话上下文，不撤销操作和恢复数据 |
 | 设计参考 | CACAO；SOAR 的逐步审批 |
 | 验证 | 自动化测试 |
-| 局限 | UC-09、UC-11、UC-12、UC-15、UC-16、UC-19、UC-20、UC-22、UC-24、UC-25、UC-26、UC-30、UC-31、UC-32、UC-34、UC-35、UC-36、UC-37、UC-38、UC-39 和 UC-40 的告警没有建议的剧本，由人按第 15 章处理；只能停用 ADSS 管理的对象；自动步骤的核实只读 ADSS 自己的状态，看不到绕过它的调用；程序看不到的人工步骤是否真的生效由人确认，程序只记录说明；一台失联的主机上还有没有结束的调用时，处置一直停在"部分完成"，要先在那台主机上清理登记；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |
+| 局限 | UC-09、UC-11、UC-12、UC-15、UC-16、UC-19、UC-20、UC-22、UC-24、UC-25、UC-26、UC-30、UC-31、UC-32、UC-34、UC-35、UC-36、UC-37、UC-38、UC-39、UC-40、UC-70、UC-71 和 UC-72 的告警没有建议的剧本，由人按第 15 章处理；只能停用 ADSS 管理的对象；自动步骤的核实只读 ADSS 自己的状态，看不到绕过它的调用；程序看不到的人工步骤是否真的生效由人确认，程序只记录说明；一台失联的主机上还有没有结束的调用时，处置一直停在"部分完成"，要先在那台主机上清理登记；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |
 | 引入的风险 | **误止损造成业务中断；自己被用来拒绝服务。** 止损工具能停用全部 AI，权限极高。攻击者可以伪造告警，让它停掉正常业务。 |
 | 实现难点 | **不知道停掉一个对象会影响谁。** 依赖关系不完整，停一个身份可能停掉多个应用。外部平台的吊销接口不统一，部分只能人工完成。Agent 已经做出的操作不能全部撤回。 |
 | 降低方法 | 先显示计划和影响。自动动作只限可恢复的操作。停止开关不自动到期。每季度演练一次（建议值） |

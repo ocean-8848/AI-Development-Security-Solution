@@ -38,6 +38,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
     ok = [{"event": "decision", "time": at(5), "session": "n", "agent": "a", "trust": "T1", "risk": "R1", "action": "allow"},
           {"event": "egress", "time": at(5), "agent": "a", "host": "ok.com", "bytes_up": 100, "decision": "allow"},
           {"event": "rag_search", "time": at(4), "session": "n", "user": "u", "docs": ["d"], "data_level": "L2"}]
+    ok.append({"event": "task_identity_used", "component": "people", "time": at(3), "task": "nightly", "unexpected": []})
     assert event_detection.run(events=ok) == []
     cases = {
         "UC-01": [{"event": "decision", "time": at(1), "session": "s1", "trust": "T4", "risk": "R2", "action": "deny"}],
@@ -80,6 +81,9 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-38": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
         "UC-39": [{"event": "secret_disabled", "component": "secrets", "time": at(1), "secret": f"s{i}", "account": "501:zhang"} for i in range(5)],
         "UC-40": [{"event": "mr_audit", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "needs_person", "unfinished": True}],
+        "UC-70": [{"event": "passphrase_reset", "component": "people", "time": at(1), "user": "boss", "by": "boss", "how": "recovery_code"}],
+        "UC-71": [{"event": "task_identity_used", "component": "people", "time": at(1), "task": "nightly", "unexpected": ["机器"]}],
+        "UC-72": [{"event": "endpoint_unread", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "reason": "长期有位置没有读到"}],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

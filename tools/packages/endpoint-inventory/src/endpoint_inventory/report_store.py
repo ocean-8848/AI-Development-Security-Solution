@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, rows, sha, timestamp
 from inspection_runtime.tool_links import MissingTool
-from . import approved_standard, device_registry
+from . import approved_standard, collector_health, device_registry
 from .endpoint_collector import HOMES, fixed_sources
 from .other_tools import components
 
@@ -83,16 +83,21 @@ class Account(Strict):
     standard: Standard | None  # None: no home directory, or it was not read
 
 
+class Collector(Strict):
+    version: Annotated[str, Field(pattern=r"^[\w.-]{1,40}$")]
+    digest: Digest
+
+
 class Report(Strict):
     report_version: Literal[1]
     device: Text
     collected: Text
     platform: Annotated[str, Field(max_length=20)]
+    collector: Collector | None = None  # None: a collector from before 1.1.0
     accounts: Annotated[list[Account], Field(max_length=100)]
 
 
-class Refused(ValueError):
-    """The caller did not prove who it is. It learns nothing more than that."""
+Refused = device_registry.Refused
 
 
 def parse(raw: bytes, model):
@@ -108,6 +113,8 @@ def _proved(device: str, body: bytes, signature: str) -> None:
         raise ValueError("报告过大")
     if not device_registry.genuine(device, body, signature):
         emit("endpoint_refused", "shadow", device=printable(device, 96))
+        if device in device_registry.devices():
+            collector_health.refused(device)
         raise Refused("设备或签名无效")
 
 
@@ -148,8 +155,39 @@ def receive(device: str, body: bytes, signature: str) -> dict:
         gone += _accounts(con, device, r, unread, at)
         con.executemany("INSERT OR REPLACE INTO inventory_sources VALUES(?,?,?,'failed',?,?)", [(device, a, printable(k, 400), printable(why), at) for a, x in unread.items() for k, why in x.items()])
         emit("endpoint_report", "shadow", device=device, items=total, invalid=invalid, added=len(new), removed=gone, unread=sum(map(len, unread.values())), digest=sha(body))
+        collector_health.reported(device, r.collector.version if r.collector else "", r.collector.digest if r.collector else "", any(unread.values()))
         _announce(device, new)
     return {"items": total, "added": len(new), "removed": gone, "invalid": invalid}
+
+
+class Problem(Strict):
+    """The collector could not make its report. Only the kind of the error: its text can hold a path or a name."""
+    device: Text
+    at: Text
+    error: Annotated[str, Field(pattern=r"^\w{1,60}$")]
+    collector: Collector
+
+
+def receive_problem(device: str, body: bytes, signature: str) -> dict:
+    _proved(device, body, signature)
+    p = parse(body, Problem)
+    if p.device != device:
+        raise ValueError("报告中的设备和签名的设备不同")
+    if abs(time.time() - timestamp(p.at)) > SENT_WITHIN:
+        raise ValueError(f"发送时间和本机相差超过 {SENT_WITHIN // 60} 分钟")
+    collector_health.failed(device, p.collector.version, p.collector.digest, p.error)
+    return {"noted": True}
+
+
+class Joining(Strict):
+    device: Text
+    token: Annotated[str, Field(max_length=200)]
+
+
+def receive_joining(device: str, body: bytes, signature: str) -> dict:
+    """The one request without a signature: this computer has no credential yet. Its token is the proof."""
+    j = parse(body, Joining)
+    return device_registry.join(j.device, j.token)
 
 
 NOT_MENTIONED = "这次的报告没有提到"

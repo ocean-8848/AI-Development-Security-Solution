@@ -196,7 +196,7 @@ def test_a_pipe_and_a_large_directory_do_not_stop_it(person, monkeypatch):
 
 def test_one_file_runs_alone_and_is_the_same_every_time(person, tmp_path):
     a, b = tmp_path / "a.pyz", tmp_path / "b.pyz"
-    assert collector_package.build(a) == collector_package.build(b) and a.stat().st_size < 60_000
+    assert collector_package.build(a) == collector_package.build(b) and a.stat().st_size < 70_000
     before = {p: p.stat().st_mtime_ns for p in person.rglob("*")}
     r = subprocess.run([sys.executable, "-I", "-S", str(a), "--print", "--home", str(person)], capture_output=True, text=True, cwd=tmp_path, env={})
     assert r.returncode == 0, r.stderr

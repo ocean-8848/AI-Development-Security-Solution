@@ -17,13 +17,16 @@
 export ADSS_HOME=$PWD/demo-state
 uv sync                                                                                   # 装齐 20 个工具
 uv run component-trust scan samples/malicious/hidden-unicode --llm off                    # 有隐藏字符的 Skill：拒绝，退出码 2
+uv run reviewer-directory add me --name 我 --role admin --phone 010-1                     # 建第一个管理员：输入两次新口令（至少 12 个字符），记下恢复码
+uv run component-trust package refuse npm:demo-bad-mcp --reason 演示 --by me              # 禁用一个包：要登录，再输入一次口令
+uv run component-trust package lookup npm:demo-bad-mcp@1.0.0                              # 查它能不能装：禁用，退出码 2
 uv run ai-asset-registry add examples/agent-card.yaml                                     # 登记一个 Agent，得到编号 AI-AGT-0001 和还缺的检查
 uv run component-trust scan samples/benign/changelog --llm off --format json > demo-state/scan.json
 uv run ai-asset-registry record-check AI-AGT-0001 scan demo-state/scan.json               # 把检查结果记到这个 Agent 上
 uv run ai-asset-registry show AI-AGT-0001                                                 # 卡片、定级和检查结果
 ```
 
-看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多。
+第 4 行和第 5 行要在终端中输入口令，不能放进脚本。登录只在一条命令中有效，见[登录、退出和忘记口令](#登录退出和忘记口令)。看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多。
 
 ## 安装
 
@@ -69,6 +72,44 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 
 各工具使用同一个状态目录。一个工具只建自己的表。
 
+## 登录、退出和忘记口令
+
+命令写了 `--by <人员>` 时，本人在终端输入口令。
+
+| 问题 | 回答 |
+|---|---|
+| 登录多久过期 | 只在这一条命令中有效，命令结束就退出。Python 程序自己调用 `human_approval.reviewers.sign_in` 时，在这个进程中有效 1 小时，或者到 `sign_out` 为止 |
+| 怎样退出 | 不用退出。登录不写到磁盘，没有留下的会话 |
+| 谁登录过、谁被锁定 | `uv run reviewer-directory logins`。15 分钟内输错 5 次就锁定，最多 15 分钟后自动解除 |
+| 经 ssh 运行 | 加 `-t`：`ssh -t <主机> 'cd <目录> && uv run …'`。没有 `-t` 就没有终端，命令会停下来说明原因 |
+| 第一个管理员忘了口令 | `uv run reviewer-directory recover <编号>`，输入恢复码。恢复码在建第一个管理员时显示一次，库中只有摘要。用过一次就作废，并显示新的 |
+| 其他人忘了口令 | 由另一名管理员运行 `uv run reviewer-directory reset-passphrase <编号> --by <管理员>`，本人输入新口令 |
+| 恢复码丢了，或目录是旧版本建的 | 管理员本人运行 `uv run reviewer-directory recovery-code --by <编号>`，生成新的 |
+
+重置口令和使用恢复码都写审计日志，并产生告警 UC-70。只有一名管理员，又没有恢复码时，没有办法恢复。所以先建第二名管理员。
+
+### 没有人在场的定时任务
+
+| 任务 | 要不要身份 |
+|---|---|
+| `endpoint-inventory coverage --alert`、`endpoint-inventory reconcile --gateway <地址> --alert`、`incident-response detection run`、`content-protection intent purge`、导入网关日志、`python -m inspection_runtime.result_outlet send` | 不要，它们不登录 |
+| `endpoint-inventory expected-devices …`、`endpoint-inventory contacts …`、`endpoint-inventory enrollment-tokens …`、`python -m human_approval.result_retry` | 用任务身份 |
+| 批准、放行、恢复、签发身份和其他要登录的命令 | 必须由人办理，签发时就被拒绝 |
+
+任务身份只能运行签发时写明的那一条命令，参数也固定：
+
+```bash
+sudo -u <任务账号> -H uv run reviewer-directory task-identity issue nightly-devices --command "endpoint-inventory expected-devices /srv/mdm/devices.csv" --hours 18-19 --out /srv/keys/nightly-devices.json --by <管理员>
+endpoint-inventory expected-devices /srv/mdm/devices.csv --task-identity /srv/keys/nightly-devices.json   # 写进定时任务
+uv run reviewer-directory task-identity list                                                              # 到期时间、上次使用
+uv run reviewer-directory task-identity revoke nightly-devices --reason <原因>                            # 马上停用，不用登录
+```
+
+- 用运行任务的账号签发。凭证文件只有这个账号能读，也只有它能使用。`ADSS_HOME` 要和任务相同。
+- 时段按 UTC 写。在别的时段或别的机器上使用时，任务照常完成，同时产生告警 UC-71。命令、参数或账号不同时被拒绝，也产生 UC-71。
+- 默认 90 天到期，最多 180 天。到期前 14 天起，每次运行都提醒。签发的管理员停用或调岗后，它马上失效。
+- 每次使用都写审计日志。它挡不住同一账号下的其他程序，所以给任务一个单独的账号。
+
 ## 退出码和报错
 
 全部命令相同：
@@ -93,7 +134,7 @@ cp examples/result-outlet.yaml ~/result-outlet.yaml         # 先改成自己的
 export RESULT_OUTLET=$HOME/result-outlet.yaml
 uv run python -m inspection_runtime.result_outlet status   # 还没有送到的结果
 uv run python -m inspection_runtime.result_outlet send     # 补送；建议每 5 分钟运行一次
-uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修好后，重新发送被拒绝的结果；要本人登录
+uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修好后，重新发送被拒绝的结果；要本人登录，定时任务用 --task-identity <文件>
 ```
 
 - 每份结果写明谁检查的、对象、版本、发现、等级和建议的负责人。不含代码片段。
@@ -128,7 +169,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
 | K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_intake.py` |
-| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
+| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_health.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/removal_cases.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`endpoint_inventory/version_ranges.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
 | K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package` | `component_trust/__init__.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`component_trust/package_check.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
 | K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
@@ -273,6 +314,12 @@ uv run endpoint-inventory enroll <设备编号> --person <人员> --server https
 sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>            # 在员工的 Mac 上，由 MDM 运行
 uv run endpoint-inventory serve                                                             # 中心服务，默认只监听本机
 uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 几台有它，还在不在，几台不知道；加 --names --by <安全人员> 列出是谁
+uv run endpoint-inventory affected "npm:postmark-mcp@>=1.0.0 <1.0.17"                        # 版本范围：npm 的写法；PyPI 写 "pypi:<包名>>=1.0,<2.0"
+uv run endpoint-inventory removal start "npm:postmark-mcp@<1.0.17" --by <安全人员>            # 从通报开始一次处置，得到编号
+uv run endpoint-inventory removal notify <处置编号> --by <安全人员>                           # 通知每个人；没有配置结果出口时输出清单，并说明没有送出
+uv run endpoint-inventory removal show <处置编号>                                            # 进度：仍在、不能确定、新的上报里不再有、凭证
+uv run endpoint-inventory removal export <处置编号> --by <安全人员> --out <文件>              # 导出还没有完成的设备
+uv run endpoint-inventory contacts <CSV> --by <管理员>                                       # 人员代号对应的邮箱或工单受理人
 uv run endpoint-inventory approved-standard <规范目录> --by <管理员>                          # 批准一个版本的编码规范，中心服务用它判断是不是最新
 uv run endpoint-inventory coverage
 uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
@@ -611,8 +658,8 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 变化 | 受影响的部署 | 怎样改 |
 |---|---|---|
 | `--by` 必填，并在终端输入口令：`component-trust package refuse …`、`component-trust package accept …`、`component-trust registry rollback …`、`endpoint-inventory enroll …`、`endpoint-inventory revoke-device …`、`endpoint-inventory expected-devices …`、`endpoint-inventory reader …` | 调用这些命令的脚本 | 由有权限的人在终端运行，加上 `--by <人员>` |
-| `endpoint-inventory expected-devices …` 要管理员登录 | 每天自动导入设备总表的定时任务 | 改为管理员定期办理。没有无人值守的办法；不更新时，新设备不在覆盖率的总数中 |
-| 人员目录不为空时要登录：`component-trust registry install …`、`content-protection retrieval load …`（登记数据源、增加成员组时）、`content-protection sensitive-data register …` 和 `content-protection sensitive-data register-table …`（替换已登记的内容时）、`credential-management put …`、`credential-management rollback …`、`credential-management confirm-revocation …`、`credential-management purge-tenant …`、`decision-review define …`、`development-review merge-request setup …` 的 `--apply` 和 `--undo`、`endpoint-inventory assign …`、`nonhuman-identity agent create …`、`nonhuman-identity offboarding add-task …`、`phishing-response drill …` | 没有写 `--by` 的脚本和定时任务 | 加 `--by <人员>`，由本人在终端输入口令。人员目录为空时不用登录，但要有人在终端前运行 |
+| `endpoint-inventory expected-devices …` 要管理员登录 | 每天自动导入设备总表的定时任务 | 改用任务身份，见[没有人在场的定时任务](#没有人在场的定时任务)。它只更新总表，不能登记或停用设备。不更新时，新设备不在覆盖率的总数中 |
+| 人员目录不为空时要登录：`component-trust registry install …`、`content-protection retrieval load …`（登记数据源、增加成员组时）、`content-protection sensitive-data register …` 和 `content-protection sensitive-data register-table …`（替换已登记的内容时）、`credential-management put …`、`credential-management rollback …`、`credential-management confirm-revocation …`、`credential-management purge-tenant …`、`decision-review define …`、`development-review merge-request setup …` 的 `--apply` 和 `--undo`、`endpoint-inventory assign …`、`nonhuman-identity agent create …`、`nonhuman-identity offboarding add-task …`、`phishing-response drill …` | 没有写 `--by` 的脚本和定时任务 | 加 `--by <人员>`，由本人在终端输入口令。人员目录为空时不用登录，但要有人在终端前运行。这些命令不能交给任务身份 |
 | `endpoint-inventory retest …` 的复核人要在人员目录中，并登录 | 用任意名字复测的做法 | 先用 `reviewer-directory add …` 登记复核人 |
 | `component-trust package accept …` 必须写 `--days`，最多 90 天；放行一份需要评审的内容时，还要写 `--digest` | 长期放行的包 | 按 `component-trust package check …` 给出的哈希重新放行，到期前再看一次 |
 | `component-trust registry revoke …` 只移除组件，不再装回旧版本 | 用撤销代替回滚的做法；升级前已经回滚、还没有同步的设备 | 停用用 `revoke`，装回旧版本用 `component-trust registry rollback …`。没有同步的设备重新安装一次 |
@@ -627,14 +674,16 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `endpoint-inventory affected …` 和 `endpoint-inventory coverage …` 默认不含人名、设备编号和位置 | 读取这些列的脚本 | 命令加 `--names --by <安全人员>`；接口的令牌加范围 `names` |
 | `/v1/telemetry` 的每一批必须写 `batch` 和 `sent`。发送时间相差 10 分钟以上时拒绝；7 天以前的事件不保存；不认识的字段丢弃并计数 | 自己写的上报程序 | 每批用一个新的 `batch`，重发时不变；校准设备的时钟 |
 | 旧的中心服务不认识新采集器的报告，会拒绝其中一部分；旧采集器没有写到的位置算"这次没有读到" | 已经下发的采集器 | 先升级中心服务，再下发新采集器。换完之前，这些设备列为"不能确定" |
+| `endpoint-inventory affected …` 在没有登记任何设备时返回 3，以前是 1；版本不能比较的设备列为"不确定"，以前列为"仍在" | 读取退出码或 `state` 的脚本 | 3 按"没有做完"处理。版本可以写范围，例如 `"npm:postmark-mcp@>=1.0.0 <1.0.17"`；`npm:x@latest` 不再接受 |
+| 采集器 1.1.0 上报自己的版本和哈希。登记过采集器以后，来自其他采集器的上报列为"来源未确认"，不能证明组件已经移除 | 已经下发的采集器 | 先升级中心服务，再下发新采集器。1.1.0 以前的采集器不能登记，所以等大多数设备升级以后，再运行 `endpoint-inventory approved-collector <文件> --by <管理员>`；之后没有升级的设备列为"不能确定" |
 | 编码规范是不是最新，与中心登记的批准版本比较 | `endpoint-inventory coverage …` 的使用者 | 用 `endpoint-inventory approved-standard <规范目录> --by <管理员>` 登记一次 |
 
 **定时任务和配置**
 
 | 变化 | 受影响的部署 | 怎样改 |
 |---|---|---|
-| 没有人登录时，新的或改过的知识库文档进隔离区；权限同步只减少读者，不增加 | 每晚自动导入知识库的任务 | 安排人用 `content-protection retrieval release-batch …` 放行 |
-| 结果出口的配置要写绝对路径，放在被检查的仓库之外，不能让所有用户都可写；默认不发往内网和本机 | 设置了 `RESULT_OUTLET` 的电脑和流水线 | 移动文件；内网接收端写进 `internal_hosts`。重新发送被拒绝的结果改用 `python -m human_approval.result_retry --by <人员>` |
+| 没有人登录时，新的或改过的知识库文档进隔离区；权限同步只减少读者，不增加 | 每晚自动导入知识库的任务 | 安排人用 `content-protection retrieval release-batch …` 放行。这一步不能交给任务身份：放行要由人看过内容。导入本身照常定时运行 |
+| 结果出口的配置要写绝对路径，放在被检查的仓库之外，不能让所有用户都可写；默认不发往内网和本机 | 设置了 `RESULT_OUTLET` 的电脑和流水线 | 移动文件；内网接收端写进 `internal_hosts`。重新发送被拒绝的结果改用 `python -m human_approval.result_retry --by <人员>`，定时任务用任务身份 |
 | 编码规范的 `needs` 规则，Python 必须写 `module` | 有自己的规范文件的企业 | 每条规则加上模块名，例子在 `examples/company-standard/rules.yaml` |
 | `component-trust package lookup …` 没有写 `--digest` 时，不会回答"通过" | 自己写的安装检查 | 传入将要安装的文件的 SHA-256 |
 | 门禁模式下，没有完成的审计写成失败 | 用 `gate` 模式、没有配置模型的合并请求审计 | 配置模型；急需合并时由安全人员运行 `development-review merge-request accept-gaps …` |

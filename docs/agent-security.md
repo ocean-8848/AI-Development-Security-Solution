@@ -45,30 +45,79 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 本节的部分已经实现。没有在真实的 MDM 上验证。
 
-1. 生成采集器：`endpoint-inventory collector-package --out endpoint-collector.pyz`。它是一个文件，只读，不装依赖。
-2. 登记每台设备：`endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>`。得到的文件含设备凭证，只发给这一台设备，发送后删除。
+1. 生成采集器：`endpoint-inventory collector-package --out endpoint-collector.pyz`。它是一个文件，只读，不装依赖。再登记它：`endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>`。
+2. 登记每台设备。设备多时，让设备用登记口令自己登记，步骤见下面的"用 Jamf Pro 下发"。只有几台时逐台运行：`endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>`。得到的文件含设备凭证，只发给这一台设备，发送后删除。
 3. 用 MDM 下发采集器并定时运行。做法见下面的"用 Jamf Pro 下发"。读取其他应用的数据可能要在 MDM 中给"完全磁盘访问权限"。没有读到的位置写进报告。
 4. 启动中心服务：`endpoint-inventory serve`。对外监听必须有证书。
 5. 导入设备总数，作为覆盖率的分母。二选一：
-   - Jamf Pro：设置 `JAMF_CLIENT_ID` 和 `JAMF_CLIENT_SECRET`，运行 `endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com --by <管理员>`。设备编号是序列号，所以第 2 步也用序列号登记。API 客户端只给 Read Computers 权限。
+   - Jamf Pro：设置 `JAMF_CLIENT_ID` 和 `JAMF_CLIENT_SECRET`，运行 `endpoint-inventory expected-devices --jamf https://<公司>.jamfcloud.com --by <管理员>`。设备编号是序列号，所以第 2 步也用序列号登记。让设备自己登记时，先做这一步：只有总表中的设备能登记。API 客户端只给 Read Computers 权限。
    - 其他 MDM：导出含 `device` 和 `person` 列的 CSV，运行 `endpoint-inventory expected-devices <文件> --by <管理员>`。
 6. 批准一个版本的编码规范：`endpoint-inventory approved-standard <规范目录> --by <管理员>`。没有批准过时，`coverage` 写"不能判断"，不写"最新"。
-7. 每天运行 `coverage --alert`、`reconcile --gateway <地址> --alert`，再运行 `incident-response detection run`。
+7. 每天运行 `endpoint-inventory expected-devices … --task-identity <文件>`、`coverage --alert`、`reconcile --gateway <地址> --alert`，再运行 `incident-response detection run`。
 
-收到公告时，运行 `endpoint-inventory affected <包名@版本或内容指纹>`：
+### 收到投毒通报以后
+
+第 1 步，查谁受影响：`endpoint-inventory affected <条件>`。
+
+| 条件 | 写法 |
+|---|---|
+| 全部版本 | `npm:postmark-mcp` |
+| 一个版本 | `npm:postmark-mcp@1.0.16` |
+| npm 的范围 | `"npm:postmark-mcp@^1.0.0"`、`"npm:postmark-mcp@>=1.0.0 <1.0.17"`，也可以用 `~` 和 `\|\|` |
+| PyPI 的范围 | `"pypi:<包名>>=1.0,<2.0"`、`"pypi:<包名>~=1.4"`、`"pypi:<包名>==1.4.2"` |
+| 内容指纹 | 至少 12 位十六进制 |
 
 | 状态 | 意思 |
 |---|---|
 | 仍在 | 最近的报告中有它 |
 | 已移除 | 后来的报告读到了同一个位置，其中没有它 |
-| 不确定 | 那个位置这次没有读到，或者设备超过 48 小时没有上报。空清单、格式不对的条目和报告中没有写到的位置都算没有读到 |
+| 不确定 | 版本写成 `latest`、没有写版本，或者版本号不能比较；那个位置这次没有读到；上报来自没有登记的采集器；或者设备超过 48 小时没有上报。空清单、格式不对的条目和报告中没有写到的位置都算没有读到 |
 | 未知 | 这台设备的情况不能确定，需要补查 |
+
+退出码：确认有受影响的设备是 2；只有不能确定的是 1；全部设备都完整上报、都没有是 0；没有登记任何设备是 3，并写出下一步。
+
+第 2 步，开始一次处置并通知：
+
+1. 导入对照表：`endpoint-inventory contacts <CSV> --by <管理员>`。列是 `person` 和 `contact`，后者写邮箱或工单受理人。
+2. `endpoint-inventory removal start <条件> --by <安全人员>`，得到处置编号。要每个人做什么，用 `--todo` 写。
+3. `endpoint-inventory removal notify <编号> --by <安全人员>`。它经结果出口送出，每台设备一条：谁、哪台设备、装了什么、要做什么。出口的配置见 [`tools/README.md`](../tools/README.md) 的"把结果送到公司的系统"。没有配置出口时，它输出清单，并写明没有送出。
+
+第 3 步，跟踪到全部完成。`endpoint-inventory removal show <编号>` 看进度，`endpoint-inventory removal export <编号> --by <安全人员>` 导出还没有完成的设备。
+
+| 状态 | 由谁决定 |
+|---|---|
+| 已通知 | 出口确认送达后由程序写；由人转发时，用 `removal mark <编号> notified <设备> --by <安全人员>` 填 |
+| 已确认收到 | 安全人员填：`acknowledged` |
+| 新的上报里不再有 | 只由采集器决定，人不能填。处置开始以后要有一次完整的上报，并且每个位置都读到了 |
+| 相关凭证已更换 | 安全人员填：`credentials-changed`，或 `credentials-not-needed`。更换以后又发现了这个组件，就要再换一次 |
+
+组件在处置开始以前就已移除的设备也在名单中：它读过的凭证同样要更换。
 
 默认不显示人名、设备编号和位置。处置时加 `--names --by <安全人员>`，本人登录后才列出。
 
 `--format csv` 是处置清单。`--format json` 使用检查结果的通用格式。其他系统用 `GET /v1/affected?ref=…` 和 `GET /v1/coverage` 读取，令牌由 `endpoint-inventory reader <名称> --scope <范围> --by <管理员>` 生成。范围可以写多次：`coverage` 是覆盖率统计，`affected` 是受影响名单，`names` 表示包含人名和设备编号。旧版本生成的令牌没有范围，要重新生成。每次读取都写入审计日志：谁、查什么、有没有人名。
 
 只采集组件、配置和密钥的变量名，以及明文凭证的类型和位置，不采集它的值。不采集会话、提示和文件正文。启用前按 USE-17 告知员工。
+
+### 上报能证明什么
+
+- 设备签名只证明发送者持有这台设备的凭证。它不证明采集器没有被换掉。
+- 上报带有采集器的版本和它自己的哈希。中心只认登记过的哈希，其他的列为"来源未确认"。这些设备的上报照常保存，但不能证明某个组件不在，也不能让处置显示"新的上报里不再有"。
+- 哈希由采集器自己计算。设备的管理员能读到凭证，也能发送假的哈希。所以这个办法能发现旧版本、损坏和随意改动，不能发现有意的伪造。要防有意的伪造，靠 MDM 不给员工管理员权限，并核对设备的完整性。
+- 中心没有登记过任何采集器时，不能核对来源，`coverage` 会写明。
+
+### 采集失败在哪里看
+
+`endpoint-inventory coverage` 分开列出原因：
+
+| 原因 | 怎样判断 | 怎样处理 |
+|---|---|---|
+| 从来没有上报 | 在总表中，没有收到过报告 | 查 MDM 策略有没有运行 |
+| 凭证失效 | 收到这个设备编号的请求，签名不对。也可能是别人冒用编号 | 重新登记这台设备 |
+| 采集器报错 | 采集器上报了错误的类型，不含路径和文字 | 在那台电脑上用 `--print` 运行一次 |
+| 停止上报 | 超过 48 小时没有报告 | 查设备是否在用 |
+| 长期有位置没有读到 | 连续 3 次上报都有。次数用 `--unread-times <N>` 改，加 `--alert` 时产生告警 UC-72 | 多数是没有"完全磁盘访问权限" |
+| 采集器来源未确认 | 哈希没有登记 | 升级采集器 |
 
 ### 用 Jamf Pro 下发
 
@@ -82,7 +131,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 | `origin` | `managed`：已安装公司的规则文件；`example`：没有安装，Hook 用自带的示例 |
 | `places` | 三个位置（`claude`、`hook`、`codex`）的状态：`current`、`missing`、`changed`、`overridden`。采集器另有 `unreadable`，并附每个位置的 `version` 和 `digest` |
 
-采集器不解析规则，只比较版本和负责人。文字被改动而版本没有改时，它仍报 `current`。要确认文字，在那台电脑上运行上面的命令。员工变量 `ADSS_STANDARD` 指定的文件，采集器看不到。
+采集器不判断内容对不对，只上报每个位置的哈希，状态写 `installed`。中心服务与批准的哈希比较，得出 `current`、`outdated` 或 `changed`。所以文字被改动而版本没有改时，也能发现。员工变量 `ADSS_STANDARD` 指定的文件，采集器看不到。
 
 ## 可运行范围：K02 离线批次
 

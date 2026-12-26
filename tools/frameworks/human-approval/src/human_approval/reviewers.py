@@ -17,10 +17,12 @@ ROLES = {"admin", "security", "reviewer", "finance", "helpdesk", "business", "em
 SCHEMA = """CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,
  active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS recovery_codes(person TEXT PRIMARY KEY, salt BLOB, hash BLOB, made REAL);
 CREATE TABLE IF NOT EXISTS owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item));"""
 EXCEPTION_DAYS = 30
 EXCEPTION_ROLES = ("security", "admin")
 LOGIN_SECONDS = 3600
+LOCK_SECONDS, LOCK_FAILURES = 900, 5
 _logins: dict[tuple[str, str], float] = {}  # (state directory, person) → end of the login. It lives in this process only and is written nowhere
 
 
@@ -47,9 +49,12 @@ def logged_in(pid: str | None) -> bool:
     return _logins.get((str(home()), pid or ""), 0) > time.time()
 
 
-def require(by: str | None, what: str, *roles: str) -> dict:
+def require(by: str | None, what: str, *roles: str, job: Callable[[str], bool] | None = None) -> dict:
     """The caller of a step that not everybody may do: logged in here, and in one of these roles. A name alone proves nothing, everybody can write one.
-    The step itself asks, not only its command: code can call it without the command."""
+    The step itself asks, not only its command: code can call it without the command.
+    `job`: only for a step that may run without a person. It tells whether this process proved to be the job that an admin allowed exactly this step, see task_identity.running()."""
+    if job and by and job(by):
+        return {"id": by, "role": "task"}
     person = _listed(by, what, *roles)
     if not logged_in(by):
         raise PeopleError(f"{what}：{by} 没有在这里登录。只写人员编号不能证明是本人")
@@ -97,7 +102,7 @@ def sign_in(pid: str, passphrase: str) -> dict:
     """Check the passphrase and remember in this process who is here. Not for a service that many people use: there, everybody would be this person."""
     person = authenticate(pid, passphrase)
     if not person:
-        raise PeopleError("口令错误，或账号已锁定")
+        raise PeopleError("口令错误，或账号已锁定（15 分钟内错 5 次，过后自动解除）。忘了口令时：admin 用 reviewer-directory recover <编号>，其他人由 admin 运行 reviewer-directory reset-passphrase <编号> --by <admin>")
     _enter_login(pid)
     return person
 
@@ -112,8 +117,8 @@ def sign_out() -> None:
     _logins.clear()
 
 
-def add(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "", by: str = "") -> None:
-    """`by`: the admin who does it. Only the first person needs none, and that one is an admin."""
+def add(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "", by: str = "") -> str:
+    """`by`: the admin who does it. Only the first person needs none, and that one is an admin. Returns the recovery code of the first person, else "". It is shown once."""
     with db(SCHEMA) as c:
         if first := not c.execute("SELECT 1 FROM people").fetchone():
             if role != "admin":
@@ -121,16 +126,19 @@ def add(pid: str, name: str, role: str, phone: str, passphrase: str, manager: st
         else:
             require(by, "增加人员", "admin")
         _enter(pid, name, role, phone, passphrase, manager)
+        code = _new_code(c, pid) if first else ""
     if first:  # who opens the directory has just chosen this passphrase here
         _enter_login(pid)
+    return code
 
 
 def _enter(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "") -> None:
     """Write the entry. add() decides whether that is allowed."""
     if role not in ROLES:
         raise PeopleError(f"角色必须是：{'、'.join(sorted(ROLES))}")
-    if len(passphrase) < 12:
-        raise PeopleError("口令至少 12 个字符")
+    if ":" in pid:
+        raise PeopleError("人员编号不能含冒号：task: 和 agent: 开头的是程序，不是人")
+    _long_enough(passphrase)
     salt = secrets.token_bytes(16)
     with db(SCHEMA) as c:
         if c.execute("SELECT 1 FROM people WHERE id=?", (pid,)).fetchone():
@@ -138,6 +146,78 @@ def _enter(pid: str, name: str, role: str, phone: str, passphrase: str, manager:
         c.execute("INSERT INTO people(id,name,role,phone,manager,salt,hash) VALUES(?,?,?,?,?,?,?)",
                   (pid, name, role, phone, manager, salt, _hash(passphrase, salt)))
     emit("person_added", "people", user=pid, role=role)
+
+
+def _long_enough(passphrase: str) -> None:
+    if len(passphrase) < 12:
+        raise PeopleError("口令至少 12 个字符")
+
+
+# ---------- a passphrase that is forgotten ----------
+
+def _new_code(c, pid: str) -> str:
+    """128 bits, in groups that a person can copy to paper. Only its hash is kept, and the code before it stops working."""
+    code, salt = secrets.token_hex(16), secrets.token_bytes(16)
+    c.execute("INSERT OR REPLACE INTO recovery_codes VALUES(?,?,?,?)", (pid, salt, _hash(code, salt), time.time()))
+    return "-".join(code[i:i + 4] for i in range(0, 32, 4))
+
+
+def _change(c, pid: str, passphrase: str) -> None:
+    salt = secrets.token_bytes(16)
+    c.execute("UPDATE people SET salt=?, hash=? WHERE id=?", (salt, _hash(passphrase, salt), pid))
+    c.execute("DELETE FROM login_failures WHERE person IN (?,?)", (pid, f"recovery:{pid}"))
+    _logins.pop((str(home()), pid), None)
+
+
+def recovery_code(by: str) -> str:
+    """A new code for this admin, for example because the paper is lost or the directory is from a version without codes."""
+    require(by, "生成恢复码", "admin")
+    with db(SCHEMA) as c:
+        code = _new_code(c, by)
+    emit("recovery_code_made", "people", user=by)
+    return code
+
+
+def recover(pid: str, code: str, passphrase: str) -> str:
+    """An admin who forgot the passphrase proves with the code who they are. The code works once; returns the next one. Wrong codes lock this way, and not the login."""
+    _long_enough(passphrase)
+    typed, key = "".join(x for x in code.lower() if x in "0123456789abcdef"), f"recovery:{pid}"
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT r.salt, r.hash FROM recovery_codes r JOIN people p ON p.id=r.person WHERE p.id=? AND p.active=1 AND p.role='admin'", (pid,)).fetchone()
+        salt, want = (r["salt"], r["hash"]) if r else (b"0" * 16, b"")
+        if ok := hmac.compare_digest(_hash(typed, salt), want) and not _locked(c, key):
+            _change(c, pid, passphrase)
+            following = _new_code(c, pid)
+        else:
+            c.execute("INSERT INTO login_failures VALUES(?,?)", (key, time.time()))
+    if not ok:
+        emit("login_failed", "people", user=pid, how="recovery_code")
+        raise PeopleError("恢复码不对、已经用过，或 15 分钟内错了 5 次。只有在职的 admin 有恢复码；其他人由一名 admin 运行 reviewer-directory reset-passphrase <人员> --by <admin>")
+    emit("passphrase_reset", "people", user=pid, by=pid, how="recovery_code", severity="high", account=account())
+    return following
+
+
+def reset_passphrase(pid: str, passphrase: str, by: str) -> None:
+    """Another admin lets a person choose a new passphrase. The recovery code of this person ends too: whoever had the old secrets has nothing left."""
+    require(by, "重置口令", "admin")
+    if by == pid:
+        raise PeopleError("不能重置自己的口令。忘了时用恢复码：reviewer-directory recover <自己的编号>；或由另一名 admin 办理")
+    _long_enough(passphrase)
+    get(pid)
+    with db(SCHEMA) as c:
+        _change(c, pid, passphrase)
+        c.execute("DELETE FROM recovery_codes WHERE person=?", (pid,))
+    emit("passphrase_reset", "people", user=pid, by=by, how="admin", severity="medium", account=account())
+
+
+def _locked(c, key: str) -> bool:
+    return c.execute("SELECT count(*) FROM login_failures WHERE person=? AND at>?", (key, time.time() - LOCK_SECONDS)).fetchone()[0] >= LOCK_FAILURES
+
+
+def locked() -> list[str]:
+    """Who cannot log in now because of wrong passphrases."""
+    with db(SCHEMA) as c:
+        return [r[0] for r in c.execute("SELECT person FROM login_failures WHERE at>? GROUP BY person HAVING count(*)>=? ORDER BY person", (time.time() - LOCK_SECONDS, LOCK_FAILURES))]
 
 
 def get(pid: str) -> dict:
@@ -238,10 +318,9 @@ def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, re
 def authenticate(pid: str, passphrase: str) -> dict | None:
     """Five failures in 15 minutes lock the account for that window."""
     with db(SCHEMA) as c:
-        fails = c.execute("SELECT count(*) FROM login_failures WHERE person=? AND at>?", (pid, time.time() - 900)).fetchone()[0]
         r = c.execute("SELECT * FROM people WHERE id=? AND active=1", (pid,)).fetchone()
         salt, want = (r["salt"], r["hash"]) if r else (b"0" * 16, b"")
-        ok = hmac.compare_digest(_hash(passphrase, salt), want) and fails < 5
+        ok = hmac.compare_digest(_hash(passphrase, salt), want) and not _locked(c, pid)
         if not ok:
             c.execute("INSERT INTO login_failures VALUES(?,?)", (pid, time.time()))
     if not ok:
@@ -281,8 +360,10 @@ def record_approval(kind: str, subject: str, person: str, component: str, **fiel
 def login(pid: str) -> dict:
     """Log a person in at the terminal. An agent's shell has no terminal and no passphrase."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
-        raise PeopleError("这一步必须由本人在终端中完成")
-    return sign_in(pid, getpass.getpass(f"{pid} 的口令："))
+        raise PeopleError("这一步必须由本人在终端中完成。经 ssh 运行时写 ssh -t。没有人在场的定时任务，看 reviewer-directory task-identity list 中能不能交给任务身份")
+    person = sign_in(pid, getpass.getpass(f"{pid} 的口令："))
+    emit("login", "people", user=pid, account=account())
+    return person
 
 
 def by_option(p) -> None:
