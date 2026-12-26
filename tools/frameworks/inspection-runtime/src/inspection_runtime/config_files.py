@@ -18,7 +18,7 @@ def where(e: yaml.YAMLError) -> str:
 
 
 def broken(e: yaml.YAMLError, file: object) -> str:
-    return f"{file}{where(e)}：不是合法的 YAML（{getattr(e, 'problem', None) or type(e).__name__}）。检查这一行和上一行的缩进、引号和括号，改好后重新运行"
+    return f"{file}{where(e)}：不是合法的 YAML（{getattr(e, 'problem', None) or type(e) is yaml.YAMLError and str(e) or type(e).__name__}）。检查这一行和上一行的缩进、引号和括号，改好后重新运行"
 
 
 @contextmanager
@@ -78,7 +78,7 @@ def _bounded(root: yaml.Node) -> None:
             return size[id(n)]
         size[id(n)] = 0  # in progress
         parts = [x for pair in n.value for x in pair] if isinstance(n, yaml.MappingNode) else n.value if isinstance(n, yaml.SequenceNode) else ()
-        size[id(n)] = total = 1 + sum(map(count, parts))
+        size[id(n)] = total = 1 + sum(map(count, parts)) + (len(n.value) // 100 if isinstance(n, yaml.ScalarNode) else 0)  # a long text that is repeated is large as well
         if total > MAX_NODES:
             raise yaml.YAMLError("别名展开后过大")
         return total
@@ -114,6 +114,20 @@ def documents(text: str, bounded: bool = True) -> list[dict]:
     return [d for d in out if isinstance(d, dict)]
 
 
+def _one(text: str) -> object:
+    """yaml.safe_load() with the same limits: a short file whose aliases repeat each other would keep a tool busy for ever."""
+    loader = yaml.SafeLoader(text)
+    try:
+        if (node := loader.get_single_node()) is None:
+            return None
+        _bounded(node)
+        return loader.construct_document(node)
+    except RecursionError:
+        raise yaml.YAMLError("嵌套过深") from None
+    finally:
+        loader.dispose()
+
+
 def mapping(path: Path | str) -> dict:
     """A YAML file that consists of `key: value`."""
     with naming(path):
@@ -123,7 +137,7 @@ def mapping(path: Path | str) -> dict:
 def mapping_of(text: str, path: Path | str) -> dict:
     """The same for text that is a part of a file."""
     with naming(path):
-        d = yaml.safe_load(text)
+        d = _one(text)
         if not isinstance(d, dict):
             raise ValueError(f"{path}：{'是空文件' if d is None else '最外层不是“键: 值”'}。对照 tools/examples/ 中的同类文件修改")
         return d
