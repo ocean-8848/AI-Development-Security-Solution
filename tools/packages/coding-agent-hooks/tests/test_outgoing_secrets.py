@@ -42,6 +42,12 @@ def refused(command, cwd, *places):
     return d[1]
 
 
+def step_by_step(command, cwd):
+    """A question with the finding, that says to run the steps one by one."""
+    d = ask(command, cwd)
+    assert d and d[0] == "ask" and "SEC-github_token" in d[1] and "逐条执行" in d[1] and KEY not in d[1], (command, d)
+
+
 # ---------- commit ----------
 
 def test_a_staged_secret_is_refused(repo):
@@ -139,8 +145,10 @@ def test_only_the_branch_that_is_pushed(repo):
     git(repo, "commit", "-qam", "two"), git(repo, "checkout", "-q", "main")
     for fine in ("git push", "git push origin main", "git push origin --delete old", "git push origin :topic", "git push --dry-run origin topic"):
         assert ask(fine, repo) is None, fine
-    for bad in ("git push origin topic", "git push origin +topic:main", "git checkout topic && git push", "git merge topic && git push", "git push --all origin"):
+    for bad in ("git push origin topic", "git push origin +topic:main", "git push --all origin"):
         refused(bad, repo, "app.py:1")
+    for unsure in ("git checkout topic && git push", "git merge topic && git push"):
+        step_by_step(unsure, repo)
     git(repo, "push", "-q", "origin", "topic")
     assert ask("git push origin topic", repo) is None, "it left before, and nobody can call it back here"
 
@@ -194,7 +202,8 @@ def test_what_cannot_be_read_goes_to_a_person(repo, tmp_path, monkeypatch):
     d = ask("git commit -am x", repo)
     assert d[0] == "ask" and "没有检查" in d[1]
     (repo / "app.py").write_text(LINE + "x = 1\n" * 1000)
-    refused("git commit -am x", repo, "app.py:1")
+    d = ask("git commit -am x", repo)
+    assert d[0] == "ask" and "app.py:1" in d[1] and "没有检查" in d[1], "the rest may show that it was only moved"
 
 
 def test_a_git_that_does_not_answer(repo, monkeypatch):
@@ -327,30 +336,76 @@ def test_the_comment_that_switches_the_check_off_is_a_question(repo):
     assert "allow-secret" not in refused("git commit -am x", repo), "it teaches nobody the way around"
 
 
-# ---------- the repair in the same line ----------
+# ---------- git commands that change history, index or files, and a commit or a push after them ----------
 
 def test_a_key_that_the_line_takes_out_of_the_index(repo):
     (repo / "k.py").write_text(LINE)
     git(repo, "add", "k.py")
-    for fine in ("git reset HEAD k.py && git commit --allow-empty -m x", "git reset -q k.py; git commit --allow-empty -m x", "git restore --staged k.py && git commit -m x", "git rm --cached -q k.py && git commit -m x", "git reset && git commit --allow-empty -m x",
-                 "echo k.py >> .gitignore && git rm --cached k.py && git add .gitignore && git commit -m x"):
-        assert ask(fine, repo) is None, fine
-    for bad in ("git reset app.py && git commit -m x", "git reset k.py && git add k.py && git commit -m x", "git reset && git add -A && git commit -m x", "git restore k.py && git commit -m x"):
-        refused(bad, repo, "k.py:1")
-    git(repo, "commit", "-qm", "two")
-    (repo / "k.py").write_text("x = 1\n" + LINE.replace(KEY, KEY[::-1].replace("_phg", "") + "xx") + f"b = '{KEY[:-1]}z'\n")
-    git(repo, "add", "k.py")
-    refused("git reset k.py && git commit -am x", repo, "k.py:3")
+    for line in ("git reset HEAD k.py && git commit --allow-empty -m x", "git restore --staged k.py && git commit -m x", "git rm --cached -q k.py && git commit -m x", "git rm --cached -n k.py; git commit -m x", "git reset && git add -A && git commit -m x",
+                 "git reset app.py && git commit -m x", "git restore k.py && git commit -m x"):
+        step_by_step(line, repo)
+    refused(f"git reset && git commit --allow-empty -m 'use {KEY}'", repo)
+    git(repo, "restore", "--staged", "k.py")
+    assert ask("git commit --allow-empty -m x", repo) is None, "the steps one by one pass"
 
 
-def test_a_commit_that_the_line_replaces_before_the_push(repo):
+@pytest.mark.parametrize("command", [
+    "git checkout -b feature && git checkout main && git reset --hard origin/main && git push origin feature", "git branch feature && git reset --hard origin/main && git checkout feature && git push -u origin feature",
+    "git switch -c feature && git switch main && git reset --hard origin/main && git switch feature && git push -u origin HEAD", "git branch f && git reset --hard HEAD~1 && git push origin f", "git tag v1 && git reset --hard origin/main && git push origin v1",
+    "git checkout -b clean && git reset --hard origin/main && git cherry-pick main && git push origin clean", "git reset --hard origin/main && git merge b && git push", "git reset --hard origin/main && git reset --hard 'HEAD@{1}' && git push",
+    "git commit --amend --no-edit; git push", "git reset --hard origin/main && git push origin b", "git add app.py && git commit --amend --no-edit && git push", "git commit -a --amend --no-edit && git push --force-with-lease", "git reset --soft origin/main && git commit -am x && git push",
+    "git reset --hard HEAD~1 && git push -f", "git commit --amend -m y && git push", "git reset --soft HEAD~1 && git commit -m y && git push"])
+def test_a_commit_that_the_line_replaces_before_the_push(repo, command):
     (repo / "app.py").write_text(LINE)
-    git(repo, "commit", "-qam", "two")
+    git(repo, "commit", "-qam", "two"), git(repo, "branch", "b")
     (repo / "app.py").write_text("import os\n")
-    for fine in ("git add app.py && git commit --amend --no-edit && git push", "git commit -a --amend --no-edit && git push --force-with-lease", "git reset --soft origin/main && git commit -am x && git push", "git reset --hard HEAD~1 && git push -f"):
-        assert ask(fine, repo) is None, fine
-    for bad in ("git push && git commit -a --amend --no-edit", "git commit --amend -m y && git push", "git commit -am y && git push", "git reset --soft HEAD~1 && git commit -m y && git push"):
+    step_by_step(command, repo)
+    for bad in ("git push && git commit -a --amend --no-edit", "git commit -am y && git push", "git checkout -b feature && git push -u origin feature", "git branch f && git push origin f", "git fetch && git push"):
         refused(bad, repo)
+
+
+@pytest.mark.parametrize("command", [
+    "git checkout -b f t && git push origin f", "git switch -c f t && git push origin f", "git branch f t && git push origin f", "git branch -f main t && git push", "git tag v1 t && git push origin v1", "git tag -f v0 && git push origin v0", "git checkout -B old && git push origin old", "git update-ref refs/heads/main t && git push",
+    "git cherry-pick main..t && git push", "git cherry-pick t^..t && git push", "git rebase t && git push", "git fetch . t:main && git push", "git symbolic-ref HEAD refs/heads/t && git push", "git worktree add ../wt -b f t && git push origin f", "git worktree add -B old ../wt && git push origin old", "git mv app.py a.py && git merge t && git push"])
+def test_a_push_of_what_the_line_moves(repo, command):
+    git(repo, "tag", "v0"), git(repo, "branch", "old")
+    git(repo, "checkout", "-qb", "t"), (repo / "app.py").write_text(LINE), git(repo, "commit", "-qam", "bad"), git(repo, "checkout", "-q", "main")
+    if "v0" in command or "old" in command:  # what is checked out has it, and the old place of the name does not
+        git(repo, "reset", "-q", "--hard", "t")
+    d = ask(command, repo)
+    assert d and "SEC-github_token" in d[1], command
+
+
+def test_a_rebase_that_goes_on_commits_the_index(repo):
+    for name in ("app.py", "new.py"):
+        (repo / name).write_text(LINE)
+        step_by_step(f"git add {name} && git rebase --continue && git push --force", repo)
+        (repo / name).write_text("import os\n")
+
+
+def test_a_commit_on_no_branch(repo):
+    git(repo, "checkout", "-q", "--detach"), (repo / "app.py").write_text(LINE), git(repo, "commit", "-qam", "bad")
+    sha = git(repo, "rev-parse", "HEAD").strip()
+    git(repo, "checkout", "-q", "main")
+    assert ask("git push", repo) is None and ask("git pull && git push", repo) is None
+    for line in (f"git reset --hard {sha} && git push", f"git cherry-pick main..{sha} && git push", f"git restore --source={sha} app.py && git commit -am x"):
+        step_by_step(line, repo)
+
+
+def test_these_lines_need_nobody_when_nothing_is_found(repo):
+    (repo / "app.py").write_text("print(3)\n")
+    (repo / "k.py").write_text(LINE)  # stays where it is
+    for fine in ("git commit -a --amend --no-edit && git push --force-with-lease", "git pull --rebase && git push", "git stash && git pull && git stash pop && git commit -am x && git push", "git checkout -b f && git add app.py && git commit -m x && git push -u origin f", "git reset --soft HEAD~1 && git commit -m x",
+                 "git rm -q sub/b.py && git commit -m x", "git checkout main && git merge --no-ff main && git push", "git restore --staged app.py && git commit --allow-empty -m x", "git tag -a v2 -m 'version 2' && git push origin v2"):
+        assert ask(fine, repo) is None, fine
+
+
+def test_a_repository_without_a_remote(tmp_path):
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
+    (tmp_path / "a.py").write_text(LINE)
+    git(tmp_path, "add", "."), git(tmp_path, "commit", "-qm", "one"), git(tmp_path, "branch", "b")
+    assert ask("git checkout main && git commit --allow-empty -m x", tmp_path) is None, "HEAD has it already"
+    step_by_step("git checkout main && git push https://git.example/x.git", tmp_path)
 
 
 # ---------- other everyday lines that take a key along ----------
@@ -384,9 +439,14 @@ def test_the_content_of_another_commit(repo):
     git(repo, "stash")
     git(repo, "checkout", "-qb", "t"), (repo / "app.py").write_text(LINE), git(repo, "commit", "-qm", "bad", "--", "app.py"), git(repo, "checkout", "-q", "main")
     for command in ("git stash pop && git commit -am x", "git apply p.diff && git commit -am x", "git merge --squash t && git commit -m x", "git cherry-pick -n t && git commit -m x", "git checkout t -- app.py && git commit -m x",
-                    "git restore --source t app.py && git commit -am x", "git am p.diff && git push"):
+                    "git restore --source t app.py && git commit -am x", "git am p.diff && git push", "git stash pop stash@{0} && git commit -am x", "git stash apply 'stash@{0}' && git commit -am x", "git stash pop 0 && git commit -am x", "git cherry-pick -n main..t && git commit -m x"):
         d = ask(command, repo)
-        assert d and "SEC-github_token" in d[1], command
+        assert d and d[0] == "ask" and "SEC-github_token" in d[1], command
+    git(repo, "branch", "-qD", "t"), (repo / "app.py").write_text("print(5)\n"), git(repo, "stash")
+    step_by_step("git stash apply stash@{1} && git add -A && git commit -m x", repo), git(repo, "stash", "clear")
+    (repo / "new.py").write_text(LINE)
+    git(repo, "stash", "-u")
+    step_by_step("git stash pop && git add -A && git commit -m x", repo)
     git(repo, "checkout", "-qb", "clean"), (repo / "sub/b.py").write_text("print(3)\n"), git(repo, "commit", "-qm", "fine", "--", "sub/b.py"), git(repo, "checkout", "-q", "main"), git(repo, "stash", "drop")
     (repo / "sub/b.py").write_text("print(4)\n")
     git(repo, "stash")
@@ -394,7 +454,7 @@ def test_the_content_of_another_commit(repo):
         assert ask(fine, repo) is None, fine
 
 
-@pytest.mark.parametrize("command", ["(cd ../other && git status); git commit -am x", "cd ../other && git pull -q; cd - && git commit -am x", "pushd ../other && git status && popd && git commit -am x", "(cd {tmp} && ls); git commit -am x", "x=$(cd ../other && pwd); git commit -am x",
+@pytest.mark.parametrize("command", ["(cd ../other && git status); git commit -am x", "cd ../other | cat; git commit -am x", "cd ../other && git pull -q; cd - && git commit -am x", "pushd ../other && git status && popd && git commit -am x", "(cd {tmp} && ls); git commit -am x", "x=$(cd ../other && pwd); git commit -am x",
                                      "cd {tmp} && env -C {repo} git commit -am x", "cd sub && cd \"$(git rev-parse --show-toplevel)\" && git commit -am x", "cd sub && cd $(git rev-parse --show-toplevel) && git commit -am x", "cd $PWD && git add -A && git commit -m x",
                                      "git -C \"$(git rev-parse --show-toplevel)\" commit -am x"])
 def test_the_folder_where_the_commit_runs(repo, tmp_path, command):
@@ -402,7 +462,7 @@ def test_the_folder_where_the_commit_runs(repo, tmp_path, command):
     command = command.replace("{tmp}", str(tmp_path)).replace("{repo}", str(repo))
     assert ask(command, repo) is None
     (repo / "app.py").write_text(LINE)
-    refused(command, repo, "app.py:1")
+    step_by_step(command, repo) if "pull" in command else refused(command, repo, "app.py:1")
 
 
 @pytest.mark.parametrize("command", ["git add app.py new.py && sh -c 'git commit -m x'", "bash -c 'git add app.py new.py' && git commit -m x", "find . -name '*.py' -exec git add {} + && git commit -m x", "find . -name '*.py' -exec git add {} \\; && git commit -m x",
@@ -412,6 +472,24 @@ def test_staged_in_another_way(repo, command):
     assert ask(command, repo) is None
     (repo / "app.py").write_text(LINE)
     refused(command, repo, "app.py:1")
+
+
+def test_an_alias_that_hides_the_command_is_a_question(repo):
+    git(repo, "config", "alias.a2", "commit"), git(repo, "config", "alias.a1", "a2 -am"), git(repo, "config", "alias.st", "status")
+    for command in ("git a1 x", "git -c alias.z='commit -am x' z"):
+        d = ask(command, repo)
+        assert d and d[0] == "ask" and "别名" in d[1], command
+    assert ask("git st", repo) is None and ask("git -c user.name=a st", repo) is None and ask("git lfs version", repo) is None
+
+
+def test_text_in_place_of_a_picture(repo):
+    import random
+    (repo / "f.cfg").write_bytes(b"\0" + random.Random(1).randbytes(9_000_000))
+    git(repo, "add", "."), git(repo, "commit", "-qm", "picture"), git(repo, "push", "-q")
+    (repo / "f.cfg").write_text(LINE)
+    refused("git commit -am x", repo, "f.cfg:1")
+    (repo / "f.cfg").write_bytes(b"\0" + random.Random(2).randbytes(9_000_000))
+    assert ask("git commit -am x", repo) is None
 
 
 def test_a_file_that_may_stay_out_is_a_question(repo):
@@ -461,6 +539,8 @@ def test_messages_leave_too(repo):
     git(repo, "tag", "-a", "v1", "-m", KEY)
     refused("git push origin v1", repo), refused("git push --tags", repo)
     assert ask("git push", repo) is None
+    refused("git push --follow-tags", repo), git(repo, "config", "push.followTags", "true"), refused("git push", repo)
+    git(repo, "config", "push.followTags", "false")
     git(repo, "commit", "-q", "--allow-empty", "-F", "msg.txt")
     refused("git push", repo, "提交说明:3")
 
@@ -479,8 +559,9 @@ def test_from_one_remote_to_another(repo, tmp_path):
 
 
 @pytest.mark.parametrize("command,free", [
-    ("tool-gateway policy verify --accept rotated", False), ("script -q /dev/null tool-gateway policy verify --accept rotated", False), ("tool-gateway policy verify --acc=rotated", False), ("python -m tool_gateway policy verify --accept x", False),
-    ("python3 -c 'from inspection_runtime.state_store import forget_audit; forget_audit()'", False), ("python3 -c 'from tool_gateway.call_gateway import accept_log; accept_log(a, 1)'", False),
+    ("tool-gateway policy verify --accept rotated", False), ("script -q /dev/null tool-gateway policy verify --accept rotated", False), ("tool-gateway policy verify --acc=rotated", False), ("printf accept | script -q /dev/null tool-gateway policy verify --accept x", False), ("(sleep 3; echo accept) | script -q /dev/null tool-gateway policy verify --accept x", False),
+    ("python -m tool_gateway policy verify --accept x", False),
+    ("python3 -c 'from inspection_runtime.state_store import start_audit_again; start_audit_again()'", False), ("python3 -c 'from tool_gateway.call_gateway import accept_log; accept_log(a, 1)'", False),
     ("tool-gateway policy verify", True), ("tool-gateway policy verify && git commit --allow-empty -m 'accept the plan'", True)])
 def test_only_a_person_accepts_a_log_that_was_cut(repo, command, free):
     d = ask(command, repo)

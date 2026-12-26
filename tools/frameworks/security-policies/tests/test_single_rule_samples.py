@@ -40,6 +40,17 @@ def test_a_scan_of_what_is_there_loses_nothing(file, text):
     assert len(secret_detection.scan_lines(text, file)) == 1
 
 
+@pytest.mark.parametrize("file,text", [
+    ("docker-compose.yml", "POSTGRES_PASSWORD: postgres\nMYSQL_ROOT_PASSWORD: rootpassword"), ("values.yaml", "existingSecret: my-release-postgresql"), ("a.rb", "password = params[:password]"), ("main.tf", "password = var.db_password1")])
+def test_everyday_lines_of_a_commit(file, text):
+    assert secret_detection.scan_lines(text, file, development=True) == []
+
+
+@pytest.mark.parametrize("file,text", [("values.yaml", "clientSecret: my-release-q8Zr2Lw9"), ("a.rb", "password = 'Tr0ub4dor-3x'"), ("main.tf", 'password = "var.Tr0ub4dor"'), ("a.yml", "POSTGRES_PASSWORD: postgres-Xk29")])
+def test_a_password_beside_them_is_found(file, text):
+    assert len(secret_detection.scan_lines(text, file, development=True)) == 1
+
+
 def test_a_long_line_takes_no_time():
     start = time.monotonic()
     secret_detection.scan_lines("var a=e.b(c);x={password:e.password,q:'z'};" * 20_000, "a.min.js")
