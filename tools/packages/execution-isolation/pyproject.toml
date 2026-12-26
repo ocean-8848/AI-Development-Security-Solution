@@ -6,9 +6,16 @@ requires-python = ">=3.12"
 classifiers = ["Private :: Do Not Upload"]  # not on PyPI: a package of that name there is somebody else's
 dependencies = [
     "execution-control",
+    "human-approval",
     "inspection-runtime",
     "security-policies",
+    "httpx2>=2",
+    "uvicorn>=0.30",
 ]
+
+[project.optional-dependencies]
+identity = ["nonhuman-identity"]
+vault = ["credential-management"]
 
 [project.scripts]
 execution-isolation = "execution_isolation.cli:main"
@@ -18,6 +25,10 @@ core-task = "检查出站策略"
 steps = [
   { run = ["egress", "--help"], says = "egress" },
 ]
+
+[tool.tool-map.optional]
+identity = "credential-proxy：核对 Agent 的令牌，签发令牌"
+vault = "credential-proxy：真实密钥只在密钥库中"
 
 [build-system]
 requires = ["hatchling"]

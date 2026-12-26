@@ -119,11 +119,21 @@ def public(ip: str) -> bool:
 
 
 async def resolve(rule: Rule, host: str, port: int) -> str:
-    """Resolve once and connect to that address. A second lookup could give another answer (DNS rebinding)."""
+    """Resolve once and connect to that address. A second lookup could give another answer (DNS rebinding).
+
+    A name can have an IPv6 address on a network without IPv6. So with both families, take the first address that answers."""
     infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    for *_, addr in infos:
-        if public(addr[0]) or host_matches(host, rule.private):
-            return addr[0]
+    ips = [addr[0] for *_, addr in infos if public(addr[0]) or host_matches(host, rule.private)]
+    if len({":" in ip for ip in ips}) == 2:
+        for ip in (next(i for i in ips if ":" in i), next(i for i in ips if ":" not in i)):
+            try:
+                _, w = await asyncio.wait_for(asyncio.open_connection(ip, port), 3)
+            except (OSError, asyncio.TimeoutError):
+                continue
+            w.close()
+            return ip
+    if ips:
+        return ips[0]
     raise PermissionError("域名解析到内网地址")
 
 
@@ -240,6 +250,8 @@ class Proxy:
         peer = str((w.get_extra_info("peername") or ("?",))[0])
         try:
             head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 15)
+            if re.search(rb"[\r\n\0]", head.replace(b"\r\n", b"")):
+                raise ValueError("head")  # a lone CR or LF ends a line for some servers: it would carry a second Host header past the check
             first, *lines = head.decode("latin-1").split("\r\n")
             method, target, _ = first.split(" ", 2)
             headers = {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in lines if x)}
@@ -309,13 +321,18 @@ class Proxy:
                     return
                 uw.write(sent)
 
+            active = time.monotonic()
+
             async def pump(src, dst, sending: bool):
-                nonlocal up, down, note
+                nonlocal up, down, note, active
                 try:
                     while True:
                         try:
-                            data = await asyncio.wait_for(src.read(65536), self.cfg.idle_timeout)
+                            data = await asyncio.wait_for(src.read(65536), max(0.01, active + self.cfg.idle_timeout - time.monotonic()))
+                            active = time.monotonic()
                         except asyncio.TimeoutError:
+                            if time.monotonic() - active < self.cfg.idle_timeout:
+                                continue  # this direction is silent, the other is not: a long download is not idle
                             note = note or "idle_timeout"
                             uw.transport.abort()
                             w.transport.abort()
