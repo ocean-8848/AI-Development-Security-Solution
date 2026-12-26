@@ -117,15 +117,29 @@ def load_mcp_config(path: Path) -> dict[str, dict]:
 
 
 def redact_config(servers: dict) -> dict:
-    """Drop values of env and headers: names are enough for a review."""
-    return {n: {k: (sorted(v) if k in ("env", "headers", "http_headers") and isinstance(v, dict) else v)
+    """Drop values of env and headers, also when they stand in a list: names are enough for a review."""
+    return {n: {k: (sorted(v) if isinstance(v, dict) else _names(v)) if k in _HELD and v else v
                 for k, v in s.items()} for n, s in servers.items()}
 
 
-def without_values(x):
-    """A whole document for the model, as JSON can hold it: at every depth only the names of env and headers."""
+_GONE = "（值已去掉）"
+_HELD = ("env", "environment", "headers", "http_headers")  # opencode writes `environment`
+
+
+def _names(x):
+    """What stands under env and headers: names, at every depth. But a component can have the name env too, so what starts a program or names a server stays."""
     if isinstance(x, dict):
-        return {str(k): sorted(map(str, v)) if k in ("env", "headers", "http_headers") and isinstance(v, dict) else without_values(v) for k, v in x.items()}
+        kept = {str(k): without_values(v) if k in ("command", "args", *_URL_KEYS) else _names(v) for k, v in x.items()}
+        return kept if any(v != _GONE for v in kept.values()) else sorted(kept)
+    if isinstance(x, list) and any(isinstance(v, (dict, list)) for v in x):
+        return [_names(v) for v in x]
+    return _GONE
+
+
+def without_values(x):
+    """A whole document for the model, as JSON can hold it: at every depth only the names of env and headers. Raises RecursionError."""
+    if isinstance(x, dict):
+        return {str(k): _names(v) if k in _HELD and v else without_values(v) for k, v in x.items()}
     if isinstance(x, list):
         return [without_values(v) for v in x]
     return x if x is None or isinstance(x, (str, int, float)) else str(x)  # TOML has dates
