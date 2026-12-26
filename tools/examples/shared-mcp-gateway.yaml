@@ -2,6 +2,7 @@
 # Employees log in through the company OAuth platform; their agents only know the gateway's address.
 agent: mcp-hub                      # the gateway's identity in K12
 task_client: token                  # a task credential belongs to the client named in the login token (azp or client_id). label: the name in the request header, which anybody can forge; only for a login platform that names no client
+# require_agent: true               # every call also needs the agent's own token in the header X-ADSS-Agent-Token (K12). Then a call passes only when both the person (role) and the agent (grant for that tool) may use the tool
 servers:
   jira:                             # supports only personal tokens: the gateway keeps each person's token in the vault
     url: https://jira-mcp.corp.example/mcp

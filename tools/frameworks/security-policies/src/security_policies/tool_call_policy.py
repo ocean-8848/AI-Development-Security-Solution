@@ -4,11 +4,12 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 
 
 from inspection_runtime import config_files
-from inspection_runtime.state_store import canonical
+from inspection_runtime.state_store import canonical, today
 from . import content_inspection
 from .trust_risk_matrix import ACTIONS, MATRIX
 
@@ -18,6 +19,9 @@ class PolicyError(RuntimeError):
 
 
 NO_STORE = "none"
+LEVELS = ("L1", "L2", "L3", "L4")  # chapter 01, section 4.5
+UNLABELLED = "L3"                  # data without a level counts as L3 until its owner decides
+TRIAL_DAYS = 60                    # a trial cannot become the permanent state
 CHANGES = {"none": "", "delete": "删除", "schema": "结构变更", "permission": "权限变更"}
 
 
@@ -41,9 +45,13 @@ class ToolPolicy:
     repeatable: bool = False            # the same call once more has no new effect: an idempotency key, or an environment made for one run
     references: dict = field(default_factory=dict)  # argument -> the tool that tells which version it leads to now, "fixed" (it cannot change), or "none" (nobody can tell)
     free_text: list[str] = field(default_factory=list)  # result fields that hold what other people wrote: with one of them, the result is T4
+    result_level: str | None = None     # the highest data level that its results may hold. None: UNLABELLED
+    max_level: str | None = None        # the highest data level that may flow into it. None: no limit, as in older policy files
+    over_level: str = "needs_approval"  # above max_level: needs_approval counts the call as R3, deny refuses it always
 
 
-DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store", "repeatable", "references", "free_text")
+DECLARED = ("writes", "external", "reversible", "snapshot", "production", "change", "amount_arg", "records_arg", "store", "repeatable", "references", "free_text",
+            "result_level", "max_level", "over_level")
 REPEAT_MINUTES, REPEAT_USES = 10, 2          # AGT-14: how long, and how many times, one approval also covers exactly the same call
 REPEAT_MAX = 60, 5
 FIXED, UNRESOLVED = "fixed", "none"
@@ -82,6 +90,15 @@ def check_facts(name: str, tp) -> None:
     for k in ("amount_arg", "records_arg", "store"):
         if (v := getattr(tp, k)) is not None and (not isinstance(v, str) or not v):
             raise PolicyError(f"{name}：{k} 必须是非空的文字")
+    # Levels are compared as text, so a wrong one could switch the check off
+    if tp.risk not in MATRIX["T0"] or tp.result_trust not in MATRIX:
+        raise PolicyError(f"{name}：risk 必须是 R0–R3，result_trust 必须是 T0–T4")
+    if any(v is not None and v not in LEVELS for v in (tp.result_level, tp.max_level)):
+        raise PolicyError(f"{name}：result_level 和 max_level 必须是 L1–L4")
+    if tp.over_level not in ("needs_approval", "deny"):
+        raise PolicyError(f"{name}：over_level 必须是 needs_approval 或 deny")
+    if tp.over_level == "deny" and tp.max_level is None:
+        raise PolicyError(f"{name}：over_level 需要同时写 max_level")
     said = [*_change_facts(tp), *(["writes: true"] if tp.writes else [])]
     if tp.writes is False and (against := _change_facts(tp) or ([f"risk: {tp.risk}"] if tp.risk >= "R2" else [])):
         raise PolicyError(f"{name}：声明互相矛盾：writes 是 false，但 {'、'.join(against)} 说明它会写入")
@@ -91,6 +108,27 @@ def check_facts(name: str, tp) -> None:
                                     (tp.amount_arg, "amount_arg"), (getattr(tp, "daily_sum", None), "daily_sum")) if yes]
     if tp.repeatable and again:
         raise PolicyError(f"{name}：声明互相矛盾：repeatable 说明重复执行没有新的影响，但 {'、'.join(again)} 说明每次都有影响")
+
+
+def without_levels(tools: dict) -> list[str]:
+    """What the owner still has to decide about data levels, one line for each tool."""
+    out = []
+    for n, t in tools.items():
+        missing = [text for v, text in ((t.result_level, f"result_level（返回内容按 {UNLABELLED} 处理）"), (t.max_level, "max_level（不限制流入的数据）")) if v is None]
+        if missing:
+            out.append(f"{n}：没有写 {'、'.join(missing)}")
+    return out
+
+
+def trial_end(v) -> date | None:
+    """A trial always ends by itself. Afterwards the gateway enforces, without anyone changing a file."""
+    if v is None:
+        return None
+    if type(v) is not date:
+        raise PolicyError("trial_until 必须是日期，例如 2027-01-31")
+    if v > today() + timedelta(days=TRIAL_DAYS):
+        raise PolicyError(f"trial_until 最多是 {TRIAL_DAYS} 天之后")
+    return v
 
 
 def check_references(tools: dict) -> None:
@@ -127,12 +165,22 @@ class Policy:
     records_per_call: float = 100         # chapter 07, section 4.0.4
     repeat_minutes: float = REPEAT_MINUTES
     repeat_uses: int = REPEAT_USES
+    trial_until: date | None = None       # up to and including this day (UTC), what the matrix says about R0-R2 is only recorded
+
+    @property
+    def labelled(self) -> bool:
+        """Without any level in the policy, nothing about data levels is reported: the file is older than the feature."""
+        return any(t.result_level or t.max_level for t in self.tools.values())
+
+    @property
+    def trial(self) -> bool:
+        return self.trial_until is not None and today() <= self.trial_until
 
     @classmethod
     @config_files.named
     def load(cls, path: Path) -> "Policy":
         raw = config_files.mapping(path)
-        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "egress_allowlist", "llm_results", "drills"}
+        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "egress_allowlist", "llm_results", "drills", "trial_until"}
         if unknown:
             raise PolicyError(f"未知的策略字段：{', '.join(sorted(unknown))}")
         tools = {}
@@ -142,8 +190,6 @@ class Policy:
             except TypeError as e:
                 raise PolicyError(f"{name}：{e}") from e
             tp = tools[name]
-            if tp.risk not in MATRIX["T0"] or tp.result_trust not in MATRIX:
-                raise PolicyError(f"{name}：risk 必须是 R0–R3，result_trust 必须是 T0–T4")
             check_facts(name, tp)
             for rule in tp.escalate:
                 if rule.get("to") not in MATRIX["T0"] or "arg" not in rule or len(set(rule) & {"gt", "not_match"}) != 1:
@@ -171,7 +217,7 @@ class Policy:
         policy = cls(raw["agent"], raw["servers"], tools, trust, matrix,
                      int(limits.get("calls_per_session", 300)), content_inspection.resource_hosts(raw, "egress_allowlist"), bool(raw.get("llm_results")),
                      amount_per_call=number(limits.get("amount_per_call")), records_per_call=number(limits.get("records_per_call", 100)),
-                     repeat_minutes=minutes, repeat_uses=uses)
+                     repeat_minutes=minutes, repeat_uses=uses, trial_until=trial_end(raw.get("trial_until")))
         policy.drill_rate, policy.drills = _load_drills(raw.get("drills"), policy)
         return policy
 
@@ -233,10 +279,26 @@ def _sent_level(tp: ToolPolicy, args: dict) -> str:
     """The highest data level in the arguments. The address in the target argument says where the data goes, so an e-mail address there is not
     data; anything else in it is."""
     target = tp.external["arg"] if isinstance(tp.external, dict) else None
-    rest = content_inspection.check(canonical({k: v for k, v in args.items() if k != target}), "output")
-    where = content_inspection.check(canonical({target: args[target]}), "output") if target in args else None
-    levels = [h.get("level", "L1") for h in rest.hits] + [h.get("level", "L1") for h in (where.hits if where else []) if h.get("name") != "email"]
-    return max(levels, default="L1")
+    rest = _hits({k: v for k, v in args.items() if k != target})
+    where = [h for h in _hits({target: args[target]}) if h.get("name") != "email"] if target in args else []
+    return max((h.get("level", "L1") for h in rest + where), default="L1")
+
+
+def _hits(args: dict) -> list[dict]:
+    """JSON keeps a field name next to its value, but it escapes line breaks and quotes, and that can glue a secret to other text. So the plain strings are checked too."""
+    return [h for t in (canonical(args), "\n".join(_plain(args))) for h in content_inspection.check(t, "output").hits]
+
+
+def _plain(x) -> list[str]:
+    if isinstance(x, dict):
+        return [s for k, v in x.items() for s in (str(k), *_plain(v))]
+    if isinstance(x, (list, tuple)):
+        return [s for v in x for s in _plain(v)]
+    return [x] if isinstance(x, str) else []
+
+
+def holds_l4(args: dict) -> bool:
+    return any(h.get("level") == "L4" for h in _hits(args))
 
 
 def _rules(tp: ToolPolicy, external: bool, production: bool) -> list[tuple[str, str]]:
