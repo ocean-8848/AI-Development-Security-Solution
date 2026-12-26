@@ -42,14 +42,14 @@ GOOGLE_EXPORT = 'gam config csv_output_users_audit true csv_output_row_filter ""
 # What no file shows. It is said with every result, because it also decides whether "no application found" is true
 CONDITIONS = {"google": "Google 的结果和“已确认删除”有一个前提：导出时没有按行筛选，没有限制行数，文件没有被截断或重新排序。工具从文件中看不出来，请用这个导出命令："
                         f"{GOOGLE_EXPORT}。没有导出的人不在结果中",
-              "entra": "Entra 的结果有一个前提：每份名单都从第一页取起，合成的文件没有漏页，查询时没有加 $filter。工具从文件中看不出来。没有导出的 API 不在结果中"}
+              "entra": "Entra 的结果有一个前提：每份名单都从第一页取起，合成的文件没有漏页，查询时没有加 $filter，员工授权不是逐个应用或逐个人查询后合成的。工具从文件中看不出来。没有导出的 API 不在结果中"}
 TOKEN = ("clientId", "displayText", "anonymous", "nativeApp", "userKey", "scopes")  # all are empty in the row that GAM writes for a person without grants
 PREVENT = "预防：确认员工不能自己授权。Google 看管理控制台的“API 控件”，Entra 看“用户同意设置”"
 
 
 # ---------- reading an export ----------
 
-ONE_FILE = "从第一页取到没有 @odata.nextLink 为止，把各页的 value 合成一个文件，再导入"
+ONE_FILE = "从第一页取到没有 @odata.nextLink 为止，把各页的 value 合成一个文件，保留第一页的 @odata.context，再导入"
 
 
 def _start(provider: str, kind: str, tenant: str, files: list[Path], at: float) -> tuple[str, str]:
@@ -169,51 +169,77 @@ def import_google(path: Path, tenant: str, at: float, by: str) -> dict:
         return _keep(digest, weak, "google", tenant, at, found, people - unclear - {last} if whole else set(), gaps, unread, by, people=len(people), last=last if whole else "")
 
 
-def _pages(files: list[Path]) -> list[dict]:
-    """The answers of Graph as they were saved, one for each file."""
-    out = []
+# The part of @odata.context after `#`, and the address that gives it. Many lists of Graph look alike, above all an empty one: `appRoleAssignments` is what an application may do itself,
+# `appRoleAssignedTo` is who has a role at it. After the name there may be the chosen fields in brackets.
+LISTS = {"grants": ("oauth2PermissionGrants", "/oauth2PermissionGrants"), "principals": ("servicePrincipals", "/servicePrincipals"),
+         "roles": (r"servicePrincipals\('([^'/]+)'\)/appRoleAssignedTo", "/servicePrincipals/{资源的对象编号}/appRoleAssignedTo")}
+
+
+def _pages(files: list[Path], kind: str) -> list[tuple[dict, str]]:
+    """The answers of Graph as they were saved, one for each file, and what each says that it is: the API of a list of roles, "all" for the others, "" when it does not say.
+    An answer that says that it is another list is refused."""
+    out, (name, address) = [], LISTS[kind]
     for f in files:
         with config_files.naming(f):
             page = json.loads(read(f, 100_000_000).removeprefix("\ufeff"))
             if not isinstance(page, dict) or not isinstance(page.get("value"), list) or not all(isinstance(x, dict) for x in page["value"]):
                 raise ValueError("要 Microsoft Graph 的原始回答：有 value 列表的 JSON")
-            out.append(page)
+            for n, x in enumerate(page["value"], 1):
+                try:
+                    json.dumps(x, ensure_ascii=False).encode()
+                except UnicodeEncodeError:
+                    raise ValueError(f"value 的第 {n} 项有不能保存的字符（单独的代理字符）。请重新导出") from None
+            api, context = "", page.get("@odata.context")
+            if context is not None:
+                said = str(context).partition("$metadata#")[2]
+                if not (m := re.fullmatch(name + r"(?:\([^'/]*\))?", said)):
+                    raise ValueError(f"这是另一份名单：{printable(said, 100) or '@odata.context 不能识别'}。请导出 GET {address}")
+                api = m[1].lower() if m.re.groups else "all"
+                if kind == "roles" and any(_word(x["resourceId"], "资源编号").lower() != api for x in page["value"]):
+                    raise ValueError(f"@odata.context 写的 API 和 value 中的 resourceId 不同。每个 API 一个文件，请导出 GET {address}")
+            out.append((page, api))
     return out
 
 
 def _whole(pages: list[dict]) -> bool:
     """Whether these are one whole list. The link in a page does not say which page it leads to, so with several files nobody can see that one between them is missing:
-    only a single file without a link counts."""
-    return len(pages) == 1 and not any(v for k, v in pages[0].items() if k.lower().endswith("nextlink"))
+    only a single file without a link counts, and not when it gives a larger number itself."""
+    return len(pages) == 1 and not any(v for k, v in pages[0].items() if k.lower().endswith("nextlink")) and pages[0].get("@odata.count", len(pages[0]["value"])) == len(pages[0]["value"])
 
 
-def _unread_roles(pages: list[dict], graph: str) -> list[str]:
+def _unread_grants(pages: list[dict]) -> list[str]:
+    """What is missing from the grants of people. /servicePrincipals/{id}/oauth2PermissionGrants says the same `#oauth2PermissionGrants` as the list of the whole tenant, and
+    for /users/{id}/ nothing promises another word. Those lists have one application or one person in them, or nothing: such a list is never taken for the whole one."""
+    given = [g for p in pages for g in p["value"]]
+    clients, people = ({str(g.get(k)) for g in given} for k in ("clientId", "principalId"))
+    few = len(clients) < 2 or len(people) == 1 and people != {"None"}  # None: for everybody, which the list of one person does not have
+    return [*([] if _whole(pages) else [f"员工授权的名单不完整，或者看不出是否完整：有 {len(pages)} 个文件。{ONE_FILE}"]),
+            *(["员工授权的名单是空的，或者只含一个应用或一个人。只查一个应用或一个人时也是这样，看不出是不是全部。核对导出地址是 GET /oauth2PermissionGrants"] if few else [])]
+
+
+def _unread_roles(pages: list[tuple[dict, str]], graph: str) -> list[str]:
     """What is missing from the lists of app roles. There is one list for each API, and each has its own last page."""
-    lists, unknown = {}, 0
-    for p in pages:
-        named = re.search(r"servicePrincipals\('([^']+)'\)", str(p.get("@odata.context") or ""))  # also in the answer of an API to which nobody has a role
-        apis = {_word(x["resourceId"], "资源编号") for x in p["value"]} | ({named[1]} if named else set())
-        unknown += not apis
-        for i in apis:
-            lists.setdefault(i, []).append(p)
+    lists = {}
+    for p, api in pages:
+        if api:
+            lists.setdefault(api, []).append(p)
     cut = [i for i, own in lists.items() if not _whole(own)]
     return [*([f"{len(cut)} 个 API 的应用权限名单不完整，或者看不出是否完整：{'、'.join(printable(i, 60) for i in sorted(cut)[:5])}。{ONE_FILE}"] if cut else []),
-            *([f"{unknown} 份应用权限的名单是空的，看不出是哪个 API。保留回答中的 @odata.context"] if unknown else []),
-            *([] if graph in lists else ["应用权限中没有 Microsoft Graph 的名单，它管公司的邮件和文件。请导出它的 appRoleAssignedTo"])]
+            *([] if graph.lower() in lists else ["应用权限中没有 Microsoft Graph 的名单，它管公司的邮件和文件。请导出它的 appRoleAssignedTo，地址中写它的对象编号"])]
 
 
 def import_entra(grants: list[Path], principals: list[Path], roles: list[Path], tenant: str, at: float, by: str) -> dict:
     """The pages of GET /oauth2PermissionGrants, /servicePrincipals and /servicePrincipals/{resource}/appRoleAssignedTo."""
     reviewers.require(by, "导入应用授权", *DECIDERS)
     digest, weak = _start("entra", "list", tenant, [*grants, *principals, *roles], at)
-    grant_pages, role_pages = _pages(grants), _pages(roles)
-    given, sps, assigned = ([x for p in pages for x in p["value"]] for pages in (grant_pages, _pages(principals), role_pages))
+    grant_pages, sp_pages, role_pages = _pages(grants, "grants"), _pages(principals, "principals"), _pages(roles, "roles")
+    given, sps, assigned = ([x for p, _ in pages for x in p["value"]] for pages in (grant_pages, sp_pages, role_pages))
     found = {}
 
     def add(kind: str, client: str, resource: str, person: str, right: str, scopes: str, path: str) -> None:
         a = apps[client]
         app = _word(a.get("appId"), "应用编号").lower()
-        name, publisher = a.get("displayName") or "", (a.get("verifiedPublisher") or {}).get("displayName") or ""
+        name, publisher = a["displayName"] or "", (a["verifiedPublisher"] or {}).get("displayName") or ""  # without these fields nothing shows that it is an AI application
         if not all(isinstance(x, str) for x in (name, publisher, scopes)):
             raise ValueError("名称或权限不是文字")
         # The item is what was granted, not the id of the grant: a new consent for the same thing is the old grant come back
@@ -226,7 +252,9 @@ def import_entra(grants: list[Path], principals: list[Path], roles: list[Path], 
         if lack := {i for g in given for i in (g["clientId"], g["resourceId"])}.union(i for x in assigned for i in (x["principalId"], x["resourceId"])) - apps.keys():
             raise ValueError(f"服务主体的名单不完整，缺 {len(lack)} 个。导出 /servicePrincipals 的全部页")
         mark = _tenant_mark([x["id"] for x in sps if x.get("appId") == GRAPH_APP], tenant)
-        unread = [] if _whole(grant_pages) else [f"员工授权的名单不完整，或者看不出是否完整：有 {len(grant_pages)} 个文件。{ONE_FILE}"]
+        nameless = sum(not said for _, said in (*grant_pages, *sp_pages, *role_pages))
+        unread = [f"{nameless} 个文件没有 @odata.context，看不出是哪份名单。请保留 Microsoft Graph 的原始回答"] if nameless else []
+        unread += _unread_grants([p for p, _ in grant_pages])
         unread += _unread_roles(role_pages, mark) if roles else ["没有读应用权限：管理员直接给应用的权限，不经过员工，可能覆盖全公司的邮件。导出 appRoleAssignedTo 后加 --app-roles"]
         for g in given:
             if g["consentType"] not in ("Principal", "AllPrincipals"):
@@ -441,8 +469,8 @@ def arguments(p) -> None:
         return x
     importing("import-google", f"导入 GAM 的名单：{GOOGLE_EXPORT}").add_argument("file", type=Path)
     x = importing("import-entra", "导入 Microsoft Graph 的名单。名单没有读完时返回 1")
-    x.add_argument("--grants", type=Path, nargs="+", required=True, help="GET /oauth2PermissionGrants。有多页时把各页的 value 合成一个文件：分成多个文件时看不出中间有没有缺页"), x.add_argument("--principals", type=Path, nargs="+", required=True, help="GET /servicePrincipals，每页一个文件")
-    x.add_argument("--app-roles", type=Path, nargs="+", default=[], help="GET /servicePrincipals/{资源}/appRoleAssignedTo，每个 API 一个文件，至少导出 Microsoft Graph 的")
+    x.add_argument("--grants", type=Path, nargs="+", required=True, help="GET /oauth2PermissionGrants。有多页时把各页的 value 合成一个文件，保留 @odata.context：分成多个文件时看不出中间有没有缺页"), x.add_argument("--principals", type=Path, nargs="+", required=True, help="GET /servicePrincipals，每页一个文件")
+    x.add_argument("--app-roles", type=Path, nargs="+", default=[], help="GET /servicePrincipals/{资源的对象编号}/appRoleAssignedTo，每个 API 一个文件，至少导出 Microsoft Graph 的。不是 appRoleAssignments")
     importing("import-check", "导入 check-request 的回答：只有它能确认 Entra 的授权已经删除").add_argument("file", type=Path)
     x = s.add_parser("list", help="没有批准的 AI 应用、超出批准的权限和要人工判断的应用；有任何一个，或者名单没有读完时，返回 1")
     x.add_argument("--approved", type=Path, required=True, help=f"批准的应用，见 tools/examples/approved-applications.yaml。access 可以写：{'、'.join(f'{k}（{v}）' for k, v in ACCESS.items() if k != 'other')}")

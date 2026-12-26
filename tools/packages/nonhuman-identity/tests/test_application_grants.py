@@ -416,6 +416,9 @@ GRAPH_ID, SECOND_API = "00000001-0000-4000-8000-000000000000", "00000004-0000-40
 NEXT = {"@odata.nextLink": "https://graph.microsoft.com/v1.0/next"}
 
 
+GRANTS = {"@odata.context": "https://graph.microsoft.com/v1.0/$metadata#oauth2PermissionGrants"}
+
+
 def sample(name):
     return json.loads((S / name).read_text())
 
@@ -425,11 +428,14 @@ def api(resource, *value, **more):
 
 
 @pytest.mark.parametrize("pages,missing", [
-    (lambda r: [{"value": r, **NEXT}], "不完整"),
-    (lambda r: [{"value": r, **NEXT}, api(SECOND_API)], "不完整"),  # the whole list of a second API says nothing about the first
+    (lambda r: [api(GRAPH_ID, *r, **NEXT)], "不完整"),
+    (lambda r: [api(GRAPH_ID, *r, **{"@odata.nextlink": "x"})], "不完整"),
+    (lambda r: [api(GRAPH_ID, *r, **{"@odata.count": 2})], "不完整"),
+    (lambda r: [api(GRAPH_ID, *r, **NEXT), api(SECOND_API)], "不完整"),  # the whole list of a second API says nothing about the first
     (lambda r: [api(GRAPH_ID, **NEXT), api(SECOND_API, **NEXT)], "2 个 API"),
     (lambda r: [api(GRAPH_ID, *r, **NEXT), api(GRAPH_ID)], "不完整"),  # pages 1 and 3 look exactly like this
-    (lambda r: [api(GRAPH_ID, *r), {"value": []}], "看不出是哪个 API"),
+    (lambda r: [api(GRAPH_ID, *r), {"value": []}], "看不出是哪份名单"),
+    (lambda r: [{"value": r}], "看不出是哪份名单"),  # may be what one application has at Graph
     (lambda r: [api(SECOND_API)], "没有 Microsoft Graph"),
     (lambda r: [], "没有读应用权限"),
     (lambda r: [api(GRAPH_ID, *r), api(SECOND_API)], ""),
@@ -444,15 +450,15 @@ def test_each_list_of_app_roles_has_to_be_whole(day, tmp_path, pages, missing):
 @pytest.mark.parametrize("pages", [lambda v: [{"value": v, **NEXT}], lambda v: [{"value": v[:1], **NEXT}, {"value": v[1:]}], lambda v: [{"value": v[1:]}, {"value": v[:1]}]])
 def test_an_import_that_is_not_whole_is_no_pass_and_neither_is_the_list(day, tmp_path, capsys, pages):
     ok = [g for g in sample("entra-grants.json")["value"] if g["id"] == "example-grant-3"]  # approved: nothing else would make the result 1
-    ok = [ok[0], {**ok[0], "id": "example-grant-4", "resourceId": SECOND_API}]
+    ok = [ok[0], {**ok[0], "id": "example-grant-4", "clientId": GRAPH_ID, "scope": "openid"}]
     asks = ("--principals", S / "entra-principals.json", "--app-roles", written(tmp_path / "r.json", api(GRAPH_ID)), "--tenant", "corp", "--by", "sec", "--exported-at", "2026-12-20T09:00")
-    files = [written(tmp_path / f"g{i}.json", p) for i, p in enumerate(pages(ok))]
+    files = [written(tmp_path / f"g{i}.json", {**GRANTS, **p}) for i, p in enumerate(pages(ok))]
     assert start("nonhuman-identity", "application-grants", "import-entra", "--grants", *files, *asks) == 1
     assert "[没有读完]" in capsys.readouterr().out
     assert start(*LIST) == 1 and "[没有读完]" in capsys.readouterr().out
     assert start(*LIST, "--format", "json") == 1 and json.loads(capsys.readouterr().out)["imports"][0]["unread"]
     # The way out: all pages in one file, of the same moment
-    assert start("nonhuman-identity", "application-grants", "import-entra", "--grants", written(tmp_path / "all.json", {"value": ok}), *asks) == 0
+    assert start("nonhuman-identity", "application-grants", "import-entra", "--grants", written(tmp_path / "all.json", {**GRANTS, "value": ok}), *asks) == 0
     capsys.readouterr()
     assert start(*LIST) == 0 and "从第一页" in capsys.readouterr().out
 
@@ -493,6 +499,78 @@ def test_a_row_with_more_fields_than_columns_is_not_read(day, tmp_path):
     assert out["gone"] == 1 and out["unread"] and app(CHATGPT)["state"] == {"gone": 1, "unchecked": 1}
 
 
+def context(name, value):
+    return {"@odata.context": f"https://graph.microsoft.com/v1.0/$metadata#{name}", "value": value}
+
+
+def import_lists(capsys, tmp_path, **lists):
+    files = {k: written(tmp_path / f"{k}.json", v) for k, v in lists.items()}
+    code = start("nonhuman-identity", "application-grants", "import-entra", "--grants", files.get("grants", S / "entra-grants.json"), "--principals", files.get("principals", S / "entra-principals.json"),
+                 "--app-roles", files.get("roles", S / "entra-app-roles.json"), "--tenant", "corp", "--by", "sec", "--exported-at", "2026-12-20T09:00")
+    got = capsys.readouterr()
+    return code, got.out + got.err
+
+
+SP = f"servicePrincipals('{GRAPH_ID}')"
+
+
+@pytest.mark.parametrize("which,name,address", [
+    ("roles", f"{SP}/appRoleAssignments", "appRoleAssignedTo"), ("roles", "appRoleAssignments", "appRoleAssignedTo"), ("roles", f"{SP}/appRoleAssignedTo/$entity", "appRoleAssignedTo"),
+    ("roles", f"users('{GRAPH_ID}')/appRoleAssignments", "appRoleAssignedTo"), ("roles", f"{SP}/memberOf", "appRoleAssignedTo"), ("roles", "", "appRoleAssignedTo"),
+    ("grants", "users('x')/oauth2PermissionGrants", "/oauth2PermissionGrants"), ("grants", f"{SP}/oauth2PermissionGrants", "/oauth2PermissionGrants"), ("grants", "groups", "/oauth2PermissionGrants"),
+    ("grants", "oauth2PermissionGrants/$entity", "/oauth2PermissionGrants"), ("principals", "users", "/servicePrincipals"), ("principals", f"{SP}/ownedObjects(id)", "/servicePrincipals")])
+@pytest.mark.parametrize("empty", [True, False])
+def test_another_list_of_graph_is_refused_and_the_message_says_which_one_to_export(day, tmp_path, capsys, which, name, address, empty):
+    right = sample({"roles": "entra-app-roles.json"}.get(which, f"entra-{which}.json"))["value"]
+    code, said = import_lists(capsys, tmp_path, **{which: context(name, [] if empty else right)})
+    assert code == 3 and f"{which}.json" in said and address in said
+    assert not application_grants.imports()
+
+
+@pytest.mark.parametrize("which,name", [("roles", f"{SP}/appRoleAssignedTo(id,principalId)"), ("grants", "oauth2PermissionGrants(id,clientId)"), ("principals", "servicePrincipals(id,appRoles)")])
+def test_a_list_with_chosen_fields_is_the_same_list(day, tmp_path, capsys, which, name):
+    assert import_lists(capsys, tmp_path, **{which: context(name, sample("entra-app-roles.json" if which == "roles" else f"entra-{which}.json")["value"])})[0] == 0
+
+
+def test_a_list_of_app_roles_with_rows_of_another_api_is_refused(day, tmp_path, capsys):
+    row = sample("entra-app-roles.json")["value"][0]
+    code, said = import_lists(capsys, tmp_path, roles=api(GRAPH_ID, row, {**row, "resourceId": SECOND_API}))
+    assert code == 3 and "roles.json" in said
+    assert import_lists(capsys, tmp_path, roles=api(SECOND_API, row))[0] == 3
+
+
+# Graph gives the grants of one application, and probably those of one person, the same context as the grants of everybody
+@pytest.mark.parametrize("choose", [lambda v: [], lambda v: [g for g in v if g["clientId"] == v[0]["clientId"]],
+                                    lambda v: [v[0], {**v[0], "id": "x", "clientId": SECOND_API}]])
+def test_grants_that_may_be_those_of_one_application_or_person_are_not_the_whole_list(day, tmp_path, capsys, choose):
+    code, said = import_lists(capsys, tmp_path, grants={**GRANTS, "value": choose(sample("entra-grants.json")["value"])}, roles=api(GRAPH_ID))
+    assert code == 1 and "[没有读完]" in said and "一个应用或一个人" in said
+    assert start(*LIST) == 1 and "[没有读完]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("which", ["grants", "principals", "roles"])
+def test_a_list_that_does_not_say_which_one_it_is_is_not_read(day, tmp_path, capsys, which):
+    code, said = import_lists(capsys, tmp_path, **{which: {"value": sample("entra-app-roles.json" if which == "roles" else f"entra-{which}.json")["value"]}})
+    assert code == 1 and "看不出是哪份名单" in said
+
+
+@pytest.mark.parametrize("field", ["displayName", "verifiedPublisher"])
+def test_principals_without_the_field_that_shows_an_ai_application_are_refused(day, tmp_path, capsys, field):
+    sp = sample("entra-principals.json")
+    for x in sp["value"]:
+        del x[field]
+    code, said = import_lists(capsys, tmp_path, principals=sp)
+    assert code == 3 and field in said
+
+
+@pytest.mark.parametrize("which,field", [("grants", "scope"), ("principals", "displayName")])
+def test_text_that_cannot_be_stored_names_the_file_and_the_entry(day, tmp_path, capsys, which, field):
+    page = sample(f"entra-{which}.json")
+    page["value"][1][field] = "\ud800"
+    code, said = import_lists(capsys, tmp_path, **{which: page})
+    assert code == 3 and f"{which}.json" in said and "第 2 项" in said and "codec" not in said
+
+
 # ---------- what an answer or a list may not close ----------
 
 def test_entra_a_list_that_still_names_the_person_closes_nothing(day, tmp_path):
@@ -524,6 +602,23 @@ def test_an_answer_is_used_once_and_in_order(day, tmp_path):
     with pytest.raises(ValueError, match="更早"):
         check(answer(tmp_path / "2.json", 404, 404), at=T + 25 * HOUR)
     assert app(CLAUDE)["state"] == {"gone": 1, "unchecked": 1}
+
+
+def test_an_answer_from_before_a_newer_list_that_still_has_the_grant_proves_nothing(day, tmp_path):
+    entra()
+    day(1), remove(CLAUDE, "entra", "corp")
+    day(3), entra(grants=[written(tmp_path / "g.json", {**sample("entra-grants.json"), "n": 1})])
+    day(4), check(answer(tmp_path / "1.json", 404, 404, date="2026-12-20T11:00:00"))  # after the removal at 10, before the list at 12
+    assert app(CLAUDE)["state"] == {"still": 2}
+
+
+def test_google_a_file_without_an_end_of_line_confirms_nobody(day, tmp_path):
+    google("google-tokens.csv")
+    day(1), remove()
+    day(2)
+    whole = (S / "google-tokens-after.csv").read_text()
+    out = google(written(tmp_path / "x.csv", whole.rstrip("\n")))
+    assert out["gone"] == 0 and out["unread"] and app(CHATGPT)["state"] == {"unchecked": 2}, "also not the persons before the last one"
 
 
 def test_an_answer_that_does_not_show_its_tenant_is_refused(day, tmp_path):
