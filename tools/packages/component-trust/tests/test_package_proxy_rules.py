@@ -1,6 +1,8 @@
 """K03: the refused packages become rules of the package proxy, and what cannot become one is said. No network and no Verdaccio here: the shape of a rule is what its source at 6.11.5 reads."""
 import json
+import os
 import re
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -127,7 +129,7 @@ def test_an_allow_rule_wins_in_verdaccio_so_a_refused_package_behind_it_is_said(
     ({"minAgeDays": 0}, "minAgeDays"), ({"minAgeDays": None}, "minAgeDays"), ({"minAgeDays": "7 days"}, "minAgeDays"), ({"minAgeDays": True}, "minAgeDays"),
     ({"allow": [{"package": "ev*"}]}, "allow"), ({"allow": [{"scope": "evil"}]}, "allow"), ({"allow": ["x"]}, "allow"), ({"allow": {"package": "x"}}, "allow"),
     ({"block": [{"package": "x", "versions": "<2"}]}, "package refuse"), ({"block": [{"package": "x*"}]}, "package refuse"),
-    ({"block": [{"scope": "evil"}]}, "@"), ({"block": [{"scope": 5}]}, "@"), ({"minAgeDays": 99999999999}, "minAgeDays"),
+    ({"block": [{"scope": "evil"}]}, "@"), ({"block": [{"scope": "@еvil"}]}, "@"), ({"block": [{"scope": 5}]}, "@"), ({"minAgeDays": 99999999999}, "minAgeDays"),
     *(({"allow": [{"package": "x", **more}]}, "allow") for more in ({"version": "1.2.3"}, {"versions": "1.2.3", "strategy": "replace"}, {"versions": "latest one"}, {"versions": 1.0}, {"versions": "<3.0.0"},
                                                                  {"versions": None}, {"versions": "1.0.0-" + "a" * 251}, {"scope": "@x"})),
     ({"allow": [{"package": None}]}, "allow"), ({"allow": [{"package": "x"}, {"package": "x", "versions": "1.2.3"}]}, "allow"),
@@ -141,6 +143,58 @@ def test_a_blocked_scope_of_the_company_stays(base, tmp_path, monkeypatch):
     refuse("npm:left@1.0.0")
     run(monkeypatch, "--config", changed(base, block=[{"scope": "@bad-*"}]), "--out", tmp_path / "out.yaml")
     assert {"scope": "@bad-*"} in block(tmp_path / "out.yaml") and len(block(tmp_path / "out.yaml")) == 4, "the scope and the package, each in both spellings"
+
+
+@pytest.mark.parametrize("scope", ["@BadCorp", "@badcorp", "@BADCORP", "@bad*", "@Bad*"])
+def test_a_blocked_scope_holds_in_every_spelling(base, tmp_path, monkeypatch, scope):
+    """npm uses lower case, and the administrator may copy the name of a company from a text."""
+    assert run(monkeypatch, "--config", changed(base, block=[{"scope": scope}]), "--out", tmp_path / "out.yaml") == 0
+    made = [r["scope"] for r in block(tmp_path / "out.yaml")]
+    assert all(any(re.fullmatch(x.replace("*", ".*"), name) for x in made) for name in ("@badcorp", "@BadCorp", "@BADCORP"))
+
+
+@pytest.mark.parametrize("allow", [{"scope": "@bad-one"}, {"package": "@Bad-One/kit"}, {"package": "@bad-one/kit", "versions": "1.0.0"}])
+def test_a_blocked_scope_behind_an_allow_rule_is_said(base, tmp_path, monkeypatch, capsys, allow):
+    assert run(monkeypatch, "--config", changed(base, block=[{"scope": "@Bad-*"}, {"scope": "@other"}], allow=[allow, {"scope": "@ours"}]), "--out", tmp_path / "out.yaml") == 1
+    said = capsys.readouterr().out.partition("没有阻断")[2]
+    assert "@Bad-*" in said and "@other" not in said
+
+
+@pytest.mark.parametrize("line", ["2026-01-01: x", "1: x", "on: x", "null: x", "[a, b]: x", "x: 2026-01-01", "x: .nan", "x: .inf", "x: !!set {a}", "x: !!binary aGk=", 'x: "\\uD800"'])
+def test_what_the_new_file_cannot_say_in_the_same_way_is_refused(base, tmp_path, monkeypatch, capsys, line):
+    out, text = tmp_path / "out.yaml", base.read_text("utf-8")
+    base.write_text(f"{text}\n{line}\n", "utf-8")
+    assert run(monkeypatch, "--config", base, "--out", out) == 3 and not out.exists() and "config.yaml" in "".join(capsys.readouterr())
+    base.write_text(text, "utf-8")
+    run(monkeypatch, "--config", base, "--out", out)
+    out.write_text(old := f"{text}\n{line}\n", "utf-8")
+    assert run(monkeypatch, "--config", base, "--out", out) == 3 and out.read_text("utf-8") == old and "out.yaml" in "".join(capsys.readouterr())
+
+
+def test_a_key_that_is_there_twice_is_refused(base, tmp_path, monkeypatch, capsys):
+    """Only the last one would count: the first list of blocked scopes would be lost without a word."""
+    base.write_text(base.read_text("utf-8").replace("minAgeDays: 7", "minAgeDays: 7\n    block: [{scope: '@one'}]\n    block: [{scope: '@two'}]"), "utf-8")
+    assert run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml") == 3 and not (tmp_path / "out.yaml").exists()
+    assert "block" in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize("error", [TypeError, sqlite3.DatabaseError, AssertionError])
+def test_the_code_1_only_says_that_the_file_was_written(base, tmp_path, monkeypatch, capsys, error):
+    """Python itself ends with 1 after an error that nobody expected."""
+    def broken():
+        raise error("自造的错误")
+    monkeypatch.setattr(rules, "known", broken)
+    assert run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml") == 3 and not (tmp_path / "out.yaml").exists()
+    assert "没有写入" in "".join(capsys.readouterr())
+
+
+def test_the_proxy_can_read_the_file_under_another_account(base, tmp_path, monkeypatch):
+    before = os.umask(0o077)
+    try:
+        run(monkeypatch, "--config", base, "--out", tmp_path / "conf/config.yaml")
+    finally:
+        os.umask(before)
+    assert (tmp_path / "conf/config.yaml").stat().st_mode & 0o777 == 0o644 and (tmp_path / "conf").stat().st_mode & 0o777 == 0o755
 
 
 def test_the_first_file_shows_the_exceptions_of_the_administrator(base, tmp_path, monkeypatch, capsys):

@@ -9,9 +9,9 @@ filters:
     #   - scope: '@公司的scope'
     #   - package: '急用的包'      # 紧急修复：满 7 天后删除
     #     versions: '1.2.3'        # 键名是 versions，写一个精确版本。不写时放过整个包
-    # 单个包不写在这里：用 component-trust package refuse 禁用。这里只能写整个 scope：
+    # 单个包不写在这里：用 component-trust package refuse 禁用。这里只能写整个 scope，不分大小写，可以用 *：
     # block:
-    #   - scope: '@恶意的scope'
+    #   - scope: '@bad-*'
 
 # 只做代理。没有账号，不能注册，也没有默认口令。
 auth:

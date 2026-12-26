@@ -11,7 +11,10 @@ import os
 import re
 import sys
 import tempfile
+from fnmatch import fnmatchcase
 from pathlib import Path
+
+import yaml
 
 from human_approval import reviewers
 from inspection_runtime.config_files import documents, named
@@ -35,7 +38,9 @@ class BlocksLess(ValueError):
 
 
 def _spellings(name: str) -> list[str]:
-    """The name, and a pattern for the same letters with capitals. package_check keeps lower case, and npm still has a few old packages such as JSONStream."""
+    """The name in lower case, which npm uses, and a pattern for the same letters with capitals: npm still has a few old packages such as JSONStream.
+    It starts from lower case, because a capital that the administrator wrote would otherwise fit only itself."""
+    name = name.lower()
     return sorted({name, re.sub(r"[a-z]", lambda m: f"[{m[0]}{m[0].upper()}]", name)}, reverse=True)
 
 
@@ -70,9 +75,42 @@ def rules() -> tuple[list[dict], list[str]]:
     return [{"package": p} | ({"versions": f"={v}"} if v else {}) for n, v in sorted(out) for p in _spellings(n)], sorted(set(open_))
 
 
+def _twice(text: str) -> list[str]:
+    """The keys that one mapping has more than once. Only the last would count, and a list of blocked scopes would be lost without a word."""
+    out, seen, todo = [], set(), [yaml.compose(text, Loader=yaml.SafeLoader)]
+    while todo:
+        n = todo.pop()
+        if id(n) in seen or not isinstance(n, yaml.CollectionNode):
+            continue
+        seen.add(id(n))
+        if isinstance(n, yaml.MappingNode):
+            keys = [k.value for k, _ in n.value if isinstance(k, yaml.ScalarNode)]
+            out += {k for k in keys if keys.count(k) > 1}
+        todo += [x for pair in n.value for x in pair] if isinstance(n, yaml.MappingNode) else n.value
+    return sorted(out)
+
+
+def _json(c: dict) -> str:
+    """The text of the new file. JSON is YAML too, and quotes every name: no name turns into a number or a date.
+    What does not come back the same, such as a date or a key that is a number, would change its meaning without a word."""
+    try:
+        text = json.dumps(c, ensure_ascii=False, indent=2, allow_nan=False)
+        same = json.loads(text.encode()) == c
+    except (TypeError, ValueError):
+        same = False
+    if not same:
+        raise ValueError("有不能原样写入新文件的内容，例如日期，或者不是文字的键（数字、日期、on）。给它们加引号")
+    return text
+
+
 def _read(path: Path) -> tuple[dict, dict]:
     """(the configuration, its filter), when the filter has the shape that the functions below need."""
-    found = documents(path.read_text("utf-8"))
+    text = path.read_text("utf-8")
+    found = documents(text)
+    if len(found) == 1:
+        if twice := _twice(text):
+            raise ValueError(f"同一个键写了两次，只有最后一个有效：{printable('、'.join(twice), 200)}。合并成一个")
+        _json(found[0])
     f = (found[0].get("filters") or {}).get(FILTER) if len(found) == 1 else None
     if not isinstance(f, dict):
         raise ValueError(f"没有配置过滤器 filters / {FILTER}")
@@ -102,8 +140,8 @@ def _base(path: Path) -> dict:
         raise ValueError("minAgeDays 要写 1 到 3650 的整数天数，否则没有冷静期")  # Verdaccio makes no date of a very large number, and then holds nothing back
     if any(r.keys() != {"scope"} for r in f.get("block") or []):
         raise ValueError("block 中只能写 scope。单个包用 component-trust package refuse 禁用，名单只有一处")  # a rule for the same name, or a pattern that fits it, would change ours
-    if not all(isinstance(r["scope"], str) and re.fullmatch(r"@[\w.*-]+", r["scope"]) for r in f.get("block") or []):
-        raise ValueError("block 中的 scope 要以 @ 开头，例如 '@恶意的scope'")
+    if not all(isinstance(r["scope"], str) and re.fullmatch(r"@[A-Za-z0-9_.*-]+", r["scope"]) for r in f.get("block") or []):
+        raise ValueError("block 中的 scope 要以 @ 开头，只能有英文字母、数字和 _ . - *，例如 '@bad-*'")
     allow = f.get("allow") or []
     if not all(map(_exception, allow)):
         raise ValueError("allow 中每项只能写 scope，或 package，或 package 和 versions。名称不能用通配符，versions 写一个精确版本，例如 '1.2.3'")
@@ -119,10 +157,14 @@ def _allowed(allow: list[dict], package: str) -> bool:
 
 def _missing(rules: list[dict], others: list[dict]) -> list[str]:
     """The rules that no rule of the others covers. A whole package covers its versions, and a scope covers its packages."""
+    def text(r: dict) -> str:
+        return json.dumps(r, ensure_ascii=False, sort_keys=True)
+    have = set(map(text, others))  # a set: a long list is compared at every run
+
     def covered(r: dict) -> bool:
         package = str(r.get("package", ""))
-        return r in others or "scope" not in r and ({"package": package} in others or {"scope": package.partition("/")[0]} in others)
-    return sorted({printable(json.dumps(r, ensure_ascii=False, sort_keys=True, default=str), 400) for r in rules if not covered(r)})
+        return text(r) in have or "scope" not in r and (text({"package": package}) in have or text({"scope": package.partition("/")[0]}) in have)
+    return sorted({printable(text(r), 400) for r in rules if not covered(r)})
 
 
 def _less(was: dict, now: dict) -> list[str]:
@@ -148,6 +190,8 @@ def save(config: Path, out: Path, by: str) -> tuple[int, list[str], list[str]]:
     made, open_ = rules()
     names = {r["package"] for r in made if "[" not in r["package"]}
     open_ += [f"npm:{n}：禁用了，但是配置中的 allow 规则优先，会放过它。删除这条 allow 规则，或由人核对版本" for n in sorted(names) if _allowed(f.get("allow") or [], n)]
+    open_ += [f"scope {x}：阻断了，但是配置中的 allow 规则优先，会放过其中的 {'、'.join(through)}。由人核对" for x in sorted({r["scope"] for r in f.get("block") or []})
+              if (through := sorted({r.get("scope") or r["package"] for r in f.get("allow") or [] if fnmatchcase((r.get("scope") or r["package"]).lower().partition("/")[0], x.lower())}))]
     f["block"] = [*({"scope": s} for r in f.get("block") or [] for s in _spellings(r["scope"])), *made]
     first = not out.exists()
     less = _less({"minAgeDays": 0} if first else _written(out), f)
@@ -155,9 +199,10 @@ def save(config: Path, out: Path, by: str) -> tuple[int, list[str], list[str]]:
         if not by:
             raise BlocksLess(less)
         reviewers.require(by, "放宽包代理的规则", *ROLES)
-    # JSON is YAML too, and quotes every name: no name turns into a number or a date
-    text = "# 由 component-trust package-proxy-rules 生成，不要手工修改\n" + json.dumps(c, ensure_ascii=False, indent=2, default=str) + "\n"
-    out.parent.mkdir(parents=True, exist_ok=True)
+    text = "# 由 component-trust package-proxy-rules 生成，不要手工修改\n" + _json(c) + "\n"
+    if not out.parent.exists():
+        out.parent.mkdir(parents=True)
+        os.chmod(out.parent, 0o755)  # as for the file below, whatever the umask of this account is
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=out.parent, prefix=".new-", delete=False) as t:
         t.write(text)
     os.chmod(t.name, 0o644)  # the proxy reads it under another account
@@ -178,6 +223,10 @@ def arguments(p) -> None:
         except BlocksLess as e:
             print("新文件会放宽：", *e.less, sep="\n  ", file=sys.stderr)
             raise
+        except (OSError, ValueError, KeyError, RuntimeError):
+            raise  # the command line ends with 3
+        except Exception as e:  # Python would end with 1, which says here that the file was written
+            raise RuntimeError(f"没有写入：{type(e).__name__}：{e}") from e
         print(f"已写入 {a.out}：{count} 条禁用。重新启动代理后生效")
         for x in less:
             print(f"  放宽：{x}")
