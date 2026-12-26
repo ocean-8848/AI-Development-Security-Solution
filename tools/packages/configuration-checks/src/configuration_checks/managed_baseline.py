@@ -18,12 +18,16 @@ from inspection_runtime.finding_output import HIGH, LOW, MED, Found, conclude
 from inspection_runtime.state_store import emit
 from security_policies import client_settings, coding_rules
 from security_policies.service_catalog import catalogue, service
+from security_policies.tool_call_intent import Norms
 
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 LIVE = {"claude": {"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json", "linux": "/etc/claude-code/managed-settings.json"},
         "codex": {"darwin": "/etc/codex/requirements.toml", "linux": "/etc/codex/requirements.toml"}}
 CODEX_DEFAULTS = "/etc/codex/managed_config.toml"  # the same place on macOS and Linux
-FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "bedrock", "extra", "coding_standard", "plugins", "packages", "hook_on_fault", "result_outlet"}
+# Every field here changes a file, and a test changes each of them. One that is only accepted looks like a setting that works
+FIELDS = {"deny_read", "deny_commands", "ask_commands", "network_allow", "mcp_urls", "marketplaces", "login", "browser", "coding_standard", "plugins", "packages", "hook_on_fault", "result_outlet", "tool_call_norms"}
+USED_TO_PASS = {"extra": "extra 以前被接受，但是没有写进任何文件。删除它，把其中的设置另外下发", "bedrock": "bedrock 要写在 login 中，写在最外层没有作用"}
+NORMS_FILE = "tool-call-norms.yaml"  # the name in the output. deploy/install-standard.sh puts it where tool_call_norms.path says
 PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
 
 
@@ -31,7 +35,7 @@ PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
 def load(path: Path) -> dict:
     d = config_files.mapping(path)
     if bad := set(d) - FIELDS:
-        raise ValueError(f"未知的基线字段：{bad}")
+        raise ValueError("。".join([f"未知的基线字段：{'、'.join(sorted(map(str, bad)))}", *(USED_TO_PASS[k] for k in sorted(bad & set(USED_TO_PASS), key=str))]) + f"。可以写的字段：{'、'.join(sorted(FIELDS))}")
     login = d.get("login") or {}
     for k in ("claude_org", "chatgpt_workspace"):
         for u in login.get(k) or []:
@@ -52,6 +56,15 @@ def load(path: Path) -> dict:
         raise ValueError("hook_on_fault 写 block（默认，阻断）、ask（由本人决定）或 continue（按客户端自己的权限继续）")
     if (to := d.get("result_outlet")) is not None and not (isinstance(to, str) and re.fullmatch(r"/[^\x00-\x1f]+", to)):
         raise ValueError("result_outlet 写出口配置文件在员工电脑上的绝对路径，例如 /etc/adss/result-outlet.yaml")
+    if (tn := d.get("tool_call_norms")) is not None:
+        if not isinstance(tn, dict) or set(tn) != {"file", "path"} or not all(isinstance(x, str) and x for x in tn.values()):
+            raise ValueError("tool_call_norms 需要 file 和 path：file 是动作规范文件，从本文件所在的目录算起；path 是它在员工电脑上的绝对路径")
+        if not re.fullmatch(r'/[^\x00-\x1f\x7f"\\]+', tn["path"]):  # the installer reads it from the JSON, so nothing in it may need an escape
+            raise ValueError("tool_call_norms.path 写动作规范文件在员工电脑上的绝对路径，不含引号和反斜线，例如 /etc/adss/norms.yaml")
+        if not (own := path.parent / tn["file"]).is_file():
+            raise ValueError(f"{path}：tool_call_norms.file 找不到文件 {own}。相对路径从基线文件所在的目录算起。例子是 tools/examples/norms.yaml")
+        Norms.load(own)  # the hook would fail with it at every command, and record nothing
+        d["norms_file"] = own.read_text("utf-8")
     for p in d.get("plugins") or []:
         if set(p) != {"name", "marketplace", "url"} or not str(p["url"]).startswith("https://"):
             raise ValueError(f"plugins 需要 name、marketplace 和 https 的 url：{p}")
@@ -64,9 +77,21 @@ def load(path: Path) -> dict:
     return d
 
 
+def hook_variables(d: dict) -> dict[str, str]:
+    """What our hook does when it does not work itself, where its events go, and what a command may send where."""
+    return {k: v for k, v in (("HOOK_ON_FAULT", d.get("hook_on_fault")), ("RESULT_OUTLET", d.get("result_outlet")), ("TOOL_CALL_NORMS", (d.get("tool_call_norms") or {}).get("path"))) if v}
+
+
+def not_for_codex(d: dict) -> list[str]:
+    """What the baseline says and the files for Codex do not hold. The managed files of Codex give the hook no variables."""
+    fields = [k for k in ("deny_read", "network_allow", "marketplaces", "plugins", "coding_standard") if d.get(k)]
+    env = [f"{k}={v}" for k, v in hook_variables(d).items()]
+    return ([f"这些基线字段没有写进 Codex 的文件，要另外设置：{'、'.join(fields)}"] if fields else []) + ([f"Hook 的变量没有写进 Codex 的文件，由设备管理另外设置：{'、'.join(env)}"] if env else [])
+
+
 def claude(d: dict) -> dict:
     login = d["login"]
-    env, providers = {k: d[f] for k, f in (("HOOK_ON_FAULT", "hook_on_fault"), ("RESULT_OUTLET", "result_outlet")) if d.get(f)}, []  # what our hook does when it does not work itself, and where its events go
+    env, providers = hook_variables(d), []
     if login.get("claude_org"):
         providers.append("anthropic")
     if login.get("bedrock"):
@@ -106,7 +131,7 @@ def codex(d: dict) -> str:
     methods = (["chatgpt"] if login.get("chatgpt_workspace") else []) + (["api"] if login.get("bedrock") or login.get("gateway") else [])
     rule = lambda c, dec: "{pattern = [" + ", ".join("{token = %s}" % q(t) for t in c.split()) + f'], decision = "{dec}", justification = "公司基线"}}'
     # The first line of both files keeps the old command, so that the files that are already on a computer stay the same
-    out = ["# 由 adss baseline 生成。不要手工修改。", 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]',
+    out = ["# 由 adss baseline 生成。不要手工修改。", *(f"# {x}" for x in not_for_codex(d)), 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]',
            'allowed_web_search_modes = ["cached", "disabled"]',
            f"allowed_login_methods = {q(methods or ['chatgpt'])}"]
     if login.get("chatgpt_workspace"):
@@ -274,7 +299,7 @@ def build(d: dict) -> dict[str, str]:
     defaults = {"codex-managed_config.toml": t} if (t := codex_defaults(d)) else {}
     return {"claude-managed-settings.json": js(claude(d)), "codex-requirements.toml": codex(d), **defaults, "chrome-policy.json": js(chrome(d)),
             "edge-policy.json": js(edge(d)), "squid-tenant.conf": squid(d), "squid-egress.conf": egress(d), **packages(d), **profiles(d), **{k: js(v) for k, v in aws(d).items()},
-            **({coding_rules.FILE: d["standard_file"]} if d.get("standard_file") else {})}  # the hook checks with it: the same version as the text in claudeMd
+            **({NORMS_FILE: d["norms_file"]} if d.get("norms_file") else {}), **({coding_rules.FILE: d["standard_file"]} if d.get("standard_file") else {})}  # the hook checks with it: the same version as the text in claudeMd
 
 
 def _covers(want, have, path: str = "") -> list[str]:
@@ -311,6 +336,16 @@ def drift(d: dict, live: dict[str, Path]) -> Found:
             continue
         for x in _covers(want, have, client):
             f.add("H003", HIGH if re.search(r"(?i)sandbox|bypass|provider|login|deny", x) else MED, "实际配置弱于基线", str(p), x, "DEV-02")
+    if "claude" in live and d.get("norms_file"):  # the settings name it. Without it the hook records no upload
+        p = Path(d["tool_call_norms"]["path"])
+        try:
+            wrong = "" if p.read_text("utf-8") == d["norms_file"] else "内容与基线的不同"
+        except FileNotFoundError:
+            wrong = "没有这个文件"
+        except (OSError, ValueError) as e:
+            wrong = f"读不出来：{e}"
+        if wrong:
+            f.add("H003", MED, "实际配置弱于基线", str(p), f"Hook 使用的动作规范：{wrong}", "DEV-02")
     return f
 
 
@@ -390,11 +425,13 @@ def arguments(p) -> None:
 
     def run(a) -> int:
         if a.action == "compile":
-            out = build(load(a.policy))
+            out = build(d := load(a.policy))
             a.out.mkdir(parents=True, exist_ok=True)
             for n, t in out.items():
                 (a.out / n).write_text(t, "utf-8")
                 print(a.out / n)
+            for x in not_for_codex(d):
+                print(f"注意：{x}", file=sys.stderr)
             return 0
         if a.action == "check":
             plat = "darwin" if sys.platform == "darwin" else "linux"

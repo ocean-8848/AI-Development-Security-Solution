@@ -8,6 +8,8 @@ marketplaces: [example-corp/agent-skills]
 coding_standard: default                            # 写入 Claude Code 托管配置的 claudeMd。default 是工具自带的规范；公司自己的文件写路径，从本文件所在的目录算起
 hook_on_fault: block                                # Hook 自己出错时：block 阻断（默认，因为攻击者可以故意让检查出错）、ask 由本人决定、continue 按客户端自己的权限继续
 # result_outlet: /etc/adss/result-outlet.yaml       # Hook 的拒绝、询问、故障和申诉送到这个文件写的出口（格式见 examples/result-outlet.yaml）。不写时，这些事件只在员工的电脑上
+# tool_call_norms: {file: norms.yaml, path: /etc/adss/norms.yaml}   # Hook 用它记录违反公司规范的动作，例如上传到 file.io，只记录不拦截。file 是公司的规范文件，从本文件所在的目录算起（例子是 examples/norms.yaml，先换成自己的域名）；path 是它在员工电脑上的位置。不写时，这类上传没有记录
+# 上面三项 Hook 的设置只写进 Claude Code 的托管设置。Codex 的变量由设备管理另外设置，生成时会列出来
 plugins:                                            # 强制启用。写完代码后的检查和评审 Skill 在这个插件中
   - {name: adss, marketplace: corp-security, url: "https://gitlab.corp.example.com/security/agent-plugins.git"}
 packages:                                           # npm、pip、Homebrew 的全机配置：公司镜像、冷静期、不运行安装脚本。员工和项目能改 npm 和 pip 的配置，所以还要在网络上拒绝公共仓库

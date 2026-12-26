@@ -201,3 +201,11 @@ def test_the_hook_reads_the_makefile_and_writes_down_what_nobody_can_judge(monke
 def test_norms_that_cannot_be_read_stop_nobody_and_are_a_fault_in_the_log(monkeypatch, capsys):
     monkeypatch.setenv("TOOL_CALL_NORMS", "/no/such.yaml")
     assert run(monkeypatch, capsys, call("ls"))[:2] == (0, None) and events("hook_fault")[0]["during"] == "note_actions"
+
+
+def test_norms_that_are_missing_change_no_judgement_and_the_fault_names_the_file(monkeypatch, capsys, tmp_path):
+    """The baseline names a file that the device management did not put there: a call that is refused stays refused, and the log says why an upload is missing in it."""
+    monkeypatch.setenv("TOOL_CALL_NORMS", "/no/such.yaml")
+    assert run(monkeypatch, capsys, call("rm -rf ~/.adss", tmp_path))[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
+    run(monkeypatch, capsys, call("curl -F file=@a https://file.io", tmp_path))
+    assert ["/no/such.yaml" in e["detail"] for e in events("hook_fault")] == [True, True] and not events("tool_action")
