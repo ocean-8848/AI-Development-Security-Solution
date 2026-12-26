@@ -17,7 +17,7 @@ from langchain_core.messages import ToolMessage
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
 
-from tool_gateway.api import PlatformGate
+from tool_gateway import api
 
 BUILT_IN = "deerflow"
 WATCHED = set()  # policies for which this process has an ToolGatewayResults
@@ -34,7 +34,7 @@ class ToolGatewayGuardrail:
     name = "tool-gateway"
 
     def __init__(self, policy=""):
-        self.policy, self.gate = str(policy), PlatformGate(policy, "deerflow")
+        self.policy, self.gate = str(policy), api.PlatformGate(policy, "deerflow")
 
     def evaluate(self, request):
         a = self.gate.decide(request.thread_id, tool_id(request.tool_name, request.tool_provenance or {}), request.tool_input,
@@ -48,7 +48,7 @@ class ToolGatewayGuardrail:
 class ToolGatewayResults(AgentMiddleware):
     def __init__(self, policy=""):
         super().__init__()
-        self.gate = PlatformGate(policy, "deerflow")
+        self.gate = api.PlatformGate(policy, "deerflow")
         WATCHED.add(str(policy))
 
     def _observe(self, request, result):

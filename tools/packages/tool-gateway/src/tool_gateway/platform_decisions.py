@@ -19,10 +19,9 @@ from .result_cleaning import clean_call, schema_names
 
 LOG = logging.getLogger("tool_gateway.platform_decisions")
 SCHEMA = "CREATE TABLE IF NOT EXISTS gate_sessions(agent TEXT, session TEXT, state TEXT, PRIMARY KEY(agent, session))"
-SHARED = {"policy", "state", "audit"}  # the parts of an Engine that do not belong to one session
-# Never saved: with the key beside them, the hashes of short values such as phone numbers could be reversed. The level is what decides;
+# Of an Engine, `policy`, `state` and `audit` do not belong to one session. `key` and `marks` do, but are never saved: with the key beside them, the hashes of short values such as phone numbers could be reversed. The level is what decides;
 # these two only tell the approver about literal repeats.
-MEMORY_ONLY = {"key", "marks"}
+NOT_SAVED = {"policy", "state", "audit", "key", "marks"}
 MAX_ARGS = 200_000  # characters. The checks run inside one database transaction, and all sessions wait for it
 
 
@@ -60,8 +59,9 @@ def _unpack(v):
 
 
 def _fields(e: Engine) -> dict:
-    """Every session field, by listing the object and not by name: a field that the engine gets later is saved too."""
-    return {k: v for k, v in vars(e).items() if k not in SHARED | MEMORY_ONLY}
+    """Every field of the session. A field that the engine gets later has to come in here or in NOT_SAVED; a test compares them."""
+    return {"session": e.session, "task": e.task, "trust": e.trust, "level": e.level, "raised_by": e.raised_by, "partial": e.partial, "calls": e.calls,
+            "denied": e.denied, "registered": e.registered}
 
 
 def _restore(e: Engine, saved: str) -> None:
@@ -72,7 +72,8 @@ def _restore(e: Engine, saved: str) -> None:
     for k, v in old.items():
         if fresh[k] is not None and type(v) is not type(fresh[k]):
             raise ValueError("无法识别保存的会话状态")
-        setattr(e, k, v)
+    e.task, e.trust, e.level, e.raised_by, e.partial = old["task"], old["trust"], old["level"], old["raised_by"], old["partial"]
+    e.calls, e.denied, e.registered = old["calls"], old["denied"], old["registered"]
     e.partial |= e.level >= "L3"  # the approver must not read "no repeats found" as "checked"
 
 

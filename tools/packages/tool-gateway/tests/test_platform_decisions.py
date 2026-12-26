@@ -90,24 +90,23 @@ def test_the_data_level_reaches_the_next_worker_and_the_approver(tmp_path):
     assert new().decide("t", "web.search", {"q": "x"}).code == "needs_approval"
 
 
-def test_a_new_engine_field_is_kept(worker, monkeypatch):
-    init, observe = call_gateway.Engine.__init__, call_gateway.Engine.observe
+def test_every_field_of_a_session_goes_to_the_next_worker():
+    """A field that is lost starts fresh, and fresh means trusted."""
+    policy = Policy.load(EXAMPLES / "deerflow-policy.yaml")
+    old, new = (call_gateway.Engine(policy) for _ in range(2))
+    names = vars(old).keys() - platform_decisions.NOT_SAVED
+    assert platform_decisions._fields(old).keys() == names and not platform_decisions.NOT_SAVED - vars(old).keys()
+    old.trust, old.level, old.raised_by, old.partial, old.calls, old.denied, old.registered = "T4", "L3", "x.y", True, 7, (1.5, "x.y"), {"x.y": "f"}
+    old.task, new.session = "ORDER-1", old.session
+    assert all(platform_decisions._fields(old)[k] != platform_decisions._fields(call_gateway.Engine(policy))[k] for k in names)
+    platform_decisions._restore(new, platform_decisions.canonical({k: platform_decisions._pack(v) for k, v in platform_decisions._fields(old).items()}))
+    assert platform_decisions._fields(new) == platform_decisions._fields(old)
 
-    def new_init(self, *a, **k):
-        init(self, *a, **k)
-        self.max_level, self.sources = "L1", {("a", 1)}
 
-    def new_observe(self, *a, **k):
-        observe(self, *a, **k)
-        self.max_level = "L4"
-        self.sources.add(("b", 2))
-    monkeypatch.setattr(call_gateway.Engine, "__init__", new_init)
-    monkeypatch.setattr(call_gateway.Engine, "observe", new_observe)
-    assert worker().decide("s", "mail.list", {}).allow
-    seen = []
-    monkeypatch.setattr(call_gateway.Engine, "decide", lambda self, t, a, versions=None: seen.append((self.max_level, self.sources)) or call_gateway.Decision("deny", "T1", "R0", []))
-    worker().decide("s", "mail.list", {})
-    assert seen == [("L4", {("a", 1), ("b", 2)})]
+@pytest.mark.parametrize("value", [None, 1.5, "x", {"a": {("a", 1), ("b", 2)}}, [frozenset({"x"}), (1, [2])]])
+def test_a_saved_value_comes_back_with_its_type(value):
+    back = platform_decisions._unpack(json.loads(platform_decisions.canonical(platform_decisions._pack(value))))
+    assert back == value and type(back) is type(value)
 
 
 @pytest.mark.parametrize("change", [
@@ -121,7 +120,7 @@ def test_an_unknown_state_is_refused(worker, change):
 
 def test_a_field_that_cannot_be_saved_is_refused(worker, monkeypatch):
     init = call_gateway.Engine.__init__
-    monkeypatch.setattr(call_gateway.Engine, "__init__", lambda self, *a, **k: (init(self, *a, **k), setattr(self, "extra", object()))[0])
+    monkeypatch.setattr(call_gateway.Engine, "__init__", lambda self, *a, **k: (init(self, *a, **k), setattr(self, "denied", object()))[0])
     assert worker().decide("s", "mail.list", {}).code == "error"
 
 

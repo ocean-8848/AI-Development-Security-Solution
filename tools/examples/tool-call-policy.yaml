@@ -39,9 +39,9 @@ tools:                       # 白名单。未列出的工具不可见，也不�
     reversible: true         # 小额退款可以追回。大额的由 amount_per_call 升为 R3
     change: none
     store: none
+    amount_arg: amount       # 与 limits.amount_per_call 比较
     result_level: L2
     max_level: L3
-    amount_arg: amount       # 与 limits.amount_per_call 比较
     daily_sum: {arg: amount, max: 5000}
 
 limits: {calls_per_session: 100, amount_per_call: 200, repeat_minutes: 10, repeat_uses: 2}   # records_per_call 没有写时是 100，工具用 records_arg 指明参数

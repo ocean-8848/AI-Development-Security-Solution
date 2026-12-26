@@ -17,7 +17,7 @@ import logging
 from cpex.framework import Plugin, PluginResult, PluginViolation, PluginViolationError
 from cpex.framework.constants import GATEWAY_METADATA, TOOL_METADATA
 
-from tool_gateway.api import PlatformGate, session_for
+from tool_gateway import api
 
 LOG = logging.getLogger("contextforge_plugin")
 HEADER = "x-adss-session"
@@ -33,7 +33,7 @@ class ToolGatewayPlugin(Plugin):
     def __init__(self, config):
         super().__init__(config)
         c = config.config or {}
-        self.gate = PlatformGate(c.get("policy", ""), "contextforge")
+        self.gate = api.PlatformGate(c.get("policy", ""), "contextforge")
         self.merged = c.get("sessions", "signed") == "user"
         if set(c) - {"policy", "sessions"} or c.get("sessions", "signed") not in ("signed", "user"):
             self.gate.refuse_all("config 只能有 policy 和 sessions（signed 或 user）")
@@ -61,7 +61,7 @@ class ToolGatewayPlugin(Plugin):
         user = context.global_context.user
         user = user.get("email") if isinstance(user, dict) else user
         try:
-            return session_for(user, context.global_context.state.get(HEADER), self.merged)
+            return api.session_for(user, context.global_context.state.get(HEADER), self.merged)
         except ValueError as e:
             stop(f"ADSS 拒绝：{e}", "session")
 
