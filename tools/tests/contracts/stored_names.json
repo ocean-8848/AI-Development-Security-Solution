@@ -50,6 +50,7 @@
   "handovers(kind TEXT, item TEXT, from_person TEXT, to_person TEXT, by TEXT, at REAL)",
   "hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))",
   "hub_task_credentials(digest TEXT PRIMARY KEY, task TEXT, person TEXT, role TEXT, client TEXT, issued REAL, expires REAL,\n revoked REAL)",
+  "improvements(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, action TEXT, owner TEXT, due REAL, state TEXT, person TEXT, evidence TEXT, at REAL)",
   "intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)",
   "intent_exceptions(user TEXT, action TEXT, target TEXT, until REAL, person TEXT, reason TEXT, PRIMARY KEY(user, action, target))",
   "intent_reviews(case_id TEXT PRIMARY KEY, verdict TEXT, events TEXT, person TEXT, note TEXT, at REAL)",
@@ -66,8 +67,10 @@
   "leases(id TEXT PRIMARY KEY, name TEXT, agent TEXT, until REAL, state TEXT)",
   "login_failures(person TEXT, at REAL)",
   "mr_audits(id TEXT PRIMARY KEY, project TEXT, base TEXT, head TEXT, conclusion TEXT, report TEXT, at REAL)",
+  "mr_follow_ups(project TEXT, iid INTEGER, sha TEXT, audit TEXT, path TEXT, cause TEXT, allowed INTEGER, state TEXT, tries INTEGER, due REAL, at REAL, ticket TEXT, told INTEGER, note TEXT, PRIMARY KEY(project, iid, sha))",
   "mr_gaps_accepted(audit TEXT PRIMARY KEY, person TEXT, note TEXT, at REAL)",
   "mr_jobs(project TEXT, iid INTEGER, sha TEXT, state TEXT, tries INTEGER DEFAULT 0, due REAL, note TEXT, PRIMARY KEY(project, iid, sha))",
+  "mr_objections(id TEXT PRIMARY KEY, project TEXT, path TEXT, iid INTEGER, finding TEXT, person TEXT, reason TEXT, at REAL, due REAL, state TEXT, answered_by TEXT, answer TEXT, told INTEGER, late INTEGER)",
   "mr_setup(project TEXT PRIMARY KEY, before TEXT)",
   "oob(id TEXT PRIMARY KEY, kind TEXT, requester TEXT, channel TEXT, subject TEXT, created REAL,\n state TEXT, callback TEXT, callback_by TEXT, callback_channel TEXT, released_at REAL, executed_at REAL, note TEXT)",
   "oob_approvals(request TEXT, person TEXT, at REAL, PRIMARY KEY(request, person))",
@@ -364,6 +367,10 @@
    "identity"
   ],
   [
+   "improvement",
+   "siem"
+  ],
+  [
    "insight_case",
    "insight"
   ],
@@ -460,7 +467,15 @@
    "mraudit"
   ],
   [
+   "mr_follow_up",
+   "mraudit"
+  ],
+  [
    "mr_merged",
+   "mraudit"
+  ],
+  [
+   "mr_objection",
    "mraudit"
   ],
   [

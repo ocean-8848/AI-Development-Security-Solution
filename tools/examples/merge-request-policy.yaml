@@ -1,0 +1,14 @@
+# 合并请求的模型审计没有完成时怎样处理。启动服务时写绝对路径：development-review merge-request serve --mode gate --policy /etc/merge-request-policy.yaml …
+# 由管理员放在仓库之外。被审计的仓库不能影响它。放在当前目录的仓库中、或者所有用户都能修改时，服务不启动。修改后重启服务。
+
+contact: 应用安全组，工单队列 APPSEC         # 必填。不能合并时，合并请求中写明找谁
+
+# 没有列出的项目。没有完成审计的改动合并后，漏洞已经在目标分支中，所以默认阻断；能承受这个风险的项目逐个写在下面。
+default: {risk: high}
+
+projects:
+  # 规则检查通过就可以合并，同时登记待补审并告警。模型恢复后自动重跑；补审发现问题时开工单并告警，那时改动已经合并。
+  # 改动太大、含有 L4 内容，或者模型能够回答别的问题、只是读不完这个改动时，仍然阻断。
+  group/internal-tools/*: {risk: normal, when_unfinished: merge_after_rules}
+  # 收款、登录、处理个人信息的项目写 high。high 不能和 merge_after_rules 一起写。
+  group/payment: {risk: high}

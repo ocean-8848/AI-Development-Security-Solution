@@ -8,7 +8,7 @@ from component_trust import artifact_registry, package_check
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
-from development_review import code_audit, gitlab_adapter, merge_request_audit
+from development_review import code_audit, finding_objections, gitlab_adapter, merge_request_audit
 from endpoint_inventory import approved_standard, device_registry, snapshot_history
 from execution_control.agent_stop import StopControl
 from human_approval import result_retry, reviewers
@@ -42,6 +42,8 @@ ANYBODY = {
     "incident-response detection affected": lambda who: event_detection.affect("x", ["x"], who),
     "incident-response detection close": lambda who: event_detection.close("x", who, "x"),
     "incident-response detection settle": lambda who: event_detection.settle("x", "x", who, "x", "x"),
+    "incident-response detection improve": lambda who: event_detection.improve("x", who, "x", "x"),
+    "incident-response detection improved": lambda who: event_detection.improved("x", who, "x"),
     "nonhuman-identity offboarding stop": lambda who: offboarding.stop("task", "x", who, "x"),
     "nonhuman-identity agent approve-jit": lambda who: agent_identities.approve_jit("x", who),  # the roles: test_governance.py
     "nonhuman-identity offboarding transfer": lambda who: offboarding.transfer("task", "x", "sec", who),  # also the owner
@@ -62,6 +64,7 @@ IN_A_ROLE = {
     "development-review code accept-gaps": lambda who: code_audit.accept_gaps("x", who, "x"),
     "development-review code sign": lambda who: code_audit.sign("x", who),
     "development-review merge-request accept-gaps": lambda who: merge_request_audit.accept_gaps("x", who, "x"),
+    "development-review merge-request answer-objection": lambda who: finding_objections.answer("x", who, True, "x"),
     "action-verification budget grant": lambda who: budget_ledger.grant(who, "x", "x", "x", "CNY", 1, 1, "2099-01-01"),
     "action-verification budget reconcile": lambda who: budget_ledger.reconcile("x", "paid", who, "x"),
     "action-verification budget revoke": lambda who: budget_ledger.revoke("x", who),

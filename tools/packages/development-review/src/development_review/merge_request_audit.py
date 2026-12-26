@@ -23,8 +23,9 @@ from inspection_runtime.tool_links import MissingTool
 from security_policies import coding_rules
 from security_policies.model_review import JudgeUnavailable, ask, models
 from security_policies.redaction import redact_sensitive
-from . import audit_skills, change_checks, coding_standard, finding_owners, requirement_check
+from . import audit_skills, change_checks, coding_standard, finding_objections, finding_owners, requirement_check
 from .code_audit import CHUNK, KINDS, SYSTEM, Vulns
+from .model_patience import Patient, answers
 from .other_tools import assets, protection
 from .repository_history import run_git
 
@@ -33,8 +34,14 @@ CREATE TABLE IF NOT EXISTS mr_gaps_accepted(audit TEXT PRIMARY KEY, person TEXT,
 CODE = (*KINDS, ".mjs", ".cjs", ".vue", ".svelte", ".kt", ".swift", ".sql", ".scala", ".h", ".hpp")
 # These need a decision of a person, and the author cannot make them go away by editing code. So they open a thread and do not fail the status.
 PERSON = {"R001", "R002", "R005", "R006", "R009", "R010", "R011"}
+MAX_LISTED = 2000                 # numbers of findings in the note; GitLab refuses a note of more than a million characters
 MAX_PROMPT, MAX_AI = 400_000, 40  # characters sent for one change; findings that get a rebuttal
 MD_LIMIT = 50                     # rows in one table of the report
+READ, NOT_SENT, NOT_READ = "模型已读改动", "没有送审", "没有读完"
+TOO_LARGE = f"{NOT_SENT}：改动超过一次审计的上限"
+IN_BATCH = re.compile(r"(?m)^<diff file=(.+)>$")  # the lines of a change begin with +, -, a space or @
+# Why an audit did not finish. `change`: the change itself is the reason, so its author could have made it so, and nothing about it may be more lenient
+CAUSES = {"off": "没有做模型审计", "setup": "没有设置模型", "model": "模型暂时不可用", "change": "模型没有读完这次改动，原因在改动本身"}
 
 FIND = SYSTEM + """
 这次只审一个合并请求的改动。输入是 unified diff：+ 是新增的行，- 是删除的行，其余是上下文。
@@ -113,33 +120,36 @@ def task(std: dict, skill: audit_skills.AuditSkill | None = None) -> str:
 
 
 def _to_read(hunks: dict, cover: dict) -> list[str]:
-    """The batches of changes that fit into one audit."""
-    todo, size = [], 0
-    for name, h in hunks.items():
-        ps = _pieces(name, h)
-        if size + sum(map(len, ps)) > MAX_PROMPT:
-            cover[name] = "没有送审：改动超过一次审计的上限"
-            continue
-        size += sum(map(len, ps))
-        cover[name] = "模型已读改动"
-        todo.append((name, ps))
-    return _batches([p for _, ps in todo for p in ps])
+    """The batches of changes that fit into one audit. A large file is read last and as far as there is room, so it does not push out the others."""
+    todo, size = {}, 0
+    cut = {name: _pieces(name, h) for name, h in hunks.items()}
+    for name in sorted(cut, key=lambda n: sum(map(len, cut[n]))):
+        fits = 0
+        for p in cut[name]:
+            if size + len(p) > MAX_PROMPT:
+                break
+            size, fits = size + len(p), fits + 1
+        todo[name] = cut[name][:fits]
+        cover[name] = READ if fits == len(cut[name]) else f"{TOO_LARGE}（读了 {fits} 段，共 {len(cut[name])} 段）" if fits else TOO_LARGE
+    return _batches([p for name in cut for p in todo[name]])
 
 
-def _ask_all(system: str, batches: list[str], schema, use: list[str], llm, gaps: list[str], what: str = "") -> tuple[list[tuple[str, BaseModel]], set[str]]:
-    """(answers with their model, models that answered)."""
+def _ask_all(system: str, batches: list[str], schema, use: list[str], llm, gaps: list[str], what: str = "", cover: dict | None = None) -> tuple[list[tuple[str, BaseModel]], set[str]]:
+    """(answers with their model, models that answered). In `cover` the files of a batch without an answer get a note."""
     def one(job):
         try:
             r, got = llm(system, job[1], schema, prefer=job[0], component="mraudit")
             return got, r
         except JudgeUnavailable as e:
             return job[0], printable(str(e))
-    raw, answered, failed = [], set(), False
+    raw, answered, failed, jobs = [], set(), False, [(m, b) for m in use for b in batches]
     with ThreadPoolExecutor(4) as ex:
-        for model, r in ex.map(one, [(m, b) for m in use for b in batches]):
+        for (_, batch), (model, r) in zip(jobs, ex.map(one, jobs)):
             if isinstance(r, str):
                 failed = True
                 gaps.append(f"{what}{model} 没有完成：{r}")
+                for name in map(json.loads, IN_BATCH.findall(batch)) if cover is not None else ():
+                    cover[name] = f"{cover[name]}；{model} 没有回答" if "没有" in cover[name] else f"{NOT_READ}：{model} 没有回答"
             else:
                 answered.add(model)
                 raw.append((model, r))
@@ -261,18 +271,19 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
         elif not h:
             cover[name] = "二进制或没有文字改动"
         elif _restricted("\n".join(t for _, _, t in h), sent=bool(ai and use)):
-            cover[name] = "没有送审：含有 L4 内容"
+            cover[name] = f"{NOT_SENT}：含有 L4 内容"
         else:
             hunks[name] = h
-    ai_state = "off"
+    ai_state, cause = "off", "off"
     if ai and hunks:
+        cause = ""
         if not use:
             gaps.append("没有设置模型（ADSS_LLM_BASE_URL 和 ADSS_LLM_MODELS），没有做模型审计")
-            ai_state = "failed"
+            ai_state, cause = "failed", "setup"
         else:
-            before = len(gaps)
+            before, llm = len(gaps), Patient(llm)
             batches = _to_read(hunks, cover)
-            raw, models_in = _ask_all(task(std), batches, Vulns, use, llm, gaps)
+            raw, models_in = _ask_all(task(std), batches, Vulns, use, llm, gaps, cover=cover)
             found, refuted = _second_look(_place(_vulns(raw), hunks, "ai", left_out), hunks, models_in, llm)
             answered = sorted(models_in)
             cwe = {r["id"]: r.get("cwe") for r in std["rules"]}
@@ -291,15 +302,18 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
             ai_state = "partial" if len(gaps) > before else "done"
             if not answered:
                 ai_state = "failed"
+            if ai_state != "done":
+                # Only a model that does not answer a fixed question either is down. When it answers that one, the change made it fail
+                cause = "model" if llm.gave_up and not llm.late and not any(answers(llm.llm, m) for m in llm.gave_up) else "change"
             if len(answered) < 2:
                 gaps.append("完成的模型少于两个，没有交叉验证")
     elif ai:
-        ai_state = "none"  # no code to read
-    if ai and (skipped := sum(why.startswith("没有送审") for why in cover.values())):  # else a very large change would be a way around the models
-        gaps.append(f"{skipped} 个文件没有送给模型")
-        ai_state = "failed" if ai_state == "failed" else "partial"
+        ai_state, cause = "none", ""  # no code to read
+    if ai and (skipped := [n for n, why in cover.items() if why.startswith(NOT_SENT)]):  # else a very large change would be a way around the models
+        gaps.append(f"{len(skipped)} 个文件没有全部送给模型：{'、'.join(skipped[:20])}{'等，全部列在 report.json 的 files 中' if len(skipped) > 20 else ''}")
+        ai_state, cause = "failed" if ai_state == "failed" else "partial", "setup" if cause == "setup" else "change"
     if ai_state in ("off", "failed"):
-        cover.update({n: "模型没有读，只用规则检查" for n in hunks if not cover.get(n, "").startswith("没有送审")})
+        cover.update({n: "模型没有读，只用规则检查" for n in hunks if not cover.get(n, "").startswith((NOT_SENT, NOT_READ))})
 
     if skills and ai_state in ("off", "failed"):
         gaps.append(f"审计 Skill 没有运行：{'、'.join(s.name for s in skills)}")
@@ -314,17 +328,21 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
         x["handling"] = ("block" if x["source"] == "rule" and x["severity"] >= HIGH and (x["rule"] not in PERSON) and (x["rule"], x["file"], x["line"]) not in unsure and (x["rule"] != "R008" or x["severity"] == CRIT)
                          else "person" if x["severity"] >= HIGH else "note")
     rows.sort(key=lambda x: (["block", "person", "note"].index(x["handling"]), -x["severity"], x["file"], x["line"]))
+    dropped = finding_objections.accepted(project, int(about.get("mr") or 0))
+    for x in rows:
+        if x["id"] in dropped and x["handling"] != "note":
+            x["handling"], x["advice"] = "note", f"安全团队接受了异议 {dropped[x['id']]}。{x['advice']}"
     has = {x["handling"] for x in rows}
-    conclusion = "blocked" if "block" in has else "needs_person" if "person" in has else "incomplete" if ai and ai_state in ("failed", "partial") else "no_finding"
+    conclusion = "blocked" if "block" in has else "needs_person" if "person" in has else "rules_only" if ai_state == "off" else "incomplete" if ai_state in ("failed", "partial") else "no_finding"
     look = lambda h: sha(canonical([[m, t] for m, _, t in h if m != "@"]))[:20]
     out = {"id": new_id("MRA"), "project": project, "mr": int(about.get("mr") or 0), "link": str(about.get("link", "")), "author": str(about.get("author", "")), "base": base_sha, "head": head_sha, "conclusion": conclusion, "standard": str(std["version"]), "standard_source": {k: std["source"][k] for k in ("origin", "version", "owner", "sha256")}, "prompt": PROMPT_VERSION,
-           "models": answered, "ai": ai_state, "skills": [{"name": s.name, "sha256": s.sha256, "kind": "program" if s.program else "text"} for s in skills], "requirement": [r["source"] for r in requirement] if compared else [],
+           "models": answered, "ai": ai_state, "cause": cause, "skills": [{"name": s.name, "sha256": s.sha256, "kind": "program" if s.program else "text"} for s in skills], "requirement": [r["source"] for r in requirement] if compared else [],
            "basis": {n: look(h) for n, h in hunks.items()} | ({requirement_check.PLACE: sha(canonical(requirement))[:20]} if requirement else {}), "files": cover, "gaps": list(dict.fromkeys(gaps)), "notes": left_out, "waived": len(waived), "seconds": round(time.time() - start, 1),
            "findings": [{**x, "severity": x["severity"].name} for x in rows], "refuted": [{**x, "severity": x["severity"].name} for x in refuted]}
     with db(SCHEMA) as c:
         c.execute("INSERT INTO mr_audits VALUES(?,?,?,?,?,?,?)", (out["id"], project, base_sha, head_sha, conclusion, canonical(out), time.time()))
     emit("mr_audit", "mraudit", id=out["id"], project=project, mr=out["mr"], head=head_sha, conclusion=conclusion, standard=std["source"]["version"], origin=std["source"]["origin"], models=answered, prompt=PROMPT_VERSION, files=len(cover),
-         findings=len(rows), refuted=len(refuted), rules=sorted({x["rule"] for x in rows}), gaps=len(gaps), unfinished=unfinished(out))
+         findings=len(rows), refuted=len(refuted), rules=sorted({x["rule"] for x in rows}), gaps=len(gaps), unfinished=ai and unfinished(out), cause=cause)  # a check with rules only on the computer of a developer is no alert
     if project:
         coding_standard.record(std, project, base_sha, _shown(repo, base_sha, "AGENTS.md"))
     result_outlet.publish(lambda: to_envelope(out), out["basis"])
@@ -350,8 +368,8 @@ def to_envelope(r: dict) -> dict:
 
 
 def unfinished(r: dict) -> bool:
-    """A model did not answer, a Skill broke, or a part was too large. It can be so whatever the conclusion is, because a finding for a person comes before "incomplete" there."""
-    return r["ai"] in ("failed", "partial")
+    """No model was asked, a model did not answer, a Skill broke, or a part was too large. It can be so whatever the conclusion is, because a finding for a person comes before "incomplete" there."""
+    return r["ai"] in ("off", "failed", "partial")
 
 
 def accept_gaps(aid: str, person: str, note: str) -> dict:
@@ -385,9 +403,17 @@ def last_of(head: str) -> dict | None:
     return json.loads(got[0]) if got else None
 
 
+def stored(aid: str) -> dict:
+    with db(SCHEMA) as c:
+        got = c.execute("SELECT report FROM mr_audits WHERE id=?", (aid,)).fetchone()
+    if not got:
+        raise ValueError(f"没有审计 {aid}。编号在合并请求的报告中，以 MRA 开头；在做这次审计的主机上运行")
+    return json.loads(got[0])
+
+
 # ---------- report ----------
 
-HEAD = {"blocked": "⛔ 有必须修复的问题", "needs_person": "🟡 有问题需要人判断", "incomplete": "🟡 审计不完整", "no_finding": "⚪ 没有发现问题，这不表示代码安全"}
+HEAD = {"blocked": "⛔ 有必须修复的问题", "needs_person": "🟡 有问题需要人判断", "incomplete": "🟡 安全审计未完成", "rules_only": "🟡 只做了规则检查，没有做模型审计", "no_finding": "⚪ 没有发现问题，这不表示代码安全"}
 REVIEW = {"holds": "复核认为成立", "unsure": "复核不能确定", "none": "没有复核", "refuted": "复核认为不成立", "": ""}
 SEV = {"CRITICAL": "严重", "HIGH": "高", "MEDIUM": "中", "LOW": "低"}
 
@@ -396,6 +422,11 @@ def code(text: object, limit: int = 200) -> str:
     """Untrusted text as a code span. Inside it GitLab makes no link, image, mention or reference, and runs no quick action such as /merge (OUT-05)."""
     t = printable(str(text), limit).replace("`", "'").replace("|", "¦").strip()
     return f"`{t}`" if t else "—"
+
+
+def short(x: dict) -> str:
+    """The number of a finding as people write it. An objection names it."""
+    return x["id"][:10]
 
 
 def _who(x: dict) -> str:
@@ -411,8 +442,16 @@ def _of(r: dict) -> str:
     return f"，规范哈希 {code(s['sha256'][:12])}" if s else ""
 
 
-def markdown(r: dict, gate: bool = True) -> str:
-    out = [f"## 代码安全审计：{HEAD[r['conclusion']] if gate or r['conclusion'] != 'blocked' else '🟠 有高危问题，建议合并前修复'}", ""]
+def headline(r: dict, gate: bool = True) -> str:
+    """The first line of the report. That the models did not read everything stands there too when there are findings."""
+    said = HEAD[r["conclusion"]] if gate or r["conclusion"] != "blocked" else "🟠 有高危问题，建议合并前修复"
+    more = HEAD["rules_only" if r["ai"] == "off" else "incomplete"].partition(" ")[2] if unfinished(r) and r["conclusion"] in ("blocked", "needs_person") else ""
+    return f"{said}；{more}" if more else said
+
+
+def markdown(r: dict, gate: bool = True, top: tuple[str, ...] = ()) -> str:
+    """`top`: what somebody has to know first, for example whether this change can be merged."""
+    out = [f"## 代码安全审计：{headline(r, gate)}", "", *(x for line in top for x in (line, ""))]
     out += [] if gate else ["本报告只作风险提醒，不影响合并。", ""]
     must = "必须修复" if gate else "建议修复"
     n = {h: sum(x["handling"] == h for x in r["findings"]) for h in ("block", "person", "note")}
@@ -421,22 +460,29 @@ def markdown(r: dict, gate: bool = True) -> str:
         rows = [x for x in r["findings"] if x["handling"] == h]
         if not rows:
             continue
-        table = ["| 等级 | 问题 | 位置 | 代码 | 说明 |", "|---|---|---|---|---|"]
+        table = ["| 编号 | 等级 | 问题 | 位置 | 代码 | 说明 |", "|---|---|---|---|---|---|"]
         for x in rows[:MD_LIMIT]:
             who = _who(x)
-            table.append(f"| {SEV[x['severity']]} | {code(x['rule'] + ' ' + x['title'])}（{who}） | {code(x['file'] + ':' + str(x['line']))} | {code(x['evidence'], 120)} | {code(x['advice'], 300)}{'。建议负责人 ' + code(x['owner']) if x.get('owner') else ''} |")
+            table.append(f"| {code(short(x))} | {SEV[x['severity']]} | {code(x['rule'] + ' ' + x['title'])}（{who}） | {code(x['file'] + ':' + str(x['line']))} | {code(x['evidence'], 120)} | {code(x['advice'], 300)}{'。建议负责人 ' + code(x['owner']) if x.get('owner') else ''} |")
         if len(rows) > MD_LIMIT:
-            table.append(f"\n还有 {len(rows) - MD_LIMIT} 条，见 report.json。")
+            table.append(f"\n还有 {len(rows) - MD_LIMIT} 条，编号和位置见下面的“全部发现”。")
         out += ([f"### {title}", "", *table, ""] if h != "note" else ["<details><summary>提示</summary>", "", *table, "", "</details>", ""])
+    if len(r["findings"]) > MD_LIMIT:
+        out += [f"<details><summary>全部发现：{len(r['findings'])} 条</summary>", "", *[f"- {code(short(x))} {code(x['rule'], 60)} {code(x['file'] + ':' + str(x['line']))}" for x in r["findings"][:MAX_LISTED]], ""]
+        out += [f"还有 {len(r['findings']) - MAX_LISTED} 条，见完整报告。", ""] if len(r["findings"]) > MAX_LISTED else []
+        out += ["</details>", ""]
+    if r["findings"]:
+        out += [f"完整报告有每条发现的全部内容：流水线在产物 report.json 中；审计服务在它的主机上运行 {code(f'development-review merge-request show {r['id']} --out <目录>')}。", ""]
     if r["refuted"]:
         out += [f"<details><summary>复核认为不成立的 AI 发现：{len(r['refuted'])} 条</summary>", "", *[f"- {code(x['file'] + ':' + str(x['line']))} {code(x['title'])}：{code(x['reason'], 300)}" for x in r["refuted"][:MD_LIMIT]], "", "</details>", ""]
-    read = sum(v == "模型已读改动" for v in r["files"].values())
-    out += ["### 检查了什么", "", f"- 规则检查了全部 {len(r['files'])} 个文件的改动，模型读了其中 {read} 个。只看改动和前后 30 行，没有运行代码。",
+    read, other = sum(v == READ for v in r["files"].values()), [(n, why) for n, why in r["files"].items() if why != READ]
+    out += ["### 检查了什么", "", f"- 规则检查了全部 {len(r['files'])} 个文件的改动，模型读完其中 {read} 个。只看改动和前后 30 行，没有运行代码。",
             f"- 模型：{'、'.join(map(code, r['models'])) or '没有'}。规范版本 {code(r['standard'])}{_of(r)}，提示版本 {code(r['prompt'])}，提交 {code(r['head'][:12])}。"]
     out += [f"- 审计 Skill：{'、'.join(code(s['name'] + ' ' + s['sha256'][:12]) for s in r['skills'])}。"] if r.get("skills") else []
     out += [f"- 需求偏离分析：对照了 {'、'.join(map(code, r['requirement']))}。检出率没有用真实模型测量过。"] if r.get("requirement") else []
     out += [f"- 没有覆盖：{code(g, 300)}" for g in r["gaps"]] + [f"- {code(g, 300)}" for g in r["notes"]]
-    out += [f"- {code(n)}：{code(why)}" for n, why in list(r["files"].items())[:MD_LIMIT] if why != "模型已读改动"]
+    out += [f"- {code(n)}：{code(why)}" for n, why in sorted(other, key=lambda x: not x[1].startswith((NOT_SENT, NOT_READ)))[:MD_LIMIT]]  # what the models should have read comes first
+    out += [f"- 还有 {len(other) - MD_LIMIT} 个文件没有由模型读完，见完整报告的 files。"] if len(other) > MD_LIMIT else []
     if r["waived"]:
         out.append(f"- 按登记的例外跳过 {r['waived']} 条。")
     out += ["", "AI 的发现是线索，由评审人确认或驳回。AI 没有发现问题，不能作为合并的理由。"]
@@ -459,4 +505,4 @@ def write(r: dict, out: Path) -> None:
 
 
 def exit_code(r: dict) -> int:
-    return {"blocked": 2, "needs_person": 1, "incomplete": 1, "no_finding": 0}[r["conclusion"]]
+    return {"blocked": 2, "needs_person": 1, "incomplete": 1, "rules_only": 1, "no_finding": 0}[r["conclusion"]]

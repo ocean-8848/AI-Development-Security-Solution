@@ -18,15 +18,16 @@ from human_approval import reviewers
 from inspection_runtime import result_outlet
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, rows
-from .merge_request_audit import HEAD, accepted, code, last_of, markdown, unfinished
+from . import finding_objections, finding_threads, unfinished_audit
+from .merge_request_audit import accepted, code, last_of, markdown, unfinished
 from .repository_history import run_git
+from .unfinished_audit import Policy, Standing, standing
 
 MARK = "<!-- adss-mr-audit -->"
 FINDING = re.compile(r"<!-- adss-finding:([0-9a-f]{20}) -->")
 STATUS = "adss/mr-audit"
-UNFINISHED = "⚠️ 审计没有完成"
 QUEUE = """CREATE TABLE IF NOT EXISTS mr_jobs(project TEXT, iid INTEGER, sha TEXT, state TEXT, tries INTEGER DEFAULT 0, due REAL, note TEXT, PRIMARY KEY(project, iid, sha));"""
-MAX_THREADS, MAX_BODY, MAX_TRIES, CLOCK = 20, 2_000_000, 3, 300
+MAX_BODY, MAX_TRIES, CLOCK = 2_000_000, 3, 300
 
 
 class GitLabError(RuntimeError):
@@ -97,12 +98,6 @@ class GitLab:
 
 # ---------- write the report ----------
 
-def _thread(x: dict) -> str:
-    who = "规则" if x["source"] == "rule" else "待人工验证" if x["source"] != "ai" else "AI 发现，待人工验证"
-    return (f"<!-- adss-finding:{x['id']} -->\n**代码安全审计**（{who}）：{code(x['rule'] + ' ' + x['title'])}\n\n{code(x['evidence'])}\n\n{code(x['advice'], 400)}\n\n"
-            "由评审人确认。成立时修复；不成立时回复理由，再解决这个讨论。")
-
-
 def _note(gl: GitLab, mr: str, body: str) -> tuple[dict, list[dict]]:
     """Our one note of the merge request, new or updated, and all notes that we wrote."""
     me = gl.call("GET", "/user")["id"]
@@ -112,50 +107,62 @@ def _note(gl: GitLab, mr: str, body: str) -> tuple[dict, list[dict]]:
     return (gl.call("PUT", f"{mr}/notes/{old['id']}", text) if old else gl.call("POST", f"{mr}/notes", text)), mine
 
 
-def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True, gate: bool = True) -> str:
-    """One note that is updated, one thread for each serious finding, and the commit status. Running it again adds nothing.
+def _gap(r: dict) -> str:
+    return hashlib.sha256(f"incomplete|{r['head']}".encode()).hexdigest()[:20]
+
+
+def _close_gap(gl: GitLab, mr: str, r: dict) -> None:
+    """The audit is finished now, so the thread that said the opposite must not hold up the merge. Only our own thread, found by its mark."""
+    for d in gl.pages(f"{mr}/discussions"):
+        first = (d.get("notes") or [{}])[0]
+        if f"<!-- adss-finding:{_gap(r)} -->" in str(first.get("body")) and not first.get("resolved"):
+            gl.call("PUT", f"{mr}/discussions/{d['id']}", {"resolved": True})
+
+
+def publish(gl: GitLab, project: str, iid: int, r: dict, status: bool = True, gate: bool = True, policy: Policy = Policy()) -> str:
+    """One note that is updated, one thread for each cause of serious findings, and the commit status. Running it again adds nothing.
 
     Without `gate` nothing here can stop a merge: no status, and no threads in a project that wants all threads resolved."""
     p = f"/projects/{quote(str(project), safe='')}"
     mr = f"{p}/merge_requests/{int(iid)}"
-    now = gl.call("GET", mr)["sha"]
+    now, how = gl.call("GET", mr)["sha"], standing(r, policy, str(project))
     if now == r["head"]:  # an old result must not replace the report of a newer commit
-        note, mine = _note(gl, mr, markdown(r, gate))
+        note, mine = _note(gl, mr, markdown(r, gate, how.explain if gate else ()))
         if not gate and gl.call("GET", p).get("only_allow_merge_if_all_discussions_are_resolved") is not False:
             return f"报告：{gl.url}，讨论 {note['id']}。项目要求解决全部讨论，所以没有打开讨论"
         have = {m[1] for n in mine for m in FINDING.finditer(n["body"])}
         new = [x for x in r["findings"] if x["handling"] in ("block", "person") and x["id"] not in have]
+        opened = finding_threads.threads(new)
         ver = next((v for v in gl.call("GET", f"{mr}/versions") if v["head_commit_sha"] == r["head"]), None) if new else None
-        for x in new[:MAX_THREADS]:
+        for text, x in opened:
             pos = {"position_type": "text", "base_sha": ver["base_commit_sha"], "head_sha": ver["head_commit_sha"], "start_sha": ver["start_commit_sha"],
-                   "old_path": x["file"], "new_path": x["file"], "new_line": x["line"]} if ver else None
+                   "old_path": x["file"], "new_path": x["file"], "new_line": x["line"]} if ver and x else None
             try:
                 if not pos:
                     raise GitLabError("400")
-                gl.call("POST", f"{mr}/discussions", {"body": _thread(x), "position": pos})
+                gl.call("POST", f"{mr}/discussions", {"body": text, "position": pos})
             except GitLabError as e:  # not a line of the diff, for example a finding about the whole change
                 if not str(e).endswith(("400", "422")):
                     raise
-                gl.call("POST", f"{mr}/discussions", {"body": _thread(x) + f"\n\n位置：{code(x['file'] + ':' + str(x['line']))}"})
-        gap = hashlib.sha256(f"incomplete|{r['head']}".encode()).hexdigest()[:20]  # a person decides about an audit that did not finish; it must not look finished
-        if unfinished(r) and gap not in have:
-            gl.call("POST", f"{mr}/discussions", {"body": f"<!-- adss-finding:{gap} -->\n**代码安全审计没有完成**\n\n" + "\n".join(f"- {code(g, 300)}" for g in r["gaps"]) + "\n\n由评审人补做安全评审，再解决这个讨论。"})
-        said = f"报告：{gl.url}，讨论 {note['id']}，新增 {min(len(new), MAX_THREADS)} 个讨论" + (f"，另有 {len(new) - MAX_THREADS} 条只在报告中" if len(new) > MAX_THREADS else "")
+                gl.call("POST", f"{mr}/discussions", {"body": text})
+        gap = _gap(r)  # a person decides about an audit that did not finish; it must not look finished
+        if unfinished(r) and not how.merge and gap not in have:
+            gl.call("POST", f"{mr}/discussions", {"body": f"<!-- adss-finding:{gap} -->\n**安全审计未完成**\n\n" + "\n".join(f"- {code(g, 300)}" for g in r["gaps"]) + "\n\n审计完成后这个讨论自动解决。不能等时由安全人员补审，再解决它。"})
+        elif gap in have and (not unfinished(r) or how.merge):
+            _close_gap(gl, mr, r)
+        said = f"报告：{gl.url}，讨论 {note['id']}，新增 {len(opened)} 个讨论" + (f"，合并了 {len(new)} 条发现" if len(new) > len(opened) else "")
     else:
         said = "合并请求已有更新的提交，没有写报告"
     if status and gate:
-        tell(gl, str(project), r)
+        tell(gl, str(project), r, how)
     return said
 
 
-def tell(gl: GitLab, project: str, r: dict) -> None:
-    """The status of the commit. Findings of models open threads; only two things fail it: a rule, because the author can correct that, and an audit that did not finish, because nobody has read the change."""
-    if r["conclusion"] == "blocked":
-        gl.status(project, r["head"], "failed", HEAD["blocked"])
-    elif unfinished(r) and not accepted(r["id"]):
-        gl.status(project, r["head"], "failed", f"{UNFINISHED}。重新打开合并请求可以重试，或由安全人员补审后运行 merge-request accept-gaps {r['id']}")
-    else:
-        gl.status(project, r["head"], "success", "🟡 安全人员已补审没有完成的部分" if unfinished(r) else HEAD[r["conclusion"]])
+def tell(gl: GitLab, project: str, r: dict, how: Standing | None = None) -> None:
+    """The status of the commit. Findings of models open threads; only two things fail it: a rule, because the author can correct that, and an audit that did not finish
+    in a project where the administrator did not say that the rules are enough."""
+    how = how or standing(r, Policy(), project)
+    gl.status(project, r["head"], "success" if how.merge else "failed", how.status)
 
 
 # ---------- switch it on for many projects ----------
@@ -231,7 +238,7 @@ def setup(gl: GitLab, projects: list[str], hook: str, secret: str, apply: bool, 
         if not apply:
             return said
         _remember(p, {})
-        body = {"url": hook, "merge_requests_events": True, "push_events": False, "enable_ssl_verification": True, kind: secret}
+        body = {"url": hook, "merge_requests_events": True, "note_events": True, "push_events": False, "enable_ssl_verification": True, kind: secret}
         got = gl.call("PUT", f"{path}/hooks/{mine['id']}", body) if mine else gl.call("POST", f"{path}/hooks", body)
         if kind == "signing_token" and not got.get("signing_token_present"):  # an older GitLab drops the field without an error
             raise GitLabError("这个 GitLab 不支持签名令牌（需要 19.0）。换成普通的密钥令牌，再运行一次")
@@ -310,7 +317,8 @@ def merged(event: dict) -> tuple[str, int, str] | None:
 def note_merge(project: str, iid: int, sha: str) -> None:
     """What the audit had said about the commit when it was merged. Nobody is stopped here: the detection rules read it."""
     r = last_of(sha)
-    said = "not_audited" if not r else "incomplete" if r["conclusion"] != "blocked" and unfinished(r) and not accepted(r["id"]) else "accepted" if r["conclusion"] == "incomplete" else r["conclusion"]
+    open_ = r and r["conclusion"] != "blocked" and unfinished(r) and not accepted(r["id"])
+    said = "not_audited" if not r else ("follow_up" if unfinished_audit.allowed(sha) else "incomplete") if open_ else "accepted" if r["conclusion"] in ("incomplete", "rules_only") else r["conclusion"]
     emit("mr_merged", "mraudit", project=r["project"] if r and r["project"] else project, mr=iid, head=sha, conclusion=said, audit=r["id"] if r else "",
          must_fix=sum(x["handling"] == "block" for x in r["findings"]) if r else 0)
 
@@ -361,35 +369,40 @@ def design_documents(repo: Path, commit: str, description: str) -> list[dict]:
     return out
 
 
-def process(gl: GitLab, j: dict, run, gate: bool = True) -> str:
-    p = f"/projects/{quote(j['project'], safe='')}"
-    mr = gl.call("GET", f"{p}/merge_requests/{j['iid']}")
+def _look(gl: GitLab, project: str, iid: int, sha: str, mr: dict, run) -> dict:
+    """Fetch and audit one commit of a merge request, also after the merge: GitLab keeps the commits of a merge request."""
+    refs = mr.get("diff_refs") or {}
+    if refs.get("head_sha") != sha or not refs.get("base_sha"):
+        raise GitLabError("GitLab 还没有准备好差异")
+    path, asked = gl.call("GET", f"/projects/{quote(project, safe='')}")["path_with_namespace"], about(gl, project, mr)
+    with tempfile.TemporaryDirectory(prefix="adss-mr-") as d:
+        repo = Path(d) / "repo.git"
+        gl.fetch(path, iid, repo)
+        asked["requirement"] += design_documents(repo, sha, str(mr.get("description") or ""))
+        return run(repo, refs["base_sha"], sha, path, asked)
+
+
+def process(gl: GitLab, j: dict, run, gate: bool = True, policy: Policy = Policy()) -> str:
+    mr = gl.call("GET", f"/projects/{quote(j['project'], safe='')}/merge_requests/{j['iid']}")
     if mr["state"] != "opened":
         return "合并请求已关闭"
     if mr["sha"] != j["sha"]:
         enqueue(j["project"], j["iid"], mr["sha"])
         return "已有更新的提交"
-    refs = mr.get("diff_refs") or {}
-    if refs.get("head_sha") != j["sha"] or not refs.get("base_sha"):
-        raise GitLabError("GitLab 还没有准备好差异")
-    if gate:
+    if gate and (mr.get("diff_refs") or {}).get("head_sha") == j["sha"]:
         gl.status(j["project"], j["sha"], "running", "正在审计")
-    path, asked = gl.call("GET", p)["path_with_namespace"], about(gl, j["project"], mr)
-    with tempfile.TemporaryDirectory(prefix="adss-mr-") as d:
-        repo = Path(d) / "repo.git"
-        gl.fetch(path, j["iid"], repo)
-        asked["requirement"] += design_documents(repo, j["sha"], str(mr.get("description") or ""))
-        r = run(repo, refs["base_sha"], j["sha"], path, asked)
-    return publish(gl, j["project"], j["iid"], r, gate=gate)
+    r = _look(gl, j["project"], j["iid"], j["sha"], mr, run)
+    unfinished_audit.keep(j, r, gate and standing(r, policy).state == "waiting")  # before the status: what may be merged is on the list already
+    return publish(gl, j["project"], j["iid"], r, gate=gate, policy=policy)
 
 
-def step(gl: GitLab, run, now: float | None = None, gate: bool = True) -> bool:
+def step(gl: GitLab, run, now: float | None = None, gate: bool = True, policy: Policy = Policy()) -> bool:
     """One job. After the last try the status is failed, or the note says so: a change that was not checked must not look checked."""
     now = now or time.time()
     if not (j := claim(now)):
         return False
     try:
-        said, r = process(gl, j, run, gate), last_of(j["sha"])
+        said, r = process(gl, j, run, gate, policy), last_of(j["sha"])
         _finish(j, "failed" if r and unfinished(r) else "done", said)  # a failed job runs again when somebody opens the merge request again
     except Exception as e:  # the service goes on with the next job
         why, last = printable(f"{type(e).__name__}: {e}", 300), j["tries"] + 1 >= MAX_TRIES
@@ -398,12 +411,47 @@ def step(gl: GitLab, run, now: float | None = None, gate: bool = True) -> bool:
         if last:
             try:
                 if gate:
-                    gl.status(j["project"], j["sha"], "failed", "审计没有完成，请联系安全团队。重新打开合并请求可以重试")
+                    gl.status(j["project"], j["sha"], "failed", f"安全审计未完成：审计服务出错。重新打开合并请求可以重试，仍然失败时联系 {policy.contact}")
                 else:
                     _note(gl, f"/projects/{quote(j['project'], safe='')}/merge_requests/{j['iid']}", f"## 代码安全审计没有完成\n\n提交 {code(j['sha'][:12])} 没有检查。本报告只作提醒，不影响合并。重新打开合并请求可以重试。")
             except GitLabError:
                 pass
     return True
+
+
+def follow_up(gl: GitLab, run, ready, now: float | None = None, gate: bool = True, policy: Policy = Policy()) -> bool:
+    """One audit that did not finish, once more. The merge request may be merged by now."""
+    def look(j: dict) -> tuple[str, dict | None]:
+        mr = gl.call("GET", f"/projects/{quote(j['project'], safe='')}/merge_requests/{j['iid']}")
+        if mr["state"] == "closed":
+            return "合并请求已关闭，没有合并", None
+        if mr["sha"] != j["sha"]:
+            return "已有更新的提交，由它的审计代替", None
+        r = _look(gl, j["project"], j["iid"], j["sha"], mr, run)
+        publish(gl, j["project"], j["iid"], r, gate=gate, policy=policy)
+        return mr["state"], r
+    return unfinished_audit.step(gl, look, ready, now)
+
+
+def objections(gl: GitLab, now: float | None = None) -> None:
+    """Tell the merge requests what became of the objections, and audit again where one was accepted."""
+    new, _ = finding_objections.untold(now or time.time())
+    for x in new:
+        mr = f"/projects/{quote(x['project'], safe='')}/merge_requests/{x['iid']}"
+        try:
+            gl.call("POST", f"{mr}/notes", {"body": finding_objections.reply(x, code)})
+            if x["state"] == "accepted":
+                again(x["project"], x["iid"], gl.call("GET", mr)["sha"])
+        except GitLabError as e:
+            if not str(e).endswith(("403", "404")):  # else the merge request is gone, and asking again does not help
+                continue
+        finding_objections.told(x)
+
+
+def again(project: str, iid: int, sha: str) -> None:
+    """A finished job once more, because something else than the code changed."""
+    with db(QUEUE) as c:
+        c.execute("INSERT INTO mr_jobs VALUES(?,?,?,'queued',0,0,'') ON CONFLICT DO UPDATE SET state='queued', tries=0, due=0 WHERE state<>'running'", (project, iid, sha))
 
 
 def sweep(gl: GitLab, projects: list[str]) -> int:
@@ -439,16 +487,22 @@ def app(secret: str, projects: list[str], wake: threading.Event | None = None):
             return JSONResponse({"error": "签名无效"}, 401)
         try:
             event = json.loads(body)
-            job, done = wanted(event), merged(event)
+            job, done, against = wanted(event), merged(event), finding_objections.written(event)
         except (ValueError, KeyError, TypeError, AttributeError):
             return JSONResponse({"error": "内容无效"}, 400)
-        if not job and not done:
+        if not job and not done and not against:
             return JSONResponse({"state": "ignored"})
-        if (job or done)[0] not in projects:
+        if (job or done or against)[0] not in projects:
             return JSONResponse({"error": "项目不在允许列表中"}, 403)
         if done:
             await run_in_threadpool(note_merge, *done)
             return JSONResponse({"state": "merged"})
+        if against:
+            project, path, iid, sha, person, finding, reason = against
+            await run_in_threadpool(lambda: finding_objections.add(project, path, iid, person, finding, reason, last_of(sha)))
+            if wake:
+                wake.set()
+            return JSONResponse({"state": "objection"}, 202)
         new = await run_in_threadpool(enqueue, *job)
         if wake:
             wake.set()
@@ -457,7 +511,8 @@ def app(secret: str, projects: list[str], wake: threading.Event | None = None):
     return Starlette(routes=[Route("/gitlab/webhook", hook, methods=["POST"]), Route("/healthz", lambda r: JSONResponse({"ok": True}))])
 
 
-def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: int, every: int, groups: list[str] | None = None, gate: bool = False) -> int:
+def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: int, every: int, groups: list[str] | None = None, gate: bool = False,
+          policy: Policy = Policy(), ready=lambda: True) -> int:
     import uvicorn
     wake, stop = threading.Event(), threading.Event()
     web = app(secret, projects, wake)
@@ -473,7 +528,10 @@ def serve(gl: GitLab, secret: str, projects: list[str], run, host: str, port: in
                     projects += [p for p in in_groups(gl, groups or []) if p not in projects]  # a new project needs no restart
                     sweep(gl, projects)
                 result_outlet.catch_up()
-                while not stop.is_set() and step(gl, run, gate=gate):
+                while not stop.is_set() and step(gl, run, gate=gate, policy=policy):
+                    pass
+                objections(gl)
+                while not stop.is_set() and follow_up(gl, run, ready, gate=gate, policy=policy):
                     pass
             except Exception as e:  # GitLab or the disk is away for a moment
                 emit("mr_audit_error", "mraudit", error=printable(f"{type(e).__name__}: {e}", 300))

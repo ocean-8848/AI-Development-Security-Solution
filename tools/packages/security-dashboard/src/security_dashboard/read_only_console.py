@@ -105,8 +105,8 @@ def page() -> str:
     parts = [
         *fleet,
         ("告警", _table(
-            ["时间", "等级", "状态", "规则", "对象", "次数", "编号"],
-            [[when(a["last"]), (a["severity"], a["severity"]), ALERT_STATE[a["state"]], f"{a['rule']} {a['title']}", a["grp"], a["count"], a["id"]] for a in reversed(al)],
+            ["时间", "等级", "状态", "规则", "发生了什么", "次数", "编号", "下一步"],
+            [[when(a["last"]), (a["severity"], a["severity"]), ALERT_STATE[a["state"]], a["rule"], incidents().explain(a).rpartition("下一步：")[0], a["count"], a["id"], incidents().next_step(a)] for a in reversed(al)],
             "没有未处理的告警。")),
         ("处置", _table(
             ["编号", "剧本", "状态", "止损用时"],

@@ -112,7 +112,7 @@ def test_a_secret_that_was_handed_out_is_not_ended_by_the_vault(staff):
 
 
 def test_every_automatic_step_that_stops_something_has_a_check(staff, monkeypatch):
-    used = {s["do"] for b in containment.load().values() for s in b["steps"] if "do" in s and s.get("containment")}
+    used = {s["do"] for b in containment.load().values() for s in b.get("steps", []) if "do" in s and s.get("containment")}
     assert used <= set(containment.CHECKS)
     # An action that changes nothing: each check must notice it
     monkeypatch.setitem(containment.ACTIONS, "revoke_identity", lambda case, agent: ("什么也没做", None))

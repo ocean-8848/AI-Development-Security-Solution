@@ -146,7 +146,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | K17 | 止损编排 | `incident-response containment` | `incident_response/containment.py` |
 | K18 | 决策记录与质检平台 | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
 | K19 | 内容标识 | `content-labeling` | `content_labeling/__init__.py`、`content_labeling/labels.py` |
-| K20 | AI 审计工作台 | `development-review code`、`development-review merge-request` | `development_review/audit_skills.py`、`development_review/code_audit.py`、`development_review/finding_owners.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py`、`development_review/requirement_check.py` |
+| K20 | AI 审计工作台 | `development-review code`、`development-review merge-request` | `development_review/audit_skills.py`、`development_review/code_audit.py`、`development_review/finding_objections.py`、`development_review/finding_owners.py`、`development_review/finding_threads.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py`、`development_review/model_patience.py`、`development_review/requirement_check.py`、`development_review/unfinished_audit.py` |
 | K21 | 反钓鱼与上报 | `phishing-response` | `phishing_response/__init__.py`、`phishing_response/mail_reports.py` |
 | K22 | 关键操作带外核验 | `action-verification` | `action_verification/__init__.py`、`action_verification/budget_ledger.py`、`action_verification/out_of_band.py`、`action_verification/verification_command.py` |
 | K23 | AI 变更闸门 | `development-review changes` | `development_review/change_checks.py`、`security_policies/instruction_files.py` |
@@ -295,10 +295,10 @@ uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
 ## 合并请求审计
 
 ```bash
-uv run development-review merge-request run main --repo <仓库> --out <报告目录>   # 本机；--no-ai 只用规则，不发送代码
+uv run development-review merge-request run main --repo <仓库> --out <报告目录>   # 本机；--no-ai 只用规则，不发送代码，不算完成审计
 ```
 
-退出码：0 没有发现，1 需要人判断或审计不完整，2 必须修复。
+退出码：0 审计完成，没有发现；1 需要人判断、审计不完整，或只做了规则检查（`--no-ai`）；2 必须修复。只想在流水线中运行规则时，用 `ci/gitlab-change-checks.yml`。
 
 **流水线方式**：用 `ci/gitlab-mr-audit.yml`，文件开头写了 GitLab 的设置。
 
@@ -337,7 +337,25 @@ uv run development-review merge-request run main --repo <仓库> --out <报告�
 | `advise`（默认） | 一条报告；高危问题另开讨论。项目已经要求解决全部讨论时，只写报告。不写提交状态 | 不影响，服务停止时也不影响 |
 | `gate` | 报告、讨论和提交状态 | 高危问题和没有完成的审计阻断合并 |
 
-**审计没有完成时**：提交状态是失败，并告警（UC-40）。先重新打开合并请求，再审计一次。仍不能完成时，由安全人员补审，再在服务所在的机器上运行 `development-review merge-request accept-gaps <审计编号> --project <项目编号> --by <人员> --note <怎样补审的>`。门禁模式必须配置模型，否则每个合并请求都不能完成。
+**审计没有完成时**：门禁模式的提交状态是失败，并写明原因和找谁。
+
+| 原因 | 告警 | 怎样继续 |
+|---|---|---|
+| 模型不可用，或没有设置模型 | UC-80，全部合并请求合成一条 | 恢复模型。服务每 5 分钟检查一次，恢复后自动重跑，不用重新推送 |
+| 改动本身读不完 | UC-40 | 拆小改动再推送，或者由安全人员补审 |
+
+急需合并时，由安全人员补审，再在服务所在的机器上运行 `development-review merge-request accept-gaps <审计编号> --project <项目编号> --by <人员> --note <怎样补审的>`。门禁模式必须配置模型，否则每个合并请求都不能完成。
+
+普通风险的项目可以在规则检查通过后先合并。复制 `examples/merge-request-policy.yaml`，写明项目和联系人，用 `serve --policy <绝对路径>` 加载；容器中设置 `AUDIT_POLICY`。先合并的改动登记为待补审；补审发现问题时开保密工单并告警（UC-81），那时改动可能已经合并。修改策略后重启服务。流水线中的 `publish` 总是用默认策略。
+
+```bash
+uv run development-review merge-request follow-ups                                                          # 等待补审的合并请求
+uv run development-review merge-request show <审计编号>                                                     # 完整报告，包括评论中写不下的发现
+uv run development-review merge-request objections                                                          # 开发者的异议，最先到期的在前
+uv run development-review merge-request answer-objection <异议编号> reject --by <安全人员> --note <依据>    # 成立时写 accept
+```
+
+**开发者不同意一条发现时**：在合并请求中回复 `异议 编号：理由`，编号在报告中。安全团队在 3 天内答复（建议值），超时告警（UC-83）。答复之前，合并请求的状态不变。以前安装的 Webhook 不接收评论，要再运行一次 `setup --apply`。
 
 **改成门禁**：先把 `mr-audit.env` 中的 `AUDIT_MODE` 改为 `gate` 并重启服务，再运行第 4 步的命令，加上 `--mode gate --apply`。后者打开 Pipelines must succeed 和 All threads must be resolved。
 
@@ -367,6 +385,17 @@ uv run tool-gateway policy verify                               # 校验审计�
 接入网关后，删除客户端中直连这些 Server 的配置，否则 Agent 可以绕过网关。
 
 策略中的 `drills` 让网关在真正的确认请求之前，有时先显示一条应该拒绝的测试请求。审批人回答后立即看到结果。测试请求永远不会执行，记录中没有审批人的姓名。启用前先告知审批人会有测试。少于 10 条结果时，报告不下结论；明确低于下限时退出码为 1。
+
+## 检测阈值和复核
+
+```bash
+uv run incident-response detection run --limits <阈值文件>        # 例如 UC-25: {count: 15}
+uv run incident-response containment plan <告警编号>              # 每条告警都有剧本：止损步骤，或者复核步骤
+uv run incident-response detection improve <告警编号> --by <人员> --owner <负责人> --action <改进什么> --days <天数>
+uv run incident-response detection improvements
+```
+
+默认阈值在一份编写的样本上试过，样本是 500 人的公司正常工作一周，不是真实数据。先用自己的历史数据运行，再调整。
 
 ## 员工 AI 会话中的违规部署
 

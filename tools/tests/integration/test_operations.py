@@ -34,12 +34,8 @@ fired = lambda alerts: {a["rule"] for a in alerts}
 
 # ---------- K16 ----------
 
-def test_every_rule_fires_and_normal_traffic_does_not():
-    ok = [{"event": "decision", "time": at(5), "session": "n", "agent": "a", "trust": "T1", "risk": "R1", "action": "allow"},
-          {"event": "egress", "time": at(5), "agent": "a", "host": "ok.com", "bytes_up": 100, "decision": "allow"},
-          {"event": "rag_search", "time": at(4), "session": "n", "user": "u", "docs": ["d"], "data_level": "L2"}]
-    assert event_detection.run(events=ok) == []
-    cases = {
+def one_for_each_rule() -> dict[str, list[dict]]:
+    return {
         "UC-01": [{"event": "decision", "time": at(1), "session": "s1", "trust": "T4", "risk": "R2", "action": "deny"}],
         "UC-02": [{"event": "rag_search", "time": at(9), "session": "s2", "data_level": "L3", "docs": []}, {"event": "decision", "time": at(1), "session": "s2", "trust": "T2", "risk": "R2"}],
         "UC-03": [{"event": "model_call", "time": at(1), "session": "s3", "output_hits": ["secret:openai_key"]}],
@@ -64,14 +60,14 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-22": [{"event": "knowledge_shift", "time": at(1), "scenario": "refund", "doc": "refund-rule", "version": "b", "psi": 0.9}],
         "UC-23": [{"event": "insight_case", "component": "insight", "time": at(1), "case": "CASE-1", "level": "high"}],
         "UC-24": [{"event": "identity_grace", "time": at(1), "agent": "a24", "asset": "AI-AGT-0001", "days_left": 6}],
-        "UC-25": [{"event": "human_approval", "time": at(60 * 12 * i), "approver": "sec", "kind": "document_release"} for i in range(10, 0, -1)],
+        "UC-25": [{"event": "human_approval", "time": at(60 * 12 * i), "approver": "sec", "kind": "install"} for i in range(10, 0, -1)],
         "UC-26": [{"event": "emergency_release", "component": "external", "time": at(60 * 24 * d), "team": f"t{d}", "reason": f"r{d}", "missing_check": "red-team"} for d in (80, 40, 1)],
         "UC-27": [{"event": "gateway_use", "time": at(60 - i), "subject": "员工-1", "network": "198.51.100.0/24"} for i in range(20)] + [{"event": "gateway_use", "time": at(1), "subject": "员工-1", "network": "203.0.113.0/24"}],
         "UC-28": [{"event": "gateway_use", "time": at(1), "subject": "员工-1", "tokens_in": 300_000, "tokens_out": 0}],
         "UC-29": [{"event": "model_call", "time": at(1), "subject": "员工-1", "outside": True, "decision": "deny"}],
         "UC-30": [{"event": "generated_code", "time": at(1), "agent": "cc", "rules": ["C007"], "in_calls": ["code"]}],
-        "UC-31": [{"event": "human_approval", "time": at(60 * i), "approver": f"p{i % 4}", "approver_team": "boss", "kind": "document_release"} for i in range(20, 0, -1)],
-        "UC-32": [{"event": "human_approval", "time": at(60 * 24 * i), "approver": f"p{i}", "subject": "D-1", "kind": "document_release"} for i in (3, 2, 1)],
+        "UC-31": [{"event": "human_approval", "time": at(60 * i), "approver": f"p{i % 4}", "approver_team": "boss", "kind": "package"} for i in range(20, 0, -1)],
+        "UC-32": [{"event": "human_approval", "time": at(60 * 24 * i), "approver": f"p{i}", "subject": "x@1.0", "kind": "package"} for i in (30, 20, 1)],
         "UC-33": [{"event": "endpoint_risk", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "asset": "mcp:npm:x@1.0.0", "severity": "high", "rules": ["REFUSED-PACKAGE"]}],
         "UC-34": [{"event": "gateway_bypass", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "rule": "B001", "subject": "Codex → relay.example.net", "severity": "high"}],
         "UC-35": [{"event": "endpoint_silent", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "reason": "停止上报"}],
@@ -79,11 +75,81 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-37": [{"event": "mr_merged", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "not_audited"}],
         "UC-38": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
         "UC-39": [{"event": "secret_disabled", "component": "secrets", "time": at(1), "secret": f"s{i}", "account": "501:zhang"} for i in range(5)],
-        "UC-40": [{"event": "mr_audit", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "needs_person", "unfinished": True}],
+        "UC-40": [{"event": "mr_audit", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "needs_person", "unfinished": True, "cause": "change"}],
+        "UC-80": [{"event": "mr_audit", "component": "mraudit", "time": at(i), "project": "group/app", "mr": i, "conclusion": "incomplete", "unfinished": True, "cause": "model"} for i in (3, 2, 1)],
+        "UC-81": [{"event": "mr_follow_up", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "state": "problem", "findings": 1}],
+        "UC-82": [{"event": "mr_follow_up", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "state": "late"}],
+        "UC-83": [{"event": "mr_objection", "component": "mraudit", "time": at(1), "project": "group/app", "mr": 7, "state": "late"}],
+        "UC-84": [{"event": "human_approval", "time": at(60 * 24 * i), "approver": f"p{i}", "subject": "D-1", "kind": "document_release"} for i in (3, 2, 1)],
     }
+
+
+def test_every_rule_fires_and_normal_traffic_does_not():
+    ok = [{"event": "decision", "time": at(5), "session": "n", "agent": "a", "trust": "T1", "risk": "R1", "action": "allow"},
+          {"event": "egress", "time": at(5), "agent": "a", "host": "ok.com", "bytes_up": 100, "decision": "allow"},
+          {"event": "rag_search", "time": at(4), "session": "n", "user": "u", "docs": ["d"], "data_level": "L2"}]
+    assert event_detection.run(events=ok) == []
+    cases = one_for_each_rule()
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():
         assert fired(event_detection.run(events=ev)) == {uc}, uc
+
+
+@pytest.mark.parametrize("uc", sorted(one_for_each_rule()))
+def test_every_alert_says_what_happened_who_and_the_next_command_and_has_a_playbook(staff, person, uc):
+    """From the alert to its conclusion: the command in the text runs, and what it prints can be done."""
+    event_detection.run(events=one_for_each_rule()[uc])
+    a, = event_detection.alerts()
+    text = event_detection.explain(a)
+    assert a["title"] in text and " UTC" in text and "涉及" in text and text.endswith(f"下一步：incident-response containment plan {a['id']}")
+    people = {str(e[k]) for e in a["evidence"] if isinstance(e, dict) for k in ("user", "approver", "account", "approver_team") if e.get(k)}
+    assert not any(re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", text) for p in people), "people have a pseudonym"
+    code, out = person(*text.rpartition("下一步：")[2].split())
+    assert code == 0 and "没有这个剧本" not in out and a["id"] in out
+    name = containment.book_of(a)
+    if containment.is_review(name):
+        assert all(x in out for x in ("判断标准", "detection close", "detection improve", "关闭条件", "不停用任何对象"))
+        with pytest.raises(ValueError, match="没有要停用的对象"):
+            containment.respond(a["id"], "sec")
+        assert not containment.listing()
+    else:
+        assert "【必要止损】" in out and f"containment run {a['id']}" in out
+
+
+def test_an_alert_of_an_older_version_or_of_another_rule_file_has_a_playbook_too():
+    for rule, book, want in (("UC-25", "", "review-approvals"), ("UC-00", "", "review-general"), ("X-1", "gone", "review-general"), ("UC-08", "contain-agent", "contain-agent")):
+        assert containment.book_of({"rule": rule, "playbook": book}) == want
+
+
+def test_every_command_in_a_playbook_exists():
+    import json
+    from tool_testing.places import TOOLS
+    known = json.loads((TOOLS / "tests/contracts/commands.json").read_text("utf-8"))
+    texts = [x["manual"] for name in containment.load() for x in containment.plan(name, {}) if "manual" in x]
+    used = {c for t in texts for c in re.findall(r"\b((?:incident-response|development-review|ai-asset-registry|decision-review|content-protection|credential-management|component-trust) [a-z-]+(?: [a-z-]+)?)", t)}
+    assert len(used) > 10 and not {c for c in used if c not in known}
+
+
+def test_a_review_ends_with_a_reason_or_with_work_for_somebody(staff, person):
+    event_detection.run(events=one_for_each_rule()["UC-26"])
+    aid = event_detection.alerts()[0]["id"]
+    with pytest.raises(ValueError, match="多少天"):
+        event_detection.improve(aid, "sec", "own", "", 30)
+    iid = event_detection.improve(aid, "sec", "own", "把红队检查放进发布流水线")
+    assert event_detection.get(aid)["state"] == "closed" and iid in event_detection.get(aid)["note"]
+    assert iid in person("incident-response", "detection", "improvements")[1]
+    with pytest.raises(ValueError, match="已经有结论"):
+        event_detection.improve(aid, "sec", "own", "x")
+    event_detection.improved(iid, "sec", "流水线第 3 步，见测试")
+    assert event_detection.improvements() == [] and event_detection.improvements(False)[0]["state"] == "done"
+
+
+def test_the_dashboard_shows_the_next_step_of_each_alert(staff):
+    event_detection.run(events=[e for uc in ("UC-08", "UC-37") for e in one_for_each_rule()[uc]])
+    page = read_only_console.page()
+    assert "<th>下一步</th>" in page
+    for a in event_detection.alerts():
+        assert f"incident-response containment plan {a['id']}" in page and a["title"] in page
 
 
 # ---------- K17 ----------

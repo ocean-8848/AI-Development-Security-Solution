@@ -11,6 +11,11 @@
 #      Pipelines must succeed         规则发现的高危问题会挡住合并
 #      All threads must be resolved   AI 发现的高危问题要由人解决
 #
+# 退出码：0 审计完成，没有发现；1 需要人判断，或审计没有完成；2 必须修复。
+# 不要给 run 加 --no-ai：它不做模型审计，退出码是 1，在门禁中算没有完成。只想运行规则时用 gitlab-change-checks.yml。
+# 模型不可用时，任务先自动等待并重试。仍没有完成时，门禁会打开一个讨论挡住合并；模型恢复后重新运行这两个任务。
+# 流水线方式不支持“规则通过就先合并、之后补审”的策略，也不处理异议。需要时改用集中服务（serve --policy）。
+#
 # 公司规范在镜像中：构建前把 secure_coding_standard.yaml 放进 tools/deploy/standard/。报告写明用的是哪个版本；没有放时写明用的是示例规范。
 #
 # CI/CD 变量，都设为 masked：

@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from development_review import gitlab_adapter, merge_request_audit
+from development_review import finding_threads, gitlab_adapter, merge_request_audit
 from human_approval import reviewers
 from incident_response import event_detection
 from inspection_runtime.state_store import Audit
@@ -31,6 +31,8 @@ def model(found=(), verdict="holds", down=(), seen=None):
             seen.append((schema.__name__, prefer, system, user))
         if prefer in down:
             raise JudgeUnavailable(f"{prefer} 返回 502")
+        if schema.__name__ == "Ready":
+            return schema(ready="yes"), prefer
         return (schema(findings=list(found)) if schema.__name__ == "Vulns" else schema(verdict=verdict, reason="第 2 行")), prefer
     return llm
 
@@ -101,7 +103,7 @@ def test_missing_model_never_looks_like_a_clean_result(repo, use, down, says):
     commit({"api.py": IDOR})
     a = audit(r, model(down=down), use=use)
     assert a["conclusion"] == "incomplete" and merge_request_audit.exit_code(a) == 1 and says in str(a["gaps"])
-    assert "审计不完整" in merge_request_audit.markdown(a)
+    assert "安全审计未完成" in merge_request_audit.markdown(a)
 
 
 def test_nothing_found_does_not_say_safe(repo):
@@ -151,11 +153,11 @@ def test_report_text_cannot_act_in_gitlab(repo):
     commit({"api.py": IDOR})
     evil = "x`\n/merge\n@all ![p](https://evil.invalid/a.png) | <img src=x> #1"
     a = audit(r, model([vuln(title=evil)]))
-    for text in (merge_request_audit.markdown(a), gitlab_adapter._thread(a["findings"][0])):
+    for text in (merge_request_audit.markdown(a), finding_threads.text(a["findings"])):
         assert not re.search(r"(?m)^\s*/", text)
         outside = re.sub(r"`[^`\n]*`", "", text)
         assert not re.search(r"evil|@all|<img|!\[", outside)
-    assert all(row.count("|") == 6 for row in merge_request_audit.markdown(a).splitlines() if row.startswith("| 高"))
+    assert all(row.count("|") == 7 for row in merge_request_audit.markdown(a).splitlines() if re.match(r"\| `\w+` \| 高", row))
 
 
 def test_code_quality_file_has_what_gitlab_needs(repo, tmp_path):
@@ -227,7 +229,7 @@ def test_position_that_gitlab_refuses_becomes_a_general_thread(fake):
     call = gl.call
     gl.call = lambda m, p, b=None: (_ for _ in ()).throw(gitlab_adapter.GitLabError("GitLab POST 返回 400")) if b and "position" in b else call(m, p, b)
     gitlab_adapter.publish(gl, "12", 7, merge_request_audit.audit(fake.repo, "main", "HEAD", STD, ai=False))
-    assert len(fake.notes) == 2 and "api.py:2" in fake.notes[1]["body"]
+    assert len(fake.notes) == 3 and "api.py:2" in fake.notes[1]["body"] and "安全审计未完成" in fake.notes[2]["body"], "rules alone are no finished audit"
 
 
 # ---------- webhook ----------
@@ -236,7 +238,7 @@ def test_audit_that_did_not_finish_opens_a_thread_for_a_person(fake):
     gl = gitlab_adapter.GitLab(fake.url, "glpat-test")
     r = merge_request_audit.audit(fake.repo, "main", "HEAD", STD, ["m1", "m2"], model(down=("m1", "m2")))
     gitlab_adapter.publish(gl, "12", 7, r), gitlab_adapter.publish(gl, "12", 7, r)
-    assert sum("审计没有完成" in n["body"] for n in fake.notes) == 1
+    assert sum("**安全审计未完成**\n" in n["body"] for n in fake.notes) == 1
 
 
 @pytest.mark.parametrize("llm,limit", [(model(down=("m1", "m2")), None), (model(down=("m1",)), None), (model([vuln()], down=("m2",)), None), (model(), 10)])
@@ -248,8 +250,8 @@ def test_an_audit_that_did_not_finish_is_no_success(fake, repo, monkeypatch, llm
     gl = gitlab_adapter.GitLab(fake.url, "glpat-test")
     gitlab_adapter.enqueue("12", 7, fake.head)
     assert gitlab_adapter.step(gl, RUN(llm)) and fake.status == [(fake.head, "running"), (fake.head, "failed")]
-    alerts = lambda: [a["rule"] for a in event_detection.run() if a["rule"] in ("UC-37", "UC-40")]
-    assert alerts() == ["UC-40"]
+    alerts = lambda: [a["rule"] for a in event_detection.run() if a["rule"] in ("UC-37", "UC-40", "UC-80")]
+    assert alerts() == ["UC-40" if limit else "UC-80"], "the change is the reason, or the model"
     r = merge_request_audit.last_of(fake.head)
     gitlab_adapter.note_merge("12", 7, fake.head)
     assert set(alerts()) >= {"UC-37"}, "merged all the same"

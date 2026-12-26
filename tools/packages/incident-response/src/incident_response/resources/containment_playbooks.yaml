@@ -90,3 +90,191 @@ poisoned-source:
     - {do: take_down, with: {target: "{target}"}, containment: true}
     - {manual: 从审计日志的 rag_answer 事件找出用过这个来源的回答，并通知使用者}
     - {manual: 对每个用到它的业务场景运行 decision-review trace <场景> --knowledge <文档@版本>，逐个复核受影响的决定（BIZ-15）}
+
+# Reviews. A person looks whether the work was normal; nothing is switched off, and there is no case. `normal`: how to judge it. `attack`: the playbook when it was none.
+review-general:  # for an alert whose rule names no playbook, such as a rule of the company
+  kind: review
+  title: 复核一条没有专门剧本的告警
+  look:
+    - "全部证据：incident-response detection show {alert}"
+    - 事件是谁或哪个系统产生的，当时在做什么工作
+  normal: 有登记过的业务能解释全部事件时，算正常。只能解释一部分时，不算
+  close_when: 写下能解释全部事件的原因，或者已经生成改进事项
+review-log:
+  kind: review
+  title: 审计日志被修改
+  look:
+    - "从哪一条开始断裂：incident-response detection show {alert}。对照独立保存的副本，找出被改或被删的记录"
+    - 哪个账号能写状态目录，那段时间谁登录过这台主机
+  normal: 只有磁盘故障或已登记的恢复操作能解释断裂时，算正常。其他情况按入侵处理
+  attack: contain-agent
+  close_when: 已从副本补回缺少的记录，并写明断裂的原因
+review-approvals:
+  kind: review
+  title: 例外批准太多，或者批准得太快
+  look:
+    - "这些批准各是什么、放行了什么：incident-response detection show {alert}"
+    - 每一次有没有写原因，原因是不是重复
+    - 正常流程为什么走不通：排队太久、检查误报，还是缺少负责人
+  normal: 每一次都有不同的、写明的原因，并且批准前看过内容时，算正常。原因相同或者没有写，说明流程需要改进。不评价个人
+  close_when: 抽查过至少三次批准，并写明结论
+review-repeats:
+  kind: review
+  title: 同一原因或同一对象反复走例外
+  look:
+    - "每一次的原因、变更编号和缺少的检查：incident-response detection show {alert}"
+    - 上一次例外之后，承诺补做的检查有没有完成
+    - 同一个变更分成几次放行时，来源系统有没有写 change 字段。写了同一编号的只算一次
+  normal: 属于同一个变更，或者缺少的检查每次都已补做时，算正常。同一项检查一直缺少时，生成根本整改计划（GOV-11）
+  close_when: 缺少的检查已经补做，或者已有整改负责人和期限
+review-direct-inference:
+  kind: review
+  title: 推理服务收到不经过网关的请求
+  look:
+    - "来源 {source} 是哪台主机、谁负责、从什么时候开始访问"
+    - 它是健康检查和监控，还是在调用模型
+    - 网络策略为什么放行它
+  normal: 来源是已登记的监控或运维主机，并且没有发送业务内容时，算正常。应用直接调用时，改为经过网关
+  close_when: 来源已登记，或者网络策略已经拒绝它，并用一次请求确认
+review-silence:
+  kind: review
+  title: 一个日志来源中断
+  look:
+    - 这个组件的服务是否在运行，状态目录是否可写，磁盘是否已满
+    - "最后一条记录是什么时候：incident-response detection show {alert}"
+    - 中断期间有没有别的告警，有没有人停过服务
+  normal: 节假日、计划停机或组件下线能解释时，算正常。程序已经排除每周同一天都安静的情况
+  close_when: 新的记录已经出现，并且补看过中断期间的其他日志
+review-unapproved-ai:
+  kind: review
+  title: 使用个人账号或没有批准的 AI 服务
+  look:
+    - "服务的名称和涉及的数量：incident-response detection show {alert}"
+    - 员工用它完成什么工作，公司已批准的工具能不能做
+    - 有没有公司数据已经送出去
+  normal: 服务已经批准、只是没有更新清单时，算正常。员工需要它时，登记并评审，或者提供替代的工具
+  close_when: 服务已登记或已有替代工具，并已告诉使用者
+review-login-failures:
+  kind: review
+  title: 登录或令牌连续失败
+  look:
+    - "失败的账号或 Agent、来源和原因：incident-response detection show {alert}"
+    - 失败之后有没有成功。成功之后做了什么
+    - 最近有没有更换口令或凭证
+  normal: 更换凭证后忘记更新配置，或者本人确认输错时，算正常。没有人承认时按攻击处理
+  attack: contain-agent
+  close_when: 找到失败的来源，并确认它已经停止
+review-output-check:
+  kind: review
+  title: 没有通过检查的模型输出仍被自动执行
+  look:
+    - "哪个应用、哪一类输出、执行了什么：incident-response detection show {alert}"
+    - 受影响的业务记录有多少，能不能复原
+    - 代码里检查失败之后走哪条路径
+  normal: 只有测试环境的数据能算正常。生产环境中要请应用负责人先改为人工处理，再修代码
+  close_when: 受影响的记录已复核，并有测试证明检查失败时不再自动执行
+review-object-access:
+  kind: review
+  title: 返回了不属于这个客户的对象
+  look:
+    - "哪个客户看到了谁的对象、几次：incident-response detection show {alert}"
+    - 是授权检查漏了，还是导出的事件缺少 owner 或 delegation 字段
+    - 同一接口还有没有别的客户受影响
+  normal: 有登记的委托关系、只是事件没有写 delegation 时，算正常，并要补上字段。否则按数据泄露处理，请接口负责人先关闭这个接口
+  close_when: 接口已修复并复测，或者导出的字段已经补齐
+review-knowledge-shift:
+  kind: review
+  title: 知识源变更后，业务结论明显变化
+  look:
+    - "哪个场景、哪份文档的哪个版本：incident-response detection show {alert}"
+    - 对比新旧两版文档，是谁改的，有没有变更记录
+    - 抽查几个结论，新的结论是否符合制度
+  normal: 制度确实变了，并且负责人确认新的结论正确时，算正常。没有人承认这次修改时，按投毒处理
+  attack: poisoned-source
+  close_when: 负责人确认了新的结论，或者文档已经下线、受影响的决定已经复核
+review-overdue-asset:
+  kind: review
+  title: 资产复审到期，身份在宽限期内继续使用
+  look:
+    - "到期的资产和负责人：ai-asset-registry due"
+    - 负责人是否还在岗，复审缺少什么材料
+  normal: 复审已经安排、能在宽限期内完成时，算正常。宽限期结束后身份会自动停止签发令牌
+  close_when: 复审已经完成，或者资产已经停用
+review-generated-code:
+  kind: review
+  title: 模型生成的工具调用含有恶意代码
+  look:
+    - "命中的规则和会话：incident-response detection show {alert}"
+    - 这次调用有没有真的执行，还是被网关或 Hook 拦下
+    - 会话之前读过什么外部内容
+  normal: 安全测试或安全教学的会话，并且没有执行时，算正常
+  attack: contain-agent
+  close_when: 确认没有执行，或者已经按停止 Agent 的剧本处置
+review-gateway-bypass:
+  kind: review
+  title: 终端没有经过公司的 AI 网关
+  look:
+    - "设备 {device} 上的配置指向哪里：incident-response detection show {alert}"
+    - 使用者是不是没有拿到网关密钥，或者网关当时不可用
+  normal: 网关故障期间临时改过配置、已经改回时，算正常。先帮使用者接入网关，不追究个人
+  attack: leaked-provider-key
+  close_when: 下一次盘点显示配置已经指向网关
+review-silent-endpoint:
+  kind: review
+  title: 一台终端停止上报盘点
+  look:
+    - "设备 {device} 是否在用：休假、维修、离职回收，还是重装过系统"
+    - 设备在 Jamf 这类产品中是否在线，采集程序是否还在
+  normal: 设备没有在使用，或者已经回收时，算正常。设备在线而采集程序被移除时，重新安装并问明原因
+  close_when: 设备恢复上报，或者已经从应上报的清单中移除
+review-open-finding:
+  kind: review
+  title: 合并请求中有必须修复的问题
+  look:
+    - "{project} 的合并请求 {mr}：读审计报告中“必须修复”的每一条"
+    - 作者是否已在修改，有没有提出异议（development-review merge-request objections）
+  normal: 合并请求还没有合并、作者正在修改时，算正常，不用做别的
+  close_when: 新的提交通过了审计，或者合并请求已经关闭
+review-unsafe-merge:
+  kind: review
+  title: 改动没有通过审计就进入了目标分支
+  look:
+    - "{project} 的合并请求 {mr}：读审计报告和补审的工单"
+    - 改动是否已经发布，谁能访问受影响的功能
+    - 合并检查为什么没有挡住：没有打开、被临时关闭，还是按项目策略先合并
+  normal: 问题经安全人员确认不成立时，算正常。成立时马上用新的合并请求修复，已经发布的先回退
+  close_when: 修复已经合并并发布，或者写明每条问题为什么不成立
+review-unfinished-audit:
+  kind: review
+  title: 合并请求的安全审计没有完成
+  look:
+    - "等待补审的合并请求：development-review merge-request follow-ups"
+    - "原因是模型不可用、没有设置模型，还是改动本身太大：incident-response detection show {alert}"
+    - 模型服务的状态和额度。429 说明额度不够
+  normal: 模型恢复后补审全部自动完成、没有发现问题时，算正常。改动本身让模型读不完时，由人阅读，或请作者拆小
+  close_when: 等待补审的清单中没有这些合并请求。不能等时，人工补审后运行 development-review merge-request accept-gaps …
+review-objection:
+  kind: review
+  title: 开发者的异议超过时限没有答复
+  look:
+    - "等待答复的异议：development-review merge-request objections"
+    - 为什么没有答复：没有人值班，还是缺少判断依据
+  normal: 答复之后就可以关闭。经常超时时，调整值班安排或时限
+  close_when: 每条到期的异议都已答复（development-review merge-request answer-objection …）
+review-undelivered:
+  kind: review
+  title: 检查结果没有送到接收端
+  look:
+    - "哪个出口、什么错误：incident-response detection show {alert}"
+    - 接收端是否在运行，签名密钥或地址最近有没有改过
+  normal: 接收端计划停机、恢复后结果全部送到时，算正常
+  close_when: 暂存的结果已经送完。运行 python -m inspection_runtime.result_outlet send 再送一次
+review-many-stops:
+  kind: review
+  title: 短时间内大量停用
+  look:
+    - "停用了什么、哪个账号、写的什么原因：incident-response detection show {alert}"
+    - 直接联系这个账号的使用者，确认是不是本人
+    - 有没有别人不知道的事件正在处理。处理事件时用 incident-response containment start … 开处置单
+  normal: 本人确认在处理事件或做计划内清理时，算正常。逐个恢复误停的对象
+  close_when: 账号使用者已确认，误停的对象已经恢复
