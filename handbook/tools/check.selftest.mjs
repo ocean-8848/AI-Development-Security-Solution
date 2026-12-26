@@ -35,6 +35,7 @@ const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'deve
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
+const belowMap = s => swap(MAP, '\n修改后运行：\n', `${s}\n修改后运行：\n`);  // in the same section, behind the table
 
 const C15 = 'handbook/chapters/15-monitoring-detection-response.md', P06 = 'handbook/products/P06-detect-respond.md', C05 = 'handbook/chapters/05-ai-assisted-development.md', FILES = 'tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/templates/T01-ai-system-intake-review.md', T02 = 'handbook/templates/T02-ai-incident-runbook.md', T03 = 'handbook/templates/T03-ai-vendor-security-questionnaire.md';
@@ -86,9 +87,9 @@ const CASES = [
   ['03 I01 画在分组中', () => { const l = line(HOME, '    P2 --> I01['); swap(HOME, l, '    P2 --> I01\n'); swap(HOME, '        C04[', '        I01["行业专项 I01 · 金融与交易 Agent 安全"]\n        C04['); }, /I01 在结构图中属于"第二篇 · 使用场景"/],
   ['03 第 17 章列在目录表的另一篇', () => { const l = line(HOME, '| 17 |'), k = line(HOME, '| 04 |'); swap(HOME, l, ''); swap(HOME, k, k + l); }, /17 在网页导航中属于"第四篇 · 落地与评估"，在目录表中属于"第二篇 · 使用场景"/],
 
-  ['04 新目录只写在代码块中', () => { put('extras/x', ''); add(MAP, `\n\`\`\`\n${row('extras/')}\`\`\`\n`); }, /没有说明 extras\//],
+  ['04 新目录只写在代码块中', () => { put('extras/x', ''); belowMap(`\n\`\`\`\n${row('extras/')}\`\`\`\n`); }, /没有说明 extras\//],
   ['04 新目录只写在注释中', () => { put('extras/x', ''); intoMap(`<!-- ${row('extras/').trim()} -->\n`); }, /没有说明 extras\//],
-  ['04 新目录写在另一张表中', () => { put('extras/x', ''); add(MAP, `\n| 位置 | 甲 | 乙 |\n|---|---|---|\n${row('extras/')}`); }, /要有一张三列的表/],
+  ['04 新目录写在另一张表中', () => { put('extras/x', ''); belowMap(`\n| 位置 | 甲 | 乙 |\n|---|---|---|\n${row('extras/')}`); }, /要有一张三列的表/],
   ['04 说明是空的', () => { put('tools/new/x', ''); intoMap(row('tools/new/', '', '')); }, /tools\/new\/ 这一行有空的单元格/],
   ['04 说明只有注释', () => { put('tools/new/x', ''); intoMap(row('tools/new/', '<!-- 用途 -->')); }, /tools\/new\/ 这一行有空的单元格/],
   ['04 表中的目录不在仓库中', () => intoMap(row('tools/gone/')), /写了 tools\/gone\/，但 Git 中没有它/],
