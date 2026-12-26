@@ -164,9 +164,9 @@ class Classified:
 
 def classify(text: str) -> Classified:
     clean, hits = redact_sensitive(text)
-    norm = normalise(text)
-    if norm != text and len((alt := redact_sensitive(norm))[1]) > len(hits):
-        clean, hits = alt
+    norm = normalise(clean)
+    if norm != clean and (alt := redact_sensitive(norm))[1]:  # what only this reading shows, on top of what the first one found
+        clean, hits = alt[0], hits + alt[1]
     rest = match(text) + match_rows(text)
     level = lambda hs: max((h["level"] for h in hs), default="L1")
     return Classified(level(hits + rest), clean, level(rest), hits + rest)

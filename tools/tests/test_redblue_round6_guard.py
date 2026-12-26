@@ -286,3 +286,10 @@ def test_reading_a_command_is_linear(unit):
     t = time.time()
     intent.of_command(text)
     assert time.time() - t < 8, unit
+
+
+def test_classify_uses_both_readings():
+    """One number is only visible in the raw text, the other only after invisible characters are removed."""
+    from adss import dlp
+    r = dlp.classify("7\u200b13800138000 and 139\u200b0013\u200b9000")
+    assert "13800138000" not in r.clean and "13900139000" not in dlp.normalise(r.clean) and r.level == "L3"

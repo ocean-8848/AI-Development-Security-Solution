@@ -156,6 +156,11 @@ def test_link_kinds(text, kind):
     assert "?d=1" not in d.text and "#d" not in d.text and ("evil.invalid" not in d.text or kind == "query")
 
 
+def test_a_comment_mark_in_code_does_not_hide_a_link():
+    d = cp.evaluate(policy({"detect": ["link:unlisted"], "action": "redact"}, links=LINKS), "`<!--` <a href='https&colon;//evil.invalid'>x</a>", "output")
+    assert d.action == "redact" and "evil.invalid" not in d.text
+
+
 @pytest.mark.parametrize("text", ["[官网](https://example.com/a?b=1)", "https://docs.example.com/x#y", "[a](/local) [b](#c) [c](mailto:a@b.invalid)",
                                   "邮件 a@example.com，文件 main.py、README.md", "[ASP.NET](https://example.com/net)", "[![x](https://example.com/i.png)](https://example.com)", "https://example.com查看"])
 def test_normal_links_pass(text):

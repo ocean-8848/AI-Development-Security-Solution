@@ -352,6 +352,64 @@ def _brackets(text: str) -> dict[int, int]:
     return close
 
 
+def _html_tags(text: str):
+    """Yield (start, end, tag, attrs) for each start tag, the way a browser tokenizer reads it: quotes may hold >, values are
+    unescaped. One pass; the position only moves forward. A tag still open at the end of the text is dropped, as browsers do."""
+    pos, n = 0, len(text)
+    while (pos := text.find("<", pos)) != -1:
+        if text.startswith("<!--", pos):
+            if text.startswith(("<!-->", "<!--->"), pos):  # HTML5: an empty comment that closes at once
+                pos += 5 if text[pos + 4] == ">" else 6
+                continue
+            end = guard._COMMENT_END.search(text, pos + 4)  # --> or --!>
+            pos = n if end is None else end.end()
+            continue
+        nxt = text[pos + 1:pos + 2]
+        if not nxt.isalpha():
+            if nxt in ("/", "!", "?"):
+                end = text.find(">", pos)
+                pos = n if end == -1 else end + 1
+            else:
+                pos += 1
+            continue
+        start = pos
+        name = guard._NAME.match(text, pos + 1)
+        tag, pos = name[0].lower(), name.end()
+        attrs, closed = [], False
+        while pos < n:
+            pos = guard._SPACE.match(text, pos).end()
+            if pos >= n:
+                break
+            if text[pos] == ">":
+                closed = True
+                pos += 1
+                break
+            m = guard._ATTR_NAME.match(text, pos + 1 if text[pos] == "=" else pos)
+            key, pos = text[pos:m.end()].lower(), m.end()
+            pos = guard._WS.match(text, pos).end()
+            value = ""
+            if pos < n and text[pos] == "=":
+                pos = guard._WS.match(text, pos + 1).end()
+                if pos < n and text[pos] in "\"'":
+                    end = text.find(text[pos], pos + 1)
+                    if end == -1:
+                        pos = n
+                        break
+                    value, pos = text[pos + 1:end], end + 1
+                else:
+                    m = guard._UNQUOTED.match(text, pos)
+                    value, pos = m[0], m.end()
+            attrs.append((key, html.unescape(value)))
+        if not closed:
+            return
+        yield start, pos, tag, attrs
+        if tag == "style":
+            m = guard._STYLE_END.search(text, pos)
+            css_end = m.start() if m else n
+            yield pos, css_end, "#css", [("style", text[pos:css_end])]
+            pos = css_end
+
+
 def links(text: str, allow: list[str], deny: list[str]) -> list[tuple[int, int, set[str], str]]:
     """(start, end, kinds, replacement that only drops the query) for Markdown links, HTML links and plain addresses."""
     found, taken = [], []
@@ -363,8 +421,9 @@ def links(text: str, allow: list[str], deny: list[str]) -> list[tuple[int, int, 
             kinds, bare = _judge_link(d[1] if d[1] is not None else d[2], shown, allow, deny)
             found.append((i, end, kinds, f"[{shown}]({bare})" if j < i + 1000 else REMOVED_LINK))
             taken.append((i, end))
-    for reader in (guard.html_tags, guard.loose_tags):
-        for start, end, tag, attrs in reader(text):
+    # The third reading opens comments: a <!-- in a code span is text, and what follows it is a real tag.
+    for reader, view in ((_html_tags, text), (guard.loose_tags, text), (guard.loose_tags, text.replace("<!--", "    "))):
+        for start, end, tag, attrs in reader(view):
             for name, value in attrs:
                 if name in ("href", "action", "formaction", "xlink:href"):
                     close = text.find("<", end)
@@ -387,7 +446,7 @@ def links(text: str, allow: list[str], deny: list[str]) -> list[tuple[int, int, 
     for m in _NAME.finditer(re.sub(_BARE, lambda m: " " * len(m[0]), plain)):  # a host without https://: some renderers link it
         kinds = _judge_link("http://" + m[0], "", allow, deny)[0] & {"denied", "lookalike"}
         found.append((m.start(), m.end(), kinds, m[0]))
-    return list({f[:2]: f for f in found if f[2]}.values())  # both HTML readers find the same tag
+    return list({f[:2]: f for f in found if f[2]}.values())  # the HTML readers find the same tag
 
 
 # ---------- the policy ----------
