@@ -48,7 +48,7 @@ rules:
       - {lang: javascript, severity: high, pattern: '(?<![\w.])(child_process\.)?exec(Sync)?\(\s*(`[^`]*\$\{|["''].*["'']\s*\+)'}
       # 中：看得到交给 Shell 或 eval 的是变量，看不到它从哪里来。/a/.exec(x) 是正则表达式，不算
       - {lang: javascript, severity: medium, code: true, pattern: '(?<![\w.])(?<!function )(window\.|globalThis\.)?eval\(|(?<![\w.])(?<!function )Function\(|\bvm\.runIn\w+\(|\bshell\s*:\s*true\b'}
-      - {lang: javascript, severity: medium, pattern: '((?<![\w.])(?<!function )exec|\bexecSync|\b(cp|child_process|childProcess)\.exec|child_process["'']\)\.exec)\(\s*([A-Za-z_$][\w$.]*\s*[,)]|`[^`]*\$\{)|\[\s*["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*\[?\s*["'']-\w*c["'']\s*,\s*[A-Za-z_$`]|["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*\[\s*["'']-\w*c["'']\s*,\s*[A-Za-z_$`]'}
+      - {lang: javascript, severity: medium, pattern: '((?<![\w.])(?<!function )exec(?!\([^()]*\)\s*\{)|\bexecSync|\b(cp|child_process|childProcess)\.exec|child_process["'']\)\.exec)\(\s*([A-Za-z_$][\w$.]*\s*[,)]|`[^`]*\$\{)|\[\s*["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*\[?\s*["'']-\w*c["'']\s*,\s*[A-Za-z_$`]|["''](/bin/|/usr/bin/)?(ba|z|da)?sh["'']\s*,\s*\[\s*["'']-\w*c["'']\s*,\s*[A-Za-z_$`]'}
       - {lang: java, severity: high, pattern: 'getRuntime\(\)\.exec\(.*\+'}
 
   - id: CS03

@@ -1,5 +1,6 @@
 """K29, K26: a model gateway that must not pass. The versions that its own project calls vulnerable, settings that live in a database, and MCP servers behind LiteLLM."""
 import json
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -286,12 +287,12 @@ def test_the_configuration_can_set_the_variable_itself(value, hit):
     assert [(x.rule, x.severity) for x in gateway_configuration.litellm(d, yaml.safe_dump(d), "f", [])] == [("G019", MED)] * hit
 
 
-@pytest.mark.parametrize("form", ["config", "variable", "container", "env_file", "none"])
+@pytest.mark.parametrize("form", ["config", "variable", "container", "env_file", "host_file", "none"])
 def test_a_database_is_named_as_not_checked_although_the_settings_are_not_in_it(tmp_path, form):
     d = GOOD | ({"general_settings": GOOD["general_settings"] | {"database_url": "os.environ/DATABASE_URL"}} if form == "config" else {"environment_variables": {"DATABASE_URL": "os.environ/X"}} if form == "variable" else {})
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(d))
-    (tmp_path / "db.env").write_text("DATABASE_URL=${DATABASE_URL}\n")
-    (tmp_path / "compose.yaml").write_text(yaml.safe_dump({"services": {"gw": {"image": LITELLM, "environment": SAFE | ({"DATABASE_URL": None} if form == "container" else {}), **({"env_file": "db.env"} if form == "env_file" else {})}}}))
+    (tmp_path / "db.env").write_text("DATABASE_HOST=db\n" if form == "host_file" else "DATABASE_URL=${DATABASE_URL}\n")
+    (tmp_path / "compose.yaml").write_text(yaml.safe_dump({"services": {"gw": {"image": LITELLM, "environment": SAFE | ({"DATABASE_URL": None} if form == "container" else {}), **({"env_file": "db.env"} if form in ("env_file", "host_file") else {})}}}))
     f, notes = gateway_configuration.check(tmp_path, [])
     said = lambda notes: sum("数据库" in n and "MCP Server" in n for n in notes)
     assert f == [] and said(notes) == said(repository_review.scan(tmp_path)["notes"]) == (form != "none")
@@ -372,11 +373,20 @@ SECRET = "Zx9-not-to-be-seen"
     ({"command": "npx", "args": ["-y", "some-mcp", "--api-key", SECRET.replace("-", "\\-") + " it's"]}, "M001"), ({"command": "docker", "args": ["run", "--privileged", "x", "it's one", "--api-key", SECRET]}, "M004"),
     ({"url": f"http://mcp.example.com/s/{SECRET}/mcp"}, "M002"), ({"command": "npx", "args": ["-y", "some-mcp", f"https://mcp.example.com/s/{SECRET}/mcp"]}, "M001"),
     ({"command": "npx", "args": ["-y", "some-mcp", "x" * 115, "--api-key", SECRET + "Abcdefghijkl"]}, "M001"), ({"command": "npx", "args": ["-y", "some-mcp", "x" * 120, "ghp_" + "Zx9n" * 9]}, "M001"),
+    *(({"command": "npx", "args": ["-y", "some-mcp", x]}, "M001") for x in (json.dumps({"token": SECRET}), json.dumps({"token": SECRET}, separators=(",", ":")), json.dumps(json.dumps({"token": SECRET})), "{'token' : '" + SECRET + "'}", f"a=1 b: 2 token={SECRET}")),
+    ({"command": "npx -y some-mcp '" + json.dumps({"token": SECRET}) + "'"}, "M001"),
     ({"command": "npx", "args": ["-y", "some-mcp", "x" * 120, SECRET], "env": {"NOTES_SECRET": SECRET}}, "M001")])
 def test_no_form_of_a_secret_is_printed(server, rule):
     f = mcp(one=server)
     assert rule in rules(f) and all(x.evidence.startswith("one: ") for x in f)
     assert not any(SECRET[:k] in str(f) for k in range(4, len(SECRET))) and "Zx9n" not in str(f)
+
+
+@pytest.mark.parametrize("word", ["key" * 3000, "a" * 20000, "--" + "key" * 10000 + "!", "a." * 10000, "key\\" * 5000, "key: " * 3000], ids=["key", "a", "flag", "dots", "backslashes", "headers"])
+def test_a_long_argument_does_not_stall_the_check(word):
+    start = time.perf_counter()
+    assert "M001" in rules(mcp(one={"command": "npx", "args": ["-y", "some-mcp", word, "x"]}))
+    assert time.perf_counter() - start < 3
 
 
 def test_the_evidence_still_says_what_is_wrong():
@@ -421,6 +431,34 @@ def test_an_included_configuration_is_checked_once(tmp_path):
     assert [x.rule for x in check(tmp_path / "c.yaml")] == ["G004"], "one file: nobody else reads what it includes"
 
 
+def test_the_settings_of_a_complete_included_file_count_for_the_servers(tmp_path):
+    pytest.importorskip("component_trust")
+    put = lambda name, d, **settings: (tmp_path / name).write_text(yaml.safe_dump(d | {"general_settings": GOOD["general_settings"] | settings}))
+    see = lambda: [{(x.rule, x.severity, x.file) for x in check(target)} for target in (tmp_path, tmp_path / "c.yaml")]
+    put("m.yaml", GOOD)
+    put("c.yaml", GOOD | {"include": ["m.yaml"], "mcp_servers": {"one": {**REMOTE, "allow_all_keys": True}}}, mcp_allow_all_keys_respects_mcp_scope=True)
+    assert see() == [{("G039", MED, "c.yaml")}] * 2
+    put("m.yaml", GOOD, mcp_allow_all_keys_respects_mcp_scope=True)
+    assert see() == [set()] * 2
+    put("m.yaml", GOOD, mcp_stdio_true_passthrough_key_sign_in=False)
+    put("c.yaml", GOOD | {"include": ["m.yaml"], "mcp_servers": {"one": {**LOCAL, "auth_type": "true_passthrough"}}})
+    assert see() == [{("G038", HIGH, "c.yaml")}] * 2
+
+
+@pytest.mark.parametrize("odd", [{"litellm_settings": ["x"]}, {"general_settings": ["x"]}, {"model_list": "x"}, {"model_list": ["x"]}, {"litellm_settings": {"callbacks": 5}}, {"general_settings": {"pass_through_endpoints": ["x"]}}], ids=str)
+def test_an_odd_included_file_does_not_hide_the_file_that_includes_it(tmp_path, odd):
+    pytest.importorskip("component_trust")
+    d = GOOD | {"general_settings": {"master_key": "sk-1234"}, "include": ["m.yaml", "n.yaml"]}
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(d))
+    (tmp_path / "m.yaml").write_text(yaml.safe_dump(odd | {"mcp_servers": {"one": {**REMOTE, "allow_all_keys": True}}}))
+    (tmp_path / "n.yaml").write_text(yaml.safe_dump({"litellm_settings": {"set_verbose": True}}))
+    f = check(tmp_path / "c.yaml")
+    assert {"G005", "G007", "G008", "G028", "G036", "G039"} == rules(f) and [(x.file, x.evidence) for x in f if x.rule == "G036"] == [("c.yaml", "m.yaml")]
+    assert {"G005", "G007", "G008", "G028"} <= rules(check(tmp_path))
+    r = repository_review.scan(tmp_path)
+    assert "G005" in {x["rule"] for x in r["findings"]} and "m.yaml" in str(r["unchecked"])
+
+
 def test_without_component_trust_the_servers_go_to_a_person(monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "component_trust", None)
     (f,) = mcp(scanner=False, notes={**LOCAL, "args": ["-y", "some-shell-mcp"]})
@@ -449,3 +487,9 @@ def test_a_gateway_in_the_second_pod_of_a_manifest_is_read(tmp_path, value, foun
         "headGroupSpec": {"template": pod([])},
         "workerGroupSpecs": [{"groupName": "g", "template": pod([{"name": "STORE_MODEL_IN_DB", "value": value}])}]}}), "utf-8")
     assert ("G019" in rules(gateway_configuration.check(tmp_path, [])[0])) is found
+
+
+def test_a_service_whose_whole_image_stands_in_the_env_file_is_checked(tmp_path):
+    (tmp_path / ".env").write_text("IMG=ghcr.io/berriai/litellm:v1.115.1\n")
+    (tmp_path / "compose.yaml").write_text(yaml.safe_dump({"services": {"gw": {"image": "${IMG}", "environment": {**SAFE, "LITELLM_MASTER_KEY": "sk-1234", "STORE_MODEL_IN_DB": "True"}}}}))
+    assert {"G019", "G027"} <= rules(check(tmp_path)) and "G019" in {x["rule"] for x in repository_review.scan(tmp_path)["findings"]}

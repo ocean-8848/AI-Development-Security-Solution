@@ -27,7 +27,7 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 
 基线没有写 `login.gateway` 时，没有 `codex-managed_config.toml`，不运行最后一行。
 
-基线写了 `tool_call_norms` 时，`out/baseline/` 中多一个 `tool-call-norms.yaml`。描述文件不能写入文件，所以用软件包把它放到基线中 `path` 写的位置，并且先于托管设置下发。文件缺失时，违反规范的动作没有记录，每条命令产生一条 Hook 故障记录。
+基线写了 `tool_call_norms` 时，`out/baseline/` 中多一个 `tool-call-norms.yaml`。描述文件不能写入文件，所以用软件包把它放到基线中 `path` 写的位置，并且先于托管设置下发。`path` 要写到文件名，不能写成目录。文件缺失时，违反规范的动作没有记录，每条命令产生一条 Hook 故障记录。
 
 ## 2. 下发托管设置
 
