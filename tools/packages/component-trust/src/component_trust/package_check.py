@@ -18,7 +18,7 @@ from inspection_runtime.bounded_download import PackageError
 from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Report, Verdict, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
-from security_policies.package_reference import EXACT, package_name, split_spec
+from security_policies.package_reference import exact, package_name, split_spec
 from . import package_fetch
 from .component_scan import revision, scan_path
 
@@ -84,7 +84,7 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
     """Download one version, check it and keep the result. The file is fetched every time: only its content says whether the result from before is about it."""
     if eco not in ECOSYSTEMS:
         raise ValueError(f"只能检查 {'、'.join(ECOSYSTEMS)} 的包，没有检查 {eco}")
-    if not version or not EXACT.fullmatch(version):
+    if not version or not exact(eco, version):
         raise ValueError("需要精确版本，例如 npm:postmark-mcp@1.0.16。范围和 latest 每次可能是不同的内容")
     package, source = _reference(eco, name), package_fetch.SOURCES[eco]
     if (known := lookup(eco, name, version))["state"] == "reject" and not known["checked"]:
