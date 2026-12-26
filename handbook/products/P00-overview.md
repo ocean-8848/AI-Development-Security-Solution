@@ -157,7 +157,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K06 | [模型网关](P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `model-gateway` |
-| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals` |
+| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals`、`tool-gateway platform-decisions` |
 | K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` |
 | K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
 | K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |

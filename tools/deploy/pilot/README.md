@@ -90,5 +90,6 @@ configuration-checks repository <仓库>   # 部署文件和 AI 网关配置，�
 
 ## 8. 已经验证和没有验证
 
+- 已知问题：服务可以访问任意外部地址（`configuration-checks repository` 会报告 B017）。在主机防火墙上只开放身份提供方、内部系统和凭证代理的上游。
 - 已验证（2026-12-26）：Docker Compose、Caddy 2.10、Dex 2.45.0。从员工登录、调用工具、R3 由另一人批准、凭证代理，到停止开关，见 `tools/tests/integration/test_pilot_deployment.py`。
 - 没有验证：用 `deploy/Dockerfile` 构建的镜像（测试镜像用同样的安装包，但不经过 uv 和 apt）；真实的企业身份提供方；真实的员工和业务系统；多台主机。
