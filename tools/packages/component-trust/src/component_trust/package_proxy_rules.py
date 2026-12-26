@@ -9,13 +9,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 
-import yaml
-
 from human_approval import reviewers
-from inspection_runtime.config_files import named
+from inspection_runtime.config_files import documents, named
 from inspection_runtime.data_types import printable
 from .package_check import ANY, ROLES, known, lookup
 
@@ -23,6 +22,16 @@ FILTER = "@verdaccio/package-filter"
 NAME = re.compile(r"(@[a-z0-9._-]+/)?[a-z0-9._-]+")
 _NUMBER, _LETTERS = r"(?:0|[1-9][0-9]{0,14})", r"[0-9]*[A-Za-z-][0-9A-Za-z-]*"  # 15 digits: a longer number can be more than semver takes
 VERSION = re.compile(rf"v?({_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-(?:{_NUMBER}|{_LETTERS})(?:\.(?:{_NUMBER}|{_LETTERS}))*)?)(?:\+[0-9A-Za-z.-]+)?")
+LONGEST = 256  # semver takes no longer version
+KEYS = ("minAgeDays", "allow", "block")  # what _less() can compare
+
+
+class BlocksLess(ValueError):
+    """The new file blocks less, and no person said so. The list is apart, because an error is printed as one line."""
+
+    def __init__(self, less: list[str]):
+        super().__init__("新文件阻断得更少，没有写入。先确认状态目录（ADSS_HOME）没有用错。确实要放宽时，加 --by <人员编号>")
+        self.less = less
 
 
 def _spellings(name: str) -> list[str]:
@@ -53,7 +62,7 @@ def rules() -> tuple[list[dict], list[str]]:
             open_.append(f"{label}：名称不能写成规则")
         elif version == ANY:
             whole.add(name)
-        elif m := VERSION.fullmatch(version):
+        elif (m := VERSION.fullmatch(version)) and len(m[1]) <= LONGEST:
             single.add((name, m[1]))
         else:
             open_.append(f"{label}：不是精确的 npm 版本，不能写成规则。改为禁用精确版本或整个包")
@@ -61,23 +70,45 @@ def rules() -> tuple[list[dict], list[str]]:
     return [{"package": p} | ({"versions": f"={v}"} if v else {}) for n, v in sorted(out) for p in _spellings(n)], sorted(set(open_))
 
 
+def _read(path: Path) -> tuple[dict, dict]:
+    """(the configuration, its filter), when the filter has the shape that the functions below need."""
+    found = documents(path.read_text("utf-8"))
+    f = (found[0].get("filters") or {}).get(FILTER) if len(found) == 1 else None
+    if not isinstance(f, dict):
+        raise ValueError(f"没有配置过滤器 filters / {FILTER}")
+    if type(f.get("minAgeDays")) is not int:
+        raise ValueError("minAgeDays 要写整数天数")
+    for key in ("allow", "block"):
+        if not isinstance(f.get(key) or [], list) or not all(isinstance(r, dict) for r in f.get(key) or []):
+            raise ValueError(f"{key} 要写成列表，每项是“键: 值”")
+    return found[0], f
+
+
+def _exception(r: dict) -> bool:
+    """Whether an allow rule says exactly what it lets through. Verdaccio ignores a key it does not know: `version` for `versions` would exempt the whole package."""
+    if set(r) not in ({"scope"}, {"package"}, {"package", "versions"}) or not all(isinstance(v, str) for v in r.values()):
+        return False
+    m = VERSION.fullmatch(r.get("versions", "0.0.0"))
+    return bool(re.fullmatch(r"@[\w.-]+", r["scope"]) if "scope" in r else re.fullmatch(r"(@[\w.-]+/)?[\w.-]+", r["package"])) and bool(m) and m[0] == m[1] and len(m[1]) <= LONGEST
+
+
 @named
 def _base(path: Path) -> dict:
     """The configuration of the administrator. What could take the effect of the rules away, or cannot be judged here, is an error."""
-    c = yaml.safe_load(path.read_text("utf-8"))
-    f = (c.get("filters") or {}).get(FILTER) if isinstance(c, dict) else None
-    if not isinstance(f, dict):
-        raise ValueError(f"没有配置过滤器 filters / {FILTER}")
-    if type(f.get("minAgeDays")) is not int or f["minAgeDays"] < 1:
-        raise ValueError("minAgeDays 要写不小于 1 的整数天数，否则没有冷静期")
-    for key in ("allow", "block"):
-        if not isinstance(f.get(key) or [], list):
-            raise ValueError(f"{key} 要写成列表")
-    if any(not isinstance(r, dict) or r.keys() != {"scope"} for r in f.get("block") or []):
+    c, f = _read(path)
+    if other := sorted(str(k) for k in f if k not in KEYS):
+        raise ValueError(f"过滤器中只能写 {'、'.join(KEYS)}，不能写 {'、'.join(other)}：这个命令不能判断它是否放宽了")
+    if not 1 <= f["minAgeDays"] <= 3650:
+        raise ValueError("minAgeDays 要写 1 到 3650 的整数天数，否则没有冷静期")  # Verdaccio makes no date of a very large number, and then holds nothing back
+    if any(r.keys() != {"scope"} for r in f.get("block") or []):
         raise ValueError("block 中只能写 scope。单个包用 component-trust package refuse 禁用，名单只有一处")  # a rule for the same name, or a pattern that fits it, would change ours
-    for r in f.get("allow") or []:
-        if not isinstance(r, dict) or not r.keys() & {"scope", "package"} or not all(re.fullmatch(p, str(r[k])) for k, p in (("scope", r"@[\w.-]+"), ("package", r"(@[\w.-]+/)?[\w.-]+")) if k in r):
-            raise ValueError("allow 中只能写完整的 scope 或 package，不能用通配符：看不出它是否放过了禁用的包")
+    if not all(isinstance(r["scope"], str) and re.fullmatch(r"@[\w.*-]+", r["scope"]) for r in f.get("block") or []):
+        raise ValueError("block 中的 scope 要以 @ 开头，例如 '@恶意的scope'")
+    allow = f.get("allow") or []
+    if not all(map(_exception, allow)):
+        raise ValueError("allow 中每项只能写 scope，或 package，或 package 和 versions。名称不能用通配符，versions 写一个精确版本，例如 '1.2.3'")
+    if {r["package"] for r in allow if "versions" in r} & {r["package"] for r in allow if r.keys() == {"package"}}:
+        raise ValueError("allow 中同一个包既写了全部版本，又写了一个版本：Verdaccio 不能启动")
     return c
 
 
@@ -86,26 +117,30 @@ def _allowed(allow: list[dict], package: str) -> bool:
     return any(str(r.get("package", "")).lower() == package or str(r.get("scope", "")).lower() == package.partition("/")[0] for r in allow)
 
 
-def _less(old: dict, new: dict) -> list[str]:
-    """What the new file no longer blocks."""
-    text = lambda r: json.dumps(r, ensure_ascii=False, sort_keys=True)
-    was, now = old["filters"][FILTER], new["filters"][FILTER]
-    out = [f"不再阻断 {x}" for x in sorted({text(r) for r in was.get("block") or []} - {text(r) for r in now["block"]})]
-    out += [f"新增例外 {x}" for x in sorted({text(r) for r in now.get("allow") or []} - {text(r) for r in was.get("allow") or []})]
+def _missing(rules: list[dict], others: list[dict]) -> list[str]:
+    """The rules that no rule of the others covers. A whole package covers its versions, and a scope covers its packages."""
+    def covered(r: dict) -> bool:
+        package = str(r.get("package", ""))
+        return r in others or "scope" not in r and ({"package": package} in others or {"scope": package.partition("/")[0]} in others)
+    return sorted({printable(json.dumps(r, ensure_ascii=False, sort_keys=True, default=str), 400) for r in rules if not covered(r)})
+
+
+def _less(was: dict, now: dict) -> list[str]:
+    """What the new filter no longer blocks."""
+    out = [f"不再阻断 {x}" for x in _missing(was.get("block") or [], now["block"])]
+    out += [f"新增例外 {x}" for x in _missing(now.get("allow") or [], was.get("allow") or [])]
+    out += [f"不再有 {printable(str(k))}" for k in was if k not in KEYS]
     return out + ([f"冷静期从 {was['minAgeDays']} 天改为 {now['minAgeDays']} 天"] if was["minAgeDays"] > now["minAgeDays"] else [])
 
 
 @named
 def _written(path: Path) -> dict:
-    c = yaml.safe_load(path.read_text("utf-8"))
-    if type(c["filters"][FILTER]["minAgeDays"]) is not int:
-        raise ValueError("minAgeDays 不是整数")
-    return c
+    return _read(path)[1]
 
 
 def save(config: Path, out: Path, by: str) -> tuple[int, list[str], list[str]]:
     """Write the configuration with the rules. A file that blocks less than the one before needs a person: a wrong state directory has an empty list, and would open everything.
-    Returns (refusals that became rules, what is not blocked, what is blocked no longer)."""
+    Returns (refusals that became rules, what is not blocked, what is blocked no longer, or the exceptions in a first file)."""
     if out.exists() and out.samefile(config):
         raise ValueError("--out 不能是 --config 的文件")
     c = _base(config)
@@ -113,10 +148,12 @@ def save(config: Path, out: Path, by: str) -> tuple[int, list[str], list[str]]:
     made, open_ = rules()
     names = {r["package"] for r in made if "[" not in r["package"]}
     open_ += [f"npm:{n}：禁用了，但是配置中的 allow 规则优先，会放过它。删除这条 allow 规则，或由人核对版本" for n in sorted(names) if _allowed(f.get("allow") or [], n)]
-    f["block"] = [*(f.get("block") or []), *made]
-    if less := _less(_written(out), c) if out.exists() else []:
+    f["block"] = [*({"scope": s} for r in f.get("block") or [] for s in _spellings(r["scope"])), *made]
+    first = not out.exists()
+    less = _less({"minAgeDays": 0} if first else _written(out), f)
+    if less and not first:
         if not by:
-            raise ValueError("新文件阻断得更少，没有写入：\n  " + "\n  ".join(less) + "\n先确认状态目录（ADSS_HOME）没有用错。确实要放宽时，加 --by <人员编号>")
+            raise BlocksLess(less)
         reviewers.require(by, "放宽包代理的规则", *ROLES)
     # JSON is YAML too, and quotes every name: no name turns into a number or a date
     text = "# 由 component-trust package-proxy-rules 生成，不要手工修改\n" + json.dumps(c, ensure_ascii=False, indent=2, default=str) + "\n"
@@ -136,7 +173,11 @@ def arguments(p) -> None:
     def run(a) -> int:
         if a.by:
             reviewers.login(a.by)
-        count, open_, less = save(a.config, a.out, a.by)
+        try:
+            count, open_, less = save(a.config, a.out, a.by)
+        except BlocksLess as e:
+            print("新文件会放宽：", *e.less, sep="\n  ", file=sys.stderr)
+            raise
         print(f"已写入 {a.out}：{count} 条禁用。重新启动代理后生效")
         for x in less:
             print(f"  放宽：{x}")

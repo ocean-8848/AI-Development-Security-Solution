@@ -4,9 +4,11 @@ storage: /verdaccio/storage/data
 filters:
   '@verdaccio/package-filter':
     minAgeDays: 7        # 发布不满 7 天的版本看不到，也下载不到
-    # 只加公司自己的 scope。allow 优先于冷静期和禁用名单，不能用通配符：
+    # 平时只加公司自己的 scope。allow 优先于冷静期和禁用名单，不能用通配符：
     # allow:
     #   - scope: '@公司的scope'
+    #   - package: '急用的包'      # 紧急修复：满 7 天后删除
+    #     versions: '1.2.3'        # 键名是 versions，写一个精确版本。不写时放过整个包
     # 单个包不写在这里：用 component-trust package refuse 禁用。这里只能写整个 scope：
     # block:
     #   - scope: '@恶意的scope'

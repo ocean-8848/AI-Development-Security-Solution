@@ -14,7 +14,8 @@ component-trust package-proxy-rules --config config.yaml --out conf/config.yaml
 
 - 人工禁用的包和扫描不通过的版本写成规则。同一份名单每次生成的文件相同。
 - 不能写成规则的、被 `allow` 放过的、需要评审但没有人决定的，都逐条列出，返回 1。它们**没有**被阻断。
-- 新文件阻断得更少时不写入，由安全人员加 `--by` 确认。用错状态目录时名单是空的，这一步防止误放开。
+- 新文件阻断得更少时不写入，返回 3，由安全人员加 `--by` 确认。用错状态目录时名单是空的，这一步防止误放开。第一次生成时没有旧文件可比，只列出 `allow` 中的例外，由人核对。
+- 过滤器中只能写 `minAgeDays`、`allow` 和 `block`。写了其他键（例如 `dateThreshold`）时命令报错，因为它不能判断改动是否放宽了。
 - 冷静期和公司自己的 scope 在 `config.yaml` 中改，不改 `conf/config.yaml`。
 
 ## 2. 启动
@@ -26,7 +27,7 @@ docker compose up -d --wait
 docker compose logs package-proxy | grep package-filter     # 必须有 "successfully loaded (filter)"
 ```
 
-名单变化后，或暂停的禁用到期后，重新生成并运行 `docker compose restart package-proxy`。可以每天定时运行一次；返回 1 时通知安全人员。
+名单变化后，或暂停的禁用到期后，重新生成并运行 `docker compose restart package-proxy`。可以每天定时运行一次；**返回值不是 0 时都要通知安全人员**。1 表示已经写入，但是有包没有阻断；其他值表示没有写入，代理还在用旧名单，后来禁用的包也没有生效。
 
 员工电脑和 CI 的 `.npmrc` 写 `registry=https://npm.<公司域名>/`，由 Jamf 这类产品下发。
 
@@ -46,13 +47,21 @@ npm install <普通的包> --registry $R                                        
 | 没有覆盖 | 怎么办 |
 |---|---|
 | 直接访问 `registry.npmjs.org` 或其他镜像 | **必须**在出口防火墙禁止员工网段和 CI 访问公共仓库，只允许这台代理。没有这条规则，改一行 `.npmrc` 就能绕过 |
-| PyPI | Verdaccio 只有 npm。可以另外部署 devpi 和 devpi-constrained：它能按版本阻断，文档中没有找到冷静期。pip 26.0 起有 `--uploaded-prior-to=P7D`，但是设在客户端，员工能改 |
+| PyPI | Verdaccio 只有 npm。可以另外部署 devpi 和 devpi-constrained：它能按版本阻断，文档中没有找到冷静期。pip 26.0 起有 `--uploaded-prior-to`，只能写固定的日期；26.1 起可以写时长，例如 `P7D`。它设在客户端，员工能改 |
 | 已经在电脑的 npm 缓存、`node_modules` 中的包 | 不会再问代理。禁用后，用资产清单查找并清理 |
 | 锁文件中已有的包 | 地址指向 Git 或其他仓库时不经过代理。经过代理时，6.11.5 的源码会再过滤下载的文件，但过滤器的说明写"已下载或缓存的文件不受影响"，这里没有实测。用 `component-trust package lookup` 检查锁文件中的版本 |
 | 过滤器处理一个包时出错 | Verdaccio 返回没有过滤的内容，例如上游没有给出发布时间。上游只用 npmjs，不换成不给时间的镜像 |
 | 发布已满 7 天、还没有人发现的恶意包 | 冷静期只能减轻。仍要扫描 |
 
-规则按包名和版本阻断，不比较文件内容。名称按大小写两种写法都阻断。紧急修复不满 7 天时，由管理员在 `config.yaml` 的 `allow` 中写这个包和精确版本，生成时加 `--by`，满 7 天后删除。
+规则按包名和版本阻断，不比较文件内容。名称按大小写两种写法都阻断。紧急修复不满 7 天时，由管理员在 `config.yaml` 的 `allow` 中写这个包和精确版本，生成时加 `--by`，满 7 天后删除：
+
+```yaml
+    allow:
+      - package: '急用的包'
+        versions: '1.2.3'
+```
+
+键名是 `versions`。写成别的键名或版本范围时，命令报错，不生成文件。
 
 ## 5. 依据（2026-12-27 打开）
 

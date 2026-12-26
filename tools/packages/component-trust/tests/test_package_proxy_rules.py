@@ -74,7 +74,7 @@ def test_the_same_list_gives_the_same_bytes_in_any_order(base, tmp_path, monkeyp
     assert run(monkeypatch, "--config", base, "--out", out) == 0 and out.read_bytes() == first
 
 
-@pytest.mark.parametrize("package,version", [("npm:left", "1.x"), ("npm:left", ">=1.0.0"), ("npm:left", "1.02.3"), ("npm:left", "1.0.0-01"), ("npm:left", "9007199254740992.0.0"), ("npm:left", ""), ("npm:名字", "1.0.0"),
+@pytest.mark.parametrize("package,version", [("npm:left", "1.x"), ("npm:left", ">=1.0.0"), ("npm:left", "1.02.3"), ("npm:left", "1.0.0-01"), ("npm:left", "9007199254740992.0.0"), ("npm:left", ""), ("npm:名字", "1.0.0"), ("npm:left", "1.0.0-" + "a" * 251),
                                              ("pypi:left", "1.0.0"), ("pypi:left", "*"), ("cargo:left", "1.0.0")])
 def test_what_cannot_be_a_rule_is_named_and_a_person_has_to_look(base, tmp_path, monkeypatch, capsys, package, version):
     """An invalid range stops Verdaccio at the start, so it is not written either."""
@@ -116,7 +116,7 @@ def changed(base, **options):
     return base
 
 
-@pytest.mark.parametrize("allow", [{"scope": "@evil"}, {"package": "@evil/kit"}, {"package": "@Evil/Kit", "versions": "<3.0.0"}])
+@pytest.mark.parametrize("allow", [{"scope": "@evil"}, {"package": "@evil/kit"}, {"package": "@Evil/Kit", "versions": "1.0.0"}])
 def test_an_allow_rule_wins_in_verdaccio_so_a_refused_package_behind_it_is_said(base, tmp_path, monkeypatch, capsys, allow):
     refuse("npm:@evil/kit@1.0.0")
     assert run(monkeypatch, "--config", changed(base, allow=[allow]), "--out", tmp_path / "out.yaml") == 1
@@ -126,7 +126,12 @@ def test_an_allow_rule_wins_in_verdaccio_so_a_refused_package_behind_it_is_said(
 @pytest.mark.parametrize("options,why", [
     ({"minAgeDays": 0}, "minAgeDays"), ({"minAgeDays": None}, "minAgeDays"), ({"minAgeDays": "7 days"}, "minAgeDays"), ({"minAgeDays": True}, "minAgeDays"),
     ({"allow": [{"package": "ev*"}]}, "allow"), ({"allow": [{"scope": "evil"}]}, "allow"), ({"allow": ["x"]}, "allow"), ({"allow": {"package": "x"}}, "allow"),
-    ({"block": [{"package": "x", "versions": "<2"}]}, "package refuse"), ({"block": [{"package": "x*"}]}, "package refuse")])
+    ({"block": [{"package": "x", "versions": "<2"}]}, "package refuse"), ({"block": [{"package": "x*"}]}, "package refuse"),
+    ({"block": [{"scope": "evil"}]}, "@"), ({"block": [{"scope": 5}]}, "@"), ({"minAgeDays": 99999999999}, "minAgeDays"),
+    *(({"allow": [{"package": "x", **more}]}, "allow") for more in ({"version": "1.2.3"}, {"versions": "1.2.3", "strategy": "replace"}, {"versions": "latest one"}, {"versions": 1.0}, {"versions": "<3.0.0"},
+                                                                 {"versions": None}, {"versions": "1.0.0-" + "a" * 251}, {"scope": "@x"})),
+    ({"allow": [{"package": None}]}, "allow"), ({"allow": [{"package": "x"}, {"package": "x", "versions": "1.2.3"}]}, "allow"),
+    ({"dateThreshold": "2026-01-01"}, "dateThreshold"), ({"excludeDeprecated": True}, "excludeDeprecated"), ({"minAgeDay": 9}, "minAgeDay")])
 def test_a_configuration_whose_effect_is_not_known_is_refused(base, tmp_path, monkeypatch, capsys, options, why):
     assert run(monkeypatch, "--config", changed(base, **options), "--out", tmp_path / "out.yaml") == 3
     assert why in "".join(capsys.readouterr()) and not (tmp_path / "out.yaml").exists()
@@ -135,7 +140,23 @@ def test_a_configuration_whose_effect_is_not_known_is_refused(base, tmp_path, mo
 def test_a_blocked_scope_of_the_company_stays(base, tmp_path, monkeypatch):
     refuse("npm:left@1.0.0")
     run(monkeypatch, "--config", changed(base, block=[{"scope": "@bad-*"}]), "--out", tmp_path / "out.yaml")
-    assert {"scope": "@bad-*"} in block(tmp_path / "out.yaml") and len(block(tmp_path / "out.yaml")) == 3
+    assert {"scope": "@bad-*"} in block(tmp_path / "out.yaml") and len(block(tmp_path / "out.yaml")) == 4, "the scope and the package, each in both spellings"
+
+
+def test_the_first_file_shows_the_exceptions_of_the_administrator(base, tmp_path, monkeypatch, capsys):
+    allow = [{"package": "x", "versions": "1.2.3"}, {"scope": "@ours"}]
+    assert run(monkeypatch, "--config", changed(base, allow=allow), "--out", tmp_path / "out.yaml") == 0
+    assert "1.2.3" in (said := capsys.readouterr().out) and "@ours" in said
+
+
+def test_aliases_that_grow_without_end_are_refused_at_once(base, tmp_path, monkeypatch, capsys):
+    grow = "a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n" + "".join(f"a{i}: &a{i} [{', '.join([f'*a{i - 1}'] * 10)}]\n" for i in range(1, 6))
+    out = tmp_path / "out.yaml"
+    run(monkeypatch, "--config", base, "--out", out)
+    out.write_text(old := grow + base.read_text())
+    assert run(monkeypatch, "--config", base, "--out", out) == 3 and "YAML" in "".join(capsys.readouterr()) and out.read_text() == old
+    base.write_text(grow + base.read_text())
+    assert run(monkeypatch, "--config", base, "--out", tmp_path / "new.yaml") == 3 and "YAML" in "".join(capsys.readouterr())
 
 
 @pytest.mark.parametrize("text", ["", "[]", "filters: {}", "filters: {other: {minAgeDays: 7}}"])
@@ -173,6 +194,60 @@ def test_a_file_that_blocks_less_is_not_written_without_a_person(base, tmp_path,
     assert out.read_bytes() == before
 
 
+def test_a_whole_package_after_one_of_its_versions_blocks_more(base, tmp_path, monkeypatch):
+    """The usual course of an incident, in a run that nobody watches."""
+    refuse("npm:left-pad@1.3.0")
+    out = tmp_path / "out.yaml"
+    run(monkeypatch, "--config", base, "--out", out)
+    refuse("npm:left-pad")
+    assert run(monkeypatch, "--config", base, "--out", out) == 0
+    assert {"package": "left-pad"} in block(out) and not any("versions" in r for r in block(out))
+
+
+def test_a_package_under_a_blocked_scope_is_still_blocked(base, tmp_path, monkeypatch):
+    refuse("npm:@evil/kit@1.0.0")
+    out = tmp_path / "out.yaml"
+    run(monkeypatch, "--config", base, "--out", out)
+    weaker(base, "another state directory")
+    assert run(monkeypatch, "--config", changed(base, block=[{"scope": "@evi"}]), "--out", out) == 3
+    assert run(monkeypatch, "--config", changed(base, block=[{"scope": "@evil"}]), "--out", out) == 0
+
+
+def test_one_version_instead_of_a_whole_package_blocks_less(base, tmp_path, monkeypatch):
+    refuse("npm:left@1.0.0"), refuse("npm:left")
+    out = tmp_path / "out.yaml"
+    run(monkeypatch, "--config", base, "--out", out)
+    with db(package_check.SCHEMA) as con:
+        con.execute("DELETE FROM package_refusals WHERE version='*'")
+    assert run(monkeypatch, "--config", base, "--out", out) == 3 and {"package": "left"} in block(out)
+
+
+@pytest.mark.parametrize("key,value", [("dateThreshold", "2026-01-01"), ("excludeDeprecated", True)])
+def test_an_old_file_with_another_filter_blocks_more(base, tmp_path, monkeypatch, capsys, key, value):
+    out = tmp_path / "out.yaml"
+    run(monkeypatch, "--config", base, "--out", out)
+    changed(out, **{key: value})
+    before = out.read_bytes()
+    assert run(monkeypatch, "--config", base, "--out", out) == 3 and out.read_bytes() == before and key in "".join(capsys.readouterr())
+
+
+def test_what_is_blocked_no_longer_is_a_list_with_one_line_each(base, tmp_path, monkeypatch, capsys):
+    refuse("npm:left@1.0.0"), refuse("npm:right@1.0.0")
+    run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml")
+    weaker(base, "another state directory")
+    run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml")
+    said = "".join(capsys.readouterr())
+    assert "u{a}" not in said and len([x for x in said.splitlines() if "不再阻断" in x]) == 4
+
+
+@pytest.mark.parametrize("options", [{"block": 5}, {"block": [5]}, {"allow": "x"}])
+def test_an_old_file_with_an_unexpected_list_is_named_and_not_replaced(base, tmp_path, monkeypatch, capsys, options):
+    out = tmp_path / "out.yaml"
+    run(monkeypatch, "--config", base, "--out", out)
+    before = changed(out, **options).read_bytes()
+    assert run(monkeypatch, "--config", base, "--out", out) == 3 and out.read_bytes() == before and "out.yaml" in "".join(capsys.readouterr())
+
+
 def test_a_person_can_write_a_weaker_file(base, tmp_path):
     refuse("npm:left@1.0.0")
     rules.save(base, tmp_path / "out.yaml", "")
@@ -199,6 +274,15 @@ def test_the_deployment_has_a_waiting_period_and_nobody_can_publish_or_register(
     assert set(c["packages"]) == {"@*/*", "**"} and all(p["publish"] == [] and "unpublish" not in p for p in c["packages"].values())
     assert c["auth"]["htpasswd"]["max_users"] == -1
     assert c["web"]["enable"] is False  # the source reads `enable`; `enabled` in the comments of the default file has no effect
+
+
+def test_the_exception_in_the_comment_is_one_that_the_command_accepts(base, tmp_path, monkeypatch):
+    text = (DEPLOY / "config.yaml").read_text("utf-8")
+    example = re.search(r"# allow:\n(?:    # .*\n)+?(?=    # [^ ])", text)[0]
+    allow = yaml.safe_load(re.sub(r"(?m)^ *# ?", "", example))["allow"]
+    assert any("versions" in r for r in allow)
+    base.write_text(text.replace("minAgeDays: 7", "minAgeDays: 7\n    allow: " + json.dumps(allow)), "utf-8")
+    assert run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml") == 0
 
 
 def test_the_deployment_starts_one_known_image_and_holds_no_secret():
