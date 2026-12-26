@@ -35,12 +35,13 @@ docker compose run --rm admin nonhuman-identity company-login check
 docker compose up -d --wait
 ```
 
-先做四个应该失败的检查：
+先做五个应该失败的检查：
 
 - 没有令牌时返回 401。
 - 用 `LITELLM_MASTER_KEY` 调用时返回 401。
 - `/key/generate` 返回 404。
 - 用有效的令牌，`curl --path-as-is -X POST https://<域名>/anthropic/../v1/messages` 返回 404。没有 `--path-as-is` 时，curl 会先整理路径，检查不到问题。
+- 用有效的令牌调用 `/v1/chat/completions`，在请求中增加 `"system": "hi"`，返回 400，内容是"网关不能检查字段 system"。
 
 然后在 `.env` 写 `GATEWAY_BIND=<内网地址>`，再启动一次。
 
@@ -48,10 +49,13 @@ docker compose up -d --wait
 
 ```bash
 export ANTHROPIC_BASE_URL=https://ai.corp.example ANTHROPIC_MODEL=claude-sonnet
+export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1    # Claude Code 需要
 export ANTHROPIC_AUTH_TOKEN=$(nonhuman-identity company-login token --issuer https://login.corp.example/realms/staff --client-id ai-gateway-cli)
 ```
 
 浏览器打开公司的登录页，登录后回到终端。令牌只写到标准输出，不保存到文件。到期后重新运行。
+
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` 关闭 Claude Code 的自动记忆。打开时，它的系统提示词中有"每次会话都加载 `MEMORY.md`"这类说明，护栏把它当成提示注入（T011），每个请求都被拦截。2026-12-27 用 Claude Code 2.1.358 发出的请求核对过。
 
 放行的接口：`/v1/messages`、`/v1/chat/completions`、`/v1/models`。路径必须逐字相同，查询参数只接受 `/v1/messages?beta=true` 和 `/v1/models?limit=<数字>`，其他写法一律返回 404，包括含有 `..`、`//`、`%2f`、`%2e`、反斜杠，或者末尾多一个 `/` 的路径。反向代理和登录插件各检查一次：LiteLLM 的 `/anthropic/*` 等接口用网关的密钥调用提供方，但不经过护栏，所以不能到达。
 
@@ -60,13 +64,20 @@ export ANTHROPIC_AUTH_TOKEN=$(nonhuman-identity company-login token --issuer htt
 - `/v1/responses`：LiteLLM 不把其中内置 shell 工具的调用交给护栏。只支持这个接口的客户端不能使用。
 - `/v1/messages/count_tokens`：LiteLLM 不经过护栏，直接把提示词发给提供方计数。按 Claude Code 的文档，没有这个接口时它自己估算，`/context` 显示的是近似值。其他客户端没有核对。
 
-在放行的接口中，护栏也不是全部看得到。LiteLLM 1.115.1 的源代码只把文字、图片、工具调用和工具结果交给护栏，本方案的护栏不检查图片。`/v1/messages` 中下面的内容不经检查就通过：
+### 请求中可以有什么
 
-- 请求中的文件（`document`，例如 PDF），以及 `tool_result` 中的文件。
-- 回答中的思考内容（`thinking`）。
-- 提供方自己运行的工具的结果，例如代码执行。网页搜索的标题和地址除外。
+LiteLLM 只把请求的一部分交给护栏，却把其他字段也发给提供方。例如 `/v1/chat/completions` 中的 `system`、`mcp_servers` 和文件，护栏都看不到。所以登录插件在 LiteLLM 处理之前，把**整个请求**交给护栏服务检查一次。连不上护栏时返回 503，不放行。两个接口的规则相同：
 
-这是没有解决的问题。告诉员工不要通过这个入口上传含有敏感数据的文件。
+- **文字**：不论在哪个位置，都检查提示注入和敏感数据，包括工具的说明和参数、停止词、用户编号、思考内容和 `anthropic-*` 请求头。消息、系统提示词和工具结果中的密钥会替换后再发出；其他位置有密钥时，整个请求被拒绝。
+- **不能检查的内容**：返回 400，写明是哪个字段或类型。包括图片、PDF 和其他文件、`redacted_thinking`、`mcp_servers`、`container`、`extra_body`、提供方自己运行的工具（网页搜索、代码执行等），以及名单以外的全部字段。
+
+影响：员工不能粘贴截图或上传 PDF，Claude Code 的网页搜索不能使用。会话中已经有图片时，后面的请求也被拒绝，需要回退到图片之前，或者新开会话。客户端升级后增加了新字段时，请求会被拒绝，需要先评估，再修改 `content-protection` 的 `gateway_guardrails.py` 中的名单。每个请求多检查一次：本机用 20 万字符时多约 0.6 秒，80 万字符时多约 0.9 秒。
+
+### 仍然检查不到的内容
+
+- 回答中的思考内容，两个接口都一样：`thinking`、`thinking_blocks`、`reasoning_content`。其中的密钥会到达员工的客户端。
+- 写在文字中、又经过编码的内容，例如一段 Base64。护栏把它当作普通文字。
+- 护栏按规则检查，没有命中规则的提示注入和敏感数据会通过。
 
 ## 5. 停用一个人
 
@@ -89,6 +100,7 @@ docker compose run --rm admin reviewer-directory deactivate ann --by root       
 ## 7. 已经验证和没有验证
 
 - 已验证（2026-12-27）：第三方镜像的摘要与镜像仓库接口的回答相同；`docker compose config` 能读取，缺少密钥时拒绝；登录命令、登录服务和认证插件，用本机的假身份提供方测试；认证插件的接口对照了 LiteLLM 1.115.1 的文档和源代码；放行路径的规则用 40 多种写法测试，Caddy 比较请求行原文这一点来自 Caddy 2.11.9 的源代码。
-- **没有验证：整套容器还没有启动过。** 测试已经写好：在 `tools/` 目录运行 `TEST_AI_GATEWAY=1 uv run pytest tests/integration/test_ai_gateway_deployment.py`。`.github/workflows/test-ai-gateway-weekly.yml` 每周运行它，跳过算失败。它用 TLS 连接逐字发送特殊写法的路径，并核对模型没有收到这些请求。
-- 没有验证：真实的身份提供方、真实的模型提供方和员工的客户端。
+- 已验证（2026-12-27）：在本机不用容器，运行完整的 LiteLLM **1.113.0** 代理、本目录的 `litellm.yaml` 和登录插件、真实的护栏服务，模型和登录服务用替代品。30 多个位置各放一段提示注入，全部返回 400，模型没有收到；去掉登录插件的检查后，多数位置的文字到达了模型。1.115.1 只对照了源代码。
+- **没有验证：整套容器还没有启动过。** 测试已经写好：在 `tools/` 目录运行 `TEST_AI_GATEWAY=1 uv run pytest tests/integration/test_ai_gateway_deployment.py`。`.github/workflows/test-ai-gateway-weekly.yml` 每周运行它，跳过算失败。它用 TLS 连接逐字发送特殊写法的路径，并核对模型没有收到这些请求；还把提示注入放到请求的每个位置，核对模型没有收到。
+- 没有验证：真实的身份提供方、真实的模型提供方和其他客户端。Claude Code 只核对了几个录下的请求，没有用它完成过工作。
 - 已知问题：LiteLLM 可以访问任意外部地址。在主机防火墙上只开放身份提供方和模型提供方。

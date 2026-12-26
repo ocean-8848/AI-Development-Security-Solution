@@ -317,13 +317,57 @@ class UserAPIKeyAuth:
         self.api_key, self.user_id, self.user_role, self.allowed_routes, self.rpm_limit = api_key, user_id, user_role, allowed_routes, rpm_limit
 
 
+BODY = {"model": "claude-sonnet", "messages": [{"role": "user", "content": "hello"}]}
+YES = (200, b'{"action": "NONE"}')
+
+
+class Guardrail:
+    """Stands in for `content-protection gateway-guardrails serve`: it keeps what it was asked and gives the answer that the test wants."""
+
+    def __init__(self):
+        self.asked, self.says, outer = [], YES, self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                outer.asked.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.send_response(outer.says[0])
+                self.end_headers()
+                self.wfile.write(outer.says[1])
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}/litellm/request-body"
+        threading.Thread(target=self.srv.serve_forever, args=(0.02,), daemon=True).start()
+
+
 @pytest.fixture
-def hook(service, monkeypatch):
+def guardrail(monkeypatch):
+    g = Guardrail()
+    monkeypatch.setenv("GATEWAY_BODY_CHECK_URL", g.url)
+    monkeypatch.setenv("GATEWAY_GUARDRAILS_TOKEN", "t" * 24)
+    yield g
+    g.srv.shutdown()
+    g.srv.server_close()
+
+
+async def read_request_body(request):
+    """In place of litellm.proxy.common_utils.http_parsing_utils of 1.115.1: the interface reads the body with the same function, which keeps the result."""
+    if isinstance(request.body, Exception):
+        raise request.body
+    return request.body
+
+
+@pytest.fixture
+def hook(service, guardrail, monkeypatch):
     kinds = types.ModuleType("litellm.proxy._types")
     kinds.ProxyException, kinds.UserAPIKeyAuth = ProxyException, UserAPIKeyAuth
     client = types.ModuleType("httpx")  # LiteLLM has httpx, this environment has its successor with the same functions
-    client.AsyncClient, client.HTTPError = httpx2.AsyncClient, httpx2.HTTPError
-    for name, m in {"litellm": types.ModuleType("litellm"), "litellm.proxy": types.ModuleType("litellm.proxy"), "litellm.proxy._types": kinds, "httpx": client}.items():
+    client.AsyncClient = httpx2.AsyncClient
+    parsing = types.ModuleType("litellm.proxy.common_utils.http_parsing_utils")
+    parsing.read_request_body = read_request_body
+    for name, m in {"litellm": types.ModuleType("litellm"), "litellm.proxy": types.ModuleType("litellm.proxy"), "litellm.proxy._types": kinds,
+                    "litellm.proxy.common_utils": types.ModuleType("litellm.proxy.common_utils"), parsing.__name__: parsing, "httpx": client}.items():
         monkeypatch.setitem(sys.modules, name, m)
     monkeypatch.setenv("GATEWAY_LOGIN_URL", f"{service}/check")
     settings = yaml.safe_load((TOOLS / "deploy/ai-gateway/config/litellm.yaml").read_text("utf-8"))["general_settings"]
@@ -331,8 +375,8 @@ def hook(service, monkeypatch):
     spec = importlib.util.spec_from_file_location(module, TOOLS / "deploy/ai-gateway/config" / f"{module}.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    at = lambda path: types.SimpleNamespace(scope={"type": "http", "path": path})
-    return lambda key, path="/v1/messages", request=None: asyncio.run(getattr(m, name)(request=request or at(path), api_key=key))
+    at = lambda path, body, headers: types.SimpleNamespace(scope={"type": "http", "path": path}, body=body, headers=types.SimpleNamespace(items=lambda: headers))
+    return lambda key, path="/v1/messages", request=None, body=BODY, headers=(): asyncio.run(getattr(m, name)(request=request or at(path, body, list(headers)), api_key=key))
 
 
 def test_litellm_learns_which_person_asks(idp, hook, monkeypatch):
@@ -406,3 +450,51 @@ def test_the_hook_refuses_an_answer_that_names_nobody(idp, hook, monkeypatch, an
         hook(idp.token())
     s.shutdown()
     assert e.value.code == 503
+
+
+# ---------- the hook and the body of a request ----------
+
+@pytest.mark.parametrize("path", ["/v1/messages", "/v1/chat/completions"])
+def test_the_hook_shows_the_whole_body_to_the_guardrail(idp, hook, guardrail, path):
+    """LiteLLM shows it only a part. What the parts are is in packages/content-protection/tests/test_gateway_guardrails.py."""
+    body = BODY | {"system": "x", "mcp_servers": [{"url": "https://mcp.example.com"}]}
+    assert hook(idp.token(), path, body=body, headers=[("Anthropic-Beta", "a"), ("anthropic-beta", "b"), ("anthropic-version", "c"), ("cookie", "d"), ("authorization", "e")]).user_id == "dev"
+    assert guardrail.asked == [("/litellm/request-body", "Bearer " + "t" * 24, {"path": path, "headers": [["anthropic-beta", "a"], ["anthropic-beta", "b"], ["anthropic-version", "c"]], "body": body})]
+
+
+def test_the_hook_refuses_what_the_guardrail_refuses(idp, hook, guardrail):
+    guardrail.says = (200, '{"action": "BLOCKED", "blocked_reason": "网关不能检查字段 system"}'.encode())
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token())
+    assert e.value.code == 400 and "system" in e.value.message
+
+
+@pytest.mark.parametrize("says", [(200, b"{}"), (200, b"[]"), (200, b"yes"), (200, b'{"action": "GUARDRAIL_INTERVENED"}'), (200, b'{"action": ["NONE"]}'), (404, b"Not Found"), (401, b'{"action": "NONE"}'),
+                                  (500, b'{"action": "NONE"}')])
+def test_only_a_clear_yes_of_the_guardrail_counts(idp, hook, guardrail, says):
+    guardrail.says = says
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token())
+    assert e.value.code == 503
+
+
+def test_without_the_guardrail_nothing_goes_out(idp, hook, monkeypatch):
+    monkeypatch.setenv("GATEWAY_BODY_CHECK_URL", f"http://127.0.0.1:{free()}/litellm/request-body")
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token())
+    assert e.value.code == 503
+    assert hook(idp.token(), "/v1/models").user_id == "dev"  # it has no body, and nothing of it reaches a provider
+
+
+@pytest.mark.parametrize("body", [ProxyException("Invalid JSON", "x", None, 400), OSError("gone"), {"model": "\ud800"}, {"model": float("nan")}, {"file": object()}])
+def test_a_body_that_cannot_be_read_is_refused(idp, hook, guardrail, body):
+    """Another exception than ProxyException would be a fall back to virtual keys in one mode of LiteLLM."""
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token(), body=body)
+    assert e.value.code in (400, 503) and guardrail.asked == []
+
+
+def test_a_stranger_gets_no_check_of_a_body(idp, hook, guardrail):
+    with pytest.raises(ProxyException) as e:
+        hook(idp.token(key=OTHER))
+    assert e.value.code == 401 and guardrail.asked == []
