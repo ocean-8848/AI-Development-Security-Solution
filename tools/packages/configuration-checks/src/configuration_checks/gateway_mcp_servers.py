@@ -14,8 +14,10 @@ from .other_tools import components
 # The names were read in litellm 1.113.0 (proxy/mcp_server/mcp_server_manager.py, load_servers_from_config).
 KEYS = ("auth_value", "authentication_token", "client_secret", "aws_secret_access_key", "aws_session_token", "client_private_key", "id_jag_resource_client_secret")
 SECRET_NAME = r"(?:key|token|secret|pass|pwd|auth|header|credential|cookie|(?<![a-z])pat(?![a-z]))"
-SECRET_FLAG = re.compile(rf"(?i)^--?[\w-]*{SECRET_NAME}[\w-]*$")
-SECRET_VALUE = re.compile(rf"(?is)[\w.-]*{SECRET_NAME}[\w.-]*(?:=(?!=)|:\s)\s*(\S.*)")  # API_KEY=value, --token=value, X-Api-Key: value
+SECRET_WORD = re.compile(rf"(?i){SECRET_NAME}")
+FLAG = re.compile(r"--?[\w-]+")
+# API_KEY=value, --token=value, X-Api-Key: value, "token":"value". Any name, and only then its words: one pattern for both takes cubic time for a long argument.
+NAMED = re.compile(r"(?<![\w.-])([\w.-]+)(?:=(?!=)|:\s|\\*[\"']\s*:)")
 
 
 def _reference(v):
@@ -32,10 +34,10 @@ def _common(s: dict) -> dict:
 def _values(words: list[str]):
     """What stands in a command as the value of a name that sounds like a secret, also inside the text for a shell."""
     for before, w in zip(["", *words], words):
-        if SECRET_FLAG.match(before):
+        if FLAG.fullmatch(before) and SECRET_WORD.search(before):
             yield w
-        if m := SECRET_VALUE.search(w):
-            yield m[1]
+        if m := next((m for m in NAMED.finditer(w) if SECRET_WORD.search(m[1])), None):
+            yield w[m.end():].lstrip()
         if re.search(r"\s", w):
             yield from _values(shlex.split(w))
 
@@ -43,7 +45,7 @@ def _values(words: list[str]):
 def _hidden(s: dict, known: list[str]) -> dict:
     """The same server without the values that can be a secret, so that a finding about it can quote it. It happens before the scan, because the scan cuts long evidence and half a secret is no longer recognised.
     Hidden are the values of env and headers, the values of flags, variables and headers whose name sounds like a secret, the path and the query of every address, and every known form of a secret.
-    `known`: the credentials of LiteLLM itself for this server. A secret that stands alone in a command, without such a name and form, or that has fewer than 4 characters, stays visible."""
+    `known`: the credentials of LiteLLM itself for this server. A secret that stands alone in a command, without such a name and form, that follows its name as a word of its own (--env API_KEY value), or that has fewer than 4 characters, stays visible."""
     named = [(str(k), str(v)) for part in (s.get("env"), s.get("headers")) if isinstance(part, dict) for k, v in part.items()]
     values = {*known, *(v for k, v in named if len(v) > 7 or re.search(SECRET_NAME, k, re.I))}  # a short setting such as http is a word of the command too
     args = [str(x) for x in s["args"]] if isinstance(s.get("args"), list) else [str(s.get("args") or "")]

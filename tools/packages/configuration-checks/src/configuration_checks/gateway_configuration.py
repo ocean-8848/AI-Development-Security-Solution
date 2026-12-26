@@ -78,23 +78,47 @@ def _variable(d: dict, name: str):
     return e.get(name) if isinstance(e, dict) else None
 
 
+def _parts(d: dict, place: Place | None) -> tuple[list[tuple[dict, str, str]], list[str], set[str]]:
+    """What included() gives, and the names of the files whose settings no check can read. They are tried alone: merged, one of them would hide what is wrong in all the others."""
+    parts, missed = included(d, place)
+    odd = set()
+    for x, its_text, name in parts:
+        try:
+            _settings(x, its_text, name, [])
+        except ODD:
+            odd.add(name)
+    return parts, missed, odd
+
+
 def uses_database(docs: list[dict], text: str, place: Place) -> bool:
     """LiteLLM reads MCP servers and search tools from its database in every mode (1.115.1, proxy_server.py, init_mcp_servers_from_db)."""
     for d in filter(is_litellm, docs):
-        d = merged(d, [x for x, _, _ in included(d, place)[0]])
+        parts, _, odd = _parts(d, place)
+        d = merged(d, [x for x, _, name in parts if name not in odd])
         if (d.get("general_settings") or {}).get("database_url") or _variable(d, "DATABASE_URL"):
             return True
-    return any("litellm" in img and (env.get("DATABASE_URL") or env.get("DATABASE_HOST")) for d in docs for img, env, *_ in running(d, text, place))
+    return any("litellm" in expand(img, host_values(place)) and (env.get("DATABASE_URL") or env.get("DATABASE_HOST")) for d in docs for img, env, *_ in running(d, text, place))
 
 
 def litellm(d: dict, text: str, file: str, approved: list[str], place: Place | None = None) -> Found:
     """`place`: where the file is, for the files that it includes. A finding about what such a file sets names this file, except for MCP servers."""
-    f, (parts, missed) = Found(), included(d, place)
+    f, (parts, missed, odd) = Found(), _parts(d, place)
     for name in missed:
         f.add("G036", MED, "include 的文件没有读到，没有检查", file, name, "CLD-39", line_of(text, "include"))
+    for name in sorted(odd):
+        f.add("G036", MED, "include 的文件结构和预期不同，其中的设置没有检查", file, name, "CLD-39", line_of(text, "include"))
+    settings = merged(d, [x for x, _, name in parts if name not in odd]).get("general_settings") or {}  # of the running gateway, for the MCP servers of every file
     if place and not place.alone:  # a complete configuration is checked as a file of its own
         parts = [x for x in parts if not (is_litellm(x[0]) and x[2].endswith(YAML))]
-    servers, d = [(d, text, file), *parts], merged(d, [x for x, _, _ in parts])
+    f += _settings(merged(d, [x for x, _, name in parts if name not in odd]), text, file, approved)
+    for x, its_text, name in [(d, text, file), *parts]:
+        f += mcp_servers(x, its_text, name, settings)
+    return f
+
+
+def _settings(d: dict, text: str, file: str, approved: list[str]) -> Found:
+    """Everything in a configuration but its MCP servers."""
+    f = Found()
     g, s = d.get("general_settings") or {}, d.get("litellm_settings") or {}
     for m in d.get("model_list") or []:
         p, n = m.get("litellm_params") or {}, str(m.get("model_name"))
@@ -141,19 +165,23 @@ def litellm(d: dict, text: str, file: str, approved: list[str], place: Place | N
         f.add("G012", HIGH if not e.get("auth") else MED, "透传接口绕过护栏" + ("，而且没有鉴权" if not e.get("auth") else ""), file,
               f"{e.get('path')} → {bare(e.get('target'))}", "CLD-39", line_of(text, str(e.get("path"))))
     f += guardrails(d, text, file)
-    for x, its_text, name in servers:
-        f += mcp_servers(x, its_text, name, g)
     return f
+
+
+def host_values(place: Place) -> dict[str, str]:
+    """The .env beside a Compose file, for the name of an image: running() gives that name in small letters."""
+    return {k.lower(): v.lower() for k, v in dotenv(place.path.parent).items()}
 
 
 def running(d: dict, text: str, place: Place):
     """(image, environment, command, name, line, all variables are in the file, other places of variables that could not be read) for each container of a Compose file or a Kubernetes manifest.
     Only the variables about the database of LiteLLM are looked for in other files."""
     if isinstance(d.get("services"), dict):
+        host = host_values(place)
         for name, svc in d["services"].items():
             if isinstance(svc, dict):
                 img = str(svc.get("image", "")).lower()
-                more, unread = compose_variables(svc, place) if "litellm" in img else ({}, [])
+                more, unread = compose_variables(svc, place) if "litellm" in expand(img, host) else ({}, [])
                 yield img, environment(svc) | more, words(svc.get("entrypoint"), svc.get("command")), str(name), service_line(text, str(name)), not svc.get("env_file"), "、".join(unread)
     elif d.get("apiVersion") or d.get("kind"):
         name = str((d.get("metadata") or {}).get("name"))
@@ -211,7 +239,7 @@ def image(img: str, env: dict[str, str], file: str, name: str, ln: int, cmd: str
 
 def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known: dict, place: Place) -> tuple[Found, int, list, set[str]]:
     """The findings of one file, how many configurations it has, its Higress plugins, which are read together with those of other files, and the images whose version was compared."""
-    f, n, plugins, seen, lower = Found(), 0, [], set(), {k.lower(): v for k, v in dotenv(place.path.parent).items()}
+    f, n, plugins, seen, lower = Found(), 0, [], set(), host_values(place)
     for d in docs:
         if is_litellm(d):
             f += litellm(d, text, rel, approved, place)
@@ -222,9 +250,9 @@ def _documents(docs: list[dict], text: str, rel: str, approved: list[str], known
         if d.get("kind") == "WasmPlugin":
             plugins.append((d, rel, text))
         for img, env, cmd, name, ln, complete, unread in running(d, text, place):
-            if GATEWAY_IMAGE.search(img):
+            if GATEWAY_IMAGE.search(full := expand(img, lower) if "services" in d else img):
                 seen.add(img)
-                img = expand(img, lower)
+                img = full
                 f += image(img, env, rel, name, ln, cmd, complete, known, unread)
                 n += 1
     return f, n, plugins, seen
