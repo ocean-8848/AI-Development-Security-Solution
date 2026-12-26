@@ -46,12 +46,21 @@
   "decision": "decision-review",
   "label": "content-labeling",
   "phish": "phishing-response",
-  "console": "security-dashboard"
+  "console": "security-dashboard",
+  "oidc": "nonhuman-identity company-login"
  },
  "actions": {
   "gate run": "tool-gateway mcp serve <策略文件>",
   "secrets retired": "credential-management pending-revocations",
-  "secrets revoked": "credential-management confirm-revocation <编号>"
+  "secrets revoked": "credential-management confirm-revocation <编号>",
+  "secrets link": "credential-management link-external <名称>",
+  "secrets link-check": "credential-management check-external",
+  "id bind": "nonhuman-identity agent bind-workload <Agent>",
+  "id unbind": "nonhuman-identity agent unbind-workload <Agent>",
+  "id user-grant": "nonhuman-identity person-rights grant <人员或角色>",
+  "id transfer": "nonhuman-identity offboarding transfer identity <Agent>",
+  "id owner-grace": "nonhuman-identity offboarding exempt identity <Agent>",
+  "id risk": "incident-response agent-risk"
  },
  "files": {
   "src/adss/models.py": "frameworks/inspection-runtime/src/inspection_runtime/data_types.py",
@@ -113,9 +122,12 @@
   "src/adss/dlp.py": "packages/content-protection/src/content_protection/data_classification.py",
   "src/adss/intent_command.py": "packages/content-protection/src/content_protection/intent_command.py",
   "src/adss/secretstore.py": "packages/credential-management/src/credential_management/credential_vault.py",
+  "src/adss/vaultbackend.py": "packages/credential-management/src/credential_management/external_vault.py",
   "src/adss/appsecrets.py": "packages/credential-management/src/credential_management/application_key_audit.py",
   "src/adss/secrets_command.py": "packages/credential-management/src/credential_management/credential_command.py",
   "src/adss/identity.py": "packages/nonhuman-identity/src/nonhuman_identity/agent_identities.py",
+  "src/adss/oidc.py": "packages/nonhuman-identity/src/nonhuman_identity/company_login.py",
+  "src/adss/agentrisk.py": "packages/incident-response/src/incident_response/agent_risk.py",
   "src/adss/offboarding.py": "packages/nonhuman-identity/src/nonhuman_identity/offboarding.py",
   "src/adss/sandbox.py": "packages/execution-isolation/src/execution_isolation/disposable_sandbox.py",
   "src/adss/egress.py": "packages/execution-isolation/src/execution_isolation/network_egress.py",

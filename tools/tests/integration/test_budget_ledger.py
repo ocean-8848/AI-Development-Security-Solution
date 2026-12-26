@@ -14,7 +14,7 @@ from tool_testing.people import seed
 def grant(monkeypatch):
     for pid in ('req','a1','a2','a3'):
         seed(pid,pid,'business' if pid=='req' else 'finance','010-'+pid,'DemoPassphrase123!')
-    replace_everywhere(monkeypatch, agent_identities, 'check', lambda token, aud, scope: {'act':{'sub':token},'sub':token})
+    replace_everywhere(monkeypatch, agent_identities, 'check', lambda token, aud, scope, strict=False: {'act':{'sub':token},'sub':token})
     return budget_ledger.grant('a1','bot','vendor','ACC','USD',10,7,int(time.time())+600)
 
 

@@ -15,7 +15,7 @@ from human_approval import result_retry, reviewers, task_identity
 from incident_response import alert_triage, containment, event_detection, violation_cases
 from inspection_runtime.state_store import Audit
 from model_gateway import gateway_keys, model_routing
-from nonhuman_identity import agent_identities, offboarding
+from nonhuman_identity import agent_identities, offboarding, person_rights
 from phishing_response import mail_reports
 from security_policies import generated_code_inspection, tool_call_policy
 from tool_gateway import call_gateway, shared_mcp_gateway
@@ -109,6 +109,10 @@ IN_A_ROLE = {
     "model-gateway gateway-key status": lambda who: reviewers.require(who, "x", *gateway_keys.ROLES),
     "model-gateway gateway-key unblock": lambda who: gateway_keys.unblock("x", who),
     "model-gateway enable": lambda who: model_routing.enable_model("x", who),
+    "nonhuman-identity agent bind-workload": lambda who: agent_identities.bind_workload("x", "https://x", "a", "b", who),
+    "nonhuman-identity agent unbind-workload": lambda who: agent_identities.unbind_workload("x", who),
+    "nonhuman-identity person-rights grant": lambda who: person_rights.grant_user("x", "https://x", ["a"], who),
+    "nonhuman-identity person-rights remove": lambda who: person_rights.grant_user("x", "https://x", ["a"], who, True),
     "nonhuman-identity agent restore": lambda who: agent_identities.restore("x", who),
     "nonhuman-identity offboarding exempt": lambda who: reviewers.accept_absent_owner("task", "x", "own", who, 1, "x"),
     "human_approval.result_retry": lambda who: result_retry.retry(who),
@@ -124,7 +128,7 @@ IN_A_ROLE = {
 OTHERS = {
     # The function takes no name: it asks who logged in in this process, see tests/architecture/test_writes_ask_who.py
     **{x: "reviewers.here()" for x in ("content-protection sensitive-data register", "content-protection sensitive-data register-table", "content-protection retrieval load", "credential-management put",
-       "credential-management rollback", "credential-management confirm-revocation", "credential-management purge-tenant", "decision-review define",
+       "credential-management rollback", "credential-management confirm-revocation", "credential-management link-external", "credential-management purge-tenant", "decision-review define",
        "nonhuman-identity agent create", "nonhuman-identity offboarding add-task", "phishing-response drill")},
     "action-verification request": "anybody asks, somebody else approves", "action-verification budget reserve": "an agent asks, within what was granted",
     "action-verification budget submit": "with the token of the reservation", "action-verification budget report": "reads",

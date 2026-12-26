@@ -70,7 +70,7 @@ def _restore_identity(case: str, agent: str, by: str):
     if left:
         return _again(f"身份 {agent}", left), None
     if not secret and identities().workload_only(agent):
-        return f"身份 {agent}：可以使用。它没有客户端凭证，要由安全人员重新绑定工作负载：nonhuman-identity agent bind-workload", None
+        return f"身份 {agent}：可以使用。它没有客户端凭证，要由安全人员重新绑定工作负载：nonhuman-identity agent bind-workload …", None
     if not secret:
         return f"身份 {agent}：已经由人恢复，没有改动", None
     return f"身份 {agent}：已恢复，旧的令牌和凭证仍然无效。新的客户端凭证（只显示一次）：{secret}", None

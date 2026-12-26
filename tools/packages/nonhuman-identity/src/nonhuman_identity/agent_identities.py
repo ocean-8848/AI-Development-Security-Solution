@@ -571,7 +571,7 @@ def arguments(p) -> None:
             reviewers.login_as(a.by)
             grants = {k: v.split(",") for k, _, v in (g.partition("=") for g in a.grant)}
             secret = create(a.agent, a.asset, a.owner, grants, a.mode, a.no_secret)
-            print(f"客户端凭证（只显示一次）： {secret}" if secret else f"已创建，没有客户端凭证。用 nonhuman-identity agent bind-workload {a.agent} 绑定工作负载")
+            print(f"客户端凭证（只显示一次）： {secret}" if secret else f"已创建，没有客户端凭证。用 nonhuman-identity agent bind-workload … 绑定工作负载")
         elif a.action == "bind-workload":
             print(f"{printable(a.agent)} ← {printable(a.issuer)}  {printable(a.audience)}  {printable(a.subject, 512)}")
             reviewers.login(a.by)
@@ -579,7 +579,7 @@ def arguments(p) -> None:
             print("已绑定" + ("，客户端凭证已作废" if a.drop_secret else ""))
         elif a.action == "unbind-workload":
             reviewers.login(a.by)
-            print(f"已删除 {unbind_workload(a.agent, a.by)} 个绑定。已签发的短期令牌到期才失效；要立即失效，用 nonhuman-identity agent revoke")
+            print(f"已删除 {unbind_workload(a.agent, a.by)} 个绑定。已签发的短期令牌到期才失效；要立即失效，用 nonhuman-identity agent revoke …")
         elif a.action == "workloads":
             for r in workloads():
                 print("  ".join(f"{k}={printable(v, 512)}" for k, v in r.items()))
@@ -594,7 +594,7 @@ def arguments(p) -> None:
                 print(f"人工吊销已解除，但身份仍然停用：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
                 return 1
             print(f"新的客户端凭证（只显示一次）： {secret}" if secret else "身份正在使用，没有改动" if was == "active" else
-                  "已恢复，没有客户端凭证。请重新运行 nonhuman-identity agent bind-workload")
+                  "已恢复，没有客户端凭证。请重新绑定工作负载：nonhuman-identity agent bind-workload …")
         elif a.action == "request-jit":
             print(f"等待批准：{request_jit(a.agent, a.audience, a.scope, a.user, a.reason)}")
         elif a.action == "approve-jit":

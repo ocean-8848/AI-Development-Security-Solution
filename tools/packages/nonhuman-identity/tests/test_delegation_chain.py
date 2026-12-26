@@ -292,3 +292,17 @@ def test_who_may_hand_an_identity_over(staff):
         with pytest.raises(ValueError, match=why):
             offboarding.transfer("identity", "job", to, by)
     assert agent_identities.listing()[0]["owner"] == "dev"
+
+
+# ---------- the emergency stop for a token that is used inside a transaction ----------
+
+def test_a_stopped_agent_gets_and_uses_no_token_inside_a_transaction(staff):
+    s = make("job", {CRM: ["order:read"]}, "service")
+    t = agent_identities.issue("job", s, CRM, ["order:read"])
+    StopControl().kill("job", "test")
+    with db():  # StopControl() itself refuses to start here
+        refused("紧急停止", agent_identities.check, t, CRM, strict=True)
+        refused("紧急停止", agent_identities.issue, "job", s, CRM, ["order:read"])
+    StopControl().resume("job", "sec")
+    with db():
+        assert agent_identities.check(t, CRM, strict=True)["sub"] == "job"

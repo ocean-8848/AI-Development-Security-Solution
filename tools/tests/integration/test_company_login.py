@@ -12,10 +12,12 @@ import pytest
 import yaml
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+from action_verification import budget_ledger
 from ai_asset_registry import asset_intake
 from credential_management import credential_vault
 from execution_control.agent_stop import StopControl
 from human_approval import reviewers
+from incident_response import containment
 from inspection_runtime.state_store import Audit, db
 from nonhuman_identity import agent_identities, company_login
 from tool_testing.people import seed
@@ -475,3 +477,21 @@ def test_commands(coder, idp, config, person, monkeypatch):
     import io
     monkeypatch.setattr("sys.stdin", io.StringIO(coder() + "\n"))
     assert "agent=coder" in person("nonhuman-identity", "company-login", "whoami", tty=False)[1]
+
+
+def test_the_end_of_a_containment_says_that_the_workload_must_be_bound_again(coder):
+    seed("sec2", "sec2", "security", "010-2", "correct horse battery")
+    case = containment.run("contain-agent", {"agent": "coder"}, "sec")
+    text = str(containment.undo(case, "sec2"))
+    assert "重新绑定工作负载" in text and "没有改动" not in text
+
+
+def test_a_stopped_agent_cannot_spend(staff, idp):
+    secret = agent_identities.create("buyer", asset("buyer"), "biz", {"adss-spend": ["spend:request"]}, "service")
+    seed("fin", "fin", "finance", "010-3", "correct horse battery")
+    gid = budget_ledger.grant("fin", "buyer", "vendor", "ACC", "USD", 10, 7, int(time.time()) + 600)
+    token = agent_identities.issue("buyer", secret, "adss-spend", ["spend:request"])
+    budget_ledger.reserve(gid, "one", 1, "T1", token, "biz")
+    StopControl().kill("buyer", "test")
+    with pytest.raises(agent_identities.IdentityError, match="紧急停止"):
+        budget_ledger.reserve(gid, "two", 1, "T1", token, "biz")
