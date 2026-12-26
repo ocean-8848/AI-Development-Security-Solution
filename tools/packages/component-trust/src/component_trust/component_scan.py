@@ -55,6 +55,7 @@ NOT_JUDGED = "没有让大模型判断"
 NO_ANSWER = "大模型判定不可用"
 TIME_OVER = f"超过 {MAX_SECONDS} 秒"
 RULES_ONLY = "只用规则，说明文件不交给大模型"
+NOT_FOUND = "（引文未在原文中找到，需人工核对）"
 _CAREFUL = "同一文件既从网络读取，又能执行代码或启动程序"
 
 
@@ -321,7 +322,7 @@ def review_component(report: Report, files: dict[str, str], mode: str) -> None:
         for f in j.findings or []:
             body = batch.get(f.file, "")
             at = body.find(f.quote) if f.quote else -1
-            note = "" if at >= 0 else "（引文未在原文中找到，需人工核对）"
+            note = "" if at >= 0 else NOT_FOUND
             report.findings.append(Finding(f"LLM-{f.category}", sev, printable(f.reason, 200) + note, printable(f.file),
                                            body.count("\n", 0, at) + 1 if at >= 0 else 1, printable(f.quote), "SCM-03", "llm"))
         if not j.findings:
@@ -342,8 +343,19 @@ def unfinished(gap: str) -> bool:
 
 def shared_digest(path: Path, imported: dict[str, Path] | None = None) -> str:
     """The digest under which computers exchange a verdict. It is the same wherever the same content lies: without anything that git put beside it, and with the content of imported files but not their paths."""
-    digest = tree_digest(path, git_file=False)
+    digest = tree_digest(path, without=frozenset({EXCLUDED}))
     return sha(canonical([digest, sorted(sha(p.read_bytes()) for p in imported.values())])) if imported else digest
+
+
+LEFTOVERS = frozenset(SKIP_DIRS | {".DS_Store"})  # what a run, an installation or the Finder writes into a folder that somebody uses
+
+
+def part_digests(path: Path, component: str, imported: dict[str, Path]) -> dict[str, str]:
+    """The digests besides shared_digest() under which a refusal is given to others and is found again: what is around the content differs from computer to computer, and must not hide it.
+    Of a rule file with imports: each file alone, because ~/.claude/CLAUDE.md is another one for everybody. Of a folder: without LEFTOVERS, under the name ""."""
+    if imported:
+        return {path.name: tree_digest(path)} | {rel: sha(p.read_bytes()) for rel, p in imported.items()}
+    return {"": tree_digest(path, without=LEFTOVERS)} if path.is_dir() and component != "package" else {}
 
 
 def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: bool = True) -> Report:
@@ -358,9 +370,10 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
     git = [[str(p.relative_to(path)), what, _state(p)] for p, what in [*programs, *((p, "") for p in others)]]
     key = sha(canonical([report.digest, git, path.name if path.is_file() else "", report.gaps, component, llm, model_id(), revision(), version("component-trust"), version("security-policies")]))
     cache = state_files.path("cache", f"{key}.json")
-    shared, about_git = shared_digest(path, imported), Report(str(path), component, "")
+    shared, parts, about_git = shared_digest(path, imported), part_digests(path, component, imported), Report(str(path), component, "")
+    everywhere = [shared, *parts.values()]
     if use_cache and cache.exists():
-        return imported_verdicts.add_to(_from_dict(json.loads(cache.read_text("utf-8")), str(path)), shared)
+        return imported_verdicts.add_to(_from_dict(json.loads(cache.read_text("utf-8")), str(path)), everywhere)
     if path.is_file():
         files, complete = _read_file(path, component, imported, report), True
     else:
@@ -370,12 +383,14 @@ def scan_path(path: Path, component: str = "skill", llm: str = "on", use_cache: 
         review_component(report, files, llm)
     # For own_verdicts(): what this scan says about the shared digest alone. What lies in .git is not in that digest, so it does not count there
     content = replace(report, findings=[f for f in report.findings if f.engine == "llm" or path.is_file() or Path(f.file).name != EXCLUDED])
-    known = {"rules": revision(), "at": time.time(), "shared": {"digest": shared, **_said(content)}}
+    known = {"rules": revision(), "at": time.time(), "shared": {"digest": shared, **_said(content)} | _parts(content, path, parts)}
     report.findings, report.gaps = about_git.findings + report.findings, about_git.gaps + report.gaps
     # A scan that did not end is no answer for the next time, so it has another name. But what it refused is refused
     ended = report.llm != "unavailable" and complete
-    state_files.write(json.dumps(report.to_dict() | known, ensure_ascii=False), "cache", cache.name if ended else key + UNFINISHED)
-    return imported_verdicts.add_to(report, shared)  # after the cache: a verdict of somebody else is not a result of this computer
+    # and a name for each answer: nobody can say that the next scan, which did not end either, saw what this one saw. Only one that ended lifts it
+    answer = sha(canonical([report.verdict.name, known["shared"]]))[:12]
+    state_files.write(json.dumps(report.to_dict() | known, ensure_ascii=False), "cache", cache.name if ended else f"{key}.{answer}{UNFINISHED}")
+    return imported_verdicts.add_to(report, everywhere)  # after the cache: a verdict of somebody else is not a result of this computer
 
 
 def _read_file(path: Path, component: str, imported: dict[str, Path], report: Report) -> dict[str, str]:
@@ -435,7 +450,7 @@ def scan_snippet(text: str, kind: str, name: str, llm: str = "on") -> Report:
     r = Report(name, kind, sha(text))
     r.findings = merged(scan_source(text, text.encode("utf-8", "replace"), name, component), _config(text, p, name, component, r))
     review_component(r, {name: text}, llm)
-    return imported_verdicts.add_to(r, r.digest)
+    return imported_verdicts.add_to(r, [r.digest])
 
 
 UNFINISHED = ".unfinished.json"
@@ -448,24 +463,55 @@ def _said(r: Report) -> dict:
     return {"verdict": WAITS if rest.verdict == Verdict.PASS != r.verdict else rest.verdict.name, "found": sorted({f.rule for f in r.findings if f.severity > Severity.LOW})}
 
 
+def _parts(r: Report, path: Path, digests: dict[str, str]) -> dict:
+    """What a refusal or a review says about the parts of the content (part_digests), and `alone`: a refusal that may not hold where the imported files are others.
+    A part is refused when the reason was found in it. When it was not found in the file itself, a person has to look at that file, because a model can name the wrong one."""
+    said = _said(r)["verdict"]
+    if not digests or said in (WAITS, "PASS"):
+        return {"parts": [], "alone": False}
+    if "" in digests:  # a folder
+        rest = _said(replace(r, findings=[f for f in r.findings if not LEFTOVERS & set(Path(f.file).parts)]))
+        return {"parts": [{"digest": digests[""], **rest}] if rest["verdict"] == "REJECT" else [], "alone": False}
+    place = lambda f: "" if NOT_FOUND in f.title else re.sub(r"#\d+$", "", f.file) if f.engine == "llm" else f.file
+    parts = {}
+    for name, digest in digests.items():
+        if here := [f for f in r.findings if f.severity > Severity.LOW and place(f) in (name, printable(name))]:
+            parts[name] = {"digest": digest, **_said(Report("", r.kind, "", here))}
+    refused = {name for name, x in parts.items() if x["verdict"] == "REJECT"}
+    # `@AGENTS.md` and nothing else is the whole file in many good repositories. It says nothing itself, so nobody has to look at it
+    if path.name not in refused and re.search(r"\w", re.sub(r"@\S+", "", text_of(path.read_bytes())[0])):
+        parts[path.name] = {"digest": digests[path.name], "verdict": "REVIEW", "found": _said(r)["found"]}
+    return {"parts": list(parts.values()), "alone": said == "REJECT" and all(Path(name).is_absolute() for name in refused)}
+
+
 def _stored(p: Path) -> dict | None:
     """One result of the cache with the fields that own_verdicts() needs. None: a scan that did not end, and a later one answered the same question to the end."""
     d = json.loads(p.read_text("utf-8"))
     r = _from_dict(d, d["target"])
-    if "shared" not in d:  # the version before. It has no date and no rules, and a refusal needs neither
-        d |= {"rules": "", "at": p.stat().st_mtime, "shared": {"digest": r.digest, **_said(replace(r, findings=[f for f in r.findings if f.engine == "llm" or EXCLUDED not in Path(f.file).parts]))}}
+    old = "shared" not in d  # the version before. It has no date and no rules, and a refusal needs neither
+    if old:
+        said = _said(replace(r, findings=[f for f in r.findings if f.engine == "llm" or EXCLUDED not in Path(f.file).parts]))
+        # Its digest has the path of a .git that is a file, or those of the imported files, and it does not say whether there were any. Then no computer finds it again
+        d |= {"rules": "", "at": p.stat().st_mtime, "shared": {"digest": r.digest, **said, "parts": [], "alone": said["verdict"] == "REJECT" and (r.kind == "rule" or any("Git 目录在别处" in g for g in r.gaps))}}
     ended = not p.name.endswith(UNFINISHED)
     if not ended:
-        later = p.with_name(p.name.removesuffix(UNFINISHED) + ".json")
+        later = p.with_name(p.name.split(".")[0] + ".json")
         if later.exists() and json.loads(later.read_text("utf-8"))["at"] >= d["at"]:
             return None
-    return {"kind": r.kind, "target": r.target, "all": r.verdict, "digest": d["shared"]["digest"], "verdict": d["shared"]["verdict"], "found": d["shared"]["found"], "model": r.llm not in ("off", "unavailable"),
-            "rules": d["rules"], "at": d["at"], "now": d["rules"] == revision(), "ended": ended}
+    s = d["shared"]
+    return {"kind": r.kind, "target": r.target, "all": r.verdict, "local": r.digest, "digest": s["digest"], "verdict": s["verdict"], "found": s["found"], "parts": s["parts"], "alone": s["alone"], "old": old,
+            # A model that refused a part and then went away did look
+            "model": r.llm not in ("off", "unavailable") or any(f.engine == "llm" for f in r.findings), "rules": d["rules"], "at": d["at"], "now": d["rules"] == revision(), "ended": ended}
 
 
-def own_verdicts() -> tuple[list[dict], list[str], int]:
-    """What the scans on this computer said, one verdict for each content, to give it to others. Then the refusals that are not in it, in words for this computer, and how many contents only wait for somebody to look again.
-    A refusal of older rules counts until a scan with the current ones came to another verdict, with the model when the model had refused."""
+def _answered(x: dict, known: list[dict], verdicts: tuple[str, ...], same: str) -> bool:
+    """Whether a scan with the current rules looked at the same content to the end and came to one of these verdicts, with the model when the model had refused."""
+    return any(y["now"] and y["ended"] and y[same] == x[same] and y["kind"] == x["kind"] and y["verdict"] in verdicts and (y["model"] or not x["model"]) for y in known)
+
+
+def own_verdicts() -> tuple[list[dict], list[str], int, int]:
+    """What the scans on this computer said, one verdict for each content, to give it to others. Then the refusals that may not hold on another computer, in words for this one, and how many they are.
+    Last, how many contents only wait for somebody to look again. A refusal of older rules counts until a scan with the current ones came to another verdict."""
     known, missing, broken = [], {}, 0
     for p in sorted(state_files.path("cache").glob("*.json")):
         try:
@@ -473,20 +519,29 @@ def own_verdicts() -> tuple[list[dict], list[str], int]:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             broken += 1
     best: dict[str, dict] = {}
+    rank = lambda y: (Verdict[y["verdict"]], y["now"], y["model"], y["at"])
     for x in known:
         if x["verdict"] == WAITS or x["verdict"] == "PASS" and x["all"] != Verdict.PASS or not x["now"] and x["verdict"] != "REJECT":
             continue
-        if not x["now"] and any(y["now"] and y["ended"] and y["digest"] == x["digest"] and y["kind"] == x["kind"] and y["verdict"] in ("PASS", "REVIEW") and (y["model"] or not x["model"]) for y in known):
+        if not x["now"] and _answered(x, known, ("PASS", "REVIEW"), "digest"):
             continue
-        rank = lambda y: (Verdict[y["verdict"]], y["now"], y["model"], y["at"])
-        if x["digest"] not in best or rank(x) > rank(best[x["digest"]]):
-            best[x["digest"]] = x
+        # With an old one that no computer finds again: it is of no use to anybody, so it is only named
+        if x["alone"] and x["old"]:
+            if not _answered(x, known, ("PASS", "REVIEW", "REJECT"), "local"):
+                missing[x["target"], x["digest"]] = "以前的版本检查的，没有记下能在其他电脑上比较的指纹。重新扫描后再导出"
+            continue
+        if x["alone"]:
+            missing[x["target"], x["digest"]] = "原因没有定位到仓库自己的文件，可能在它导入的文件中。那些文件不同时，这条不通过在其他电脑上不生效，最多要求人工评审。由人把它告诉对方"
+        for y in [x, *(x | part for part in x["parts"] if x["now"] or part["verdict"] == "REJECT")]:
+            if y["digest"] not in best or rank(y) > rank(best[y["digest"]]):
+                best[y["digest"]] = y
     for x in known:
         if x["all"] == Verdict.REJECT and x["verdict"] != "REJECT" and best.get(x["digest"], x)["verdict"] != "REJECT":
-            missing[x["target"]] = f"{printable(x['target'])}：不通过的原因在 .git 目录中，不属于内容本身"
+            missing[x["target"], x["digest"]] = "不通过的原因在 .git 目录中，不属于内容本身"
     waits = {x["digest"] for x in known if x["all"] != Verdict.PASS and x["verdict"] != "REJECT"} - best.keys()
     out = [{"kind": "component", "digest": k, "verdict": x["verdict"], "model_looked": x["model"], "rules": x["rules"] or "没有记录", "at": x["at"], "found": x["found"]} for k, x in sorted(best.items())]
-    return out, list(missing.values()) + ([f"{broken} 个以前的扫描结果读不懂，不知道是不是不通过。重新扫描"] if broken else []), len(waits)
+    words = [f"{printable(target)}：{why}" for (target, _), why in missing.items()] + ([f"{broken} 个以前的扫描结果读不懂，不知道是不是不通过。重新扫描"] if broken else [])
+    return out, words, len(missing) + broken, len(waits)
 
 
 # ---------- MCP tool lists ----------

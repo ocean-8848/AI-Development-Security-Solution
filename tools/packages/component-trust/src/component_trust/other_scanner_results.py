@@ -97,7 +97,9 @@ def _run(run: dict, root: Path, report: Report) -> None:
             severity = Severity.LOW if r.get("kind", "fail") in (*DECIDED[1:], "review", "open") else levels.get(rule, strictest)
         if r.get("kind", "fail") not in DECIDED:  # "review" and "open", always with the level "none": the tool leaves the decision to a person
             severity = max(severity, Severity.MEDIUM)
-        if r.get("suppressions") and severity > Severity.LOW:  # its policy may come from the repository that is checked. A person decides, and not that file
+        # 3.27.23: one that is rejected or still under review silences nothing, and one that cannot be read neither
+        quiet = _list(r.get("suppressions"))
+        if quiet and all(isinstance(x, dict) and x.get("status", "accepted") == "accepted" for x in quiet) and severity > Severity.LOW:  # its policy may come from the repository that is checked. A person decides, and not that file
             severity, silenced = Severity.MEDIUM, silenced + 1
         at = _dict(_dict(next(iter(_list(r.get("locations"))), None)).get("physicalLocation"))
         uri, line = _dict(at.get("artifactLocation")).get("uri"), _dict(at.get("region")).get("startLine")

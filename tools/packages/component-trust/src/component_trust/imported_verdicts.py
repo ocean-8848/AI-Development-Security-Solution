@@ -161,8 +161,8 @@ def says(r: dict) -> str:
     return f"{r['name']} 在 {now_iso(r['at'])[:10]} 的结论：{SAYS[r['verdict']]}（规则 {printable(r['rules'], 20)}，{'大模型看过' if r['model_looked'] else '大模型没有看过'}{f'；{found}' if found else ''}）"
 
 
-def add_to(report: Report, digest: str) -> Report:
-    """`digest`: component_scan.shared_digest of what was scanned. A finding for what others refused or sent to a person. A good verdict adds nothing: the scan here looked itself."""
-    for r in _select("digest<>'' AND digest=? AND verdict<>'PASS'", digest):
+def add_to(report: Report, digests: list[str]) -> Report:
+    """`digests`: that of what was scanned, and those of its parts, see component_scan.part_digests. A finding for what others refused or sent to a person. A good verdict adds nothing: the scan here looked itself."""
+    for r in _select(f"digest<>'' AND digest IN ({','.join('?' * len(digests))}) AND verdict<>'PASS'", *digests):
         report.findings.append(Finding("I001", Severity.HIGH if r["verdict"] == "REJECT" else Severity.MEDIUM, f"另一台电脑的结论：{says(r)}", "-", 1, "", "SCM-03", "imported"))
     return report

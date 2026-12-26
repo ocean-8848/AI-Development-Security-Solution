@@ -101,6 +101,12 @@ def test_what_its_own_policy_silenced_goes_to_a_person(read):
     assert r.verdict == Verdict.REVIEW and "策略" in r.gaps[0]
 
 
+@pytest.mark.parametrize("items,want", [([{"kind": "external", "status": "accepted"}], Verdict.REVIEW), ([{"kind": "external", "status": "rejected"}], Verdict.REJECT), ([{"kind": "external", "status": "underReview"}], Verdict.REJECT),
+                                        ([{"kind": "external"}, {"kind": "inSource", "status": "rejected"}], Verdict.REJECT), (["x"], Verdict.REJECT), ("x", Verdict.REJECT), ([], Verdict.REJECT)])
+def test_a_suppression_that_was_not_accepted_silences_nothing(read, items, want):
+    assert read(cisco(result("error", suppressions=items))).verdict == want
+
+
 def test_a_result_about_a_file_that_is_not_here(read):
     r = read(cisco(result("note", uri="other/run.sh")))
     assert r.verdict == Verdict.REVIEW and "不在这里" in r.gaps[0]

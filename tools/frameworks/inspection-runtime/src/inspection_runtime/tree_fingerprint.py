@@ -57,17 +57,17 @@ def git_programs(root: Path) -> list[tuple[Path, str]]:
     return sorted(set(out))
 
 
-def tree_digest(root: Path, max_files: int | None = None, max_bytes: int | None = None, git_file: bool = True) -> str:
+def tree_digest(root: Path, max_files: int | None = None, max_bytes: int | None = None, without: frozenset[str] = frozenset()) -> str:
     """Hash of every file, including those a scan skips, except .git (see git_programs). A link counts with its target, not with what is behind it.
     With a limit, a larger directory raises ValueError: a part of it would have a fingerprint that fits nothing.
-    git_file=False leaves out a `.git` that is a file or a link too. It has a path of this computer in it, so with it the same content has another fingerprint on each computer."""
+    `without`: names to leave out wherever they are. A `.git` that is a file or a link counts otherwise. It has a path of this computer in it, so with it the same content has another fingerprint on each computer."""
     if root.is_file():
         return hashlib.sha256(root.read_bytes()).hexdigest()
     h, count, size = hashlib.sha256(), 0, 0
     for cur, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d != EXCLUDED)
+        dirs[:] = sorted(d for d in dirs if d != EXCLUDED and d not in without)
         for n in sorted(names + [d for d in dirs if (Path(cur) / d).is_symlink()]):
-            if n == EXCLUDED and not git_file:
+            if n in without:
                 continue
             p = Path(cur) / n
             count += 1

@@ -111,7 +111,7 @@ def imported_files(path: Path, report: Report) -> dict[str, Path]:
     """Files that a memory file loads with @path (Claude Code: relative to the file, at most 5 levels, not in code)."""
     root = next((d for d in path.resolve().parents if (d / ".git").exists()), path.resolve().parent)
     out: dict[str, Path] = {}
-    level, seen = [path], {path.resolve()}
+    level, seen, names = [path], {path.resolve()}, {path: path.name}
     for _ in range(5):
         nxt = []
         for f in level:
@@ -127,13 +127,15 @@ def imported_files(path: Path, report: Report) -> dict[str, Path]:
                     if ok and p not in seen:
                         seen.add(p)
                         rel = str(p.relative_to(root)) if p.is_relative_to(root) else str(p)
+                        if rel == path.name:  # sub/CLAUDE.md that imports ../CLAUDE.md: with one name for both, one of them would not be read
+                            rel = f"./{rel}"
                         if not p.is_relative_to(root) and p.suffix.lower() not in DOC_EXT:  # @~/.ssh/id_rsa: do not read it
-                            report.findings.append(Finding("F006", Severity.HIGH, "规则文件导入仓库之外的文件", path.name, 1, printable(m[0]), "DEV-09"))
+                            report.findings.append(Finding("F006", Severity.HIGH, "规则文件导入仓库之外的文件", names[f], 1, printable(m[0]), "DEV-09"))
                         elif len(out) >= 50:
                             report.gaps.append("导入的文件过多，只扫描了前 50 个")
                             return out
                         else:
-                            out[rel] = p
+                            out[rel], names[p] = p, rel
                             nxt.append(p)
                         break
         level = nxt
