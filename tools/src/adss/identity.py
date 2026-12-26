@@ -30,7 +30,9 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, asset TEXT, o
 CREATE TABLE IF NOT EXISTS jit(id TEXT PRIMARY KEY, agent TEXT, audience TEXT, scope TEXT, reason TEXT, requested_for TEXT, state TEXT,
  approver TEXT, until REAL);
 CREATE TABLE IF NOT EXISTS identity_settings(name TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS user_grants(who TEXT, audience TEXT, scope TEXT, PRIMARY KEY(who, audience, scope));"""
+CREATE TABLE IF NOT EXISTS user_grants(who TEXT, audience TEXT, scope TEXT, PRIMARY KEY(who, audience, scope));
+CREATE TABLE IF NOT EXISTS agent_workloads(issuer TEXT, audience TEXT, subject TEXT, agent TEXT, PRIMARY KEY(issuer, audience, subject));"""
+NO_SECRET = "-"  # in secret_hash: this agent logs in only with a bound workload. No hash has this value.
 
 
 class IdentityError(ValueError):
@@ -56,8 +58,9 @@ def _valid(audience: str, scopes) -> None:
             raise IdentityError(f"拒绝通配范围：{audience} {x}（IAM-03）")
 
 
-def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mode: str = "obo") -> str:
-    """Return the client secret. It is shown once and stored as a hash. grants: {audience: [scope, …]}."""
+def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mode: str = "obo", secretless: bool = False) -> str:
+    """Return the client secret. It is shown once and stored as a hash. grants: {audience: [scope, …]}.
+    secretless: there is no client secret, and "" is returned. The agent can do nothing until bind() names its workload."""
     a = assets.get(asset)
     if a["state"] != "approved":
         raise IdentityError("资产尚未批准，不能签发身份（IAM-01）")
@@ -66,12 +69,12 @@ def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mod
         raise IdentityError("mode 必须是 obo（代表用户）或 service")
     for aud, scopes in grants.items():
         _valid(aud, scopes)
-    secret = secrets.token_urlsafe(32)
+    secret = "" if secretless else secrets.token_urlsafe(32)
     with db(SCHEMA) as c:
         if c.execute("SELECT 1 FROM agents WHERE id=?", (agent,)).fetchone():
             raise IdentityError(f"{agent} 已存在；每个 Agent 使用独立身份")
-        c.execute("INSERT INTO agents VALUES(?,?,?,?,?,?,'active',?,0)", (agent, a["id"], owner, mode, canonical(grants), sha(secret), time.time()))
-    emit("identity_created", "identity", agent=agent, asset=a["id"], owner=owner, audiences=sorted(grants))
+        c.execute("INSERT INTO agents VALUES(?,?,?,?,?,?,'active',?,0)", (agent, a["id"], owner, mode, canonical(grants), sha(secret) if secret else NO_SECRET, time.time()))
+    emit("identity_created", "identity", agent=agent, secretless=secretless, asset=a["id"], owner=owner, audiences=sorted(grants))
     return secret
 
 
@@ -241,16 +244,80 @@ def _subject(token: str | None, agent: str, audience: str) -> dict:
             "scopes": set(t["scope"].split(" ")), "resource": t["resource"], "from": t["jti"]}
 
 
-def _caller(c, agent: str, secret: str) -> dict:
+def _credential(agent: str, secret: str) -> str | dict:
+    """A client secret as it is, or the workload behind a platform token (Kubernetes, CI). A client secret never has a dot.
+    Runs first: it may have to ask the issuer for its keys, and the kill switch and the directory are read after that."""
+    if not isinstance(secret, str) or secret.count(".") != 2:
+        return secret if isinstance(secret, str) else ""
+    from . import oidc
+    try:
+        return oidc.workload(secret)
+    except oidc.OidcError as e:
+        emit("token_denied", "identity", agent=agent, reason="workload")
+        raise IdentityError(f"工作负载身份：{e}") from e
+
+
+def _caller(c, agent: str, secret: str | dict) -> dict:
     try:
         a = _agent(c, agent)
     except IdentityError:
         emit("token_denied", "identity", agent=agent, reason="inactive")
         raise
+    if isinstance(secret, dict):
+        if bound_agent(secret) != agent:
+            emit("token_denied", "identity", agent=agent, reason="workload", subject=printable(secret["subject"], 200))
+            raise IdentityError(f"这个工作负载没有绑定到 {printable(agent, 60)}")
+        return {**a, "login": f"workload:{printable(secret['subject'], 200)}"}
     if not secrets.compare_digest(a["secret_hash"], sha(secret)):
         emit("token_denied", "identity", agent=agent, reason="secret")
         raise IdentityError("客户端凭证错误")
-    return a
+    return {**a, "login": "secret"}
+
+
+# ---------- agents without a client secret ----------
+
+def bound_agent(w: dict) -> str | None:
+    with db(SCHEMA) as c:
+        r = c.execute("SELECT agent FROM agent_workloads WHERE issuer=? AND audience=? AND subject=?", (w["issuer"], w["audience"], w["subject"])).fetchone()
+    return r["agent"] if r else None
+
+
+def bind(agent: str, issuer: str, audience: str, subject: str, by: str, drop_secret: bool = False) -> None:
+    """A token of this issuer, for this audience, with this subject, stands for `agent`: three exact values, one agent (IAM-05).
+    The caller has authenticated `by`. drop_secret: the client secret stops working."""
+    from . import oidc
+    _authorised(by)
+    if issuer not in oidc.load().workloads:
+        raise IdentityError(f"{printable(str(issuer), 120)} 不在 OIDC 配置的 workload_issuers 中")
+    for x in (audience, subject):
+        if not isinstance(x, str) or not 0 < len(x) <= 512 or x != x.strip() or not x.isprintable() or "*" in x:
+            raise IdentityError("audience 和 subject 要写完整的值，不能用通配符")
+    if audience == issuer:  # the default audience of Kubernetes: every service that gets such a token could be this agent
+        raise IdentityError("audience 要专用于 ADSS，不能是签发方自己（IAM-06）")
+    with db(SCHEMA) as c:
+        if not c.execute("SELECT 1 FROM agents WHERE id=? AND state='active'", (agent,)).fetchone():
+            raise IdentityError("Agent 身份不存在或已停用")
+        if other := bound_agent({"issuer": issuer, "audience": audience, "subject": subject}):
+            raise IdentityError(f"这个工作负载已经绑定到 {other}；每个 Agent 使用独立身份（IAM-01）")
+        c.execute("INSERT INTO agent_workloads VALUES(?,?,?,?)", (issuer, audience, subject, agent))
+        if drop_secret:
+            c.execute("UPDATE agents SET secret_hash=? WHERE id=?", (NO_SECRET, agent))
+    people.record_approval("identity_bind", agent, by, "identity", agent=agent, issuer=issuer, audience=audience, workload=subject, secret_dropped=drop_secret)
+
+
+def unbind(agent: str, by: str) -> int:
+    """The agent's workloads get no new tokens. revoke_agent() also ends the tokens they already have."""
+    _authorised(by)
+    with db(SCHEMA) as c:
+        n = c.execute("DELETE FROM agent_workloads WHERE agent=?", (agent,)).rowcount
+    if n:
+        people.record_approval("identity_unbind", agent, by, "identity", agent=agent)
+    return n
+
+
+def workloads() -> list[dict]:
+    with db(SCHEMA) as c:
+        return rows(c.execute("SELECT agent, issuer, audience, subject FROM agent_workloads ORDER BY agent, issuer, subject"))
 
 
 def _within(who: dict, a: dict, audience: str, scopes: list[str], allowed: set[str]) -> None:
@@ -289,6 +356,7 @@ def delegate(agent: str, secret: str, to: str, audience: str, scopes: list[str],
     """Agent `agent` hands work to agent `to`. Returns a hand-off that only `to` can exchange with issue(), for this resource and
     these scopes. No resource accepts the hand-off itself. subject_token: the login or the hand-off that `agent` works with.
     An elevation (JIT) belongs to one agent and cannot be handed on."""
+    secret = _credential(agent, secret)
     who = _subject(subject_token, agent, subject_audience)
     _check_chain([to, agent, *(a for a, _ in who["chain"])])
     _not_killed(agent, to)
@@ -300,15 +368,17 @@ def delegate(agent: str, secret: str, to: str, audience: str, scopes: list[str],
         claims = {**_claims(who, a, scopes, min(exp, who["exp"] or exp)), "aud": EXCHANGE, "may_act": {"sub": to, "epoch": b["epoch"]}, "resource": audience,
                   "typ": "handoff"}
     emit("token_delegated", "identity", agent=agent, to=to, user=who["user"] or "", audience=audience, scopes=sorted(scopes),
-         chain=_names(claims), jti=claims["jti"], parent=who["from"], exp=claims["exp"])
+         chain=_names(claims), jti=claims["jti"], login=a["login"], parent=who["from"], exp=claims["exp"])
     return jwt.encode(claims, signing_key(), "EdDSA")
 
 
 def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_token: str | None = None, ttl: int = 900,
           subject_audience: str = EXCHANGE, via: str | None = None) -> str:
     """Token exchange. An agent in `obo` mode gets nothing without a user token or a hand-off that started with a user.
+    secret: the client secret, or the platform token of a workload that is bound to this agent, see bind().
     subject_audience: whom the user's token was issued to, e.g. the shared MCP gateway that now exchanges it.
     via: the token with which another agent called this gateway for the same user. That agent then stays in the chain."""
+    secret = _credential(agent, secret)
     who = _subject(subject_token, agent, subject_audience)
     if via:
         v = check(via, subject_audience, strict=True)
@@ -335,7 +405,7 @@ def issue(agent: str, secret: str, audience: str, scopes: list[str], subject_tok
             exp = min(exp, who["exp"])
         c.execute("UPDATE agents SET last_used=? WHERE id=?", (now, agent))
         claims = {**_claims(who, a, scopes, exp), "aud": audience, "typ": "agent"}
-    emit("token_issued", "identity", agent=agent, user=who["user"] or "", audience=audience, scopes=sorted(scopes), jti=claims["jti"],
+    emit("token_issued", "identity", agent=agent, user=who["user"] or "", audience=audience, scopes=sorted(scopes), jti=claims["jti"], login=a["login"],
          exp=claims["exp"], chain=_names(claims), parent=who["from"], owner=a["owner"], **({"owner_stops": int(a["stops"])} if a["stops"] else {}))
     return jwt.encode(claims, signing_key(), "EdDSA")
 
@@ -412,9 +482,11 @@ def authorise(token: str | None, right: str, audience: str, person: str | None =
 
 
 def revoke_agent(agent: str, reason: str) -> None:
-    """All tokens, the client secret and open elevations end now (IAM-14)."""
+    """All tokens, the client secret, the bound workloads and open elevations end now (IAM-14)."""
     with db(SCHEMA) as c:
-        n = c.execute("UPDATE agents SET state='revoked', epoch=epoch+1, secret_hash='' WHERE id=?", (agent,)).rowcount
+        n = c.execute("UPDATE agents SET state='revoked', epoch=epoch+1, secret_hash=CASE secret_hash WHEN ? THEN ? ELSE '' END WHERE id=?",
+                      (NO_SECRET, NO_SECRET, agent)).rowcount
+        c.execute("DELETE FROM agent_workloads WHERE agent=?", (agent,))
         c.execute("UPDATE jit SET state='cancelled' WHERE agent=? AND state IN ('pending','approved')", (agent,))
     if not n:
         raise IdentityError("Agent 身份不存在")
@@ -422,12 +494,15 @@ def revoke_agent(agent: str, reason: str) -> None:
 
 
 def restore(agent: str, by: str) -> str:
-    """Re-enable after an incident, with a new secret. Old tokens stay invalid."""
+    """Re-enable after an incident, with a new secret. Old tokens stay invalid. An agent without a secret gets none: "" is returned,
+    and its workload must be bound again."""
     people.get(by)
-    secret = secrets.token_urlsafe(32)
     with db(SCHEMA) as c:
-        if not c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret), agent)).rowcount:
+        r = c.execute("SELECT secret_hash FROM agents WHERE id=?", (agent,)).fetchone()
+        if not r:
             raise IdentityError("Agent 身份不存在")
+        secret = "" if r["secret_hash"] == NO_SECRET else secrets.token_urlsafe(32)
+        c.execute("UPDATE agents SET state='active', secret_hash=? WHERE id=?", (sha(secret) if secret else NO_SECRET, agent))
     people.record_approval("identity_restore", agent, by, "identity", agent=agent)
     return secret
 
@@ -487,6 +562,18 @@ def register(sub) -> None:
     x.add_argument("--owner", required=True)
     x.add_argument("--mode", choices=["obo", "service"], default="obo")
     x.add_argument("--grant", action="append", required=True, metavar="受众=范围,范围")
+    x.add_argument("--no-secret", action="store_true", help="没有客户端凭证，只用工作负载身份登录（adss id bind）")
+    x = s.add_parser("bind", help="把平台签发的工作负载身份（Kubernetes、CI）绑定到一个 Agent，代替客户端凭证")
+    x.add_argument("agent")
+    x.add_argument("--issuer", required=True, help="OIDC 配置中 workload_issuers 的一个")
+    x.add_argument("--audience", required=True, help="专用于 ADSS 的受众，例如 adss-identity")
+    x.add_argument("--subject", required=True, help="完整的 sub，例如 system:serviceaccount:agents:coder")
+    x.add_argument("--drop-secret", action="store_true", help="同时作废这个 Agent 的客户端凭证")
+    x.add_argument("--by", required=True, help="办理的安全人员或管理员")
+    x = s.add_parser("unbind", help="删除一个 Agent 的全部工作负载绑定")
+    x.add_argument("agent")
+    x.add_argument("--by", required=True)
+    s.add_parser("workloads", help="列出工作负载绑定")
     x = s.add_parser("revoke")
     x.add_argument("agent")
     x.add_argument("--reason", required=True)
@@ -524,13 +611,26 @@ def register(sub) -> None:
     def run(a) -> int:
         if a.action == "create":
             grants = {k: v.split(",") for k, _, v in (g.partition("=") for g in a.grant)}
-            print("客户端凭证（只显示一次）：", create(a.agent, a.asset, a.owner, grants, a.mode))
+            secret = create(a.agent, a.asset, a.owner, grants, a.mode, a.no_secret)
+            print(f"客户端凭证（只显示一次）： {secret}" if secret else f"已创建，没有客户端凭证。请运行 adss id bind {a.agent} 绑定工作负载")
+        elif a.action == "bind":
+            print(f"{printable(a.agent)} ← {printable(a.issuer)}  {printable(a.audience)}  {printable(a.subject, 512)}")
+            people.login(a.by)
+            bind(a.agent, a.issuer, a.audience, a.subject, a.by, a.drop_secret)
+            print("已绑定" + ("，客户端凭证已作废" if a.drop_secret else ""))
+        elif a.action == "unbind":
+            people.login(a.by)
+            print(f"已删除 {unbind(a.agent, a.by)} 个绑定。已签发的短期令牌到期才失效；要立即失效，用 adss id revoke")
+        elif a.action == "workloads":
+            for r in workloads():
+                print("  ".join(f"{k}={printable(v, 512)}" for k, v in r.items()))
         elif a.action == "revoke":
             revoke_agent(a.agent, a.reason)
             print("已吊销")
         elif a.action == "restore":
             people.login(a.by)
-            print("新的客户端凭证（只显示一次）：", restore(a.agent, a.by))
+            secret = restore(a.agent, a.by)
+            print(f"新的客户端凭证（只显示一次）： {secret}" if secret else "已恢复，没有客户端凭证。请重新运行 adss id bind")
         elif a.action == "request-jit":
             print(f"等待批准：{request_jit(a.agent, a.audience, a.scope, a.user, a.reason)}")
         elif a.action == "approve-jit":

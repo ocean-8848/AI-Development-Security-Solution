@@ -1,4 +1,4 @@
-"""K07 shared MCP gateway for many employees: company OAuth login, tools by role, a downstream token for each call, no business token on the laptop.
+"""K07 shared MCP gateway for many employees: company login (OIDC), tools by role, a downstream token for each call, no business token on the laptop.
 
 Employees point their agents at one address. The gateway checks the token that the company OAuth platform issued to it, shows each
 person only the tools of their role, decides each call with the T x R matrix of K07, and gets a token for the one internal MCP
@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 import jwt
 import yaml
 
-from . import gate, guard, identity, people, secretstore
+from . import gate, guard, identity, oidc, people, secretstore
 from .keys import public_key
 from .models import Severity
 from .store import emit
@@ -122,7 +122,8 @@ async def _send(server: dict, headers: dict, tool: str, args: dict):
 
 
 class Hub:
-    def __init__(self, catalog: Catalog, secret: str, send=None, state: gate.State | None = None):
+    def __init__(self, catalog: Catalog, secret, send=None, state: gate.State | None = None):
+        """secret: the gateway's client secret, or a function that returns its current workload token (K12)."""
         self.cat, self.secret, self.send = catalog, secret, send or _send
         self.state = state or gate.State()
         self.engines: dict[str, gate.Engine] = {}
@@ -132,6 +133,11 @@ class Hub:
         """The token comes from the company OAuth platform, issued to this gateway. A person who has left is refused at once."""
         if not token:
             raise HubError("没有登录：请先通过公司统一登录获取令牌")
+        if oidc.issuer_of(token) != identity.ISSUER:
+            try:
+                return oidc.mcp_user(token)
+            except oidc.OidcError as e:
+                raise HubError(str(e)) from e
         try:
             t = jwt.decode(token, public_key(), ["EdDSA"], audience=HUB_AUD, issuer=identity.ISSUER, options={"require": ["exp", "sub", "aud"]})
         except jwt.PyJWTError as e:
@@ -169,13 +175,18 @@ class Hub:
         s, uid = self.cat.servers[t.server], person["id"]
         try:
             if s["auth"] == "exchange":
-                tok = identity.issue(self.cat.agent, self.secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD, via=via)
+                if oidc.issuer_of(token) != identity.ISSUER:  # user() has checked it; K12 gets its own statement of who the person is
+                    token = identity.user_token(uid, 60, HUB_AUD)
+                secret = self.secret() if callable(self.secret) else self.secret
+                tok = identity.issue(self.cat.agent, secret, s["audience"], [t.scope], subject_token=token, subject_audience=HUB_AUD, via=via)
                 return {"Authorization": f"Bearer {tok}"}, jwt.decode(tok, options={"verify_signature": False})["jti"]
             if s["auth"] == "personal":
                 lid, val = secretstore.lease(s["token"].format(user=uid), self.cat.agent, ttl=60)
                 return {s.get("header", "Authorization"): f"{s.get('prefix', 'Bearer')} {val}".strip()}, lid
             lid, val = secretstore.lease(s["token"], self.cat.agent, ttl=60)
             return {s.get("header", "Authorization"): f"{s.get('prefix', 'Bearer')} {val}".strip(), "X-ADSS-User": uid}, lid
+        except (OSError, UnicodeError) as e:
+            raise HubError(f"读不出网关自己的凭证：{type(e).__name__}") from e
         except identity.IdentityError as e:
             if t.risk == "R3":
                 raise HubError(f"{e}。R3 操作要先申请临时权限：adss id request-jit {self.cat.agent} --audience {s['audience']} "
@@ -268,6 +279,26 @@ def _client_name() -> str:
     return re.sub(r"[^\w./ -]", "", h.get("x-adss-client") or h.get("user-agent") or "unknown")[:60]
 
 
+def _auth(hub: Hub):
+    """Over HTTP, a request without a valid login gets 401. With a company provider, the answer also says where to log in, as the MCP
+    authorization specification asks: WWW-Authenticate names the protected resource metadata (RFC 9728), which names the provider."""
+    import anyio
+    from fastmcp.server.auth import AccessToken, RemoteAuthProvider, TokenVerifier
+
+    class Login(TokenVerifier):
+        async def verify_token(self, token):
+            try:
+                who = await anyio.to_thread.run_sync(hub.user, token)
+            except HubError:
+                return None
+            return AccessToken(token=token, client_id=who["id"], subject=who["id"], scopes=[])  # one session belongs to one person
+
+    if not (m := oidc.mcp()):
+        return Login()
+    u = urlparse(m["resource"])
+    return RemoteAuthProvider(Login(), [m["issuer"]], f"{u.scheme}://{u.netloc}", scopes_supported=m["scopes"], challenge_scopes=m["scopes"])
+
+
 def build(hub: Hub):
     """A FastMCP server. Tools are named <server>_<tool>. Each person lists and calls only the tools of their role."""
     from fastmcp import FastMCP
@@ -293,7 +324,7 @@ def build(hub: Hub):
                 return []
             return [t for t in await call_next(context) if public.get(t.name) in mine]
 
-    srv = FastMCP("adss-mcp-hub")
+    srv = FastMCP("adss-mcp-hub", auth=_auth(hub))
     for pub, n in public.items():
         t = hub.cat.tools[n]
         srv.add_tool(Proxied(name=pub, description=t.description or n, parameters=t.params))
@@ -312,6 +343,7 @@ def register(sub) -> None:
     x.add_argument("server"), x.add_argument("--catalog", type=Path, required=True), x.add_argument("--by", required=True)
     x = s.add_parser("serve", help="以 HTTP 运行网关")
     x.add_argument("catalog", type=Path), x.add_argument("--host", default="127.0.0.1"), x.add_argument("--port", type=int, default=8765)
+    x.add_argument("--token-file", type=Path, help="网关自己的工作负载令牌（例如 Kubernetes 投射的文件），代替客户端凭证")
 
     def run(a) -> int:
         if a.action == "check":
@@ -333,8 +365,10 @@ def register(sub) -> None:
             return 0
         import getpass
         cat = Catalog.load(a.catalog)
-        hub = Hub(cat, getpass.getpass(f"网关身份 {cat.agent} 的客户端凭证："))
-        build(hub).run(transport="http", host=a.host, port=a.port)
+        # The platform renews the file, so it is read for every token.
+        hub = Hub(cat, (lambda: a.token_file.read_text("utf-8").strip()) if a.token_file else getpass.getpass(f"网关身份 {cat.agent} 的客户端凭证："))
+        m = oidc.mcp()
+        build(hub).run(transport="http", host=a.host, port=a.port, path=urlparse(m["resource"]).path if m else None)
         return 0
     p.set_defaults(fn=run)
 
