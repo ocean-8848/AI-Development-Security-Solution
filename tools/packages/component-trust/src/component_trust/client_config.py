@@ -122,6 +122,15 @@ def redact_config(servers: dict) -> dict:
                 for k, v in s.items()} for n, s in servers.items()}
 
 
+def without_values(x):
+    """A whole document for the model, as JSON can hold it: at every depth only the names of env and headers."""
+    if isinstance(x, dict):
+        return {str(k): sorted(map(str, v)) if k in ("env", "headers", "http_headers") and isinstance(v, dict) else without_values(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [without_values(v) for v in x]
+    return x if x is None or isinstance(x, (str, int, float)) else str(x)  # TOML has dates
+
+
 def scan_mcp_servers(servers: dict[str, dict], file: str) -> list[Finding]:
     out: list[Finding] = []
 
