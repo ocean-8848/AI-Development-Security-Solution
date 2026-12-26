@@ -139,17 +139,17 @@ class Folder:
                 raise ValueError("模板，先渲染再检查" if "{{" in text or "{%" in text else "不能解析的 YAML") from None
             self.odd += 1
             return Found()
-        return self.document(deployment_boundary.manifests(docs), text, p, rel)
+        return self.document(deployment_boundary.manifests(deployment_boundary.with_kind(docs, p)), text, p, rel)
 
     def document(self, docs: list[dict], text: str, p: Path, rel: str) -> Found:
         f, kind, place = Found(), "", Place(p, self.root, len(self.files) == 1)
         manifests = [d for d in docs if d.get("apiVersion") and d.get("kind")]
-        if p.name in ("Chart.yaml", "kustomization.yaml", "kustomization.yml"):
+        if p.name == "Chart.yaml":
             return f
         if manifests:
             kind = "Kubernetes 清单"
             for d in manifests:  # alone first, so that one bad manifest cannot stop the others
-                deployment_boundary.kubernetes([(deployment_boundary.PROBE, rel, ""), (d, rel, text)])
+                deployment_boundary.alone(d, rel, text)
                 f += _configmap(d, rel, text, self.approved)
             plugins = [(d, rel, text) for d in manifests if d["kind"] == "WasmPlugin"]
             higress(plugins, self.approved)
