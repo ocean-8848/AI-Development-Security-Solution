@@ -267,16 +267,17 @@ Agent 事故的定级、证据和处置见 DET-15。
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
 | [K07 策略网关](../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | AGT-02、AGT-08 | AGT-03、AGT-05、AGT-07、AGT-09、AGT-11、AGT-12、AGT-13、AGT-14、AGT-20、AGT-23 |
+| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AGT-10、AGT-17、AGT-23 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | AGT-01、AGT-18 |
+| [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | AGT-10、AGT-23 |
 | [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | AGT-04 |
 | [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | — | AGT-04 |
 | [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | AGT-06 |
-| [K12 身份与短期凭证](../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AGT-10 |
 | [K16 AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | AGT-21 |
 | [K22 关键操作带外核验](../products/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | — | AGT-13 |
 | [K27 工作流编排审计](../products/P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | — | AGT-03 |
 
-MVP 没有覆盖的控制：AGT-15、AGT-16、AGT-17、AGT-22、AGT-25。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：AGT-15、AGT-16、AGT-22、AGT-25。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

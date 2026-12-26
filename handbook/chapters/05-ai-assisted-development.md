@@ -46,7 +46,7 @@ AI 辅助研发工具分为四类：
 
 | 类别 | 文件 |
 |---|---|
-| 规则文件 | `CLAUDE.md`、`CLAUDE.*.md`、`AGENTS.md`、`AGENTS.*.md`、`GEMINI.md`、`GEMINI.*.md`、<br>`copilot-instructions.md`、`.github/instructions/**/*.instructions.md`<br>`.cursorrules`、`.cursor/rules/**`<br>`.claude/rules/**`、`.claude/commands/**`、`.claude/agents/**` |
+| 规则文件 | `CLAUDE.md`、`CLAUDE.*.md`、`AGENTS.md`、`AGENTS.*.md`、`GEMINI.md`、`GEMINI.*.md`、<br>`copilot-instructions.md`、`.github/instructions/**/*.instructions.md`<br>`.cursorrules`、`.cursor/rules/**`<br>`.claude/rules/**`、`.claude/commands/**`、`.claude/agents/**`<br>`MEMORY.md`、`SOUL.md`、`.claude/projects/*/memory/**` |
 | Agent 配置 | `.claude/**`、`.codex/**`、`.cursor/**`、`.agents/**`、`.gemini/**`、`.mcp.json` |
 | 说明文件 | `README`、`README.md`、`README.*.md`、`README.txt`、`README.rst` |
 

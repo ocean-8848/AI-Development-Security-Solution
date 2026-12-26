@@ -1,10 +1,12 @@
 # 开源 AI 网关和 Agent 安全项目：扩展点、缺口和可做的附加件
 
+> 调研快照，截至 2026-12-26，不再更新。
+
 日期：2026-12-26。没有标记的内容：我打开了源代码、README 或包索引。源代码是各仓库默认分支当天的最新提交，提交号见第 5 节。
 〔二手〕= 只看了搜索摘要。〔自报〕= 项目自己的说法。〔实测〕= 我在临时目录用真实的包运行过，没有改本仓库。
 文件链接的前缀：`raw` = `https://raw.githubusercontent.com/<仓库>/HEAD/<路径>`。
 
-> 更正（2026-12-26，实测之后）：agentgateway 的 webhook 收不到工具调用，所以不能用它拦截工具；Portkey 不能拦截流式回答，对 `/v1/responses` 也不运行护栏。第 1 名的方案已经实现为 `adss guard-hooks`，测试时用了真实的 LiteLLM、Portkey 和 agentgateway。ContextForge 和 DeerFlow 的插件实现为 `adss gateplug`。
+> 更正（2026-12-26，实测之后）：agentgateway 的 webhook 收不到工具调用，所以不能用它拦截工具；Portkey 不能拦截流式回答，对 `/v1/responses` 也不运行护栏。第 1 名的方案已经实现为 `content-protection gateway-guardrails`，测试时用了真实的 LiteLLM、Portkey 和 agentgateway。ContextForge 和 DeerFlow 的插件实现为 `adss gateplug`。
 
 ## 0. 先说结论
 
@@ -100,7 +102,7 @@
 
 ## 4. 排序后的附加件
 
-### 第 1 名　LiteLLM（同时适用 agentgateway、Portkey）：`adss guard serve` 增加各家的护栏格式
+### 第 1 名　LiteLLM（同时适用 agentgateway、Portkey）：`content-protection guard serve` 增加各家的护栏格式
 
 - 做什么：同一个服务增加三个入口。LiteLLM：`/beta/litellm_basic_guardrail_api`，回答 `NONE` / `BLOCKED` / `GUARDRAIL_INTERVENED`。agentgateway：`/request`、`/response`。Portkey：一个 webhook 地址。
 - 复用：`guard.check` 查文字；`intent.check_calls` 查 `tool_calls`（只有 LiteLLM 会发送）。
@@ -120,7 +122,7 @@
   - 工具名。要核对真实网关中的命名方式，再对应到策略。
   - 完整的 ContextForge 没有试过。
 
-### 第 3 名　K29 `gateway-check`：检查"护栏会不会真的拦截"
+### 第 3 名　K29 `configuration-checks model-gateway`：检查"护栏会不会真的拦截"
 
 - 这不是给某个项目写插件，而是把第 2 节的发现变成规则。工作量最小，可以最先做。
 - LiteLLM：`unreachable_fallback: fail_open`；`fail_on_error: false`；没有 `default_on: true`；`post_call` 没有 `streaming_buffer_until_moderated: true`；只有 `pre_call`，不查回答；护栏地址是 http 且不在本机。
@@ -129,7 +131,7 @@
 - 测试：好、坏两组 YAML，完全离线。每条规则都有上文的源文件作依据。
 - 注意误报：有的企业有意选择"出错放行"。所以定为 MEDIUM，说明后果，不直接拒绝。
 
-### 第 4 名　new-api：`adss-report` 单文件 JS 插件，把完整对话送到 `adss intent serve`
+### 第 4 名　new-api：`adss-report` 单文件 JS 插件，把完整对话送到 `content-protection intent serve`
 
 - 接口：`export function report(ctx, record)`，用 `utils.fetch` 发送。`record` 有用户、令牌、请求和回答（前 1 MiB）。
 - 价值：补上 new-api 的 `reply` 钩子看不到工具调用的问题。K33 和意图时间线可以直接使用。

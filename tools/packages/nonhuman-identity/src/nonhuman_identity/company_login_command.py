@@ -1,4 +1,4 @@
-"""Command `nonhuman-identity company-login`: is the login with the company's identity provider set up well, and whom does a token stand for."""
+"""K12 company login. Command `nonhuman-identity company-login`: is the login with the company's identity provider set up well, and whom does a token stand for."""
 from __future__ import annotations
 
 import re

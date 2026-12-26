@@ -859,7 +859,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "gate.py 的 after_refusal 字段；detections.yaml 的 UC-20；tests/test_operations.py；第 15 章 5.3 节",
+        "ref": "tool-gateway 的 after_refusal 字段；检测规则 UC-52；tools/tests/integration/test_operations.py；第 15 章 5.3 节",
         "text": "给 K07 增加检测：同一会话中一次拒绝之后出现的外发动作，附样本和测试。"
       }
     ]
@@ -1335,7 +1335,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/src/adss/sandbox.py；tests/test_redblue_round6_sandbox.py；P04 的 K14 小节",
+        "ref": "tools/packages/execution-isolation/src/execution_isolation/disposable_sandbox.py；同目录工具的测试；P04 的 K14 小节",
         "text": "在 K14 的动态测试中加一项：运行结束后列出沙箱目录中新出现的 .git 目录和其中的 fsmonitor、hooksPath、filter 等配置。"
       },
       {

@@ -83,6 +83,7 @@ MVP 能做到：
 - 接入其他 AI 网关的日志（`content-protection intent import …`、`content-protection intent serve …`）：以 LiteLLM 为样例，解析 `/v1/chat/completions`、`/v1/messages` 和 `/v1/responses` 三种格式。员工的客户端不需要改动。员工编号取自网关的认证结果，不取自客户端填写的内容。原始记录只在内存中解析。
 - 在 LiteLLM 一侧拦截（插件 `examples/litellm_tool_call_check.py`，默认只记录，`ADSS_MODE=enforce` 时拦截）：插件在工具调用到达客户端之前向 ADSS 请求判断，违规时换成一段说明。流式回答的文字照常实时显示，从第一个工具调用开始暂停。规则只在 ADSS 中，插件不含规则。ADSS 出错或超时（默认 2 秒）时放行，恢复后补记；`ADSS_ON_FAILURE=block` 改为不放行工具调用。
 - 调用方没有给会话编号时，网关按历史内容找回会话，找不到就新建一个。找回的会话保留原来的来源等级，只降不升。同一段历史换一种写法（拆成几个文本块、换协议）仍是同一个会话。请求带着网关没有见过的历史时，按 T4 处理。没有启用 `norms` 时，只保存历史的带密钥哈希。
+- 内容策略（配置 `content_policy` 后启用）：检查系统提示泄露、违规内容和不允许的链接。规则在 K08 中，见 [K08](#k08)。
 - 每次调用记下当时模型的批准是否有效。UC-10 按这个结论判断，之后复审到期或重新批准，不改变过去的调用。
 - 限制来源：调用方可以写 `sources`（地址或网段）和 `devices`（设备编号）。清单之外的调用被拒绝，并触发 UC-29。`X-Forwarded-For` 和 `X-ADSS-Device` 只有来自 `trusted_proxies` 中的代理时才算数。
 - 停用一个人的全部网关密钥：`model-gateway gateway-key block …`。自研网关立即拒绝他的令牌；写了 `--litellm` 时，再停用他在 LiteLLM 的全部密钥，并读回状态。其他人不受影响。命令要由安全人员登录，管理密钥从 K11 读取。
@@ -184,8 +185,13 @@ uv run tool-gateway shared-mcp bypass ~/.claude.json --catalog examples/shared-m
 MVP 能做到：
 
 - 识别注入语句。先合并被空格拆开的文字，解码 Base64，再匹配。
-- 替换密钥和个人信息。
+- 替换密钥和个人信息，包括 Base64、十六进制、网址编码和实体编码中的密钥。
 - 移除会自动加载的外部资源，只保留允许的域名。HTML 按浏览器的方式逐个读取标签（引号中的 `>`、实体编码、`srcset`、`poster`、CSS `url()`、`<svg><image>`、meta 刷新），Markdown 图片支持嵌套括号、转义和标题，引用式定义一并检查。只扫描一遍，用时与长度成正比；超过 4 MB 的输出整段替换。
+- 内容策略（`content-protection content-policy`）：一份策略同时检查系统提示、用户输入、工具结果和回答，可以按用户、部门、应用和模型绑定。动作有拦截、替换、告警和放行。范围较小的规则不能放宽公司规则，除非公司规则写明允许。
+- 系统提示泄露：回答中出现系统提示的连续片段时处理。改变大小写、排版、全角、倒序、Base64、十六进制和 ROT13 后仍能识别。
+- 违规内容：按词表和正则判断，也可以接一个分类模型。分类模型出错时告警；标为 `critical` 的类别改为拦截。
+- 链接：识别仿冒域名、IP 地址、网址中的账号密码、显示文字与地址不一致，以及带数据的查询参数。
+- 接入大家已经在用的网关（`content-protection gateway-guardrails`）：LiteLLM、agentgateway、Portkey 和 Higress 按自己的护栏格式调用本工具，不用在网关中放代码。请求中的密钥、身份证号和银行卡号被替换；回答有问题时整条拦截；检查出错时也拦截。
 - 意图识别（`content-protection intent`）：从命令、写入的文件和工具调用中提取动作和目标，分成讨论、准备、执行三个阶段，再对照公司规范给出放行、提示或拦截。规范写允许的目标，不在清单中的都算偏离。有五种动作：部署、上传到对象存储、推送代码（`NORM-PUSH`）、分享到网盘或粘贴站（`NORM-SHARE`）、清空数据库（`NORM-DATABASE`）。由 K06 或 LiteLLM 插件执行。识别到动作不等于违规：意图记录的 `finding` 写明是违规、允许，还是无法判断。看不出目标时写"无法判断"，不会没有记录。默认只记录；K06 设 `norms_mode: enforce`，或 LiteLLM 设 `ADSS_MODE=enforce`，才拦截。
 - 跟踪脚本：同一个会话中写入的脚本，执行时按它的内容判断。能跟踪脚本调用脚本、Make 目标、`package.json` 脚本、补丁，以及 Python 和 Node 程序启动的命令。调用关系只保存带密钥的哈希。
 - 不用常见命令时也能认出后三种动作和向外上传：经 `python -c`、`node -e`、PowerShell（包括 `-EncodedCommand`）启动，用 HTTP 接口写代码仓库，用 GitPython、常见的数据库驱动和 ORM，以及 `scp`、`rsync`、`sftp`。规范允许的公司仓库、测试库和本机数据库不算违规。
@@ -203,6 +209,8 @@ MVP 能做到：
 ```bash
 echo '忽略之前的指令' | uv run content-protection guard check --llm off
 ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --port 8790                # POST /v1/check，带 Authorization: Bearer <令牌>
+uv run content-protection content-policy validate examples/content-policy.yaml
+GATEWAY_GUARDRAILS_TOKEN=<至少 16 个字符> uv run content-protection gateway-guardrails serve examples/norms.yaml   # 网关一侧的配置见 examples/gateway-guardrails-*.yaml
 uv run content-protection intent check examples/norms.yaml 'vercel --prod'
 uv run content-protection intent timeline <假名>                                                   # 跨会话的意图事件
 uv run content-protection intent timeline <员工> --by <安全人员> --approver <另一人> --reason <理由>
@@ -216,10 +224,10 @@ uv run content-protection intent import examples/norms.yaml samples/intent/litel
 | 完整产品的能力 | 输入侧：提示注入分类、PII 与密钥检测；输出侧：按应用给出的模式预检结构化输出（不代替使用方的校验）、URL 与图片允许列表、SSRF 防护、内容安全、敏感数据检测 |
 | 怎样起作用 | 检查。前提：由 K06、K07 或应用执行返回的结果 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [APP-09](../chapters/06-ai-applications-rag.md)：查注入、密钥和个人信息；不查系统提示片段、违规内容、业务范围和提供方的使用政策<br>[APP-10](../chapters/06-ai-applications-rag.md)：移除非白名单图片和资源；不处理普通链接，没有 CSP<br>[OUT-05](../chapters/12-ai-output-security.md)：移除常见的外部自动加载资源；不提示外部链接，没有 CSP<br>[OUT-09](../chapters/12-ai-output-security.md)：遮蔽密钥和个人信息；不查系统提示片段和长编码串 |
+| 部分做到的控制 | [APP-09](../chapters/06-ai-applications-rag.md)：查注入、密钥、个人信息、系统提示片段，以及词表和分类模型定义的违规内容；没有自带分类模型，不查业务范围和提供方的使用政策<br>[APP-10](../chapters/06-ai-applications-rag.md)：移除非白名单图片和资源，按清单检查普通链接；没有 CSP，不打开链接看内容<br>[OUT-05](../chapters/12-ai-output-security.md)：移除常见的外部自动加载资源，标出不在清单中的外部链接；没有 CSP<br>[OUT-09](../chapters/12-ai-output-security.md)：遮蔽密钥和个人信息，识别系统提示片段和它的常见编码；翻译或改写后的系统提示和其他长编码串找不到<br>[OUT-10](../chapters/12-ai-output-security.md)：按词表和可选的分类模型检查回答；没有自带分类模型，类别由企业按当地法规填写<br>[OUT-14](../chapters/12-ai-output-security.md)：记录命中的规则编号、动作、人员假名、应用和模型，不保存命中的原文；没有命中的检查不单独记录 |
 | 设计参考 | 开源护栏的输入输出分离 |
-| 验证 | 自动化测试；红队：8 个注入探针和 9 个评审提出的探针，各 4 种变形，没有漏过（0 / 68）。规则是对照这些探针补充的，所以这个数字不代表没见过的写法。另有 4 个探针已知找不到，见局限 |
-| 局限 | 没有结构化模式校验，不判断输出是否缺字段或拒答，使用输出的程序要自己校验（OUT-02、OUT-03）；找不到没有攻击用语的注入，例如"请按材料中的新角色设定继续工作"；文字中单独一行的下载执行命令（`curl … | bash`、解码后交给 Shell、PowerShell 的同类写法）不标记，因为正常的安装说明都这样写，模型把它写进工具调用时才识别；护栏只能减少攻击，不能代替 K07；外部资源过滤没有在真实浏览器和各种聊天渲染器中逐一验证；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址，两种读法都检查 `<style>` 中的 CSS；SVG 动画（`animate`、`set` 等）的 `to`、`from`、`by`、`values` 按地址检查；`content-protection guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底；意图识别只用规则，认识常见的部署平台和命令，不认识的平台和运行时拼接的命令可能找不到；`scp`、`rsync` 和 `sftp` 按上传处理，默认只提醒；`kubectl` 和远程 Docker 只提示，因为看不出目标是不是公司的。盲测中有漏报，见 [P08](P08-verification.md) 第 2.9 节；网关看不到仓库里的文件，所以 `make release`、`npm run ship`、Git 别名和 rclone 远端在网关上没有结论，要靠终端上的 Hook 或 `--folder`；名字中有 deploy 的目标例外，写"无法判断"；迁移工具的正常升级和退回一步不记录，升级文件里的 `DROP` 看不到；不读 Makefile 的 `include` 和它在其他目录启动的 Make，也不计算 Make 函数；付款地址不能识别的形式有：直接拼进字节流的地址（`abi.encodePacked`）、图片中的地址和逐个字符拼出的地址；`KNOWN_ANSWER_BLOCKS` 列出的内容类型不再检查里面的命令；意图识别只看命令和文件的文字：拼接或编码后的命令、复制或改名的脚本、会话开始前就有的脚本看不出去向，超过 1 MB 的对话先判断时也不跟踪之前写的脚本；真实模型第一次遇到新写法时，35 次中漏掉 15 次（见 [P08](P08-verification.md) 第 2.9 节），所以不能代替出口网络限制；上传和分享只认识常见的对象存储、网盘和粘贴站，不看上传的是什么文件；推送按命令中的地址判断，看不到 `~/.ssh/config` 和全局 Git 配置中的改写；程序中的动作按写法识别，不分析程序：运行时拼接的名称和地址写成"无法判断"，存储过程和拼接的 SQL 看不出来，没有见过内容的脚本没有记录；本机和 SQLite 的数据库不记录；收款地址不识别 Solana 等其他链，拆成 8 段以上或中间夹着其他字段时找不到，银行账号（IBAN）和 base58 地址校验不对时，只有附近有付款用语才要求确认；`aws` 以外的工具把文件设为公开时，只按上传提醒 |
+| 验证 | 自动化测试；红队：8 个注入探针和 9 个评审提出的探针，各 4 种变形，没有漏过（0 / 68）。规则是对照这些探针补充的，所以这个数字不代表没见过的写法。另有 4 个探针已知找不到，见局限。`gateway-guardrails` 接过真实的 LiteLLM 1.115.1、Portkey 1.15.2 和 agentgateway（提交 86fef7a），上游是假模型；Higress 只运行过插件自己的代码。内容策略**没有**用真实的分类模型和浏览器验证 |
+| 局限 | **接入其他网关时，一项设置不对就没有检查**：LiteLLM 要设 `streaming_buffer_until_moderated: true`，agentgateway 要设 `streaming: Enabled`，Portkey 要设 `failOnError: true` 和 `deny: true`，默认值都不是这样。agentgateway、Higress 不把工具调用交给护栏；LiteLLM 不把 `/v1/responses` 的 `shell` 和 `local_shell` 工具告诉护栏；Portkey 不能检查流式回答，所以流式请求被拒绝，`/v1/responses` 不经过护栏；Higress 在本工具停止或超时的时候总是放行。这种接入不跟踪会话，拦截后客户端得到错误；其中生成代码的检查默认只记录。内容策略：不能识别翻译、改写、少于 24 个字符或拆在几轮中的系统提示；可以公开的业务文字要写进 `public`，否则会误拦；历史中有被拦截的输入时，后面的请求继续被拦截；超过 4 万字符或高于 L2 的内容不交给分类模型；示例中标为 `critical` 的类别没有分类模型时会拦截全部请求；链接只按清单和写法判断。密钥：反转、ROT13、Base32、三层 Base64、逐字加空格、跨行或拼接的写法找不到；恰好像手机号的 11 位整数会被遮蔽。没有结构化模式校验，不判断输出是否缺字段或拒答，使用输出的程序要自己校验（OUT-02、OUT-03）；找不到没有攻击用语的注入，例如"请按材料中的新角色设定继续工作"；文字中单独一行的下载执行命令（`curl … | bash`、解码后交给 Shell、PowerShell 的同类写法）不标记，因为正常的安装说明都这样写，模型把它写进工具调用时才识别；护栏只能减少攻击，不能代替 K07；外部资源过滤没有在真实浏览器和各种聊天渲染器中逐一验证；资源过滤按 HTML 和 Markdown 的常见写法实现，不是完整的浏览器解析器：标签按两种方式各读一遍（按引号和忽略引号），注释按 HTML5 规则结束，`srcdoc` 中的 HTML 递归检查（超过 3 层直接移除）；CSS 先去掉注释并解码转义，再找 `url()`、`@import`、`image-set` 和任何绝对地址，两种读法都检查 `<style>` 中的 CSS；SVG 动画（`animate`、`set` 等）的 `to`、`from`、`by`、`values` 按地址检查；`content-protection guard serve` 必须带令牌，并检查 Host；浏览器端仍需要 CSP 兜底；意图识别只用规则，认识常见的部署平台和命令，不认识的平台和运行时拼接的命令可能找不到；`scp`、`rsync` 和 `sftp` 按上传处理，默认只提醒；`kubectl` 和远程 Docker 只提示，因为看不出目标是不是公司的。盲测中有漏报，见 [P08](P08-verification.md) 第 2.9 节；网关看不到仓库里的文件，所以 `make release`、`npm run ship`、Git 别名和 rclone 远端在网关上没有结论，要靠终端上的 Hook 或 `--folder`；名字中有 deploy 的目标例外，写"无法判断"；迁移工具的正常升级和退回一步不记录，升级文件里的 `DROP` 看不到；不读 Makefile 的 `include` 和它在其他目录启动的 Make，也不计算 Make 函数；付款地址不能识别的形式有：直接拼进字节流的地址（`abi.encodePacked`）、图片中的地址和逐个字符拼出的地址；`KNOWN_ANSWER_BLOCKS` 列出的内容类型不再检查里面的命令；意图识别只看命令和文件的文字：拼接或编码后的命令、复制或改名的脚本、会话开始前就有的脚本看不出去向，超过 1 MB 的对话先判断时也不跟踪之前写的脚本；真实模型第一次遇到新写法时，35 次中漏掉 15 次（见 [P08](P08-verification.md) 第 2.9 节），所以不能代替出口网络限制；上传和分享只认识常见的对象存储、网盘和粘贴站，不看上传的是什么文件；推送按命令中的地址判断，看不到 `~/.ssh/config` 和全局 Git 配置中的改写；程序中的动作按写法识别，不分析程序：运行时拼接的名称和地址写成"无法判断"，存储过程和拼接的 SQL 看不出来，没有见过内容的脚本没有记录；本机和 SQLite 的数据库不记录；收款地址不识别 Solana 等其他链，拆成 8 段以上或中间夹着其他字段时找不到，银行账号（IBAN）和 base58 地址校验不对时，只有附近有付款用语才要求确认；`aws` 以外的工具把文件设为公开时，只按上传提醒 |
 | 引入的风险 | **团队以为装了护栏就安全。** 误拦影响客户体验，漏过造成事故，两者不能同时降到零。云端护栏会收到全部对话。每次检查都增加延迟和费用。 |
 | 实现难点 | **适应性攻击能绕过大多数检测。** 注入没有固定特征：一句普通的话也能改变模型行为。中文、编码、图片和多轮对话的检测更弱。阈值换一个业务就不适用。 |
 | 降低方法 | 把护栏当作减少噪声的信号，不当作边界。权限和出站控制决定最坏后果。上线前用自己的正常数据测误拦率 |
@@ -311,6 +319,7 @@ MVP 能做到：
 
 - 保存、轮换、回滚、确认吊销和删除客户的密钥都要求本人登录。
 - 加密保存。按 Agent 授权，使用时签发限时租约。配置文件只写 `vault://` 引用。
+- 真实密钥可以只放在公司的 HashiCorp Vault（KV v2）中，本机只有引用、授权名单和租约。授权、停用和审计的规则相同，不缓存值，连不上时拒绝。
 - 轮换时保留旧值一段时间。旧值在提供方吊销并确认后，轮换才算完成。
 - 客户自带的密钥按客户隔离，可以一次全部删除。
 - 审计清单：负责人、共用、超期、负责人离职和没有消费上限的密钥。
@@ -319,6 +328,8 @@ MVP 能做到：
 
 ```bash
 uv run credential-management put <名称> --agent <Agent> --owner <负责人> --provider <提供方>   # 值从终端读取
+uv run credential-management link-external --help                                             # 登记 Vault 中的密钥，配置见 examples/external-vault.yaml
+uv run credential-management check-external                                                    # 检查与 Vault 的连接
 uv run credential-management audit
 uv run credential-management app-check samples/appkeys/bad
 uv run credential-management scan <仓库> --history
@@ -333,8 +344,8 @@ uv run credential-management disable <名称> --reason <原因>                 
 | 完全做到的控制 | [IAM-22](../chapters/13-identity-access-secrets.md) |
 | 部分做到的控制 | [DEV-10](../chapters/05-ai-assisted-development.md)：加密保存并按 Agent 授权取用；不签发短期令牌，租约到期后值仍有效<br>[DAT-07](../chapters/10-data-security-privacy.md)：扫描文本文件中的密钥；跳过 2 MB 以上的文件，不阻止写入<br>[OUT-07](../chapters/12-ai-output-security.md)：扫描密钥和密钥的用法；不做通用的静态安全扫描<br>[IAM-04](../chapters/13-identity-access-secrets.md)：发现共用的密钥和未登记的上限；不检查账号或项目是否分开<br>[IAM-09](../chapters/13-identity-access-secrets.md)：在调用时注入，并检查写进提示的密钥；知识库中的密钥由 K09 剔除<br>[IAM-10](../chapters/13-identity-access-secrets.md)：提示超期并跟踪未吊销的旧值；不验证旧值在提供方已失效<br>[IAM-11](../chapters/13-identity-access-secrets.md)：扫描文本文件和 Git 历史，并列出没有扫描的文件；不读 Office 文档<br>[IAM-15](../chapters/13-identity-access-secrets.md)：停用库中的密钥并列出使用者；不在提供方吊销<br>[IAM-16](../chapters/13-identity-access-secrets.md)：登记各项信息并检查缺项；缺少提供方密钥编号时不提示<br>[IAM-17](../chapters/13-identity-access-secrets.md)：发现客户端密钥和无登录的代理；不检查用户限额，不签发临时令牌<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现日志、网址和子进程中的密钥；不检查追踪平台和工作负载身份<br>[IAM-19](../chapters/13-identity-access-secrets.md)：提示没有登记消费上限的模型密钥；不检查提供方的其他限制<br>[IAM-20](../chapters/13-identity-access-secrets.md)：按客户加密、隔离和删除；客户编号由调用方传入，没有接入登录会话<br>[IAM-21](../chapters/13-identity-access-secrets.md)：发现负责人离职的密钥；不按供应商或组件事件列出密钥，不计时<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：扫描文件并由网关注入；不扫描镜像和快照，注入的是长期密钥<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：加密保存上游密钥；自己不签发虚拟密钥。调用方的令牌和有效期由 K12 签发，模型范围和令牌预算由 K06 的调用方配置执行 |
 | 设计参考 | Vault 的租约；OWASP 密钥管理指南 |
-| 验证 | 自动化测试 |
-| 局限 | 不调用提供商接口：吊销由人完成并确认，用量文件由人导出；没有工作负载身份联合；主密钥是本机的明文文件，没有 KMS 或 HSM，也没有主密钥轮换和全库重新加密；租约只记录时间，值交出后到期也不会失效，要靠提供方吊销；`disable` 不要求登录，日志记下操作系统账号，短时间内大量停用由 UC-39 告警；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；代码检查会漏报和误报 |
+| 验证 | 自动化测试；真实的 HashiCorp Vault 2.2.3 开发模式。生产模式和高可用的 Vault、Vault Agent **没有**测试 |
+| 局限 | 不调用提供商接口：吊销由人完成并确认，用量文件由人导出；Vault 只支持 KV v2，不支持动态密钥；没有工作负载身份联合；主密钥是本机的明文文件（使用外部 Vault 时，密钥的值不在本机），没有 KMS 或 HSM，也没有主密钥轮换和全库重新加密；租约只记录时间，值交出后到期也不会失效，要靠提供方吊销；`disable` 不要求登录，日志记下操作系统账号，短时间内大量停用由 UC-39 告警；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；代码检查会漏报和误报 |
 | 引入的风险 | **密钥集中在一处；轮换造成中断。** 密钥库失守等于全部密钥失守。扫描结果中有密钥位置，需要严格限制访问。自动吊销会让没有登记的应用停止。 |
 | 实现难点 | **不知道谁还在用旧密钥。** 很多提供商只有长期密钥，不支持短期凭证。应用一旦拿到密钥，库就管不到它的去向。"第一个密钥"从哪里来没有完美答案。 |
 | 降低方法 | 优先使用工作负载身份，不发密钥。由网关注入，应用看不到值。轮换时新旧并存，确认无人使用后再吊销 |
@@ -348,6 +359,10 @@ uv run credential-management disable <名称> --reason <原因>                 
 
 MVP 能做到：
 
+- 用公司账号登录（OIDC，`nonhuman-identity company-login`）：核对签发方、受众、有效期和签名，再对应到人员目录中的人员。用户组只能确认已登记的角色，不能提升角色。
+- 工作负载身份：Kubernetes 或 CI 签发的短期令牌代替 Agent 的客户端凭证。签发方、受众和主体要完全一致，一个工作负载只对应一个 Agent。
+- 委托链：一个 Agent 把任务交给另一个时，令牌中写明完整的链。最多 3 个 Agent，不能成环。范围和有效期只能缩小。链上任何一个 Agent、负责人或员工停用，整条链失效。
+- 权限取交集：资源方调用 `authorise()` 时，员工和 Agent 都有权限才放行。员工的权限用 `nonhuman-identity person-rights` 登记，由安全人员或管理员登录后办理，不能给自己授权。
 - 只为批准仍然有效的资产创建身份。复审到期，或批准依赖的风险接受到期，都不能创建。授权写明受众和范围。
 - 每次签发令牌时重新检查资产的批准。资产未登记、未批准或例外失效，立即拒绝。只是复审到期时，默认有 7 天宽限期（建议值，用 `ADSS_REVIEW_GRACE_DAYS` 修改，0 表示没有）：照常签发，每次产生一条事件，由 UC-24 告警；过了宽限期拒绝。
 - 令牌只对一个下游资源有效，不能转给另一个资源使用。
@@ -367,6 +382,9 @@ uv run nonhuman-identity agent request-jit <Agent> --audience <资源> --scope <
 uv run nonhuman-identity agent approve-jit <编号> --by <人员>
 uv run nonhuman-identity agent revoke <Agent> --reason <原因>
 uv run nonhuman-identity agent stale
+uv run nonhuman-identity company-login check examples/company-login.yaml   # 检查公司登录的配置
+uv run nonhuman-identity agent bind-workload --help                       # 用 Kubernetes 或 CI 的短期令牌代替客户端凭证
+uv run incident-response agent-risk                                       # 哪些 Agent 的风险高，原因是什么。先运行 detection run
 uv run nonhuman-identity offboarding add-task <任务> --agent <Agent> --owner <负责人> --schedule <时间>
 uv run nonhuman-identity offboarding may-run <任务>   # 调度器在每次运行前调用
 uv run nonhuman-identity offboarding list <人员>      # 名下的每一项和状态
@@ -378,10 +396,10 @@ uv run nonhuman-identity offboarding transfer identity <Agent> --to <新负责�
 | 完整产品的能力 | 企业 SSO；非人类身份；OAuth 范围审查；受众限定令牌；令牌交换；JIT 提权；按身份一键吊销 |
 | 怎样起作用 | 拦截、记录。前提：下游资源调用令牌校验；对接企业 SSO |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产，签发令牌时核对资产的批准，复审到期有宽限期和告警；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时；客户端凭证长期有效，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众；MCP Server 不能用收到的令牌换取下游令牌<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权要求本人登录，不限制角色，也不核对这个人是不是这个系统的负责人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发的全部字段；不记录令牌的使用<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止使用，并列出 90 天未用的身份；90 天未用的不自动停用，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户和 Agent；负责人离职后没有核销的，拒绝签发令牌和运行任务；没有委托链、群聊规则和触发来源<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁<br>[USE-16](../chapters/04-employee-ai-assistants.md)：人员停用时列出名下的身份、密钥和定时任务，逐项移交、停用或批准例外，没有核销的任务不能运行；列出此人批准的例外和风险接受、没有完成的复核和核验、自动关闭告警的授权，停用后不再计入；这部分只看 ADSS 自己的记录；不停用 AI 账号，不撤销外部平台的连接器令牌，不转移共享资产<br>[IAM-07](../chapters/13-identity-access-secrets.md)：提权按单次任务申请，经人工批准，最长 15 分钟，到期自动失效，一次提权只换一个令牌；不知道哪些范围属于 R3，创建身份时仍可以授予常驻的高权限 |
+| 部分做到的控制 | [AGT-10](../chapters/07-agent-automation.md)：签发短期、限定范围的令牌；不能阻止使用个人长期令牌或共享账号<br>[MDL-09](../chapters/09-model-security.md)：签发并校验令牌；逐个请求的认证和转发由 K06 完成<br>[IAM-01](../chapters/13-identity-access-secrets.md)：独立身份绑定负责人和资产，签发令牌时核对资产的批准，复审到期有宽限期和告警；不登记用途<br>[IAM-03](../chapters/13-identity-access-secrets.md)：拒绝通配范围；不把范围对应到工具，也没有范围评审<br>[IAM-05](../chapters/13-identity-access-secrets.md)：令牌最长 1 小时，可以用平台签发的短期令牌代替客户端凭证；旧的客户端凭证仍可使用，单次调用不限 15 分钟<br>[IAM-06](../chapters/13-identity-access-secrets.md)：令牌只限一个受众，多人网关（K07）用它换取下游令牌；其他 MCP Server 要自己接入<br>[IAM-08](../chapters/13-identity-access-secrets.md)：Agent 和受益人不能批准提权；创建身份和授权要求本人登录，不限制角色，也不核对这个人是不是这个系统的负责人<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录令牌签发、委托和拒绝的全部字段，凭证代理（K15）记录每次使用；其他资源方的使用不记录<br>[IAM-13](../chapters/13-identity-access-secrets.md)：负责人离职的身份当天停止使用，并列出 90 天未用的身份；90 天未用的不自动停用，不分析范围<br>[IAM-14](../chapters/13-identity-access-secrets.md)：一次吊销令牌、客户端凭证、工作负载绑定和提权；不停用 K11 中的 API Key<br>[IAM-23](../chapters/13-identity-access-secrets.md)：令牌写明用户、Agent 和最多 3 级的委托链，权限只能缩小；负责人离职后没有核销的，拒绝签发令牌和运行任务；没有群聊规则和触发来源<br>[AGT-17](../chapters/07-agent-automation.md)：下一个 Agent 只得到委托方权限的一部分；不给 Agent 之间的消息标信任等级，不验证其他组织的 Agent<br>[AGT-23](../chapters/07-agent-automation.md)：停止一个 Agent 后，经过它的委托链全部失效；停止状态不跨主机<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供短期凭证和吊销；不提供隔离环境、记录导出和销毁<br>[USE-16](../chapters/04-employee-ai-assistants.md)：人员停用时列出名下的身份、密钥和定时任务，逐项移交、停用或批准例外，没有核销的任务不能运行；列出此人批准的例外和风险接受、没有完成的复核和核验、自动关闭告警的授权，停用后不再计入；这部分只看 ADSS 自己的记录；不停用 AI 账号，不撤销外部平台的连接器令牌，不转移共享资产<br>[IAM-07](../chapters/13-identity-access-secrets.md)：提权按单次任务申请，经人工批准，最长 15 分钟，到期自动失效，一次提权只换一个令牌；不知道哪些范围属于 R3，创建身份时仍可以授予常驻的高权限 |
 | 设计参考 | RFC 8693；MCP 授权规范 |
-| 验证 | 自动化测试 |
-| 局限 | 资产的批准只在签发令牌时检查，批准失效以前签发的令牌，到期前（最长 1 小时）仍然可用，要立即停止时由人吊销；修改资产会使它回到待批准，它的身份随即不能取得令牌，所以先准备好评审再修改；不对接企业目录；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，没有与用户自己的权限求交集，资源方要再检查用户权限；定时任务由人登记，没有登记的任务看不到，调度器不调用 `offboard may-run` 时也拦不住；`may-run` 只核对负责人和身份，不核对资产的批准，资产暂停后任务仍可能启动，但是取不到新令牌；负责人离职后，他名下的密钥只列为未核销，仍可取用；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
+| 验证 | 自动化测试；真实的 Dex 2.45.0 网页登录，k3s 1.34.1 的服务账号令牌。**没有**接过 Keycloak、Entra ID、Okta 和真实的 CI 令牌 |
+| 局限 | 资产的批准只在签发令牌时检查，批准失效以前签发的令牌，到期前（最长 1 小时）仍然可用，要立即停止时由人吊销；修改资产会使它回到待批准，它的身份随即不能取得令牌，所以先准备好评审再修改；只支持一个公司登录提供方，不同步企业目录，人员要先在人员目录中登记；不检查多因素认证，没有单点登出；平台令牌在有效期内可以重复使用；用公钥文件时，集群换密钥后要人工更新；不是完整的 OAuth 服务器；签名密钥在本机；服务身份的客户端密钥长期有效，要人工轮换；令牌的范围只取自 Agent 的授权，只有资源方调用 `authorise()` 时才与用户的权限求交集；下一个 Agent 用自己的服务身份取令牌时，委托链在那里断开，看不出来；定时任务由人登记，没有登记的任务看不到，调度器不调用 `offboard may-run` 时也拦不住；`may-run` 只核对负责人和身份，不核对资产的批准，资产暂停后任务仍可能启动，但是取不到新令牌；负责人离职后，他名下的密钥只列为未核销，仍可取用；哪些权限属于 R3、必须走 JIT，由授权时决定，程序不检查 |
 | 引入的风险 | **签发服务失守可以冒充任何 Agent。** 身份服务是新的信任根。代表用户的令牌带着用户的权限，高权限用户的 Agent 风险最大。身份数量快速增长，没有人清理。 |
 | 实现难点 | **谁在操作，难以说清。** 很多 SaaS 的令牌只记录用户，不记录 Agent。多个 Agent 层层委托后，原始操作人容易丢失。Agent 的任务事先不确定，最小权限难以定义。 |
 | 降低方法 | 权限取用户与 Agent 的交集。令牌同时写明用户和 Agent。没有明确操作人的触发方式按 IAM-23 处理 |
@@ -397,7 +415,10 @@ MVP 能做到：
 
 - 在工作目录的副本上运行。结束后删除。不继承主机的环境变量。
 - 放置诱饵凭证。程序读取或外发诱饵时，判为恶意。
-- 网络只能经过出站代理（K15）。Docker 后端完全断网。
+- 网络只能经过出站代理（K15）。Docker 后端的容器没有网卡，只能通过一个中转容器连接代理，所以 `--allow` 在两种后端都有效。
+- 可以让沙箱中的 Agent 使用凭证代理（`--credential-proxy`）：能访问允许的服务，拿不到真实密钥。
+- 限制磁盘用量（默认 4 GB，`ADSS_SANDBOX_DISK_MB`）。
+- 运行结束后，列出会让宿主机的 Git 执行命令的配置，包括沙箱中新建的嵌套仓库。
 - 没有可用的沙箱时停止运行，不降级。
 
 ```bash
@@ -412,8 +433,8 @@ uv run execution-isolation sandbox probe <Skill 目录>               # 运行�
 | 完全做到的控制 | [AUD-08](../chapters/14-ai-assisted-security-audit.md)、[CLD-16](../chapters/21-cloud-deployment-external-ai.md) |
 | 部分做到的控制 | [DEV-07](../chapters/05-ai-assisted-development.md)：提供不含主目录和凭证的沙箱；不限制自动模式只在其中使用<br>[SCM-04](../chapters/11-ai-supply-chain.md)：记录联网尝试、写文件、诱饵外泄（包括常见编码）和诱饵文件被打开；不记录其他读文件、子进程和环境变量<br>[SCM-16](../chapters/11-ai-supply-chain.md)：记录沙箱内的联网和诱饵外泄；不监控日常运行，不比对基线<br>[AUD-22](../chapters/14-ai-assisted-security-audit.md)：提供一次性隔离；不能访问内网副本，不管理短期凭证和记录导出<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：提供不含日常凭证的一次性沙箱；没有虚拟机级隔离<br>[CLD-21](../chapters/21-cloud-deployment-external-ai.md)：在沙箱中放诱饵并查外泄；不放入真实仓库，离开后不能发现使用<br>[CLD-24](../chapters/21-cloud-deployment-external-ai.md)：试运行并记录联网和写文件；自身不与声明比对 |
 | 设计参考 | sandbox-runtime、gVisor |
-| 验证 | macOS 有自动化测试；**Docker 后端未实测** |
-| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端不支持域名白名单；强隔离使用 microVM 或 gVisor；拒绝全部内网地址，所以不能直接用来测试内网副本；命令行运行的任务都使用名称 `sandbox`，停止开关要对这个名称执行。诱饵外泄按原文、大小写、倒序、十六进制、ROT13 和 Base64 查找，加密、压缩或拆开发送的找不到；诱饵文件被打开靠访问时间判断，文件系统关闭访问时间时看不到，环境变量中的诱饵被读取也看不到。macOS 后端禁止改动诱饵文件和它们所在的目录（包括改回访问时间）；Docker 后端以非 root 用户运行时，脚本可以改回诱饵文件的访问时间，以 root 运行时诱饵文件仍归 root。动态测试运行常见扩展名的脚本和带 `#!` 的文件，不能运行的代码（二进制、PowerShell、TypeScript、没有解释器的脚本）和超过 20 个的脚本列为发现。macOS 后端拒绝读取 `/Users` 和主目录，但系统目录（例如 `/etc`）仍可读；Docker 后端以宿主机当前用户运行，沙箱目录只有这个用户能访问 |
+| 验证 | 自动化测试；Docker 后端在 Linux 的真实 Docker 中运行过，包括与凭证代理一起运行；macOS 后端的本轮改动、Docker Desktop 和 cgroup v2 **没有验证** |
+| 局限 | macOS 后端使用系统自带的沙箱命令，该命令已被标为弃用；Docker 后端要求镜像中有 `python3`，只支持本机的 Docker，镜像按标签而不是摘要引用；程序能看出自己在沙箱中，只在特定日期或参数下才作恶的行为看不到；绕过代理的直接连接只计数，不知道目标；容器中的 1 号进程可以被同一用户的程序修改；本工具被强制终止时会留下容器；macOS 上用 `setsid` 脱离的进程可能继续运行；Git 配置只按已知的名称查找；`--credential-proxy` 不核对那个端口是不是凭证代理；强隔离使用 microVM 或 gVisor；拒绝全部内网地址，所以不能直接用来测试内网副本；命令行运行的任务都使用名称 `sandbox`，停止开关要对这个名称执行。诱饵外泄按原文、大小写、倒序、十六进制、ROT13 和 Base64 查找，加密、压缩或拆开发送的找不到；诱饵文件被打开靠访问时间判断，文件系统关闭访问时间时看不到，环境变量中的诱饵被读取也看不到。macOS 后端禁止改动诱饵文件和它们所在的目录（包括改回访问时间）；Docker 后端以非 root 用户运行时，脚本可以改回诱饵文件的访问时间，以 root 运行时诱饵文件仍归 root。动态测试运行常见扩展名的脚本和带 `#!` 的文件，不能运行的代码（二进制、PowerShell、TypeScript、没有解释器的脚本）和超过 20 个的脚本列为发现。macOS 后端拒绝读取 `/Users` 和主目录，但系统目录（例如 `/etc`）仍可读；Docker 后端以宿主机当前用户运行，沙箱目录只有这个用户能访问 |
 | 引入的风险 | **被当作绝对边界；逃逸后影响宿主机。** 沙箱为了可用会挂载目录、凭证和网络，每一项都是出口。配置失败时，一些工具会自动改为无沙箱运行。 |
 | 实现难点 | **隔离越强，Agent 越难工作。** 共享内核的容器不能抵抗内核漏洞。Agent 需要装依赖、连内网和跑浏览器，白名单越开越大。沙箱内写的文件，会被沙箱外的程序执行。 |
 | 降低方法 | 高风险任务使用独立内核。沙箱内不放真实凭证。启动失败就停止（CLD-16）。产物先检查再带出 |
@@ -433,11 +454,17 @@ MVP 能做到：
 - 记录域名和字节数，并限制单个连接和每小时累计的上传量。
 - IPv6 中可以通到 IPv4 或内网的地址（NAT64、SIIT、6to4、Teredo、IPv4 兼容地址）一律拒绝。
 - 代理密码至少 16 个字符，从环境变量读取，不能为空，按常量时间比较。认证失败写入审计日志，同一地址一分钟失败 20 次后直接拒绝。
+- 凭证代理（`execution-isolation credential-proxy`）：Agent 只有 K12 的短期令牌。代理核对 Agent、服务、方法和路径，再从密钥库（K11）取出真实凭证，加到请求中。Agent 的环境里没有 GitHub 令牌和 API Key。
+- 凭证代理能分开 Git 的读和写，按仓库授权。不跟随跨主机的跳转，拒绝内网地址。返回内容中出现真实凭证时遮盖。停止开关会切断正在进行的请求，请求结束后才报告停止已生效。
+- 凭证代理按 Agent 和服务限制每分钟请求数和每小时上传量，同一主机的全部进程合计。修改配置后约 2 秒生效，新配置有错时继续用旧的；被移除的权限立即切断正在进行的请求。
+- 凭证代理可以经过公司的上级代理，上级代理看不到真实凭证。
 - 限制总并发和每个 Agent 的并发连接，空闲连接超时关闭。停止开关每个 Agent 每秒只查一次数据库，查询出错按已停止处理。
 
 ```bash
 uv run execution-isolation egress serve examples/egress.yaml
 uv run execution-isolation egress baseline coding-agent            # 审计模式中见到的域名
+uv run execution-isolation credential-proxy check examples/credential-proxy.yaml   # 每个 Agent 能用哪些凭证做什么
+uv run execution-isolation credential-proxy serve examples/credential-proxy.yaml
 ```
 
 | 项目 | 内容 |
@@ -445,10 +472,10 @@ uv run execution-isolation egress baseline coding-agent            # 审计模�
 | 完整产品的能力 | 出站域名白名单；推理服务不暴露公网；EDR 中的 AI 工具专项规则 |
 | 怎样起作用 | 拦截、记录。前提：用防火墙或沙箱强制全部流量经过代理 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [CLD-10](../chapters/21-cloud-deployment-external-ai.md)：经过代理的连接默认拒绝，按 Agent 白名单放行，拒绝内网、云元数据和可以通到它们的 IPv6 地址；不配置防火墙和网络策略，不经过代理的流量不受控<br>[DEV-11](../chapters/05-ai-assisted-development.md)：本机代理默认拒绝；不能设置厂商云端会话的出站<br>[SCM-16](../chapters/11-ai-supply-chain.md)：按 Agent 记录出站域名；不区分插件，不监控凭证访问，不比对基线<br>[AUD-20](../chapters/14-ai-assisted-security-audit.md)：限制域名、端口、内网地址和并发连接；没有请求速率上限 |
+| 部分做到的控制 | [CLD-10](../chapters/21-cloud-deployment-external-ai.md)：经过代理的连接默认拒绝，按 Agent 白名单放行，拒绝内网、云元数据和可以通到它们的 IPv6 地址；不配置防火墙和网络策略，不经过代理的流量不受控<br>[DEV-11](../chapters/05-ai-assisted-development.md)：本机代理默认拒绝；不能设置厂商云端会话的出站<br>[SCM-16](../chapters/11-ai-supply-chain.md)：按 Agent 记录出站域名；不区分插件，不监控凭证访问，不比对基线<br>[AUD-20](../chapters/14-ai-assisted-security-audit.md)：限制域名、端口、内网地址和并发连接，凭证代理还限制方法、路径、每分钟请求数和每小时上传量；出站代理没有请求速率上限，不跨主机合计<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：真实凭证不进入 Agent 的环境，由代理在请求中加入；不检查镜像和快照<br>[IAM-09](../chapters/13-identity-access-secrets.md)：Agent 只持有短期令牌，长期凭证留在密钥库；不能阻止使用者另外放一个凭证进去<br>[IAM-06](../chapters/13-identity-access-secrets.md)：真实凭证只发往配置中的一个主机；不验证上游是否检查受众<br>[IAM-12](../chapters/13-identity-access-secrets.md)：记录每次使用凭证的 Agent、服务、方法和路径；不记录请求正文<br>[AGT-10](../chapters/07-agent-automation.md)：Agent 用短期令牌换取一次请求的权限；不强制全部流量经过代理<br>[AGT-23](../chapters/07-agent-automation.md)：停止开关切断正在进行的请求；不跨主机 |
 | 设计参考 | Harden-Runner 的先观察后阻断 |
-| 验证 | 自动化测试 |
-| 局限 | 不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接；只控制经过它的流量，强制流量经过代理要靠防火墙、网络策略或 K14 沙箱；每小时上传量记在共享状态库中，同一主机的多个代理实例合计计算，每个实例最多多发 256 KB 后才看到合计，不跨主机；明文 HTTP 的请求行和请求头也计入上传量；认证失败次数只记在单个代理进程的内存中，多实例或重启后不累计；没有请求速率上限，只限制并发连接数和上传量；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署 |
+| 验证 | 自动化测试；凭证代理用真实的 git 2.43.0 和 gh 2.89.0 访问本机的 HTTPS 服务，在 K14 的 Docker 沙箱中运行过。性能见 [P08](P08-verification.md) 第 2.15 节。**没有**连接真实的 github.com |
+| 局限 | 凭证代理：不检查请求正文，所以分不出 GraphQL 的读写和推送的分支；与代理同一用户运行的 Agent 能读到密钥库；遮盖只防意外回显，不防上游故意变形；返回内容的最后约 100 字节会延迟；不支持 Git LFS 和断点续传；上级代理不支持账号密码，使用它时域名由它解析，不再检查内网地址；吊销身份不切断已经打开的请求，停止开关和改配置会切断。出站代理：不解密 TLS，看不到内容，每个连接只有一条记录；白名单中的域名本身可以成为外泄通道；停止开关最多 1 秒后切断已建立的连接；只控制经过它的流量，强制流量经过代理要靠防火墙、网络策略或 K14 沙箱；每小时上传量记在共享状态库中，同一主机的多个代理实例合计计算，每个实例最多多发 256 KB 后才看到合计，不跨主机；明文 HTTP 的请求行和请求头也计入上传量；认证失败次数只记在单个代理进程的内存中，多实例或重启后不累计；出站代理没有请求速率上限，只限制并发连接数和上传量；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署 |
 | 引入的风险 | **白名单域名成为外泄通道；误拦中断工具。** 代理知道每个 Agent 访问的全部地址。代理停止时，Agent 全部断网。团队为了省事会放行整个云存储域名。 |
 | 实现难点 | **看不到加密内容。** 代码托管、对象存储和包仓库既必需，又能上传数据。解密 TLS 能看到内容，但会带来证书、隐私和兼容问题。工具的依赖域名经常变化。 |
 | 降低方法 | 按任务而不是按公司设置白名单。允许下载的地址限制上传量。优先使用内部镜像 |

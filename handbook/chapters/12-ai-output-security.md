@@ -102,7 +102,7 @@ AI 输出（AI Output）：模型生成的全部内容，包括自然语言文�
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | OUT-05、OUT-09 |
+| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | OUT-05、OUT-09、OUT-10、OUT-14 |
 | [K18 决策记录与质检平台](../products/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | OUT-13 | OUT-03 |
 | [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | OUT-17 |
 | [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | OUT-12 |
@@ -112,7 +112,7 @@ AI 输出（AI Output）：模型生成的全部内容，包括自然语言文�
 | [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | OUT-08 |
 | [K25 原型与生成应用检查](../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | OUT-03 |
 
-MVP 没有覆盖的控制：OUT-01、OUT-02、OUT-04、OUT-06、OUT-10、OUT-14、OUT-16。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：OUT-01、OUT-02、OUT-04、OUT-06、OUT-16。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构：输出校验流水线
 

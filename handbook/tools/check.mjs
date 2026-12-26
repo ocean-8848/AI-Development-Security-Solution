@@ -591,6 +591,15 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
     ['CLAUDE.md', 'handbook/products/P01'],                         // short for the pages P01 to P06
     ['docs/research/notes-products-pentest.md', 'docs/safety.md'],  // a file of another project
     ['docs/research/notes-gateway-and-accounts.md', './logs'],      // the default folder of another project
+    ['docs/research/notes-company-alibaba.md', 'docs/architecture/network/egress.md'],  // a file of another project
+    ['docs/research/notes-company-alibaba.md', 'docs/guides/credential-vault.md'],  // a file of another project
+    ['docs/research/notes-company-alibaba.md', 'docs/guides/scan-detection.md'],  // a file of another project
+    ['docs/research/notes-company-alibaba.md', 'docs/user-guide/zh/agent-sec-core/owasp-agentic-top10.md'],  // a file of another project
+    ['docs/research/notes-company-bytedance.md', 'tools/builtin_tools/agentsentry_v3.py'],  // a file of another project
+    ['docs/research/notes-open-source-gateways.md', 'docs/docs/using/plugins/index.md'],  // a file of another project
+    ['docs/research/notes-open-source-gateways.md', 'tools/call'],  // a method of MCP
+    ['docs/research/notes-open-source-gateways.md', 'docs/configure-rails/guardrail-catalog/tool-calling.mdx'],  // a file of another project
+    ['docs/research/notes-open-source-gateways.md', 'tools/list'],  // a method of MCP
     ['handbook/products/P07-core-design.md', './tools'],            // argument of a command that runs in the root of the repository
   ].map(x => x.join('\n')), used = new Set();
   for (const f of docs) for (const raw of spans(lex(f)).flatMap(s => s.split(/\s+/))) {

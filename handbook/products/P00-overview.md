@@ -22,7 +22,7 @@ ADSS 产品有三个用途：
 2. 选型时作为对照。采购产品至少要做到 MVP 做到的事。
 3. 在没有采购之前，先用来检查文件和配置。
 
-MVP 覆盖控制的程度：323 条控制中，32 条至少有一个产品完全做到，194 条只做到一部分，97 条没有产品。每个产品差什么，见产品页的"部分做到的控制"。2026 年 12 月由 AI 逐条对照代码核对，没有第三方复核。
+MVP 覆盖控制的程度：323 条控制中，32 条至少有一个产品完全做到，197 条只做到一部分，94 条没有产品。每个产品差什么，见产品页的"部分做到的控制"。2026 年 12 月由 AI 逐条对照代码核对，没有第三方复核。
 
 单项控制的实现声明，不代表部署条件成立，也不代表相关业务风险已经得到端到端控制。整条路径的情况见第 1.1 节，没有产品的控制见第 1.2 节。
 
@@ -54,13 +54,13 @@ MVP 覆盖控制的程度：323 条控制中，32 条至少有一个产品完全
 
 ### 1.2 没有产品的控制由谁落实
 
-没有产品的 97 条控制分成四类：由组织流程落实 50 条，依赖企业已有基础设施 27 条，MVP 明确不实现 20 条，有计划但未完成 0 条。没有产品不等于不需要做。
+没有产品的 94 条控制分成四类：由组织流程落实 50 条，依赖企业已有基础设施 27 条，MVP 明确不实现 17 条，有计划但未完成 0 条。没有产品不等于不需要做。
 
 | 类别 | 含义 | 怎样查证据 | 控制 |
 |---|---|---|---|
 | 由组织流程落实 | 由人决定、签署、培训或复盘 | 章程、工单、签字、会议记录 | GOV-05、GOV-09、GOV-13、CMP-01、CMP-02、CMP-03、CMP-04、CMP-06、CMP-07、CMP-08、CMP-09、CMP-10、CMP-11、USE-02、USE-05、USE-10、USE-11、USE-14、USE-15、USE-17、DEV-19、DEV-21、AGT-22、AGT-25、BIZ-03、MDL-02、MDL-17、DAT-02、DAT-04、DAT-16、SCM-02、SCM-09、OUT-01、AUD-03、AUD-14、AUD-15、AUD-16、AUD-18、AUD-19、DET-01、DET-14、DET-18、PPL-01、PPL-02、PPL-03、PPL-06、PPL-07、PDL-03、PDL-23、CLD-45 |
 | 依赖企业已有基础设施 | 在已有的平台中配置，例如 SIEM、存储、发布平台、代码平台和终端管理 | 平台的配置和日志 | USE-13、DEV-03、DEV-13、DEV-16、DEV-17、APP-03、APP-18、MDL-11、MDL-19、DAT-10、DAT-14、SCM-11、SCM-14、SCM-19、OUT-16、IAM-02、AUD-11、DET-07、DET-08、PDL-18、PDL-20、PDL-22、CLD-05、CLD-08、CLD-18、CLD-22、CLD-46 |
-| MVP 明确不实现 | 可以写成程序，但是要写在具体的业务应用、数据管道或测试中，MVP 不做 | 应用的代码、测试和评估报告 | APP-08、APP-11、AGT-15、AGT-16、AGT-17、BIZ-04、MDL-07、DAT-09、DAT-12、DAT-13、OUT-02、OUT-04、OUT-06、OUT-10、OUT-14、AUD-23、DET-03、DET-06、PDL-08、PDL-21 |
+| MVP 明确不实现 | 可以写成程序，但是要写在具体的业务应用、数据管道或测试中，MVP 不做 | 应用的代码、测试和评估报告 | APP-08、APP-11、AGT-15、AGT-16、BIZ-04、MDL-07、DAT-09、DAT-12、DAT-13、OUT-02、OUT-04、OUT-06、AUD-23、DET-03、DET-06、PDL-08、PDL-21 |
 | 有计划但未完成 | 已经写明由哪个产品实现，还没有做完 | 计划和完成日期 | 没有。现在没有任何一条写明了实现计划 |
 
 一条控制可能需要几种办法，这里按主要的一种归类。归类由本方案的 AI 完成，没有第三方复核。
@@ -91,7 +91,7 @@ flowchart TB
     end
     subgraph D["④ 观测与响应"]
         direction TB
-        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-50"]
+        d1["🚨 检测 K16 · K33<br/>UC-01 至 UC-52"]
         d2["✋ 处置 K17<br/>停用 ② 中的对象"]
         d3["只读控制台"]
     end
@@ -157,14 +157,14 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K06 | [模型网关](P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `model-gateway` |
-| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp` |
-| K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent` |
+| K07 | [策略网关](P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals` |
+| K08 | [护栏](P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` |
 | K09 | [RAG 安全层](P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
 | K10 | [DLP 与敏感数据识别](P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |
 | K11 | [密钥管理与密钥扫描](P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | 约束、响应 | `credential-management` |
-| K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding` |
+| K12 | [身份与短期凭证](P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`incident-response agent-risk` |
 | K14 | [一次性沙箱](P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `execution-isolation sandbox` |
-| K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress` |
+| K15 | [出站控制与终端检测](P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress`、`execution-isolation credential-proxy` |
 
 ### 3.5 基线、部署与配置检查产品
 
@@ -176,7 +176,7 @@ flowchart TB
 | K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `configuration-checks baseline`、`configuration-checks client-access` |
 | K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `configuration-checks runtime` |
 | K32 | [云端研发环境检查](P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `configuration-checks cloud-development` |
-| K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `configuration-checks deployment`、`configuration-checks behaviour-drift` |
+| K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `configuration-checks repository`、`configuration-checks deployment`、`configuration-checks component-vulnerabilities`、`configuration-checks behaviour-drift` |
 | K27 | [工作流编排审计](P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `configuration-checks workflow` |
 | K29 | [AI 网关配置审计](P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | 准入 | `configuration-checks model-gateway` |
 

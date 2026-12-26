@@ -1,5 +1,7 @@
 # 腾讯、阿里、字节、微软的 AI 基础设施和安全能力：我们缺什么
 
+> 调研快照，截至 2026-12-26，不再更新。
+
 截至 2026 年 12 月 26 日。本报告回答一个问题：**如果我们是这样的公司，会有哪些 AI 基础设施和安全产品，本方案缺哪些，已经补上哪些？**
 
 > ⚠️ 警告：四家公司的商业产品大多标为〔二手〕。原因：本次检索的环境打不开它们的产品文档。开源项目读的是源代码。写进采购材料之前，先打开原始页面。
@@ -33,14 +35,14 @@
 |---|---|---|---|
 | 读过敏感数据后，限制能调用的工具 | 微软 FIDES、字节 AgentSentry〔二手〕 | 自研，扩展 [K07](../../handbook/products/P04-runtime.md#k07)：数据等级和去向 | 已补 |
 | 系统提示泄露、内容策略、链接检查 | 上文的文章；各家安全网关 | 自研，扩展 [K08](../../handbook/products/P04-runtime.md#k08) 和 K06：`content_policy` | 已补 |
-| Agent 不持有真实凭证 | 腾讯 CubeEgress、阿里 OpenSandbox、字节 vArmor | 自研，扩展 [K15](../../handbook/products/P04-runtime.md#k15)：`cred-proxy` | 已补 |
+| Agent 不持有真实凭证 | 腾讯 CubeEgress、阿里 OpenSandbox、字节 vArmor | 自研，扩展 [K15](../../handbook/products/P04-runtime.md#k15)：`execution-isolation credential-proxy` | 已补 |
 | 多个 Agent 之间的委托链；用户和 Agent 都有权才放行；负责人离职后停止 | 字节、阿里〔二手〕、微软 | 自研，扩展 [K12](../../handbook/products/P04-runtime.md#k12) | 已补 |
 | AI 组件的已知漏洞 | 腾讯 AI-Infra-Guard | 自研匹配，数据用公开的 OSV，扩展 [K26](../../handbook/products/P05-posture.md#k26) | 已补 |
 | 中转服务改写内容的检测 | 腾讯 AI-Infra-Guard | 自研，扩展 [K29](../../handbook/products/P05-posture.md#k29)：`--probe --content` | 已补 |
 | Higress 配置检查 | 没有找到专门工具 | 自研，扩展 K29 | 已补 |
 | 写入长期记忆的检查 | 腾讯、阿里的开源项目 | 自研，扩展 [K03](../../handbook/products/P03-supply-chain.md#k03)：规则 T009 和 Hook | 已补 |
-| 在 LiteLLM、agentgateway、Portkey、Higress 中使用我们的检查 | 四个网关都留了接口 | 补充开源产品：`guard-hooks` | 已补 |
-| 在 ContextForge 和 DeerFlow 中使用我们的裁决 | 两个平台都留了插件接口 | 补充开源产品：`gateplug` | 已补 |
+| 在 LiteLLM、agentgateway、Portkey、Higress 中使用我们的检查 | 四个网关都留了接口 | 补充开源产品：`content-protection gateway-guardrails` | 已补 |
+| 在 ContextForge 和 DeerFlow 中使用我们的裁决 | 两个平台都留了插件接口 | 补充开源产品：`tool-gateway platform-decisions` | 已补 |
 | 没有攻击者时的失控、多轮攻击 | 腾讯、微软 PyRIT | 接入 PyRIT，扩展 K05 | 没有做 |
 | 把不可信内容放进变量，由没有工具的模型处理 | 微软 FIDES | 扩展 K07 | 没有做 |
 | Coze Studio、AIO Sandbox 和 DeerFlow 的默认口令检查 | — | 扩展 K26 | 没有做 |

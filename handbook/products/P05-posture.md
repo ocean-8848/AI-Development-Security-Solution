@@ -217,13 +217,22 @@ uv run configuration-checks cloud-development <自己的仓库>
 
 MVP 能做到：
 
-- 检查 Dockerfile、Compose 和 Kubernetes 清单。
+- 一条命令检查整个仓库（`configuration-checks repository`）：找出 Dockerfile、Compose、Kubernetes 清单、Helm 和 AI 网关配置，合成一份结果。不修改被检查的目录，不显示密钥，列出没有检查的文件。有没检查的文件时，结果是"需要人看"，不是通过。默认不联网；管理员配置了结果出口时，结果会送到那里。
+- 输出文本、JSON、SARIF、GitLab 和 HTML 报告。已有的发现可以登记负责人、理由和到期日，流水线只拦新增的问题。流水线模板在 `tools/ci/`。
+- 找出关闭了鉴权或使用默认口令的 AI 服务，以及没有只读根文件系统或没有丢弃能力的容器。
+- 查 AI 组件的已知漏洞（`configuration-checks component-vulnerabilities`）：61 个常用的 AI 组件，2,766 条公开记录，数据来自 OSV，截至 2026 年 12 月 26 日。从 Compose、Dockerfile、Kubernetes、Helm、依赖文件和锁文件中读取版本，不联网。
+- 版本浮动、读不出版本、没有数据或数据超过 30 天时，结论是"无法判断"，不是"没有漏洞"。两个数据库的范围不一致时，请人确认。
+- 找出已知被投毒的版本。
 - 找出特权容器、主机目录、明文密钥、没有锁定的镜像和执行远程代码的模型加载。
 - 找出对外开放的 AI 服务，以及没有出站限制的工作负载。
 - 把声明的域名、工具、模型和调用频率与审计日志比对，列出超出声明的行为。
 
 ```bash
 uv run configuration-checks deployment samples/deploy/bad         # 应该得到发现
+uv run configuration-checks repository <仓库>                      # 默认只报告
+uv run configuration-checks repository <仓库> --out <报告目录> --baseline <基线文件> --fail-on high
+uv run configuration-checks component-vulnerabilities check <项目目录>
+uv run configuration-checks component-vulnerabilities update      # 从 OSV 更新数据，需要联网
 uv run configuration-checks behaviour-drift <行为基线.yaml> --agent <Agent>
 ```
 
@@ -232,10 +241,10 @@ uv run configuration-checks behaviour-drift <行为基线.yaml> --agent <Agent>
 | 完整产品的能力 | 检查容器、编排文件和推理服务暴露；把声明的工具、模型和出站与日志比对 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止部署，由集群执行网络策略 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [SCM-06](../chapters/11-ai-supply-chain.md)：发现浮动的镜像标签和下载即执行；不要求也不校验内容哈希<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现镜像、构建参数和部署文件中的密钥；不检查日志、追踪和子进程<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：发现镜像和部署文件中的密钥；不检查会话和快照，不注入短期凭证<br>[CLD-09](../chapters/21-cloud-deployment-external-ai.md)：检查已知 AI 服务的端口是否对外开放；不检查是否启用鉴权<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：检查出站策略；自有镜像的 Compose 会漏报<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：检查 root、特权、挂载和集群令牌；不检查只读根文件系统和丢弃全部能力<br>[CLD-12](../chapters/21-cloud-deployment-external-ai.md)：比对工具、模型和出站域名；只有每小时上限，没有每日调用上限<br>[CLD-13](../chapters/21-cloud-deployment-external-ai.md)：发现没有锁定版本的镜像；不查漏洞，不跟踪补丁时限 |
+| 部分做到的控制 | [SCM-06](../chapters/11-ai-supply-chain.md)：发现浮动的镜像标签和下载即执行；不要求也不校验内容哈希<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现镜像、构建参数和部署文件中的密钥；不检查日志、追踪和子进程<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：发现镜像和部署文件中的密钥；不检查会话和快照，不注入短期凭证<br>[CLD-09](../chapters/21-cloud-deployment-external-ai.md)：检查已知 AI 服务是否对外开放、是否关闭鉴权或使用默认口令；只看文件，不看线上状态<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：检查出站策略；自有镜像的 Compose 会漏报<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：检查 root、特权、挂载、集群令牌、只读根文件系统和丢弃能力；不看运行中的容器，Compose 的资源上限没有检查<br>[CLD-12](../chapters/21-cloud-deployment-external-ai.md)：比对工具、模型和出站域名；只有每小时上限，没有每日调用上限<br>[CLD-13](../chapters/21-cloud-deployment-external-ai.md)：发现没有锁定版本的镜像，查 61 个 AI 组件的已知漏洞；不查其他组件，不跟踪补丁时限<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：发现有已知漏洞的网关版本；弱口令和鉴权由 K29 检查 |
 | 设计参考 | Pod 安全标准；agent-sandbox |
-| 验证 | 自动化测试 |
-| 局限 | 静态检查，线上配置可能与文件不同；行为比对只看得到 ADSS 日志中的事件 |
+| 验证 | 自动化测试；46 个公开 AI 项目的部署文件，见 [P08](P08-verification.md) 第 2.13 节。流水线模板**没有**在真实的 GitHub 和 GitLab 中运行，移植后没有从 OSV 真实下载过。漏洞检查另用一段独立的程序核对 15 个 PyPI 组件版本，没有遗漏 |
+| 局限 | 仓库检查：Helm 模板要先渲染，打包的子 Chart 不解开；每个文件最多 2 MB；基线中已接受的密钥换成同一位置、同样长度的另一个时不会再报告；开发者能修改仓库中的基线，要用 CODEOWNERS 评审；漏报没有测量。Qdrant 和 Weaviate 的鉴权规则依据官方文档的摘要〔二手〕。漏洞检查只覆盖清单中的组件，按镜像名称识别，改名的镜像看不到；带构建后缀的版本按基础版本比较，厂商自己修补过的版本会误报；部分范围由 CVE 转换而来，CVSS 4 的分数是上限；OSV 中没有 Dify Sandbox、Dify Plugin Daemon、Ollama 的 Python SDK 和 Triton 的数据。静态检查，线上配置可能与文件不同；行为比对只看得到 ADSS 日志中的事件 |
 | 引入的风险 | **基线把坏行为学成正常。** 建立基线时已经存在的异常会被当作正常。基线太窄时，每次更新提示都会告警。 |
 | 实现难点 | **AI 的行为本来就不固定。** Agent 的工具顺序和访问地址随任务变化，没有稳定模式。部署文件与线上配置会不一致。 |
 | 降低方法 | 基线只管工具、域名和身份，不管顺序。先评审，再固化。模型或提示变更后重新建立 |
@@ -283,14 +292,18 @@ uv run configuration-checks workflow samples/workflow/dify-combined-bad.yml   # 
 
 MVP 能做到：
 
-- 检查 LiteLLM、One API 和 New API 的配置。
-- 识别有公开漏洞或被植入恶意代码的 LiteLLM 版本。版本表是数据文件，写明截止日期；超过 30 天没有更新时提醒。用 `--versions <文件>` 换成自己的表。
+- 检查 LiteLLM、One API、New API、Higress、Portkey 和 agentgateway 的配置。`configuration-checks repository` 会在仓库中自动找到它们。
+- 检查 LiteLLM 和 Higress 的护栏是否真的拦截：只记录、出错放行、没有默认启用、只检查请求，都会报告。
+- 找出没有鉴权的 Portkey 日志控制台。真实的 Portkey 1.15.2 默认启动时，不带凭证就能读到其他人的提示词。
+- 检查中转服务有没有改动内容（`--content`）：发送已知答案的请求，比较命令是否被改写、内容是否被截断、有没有加入隐藏的提示、流式回答是否完整、模型名称是否一致。
+- 识别有公开漏洞或被植入恶意代码的 LiteLLM、Higress、One API 和 New API 版本。版本表是数据文件，写明截止日期；超过 30 天没有更新时提醒。用 `--versions <文件>` 换成自己的表。
 - 找出写在文件中的主密钥、未批准的上游、正文日志、透传和外部回调。
 - 对自己管理的网关在线测试：没有凭证能否访问，调用方能否指定上游。最多发送 5 个小请求，不尝试口令。
 
 ```bash
 uv run configuration-checks model-gateway samples/gateway/litellm-bad.yaml
 uv run configuration-checks model-gateway --probe <自己的网关地址> --token-env <保存令牌的变量名>
+uv run configuration-checks model-gateway --probe <中转地址> --content --token-env <保存令牌的变量名> --model <模型>
 ```
 
 | 项目 | 内容 |
@@ -298,10 +311,10 @@ uv run configuration-checks model-gateway --probe <自己的网关地址> --toke
 | 完整产品的能力 | 检查网关版本、主密钥、上游、日志、透传和管理接口；探测运行中的网关 |
 | 怎样起作用 | 检查。前提：由网关管理员按结果修改配置 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [MDL-12](../chapters/09-model-security.md)：找出通配模型和名称中没有日期或版本编号的模型；只报告，不阻断<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：查 LiteLLM 版本、弱口令和鉴权；不查公网暴露、SSO 和镜像哈希<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：找出写在文件中的密钥；不查虚拟密钥的预算、有效期和模型范围<br>[CLD-37](../chapters/21-cloud-deployment-external-ai.md)：查正文日志、保留期和外部回调；不查 LiteLLM 的调试模式<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：按白名单检查 LiteLLM 的上游；不查另外两种网关的渠道<br>[CLD-39](../chapters/21-cloud-deployment-external-ai.md)：查透传、自带上游和接口文档；不查插件和管理接口 |
+| 部分做到的控制 | [MDL-12](../chapters/09-model-security.md)：找出通配模型和名称中没有日期或版本编号的模型；只报告，不阻断<br>[CLD-35](../chapters/21-cloud-deployment-external-ai.md)：查四种网关的版本、LiteLLM 的弱口令，以及 LiteLLM、Higress 和 agentgateway 的鉴权；不查公网暴露、SSO 和镜像哈希<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：找出写在文件中的密钥；不查虚拟密钥的预算、有效期和模型范围<br>[CLD-37](../chapters/21-cloud-deployment-external-ai.md)：查正文日志、保留期、外部回调、LiteLLM 的调试模式和 Portkey 的日志控制台；不抽查数据库中的记录<br>[CLD-38](../chapters/21-cloud-deployment-external-ai.md)：按白名单检查 LiteLLM 和 Higress 的上游，检测中转有没有改写内容；不查 One API 和 New API 的渠道<br>[CLD-39](../chapters/21-cloud-deployment-external-ai.md)：查透传、自带上游（包括 Portkey 的自定义上游）和接口文档；不查插件和管理接口 |
 | 设计参考 | 项目加固文档和安全公告 |
-| 验证 | 自动化测试；本机网关 |
-| 局限 | 只认识三种网关；其他网关只能在线测试；版本表由人更新，不自动查询公告 |
+| 验证 | 自动化测试；本机网关，包括真实的 Portkey 1.15.2。agentgateway 和 New API 的新规则依据官方文档的摘要，没有打开原文〔二手〕。中转检查只用自己写的假中转测过，**没有**测过真实的中转服务和正在运行的 Higress |
+| 局限 | 只认识六种网关，其中 Portkey 和 agentgateway 不查版本漏洞；其他网关只能在线测试；中转可以只对部分用户或部分请求改动内容，一次检查通过不能证明它可信；模型名称一致也不能证明用的是这个模型；版本表由人更新，不自动查询公告 |
 | 引入的风险 | **审计需要管理权限，自己也接触密钥。** 审计工具读取网关配置，可能看到密钥。在线测试会产生真实调用和费用。 |
 | 实现难点 | **版本和漏洞变化太快。** 网关项目更新频繁，漏洞公告与版本号对不上。同一个选项在开源版和企业版中含义不同。插件让每个部署都不一样。 |
 | 降低方法 | 只读权限运行，输出不写密钥的值。订阅项目的安全公告。公告发布后 72 小时内（建议值）确认是否受影响 |

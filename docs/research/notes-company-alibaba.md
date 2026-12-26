@@ -1,5 +1,7 @@
 # 阿里、蚂蚁：AI 基础设施与 AI 安全能力
 
+> 调研快照，截至 2026-12-26，不再更新。
+
 核对日期：2026-12-26。
 
 **标记**：没有标记 = 我打开了原文或源代码；〔二手〕= 只看到搜索摘要或转述；〔自报〕= 厂商自己的数字；〔推断〕= 我的判断。
@@ -128,7 +130,7 @@ Higress 的公开漏洞：
 
 ### 第 3：接进 Higress 和 Nacos
 - **K08 → Higress**：加 `/v1/chat/completions`，按 Qwen3Guard 的格式回答。Higress 的正则是 `(?mi)^Safety:\s*(Safe|Unsafe|Controversial)\b`（`qwen3guard/guard.go:15`）。测试直接用这条正则检查输出。局限：插件出错时放行，默认只送最后一条消息，所以只是信号，不是边界。
-- **K03 → Nacos**：Nacos 允许改扫描命令的路径。它调用 `<命令> scan <目录> --fail-on-severity high --lenient --format markdown --detailed`，退出码 0 通过，其他拒绝。包装命令接受这些参数并调用 `adss scan` 即可。`adss` 的"转人工"是退出码 1，会变成拒绝，要写明。
+- **K03 → Nacos**：Nacos 允许改扫描命令的路径。它调用 `<命令> scan <目录> --fail-on-severity high --lenient --format markdown --detailed`，退出码 0 通过，其他拒绝。包装命令接受这些参数并调用 `component-trust scan` 即可。`adss` 的"转人工"是退出码 1，会变成拒绝，要写明。
 - 两项都没有和真实的 Higress、Nacos 联调。合并前要做一次。
 
 ### 第 4：Agent 与用户双重授权（扩展 K07 `mcphub`）

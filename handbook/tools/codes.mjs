@@ -9,6 +9,7 @@ export const DASHED = [
   { prefixes: ['AA', 'DA', 'DV', 'GC', 'IO', 'MS', 'OB', 'PC', 'US'], name: '成熟度自评的检查项', source: 'handbook/interactive/maturity-assessment.html', ids: 'items' },
   { prefixes: ['GAI', 'MAE', 'MSF'], name: '公开风险清单的条目', source: 'handbook/tools/frameworks.mjs', ids: 'lists' },
   { prefixes: ['CWE', 'EIP', 'ISA', 'UTF'], name: '外部标准' },
+  { prefixes: ['CP'], name: '内容策略中的规则', source: 'tools/examples/content-policy.yaml' },
   { prefixes: ['XXX'], name: '写作指南中的占位编号' },
 ];
 /** Without a dash, so it is never read as a control. Where `ids` is given, check.mjs checks the number too. The other letters also have other meanings in the code (P95, T1 in a test), so only the source is written down. */
