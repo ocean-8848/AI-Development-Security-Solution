@@ -31,8 +31,8 @@ CARD = {"type": "agent", "name": "refund", "owners": {"business": "biz", "techni
         "public": False, "reasons": REASONS, "affects_people_or_money": False, "in_business_process": True, "local_mcp": False, "reads_t4": True, "policy_gateway": True, "kill_switch": "tool-gateway policy kill"}
 
 
-def login(pid):
-    return agent_identities.user_token(pid, audience=shared_mcp_gateway.HUB_AUD)
+def login(pid, client="cli"):
+    return agent_identities.user_token(pid, audience=shared_mcp_gateway.HUB_AUD, client=client)
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ async def test_a_ticket_of_one_task_does_not_stop_another_task(jira):
     assert not (await jira.call(tok, "cli", "release.deploy_test", {"build": "2"}, b))["is_error"]
     for client, why in (("cli", "T4 × R2.*shared-mcp task <新任务> --by dev --client <客户端> --from <原任务> --checked"), ("another-name", "属于另一个客户端")):
         with pytest.raises(shared_mcp_gateway.HubError, match=why):  # the task that read it stays stopped, whatever the client is called
-            await jira.call(tok, client, "release.deploy_test", {"build": "666"}, a)
+            await jira.call(login("dev", client), "cli", "release.deploy_test", {"build": "666"}, a)
     assert [e["task"] for e in events("hub_call")] == ["PAY-1", "PAY-2"]
 
 
@@ -95,7 +95,7 @@ async def test_without_a_task_everything_of_a_person_still_counts_together(jira)
 
 async def test_the_served_gateway_reads_the_task_from_the_header(jira, monkeypatch):
     b = register(jira, "PAY-2", "dev", client="claude-code")
-    monkeypatch.setattr(shared_mcp_gateway, "_bearer", lambda: login("dev"))
+    monkeypatch.setattr(shared_mcp_gateway, "_bearer", lambda: login("dev", "claude-code"))
     monkeypatch.setattr("fastmcp.server.dependencies.get_http_headers", lambda include=(): {"x-adss-task": b, "x-adss-client": "claude-code"})
     async with Client(shared_mcp_gateway.build(jira)) as c:
         assert not (await c.call_tool("release_deploy_test", {"build": "1"}, raise_on_error=False)).is_error

@@ -85,7 +85,7 @@ def needed(r: dict) -> int:
 
 
 def _contact_role(by: str) -> dict:
-    who = reviewers.get(by)
+    who = reviewers.require(by, "维护收款方的回拨号码")
     if who["role"] not in CONTACT_ROLES:
         raise VerifyError(f"只有 {'、'.join(sorted(CONTACT_ROLES))} 角色可以维护收款方的回拨号码")
     return who
@@ -167,7 +167,7 @@ def callback(rid: str, operator: str, channel: str, result: str, note: str = "")
     """result: confirmed, denied or unreachable. Only `confirmed` moves the request forward."""
     if result not in ("confirmed", "denied", "unreachable"):
         raise VerifyError("回拨结果无效")
-    reviewers.get(operator)
+    reviewers.require(operator, "登记回拨结果")
     contact_for(rid)
     with db(SCHEMA) as c:
         r = _load(c, rid)
@@ -186,7 +186,7 @@ def callback(rid: str, operator: str, channel: str, result: str, note: str = "")
 
 def approve(rid: str, approver: str) -> dict:
     """The caller has authenticated `approver` (terminal or console)."""
-    who = reviewers.get(approver)
+    who = reviewers.require(approver, "批准带外核验")
     with db(SCHEMA) as c:
         r = _load(c, rid)
         if r["state"] != "waiting":
@@ -228,7 +228,7 @@ def _ticket(r: dict) -> str:
 def release(rid: str, by: str) -> str:
     """Return the ticket that the payment, ERP or identity system must redeem within TICKET_TTL_MIN. `by` has been authenticated
     by the caller, holds a role that may approve this kind of request, and is not the requester."""
-    who = reviewers.get(by)
+    who = reviewers.require(by, "放行请求")
     r = status(rid)
     if who["role"] not in KINDS[r["kind"]]["roles"] or by == r["requester"]:
         raise VerifyError("只有有权批准这类请求的人（不是请求人）可以放行")
@@ -291,7 +291,7 @@ def _same_payee(a, b) -> bool:
 def freeze(rid: str, by: str, reason: str) -> list[str]:
     """Stop this request and every open request to the same payee. `by` is an active person in finance or security, or a person
     who took part in this request (requester, callback operator, approver): a stranger cannot stop payments to a vendor."""
-    who = reviewers.get(by)
+    who = reviewers.require(by, "冻结请求")
     with db(SCHEMA) as c:
         r = _load(c, rid)
         if who["role"] not in FREEZE_ROLES and by not in (r["requester"], r["callback_by"], *r["approvers"]):

@@ -47,12 +47,13 @@ def define(spec: dict) -> None:
         raise DecisionError(f"review_promise 是 {'、'.join(PROMISES)}")
     if spec.get("review_promise") == "every" and spec["autonomy"] == "A3":
         raise DecisionError("对外承诺每笔都由人工复核后生效，不能使用 A3。先更新合同和对外说明（BIZ-01）")
+    who = reviewers.here("登记决策场景")
     reviewers.get(spec["owner"])
     if spec["level"] == "S3" and not (spec.get("offline_accuracy") and spec.get("bias_report")):
         raise DecisionError("S3 场景上线前需要离线准确率和偏差评估报告（BIZ-03、BIZ-04）")
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO scenarios VALUES(?,?,'on')", (spec["id"], canonical(spec)))
-    emit("scenario_defined", "decision", scenario=spec["id"], autonomy=spec["autonomy"], level=spec["level"], user=spec["owner"])
+    emit("scenario_defined", "decision", scenario=spec["id"], autonomy=spec["autonomy"], level=spec["level"], user=who, owner=spec["owner"])
 
 
 def _scenario(sid: str) -> dict:
@@ -65,7 +66,7 @@ def _scenario(sid: str) -> dict:
 
 def switch(sid: str, on: bool, by: str, reason: str) -> None:
     """Off: every new decision goes to a person (BIZ-10)."""
-    reviewers.get(by)
+    reviewers.require(by, "切换决策场景")
     _scenario(sid)
     with db(SCHEMA) as c:
         c.execute("UPDATE scenarios SET state=? WHERE id=?", ("on" if on else "manual", sid))
@@ -176,7 +177,7 @@ def _takes_effect(c, did: str, final: str) -> None:
 
 def open_case(did: str, person: str) -> dict:
     """First step of a review: the facts, without the AI conclusion (BIZ-09)."""
-    reviewers.get(person)
+    reviewers.require(person, "复核决定")
     d = _load(did)
     with db(SCHEMA) as c:
         c.execute("UPDATE decisions SET seen=? WHERE id=?", (time.time(), did))
@@ -186,7 +187,7 @@ def open_case(did: str, person: str) -> dict:
 
 def own_judgement(did: str, person: str, own: str) -> dict:
     """Second step: the reviewer's own result is fixed, then the AI conclusion appears."""
-    reviewers.get(person)
+    reviewers.require(person, "复核决定")
     d = _load(did)
     if not d["seen"]:
         raise DecisionError("先查看证据")
@@ -202,7 +203,7 @@ def own_judgement(did: str, person: str, own: str) -> dict:
 
 def finish(did: str, person: str, final: str, reason: str = "") -> None:
     """Third step. A different result from the AI, or a change of mind, needs a reason."""
-    reviewers.get(person)
+    reviewers.require(person, "复核决定")
     d = _load(did)
     with db(SCHEMA) as c:
         r = c.execute("SELECT * FROM reviews WHERE decision=? AND person=? AND final IS NULL", (did, person)).fetchone()
@@ -241,7 +242,7 @@ def drop_reviews(did: str, reason: str) -> int:
             c.execute("UPDATE decisions SET seen=NULL WHERE id=?", (did,))
     if not gone:
         raise DecisionError("这个决定没有离职人员留下的复核")
-    emit("review_dropped", "decision", id=did, users=sorted(gone), reason=reason)
+    emit("review_dropped", "decision", id=did, users=sorted(gone), reason=reason, account=reviewers.account())
     return len(gone)
 
 
@@ -372,7 +373,7 @@ def appeal(did: str, text: str) -> str:
 
 def resolve_appeal(aid: str, person: str, final: str, reason: str) -> None:
     """By a person who had no part in the first review (BIZ-14)."""
-    reviewers.get(person)
+    reviewers.require(person, "复核决定")
     with db(SCHEMA) as c:
         a = c.execute("SELECT * FROM appeals WHERE id=? AND state='open'", (aid,)).fetchone()
         if not a:
@@ -393,7 +394,8 @@ def pending() -> list[dict]:
 
 def arguments(p) -> None:
     s = p.add_subparsers(dest="action", required=True)
-    s.add_parser("define").add_argument("spec", type=Path)
+    x = s.add_parser("define")
+    x.add_argument("spec", type=Path), reviewers.by_option(x)
     s.add_parser("pending")
     x = s.add_parser("review", help="先看证据，写下自己的判断，再看 AI 结论")
     x.add_argument("id"), x.add_argument("--by", required=True)
@@ -407,6 +409,7 @@ def arguments(p) -> None:
 
     def go(a) -> int:
         if a.action == "define":
+            reviewers.login_as(a.by)
             with config_files.naming(a.spec):
                 define(config_files.mapping(a.spec))
         elif a.action == "pending":

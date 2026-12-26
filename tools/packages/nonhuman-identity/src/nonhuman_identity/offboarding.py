@@ -31,6 +31,7 @@ class OffboardingError(ValueError):
 
 def add_task(task: str, agent: str, owner: str, schedule: str) -> None:
     """Register a scheduled task. The scheduler asks may_run() before each run."""
+    who = reviewers.here("登记定时任务")
     reviewers.get(owner)
     if agent not in {x["id"] for x in agent_identities.listing()}:
         raise OffboardingError(f"任务要绑定一个已登记的身份：{agent}")
@@ -38,7 +39,7 @@ def add_task(task: str, agent: str, owner: str, schedule: str) -> None:
         if c.execute("SELECT 1 FROM scheduled_tasks WHERE id=?", (task,)).fetchone():
             raise OffboardingError(f"任务已登记：{task}")
         c.execute("INSERT INTO scheduled_tasks VALUES(?,?,?,?,'active')", (task, agent, owner, schedule))
-    emit("task_registered", "offboarding", task=task, agent=agent, owner=owner, schedule=schedule)
+    emit("task_registered", "offboarding", task=task, agent=agent, owner=owner, schedule=schedule, user=who)
 
 
 def may_run(task: str) -> dict:
@@ -165,7 +166,7 @@ def stop(kind: str, item: str, by: str, reason: str) -> None:
     else:
         with db(SCHEMA) as c:
             c.execute("UPDATE scheduled_tasks SET state='stopped' WHERE id=?", (item,))
-        emit("task_stopped", "offboarding", task=item, reason=reason)
+        emit("task_stopped", "offboarding", task=item, reason=reason, user=by)
 
 
 def exempt(kind: str, item: str, by: str, days: int, reason: str) -> None:
@@ -177,6 +178,7 @@ def arguments(p) -> None:
     s.add_parser("list", help="列出某人名下的每一项和状态；有未核销的项时返回 1").add_argument("person")
     x = s.add_parser("add-task", help="登记定时任务")
     x.add_argument("task"), x.add_argument("--agent", required=True), x.add_argument("--owner", required=True), x.add_argument("--schedule", required=True)
+    reviewers.by_option(x)
     s.add_parser("may-run", help="调度器在每次运行前调用；不能运行时返回 2").add_argument("task")
     for n, h in (("transfer", "移交"), ("stop", "停用"), ("exempt", "批准限时的例外")):
         x = s.add_parser(n, help=h)
@@ -202,6 +204,7 @@ def arguments(p) -> None:
                 print(f"没有核对：{'；'.join(gaps)}。在 tools/ 目录运行 uv sync 装齐后再查一次")
             return 1 if left or gaps else 0
         if a.action == "add-task":
+            reviewers.login_as(a.by)
             add_task(a.task, a.agent, a.owner, a.schedule)
         elif a.action == "may-run":
             try:

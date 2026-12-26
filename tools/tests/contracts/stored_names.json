@@ -396,6 +396,10 @@
    "secrets"
   ],
   [
+   "kill",
+   "gate"
+  ],
+  [
    "knowledge_shift",
    "decision"
   ],
@@ -541,6 +545,10 @@
   ],
   [
    "rag_ingest",
+   "rag"
+  ],
+  [
+   "rag_members",
    "rag"
   ],
   [

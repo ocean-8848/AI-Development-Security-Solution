@@ -74,6 +74,16 @@ def chat_answer(message):
     return m.get("content") or "", calls
 
 
+def rest_of(message):
+    """What an answer holds besides its text and its calls, such as thinking. ADSS reads it and says in its log which fields it does not know."""
+    return {k: v for k, v in as_dict(message).items() if k not in ("content", "tool_calls", "function_call") and v not in (None, "", [], {})}
+
+
+def add_up(have, new):
+    """One field of a stream that arrives in pieces."""
+    return have + new if type(have) is type(new) and isinstance(new, (str, list)) else [have, new] if have not in (None, "", []) else new
+
+
 def frames(buffer):
     """Whole SSE frames, and the bytes of the frame that is not complete yet."""
     buffer = buffer.replace(b"\r\n", b"\n")
@@ -199,7 +209,8 @@ class Tap(CustomLogger):
         if kind == "chat":
             got = [chat_answer(c.get("message")) for c in d.get("choices") or []]
             text, calls = "".join(t for t, _ in got), [c for _, cs in got for c in cs]
-            answer = {"choices": [{"message": {"content": text, "tool_calls": calls}}]}
+            answer = {"choices": [{"message": rest_of((d.get("choices") or [{}])[0].get("message")) | {"content": text, "tool_calls": calls}},
+                                  *({"message": rest_of(c.get("message"))} for c in (d.get("choices") or [])[1:])]}
         elif kind == "messages":
             blocks = d.get("content") or []
             text, calls = "".join(b.get("text") or "" for b in blocks if b.get("type") == "text"), [b for b in blocks if b.get("type") == "tool_use"]
@@ -244,7 +255,7 @@ class Tap(CustomLogger):
     # Each of the three: text goes on at once. From the first tool call on, everything is held until the answer is complete and judged.
 
     async def _chat(self, who, stream, data):
-        held, text, shown, calls, order, rid = [], "", "", {}, [], ""
+        held, text, shown, calls, order, rid, rest = [], "", "", {}, [], "", {}
         async for chunk in stream:
             d = as_dict(chunk)
             rid = rid or d.get("id")
@@ -263,12 +274,15 @@ class Tap(CustomLogger):
                     calls[k]["function"]["name"] += f.get("name") or ""
                     calls[k]["function"]["arguments"] += f.get("arguments") or ""
                 text += delta.get("content") or ""
+                for k, v in rest_of(delta).items():
+                    if k != "role":
+                        rest[k] = add_up(rest.get(k), v)
             if calls:
                 held.append(chunk)
             else:
                 shown = text
                 yield chunk
-        rec = self._record(data, who, {"choices": [{"message": {"content": text, "tool_calls": [calls[k] for k in order]}}]}, rid)
+        rec = self._record(data, who, {"choices": [{"message": rest | {"content": text, "tool_calls": [calls[k] for k in order]}}]}, rid)
         if not calls:
             self._store(rec)
             return
@@ -310,6 +324,9 @@ class Tap(CustomLogger):
                     delta = d.get("delta") or {}
                     if delta.get("type") == "text_delta":
                         blocks[i]["text"] = (blocks[i].get("text") or "") + (delta.get("text") or "")
+                    for k, v in delta.items():  # thinking, and what a later version adds
+                        if k not in ("type", "text", "partial_json", "signature", "citation"):
+                            blocks[i][k] = add_up(blocks[i].get(k), v)
                     blocks[i]["_json"] += delta.get("partial_json") or ""
                 elif t == "message_delta":
                     end = d

@@ -378,7 +378,7 @@ const CASES = [
   ['04 代码和根目录 README 中拼错的前缀', () => { add(GUARD, '\n# ZZZ-01\n'); add(MAP, '\n见 ZZZ-02。\n'); }, ['tools/packages/content-protection/src/content_protection/content_guard.py 引用 ZZZ-01', 'README.md 引用 ZZZ-02'], { raw: true }],
   ['04 已登记的编号体系中没有的编号', () => add(C02, '\n见 MR-99、TH-99、GC-99、ML9 和 SEV9。\n'), ['引用不存在的风险 MR-99', '引用不存在的威胁 TH-99', '引用不存在的成熟度自评的检查项 GC-99', '引用不存在的成熟度等级 ML9', '引用不存在的事件等级 SEV9'], { raw: true }],
   ['04 登记的编号体系读不出来源', () => put(C01, text(C01).replace(/^\| (TH-\d\d) \|/gm, '| **$1** |')), '威胁的编号（第 01 章的威胁表）：只读到 0 项', { raw: true }],
-  ['04 控制的前缀又登记为别的编号', () => swap(H + 'codes.mjs', "['CWE', 'ISA', 'UTF']", "['CWE', 'ISA', 'UTF', 'DEV']"), '前缀 DEV 既是控制，又登记为外部标准', { raw: true }],
+  ['04 控制的前缀又登记为别的编号', () => swap(H + 'codes.mjs', "['CWE', 'EIP', 'ISA', 'UTF']", "['CWE', 'ISA', 'UTF', 'DEV']"), '前缀 DEV 既是控制，又登记为外部标准', { raw: true }],
   ['04 已登记的编号可以写', () => add(C02, '\nTH-03、MR-01、UC-00、ML2、SEV1、CWE-89、UTF-16、GPT-5.2、SHA-256、CVE-2026-12345。\n'), null],
 
   ['01 定义行先写证据后写理由', () => { const l = line(C11, '- **SCM-01**'), [, a, why, proof] = l.match(/^(.*?)理由：(.*?)证据：(.*)\n$/); swap(C11, l, `${a}证据：${proof}理由：${why}\n`); }, [/SCM-01 的定义行不合格式："证据："写在了"理由："之前\n    位置：handbook\/chapters\/11-ai-supply-chain\.md:\d+/, 'sync.mjs 不能派生：'], { raw: true }],

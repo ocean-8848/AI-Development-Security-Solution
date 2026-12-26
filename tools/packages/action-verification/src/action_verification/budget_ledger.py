@@ -17,13 +17,12 @@ CREATE TABLE IF NOT EXISTS spend_orders(id TEXT PRIMARY KEY, gid TEXT, ref TEXT,
 '''
 
 
-def finance(by):
-    if reviewers.get(by)['role'] != 'finance':
-        raise ValueError('需要财务角色')
+def _finance(by):
+    reviewers.require(by, '管理支出预算', 'finance')
 
 
 def grant(by, agent, payee, account, unit, ceiling, per_order, expires):
-    finance(by)
+    _finance(by)
     out_of_band.payee_key(payee)
     if not all(type(x) is int for x in (ceiling, per_order, expires)) or not (
             0 < per_order <= ceiling <= 10**15 and time.time() < expires < 2**63):
@@ -98,7 +97,7 @@ def submit(rid, ticket, token):
 
 
 def revoke(gid, by):
-    finance(by)
+    _finance(by)
     with db(SCHEMA) as c:
         _get(c,gid)
         c.execute('UPDATE spend_grants SET revoked=1 WHERE id=?',(gid,))
@@ -108,7 +107,7 @@ def revoke(gid, by):
 
 
 def reconcile(rid, result, by, receipt):
-    finance(by)
+    _finance(by)
     if result not in ('failed','settled','delivered') or not re.fullmatch('[a-zA-Z0-9._-]{1,96}',receipt):
         raise ValueError('无效回执')
     column, needed = ('delivery','settled') if result=='delivered' else ('settlement','pending')
@@ -147,7 +146,7 @@ def run(a):
         identities()  # says that the tool is absent before it asks for a token
         print(reserve(a.gid,a.ref,a.amount,a.trust,getpass('代理令牌：'),a.by))
     elif a.op=='submit':
-        finance(a.by)
+        _finance(a.by)
         identities()
         submit(a.rid,getpass('一次性凭据：'),getpass('代理令牌：'))
     elif a.op=='revoke':
@@ -155,6 +154,6 @@ def run(a):
     elif a.op=='reconcile':
         reconcile(a.rid,a.result,a.by,a.receipt)
     else:
-        finance(a.by)
+        _finance(a.by)
         print(json.dumps(report(a.gid),ensure_ascii=False,indent=2))
     return 0

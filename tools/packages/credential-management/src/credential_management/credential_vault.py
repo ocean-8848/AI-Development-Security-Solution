@@ -47,6 +47,7 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
     """
     if not REF.fullmatch(f"vault://{name}") or not value:
         raise SecretError("名称或值无效")
+    who = reviewers.here("保存密钥")
     if bad := set(meta) - META:
         raise SecretError(f"未知字段：{sorted(bad)}")
     nonce, now, fp = secrets.token_bytes(12), time.time(), hmac.new(derive("vault-fp"), value.encode(), "sha256").hexdigest()
@@ -69,7 +70,7 @@ def put(name: str, value: str, allow: list[str], max_age_days: int = 90, tenant:
             stop_reasons.clear("secret", name)  # this is another value; the reasons were about the old one
         c.execute("INSERT OR REPLACE INTO vault_meta VALUES(?,?,?,?,?)",
                   (name, fp, tenant, m["created"] if m else now, json.dumps(was | meta, ensure_ascii=False)))
-    emit("secret_rotated" if rotated else "secret_stored", "secrets", name=name, agents=allow, tenant=tenant)
+    emit("secret_rotated" if rotated else "secret_stored", "secrets", name=name, agents=allow, tenant=tenant, user=who)
 
 
 def _retire(c, row, fp: str, state: str, until: float, upstream: str) -> None:
@@ -79,6 +80,7 @@ def _retire(c, row, fp: str, state: str, until: float, upstream: str) -> None:
 
 def rollback(name: str) -> None:
     """The new value does not work: go back to the last one. A value that leaked never comes back."""
+    who = reviewers.here("恢复旧值")
     with db(SCHEMA) as c:
         o = c.execute("SELECT * FROM vault_old WHERE name=? AND state='grace' AND until>? ORDER BY retired DESC LIMIT 1", (name, time.time())).fetchone()
         cur = c.execute("SELECT * FROM vault WHERE name=? AND state='active'", (name,)).fetchone()
@@ -90,17 +92,18 @@ def rollback(name: str) -> None:
         c.execute("UPDATE vault SET box=? WHERE name=?", (o["box"], name))
         c.execute("UPDATE vault_meta SET fp=?, meta=? WHERE name=?", (o["fp"], json.dumps(meta | {"upstream": o["upstream"]}, ensure_ascii=False), name))
         c.execute("DELETE FROM vault_old WHERE id=?", (o["id"],))
-    emit("secret_rolled_back", "secrets", name=name)
+    emit("secret_rolled_back", "secrets", name=name, user=who)
 
 
 def confirm_revoked(old_id: str) -> None:
     """A person revoked the old value at the provider. Only then is the rotation finished (IAM-10)."""
+    who = reviewers.here("确认旧值已吊销")
     with db(SCHEMA) as c:
         r = c.execute("SELECT name FROM vault_old WHERE id=?", (old_id,)).fetchone()
         if not r:
             raise SecretError("没有这个旧版本")
         c.execute("DELETE FROM vault_old WHERE id=?", (old_id,))
-    emit("secret_revoked_upstream", "secrets", name=r["name"], old=old_id)
+    emit("secret_revoked_upstream", "secrets", name=r["name"], old=old_id, user=who)
 
 
 def retired() -> list[dict]:
@@ -112,13 +115,14 @@ def purge_tenant(tenant: str) -> int:
     """The customer left or took the key back."""
     if not tenant:
         raise SecretError("需要客户编号")
+    who = reviewers.here("删除客户的密钥", "security", "admin")
     with db(SCHEMA) as c:
         names = [r[0] for r in c.execute("SELECT name FROM vault_meta WHERE tenant=?", (tenant,))]
         for n in names:
             for t in ("vault", "vault_meta", "vault_old", "leases"):
                 c.execute(f"DELETE FROM {t} WHERE name=?", (n,))
             stop_reasons.clear("secret", n)
-    emit("secret_tenant_purged", "secrets", tenant=tenant, names=names)
+    emit("secret_tenant_purged", "secrets", tenant=tenant, names=names, user=who)
     return len(names)
 
 
@@ -162,7 +166,7 @@ def disable(name: str, reason: str, case: str = "") -> list[str]:
         c.execute("UPDATE vault SET state='disabled' WHERE name=?", (name,))
         c.execute("UPDATE leases SET state='revoked' WHERE name=?", (name,))
         users = [r[0] for r in c.execute("SELECT DISTINCT agent FROM leases WHERE name=? AND until>?", (name, time.time() - 86400))]
-    emit("secret_disabled", "secrets", name=name, reason=reason, agents=users)
+    emit("secret_disabled", "secrets", name=name, reason=reason, agents=users, case=case, account=reviewers.account())
     return users
 
 
@@ -187,9 +191,10 @@ def enable(name: str, by: str, case: str = "") -> list[str]:
 
 def change_owner(name: str, owner: str) -> None:
     """Use offboarding.transfer, which checks who may do this. The value stays: replace it with put()."""
+    who = reviewers.here("移交密钥")
     with db(SCHEMA) as c:
         c.execute("UPDATE vault_meta SET meta=json_set(meta, '$.owner', ?) WHERE name=?", (owner, name))
-    emit("secret_owner_changed", "secrets", name=name, owner=owner)
+    emit("secret_owner_changed", "secrets", name=name, owner=owner, user=who)
 
 
 def listing() -> list[dict]:

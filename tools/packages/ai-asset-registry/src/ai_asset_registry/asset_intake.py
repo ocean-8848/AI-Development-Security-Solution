@@ -512,7 +512,7 @@ def close_risk(rid: str, reason: str) -> None:
     risk(rid)
     with db(SCHEMA) as c:
         c.execute("UPDATE risks SET state='closed' WHERE id=?", (rid,))
-    emit("risk_closed", "assets", id=rid, reason=reason)
+    emit("risk_closed", "assets", id=rid, reason=reason, account=reviewers.account())
 
 
 def _sign(c, a: dict, r: dict, person: str) -> None:

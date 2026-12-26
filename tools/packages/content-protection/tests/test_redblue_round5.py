@@ -67,5 +67,5 @@ def test_many_lt_signs_and_large_files_stay_linear():
         data = _docx(b'<w:document xmlns:w="urn:w"><w:body>' + b"<w:p><w:r><w:t>hello world</w:t></w:r></w:p>" * n + b"</w:body></w:document>")
         assert data_classification.office_text(data).count("hello world") == n
         return lambda: data_classification.office_text(data)
-    assert_linear(signs, 10_000_000)
+    assert_linear(signs, 10_000_000, stops_early=True)  # the parser ends at the second sign
     assert_linear(paragraphs, 200_000)

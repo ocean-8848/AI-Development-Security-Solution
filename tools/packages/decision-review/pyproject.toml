@@ -17,7 +17,7 @@ decision-review = "decision_review.cli:main"
 core-task = "定义一类需要人工复核的决定"
 people = true  # the check registers the people of the examples first
 steps = [
-  { run = ["define", "{tools}/examples/decision.yaml"] },
+  { run = ["define", "{tools}/examples/decision.yaml", "--by", "own"], passphrase = 1 },
   { run = ["pending"], says = "没有待复核的决定" },
 ]
 

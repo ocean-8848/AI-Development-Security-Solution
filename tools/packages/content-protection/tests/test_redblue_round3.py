@@ -71,7 +71,7 @@ def test_docx_with_many_lt_signs_is_linear(tmp_path):
         p.write_bytes(_docx("<" * n))
         assert len(p.read_bytes()) < 50_000 and data_classification.extract(p) is None
         return lambda: data_classification.extract(p)
-    assert_linear(run, 10_000_000)
+    assert_linear(run, 10_000_000, stops_early=True)  # the parser ends at the second sign
 
 
 def test_large_valid_docx_is_linear():

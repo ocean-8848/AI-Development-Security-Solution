@@ -62,7 +62,7 @@ def gw(monkeypatch):
         calls.append((json, headers))
         if json["model"] in state["fail"]:
             return httpx2.Response(500)
-        msg = {"role": "assistant", "content": state["text"], **({"tool_calls": state["tools"]} if state.get("tools") else {})}
+        msg = {"role": "assistant", "content": state["text"], **({"tool_calls": state["tools"]} if state.get("tools") else {}), **state.get("more", {})}
         returned = {"model": state["returns"]} if "returns" in state else {}
         return httpx2.Response(200, json={**returned, "choices": [{"message": msg, "finish_reason": "stop", "logprobs": {}}],
                                           "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10}})

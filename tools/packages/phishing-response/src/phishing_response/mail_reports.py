@@ -163,7 +163,7 @@ def report(raw: bytes, reporter: str, cfg: dict, llm: str = "off") -> dict:
 
 
 def close(rid: str, by: str, verdict: str) -> None:
-    reviewers.get(by)
+    reviewers.require(by, "关闭上报")
     if verdict not in ("malicious", "benign"):
         raise ValueError("结论是 malicious 或 benign")
     with db(SCHEMA) as c:
@@ -186,6 +186,7 @@ def _drill_of(mark: str, reporter: str) -> str | None:
 
 def drill(template: dict, targets: list[str], out: Path, sender: str) -> str:
     """Write one .eml per person. Nothing is sent: the mail team does that, after approval."""
+    who = reviewers.here("生成钓鱼演练")
     did = new_id("DRILL")
     out.mkdir(parents=True, exist_ok=True)
     with db(SCHEMA) as c:
@@ -197,7 +198,7 @@ def drill(template: dict, targets: list[str], out: Path, sender: str) -> str:
             m.set_content(template["body"].replace("{name}", p["name"]).replace("{link}", f"http://127.0.0.1:8799/drill/{_mark(did, t)}"))
             (out / f"{did}-{t}.eml").write_bytes(m.as_bytes())
             c.execute("INSERT INTO drill_people VALUES(?,?,NULL,NULL)", (did, t))
-    emit("drill_created", "phish", id=did, people=len(targets))
+    emit("drill_created", "phish", id=did, people=len(targets), user=who)
     return did
 
 
@@ -239,6 +240,7 @@ def arguments(p) -> None:
     x.add_argument("--to", action="append", required=True)
     x.add_argument("--out", type=Path, required=True)
     x.add_argument("--sender", required=True)
+    reviewers.by_option(x)
     s.add_parser("metrics").add_argument("drill")
 
     def go(a) -> int:
@@ -252,6 +254,7 @@ def arguments(p) -> None:
             reviewers.login(a.by)
             close(a.id, a.by, a.verdict)
         elif a.action == "drill":
+            reviewers.login_as(a.by)
             print(drill(config_files.mapping(a.template), a.to, a.out, a.sender), "已生成邮件文件，没有发送")
         else:
             print(json.dumps(metrics(a.drill), ensure_ascii=False, indent=2))

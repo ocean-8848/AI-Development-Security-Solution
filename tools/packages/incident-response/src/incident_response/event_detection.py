@@ -382,6 +382,7 @@ def revision(aid: str) -> tuple[str, str, int]:
 
 
 def record_verdict(aid: str, verdict: str, person: str) -> None:
+    reviewers.require(person, "写告警的结论")
     with joined(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO alert_verdicts VALUES(?,?,?,?)", (aid, verdict, person, time.time()))
 
@@ -395,6 +396,7 @@ def responded(aid: str, case: str, by: str, failed: int, todo: int, first: bool 
     """The only way in which a containment case (K17) changes an alert. Only a case without failed and without open steps makes it "handled",
     and only when every affected asset is settled.
     A later step of the case (first=False) changes nothing when a person closed the alert or new events opened it again."""
+    reviewers.require(by, "改变告警的状态")
     new = "partial" if failed else "waiting" if todo or owed(aid) else "handled"
     with db(SCHEMA) as c:
         old = c.execute("SELECT state, note FROM alerts WHERE id=?", (aid,)).fetchone()

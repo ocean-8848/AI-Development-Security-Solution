@@ -180,6 +180,8 @@ def test_a_second_owner_is_seen():
 def test_a_step_that_belongs_to_the_transaction_of_its_caller_refuses_to_run_alone():
     from action_verification import out_of_band
     from incident_response import event_detection
+    from tool_testing.people import seed
+    seed("sec", "sec", "security", "1", "correct horse battery")  # a verdict asks who first
     for step in (lambda: out_of_band.redeem_for_budget("OOB-1.x", {"grant": "BUD-1"}), lambda: out_of_band.cancel_for_budget(["OOB-1"]),
                  lambda: event_detection.revision("AL-1"), lambda: event_detection.record_verdict("AL-1", "benign", "sec"), lambda: event_detection.reopen("AL-1", "note")):
         with pytest.raises(RuntimeError, match="事务"):

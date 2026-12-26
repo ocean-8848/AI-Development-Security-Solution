@@ -323,13 +323,13 @@ def lower(rule: str, reason: str) -> None:
     with db(SCHEMA) as c:
         if not c.execute("UPDATE triage_levels SET level='suggest' WHERE rule=? AND level='auto'", (rule,)).rowcount:
             raise ValueError(f"{rule} 没有在自动关闭告警")
-    emit("triage_level", "triage", rule=rule, level="suggest", reason=reason)
+    emit("triage_level", "triage", rule=rule, level="suggest", reason=reason, account=reviewers.account())
 
 
 def set_level(rule: str, level: str, person: str, cfg: dict | None = None) -> None:
     """One step up at a time. Going down needs nothing."""
     cfg = cfg or load()
-    if reviewers.get(person)["role"] not in ALLOWING_ROLES:
+    if reviewers.require(person, "改变自主级别")["role"] not in ALLOWING_ROLES:
         raise ValueError("只有安全人员可以改变自主级别")
     if rule not in cfg["guides"]:
         raise ValueError("这类告警没有处理指南")
@@ -421,7 +421,7 @@ def unchecked(cfg: dict, now: float | None = None) -> int:
 
 def review(aid: str, person: str, verdict: str, note: str) -> bool:
     """A person checks an alert that was closed without one. Returns True for a miss: the alert opens again and the rule goes back to suggestions."""
-    if reviewers.get(person)["role"] not in ("security", "reviewer"):
+    if reviewers.require(person, "抽查告警")["role"] not in ("security", "reviewer"):
         raise ValueError("只有安全或评审人员可以抽查")
     if verdict not in ("benign", "malicious") or not note.strip():
         raise ValueError("结论是 benign 或 malicious，并写明依据")

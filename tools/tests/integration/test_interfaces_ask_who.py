@@ -60,7 +60,7 @@ IN_A_ROLE = {
     "content-protection intent timeline": lambda who: reviewers.two_people(who, "sec", "x", "x", "x", "security", "admin"),
     "content-protection retrieval release": lambda who: retrieval_access.release("x", who),
     "content-protection retrieval release-batch": lambda who: retrieval_access.release_batch("x", who, ["x"]),
-    "credential-management secrets enable": lambda who: credential_vault.enable("x", who),
+    "credential-management enable": lambda who: credential_vault.enable("x", who),
     "incident-response containment done": lambda who: containment.finish("x", 1, who, "x"),
     "incident-response containment run": lambda who: containment.run("contain-agent", {"agent": "x"}, who),
     "incident-response containment start": lambda who: containment.respond("x", who),
@@ -83,6 +83,10 @@ IN_A_ROLE = {
 }
 # Commands with such an argument that need no leave, or that another list covers
 OTHERS = {
+    # The function takes no name: it asks who logged in in this process, see tests/architecture/test_writes_ask_who.py
+    **{x: "reviewers.here()" for x in ("content-protection sensitive-data register", "content-protection sensitive-data register-table", "content-protection retrieval load", "credential-management put",
+       "credential-management rollback", "credential-management confirm-revocation", "credential-management purge-tenant", "decision-review define",
+       "nonhuman-identity agent create", "nonhuman-identity offboarding add-task", "phishing-response drill")},
     "action-verification request": "anybody asks, somebody else approves", "action-verification budget reserve": "an agent asks, within what was granted",
     "action-verification budget submit": "with the token of the reservation", "action-verification budget report": "reads",
     "ai-asset-registry add": "a declaration, a person approves it", "content-protection retrieval search": "reads with the rights of this person",
@@ -129,3 +133,4 @@ def test_every_command_that_asks_who_is_in_a_list():
         walk(commands.parser(program), program)
     listed = ANYBODY.keys() | IN_A_ROLE.keys() | OTHERS.keys()
     assert not found - listed, "a new command: put the function behind it in a list"
+    assert not OTHERS.keys() - found, "a command that is gone"

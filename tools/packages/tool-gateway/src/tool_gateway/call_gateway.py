@@ -745,7 +745,6 @@ def command(a) -> int:
         return 1 if high < a.min else 0
     elif a.action == "kill":
         state.kill(a.agent, a.reason)
-        audit.write(event="kill", agent=a.agent, reason=a.reason)
         print(f"已下达停止命令：{a.agent}", flush=True)
         return _confirm(state, audit, a.agent)
     elif a.action == "stop-status":

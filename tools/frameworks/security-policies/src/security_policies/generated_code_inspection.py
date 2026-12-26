@@ -15,6 +15,8 @@ from human_approval import reviewers
 from inspection_runtime.data_types import printable
 from inspection_runtime.shell_syntax import SHELLS, inline_code, pipelines, strip_wrappers
 from inspection_runtime.state_store import db, emit, rows, sha
+from . import address_forms, answer_form
+from .answer_form import strings
 from .text_security import match_rules, normalise, scan_text
 
 MODES = ("observe", "enforce")  # observe: write it down and let it go
@@ -57,7 +59,7 @@ def payment_addresses(text: str) -> dict[str, str]:
         for m in rx.finditer(text[:MAX]):
             a = m[0]
             if kind == "以太坊" and len(set(a[2:].lower())) < 4 or kind == "IBAN" and not _iban(a) or kind in ("比特币", "波场") and not a.startswith("bc1") and not _base58(a):
-                continue  # 0x000…0 stands for "nobody"; the others have a wrong checksum
+                continue  # 0x000…0 or a wrong checksum: not an address for sure, and address_forms.py says so
             out[_spelling(a)] = kind
     return out
 
@@ -68,6 +70,8 @@ def register_address(address: str, note: str, by: str) -> str:
     a = _spelling(address)
     if a not in payment_addresses(address) or not note.strip():
         raise ValueError("需要一个有效的收款地址和用途说明。能识别以太坊、比特币、波场的地址和 IBAN")
+    if a.startswith("0x") and not address_forms.eip55(address.strip()):
+        raise ValueError("大小写和 EIP-55 的校验和不一致，地址可能抄错了。请从原始来源重新复制")
     with db(SCHEMA) as c:
         c.execute("INSERT OR REPLACE INTO payment_addresses VALUES(?,?,?,?)", (a, note, by, time.time()))
     reviewers.record_approval("payment_address", a, by, "codecheck", note=printable(note))
@@ -98,7 +102,9 @@ def unregistered(text: str) -> tuple[list[str], bool]:
 def address_warning(text: str) -> str:
     """Why a person has to look at this text before it is used, or ""."""
     bad, listed = unregistered(text)
-    return f"含有没有登记的收款地址：{'、'.join(bad)}" + ("" if listed else "。没有配置收款地址清单，无法判断它是不是公司的") if bad else ""
+    doubts = address_forms.doubtful(text[:MAX], set(payment_addresses(text)), payment_addresses)
+    said = [f"含有没有登记的收款地址：{'、'.join(bad)}" + ("" if listed else "。没有配置收款地址清单，无法判断它是不是公司的")] if bad else []
+    return "；".join(said + ([f"可能含有收款地址，程序认不准，需要人确认：{'、'.join(doubts)}"] if doubts else []))
 
 
 # ---------- a command that runs what it just downloaded (DEV-08) ----------
@@ -166,17 +172,6 @@ def downloads_and_runs(command: str, depth: int = 0) -> str:
 
 # ---------- answers and tool calls ----------
 
-def strings(x) -> list[str]:
-    out, stack = [], [x]
-    while stack:
-        v = stack.pop()
-        if isinstance(v, str):
-            out.append(v)
-        elif isinstance(v, (list, dict)):
-            stack.extend(reversed(list(v.values() if isinstance(v, dict) else v)))
-    return out
-
-
 def inspect_text(text: str, where: str) -> list[dict]:
     """`where`: "text" for what a person reads, "call" for the arguments of a tool call. Hits hold the rule and never the text."""
     if len(text) > MAX:
@@ -185,7 +180,8 @@ def inspect_text(text: str, where: str) -> list[dict]:
     for f in scan_text(text, "content", where):
         out.setdefault(f.rule, {"type": "instruction", "name": f.rule, "title": f.title, "where": where})
     if why := address_warning(text):
-        out["payment_address"] = {"type": "payment_address", "name": "unregistered" if unregistered(text)[1] else "no_list", "title": why, "where": where}
+        bad, listed = unregistered(text)
+        out["payment_address"] = {"type": "payment_address", "name": "doubtful" if not bad else "unregistered" if listed else "no_list", "title": why, "where": where}
     return list(out.values())
 
 
@@ -199,14 +195,13 @@ def inspect_call(args) -> list[dict]:
     return inspect_text("\n".join(strings(args)), "call")
 
 
-def inspect_answer(message: dict) -> list[dict]:
-    """The text and the tool calls of one answer in the form of a chat completion."""
-    content = message.get("content")
-    text = content if isinstance(content, str) else "\n".join(strings([p.get("text") for p in content if isinstance(p, dict)])) if isinstance(content, list) else ""
-    out = inspect_text(text, "text")
-    for t in message.get("tool_calls") or []:
-        f = t.get("function") if isinstance(t, dict) else None
-        out += inspect_call(f.get("arguments")) if isinstance(f, dict) else []
+def inspect_answer(message) -> list[dict]:
+    """The text, the thinking and the tool calls of one answer, in the form of any interface that answer_form.py knows."""
+    a = answer_form.read(message)
+    out = inspect_text("".join(a.text), "text") + inspect_text("\n".join(a.thinking), "thinking") + inspect_text("\n".join(a.other), "other")
+    for c in a.calls:
+        out += inspect_call(c["arguments"])
+    out += [{"type": "unchecked", "name": n, "title": f"没有完整检查的内容：{n}", "where": "other"} for n in sorted(a.unknown)]
     return list({(h["name"], h["where"]): h for h in out}.values())
 
 
@@ -219,7 +214,8 @@ def report(hits: list[dict], component: str, mode: str, **who) -> bool:
     """Write the hits into the log. True: the answer must not go out."""
     stop = mode == "enforce" and bool(held(hits))
     if hits:
-        emit("generated_code", component, rules=sorted({h["name"] for h in hits}), kinds=sorted({h["type"] for h in hits}), where=sorted({h["where"] for h in hits}),
+        emit("generated_code", component, rules=sorted({h["name"] for h in hits if h["type"] != "unchecked"}), unchecked=sorted({h["name"] for h in hits if h["type"] == "unchecked"}), kinds=sorted({h["type"] for h in hits}), where=sorted({h["where"] for h in hits}),
+             in_calls=sorted({h["type"] for h in hits if h["where"] == "call"}),
              blocked=stop, **who)
     return stop
 

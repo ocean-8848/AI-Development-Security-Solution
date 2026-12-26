@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from human_approval import reviewers
 from inspection_runtime.data_types import existing, printable
 from inspection_runtime.state_store import emit
 from . import application_key_audit, credential_vault
@@ -23,13 +24,17 @@ def arguments(p) -> None:
     for k, h in (("asset", "AI 应用"), ("env", "环境：dev、test、prod"), ("owner", "负责人"), ("provider", "提供方"), ("upstream", "提供方控制台中的密钥编号，不是值"),
                  ("revoke", "吊销地址或步骤"), ("cap", "提供方设置的月消费上限")):
         x.add_argument(f"--{k}", help=h)
+    reviewers.by_option(x)
     x = s.add_parser("disable")
     x.add_argument("name")
     x.add_argument("--reason", required=True)
-    s.add_parser("rollback", help="新值不可用时恢复旧值").add_argument("name")
+    x = s.add_parser("rollback", help="新值不可用时恢复旧值")
+    x.add_argument("name"), reviewers.by_option(x)
     s.add_parser("pending-revocations", help="等待在提供方吊销的旧值")
-    s.add_parser("confirm-revocation", help="确认旧值已在提供方吊销").add_argument("id")
-    s.add_parser("purge-tenant", help="删除一个客户的全部密钥").add_argument("tenant")
+    x = s.add_parser("confirm-revocation", help="确认旧值已在提供方吊销")
+    x.add_argument("id"), reviewers.by_option(x)
+    x = s.add_parser("purge-tenant", help="删除一个客户的全部密钥")
+    x.add_argument("tenant"), reviewers.by_option(x)
     s.add_parser("overdue")
     x = s.add_parser("scan")
     x.add_argument("path", type=Path)
@@ -41,6 +46,8 @@ def arguments(p) -> None:
     def run(a) -> int:
         if a.action in application_key_audit.ACTIONS:
             return application_key_audit.ACTIONS[a.action](a)
+        if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant"):
+            reviewers.login_as(a.by)
         if a.action == "put":
             credential_vault.put(a.name, getpass.getpass("密钥的值：") if sys.stdin.isatty() else sys.stdin.read().strip(), a.agent, a.max_age, a.tenant, a.grace * 3600,
                 **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})

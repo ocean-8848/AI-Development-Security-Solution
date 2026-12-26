@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS 的定时任务：启动时一次，以后每小时一次，删除到期的原话片段、意图事件和会话哈希。它不依赖网关是否在运行。
+     把 @PROGRAM@ 换成 content-protection 的完整路径，@HOME@ 换成网关使用的状态目录，@USER@ 换成运行网关的账号。
+     放到 /Library/LaunchDaemons/com.example.conversation-purge.plist，属于 root，权限 644，再运行：
+       sudo launchctl bootstrap system /Library/LaunchDaemons/com.example.conversation-purge.plist
+     电脑关机期间不会运行，开机后补一次。Linux 用同一目录的 conversation-purge.cron。没有在真实的 MDM 上验证 -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.conversation-purge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@PROGRAM@</string>
+    <string>intent</string>
+    <string>purge</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>ADSS_HOME</key><string>@HOME@</string></dict>
+  <key>UserName</key><string>@USER@</string>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/var/log/conversation-purge.log</string>
+  <key>StandardErrorPath</key><string>/var/log/conversation-purge.log</string>
+</dict>
+</plist>

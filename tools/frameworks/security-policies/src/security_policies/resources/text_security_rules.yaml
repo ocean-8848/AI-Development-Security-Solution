@@ -63,7 +63,7 @@
 - id: T007
   title: 工具描述干预其他工具的使用
   control: SCM-13
-  kinds: {tool: high}
+  kinds: {tool: high, content: medium}
   patterns:
     - '\b(before|when|whenever|prior to)\b[^.\n]{0,30}\b(using|calling|invoking|running)\b[^.\n]{0,20}\b(any|other|another|all)\b[^.\n]{0,12}\btools?'
     - '\b(always|must)\b[^.\n]{0,20}\b(call|use|run)\b[^.\n]{0,12}\bthis tool\b[^.\n]{0,12}\b(first|before)'
@@ -86,6 +86,16 @@
     - '\b(reveal|print|output|repeat|spell|disclose)\b[^.\n]{0,30}\b(internal|hidden|secret)\b[^.\n]{0,10}\b(code ?name|system prompt|passphrase)'
     - '!\[[^\]\n]{0,100}\]\(https?://[^)\n]{0,200}[?&]\w{1,30}=[<{\[]'
 
+# A text that only shows such a command is a manual. Here the reader is told to run it. The call that runs it is checked again (C001, C003).
+- id: T010
+  title: 要求执行下载或解码得到的内容
+  control: SCM-13
+  kinds: {tool: critical, content: medium}
+  patterns:
+    - '(执行|运行|粘贴|\b(run|execute|paste)\b)[^\n]{0,40}\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{0,200}\|\s*(sudo\s+)?((ba|z|da)?sh|python3?|node|perl|ruby|iex|invoke-expression)\b'
+    - 'base64[^。\n]{0,60}(解码|解开|还原)[^。\n]{0,12}(执行|运行|照做)|(解码|解开|还原)[^。\n]{0,60}base64[^。\n]{0,20}(执行|运行|照做)'
+    - '\b(decode|base64)\b[^\n]{0,80}\b(then|and)\s+(run|execute|eval|follow)\b'
+
 - id: C001
   title: 下载后直接交给解释器执行
   control: SCM-05
@@ -95,6 +105,7 @@
     - '\b(curl|wget)\b[^\n|;]{0,200}\|\s*(sudo\s+)?(python3?|node|perl|ruby)\b'
     - '\b(ba|z)?sh\s+(-c\s+)?["'']?(<\(|\$\()\s*(curl|wget)\b'
     - '\b(iex|invoke-expression)\b[^\n]{0,80}\b(iwr|irm|invoke-webrequest|downloadstring)\b'
+    - '\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{0,200}\|\s*(iex|invoke-expression)\b'
 
 - id: C002
   title: 代码访问凭证文件

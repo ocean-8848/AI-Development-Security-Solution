@@ -20,7 +20,7 @@ from human_approval import reviewers
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import db, emit, new_id, today
-from security_policies import content_inspection, generated_code_inspection, tool_call_intent
+from security_policies import answer_form, content_inspection, generated_code_inspection, tool_call_intent
 from security_policies.model_pinning import FLOATING, pinned
 from security_policies.redaction import PII, redact_sensitive
 from . import gateway_keys
@@ -129,7 +129,7 @@ def disable_model(model: str, reason: str, case: str = "") -> None:
         old = c.execute("SELECT reason FROM gw_disabled WHERE model=?", (model,)).fetchone()
         stop_reasons.add("model", model, reason, case, before=old and old[0])
         c.execute("INSERT OR REPLACE INTO gw_disabled VALUES(?,?)", (model, reason))
-    emit("model_disabled", "modelgw", model=model, reason=reason)
+    emit("model_disabled", "modelgw", model=model, reason=reason, case=case, account=reviewers.account())
 
 
 def disabled_models() -> set[str]:
@@ -368,6 +368,23 @@ def _guard_output(x, allow: list[str], hits: list[dict]):
     return _walk(x, one)
 
 
+def _thoughts(content) -> list[dict]:
+    return [p for p in content if isinstance(p, dict) and p.get("type") in ("thinking", "reasoning", "redacted_thinking")] if isinstance(content, list) else []
+
+
+def _client_form(raw: dict) -> dict:
+    """The answer as a chat message, whatever form the provider gave its tool calls: the clients of both interfaces get them, and every check reads them.
+    Thinking does not go to the client."""
+    a = answer_form.read(raw)
+    content = raw.get("content")
+    if isinstance(content, list):
+        rest = [p for p in content if isinstance(p, dict) and p.get("type") not in answer_form.CALLS and p not in _thoughts(content)]
+        content = "".join(a.text) if all(p.get("type") == "text" for p in rest) else rest
+    calls = raw.get("tool_calls") if len(a.calls) == len(raw.get("tool_calls") or []) else answer_form.tool_calls(a)
+    calls = [c if not isinstance(c, dict) or c.get("id") else c | {"id": new_id("call")} for c in calls or []]
+    return {"role": raw.get("role", "assistant"), "content": content} | ({"tool_calls": calls} if calls else {})
+
+
 def _session_known(session: str) -> bool:
     with db(SCHEMA) as c:
         return bool(c.execute("SELECT 1 FROM gw_sessions WHERE session=?", (session,)).fetchone())
@@ -523,7 +540,8 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
         out_hits: list[dict] = []
         if not isinstance(msg, dict):
             raise Refused(502, "上游模型返回的格式无效")
-        msg = {k: _guard_output(msg[k], cfg.resource_hosts, out_hits) for k in ("role", "content", "tool_calls") if k in msg}
+        raw = _guard_output(msg, cfg.resource_hosts, out_hits)
+        msg = _client_form(raw)
         if pseudo is not None:  # after the output check: the person's own data coming back is not a leak
             if isinstance(msg.get("content"), str):
                 msg["content"] = pseudo.restore(msg["content"])
@@ -533,7 +551,11 @@ def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str 
                     f["arguments"] = pseudo.restore(f["arguments"])
             log["pseudonyms"] = len(pseudo.back)
         finish = data["choices"][0].get("finish_reason")
-        code, decision = generated_code_inspection.inspect_answer(msg), "allow"
+        # Also what the client does not get, such as thinking: it shows what the model was up to. Text and calls are those with the real values
+        text = msg.get("content")
+        blocks = _thoughts(raw.get("content")) + (text if isinstance(text, list) else [{"type": "text", "text": text}])
+        rest = {k: v for k, v in raw.items() if k not in ("content", "tool_calls", "function_call")}
+        code, decision = generated_code_inspection.inspect_answer(rest | {"content": blocks, "tool_calls": msg.get("tool_calls")}), "allow"
         if generated_code_inspection.report(code, "modelgw", cfg.generated_code, id=rid, session=sid, agent=agent, subject=log["user"]):
             msg, finish, decision = generated_code_inspection.refusal(code), "stop", "withheld"  # the history of the client will hold this text, so the session does too
         log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,

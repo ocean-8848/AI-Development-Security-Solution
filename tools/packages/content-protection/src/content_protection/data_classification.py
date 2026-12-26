@@ -15,6 +15,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from human_approval import reviewers
 from inspection_runtime.data_types import SKIP_DIRS
 from inspection_runtime.local_keys import derive
 from inspection_runtime.state_store import db, emit
@@ -50,6 +51,11 @@ def fingerprints(text: str) -> set[int]:
     return {min(hashes[i:i + WINDOW]) for i in range(len(hashes) - WINDOW + 1)}
 
 
+def _may_replace(what: str) -> str:
+    """More fingerprints find more. To replace or lower what is there needs a person."""
+    return reviewers.here(f"替换已登记的{what}", "security", "admin", "reviewer")
+
+
 def register_text(name: str, text: str, level: str = "L3", kind: str = "document") -> int:
     if level not in ("L2", "L3", "L4"):
         raise DlpError("等级必须是 L2–L4")
@@ -57,7 +63,9 @@ def register_text(name: str, text: str, level: str = "L3", kind: str = "document
     if len(fps) < MIN_HITS:
         raise DlpError("内容太短，无法建立指纹")
     with db(SCHEMA) as c:
-        if old := c.execute("SELECT id FROM fp_docs WHERE name=?", (name,)).fetchone():
+        if old := c.execute("SELECT id, level FROM fp_docs WHERE name=?", (name,)).fetchone():
+            if level < old["level"] or {r[0] for r in c.execute("SELECT hash FROM fp WHERE doc=?", (old["id"],))} != fps:
+                _may_replace("指纹")
             c.execute("DELETE FROM fp WHERE doc=?", (old[0],))
             c.execute("DELETE FROM fp_docs WHERE id=?", (old[0],))
         did = c.execute("INSERT INTO fp_docs(name,level,kind,total) VALUES(?,?,?,?)", (name, level, kind, len(fps))).lastrowid
@@ -114,6 +122,9 @@ def register_table(dataset: str, data: str, primary: str, support: list[str], le
     recs = [(h, dataset, f"{'*' if f == primary else ''}{f}", i, level)
             for i, row in enumerate(reader) for f in (primary, *support) if (h := _cell(row[f] or ""))]
     with db(SCHEMA) as c:
+        old = {tuple(r) for r in c.execute("SELECT hash, field, level FROM edm WHERE dataset=?", (dataset,))}
+        if old - {(h, f, level) for h, _, f, _, level in recs}:
+            _may_replace("数据表")
         c.execute("DELETE FROM edm WHERE dataset=?", (dataset,))
         c.executemany("INSERT OR IGNORE INTO edm VALUES(?,?,?,?,?)", recs)
     emit("dlp_registered", "dlp", dataset=dataset, rows=len({r[3] for r in recs}), level=level)
@@ -304,11 +315,13 @@ def arguments(p) -> None:
     x = s.add_parser("register", help="登记机密文档或代码仓库的指纹")
     x.add_argument("path", type=Path)
     x.add_argument("--level", default="L3")
+    reviewers.by_option(x)
     x = s.add_parser("register-table")
     x.add_argument("csv", type=Path)
     x.add_argument("--primary", required=True)
     x.add_argument("--support", required=True, help="逗号分隔")
     x.add_argument("--level", default="L3")
+    reviewers.by_option(x)
     s.add_parser("check", help="检查准备上传的文件").add_argument("path", type=Path)
     x = s.add_parser("mask", help="生成测试数据")
     x.add_argument("csv", type=Path)
@@ -316,6 +329,8 @@ def arguments(p) -> None:
     x.add_argument("--columns", type=json.loads, required=True)
 
     def run(a) -> int:
+        if a.action in ("register", "register-table"):
+            reviewers.login_as(a.by)
         if a.action == "register":
             if a.path.is_dir():
                 print("已登记 %d 个代码文件，%d 个过短" % register_repo(a.path, a.level))

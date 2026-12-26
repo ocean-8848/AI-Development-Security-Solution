@@ -58,6 +58,7 @@ def _valid(audience: str, scopes) -> None:
 
 def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mode: str = "obo") -> str:
     """Return the client secret. It is shown once and stored as a hash. grants: {audience: [scope, …]}."""
+    who = reviewers.here("签发身份")
     a = assets().get(asset)
     if not (v := assets().validity(a["id"])).ok:
         raise IdentityError(f"不能签发身份：{v.text}（IAM-01）")
@@ -71,7 +72,7 @@ def create(agent: str, asset: str, owner: str, grants: dict[str, list[str]], mod
         if c.execute("SELECT 1 FROM agents WHERE id=?", (agent,)).fetchone():
             raise IdentityError(f"{agent} 已存在；每个 Agent 使用独立身份")
         c.execute("INSERT INTO agents VALUES(?,?,?,?,?,?,'active',?,0)", (agent, a["id"], owner, mode, canonical(grants), sha(secret), time.time()))
-    emit("identity_created", "identity", agent=agent, asset=a["id"], owner=owner, audiences=sorted(grants))
+    emit("identity_created", "identity", agent=agent, asset=a["id"], owner=owner, audiences=sorted(grants), user=who)
     return secret
 
 
@@ -123,11 +124,12 @@ def usable(agent: str) -> None:
         _agent(c, agent)
 
 
-def user_token(person: str, ttl: int = 900, audience: str = "adss-token-exchange") -> str:
-    """Stands in for the company SSO. Issue only after the person has authenticated. audience: the service the person logs in to."""
+def user_token(person: str, ttl: int = 900, audience: str = "adss-token-exchange", client: str = "") -> str:
+    """Stands in for the company SSO. Issue only after the person has authenticated. audience: the service the person logs in to.
+    client: the program that the person logged in with, client_id of RFC 9068."""
     reviewers.get(person)
     now = int(time.time())
-    return jwt.encode({"iss": ISSUER, "sub": person, "aud": audience, "iat": now, "exp": now + min(ttl, MAX_TTL), "typ": "user"},
+    return jwt.encode({"iss": ISSUER, "sub": person, "aud": audience, "iat": now, "exp": now + min(ttl, MAX_TTL), "typ": "user", **({"client_id": client} if client else {})},
                       signing_key(), "EdDSA")
 
 
@@ -211,7 +213,7 @@ def revoke_agent(agent: str, reason: str, case: str = "") -> None:
         stop_reasons.add("identity", agent, reason, case, before="早先吊销，没有记录原因" if old["state"] == "revoked" else None)
         c.execute("UPDATE agents SET state='revoked', epoch=epoch+1, secret_hash='' WHERE id=?", (agent,))
         c.execute("UPDATE jit SET state='cancelled' WHERE agent=? AND state IN ('pending','approved')", (agent,))
-    emit("identity_revoked", "identity", agent=agent, reason=reason)
+    emit("identity_revoked", "identity", agent=agent, reason=reason, case=case, account=reviewers.account())
 
 
 def restore(agent: str, by: str) -> tuple[list[str], str]:
@@ -242,6 +244,7 @@ def end_revocation(agent: str, case: str, by: str) -> tuple[list[str], str]:
 
 def change_owner(agent: str, owner: str) -> str:
     """Use offboarding.transfer, which checks who may do this. Returns a new client secret for an identity in use: the old secret and tokens end."""
+    reviewers.here("移交身份")
     secret = secrets.token_urlsafe(32)
     with db(SCHEMA) as c:
         c.execute("UPDATE agents SET owner=? WHERE id=?", (owner, agent))
@@ -269,7 +272,7 @@ def pending_jit(jid: str) -> dict:
 
 
 def approve_jit(jid: str, approver: str) -> None:
-    who = reviewers.get(approver)
+    who = reviewers.require(approver, "批准临时权限")
     with db(SCHEMA) as c:
         r = pending_jit(jid)
         _valid(r["audience"], [r["scope"]])  # a row from before scopes were checked is not approved
@@ -301,6 +304,7 @@ def arguments(p) -> None:
     x.add_argument("--owner", required=True)
     x.add_argument("--mode", choices=["obo", "service"], default="obo")
     x.add_argument("--grant", action="append", required=True, metavar="受众=范围,范围")
+    reviewers.by_option(x)
     x = s.add_parser("revoke")
     x.add_argument("agent")
     x.add_argument("--reason", required=True)
@@ -321,6 +325,7 @@ def arguments(p) -> None:
 
     def run(a) -> int:
         if a.action == "create":
+            reviewers.login_as(a.by)
             grants = {k: v.split(",") for k, _, v in (g.partition("=") for g in a.grant)}
             print("客户端凭证（只显示一次）：", create(a.agent, a.asset, a.owner, grants, a.mode))
         elif a.action == "revoke":

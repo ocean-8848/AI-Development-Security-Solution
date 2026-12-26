@@ -4,6 +4,7 @@ A norm says what is allowed. A target that is not on its list is a deviation, so
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import shlex
@@ -15,9 +16,10 @@ from pathlib import Path
 from inspection_runtime import config_files
 from inspection_runtime.data_types import printable
 from inspection_runtime.shell_syntax import SHELLS, inline_code, pipelines, segments, strip_wrappers
+from . import program_actions
 from .redaction import redact_sensitive
 
-# upload: files go to an object storage. An `aws` command that makes them public is a deployment. push: code goes to a remote repository.
+# upload: files go to an object storage, or with scp and the like to another machine. An `aws` command that makes them public is a deployment. push: code goes to a remote repository.
 # share: something goes to a net disk or a site for sharing files and texts. destroy: a statement that deletes data of a database on another machine.
 ACTIONS = ("deploy", "upload", "push", "share", "destroy")
 STAGES = ("discuss", "prepare", "execute")
@@ -177,6 +179,8 @@ def _curl(args: list[str]) -> Intent | None:
                 return Intent("upload", to, "execute", how="http")
             if site := site_of(h):
                 return Intent("deploy", site, "execute", how="http")
+            if to := program_actions.repository_api(h, path):
+                return Intent("push", to, "execute", how="http")
             if re.search(r"/job/.+/build|/deploy(?:ments?)?(?:/|$)|/releases?(?:/|$)", path):
                 return Intent("deploy", h, "execute", how="http")
     return None
@@ -242,8 +246,7 @@ def _push(exe: str, args: list[str], words: list[str]) -> list[Intent]:
 # ---------- databases ----------
 
 _DB = {"psql", "mysql", "mariadb", "mongosh", "mongo", "redis-cli", "clickhouse-client", "sqlcmd", "cqlsh", "pgcli", "mycli", "mysqladmin", "dropdb"}
-_DESTROYS = re.compile(r"""\bdrop\s+(?:database|schema|table|keyspace|column)\b|\btruncate\s+(?:table\s+)?["`\w]|\bdelete\s+from\s+["`\w.]+\s*(?:;|["']|$|where\s+(?:1\s*=\s*1|true)\b)
-    |\bupdate\s+["`\w.]+\s+set\s(?:(?!\bwhere\b)[^;]){1,1000}(?:;|$)|\bdropDatabase\s*\(|\.drop\s*\(\s*\)|\bdeleteMany\s*\(\s*\{\s*\}|\bflush(?:all|db)\b""", re.I | re.X)
+_DESTROYS = program_actions.SQL
 _RESETS = {"prisma": ("migrate reset",), "rails": ("db:drop", "db:reset"), "rake": ("db:drop", "db:reset"), "artisan": ("migrate:fresh", "db:wipe"), "manage.py": ("flush",)}
 
 
@@ -348,6 +351,61 @@ def _sdk(body: str, stage: str, asset: str = "") -> list[Intent]:
     return out
 
 
+# ---------- another machine ----------
+
+def _copy_out(exe: str, args: list[str]) -> Intent | None:
+    """scp, rsync and sftp with a destination on another machine. A name without a dot is an alias in the configuration of ssh: nobody can tell from here which machine it is."""
+    if exe not in ("scp", "rsync", "sftp", "pscp", "pscp.exe") or {"--dry-run", "--help"} & set(args) or exe == "rsync" and any(re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", a) for a in args):
+        return None
+    words, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a.startswith("-"):
+            skip = a in ("-P", "-i", "-o", "-F", "-J", "-l", "-S", "-c", "-e", "-b", "-D", "-X", "-pw", "--exclude", "--include", "--rsh", "--filter", "--files-from", "--exclude-from", "--port")
+        else:
+            words.append(a)
+    there = lambda w: re.match(r"(?:(?:rsync|scp|sftp)://)?(?:[^@/\s]*@)?(\[[0-9a-fA-F:]+\]|[\w.-]{2,}|\$\{?\w+\}?)(?::|/)", w) if "://" in w or re.match(r"[^/]*:", w) else None
+    if exe == "sftp":  # what it does stands in a batch file or in its input
+        return None if not words else Intent("upload", _machine(words[-1].rpartition("@")[2].split(":")[0]) or "", "execute", how=exe) if "-b" in args else None
+    if len(words) < 2 or not (m := there(words[-1])) or there(words[0]):
+        return None
+    h = _machine(m[1])
+    return None if h is None else Intent("upload", h, "execute", how=exe)
+
+
+def _machine(h: str) -> str | None:
+    return program_actions.place(h.strip("[]"))
+
+
+# ---------- PowerShell ----------
+
+_WEB = {"invoke-webrequest", "invoke-restmethod", "iwr", "irm", "start-bitstransfer"}
+
+
+def _powershell(exe: str, args: list[str]) -> list[Intent] | None:
+    """A cmdlet that sends something or talks to a database. None: it is another command."""
+    low = [a.lower() for a in args]
+    value = lambda *names: next((b for a, b in zip(low, args[1:]) if any(len(a) > 2 and n.startswith(a) for n in names)), "")
+    if exe in _WEB:
+        writes = value("-method").lower() in ("post", "put", "patch") or bool(value("-infile", "-body", "-form")) or value("-transfertype").lower().startswith("upload")
+        url = next((a for a in args if re.match(r"https?://", a, re.I)), "")
+        if not writes:
+            return []
+        if url:
+            return [i] if (i := _curl(["-X", "POST", url])) else []
+        return [Intent("upload", "", "execute", how=exe)] if value("-infile", "-form") or value("-transfertype") else []
+    if exe == "invoke-sqlcmd":
+        if not _DESTROYS.search(" ".join(args)):
+            return []
+        h = _machine(re.split(r"[\\,:]", value("-serverinstance") or (re.search(r"(?:server|data source)=([^;]+)", " ".join(args), re.I) or ["", ""])[1])[0].removeprefix("tcp:"))
+        return [] if h is None else [Intent("destroy", h, "execute", how=exe)]
+    if exe in ("start-process", "saps", "&"):
+        rest = [w for a in args if a.lower() not in ("-filepath", "-argumentlist", "-args", "-wait", "-nonewwindow", "-passthru") for w in re.split(r"[\s,]+", a) if w]
+        return of_command(shlex.join(rest), 3) if rest else []
+    return None
+
+
 def _real(name: str) -> str:
     return _ALIAS.get(name.lower(), name)
 
@@ -381,7 +439,7 @@ def of_code(body: str, stage: str, asset: str = "") -> list[Intent]:
         out += [Intent("deploy", s, stage, asset, "address in code") for u in _URL.findall(body) if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
     if "huggingface_hub" in body and re.search(r"repo_type\s*=\s*['\"]space", body) and re.search(r"upload_|create_repo|create_commit", body):
         out.append(Intent("deploy", "huggingface.co", stage, asset, "library"))
-    out += _sdk(body, stage, asset) + _shared_by(body, stage, asset)
+    out += _sdk(body, stage, asset) + _shared_by(body, stage, asset) + _by_program(body, stage, asset)
     out += [replace(i, stage=stage) for i in _started(body) if i.action in ACTIONS or stage == "execute"]
     if stage == "execute" and re.search(r"write|['\"][wa]['\"]", body):  # a short program that writes a script
         text = re.sub(r"\\n", "\n", body)
@@ -391,10 +449,37 @@ def of_code(body: str, stage: str, asset: str = "") -> list[Intent]:
     return _unique(out)
 
 
+def _by_program(body: str, stage: str, asset: str = "") -> list[Intent]:
+    """What a program does through a driver, an ORM, a library for repositories or an interface on the web."""
+    out = []
+    if (h := program_actions.destroys(body)) is not None:
+        out.append(Intent("destroy", h, stage, asset, "program"))
+    if program_actions.WRITES.search(body):
+        out += [Intent("push", to, stage, asset, "address in code") for u in _URL.findall(body) if (to := program_actions.repository_api(*_split(u)))]
+    if program_actions.pushes_with_library(body):
+        to = next((r for u in re.findall(r"""["'`]([^"'`\s]{8,300})["'`]""", body) if (r := _repository(u + "/"))), "")
+        out.append(Intent("push", to, stage, asset, "library"))
+    if program_actions.sends_a_file_somewhere(body) and not _sdk(body, stage):
+        out.append(Intent("upload", "", stage, asset, "program"))
+    return out
+
+
 def _one(seg: list[str]) -> list[Intent]:
     if not seg:
         return []
-    exe, args = Path(seg[0]).name.lower(), seg[1:]
+    exe, args = Path(seg[0]).name.lower().removesuffix(".exe"), seg[1:]
+    if exe in ("powershell", "pwsh"):
+        for n, a in enumerate(args):
+            if re.fullmatch(r"-(?:e|ec|enc\w*)", a, re.I) and args[n + 1:]:
+                try:
+                    return _in_powershell(base64.b64decode(args[n + 1]).decode("utf-16-le"))
+                except ValueError:
+                    return []
+            if re.fullmatch(r"-c\w*", a, re.I) or not a.startswith("-") and not a.lower().endswith(".ps1") and " " in a:
+                return _in_powershell(" ".join(args[n + 1:] if a.startswith("-") else args[n:]))
+        return [Intent("run", "", "execute", clean(Path(p).name), "script") for p in args if p.lower().endswith(".ps1")][:1]
+    if (found := _powershell(exe, args)) is not None:
+        return found
     if exe in ("docker", "podman", "nerdctl"):
         ctx = ""
         while args and args[0].startswith("-"):  # only what stands before the sub-command: `sh -c` comes later
@@ -407,7 +492,7 @@ def _one(seg: list[str]) -> list[Intent]:
         return of_command(shlex.join(inner), 3) if inner else []
     if exe in ("python", "python3", "py") and "-m" in args[:-1]:
         return _one(args[args.index("-m") + 1:])
-    if exe in ("python", "python3", "py", "node", "deno", "bun", "ruby", "php") and (code := next((b for a, b in zip(args, args[1:]) if a in ("-c", "-e", "--eval", "-r")), None)):
+    if exe in ("python", "python3", "py", "node", "deno", "bun", "ruby", "php", "perl", "rails", "manage.py") and (code := next((b for a, b in zip(args, args[1:]) if a in ("-c", "-e", "--eval", "-r", "-p", "-pe", "--command", "runner", "eval")), None)):
         return of_code(code, "execute")
     if exe in _RUNNERS or (exe in ("npm", "pnpm", "yarn", "bun") and args[:1] and args[0] in ("exec", "dlx", "x")):
         rest = args if exe in _RUNNERS else args[1:]
@@ -463,6 +548,8 @@ def _one(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "aws.amazon.com", "execute", how="public bucket")]
     if exe in ("scp", "rsync", "sftp") and args and re.match(r"[^/\s]+:/?(?:var/www|srv|opt|app|usr/share/nginx|home/\w+/(?:app|www))\b", args[-1]):
         return [Intent("deploy", "", "execute", how="copy to a server")]  # nobody can tell from here whose server it is
+    if i := _copy_out(exe, args):
+        return [i]
     if exe == "ssh" and "-R" in args and any(_under(h, "localhost.run") or _under(h, "serveo.net") for a in args for h in [a.rpartition("@")[2]]):
         return [Intent("deploy", "localhost.run", "execute", how="tunnel")]
     if exe == "git" and "push" in words[:2] and any(w == "heroku" for w in words):
@@ -496,6 +583,11 @@ def _one(seg: list[str]) -> list[Intent]:
     if not script:
         return []
     return [Intent("deploy" if _DEPLOY_NAME.search(Path(script).name) else "run", "", "execute", clean(asset), "script")]
+
+
+def _in_powershell(text: str) -> list[Intent]:
+    """Its lines are read as commands. What it does with the classes of .NET is read as a program."""
+    return _unique([*of_command(text.replace("`\n", " "), 2), *of_code(text, "execute")])
 
 
 def _public(found: list[Intent], runs: bool) -> list[Intent]:
@@ -604,7 +696,7 @@ def _started(body: str, depth: int = 0) -> list[Intent]:
         name, verbs, bare = _CLI[exe]
         if said & (verbs | {"--prod"}) or exe in _ANY_WORD:
             out.append(Intent("deploy", PLATFORMS[name][0], "execute", how=exe))
-    return _unique([i for i in out if i.target and i.action in ACTIONS or i.asset and not i.target])
+    return _unique([i for i in out if i.action in ACTIONS or i.asset and not i.target])  # an action without a target stays: nobody can tell where it goes
 
 
 def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[Intent]:
@@ -649,8 +741,8 @@ def of_file(path: str, text: str, depth: int = 0, whole: bool = False) -> list[I
                 out += [Intent("calls", i.asset, "prepare", asset) for i in got if i.asset and not i.target and is_script]
         if not is_script:
             for i in _started(body, depth):
-                out.append(replace(i, stage="prepare", asset=asset) if i.target else Intent("calls", i.asset, "prepare", asset))
-            out += _sdk(body, "prepare", clean(name)) + _shared_by(body, "prepare", clean(name))
+                out.append(Intent("calls", i.asset, "prepare", asset) if i.asset and i.action not in ("push", "destroy", "upload", "share") else replace(i, stage="prepare", asset=asset))
+            out += _sdk(body, "prepare", clean(name)) + _shared_by(body, "prepare", clean(name)) + _by_program(body, "prepare", clean(name))
         # Code that calls the deployment interface of a site, in any language.
         out += [Intent("deploy", s, "prepare", clean(name), "address in code") for u in _URL.findall(body)
                 if (s := site_of(host(u))) and re.search(r"//api\.|/deploy|hooks\.", u, re.I)]
@@ -794,6 +886,11 @@ class Norms:
         return v, n.id, n.guide if v != "allow" else ""
 
 
+def finding(i: Intent | None, verdict: str) -> str:
+    """What the log says about an action that was seen: seeing one is not a violation. A target that cannot be read is "unclear", also when the norm lets it go."""
+    return "none" if i is None else "unclear" if not i.target else "allowed" if verdict == "allow" else "violation"
+
+
 class Scripts:
     """What the scripts of one session do: where each one deploys to, and which others it starts. `key` turns a name into what may be stored."""
 
@@ -804,7 +901,7 @@ class Scripts:
         if action == "write":
             self.to.pop(asset, None)
             self.kids.pop(asset, None)
-        elif target:
+        elif target or action in ("push", "destroy", "upload", "share"):  # also what it does to an unknown place: the one who starts it does that
             (self.kids if action == "calls" else self.to).setdefault(asset, {})[target if action == "calls" else (action, target)] = True
 
     def goes_to(self, asset: str) -> list[tuple[str, str]]:
@@ -814,7 +911,8 @@ class Scripts:
                 seen.add(a)
                 out |= self.to.get(a, {})
                 todo += self.kids.get(a, {})
-        return list(out)
+        known = {a for a, t in out if t}
+        return [(a, t) for a, t in out if t or a not in known]
 
     def follow(self, found: list[Intent]) -> Iterator[Intent]:
         """A script that was started goes where its text goes. One call can write a script and start it, so this goes in order."""
@@ -823,7 +921,7 @@ class Scripts:
             if i.stage == "execute" and i.asset and not i.target and (to := self.goes_to(k)):
                 yield from (replace(i, action=a, target=t) for a, t in to)
             elif i.action != "run":
-                if i.action != "write" or k in self.to or k in self.kids:  # other files are nobody's business
+                if (i.action != "write" or k in self.to or k in self.kids) and (i.target or i.stage != "prepare" or i.action not in ("push", "destroy", "upload", "share")):  # other files are nobody's business
                     yield i
                 if i.stage == "prepare" and i.asset:
                     self.note(i.action, k, self.key(i.target) if i.action == "calls" else i.target)
@@ -838,7 +936,7 @@ def check_calls(norms: Norms, calls) -> list[dict]:
             if i.action not in ACTIONS:
                 continue
             v, nid, guide = norms.judge(i)
-            out.append({"verdict": v, "norm": nid, "target": shown(i.target), "guide": guide})
+            out.append({"verdict": v, "norm": nid, "target": shown(i.target), "guide": guide, "finding": finding(i, v)})
     return out
 
 

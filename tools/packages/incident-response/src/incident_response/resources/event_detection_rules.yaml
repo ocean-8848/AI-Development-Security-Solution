@@ -98,7 +98,7 @@
   window: 604800
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, empty_store]}
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, package, empty_store, agent_resume, identity_restore]}
       - {event: human_approval, kind: task, source: {nonempty: true}}  # somebody said that a source from outside was checked
       - {event: playbook_step, by_hand: true, status: done, step: {not: manual}}
 # UC-26: emergency_release is what the release or ticket system exports: team, reason, missing_check. Three times the same one is the limit of GOV-11.
@@ -127,7 +127,7 @@
   each: {approver_team: "", source: ""}
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, empty_store]}
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, risk, absent_owner, audit_gaps, install, package, empty_store, agent_resume, identity_restore]}
       - {event: human_approval, kind: task, source: {nonempty: true}}
 - id: UC-32
   title: 同一对象反复被放行
@@ -139,7 +139,7 @@
   each: {subject: ""}
   where:
     any:
-      - {event: human_approval, kind: [document_release, document_release_batch, source_release, absent_owner, audit_gaps, install, empty_store]}
+      - {event: human_approval, kind: [document_release, document_release_batch, source_release, absent_owner, audit_gaps, install, package, empty_store, agent_resume, identity_restore]}
       - {event: human_approval, kind: task, source: {nonempty: true}}
 # The keys that people use at a gateway: our own (model_call) and LiteLLM through its log (gateway_use). `network` is a /24 or /48.
 - {id: UC-27, title: 网关密钥从没有见过的网络使用, severity: medium, type: new_value, group: [subject], field: network, history: 20, playbook: leaked-gateway-key,
@@ -148,7 +148,7 @@
    where: {event: [model_call, gateway_use]}}
 - {id: UC-29, title: 网关密钥在允许的来源之外使用, severity: high, type: match, group: [subject], playbook: leaked-gateway-key, where: {event: model_call, outside: true}}
 # What a model wrote. Text that explains an attack does not count, only a tool call.
-- {id: UC-30, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, group: [agent, session], where: {event: generated_code, kinds: {contains: code}, where: {contains: call}}}
+- {id: UC-30, title: 模型生成的工具调用含有恶意代码, severity: high, type: match, group: [agent, session], where: {event: generated_code, in_calls: {contains: code}}}
 # UC-33 to UC-35 come from the inventory when something begins on a computer, not again on every day on which it goes on.
 # asset is kind:name@version. The playbook removes it from the computers; a component of our own registry is also revoked there (UC-05).
 - {id: UC-33, title: 终端上有高风险或被禁用的组件, severity: high, type: match, group: [device, object], each: {asset: remove-component}, where: {event: endpoint_risk, component: shadow}}
@@ -161,3 +161,7 @@
 - {id: UC-37, title: 带着必须修复的问题合并，或没有完成审计就合并, severity: high, type: match, group: [project, mr],
    where: {event: mr_merged, conclusion: [blocked, incomplete, not_audited]}}
 - {id: UC-38, title: 检查结果没有送到接收端, severity: medium, type: match, group: [sink], where: {event: result_undelivered}}
+# UC-60: to stop something needs no login, so that anybody can do it in an emergency. Whoever stops much in a few minutes wants to put a team out of work,
+# or handles an incident that the others have to know about. A containment case is one decision of a person who logged in, and does not count.
+- {id: UC-60, title: 短时间内大量停用, severity: high, type: count, group: [account], count: 5, window: 600,
+   where: {event: [kill, secret_disabled, identity_revoked, model_disabled, rag_take_down, registry_revoke], case: ["", null]}}

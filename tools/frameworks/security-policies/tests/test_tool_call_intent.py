@@ -5,7 +5,7 @@ import pytest
 
 from security_policies import tool_call_intent
 from tool_testing.places import TOOLS
-from tool_testing.growth import assert_linear, cpu_time
+from tool_testing.growth import assert_linear
 
 NORMS = TOOLS / "examples/norms.yaml"
 
@@ -154,8 +154,7 @@ def test_no_text_makes_the_verdict_late(text):
             tool_call_intent.of_call("Bash", {"command": text[:n]})
             tool_call_intent.of_call("Write", {"file_path": "x.mjs", "content": "child_process " + text[:n]})
         return both
-    assert_linear(run, len(text))
-    assert min(cpu_time(run(len(text))) for _ in range(3)) < 1.5
+    assert_linear(run, len(text), most=10)  # CPU seconds, about ten times what a quiet machine needs: it finds an explosion. Whether the time is linear is the real question
 
 
 # ---------- uploads to an object storage: a warning, never a block ----------
@@ -190,7 +189,7 @@ def test_an_upload_to_the_own_storage_is_allowed(norms, cmd):
 
 def test_one_bucket_can_be_allowed(tmp_path):
     p = tmp_path / "n.yaml"
-    p.write_text(NORMS.read_text("utf-8").replace("[minio.corp.example]", "[shop.s3.amazonaws.com]"), "utf-8")
+    p.write_text(NORMS.read_text("utf-8").replace('["*.corp.example"]', "[shop.s3.amazonaws.com]"), "utf-8")
     n = tool_call_intent.Norms.load(p)
     assert [n.judge(i)[0] for c in ("aws s3 cp a s3://shop", "aws s3 cp a s3://other") for i in tool_call_intent.of_command(c)] == ["allow", "warn"]
 

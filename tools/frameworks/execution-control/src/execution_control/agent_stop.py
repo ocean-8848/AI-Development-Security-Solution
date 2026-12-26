@@ -12,7 +12,7 @@ from contextlib import closing, contextmanager
 
 from human_approval import reviewers
 from inspection_runtime.data_types import home
-from inspection_runtime.state_store import db, in_transaction, rows
+from inspection_runtime.state_store import db, emit, in_transaction, rows
 from . import stop_reasons
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS gate_killed(agent TEXT PRIMARY KEY, reason TEXT);
@@ -83,6 +83,7 @@ class StopControl:
             if not old or not c.execute("SELECT 1 FROM gate_order WHERE kind='stop' AND id=?", (agent,)).fetchone():
                 c.execute("DELETE FROM gate_order WHERE kind='stop' AND id=?", (agent,))
                 self.number("stop", agent)
+        emit("kill", "gate", agent=agent, reason=reason, case=case, account=reviewers.account())
 
     def resume(self, agent: str, by: str, case: str = "") -> list[str]:
         """Lift the reasons of this case, or the ones that people gave by hand. The agent runs again only when none is left. Returns the ones that are left.

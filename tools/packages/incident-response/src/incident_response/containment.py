@@ -224,7 +224,7 @@ def plan(name: str, params: dict) -> list[dict]:
 
 def run(name: str, params: dict, by: str, alert: str = "") -> str:
     """The caller has authenticated `by`. A step that fails does not stop the others: containment goes on."""
-    if reviewers.get(by)["role"] not in ROLES:
+    if reviewers.require(by, "处置")["role"] not in ROLES:
         raise ValueError("只有安全人员可以执行处置")
     if alert:
         event_detection.get(alert)  # an unknown alert stops here, before anything is switched off
@@ -284,7 +284,7 @@ def _check_effects(case: str, by: str) -> None:
 
 def verify(case: str, by: str) -> dict:
     """Check again whether the commands of this case have taken effect. The caller has authenticated `by`."""
-    if reviewers.get(by)["role"] not in ROLES:
+    if reviewers.require(by, "处置")["role"] not in ROLES:
         raise ValueError("只有安全人员可以核实处置")
     if show(case)["state"] == "undone":
         raise ValueError("这次处置已经复原")
@@ -317,7 +317,7 @@ def _settle(case: str, by: str, first: bool) -> None:
 def finish(case: str, n: int, by: str, note: str) -> dict:
     """A person did step `n` by hand: a manual step, one that failed, or one whose effect no program can see. The caller has authenticated `by`.
     While the program sees that the thing still runs, the note is kept and the step stays open."""
-    if reviewers.get(by)["role"] not in ROLES:
+    if reviewers.require(by, "处置")["role"] not in ROLES:
         raise ValueError("只有安全人员可以完成处置步骤")
     if not note.strip():
         raise ValueError("必须写明做了什么，以及怎样确认已经生效")
@@ -353,7 +353,7 @@ def respond(alert_id: str, by: str) -> str:
 def undo(case: str, by: str) -> list[str]:
     """Undo the steps in reverse order, after the investigation. One that fails stays as it is, and this can be called again. The lines are for the
     person at the terminal: one may hold a new client secret, so they go into no record."""
-    if reviewers.get(by)["role"] not in ROLES:
+    if reviewers.require(by, "处置")["role"] not in ROLES:
         raise ValueError("只有安全人员可以恢复")
     out, open_ = [], 0
     for s in reversed(show(case)["steps"]):

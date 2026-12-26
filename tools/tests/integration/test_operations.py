@@ -69,7 +69,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-27": [{"event": "gateway_use", "time": at(60 - i), "subject": "员工-1", "network": "198.51.100.0/24"} for i in range(20)] + [{"event": "gateway_use", "time": at(1), "subject": "员工-1", "network": "203.0.113.0/24"}],
         "UC-28": [{"event": "gateway_use", "time": at(1), "subject": "员工-1", "tokens_in": 300_000, "tokens_out": 0}],
         "UC-29": [{"event": "model_call", "time": at(1), "subject": "员工-1", "outside": True, "decision": "deny"}],
-        "UC-30": [{"event": "generated_code", "time": at(1), "agent": "cc", "rules": ["C007"], "kinds": ["code"], "where": ["call"]}],
+        "UC-30": [{"event": "generated_code", "time": at(1), "agent": "cc", "rules": ["C007"], "in_calls": ["code"]}],
         "UC-31": [{"event": "human_approval", "time": at(60 * i), "approver": f"p{i % 4}", "approver_team": "boss", "kind": "document_release"} for i in range(20, 0, -1)],
         "UC-32": [{"event": "human_approval", "time": at(60 * 24 * i), "approver": f"p{i}", "subject": "D-1", "kind": "document_release"} for i in (3, 2, 1)],
         "UC-33": [{"event": "endpoint_risk", "component": "shadow", "time": at(1), "device": "M-1", "user": "wang", "asset": "mcp:npm:x@1.0.0", "severity": "high", "rules": ["REFUSED-PACKAGE"]}],
@@ -78,6 +78,7 @@ def test_every_rule_fires_and_normal_traffic_does_not():
         "UC-36": [{"event": "pipeline_audit", "component": "external", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "blocked"}],
         "UC-37": [{"event": "mr_merged", "time": at(1), "project": "group/app", "mr": 7, "conclusion": "not_audited"}],
         "UC-38": [{"event": "result_undelivered", "time": at(1), "sink": "webhook"}],
+        "UC-60": [{"event": "secret_disabled", "component": "secrets", "time": at(1), "secret": f"s{i}", "account": "501:zhang"} for i in range(5)],
     }
     assert set(cases) == {r["id"] for r in event_detection.load()}
     for uc, ev in cases.items():

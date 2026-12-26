@@ -123,8 +123,8 @@ def evidence(ids: list[str]) -> dict[str, dict]:
 
 
 def purge(now: float | None = None) -> int:
-    """Delete what is over its time: pieces of talk, intent events, and the hashes of sessions. Every request that is stored does it, a service does it each hour, and
-    `content-protection intent purge` does it for a scheduler. It does not wait for somebody to run the analysis. Returns how many entries went."""
+    """Delete what is over its time: pieces of talk, intent events, and the hashes of sessions. Every request that is stored does it, a service does it when
+    it starts and each hour, and `content-protection intent purge` does it for a scheduler. Nothing goes by itself while none of the three runs. Returns how many entries went."""
     now = now or time.time()
     with db(SCHEMA) as c:
         return _purge(c, now)
@@ -144,16 +144,21 @@ def _purge(c, now: float) -> int:
 
 
 def keep_purging(every: float = 3600) -> None:
-    """For a service: purge now and then each hour, also when nobody sends a request."""
+    """For a service: purge once before it starts, then each hour, also when nobody sends a request. While no service runs, only the scheduled command does it:
+    deploy/conversation-purge.plist and .cron."""
     import threading
+
+    def once() -> None:
+        try:
+            purge()
+        except Exception as e:  # noqa: BLE001 - a busy database: the next round does it
+            emit("purge_error", "intent", error=type(e).__name__)
 
     def loop() -> None:
         while True:
-            try:
-                purge()
-            except Exception as e:  # noqa: BLE001 - a busy database: the next round does it
-                emit("purge_error", "intent", error=type(e).__name__)
             time.sleep(every)
+            once()
+    once()
     threading.Thread(target=loop, daemon=True, name="purge").start()
 
 
@@ -301,7 +306,7 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
                 if v != "allow":  # talk about allowed work is nobody's business
                     _keep(c, e["id"], norms.evidence_days, now, said=asked, call=args if call_id else "")
                 events.append(("intent", shown | {k: e[k] for k in ("id", "tool", "action", "target", "asset", "level", "stage", "initiator", "result", "verdict", "norm")}
-                               | {"trust": trust, "how": i.how, "enforced": False}))
+                               | {"trust": trust, "how": i.how, "finding": tool_call_intent.finding(i, v), "enforced": False}))
             return e | {"guide": guide}
 
         key = lambda name: _mac("asset", name)

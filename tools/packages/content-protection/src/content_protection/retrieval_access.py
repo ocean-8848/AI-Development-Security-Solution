@@ -55,6 +55,10 @@ brackets after each statement, for example [D-1a2b3c4d]. If the documents do not
 Never output links or images. Answer in the language of the question."""
 
 
+RELEASE_ROLES = ("security", "admin", "reviewer")
+UNATTENDED = "导入时没有人登录，需要人工放行"
+
+
 class RagError(ValueError):
     pass
 
@@ -64,16 +68,24 @@ def add_source(sid: str, tenant: str, trust: str, owner: str, max_level: str = "
     if trust not in ("T1", "T2", "T3", "T4") or max_level not in ("L1", "L2", "L3"):
         raise RagError("trust 必须是 T1–T4，max_level 必须是 L1–L3")
     with db(SCHEMA) as c:
+        if (tenant, trust, max_level, owner) == tuple(c.execute("SELECT tenant, trust, max_level, owner FROM rag_sources WHERE id=?", (sid,)).fetchone() or ()):
+            return  # a nightly import registers the same again: nothing to decide
+        who = reviewers.here("登记数据源", *RELEASE_ROLES)
         # A source that was taken down stays down when the import registers it again. Only release() brings it back
         c.execute("INSERT INTO rag_sources VALUES(?,?,?,?,?,'online') ON CONFLICT(id) DO UPDATE SET tenant=excluded.tenant, trust=excluded.trust, "
                   "max_level=excluded.max_level, owner=excluded.owner", (sid, tenant, trust, max_level, owner))
-    emit("rag_source", "rag", source=sid, tenant=tenant, trust=trust, max_level=max_level)
+    emit("rag_source", "rag", source=sid, tenant=tenant, trust=trust, max_level=max_level, user=who)
 
 
 def set_groups(person: str, tenant: str, groups: list[str]) -> None:
+    """To take a group away needs nobody's leave, to give one does."""
     with db(SCHEMA) as c:
+        old = {r[0] for r in c.execute("SELECT grp FROM rag_members WHERE person=? AND tenant=?", (person, tenant))}
+        who = reviewers.here("增加检索的成员组", *RELEASE_ROLES) if set(groups) - old else ""
         c.execute("DELETE FROM rag_members WHERE person=? AND tenant=?", (person, tenant))
         c.executemany("INSERT INTO rag_members VALUES(?,?,?)", [(person, tenant, g) for g in groups])
+    if set(groups) != old:
+        emit("rag_members", "rag", member=person, tenant=tenant, groups=sorted(groups), user=who, account=reviewers.account())
 
 
 MAX_TITLE = 1000
@@ -184,7 +196,8 @@ def _origin(c, text: str, declared: list[str] | None) -> tuple[list[str], str]:
 
 
 def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | None = None, derived_from: list[str] | None = None) -> dict:
-    """Scan, then index. Secrets are removed. A document with injected instructions waits in quarantine.
+    """Scan, then index. Secrets are removed. A document with injected instructions waits in quarantine. So does everything that is new or
+    different when nobody is logged in: a scheduled import may bring documents in, a person puts them online.
     `derived_from`: document@version of everything that a summary or an extract was made from. It keeps the worst trust level of them."""
     did = doc_id or new_id("D")
     with db(SCHEMA) as c:
@@ -224,6 +237,10 @@ def ingest(source: str, title: str, text: str, acl: list[str], doc_id: str | Non
             state, note = "quarantine", SOURCE_OFF
         # No import undoes a take-down, however often it runs. The same content under a new source, number or title is the same document
         held = c.execute("SELECT 1 FROM rag_taken_down WHERE doc=?", (did,)).fetchone()
+        if state == "online" and not reviewers.present():
+            same = old and old["state"] == "online" and trust <= old["trust"] and set(acl) <= set(json.loads(old["acl"])) and version == _version(old["title"], _texts(c, did))
+            if not same and not back:
+                state, note = "quarantine", UNATTENDED
         if why := TAKEN_DOWN if held else _banned(c, title, parts):
             state, note = "quarantine", why + (f"；{note}" if note else "")
         c.execute("INSERT INTO rag_versions VALUES(?,?,?) ON CONFLICT DO UPDATE SET trust=max(trust, excluded.trust)", (did, version, trust))
@@ -336,8 +353,9 @@ def answer(person: str, tenant: str, question: str, call=None, session: str = ""
 
 def sync_acl(source: str, acl: dict[str, list[str]]) -> dict:
     """Full list from the source system. A document missing from it goes offline. When it is listed again and nothing about it changed, it gets
-    back the state that it had; everything else waits for a person."""
-    changed, gone, restored, held = 0, [], [], []
+    back the state that it had; everything else waits for a person. When nobody is logged in, a list can only take readers away: new readers are
+    not entered, and the documents are in `wider`."""
+    changed, gone, restored, held, wider, person = 0, [], [], [], [], reviewers.present()
     with db(SCHEMA) as c:
         for d in rows(c.execute("SELECT * FROM rag_docs WHERE source=?", (source,))):
             new, version = acl.get(d["id"]), _version(d["title"], _texts(c, d["id"]))
@@ -355,13 +373,18 @@ def sync_acl(source: str, acl: dict[str, list[str]]) -> dict:
                     c.execute("INSERT OR IGNORE INTO rag_taken_down VALUES(?,?,'',?)", (d["id"], source, CHANGED))
                     c.execute("UPDATE rag_docs SET state='quarantine', note=? WHERE id=?", (CHANGED, d["id"]))
                     held.append(d["id"])
+            if not person and set(new) - set(now := json.loads(d["acl"])):
+                wider.append(d["id"])
+                new = [x for x in now if x in new]
+                if not new:
+                    c.execute("UPDATE rag_docs SET state='quarantine', note=? WHERE id=? AND state='online'", (UNATTENDED, d["id"]))
             if json.loads(d["acl"]) != new:
                 c.execute("UPDATE rag_docs SET acl=? WHERE id=?", (json.dumps(new), d["id"]))
                 changed += 1
     if restored:
         emit("rag_restored", "rag", source=source, docs=restored, how="sync")
-    more = {**({"restored": restored} if restored else {}), **({"held": held} if held else {})}
-    emit("rag_acl_sync", "rag", source=source, changed=changed, offline=gone, **more)
+    more = {**({"restored": restored} if restored else {}), **({"held": held} if held else {}), **({"wider": wider} if wider else {})}
+    emit("rag_acl_sync", "rag", source=source, changed=changed, offline=gone, user=person, **more)
     return {"changed": changed, "offline": gone, **more}
 
 
@@ -396,7 +419,7 @@ def take_down(target: str, reason: str, delete: bool = False) -> int:
                 c.execute("DELETE FROM rag_docs WHERE id=?", (i,))
     if not ids and not n:
         raise RagError("数据源或文档不存在")
-    emit("rag_take_down", "rag", target=target, docs=len(ids), deleted=delete, reason=reason)
+    emit("rag_take_down", "rag", target=target, docs=len(ids), deleted=delete, reason=reason, account=reviewers.account())
     return len(ids)
 
 
@@ -416,7 +439,7 @@ def online(target: str) -> list[str]:
 def _may_release(c, target: str, by: str) -> None:
     """The owner of the source, and the people who review."""
     owner = c.execute("SELECT s.owner FROM rag_sources s LEFT JOIN rag_docs d ON d.source=s.id WHERE s.id=? OR d.id=?", (target, target)).fetchone()
-    reviewers.require(by, "放行", *(() if owner and owner["owner"] == by else ("security", "admin", "reviewer")))
+    reviewers.require(by, "放行", *(() if owner and owner["owner"] == by else RELEASE_ROLES))
 
 
 def release(doc: str, by: str) -> None:
@@ -519,7 +542,8 @@ def docs() -> list[dict]:
 
 def arguments(p) -> None:
     s = p.add_subparsers(dest="action", required=True)
-    s.add_parser("load", help="从 YAML 载入数据源、成员和文档").add_argument("file", type=Path)
+    x = s.add_parser("load", help="从 YAML 载入数据源、成员和文档。没有人登录时，新的文档等待放行")
+    x.add_argument("file", type=Path), reviewers.by_option(x)
     for n in ("search", "ask"):
         x = s.add_parser(n)
         x.add_argument("query")
@@ -540,6 +564,7 @@ def arguments(p) -> None:
     def run(a) -> int:
         if a.action == "load":
             raw = config_files.mapping(a.file)
+            reviewers.login_as(a.by)
             for x in raw.get("sources", []):
                 add_source(**x)
             for x in raw.get("members", []):

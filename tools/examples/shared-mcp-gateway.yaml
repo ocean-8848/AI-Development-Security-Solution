@@ -1,6 +1,7 @@
 # Example: the company's internal MCP servers behind one gateway (K07). Names and hosts are made up.
 # Employees log in through the company OAuth platform; their agents only know the gateway's address.
 agent: mcp-hub                      # the gateway's identity in K12
+task_client: token                  # a task credential belongs to the client named in the login token (azp or client_id). label: the name in the request header, which anybody can forge; only for a login platform that names no client
 servers:
   jira:                             # supports only personal tokens: the gateway keeps each person's token in the vault
     url: https://jira-mcp.corp.example/mcp

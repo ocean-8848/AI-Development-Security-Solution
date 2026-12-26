@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from inspection_runtime.state_store import emit, now_iso, timestamp
-from security_policies import generated_code_inspection, tool_call_intent
+from security_policies import answer_form, generated_code_inspection, tool_call_intent
 from . import conversation_sessions
 
 SESSION_HEADERS = ("x-claude-code-session-id", "x-session-id", "session_id", "session-id")
@@ -118,7 +118,7 @@ def _answer(r) -> dict:
         raise Unreadable("没有回答，或正文已被网关移除")
     if isinstance(r.get("choices"), list) and r["choices"] and isinstance(r["choices"][0], dict) and isinstance(r["choices"][0].get("message"), dict):
         m = r["choices"][0]["message"]
-        return {"role": "assistant", "content": _join(m.get("content")), "tool_calls": m.get("tool_calls") or []}
+        return {"role": "assistant", "content": _join(m.get("content")), "tool_calls": m["tool_calls"] if m.get("tool_calls") and not m.get("function_call") else answer_form.tool_calls(answer_form.read(m))}
     out = from_responses(r["output"]) if isinstance(r.get("output"), list) else \
         from_messages([{"role": "assistant", "content": r["content"]}]) if isinstance(r.get("content"), list) else None
     if out is None:
@@ -176,9 +176,9 @@ def parse(rec: dict) -> Turn | None:
 def _code(rec, mode: str, subject: str = "", agent: str = "") -> list[dict]:
     """Malicious code and payment addresses in this answer. Returns the hits for which it must not go out."""
     try:
-        hits = generated_code_inspection.inspect_answer(_answer(rec.get("response") if isinstance(rec, dict) else None))
-    except (Unreadable, KeyError, TypeError, AttributeError, IndexError):
-        return []
+        hits = generated_code_inspection.inspect_answer(rec["response"])
+    except (KeyError, TypeError, AttributeError, IndexError) as e:  # nobody looked at it, and the log says so
+        hits = [{"type": "unchecked", "name": type(e).__name__, "title": "回答的格式无法识别，没有检查", "where": "other"}]
     return hits if generated_code_inspection.report(hits, "gwlog", mode, subject=subject, agent=agent) else []
 
 

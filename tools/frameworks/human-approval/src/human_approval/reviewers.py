@@ -4,11 +4,13 @@ from __future__ import annotations
 import getpass
 import hashlib
 import hmac
+import os
 import secrets
 import sys
 import time
 from collections.abc import Callable
 
+from inspection_runtime.data_types import home
 from inspection_runtime.state_store import db, emit, rows
 
 ROLES = {"admin", "security", "reviewer", "finance", "helpdesk", "business", "employee"}
@@ -18,6 +20,8 @@ CREATE TABLE IF NOT EXISTS login_failures(person TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS owner_exceptions(kind TEXT, item TEXT, owner TEXT, until REAL, by TEXT, reason TEXT, PRIMARY KEY(kind, item));"""
 EXCEPTION_DAYS = 30
 EXCEPTION_ROLES = ("security", "admin")
+LOGIN_SECONDS = 3600
+_logins: dict[tuple[str, str], float] = {}  # (state directory, person) → end of the login. It lives in this process only and is written nowhere
 
 
 class PeopleError(ValueError):
@@ -28,14 +32,27 @@ def _hash(passphrase: str, salt: bytes) -> bytes:
     return hashlib.scrypt(passphrase.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-def require(by: str | None, what: str, *roles: str) -> dict:
-    """The caller of a step that not everybody may do: here now, and in one of these roles. The step itself asks, not only its command: code can call it
-    without the command. This reads the directory; that `by` is the person at the keyboard is what login() checks before."""
+def _listed(by: str | None, what: str, *roles: str) -> dict:
+    """The entry of somebody who is in the directory and has one of these roles. It does not say that they are the one who asks."""
     if not by:
         raise PeopleError(f"{what}：必须写明由谁办理")
     person = get(by)
     if roles and person["role"] not in roles:
         raise PeopleError(f"{what}：只有 {'、'.join(roles)} 可以办理，{by} 的角色是 {person['role']}")
+    return person
+
+
+def logged_in(pid: str | None) -> bool:
+    """Whether this person gave their passphrase in this process, less than LOGIN_SECONDS ago."""
+    return _logins.get((str(home()), pid or ""), 0) > time.time()
+
+
+def require(by: str | None, what: str, *roles: str) -> dict:
+    """The caller of a step that not everybody may do: logged in here, and in one of these roles. A name alone proves nothing, everybody can write one.
+    The step itself asks, not only its command: code can call it without the command."""
+    person = _listed(by, what, *roles)
+    if not logged_in(by):
+        raise PeopleError(f"{what}：{by} 没有在这里登录。只写人员编号不能证明是本人")
     return person
 
 
@@ -45,14 +62,67 @@ def require_here(by: str | None, what: str, *roles: str) -> None:
         require(by, what, *roles)
 
 
+def _somebody_here(roles: tuple[str, ...]) -> str:
+    """Who logged in here last and has one of these roles now, or "". Without a directory: the person at this terminal."""
+    with db(SCHEMA) as c:
+        empty = not c.execute("SELECT 1 FROM people").fetchone()
+    if empty:
+        return account() if at_terminal() else ""
+    here = [pid for (place, pid) in _logins if place == str(home()) and logged_in(pid) and (holds(pid, *roles) if roles else active(pid))]
+    return here[-1] if here else ""
+
+
+def here(what: str, *roles: str) -> str:
+    """For a step that takes no name: the person who logged in in this process. On a computer whose directory is empty, the person at the terminal.
+    An agent's shell and a scheduled job have neither."""
+    if who := _somebody_here(roles):
+        return who
+    raise PeopleError(f"{what}：需要先登录{f'，角色是 {chr(0x3001).join(roles)}' if roles else ''}")
+
+
+def present(*roles: str) -> str:
+    """As here(), but "" when nobody is. For a step that may do part of its work without a person."""
+    return _somebody_here(roles)
+
+
+def account() -> str:
+    """The account of the operating system that runs this. For the record of a step that asks nobody, because it only stops something."""
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):  # a container without an entry for its user
+        return str(os.getuid())
+
+
+def sign_in(pid: str, passphrase: str) -> dict:
+    """Check the passphrase and remember in this process who is here. Not for a service that many people use: there, everybody would be this person."""
+    person = authenticate(pid, passphrase)
+    if not person:
+        raise PeopleError("口令错误，或账号已锁定")
+    _enter_login(pid)
+    return person
+
+
+def _enter_login(pid: str) -> None:
+    _logins.pop((str(home()), pid), None)  # the latest login stands last
+    _logins[(str(home()), pid)] = time.time() + LOGIN_SECONDS
+
+
+def sign_out() -> None:
+    """Nobody is logged in in this process any more."""
+    _logins.clear()
+
+
 def add(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "", by: str = "") -> None:
     """`by`: the admin who does it. Only the first person needs none, and that one is an admin."""
     with db(SCHEMA) as c:
-        if c.execute("SELECT 1 FROM people").fetchone():
+        if first := not c.execute("SELECT 1 FROM people").fetchone():
+            if role != "admin":
+                raise PeopleError("目录为空：第一个人必须是 admin")
+        else:
             require(by, "增加人员", "admin")
-        elif role != "admin":
-            raise PeopleError("目录为空：第一个人必须是 admin")
         _enter(pid, name, role, phone, passphrase, manager)
+    if first:  # who opens the directory has just chosen this passphrase here
+        _enter_login(pid)
 
 
 def _enter(pid: str, name: str, role: str, phone: str, passphrase: str, manager: str = "") -> None:
@@ -155,7 +225,8 @@ def accountable(kind: str, item: str, owner: str) -> bool:
 
 
 def accept_absent_owner(kind: str, item: str, owner: str, by: str, days: int, reason: str) -> None:
-    if get(by)["role"] not in EXCEPTION_ROLES or by == owner:
+    require(by, "批准例外", *EXCEPTION_ROLES)
+    if by == owner:
         raise PeopleError("例外要由负责人以外的安全角色批准")
     if not 1 <= days <= EXCEPTION_DAYS or not reason.strip():
         raise PeopleError(f"例外要写理由，期限为 1–{EXCEPTION_DAYS} 天")
@@ -211,10 +282,17 @@ def login(pid: str) -> dict:
     """Log a person in at the terminal. An agent's shell has no terminal and no passphrase."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
         raise PeopleError("这一步必须由本人在终端中完成")
-    person = authenticate(pid, getpass.getpass(f"{pid} 的口令："))
-    if not person:
-        raise PeopleError("口令错误，或账号已锁定")
-    return person
+    return sign_in(pid, getpass.getpass(f"{pid} 的口令："))
+
+
+def by_option(p) -> None:
+    """The argument of a command whose function asks here()."""
+    p.add_argument("--by", default="", help="办理人，本人在终端登录。人员目录为空时可以省略，由终端前的人办理")
+
+
+def login_as(by: str) -> None:
+    if by:
+        login(by)
 
 
 def two_people(by: str, approver: str, what: str, item: str, reason: str, *roles: str) -> None:
@@ -223,7 +301,7 @@ def two_people(by: str, approver: str, what: str, item: str, reason: str, *roles
         if not reason.strip():
             raise PeopleError(f"{what}：需要写明理由")
         for who in (by, approver):
-            require(who, what, *roles)
+            _listed(who, what, *roles)
         if by == approver:
             raise PeopleError(f"{what}：申请人和批准人必须是两个人")
         for who in (by, approver):
