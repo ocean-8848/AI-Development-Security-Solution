@@ -136,7 +136,7 @@ uv run configuration-checks client-access check --gateway https://ai-gw.example.
 | 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不管 AI 会议机器人和 AI 浏览器<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[USE-08](../chapters/04-employee-ai-assistants.md)：从员工电脑实测能不能连到模型提供商；生成浏览器的 AI 服务阻断清单；只管 Chrome，只测 TCP 连接，没有阻断页<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；检查电脑上的提供商密钥和请求地址，覆盖六种客户端；Codex 的请求地址能否锁定需要核实，不检查 IDE 插件和浏览器<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
 | 设计参考 | 各厂商租户限制文档 |
 | 验证 | 自动化测试；**策略文件没有在真实租户、浏览器和 AWS 账号验证** |
-| 局限 | 看不到手机和个人电脑；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测。终端检查只认识列出的变量名和密钥格式，看不到项目目录中的 `.env`、密钥管理器和自己写的脚本；网络探测只建立 TCP 连接，代理接受连接后再拒绝时会误报 |
+| 局限 | 看不到手机和个人电脑；会议机器人只能阻断清单中的网站，不能阻止机器人进入会议，别人带来的机器人也管不到；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测。终端检查只认识列出的变量名和密钥格式，看不到项目目录中的 `.env`、密钥管理器和自己写的脚本；网络探测只建立 TCP 连接，代理接受连接后再拒绝时会误报 |
 | 引入的风险 | **TLS 解密影响隐私和安全。** 加入租户请求头需要解密流量，解密点会看到员工的全部内容。策略错误会让全公司不能使用 AI。 |
 | 实现难点 | **个人设备和手机不受控。** 每个 AI 服务的限制方法不同，有的没有企业版限制。浏览器助手变化快，用户换一个浏览器就能绕过。证书固定的客户端不能解密。 |
 | 降低方法 | 启用前告知员工（USE-17）。只解密 AI 域名，排除医疗和银行站点。先观察，再阻断。提供好用的公司账号（CLD-45） |
