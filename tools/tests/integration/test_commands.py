@@ -4,6 +4,9 @@
 2. Every example in the handbook, the other Markdown pages, the YAML and JSON files, the shell scripts, the image and the messages of the code can be parsed.
    A command written as a list of words (["tool-gateway", "policy", …]) is an example too. Nothing is run.
 3. A file of a kind that this test does not read may not hold a command.
+4. A program that is neither one of ours nor in OTHERS is found: after `uv run`, at the start of a command in a ```bash block, and in `<program> <task>` when
+   the task is one of ours. The name of the project is not a program anywhere. Not found: another name with a word that is no task, in a sentence, in `code`,
+   or in a list of words (["gone", "x"]).
 
 How to write an example, so that this test can read it:
   <…>      a value that the reader fills in. "$VAR" is the same
@@ -101,7 +104,8 @@ def problem(parser, text: str, names: bool = True) -> str:
     return ""
 
 
-PROGRAM = "(?:" + "|".join(sorted(PROGRAMS, key=len, reverse=True)) + ")"
+NAMES = (*PROGRAMS, "adss")  # the project has the last name and no program has it, so problem() refuses it
+PROGRAM = "(?:" + "|".join(sorted(NAMES, key=len, reverse=True)) + ")"
 # A task can have the name of a program: in `configuration-checks model-gateway x.yaml` the program is the first one
 TASK = "".join(f"(?<!{name.removesuffix(task)})" for name in full_names() for _, _, task in [name.partition(" ")] if task in PROGRAMS)
 RUN = re.compile(rf"{TASK}(?:^|(?<=[\s;&|(]))(?:uv run (?:--[\w-]+(?: tools)? )*)?({PROGRAM}) ")
@@ -157,7 +161,7 @@ def argv(words: list) -> str | None:
     """The example in a command that is written as a list of words. None when the list starts another program."""
     words = [w if isinstance(w, str) else VALUE for w in words]
     for i, w in enumerate(words):
-        if Path(w).name in PROGRAMS and (i == 0 or STARTER.fullmatch(Path(words[0]).name) and words[i - 1] != "--project"):
+        if Path(w).name in NAMES and (i == 0 or STARTER.fullmatch(Path(words[0]).name) and words[i - 1] != "--project"):
             return shlex.join([Path(w).name, *words[i + 1:]])
     return None
 
@@ -254,10 +258,10 @@ def reader(rel: str):
 
 
 def files():
-    """What a commit holds or could hold. Samples are test input, dist is generated, and the research notes tell about other projects and earlier versions."""
+    """What a commit holds or could hold. Samples are test input, dist is generated, and the research notes tell about other projects."""
     out = subprocess.run(["git", "ls-files", "-z", "-c", "-o", "--exclude-per-directory=.gitignore"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     for rel in sorted(set(filter(None, out.split("\0")))):
-        if not rel.startswith(("tools/samples/", "handbook/dist/", "docs/research/", ".claude/", "tools/tests/")) and not re.match(r"tools/(?:migration\.json$|(?:packages|frameworks)/(?:tool-testing|[^/]+/tests)/)", rel) and (ROOT / rel).is_file():
+        if not rel.startswith(("tools/samples/", "handbook/dist/", "docs/research/", ".claude/", "tools/tests/")) and not re.match(r"tools/(?:packages|frameworks)/(?:tool-testing|[^/]+/tests)/", rel) and (ROOT / rel).is_file():
             yield rel
 
 
@@ -280,6 +284,23 @@ def unread(text: str) -> str:
     return m[0] if m else ""
 
 
+# The programs of others in the ```bash blocks of the pages. Add one here when a page needs it
+OTHERS = set("cd chmod claude cp curl docker echo env export git grep install mkdir mktemp node npm pkgbuild plutil python source sudo test touch uv".split())
+TASKS = {name.split()[1] for name in full_names() if " " in name}
+FIRST = re.compile(r"""(?:^|&&|\|\||[;|(])\s*(?:(?:sudo|[A-Z_]+=(?:"[^"]*"|<[^>]*>|\S*))\s+)*([a-z][\w-]*)(?=\s|$)""")
+
+
+def unknown_programs(text: str, markdown: bool = True) -> set[str]:
+    """Programs that a page or a file starts and that nobody has. What exists now decides, so a name that is gone needs no list."""
+    found = set(re.findall(r"uv run (?:--[\w-]+(?: tools|[ =]\"[^\"]*\")? )*([a-z][\w-]*)(?![\w./-])", text)) - {*PROGRAMS, "python", "pytest"}
+    if not markdown:
+        return found
+    for block in re.findall(r"^[ >]*```(?:bash|sh|shell)\n(.*?)^[ >]*```", text, re.M | re.S):
+        for line in re.sub(r"\s*\\\n\s*", " ", block).split("\n"):
+            found |= set(FIRST.findall(re.sub(r"'[^']*'|(?<!=)\"[^\"]*\"|(^|\s)#.*", r"\1''", line.strip(" >")))) - {*PROGRAMS, *OTHERS}
+    return found | {a for a, b in re.findall(r"`([a-z][\w-]*) ([a-z][\w-]*)[^`\n]*`", text) if b in TASKS and a not in {*PROGRAMS, *OTHERS, *TASKS}}
+
+
 # ---------- find the examples ----------
 
 def test_every_example_can_be_parsed(parser):
@@ -294,6 +315,10 @@ def test_every_example_can_be_parsed(parser):
 def test_no_command_in_a_file_that_is_not_read():
     text = lambda f: (ROOT / f).read_bytes().decode("utf-8", "replace")
     assert {f: x for f in files() if not reader(f) and (x := unread(text(f)))} == {}
+
+
+def test_every_program_that_a_page_starts_exists():
+    assert {f: x for f in files() if (x := unknown_programs((ROOT / f).read_bytes().decode("utf-8", "replace"), f.endswith(".md")))} == {}
 
 
 # ---------- the check fails when it should ----------
@@ -359,6 +384,21 @@ def test_a_value_that_the_code_puts_in_is_a_value():
 
 def test_a_list_for_another_program_is_not_ours():
     assert list(in_yaml("command: [grep, content-labeling, file]\nstages: [content-labeling-audit]\nargs: [--project, content-labeling]")) == []
+
+
+@pytest.mark.parametrize("text", ["`uv run gone x`", "`uv run --project tools gone x`", "`gone scan .`", "```bash\nexport A=1\ngone x\n```", "```bash\nA=<至少 16 个字符> B=\"$(x y)\" gone x  # y\n```", "   ```bash\n   cd x && gone y\n   ```"])
+def test_a_program_that_nobody_has_is_found(text):
+    assert unknown_programs(text) == {"gone"}
+
+
+@pytest.mark.parametrize("text", ["`uv run component-trust scan .`", "`gone x`", "`claude mcp add x`", "`registry install`", "```bash\n# gone x\ncd x && sudo deploy/y.sh; echo 'gone; gone x'\n```", "```text\ngone x\n```"])
+def test_a_program_of_others_and_other_text_are_not_reported(text):
+    assert not unknown_programs(text)
+
+
+@pytest.mark.parametrize("read,text", [(in_markdown, "`adss gone .`"), (in_yaml, "command: [adss, gone]"), (in_python, "x = '运行 adss gone 后再试'"), (in_script, "exec adss gone --x"), (in_dockerfile, 'CMD ["adss", "gone"]')])
+def test_the_name_of_the_project_is_not_a_program(parser, read, text):
+    assert [problem(parser, e, names=False) for e in read(text)] == ["没有这个程序：adss"]
 
 
 @pytest.mark.parametrize("text", ['run = "tool-gateway mcp serve x"', '["tool-gateway", "policy"]', "$ development-review   merge-request serve"])
