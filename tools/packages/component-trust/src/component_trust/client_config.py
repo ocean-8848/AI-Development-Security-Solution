@@ -154,11 +154,12 @@ def scan_mcp_servers(servers: dict[str, dict], file: str) -> list[Finding]:
     for name, s in servers.items():
         cmd, args = str(s.get("command") or ""), arguments_of(s)
         line = " ".join([cmd, *args])
-        pkgs, sources = packages_of(s)
-        if any(v is None for _, _, v in pkgs):
+        pkgs, sources, perhaps = packages_of(s)
+        sure = [p for p in pkgs if p not in perhaps]
+        if any(v is None for _, _, v in sure) or perhaps and not sure and all(v is None for _, _, v in perhaps):  # of a candidate with a version nobody can say that it has none
             add("M001", Severity.MEDIUM, "MCP 包没有锁定到精确版本", name, line, "SCM-06")
-        if len(pkgs) > 1:
-            add("M006", Severity.MEDIUM, "启动命令安装多个包，安装时只审查第一个包的代码", name, ", ".join(p[1] or "看不出是哪个包" for p in pkgs), "SCM-06")
+        if len(pkgs) > 1 or perhaps:
+            add("M006", Severity.MEDIUM, "启动命令有不认识的选项，看不出安装的是哪个包，由人核对。安装时只审查第一个包的代码" if perhaps else "启动命令安装多个包，安装时只审查第一个包的代码", name, ", ".join(p[1] or "看不出是哪个包" for p in pkgs), "SCM-06")
         if other := [x for x in sources if host_of(x) not in OFFICIAL]:
             add("M005", Severity.MEDIUM, "MCP 包来自其他包仓库，与审查的代码可能不同", name, ", ".join(host_of(x) or "不是网址" for x in other), "SCM-06")  # an address can have a password in it
         for url in (str(s[k]).strip() for k in _URL_KEYS if s.get(k)):

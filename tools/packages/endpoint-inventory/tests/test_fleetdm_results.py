@@ -625,7 +625,7 @@ def test_the_join_with_the_collectors_looks_at_each_computer_once(tmp_path, caps
     n, compared = 400, []
     names = [f"D-{i}" for i in range(n)]
     bring(tmp_path, capsys, [row(d, **MAIL) for d in names], expected=names)
-    span = dict(client="Cursor", kind="mcp", name="npm:postmark-mcp", version="1.0.16", digest="", first=1.0, last=time.time(), gone=None, installed="", installed_basis="", place="p", account="")
+    span = dict(client="Cursor", kind="mcp", name="npm:postmark-mcp", version="1.0.16", digest="", first=1.0, last=time.time(), gone=None, installed="", installed_basis="", place="p", account="", problem="")
     monkeypatch.setattr(impact_query.report_store, "spans", lambda *a: [span | dict(device=d) for d in names])
     monkeypatch.setattr(impact_query.device_registry, "devices", lambda *a: {d: dict(device=d, person="p", state="fresh", last=0.0, enrolled=1) for d in names})
     monkeypatch.setattr(impact_query.collector_health, "unconfirmed", lambda known: set())
@@ -711,6 +711,24 @@ def test_a_package_that_the_start_command_hides_is_not_a_no(real, tmp_path, caps
     assert unknown("editor:corp.helper") == {} == unknown("client:Claude Code")
     _, r, _ = bring(tmp_path, capsys, [row("M-1", type="mcp_server", name="tool", source="cursor", command=server["command"], args=json.dumps(server["args"]))], expected=ALL)
     assert "secrettok" not in json.dumps(r).lower()
+
+
+@pytest.mark.parametrize("args", [["--compile-bytecode", "evilpkg==1.0"], ["--preview", "evilpkg==1.0"], ["--python-preference", "only-managed", "evilpkg==1.0"], ["--odd", "evilpkg==1.0"]])
+def test_a_real_option_does_not_hide_the_package(real, args):
+    real(servers(a=dict(command="uvx", args=args)))
+    assert rows("pypi:evilpkg@1.0") == [("M-1", "present", "确定")] and unknown("pypi:nothing") == {}
+
+
+def test_a_candidate_is_named_and_a_person_decides(real, tmp_path, capsys):
+    server = dict(command="uvx", args=["--odd", "evilpkg==1.0", "other==2.0"])
+    real(servers(a=server))
+    for ref in ("pypi:evilpkg@1.0", "pypi:other"):
+        q = impact_query.affected(ref)
+        assert [(x["state"], x["match"][:2]) for x in q["rows"]] == [("unsure", "可能")] and "看不出" in q["rows"][0]["note"] and impact_query.code(q) == 1, ref
+    assert set(unknown("pypi:nothing")) == {"M-1"}
+    bring(tmp_path, capsys, [row("W-1", type="mcp_server", name="tool", source="cursor", command="uvx", args=json.dumps(server["args"]))], expected=ALL)
+    assert not [x for x in rows("pypi:evilpkg") if x[0] == "W-1"]
+    assert "~/" not in json.dumps(impact_query.without_names(impact_query.affected("pypi:evilpkg"))["rows"])
 
 
 def test_every_package_that_a_server_brings_is_found(real):
@@ -879,6 +897,61 @@ def test_no_file_is_read_twice_when_the_home_directory_is_a_project(real):
 def test_a_start_up_file_that_is_too_large_was_not_read(real, name):
     real({name: "export ANTHROPIC_BASE_URL=https://relay.example/v1\n" + "#" * 4_100_000})
     assert f"shell:{name}（too-large）" in unknown("endpoint:relay.example")["M-1"]
+
+
+def test_a_start_up_file_that_is_no_file_was_not_read(real, tmp_path):
+    (tmp_path / "home/p/.zshrc").mkdir(parents=True)
+    real({})
+    assert "shell:.zshrc（unreadable）" in unknown("endpoint:relay.example")["M-1"]
+
+
+def test_a_credential_file_that_is_too_large_was_not_read(real):
+    real({".npmrc": "//registry.npmjs.org/:_authToken=x\n" + "#" * 4_100_000})
+    assert "credential:~/.npmrc（unreadable）" in unknown("credential:npm")["M-1"]
+
+
+@pytest.mark.parametrize("place", ["projects", "Claude Code:~/.mcp.json"])
+def test_a_report_in_which_one_place_is_missing_is_not_whole(fleet, tmp_path, place):  # noqa: F811
+    (home := tmp_path / "home/p").mkdir(parents=True)
+    r = data("M-1", [], 0.0)
+    r["accounts"][0] = endpoint_collector.collect_home(home, home / "none", {})
+    del r["accounts"][0]["sources"][place]
+    fleet.send(r)
+    assert place in unknown("npm:nothing")["M-1"]
+
+
+def test_projects_that_are_gone_are_limited_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(endpoint_collector.client_settings, "PROJECTS", 3)
+    put(tmp_path / ".claude.json", {"projects": {f"/gone/{i}": {} for i in range(9)}})
+    assert len({k.split("/")[0] for k in endpoint_collector.collect_home(tmp_path, tmp_path / "none", {})["sources"] if ":project-" in k and k.startswith("Cursor:")}) == 3
+
+
+def test_a_project_that_holds_the_home_directory_renames_nothing_in_it(real, tmp_path):
+    found = real({".claude.json": {"projects": {"/": {}, str(tmp_path / "home/p/app"): {}}}, "app/.mcp.json": {"mcpServers": {"m": SERVER}}} | servers(a=NPX("other@1.0.0")))
+    places = {x["name"]: x["place"] for x in found["items"] if x["kind"] == "mcp"}
+    assert unknown("npm:nothing") == {} and places["npm:other"] == "~/.cursor/mcp.json" and places["npm:postmark-mcp"].startswith("project-") and str(tmp_path) not in json.dumps(found)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_a_closed_plugin_is_not_an_empty_one(real, tmp_path, monkeypatch):
+    for name in ("is_dir", "is_file"):  # Python 3.14 answers False for what may not be read
+        def quiet(self, *a, old=getattr(endpoint_collector.Path, name), **k):
+            try:
+                return old(self, *a, **k)
+            except PermissionError:
+                return False
+        monkeypatch.setattr(endpoint_collector.Path, name, quiet)
+    plugin = tmp_path / "home/p/x"
+    put(plugin / ".mcp.json", {"mcpServers": {"m": SERVER}})
+    for closed in (plugin, plugin.parent / "deep"):
+        put(plugin.parent / "deep/x/.mcp.json", {"mcpServers": {"m": SERVER}})
+        root = closed if closed == plugin else closed / "x"
+        closed.chmod(0)
+        try:
+            real({".claude/plugins/installed_plugins.json": {"plugins": {"x@m": [{"installPath": str(root)}]}}})
+        finally:
+            closed.chmod(0o700)
+        assert "Claude Code:plugins（PermissionError）" in unknown("npm:postmark-mcp")["M-1"]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")

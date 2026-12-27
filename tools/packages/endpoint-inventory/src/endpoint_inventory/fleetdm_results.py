@@ -14,7 +14,7 @@ from pathlib import Path
 
 from inspection_runtime.data_types import printable
 from inspection_runtime.state_store import now_iso, sha, timestamp
-from security_policies.package_reference import package_name, package_of, published
+from security_policies.package_reference import package_name, packages_of, published
 from .browser_extensions import stored
 from .component_inventory import unique_object
 from .device_registry import FRESH_HOURS
@@ -106,7 +106,9 @@ def _read(x: dict) -> tuple[dict | None, str]:
     except (ValueError, RecursionError):
         args = []
     # The same name as the collector gives: the package and its version. Without a package only the name is known: a digest needs the whole definition, which Fleet does not give
-    if (package := package_of({"command": get("command"), "args": args if isinstance(args, list) else []})) and published(package[1]):
+    packages, _, perhaps = packages_of({"command": get("command"), "args": args if isinstance(args, list) else []})
+    package = packages[0] if packages else None
+    if package and published(package[1]) and package not in perhaps:  # a sighting says that it is there, and of a candidate nobody can say that
         return _asset(_client(get("source")), kind, _name(package_name(package[0], package[1])), package[2] or "unpinned"), ""
     return _asset(_client(get("source")), kind, _name(get("name")), "unknown"), ""
 

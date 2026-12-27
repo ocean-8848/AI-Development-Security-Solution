@@ -12,6 +12,7 @@ from inspection_runtime.data_types import Severity
 from inspection_runtime.finding_output import Found, outcome
 from inspection_runtime.state_store import emit, now_iso, sha, timestamp
 from . import browser_extensions, collector_health, component_reference, device_registry, report_store, snapshot_history, version_ranges
+from .endpoint_collector import POSSIBLE
 from .snapshot_inventory import FLEET_TABLES, label
 
 UNSURE = ("unknown", "unpinned", "latest", "")
@@ -106,10 +107,12 @@ def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict
             state, note = "unsure", {"revoked": "设备已停用"}.get(d["state"], "设备之后没有上报")
         elif r["last"] < d["last"]:
             state, note = "unsure", "最近一次上报没有读到这个位置"
+        elif r["problem"] == POSSIBLE:
+            state, note = "unsure", f"启动命令有不认识的选项，看不出安装的是不是这个包：{r['place']}"
         else:
             here.add(r["device"])
             state, note = ("present", "") if hit else ("unsure", "组件在，但不知道是不是这个版本")
-        rows.append({"state": state, "match": _match(hit, r["version"]), "person": d["person"], "device": r["device"], "client": r["client"], "kind": r["kind"], "name": r["name"],
+        rows.append({"state": state, "match": "可能（看不出安装的是哪个包）" if r["problem"] == POSSIBLE else _match(hit, r["version"]), "person": d["person"], "device": r["device"], "client": r["client"], "kind": r["kind"], "name": r["name"],
                      "version": r["version"], "digest": r["digest"], "installed": report_store.installed_time(r["installed"]), "installed_from": "客户端记录" if r["installed_basis"] == "record" else "文件时间",
                      "first_seen": now_iso(r["first"])[:16], "last_seen": now_iso(r["last"])[:16], "removed": now_iso(r["gone"])[:16] if r["gone"] else "", "place": r["place"], "account": r["account"], "note": note})
         collected.append((r, rows[-1]))
@@ -143,11 +146,11 @@ def affected(ref: str, fresh_hours: float = device_registry.FRESH_HOURS) -> dict
 
 
 def without_names(r: dict) -> dict:
-    """The same answer, and nobody in it can be recognised: a number for each computer, that means something only in this answer. The place and the source can hold a name, so they are left out."""
+    """The same answer, and nobody in it can be recognised: a number for each computer, that means something only in this answer. The place and the source can hold a name, so they are left out, also at the end of a note."""
     number = {d: f"设备-{i}" for i, d in enumerate(sorted({x["device"] for x in [*r["rows"], *r["unknown"]]}, key=lambda _: secrets.token_hex(8)), 1)}
     hide = lambda x: x | {"device": number[x["device"]], "person": ""}
     unknown = [hide(x) | {"reason": "没有按时上报" if x["silent"] else "有位置没有读到"} for x in r["unknown"]]
-    return r | {"rows": [hide(x) | {"place": "", "account": ""} for x in r["rows"]], "unknown": sorted(unknown, key=lambda x: x["device"])}
+    return r | {"rows": [hide(x) | {"place": "", "account": "", "note": x["note"].partition("：")[0]} for x in r["rows"]], "unknown": sorted(unknown, key=lambda x: x["device"])}
 
 
 def code(r: dict) -> int:
