@@ -34,6 +34,7 @@
 | [notes-company-bytedance.md](notes-company-bytedance.md) | 2026-12-26 | 检索笔记：字节、火山引擎 |
 | [notes-company-microsoft.md](notes-company-microsoft.md) | 2026-12-26 | 检索笔记：微软 |
 | [notes-open-source-gateways.md](notes-open-source-gateways.md) | 2026-12-26 | 检索笔记：开源 AI 网关的扩展接口和默认行为 |
+| [ai-attack-agents-2026-12-27.md](ai-attack-agents-2026-12-27.md) | 2026-12-27 | 防范 AI 自主入侵：攻击怎样变了、五层办法、不做反向入侵的理由、诱饵工具的设计和验收标准 |
 | [notes-products-pentest.md](notes-products-pentest.md) | 2026-12-08 | 检索笔记原文（英文）：AI 渗透测试产品的设计、效果和局限 |
 | [notes-products-soc.md](notes-products-soc.md) | 2026-12-08 | 检索笔记原文（英文）：安全运营产品的设计、效果和局限 |
 | [notes-products-code.md](notes-products-code.md) | 2026-12-08 | 检索笔记原文（英文）：代码安全产品的设计、效果和局限 |
