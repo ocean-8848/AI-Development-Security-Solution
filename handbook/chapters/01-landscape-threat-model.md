@@ -43,19 +43,19 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 
 | 层 | 要回答的问题 | 风险 | 控制 | MVP 支持 | 章节 |
 |---|---|---|---|---|---|
-| **1 人员** | 谁在用 AI，谁会被 AI 骗？ | 6 类 | 33 条 | 33 条中 17 条有产品，2 条完全做到 | [04](04-employee-ai-assistants.md)、[16](16-people-awareness.md) |
+| **1 人员** | 谁在用 AI，谁会被 AI 骗？ | 6 类 | 33 条 | 33 条中 19 条有产品，2 条完全做到 | [04](04-employee-ai-assistants.md)、[16](16-people-awareness.md) |
 | **2 业务** | AI 的结论影响谁？ | 5 类 | 17 条 | 17 条中 14 条有产品，3 条完全做到 | [08](08-ai-business-decisions.md) |
 | **3 应用** | 应用读了什么，又说出什么？ | 7 类 | 30 条 | 30 条中 21 条有产品，1 条完全做到 | [06](06-ai-applications-rag.md)、[12](12-ai-output-security.md) |
 | **4 Agent** | AI 能动手做什么？ | 9 类 | 29 条 | 29 条中 25 条有产品，3 条完全做到 | [07](07-agent-automation.md)、[21](21-cloud-deployment-external-ai.md) |
-| **5 模型** | 模型从哪来，会不会变？ | 6 类 | 18 条 | 18 条中 13 条有产品，3 条完全做到 | [09](09-model-security.md) |
-| **6 数据** | 什么数据进了 AI，能不能删掉？ | 7 类 | 21 条 | 21 条中 8 条有产品 | [10](10-data-security-privacy.md) |
+| **5 模型** | 模型从哪来，会不会变？ | 6 类 | 18 条 | 18 条中 14 条有产品，3 条完全做到 | [09](09-model-security.md) |
+| **6 数据** | 什么数据进了 AI，能不能删掉？ | 7 类 | 21 条 | 21 条中 9 条有产品 | [10](10-data-security-privacy.md) |
 | **7 运行环境** | AI 跑在哪里，能连到哪里？ | 4 类 | 20 条 | 20 条中 18 条有产品，5 条完全做到 | [21](21-cloud-deployment-external-ai.md) |
 | **8 治理与合规** | 谁负责，要守哪些规则？ | 7 类 | 21 条 | 21 条中 9 条有产品，4 条完全做到 | [02](02-ai-governance.md)、[03](03-standards-compliance.md) |
 | **9 身份与密钥** | 以谁的名义，拿着什么钥匙？ | 7 类 | 26 条 | 26 条中 25 条有产品，1 条完全做到 | [13](13-identity-access-secrets.md) |
 | **10 供应链** | 装了谁做的东西？ | 9 类 | 26 条 | 26 条中 22 条有产品 | [11](11-ai-supply-chain.md)、[21](21-cloud-deployment-external-ai.md) |
 | **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 32 条有产品，1 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
 | **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 40 条 | 40 条中 28 条有产品，9 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
-| **合计** | — | **80 类** | **323 条** | **323 条中 232 条有产品，32 条完全做到** | — |
+| **合计** | — | **80 类** | **323 条** | **323 条中 236 条有产品，32 条完全做到** | — |
 
 ### 2.2 每一层的风险和方案
 
@@ -65,9 +65,9 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
-| 员工把机密交给外部 AI | 批准清单写明数据等级；公司账号登录；出口检查并脱敏；误输入 24 小时内处理 | 9 条中 6 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[模型网关](../products/P04-runtime.md#k06)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10)、[研发 Agent 基线管理](../products/P05-posture.md#k13)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP 数据">1 份</span> | CLD-22、CLD-41、CLD-42、USE-01、USE-02、USE-06、USE-07、USE-09、USE-15 |
-| 影子 AI | 阻断页直接给出批准的工具；每月比对上网日志和报销；2 个工作日内答复例外申请 | 5 条中 3 条有产品：[影子 AI 发现](../products/P01-governance-people.md#k02)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP MCP、OWASP Skill、OWASP 数据、CoSAI、微软">5 份</span> | CLD-45、GOV-10、GOV-13、USE-08、USE-12 |
-| 浏览器助手、会议机器人和连接器越界 | 用白名单管理；连接器单独审批；会议机器人先告知 | 4 条中 1 条有产品：[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP 数据、微软">2 份</span> | USE-04、USE-05、USE-11、USE-14 |
+| 员工把机密交给外部 AI | 批准清单写明数据等级；公司账号登录；出口检查并脱敏；误输入 24 小时内处理 | 9 条中 6 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[模型网关](../products/P04-runtime.md#k06)、[护栏](../products/P04-runtime.md#k08)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10)、[研发 Agent 基线管理](../products/P05-posture.md#k13)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP 数据">1 份</span> | CLD-22、CLD-41、CLD-42、USE-01、USE-02、USE-06、USE-07、USE-09、USE-15 |
+| 影子 AI | 阻断页直接给出批准的工具；每月比对上网日志和报销；2 个工作日内答复例外申请 | 5 条中 3 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[影子 AI 发现](../products/P01-governance-people.md#k02)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP MCP、OWASP Skill、OWASP 数据、CoSAI、微软">5 份</span> | CLD-45、GOV-10、GOV-13、USE-08、USE-12 |
+| 浏览器助手、会议机器人和连接器越界 | 用白名单管理；连接器单独审批；会议机器人先告知 | 4 条中 3 条有产品：[身份与短期凭证](../products/P04-runtime.md#k12)、[AI 账号与浏览器管控](../products/P05-posture.md#k30) | <span class="tip" data-tip="OWASP 数据、微软">2 份</span> | USE-04、USE-05、USE-11、USE-14 |
 | 过度依赖 AI，缺少辨别能力 | 对外内容由本人复核；入职和每年培训；只从公司渠道安装工具 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP LLM、NIST AI 600-1、微软">3 份</span> | PPL-01、PPL-02、PPL-03、PPL-06、USE-10 |
 | 深度伪造和 AI 钓鱼 | 高风险请求回拨核实；付款双人复核；每季度演练；30 分钟内冻结 | 7 条中 6 条有产品，2 条完全做到：[反钓鱼与上报](../products/P01-governance-people.md#k21)、[关键操作带外核验](../products/P01-governance-people.md#k22) | <span class="tip" data-tip="NIST AI 600-1、微软、TC260 框架">3 份</span> | PPL-04、PPL-05、PPL-07、PPL-08、PPL-09、PPL-10、PPL-11 |
 | 离职后仍能访问，监控侵犯隐私 | 离职当天停用；启用检查前告知员工并做影响评估 | 3 条中 1 条有产品：[身份与短期凭证](../products/P04-runtime.md#k12) | — | USE-13、USE-16、USE-17 |
@@ -92,7 +92,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 |---|---|---|---|---|
 | 提示注入 | 按作者给内容定信任等级；外部内容只当数据；价格、权限和动作由业务代码决定 | 10 条中 9 条有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[红队与评估流水线](../products/P03-supply-chain.md#k05)、[护栏](../products/P04-runtime.md#k08)、[RAG 安全层](../products/P04-runtime.md#k09)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、NIST AI 600-1、CoSAI、微软、TC260 框架、TC260 智能体">9 份</span> | APP-01、APP-02、APP-04、APP-06、APP-07、APP-08、APP-09、APP-15、APP-16、APP-19 |
 | 输出有害内容，服务被用来作恶 | 对外输出做内容安全检查 | 都有产品：[护栏](../products/P04-runtime.md#k08) | <span class="tip" data-tip="NIST AI 600-1、CSA MAESTRO、微软、TC260 框架、TC260 智能体、GB/T 45654">6 份</span> | OUT-10 |
-| 越权检索和跨租户串漏 | 用提问者本人的权限检索和调用工具；按租户隔离全部数据面 | 都有产品：[RAG 安全层](../products/P04-runtime.md#k09) | <span class="tip" data-tip="OWASP LLM、OWASP MCP、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | APP-05、APP-13 |
+| 越权检索和跨租户串漏 | 用提问者本人的权限检索和调用工具；按租户隔离全部数据面 | 都有产品：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[RAG 安全层](../products/P04-runtime.md#k09) | <span class="tip" data-tip="OWASP LLM、OWASP MCP、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | APP-05、APP-13 |
 | 系统提示泄露或被篡改 | 提示中不放密钥和权限逻辑；模板进版本控制 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP LLM、微软">2 份</span> | APP-03、APP-11 |
 | 输出被当作代码执行 | 登记输出去向；用固定结构；禁止拼接进 SQL 和命令 | 5 条中 1 条有产品：[决策记录与质检平台](../products/P01-governance-people.md#k18)、[原型与生成应用检查](../products/P02-development.md#k25) | <span class="tip" data-tip="OWASP LLM、OWASP 数据、CoSAI">3 份</span> | OUT-01、OUT-02、OUT-03、OUT-04、OUT-06 |
 | 数据随输出外泄 | 只加载允许的图片和链接；返回前检测敏感数据；泄露后撤回 | 7 条中 6 条有产品：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[护栏](../products/P04-runtime.md#k08)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP LLM、OWASP 数据、NIST AI 600-1、CoSAI、CSA MAESTRO、TC260 框架、TC260 智能体">7 份</span> | APP-10、OUT-05、OUT-09、OUT-14、OUT-15、OUT-16、OUT-17 |
@@ -104,7 +104,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
-| 注入变成动作 | 所有工具调用经过策略网关；按信任 × 风险矩阵决定；会话带污点标记 | 都有产品，1 条完全做到：[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">10 份</span> | AGT-07、AGT-08、AGT-09 |
+| 注入变成动作 | 所有工具调用经过策略网关；按信任 × 风险矩阵决定；会话带污点标记 | 都有产品，1 条完全做到：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">10 份</span> | AGT-07、AGT-08、AGT-09 |
 | 越权和不可逆操作 | 工具白名单并定级；先模拟后执行；执行前备份；一键停止 | 7 条中 5 条有产品，1 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[红队与评估流水线](../products/P03-supply-chain.md#k05)、[策略网关](../products/P04-runtime.md#k07)、[身份与短期凭证](../products/P04-runtime.md#k12)、[出站控制与终端检测](../products/P04-runtime.md#k15)、[工作流编排审计](../products/P05-posture.md#k27) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP 数据、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-01、AGT-02、AGT-03、AGT-06、AGT-15、AGT-16、AGT-23 |
 | 审批疲劳 | 审批界面写全信息；禁止批量批准不可逆操作；减少不必要的确认 | 都有产品：[关键操作带外核验](../products/P01-governance-people.md#k22)、[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、NIST AI 600-1、微软">3 份</span> | AGT-12、AGT-13、AGT-14 |
 | 工具描述投毒和 MCP 缺陷 | 只装审查过的 MCP；远程要认证，本地要隔离；检查描述中的指令 | 都有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[AI 组件准入扫描器](../products/P03-supply-chain.md#k03)、[内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04)、[策略网关](../products/P04-runtime.md#k07) | <span class="tip" data-tip="OWASP Agent、OWASP MCP、OWASP Skill、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">8 份</span> | AGT-04、AGT-05、AGT-18、SCM-13 |
@@ -122,7 +122,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 |---|---|---|---|---|
 | 越狱和对抗输入 | 不把模型的拒答当作安全边界，后果由模型之外的控制限制；每个版本先做安全评估，高风险场景做红队测试 | 都有产品：[红队与评估流水线](../products/P03-supply-chain.md#k05) | <span class="tip" data-tip="CoSAI、CSA MAESTRO、TC260 框架、TC260 智能体">4 份</span> | MDL-05、MDL-06、MDL-16 |
 | 恶意模型文件和数据集 | 加载前校验来源并扫描；优先用不可执行的格式，不运行附带的代码 | 都有产品：[AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | <span class="tip" data-tip="OWASP LLM、OWASP Agent、OWASP MCP、OWASP Skill、OWASP 数据、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">11 份</span> | MDL-04、SCM-07 |
-| 微调投毒、后门和安全退化 | 审查训练数据来源，保留数据集哈希；微调后的模型重新做安全评估 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP LLM、OWASP 数据、CoSAI、CSA MAESTRO、TC260 框架">5 份</span> | MDL-07 |
+| 微调投毒、后门和安全退化 | 审查训练数据来源，保留数据集哈希；微调后的模型重新做安全评估 | 都有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01) | <span class="tip" data-tip="OWASP LLM、OWASP 数据、CoSAI、CSA MAESTRO、TC260 框架">5 份</span> | MDL-07 |
 | 模型被窃取 | 权重按机密保护；限制对外接口的速率和输出字段；退役时删除 | 3 条中 1 条有产品，1 条完全做到：[模型网关](../products/P04-runtime.md#k06) | <span class="tip" data-tip="OWASP 数据、CoSAI、CSA MAESTRO">3 份</span> | MDL-10、MDL-11、MDL-19 |
 | 静默更新和单一依赖 | 固定版本；变更前回归；准备备用模型和回滚 | 5 条中 4 条有产品：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[模型网关](../products/P04-runtime.md#k06)、[AI 网关配置审计](../products/P05-posture.md#k29)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="OWASP Skill、NIST AI 600-1、CSA MAESTRO、微软、TC260 框架、TC260 智能体">6 份</span> | MDL-12、MDL-13、MDL-14、MDL-17、MDL-18 |
 | 提供方条款不满足要求 | 登记模型；做尽职调查；按结论限定数据等级 | 4 条中 3 条有产品，2 条完全做到：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[模型网关](../products/P04-runtime.md#k06) | <span class="tip" data-tip="NIST AI 600-1、TC260 框架">2 份</span> | MDL-01、MDL-02、MDL-03、MDL-15 |
@@ -134,7 +134,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
 | 高等级数据进入低控制的模型 | 按数据等级 × 部署类型矩阵放行；先最小化和脱敏；合同写明不训练 | 3 条中 2 条有产品：[模型网关](../products/P04-runtime.md#k06)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10) | <span class="tip" data-tip="NIST AI 600-1、CoSAI、TC260 框架、TC260 智能体、GB/T 45654">5 份</span> | DAT-01、DAT-04、DAT-06 |
-| 数据和知识库投毒，质量不足 | 登记来源和许可；入库前审查；更新后跑回归 | 4 条中 1 条有产品：[RAG 安全层](../products/P04-runtime.md#k09) | <span class="tip" data-tip="OWASP LLM、OWASP 数据、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、GB/T 45654">8 份</span> | DAT-02、DAT-03、DAT-12、SCM-09 |
+| 数据和知识库投毒，质量不足 | 登记来源和许可；入库前审查；更新后跑回归 | 4 条中 2 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[RAG 安全层](../products/P04-runtime.md#k09) | <span class="tip" data-tip="OWASP LLM、OWASP 数据、NIST AI 600-1、CoSAI、CSA MAESTRO、微软、TC260 框架、GB/T 45654">8 份</span> | DAT-02、DAT-03、DAT-12、SCM-09 |
 | 数据集共享错误 | 用最小范围、只读、短期的令牌；记录血缘；泄露后隔离并通知 | 3 条中 2 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[RAG 安全层](../products/P04-runtime.md#k09)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="OWASP LLM、OWASP 数据、CSA MAESTRO、微软、TC260 框架、TC260 智能体">6 份</span> | DAT-10、DAT-11、DAT-15 |
 | 训练数据被复述 | 训练前去重并剔除个人信息；定期做提取测试 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP LLM、OWASP 数据、NIST AI 600-1、CoSAI、CSA MAESTRO、TC260 框架、TC260 智能体">7 份</span> | DAT-09、DAT-13、DAT-16 |
 | 留存过久，删除不彻底 | 每类副本都有保留期；删除请求覆盖全部副本 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP 数据、CoSAI、微软、TC260 框架、TC260 智能体">5 份</span> | DAT-14 |
@@ -258,7 +258,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 
 **从表中能看到的缺口**
 
-- 没有任何产品支持的风险有 9 类：过度依赖 AI，缺少辨别能力（人员）、系统提示泄露或被篡改（应用）、微调投毒、后门和安全退化（模型）、训练数据被复述（数据）、留存过久，删除不彻底（数据）、日志成为新的敏感数据（数据）、法规义务遗漏（治理与合规）、个人信息未评估，违规出境（治理与合规）、记录和报告不足（治理与合规）。
+- 没有任何产品支持的风险有 8 类：过度依赖 AI，缺少辨别能力（人员）、系统提示泄露或被篡改（应用）、训练数据被复述（数据）、留存过久，删除不彻底（数据）、日志成为新的敏感数据（数据）、法规义务遗漏（治理与合规）、个人信息未评估，违规出境（治理与合规）、记录和报告不足（治理与合规）。
 - 归入一类风险，只说明有对应的控制，不说明控制足够。控制是否有效，要用第 17 章的证据检查。
 
 ### 2.4 三条线：卡新增、清存量、定期巡查
@@ -294,7 +294,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 层和场景 | ① 卡新增和更新 | ② 清存量 | ③ 定期巡查 | 看哪个数字 |
 |---|---|---|---|---|
 | **1 人员**<br>影子 AI | 按类别阻断，阻断页给出批准的工具；新工具先申请，2 个工作日内答复（USE-08、CLD-45） | 用 90 天的上网日志和报销记录列出在用的工具（K02）。每个工具三选一：登记、替换、停用，30 天内处理完（GOV-13） | 每月比对日志和清单（USE-12、GOV-10） | 没有登记的工具和它们的用户数 |
-| **1 人员**<br>浏览器助手、会议机器人和连接器越界 | 扩展用白名单安装；连接器逐个审批（USE-04、USE-05） | 检查电脑上已装的扩展（K30）；连接器授权从邮箱、网盘等系统的管理后台导出，现在没有工具。先撤销能读邮件、网盘和客户系统的 | 每季度复核授权和扩展清单（USE-14） | 白名单之外的扩展数；没有人使用的授权数 |
+| **1 人员**<br>浏览器助手、会议机器人和连接器越界 | 扩展用白名单安装；连接器逐个审批（USE-04、USE-05） | 检查电脑上已装的扩展（K30）；连接器授权从 Google Workspace 和 Entra 导出后用工具比较（K12），其他系统从管理后台导出后由人检查。先撤销能读邮件、网盘和客户系统的 | 每季度复核授权和扩展清单（USE-14） | 白名单之外的扩展数；没有人使用的授权数 |
 | **2 业务**<br>漂移和批量错误 | 模型、提示和阈值的变更走变更流程，保留上一版本，能回滚（PDL-22） | 给已经上线的自动决定补登记自主等级（BIZ-01）。抽查过去 3 个月的决定，影响客户和资金的先做 | 每月抽样质检，持续监控漂移（BIZ-12、BIZ-13） | 抽样错误率；没有登记等级的场景数 |
 | **3 应用**<br>提示注入 | 上线前定级，跑一遍攻击样本；改提示、换模型、加工具后重跑（APP-01、APP-19；K05） | 列出已经上线的应用。先测同时满足三个条件的：读外部内容、能碰敏感数据、能对外发送 | 每月加入新的攻击样本并重跑（DET-13） | 没有测试过的应用数；攻击成功率 |
 | **3 应用**<br>越权检索和跨租户串漏 | 文档入库时带上等级和权限；没有数据所有者不入库（DAT-03、APP-05；K09） | 逐个知识库比对源系统的权限。找不到所有者的先下线 | 每周用低权限账号提问一组问题；检查权限同步的延迟 | 越权命中的问题数；没有所有者的知识库数 |
