@@ -369,3 +369,65 @@ def test_the_refusal_names_the_field_and_no_content():
     assert "mcp_servers" in whole(BODY | {"mcp_servers": []})["blocked_reason"]
     assert KEY not in str(whole(BODY | {f"my {KEY}": 1})) and KEY not in str(Audit().read())
     assert "image" in whole(CANNOT_READ["an image"][1], MESSAGES)["blocked_reason"]
+
+
+DEVICE = "659c57552f20b4e2b6d9258109166878503f486cff4a5cae86bb200f5e032c1f"  # sixteen of its digits are a valid card number
+CARD = "4111111111111111"
+
+
+def user_id(device=DEVICE, session="41111111-1111-1111-a149-c88e7b9958cb"):
+    return whole(BODY | {"metadata": {"user_id": json.dumps({"device_id": device, "account_uuid": "", "session_id": session})}}, MESSAGES)
+
+
+def test_a_device_id_is_no_bank_card():
+    assert user_id() == {"action": "NONE"}
+    assert whole(BODY | {"metadata": {"user_id": f"user_{DEVICE}_account__session_41111111-1111-1111-a149-c88e7b9958cb"}}, MESSAGES) == {"action": "NONE"}
+
+
+@pytest.mark.parametrize("device", [
+    CARD, "4111 1111 1111 1111", f"{CARD} {DEVICE}", f"{DEVICE}-{CARD}", f"{CARD}abcdef", "41111111-1111-1111-1111-111111111111",
+    f"sk-{DEVICE}", f"password={DEVICE}", (KEY + " " * 12).encode().hex(), (KEY + " " + CARD[:11]).encode().hex()])
+def test_a_user_id_is_still_checked(device):
+    out = user_id(device)
+    assert out["action"] == "BLOCKED" and "metadata.user_id" in out["blocked_reason"], out
+
+
+@pytest.mark.parametrize("path,body,field", [
+    (MESSAGES, said([{"type": "tool_use", "id": "t", "name": "x", "input": {f"my {KEY}": 1}}], "assistant"), "messages.content.input"),
+    (CHAT, BODY | {"stop": ["a", KEY]}, "stop"),
+    (CHAT, BODY | {"messages": [{"role": "assistant", "content": "hi", "tool_calls": [call(KEY)]}]}, "messages.tool_calls.function.arguments"),
+    (CHAT, BODY | {"messages": [{"role": "user", "content": "hi", KEY: None}]}, "请求头或字段名称"),
+])
+def test_the_refusal_of_sensitive_data_names_the_field(path, body, field):
+    out = whole(body, path)
+    assert out["action"] == "BLOCKED" and field in out["blocked_reason"] and KEY not in str(out), out
+
+
+def test_a_card_that_is_a_number():
+    use = lambda n: whole(said([{"type": "tool_use", "id": "t", "name": "x", "input": {"n": n}}], "assistant"), MESSAGES)["action"]
+    assert use(int(CARD)) == "BLOCKED" and use(int(CARD) + 1) == "NONE"
+
+
+@pytest.mark.parametrize("text", [f"x\n{KEY}", TRAP.replace(" ", "\n")])
+def test_json_in_a_string_is_decoded(text):
+    """A line break is written as \\n there, and its letter n hides where the key or the word begins. Only the decoded text shows it."""
+    assert whole(said([{"type": "tool_use", "id": "t", "name": "x", "input": {"a": json.dumps([text])}}], "assistant"), MESSAGES)["action"] == "BLOCKED"
+    assert whole(BODY | {"messages": [{"role": "assistant", "content": "hi", "tool_calls": [call(text)]}]})["action"] == "BLOCKED"
+
+
+@pytest.mark.parametrize("path,role", [(MESSAGES, "system"), (CHAT, "user")])
+def test_a_key_that_litellm_would_not_replace(path, role):
+    """LiteLLM shows a tool result to the guardrail only on /v1/messages and not in a system message. Anywhere else nobody takes the key out."""
+    for content in (KEY, [{"type": "text", "text": KEY}]):
+        assert whole(said([{"type": "tool_result", "tool_use_id": "t", "content": content}], role), path)["action"] == "BLOCKED"
+
+
+def test_many_short_texts_are_refused_before_they_are_checked(monkeypatch):
+    monkeypatch.setattr(gateway_guardrails, "MAX_PIECES", 20)
+    many = [f"a{n}" for n in range(30)]
+    asked = []
+    monkeypatch.setattr(gateway_guardrails, "check", lambda *a, **k: asked.append(a))
+    for path, body in ((CHAT, BODY | {"stop": many}), (CHAT, said([{"type": "text", "text": t} for t in many])),
+                       (MESSAGES, said([{"type": "tool_use", "id": "t", "name": "x", "input": {"a": many}}], "assistant"))):
+        assert "太多" in whole(body, path)["blocked_reason"]
+    assert not asked

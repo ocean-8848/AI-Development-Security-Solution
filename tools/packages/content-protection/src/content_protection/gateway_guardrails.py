@@ -26,6 +26,7 @@ from .content_guard import service_token
 MAX_BODY = 20_000_000  # bytes. LiteLLM sends the images of a conversation too
 MAX_TEXT = 1_500_000  # characters in one call. The checks need 2 to 4 seconds for each million
 MAX_QUICK = 300_000  # characters. Higress waits 2 seconds and then lets the content pass, so a text that takes longer is refused
+MAX_PIECES = 50_000  # different texts in one whole request. Each costs a check, however short it is: 100,000 need 2.6 seconds
 MAX_PARALLEL = 8
 WAIT = 1.0  # seconds that a call waits for a free place
 
@@ -205,6 +206,27 @@ def _everything(x) -> list[str]:
     return [str(x)] if isinstance(x, (int, float)) and abs(x) >= 1e6 else []
 
 
+def _where(x, text: str) -> str | None:
+    """The field with this text, for the refusal. What stands below _DATA is named by the caller and can be a secret, so the path ends there."""
+    for k, v in x.items() if isinstance(x, dict) else ((None, v) for v in x) if isinstance(x, list) else ():
+        if k in _DATA or not isinstance(v, (dict, list)):
+            inner = "" if text in _everything(v) else None
+        else:
+            inner = _where(v, text)
+        if inner is not None:
+            return ".".join(filter(None, (k, inner)))
+    return None
+
+
+_MACHINE_ID = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![0-9A-Za-z])")
+
+
+def _without_id_digits(user_id: str) -> str:
+    """Claude Code sends a random device ID and UUIDs in metadata.user_id. For 1 person in 2,000 the digits look like a bank card, and that person was refused at every request.
+    So the digits of such an ID become letters before the check, and only in this field. An ID of digits alone, or one that is an encoded secret, stays as it is."""
+    return _MACHINE_ID.sub(lambda m: re.sub(r"\d", "a", m[0]) if re.search("[a-f]", m[0]) and not redact_sensitive(m[0], "L5")[1] else m[0], user_id)  # L5: secrets only
+
+
 def _taken(blocks, *kinds: str) -> list[str]:
     """Take the texts out that LiteLLM shows to the guardrail later. It can put a clean text in their place, and nothing else can."""
     out = []
@@ -243,12 +265,17 @@ def litellm_body(rules: Rules, b: dict) -> tuple[dict, list[str]]:
     for m in messages:
         inner = ("tool_result",) if path == "/v1/messages" and m["role"] != "system" else ()
         shown += [m.pop("content")] if isinstance(m.get("content"), str) else _taken(m.get("content"), *inner)
-    rest = list(dict.fromkeys(_everything(body) + [h[1] for h in headers]))
+    if isinstance(body.get("metadata"), dict) and isinstance(body["metadata"].get("user_id"), str):
+        body["metadata"]["user_id"] = _without_id_digits(body["metadata"]["user_id"])
+    rest, shown = list(dict.fromkeys(_everything(body) + [h[1] for h in headers])), list(dict.fromkeys(shown))
+    if len(rest) + len(shown) > MAX_PIECES:
+        raise No(f"ADSS：请求中不同的文字太多（超过 {MAX_PIECES} 段），无法检查，所以没有发出")
     new, names = of_request(rules, rest)
     if new != rest:
-        raise No(f"ADSS：消息文字以外的位置有敏感数据（{_hits(names)}），不能替换，所以没有发出")
+        field = _where(body, next(a for a, b in zip(rest, new) if a != b))
+        raise No(f"ADSS：消息文字以外的位置有敏感数据（{_hits(names)}），例如{f'字段 {field}' if field else '请求头或字段名称'}。这里不能替换，所以没有发出")
     # Checked again although LiteLLM shows them: if a later version stops doing it, an instruction is still found. It replaces the secrets.
-    for t in _flat(list(dict.fromkeys(shown))):
+    for t in _flat(shown):
         names += of_request(rules, [t])[1]
     return {"action": "NONE"}, names
 
