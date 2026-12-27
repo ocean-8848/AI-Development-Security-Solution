@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from inspection_runtime.tree_fingerprint import git_programs, tree_digest
 from security_policies import client_settings
-from security_policies.package_reference import package_name, packages_of, published
+from security_policies.package_reference import package_name, packages_in_file, published
 from security_policies.provider_catalog import BASE_VARS, CREDENTIAL_FILES, KEY_VARS, RC_FILES, assignments, provider_key, stored_credentials
 
 REPORT_VERSION = 1
@@ -181,11 +181,10 @@ def host_of(url: str) -> str:
 
 
 def servers(c: Collection, client: str, found: list[tuple[str, dict, str]], path: Path, scope: str, source: str = "") -> None:
-    for name, x, project in found:
+    for (name, x, project), (packages, _, perhaps) in zip(found, packages_in_file(x for _, x, _ in found), strict=True):
         # The same identity as component_inventory.py: the package and its version, and apart from it how this computer is set up
         what = {k: x[k] for k in ("command", "args", "url", "httpUrl", "type") if k in x}
         setup = sha(canonical(what))
-        packages, _, perhaps = packages_of(x)
         package = packages[0] if packages else None
         problem = HIDDEN if any(not published(p[1]) for p in packages) else ""  # so the central service does not say "no" about a package on this computer
         for eco, more, version in packages[1:]:

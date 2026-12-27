@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 from inspection_runtime.data_types import Finding, Severity, printable
-from security_policies.package_reference import OFFICIAL, arguments_of, host_of, packages_of, program_name
+from security_policies.package_reference import OFFICIAL, UNREAD, arguments_of, host_of, packages_in_file, program_name
 from security_policies.redaction import SECRETS
 from security_policies.text_security import scan_text
 
@@ -151,10 +151,13 @@ def scan_mcp_servers(servers: dict[str, dict], file: str) -> list[Finding]:
     def add(rule, sev, title, name, ev, control):
         out.append(Finding(rule, sev, title, file, 1, printable(f"{name}: {ev}"), control))
 
-    for name, s in servers.items():
+    for (name, s), read in zip(servers.items(), packages_in_file(servers.values()), strict=True):
         cmd, args = str(s.get("command") or ""), arguments_of(s)
         line = " ".join([cmd, *args])
-        pkgs, sources, perhaps = packages_of(s)
+        pkgs, sources, perhaps = read
+        if read == UNREAD:  # nobody knows the package, so M001 would say too much
+            add("M006", Severity.MEDIUM, "启动命令太长，或文件中的启动命令太多，没有读，看不出安装的是哪个包，由人核对", name, f"{len(args)} 个参数", "SCM-06")
+            pkgs = perhaps = []
         sure = [p for p in pkgs if p not in perhaps]
         if any(v is None for _, _, v in sure) or perhaps and not sure and all(v is None for _, _, v in perhaps):  # of a candidate with a version nobody can say that it has none
             add("M001", Severity.MEDIUM, "MCP 包没有锁定到精确版本", name, line, "SCM-06")

@@ -336,6 +336,7 @@ def test_an_option_that_nobody_knows(args, packages, perhaps):
     ("--odd a@1.0 /data", ["a", ""]),                                             # what was the package without --odd stays named
     ("--keyring-new a==1.0 /data", ["a", ""]),
     ("--keyring-new a@1.0", ["a"]),                                               # if it is a value, nothing starts
+    *((f"--odd my-mcp {x} a==1.0", ["my-mcp", ""]) for x in ("-t", "-k", "-u")),  # the short options of a key: --token, --key, --user
 ])
 def test_an_argument_of_the_program_is_not_reported_as_a_package(args, packages):
     server = {"command": "uvx", "args": args.split()}
@@ -345,14 +346,55 @@ def test_an_argument_of_the_program_is_not_reported_as_a_package(args, packages)
     assert "Admin" not in " ".join(f.evidence for f in findings if f.rule == "M006")
 
 
-def test_a_long_name_does_not_stop_the_parser():
+@pytest.mark.parametrize("code", [
+    "for w in ('ab-' * 5000, 'Ab1' * 5000 + '-', 'a1b.' * 5000, 'a' * 20000 + '!'): p({'command': 'npx', 'args': ['--odd', w, 'serve']})",
+    "p({'command': 'npx', 'args': ['--' + 'key' * 40000 + '\\n', 'x', 'serve']})",
+    "p({'command': 'uvx', 'args': ['a==' + '1.' * 60000 + '!']})",  # long enough that a square of its length is over the time on a fast computer too
+])
+def test_a_long_name_does_not_stop_the_parser(code):
     """In a process of its own: a regular expression in a loop cannot be interrupted from inside."""
-    code = "from security_policies.package_reference import packages_of as p\nfor w in ('ab-' * 5000, 'Ab1' * 5000 + '-', 'a1b.' * 5000, 'a' * 20000 + '!'): p({'command': 'npx', 'args': ['--odd', w, 'serve']})\np({'command': 'npx', 'args': ['--' + 'key' * 40000 + '\\n', 'x', 'serve']})\np({'command': 'uvx', 'args': ['a==' + '1.' * 20000 + '!']})"
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=20)
+    subprocess.run([sys.executable, "-c", "from security_policies.package_reference import packages_of as p\n" + code], check=True, timeout=20)
 
 
-def test_many_options_that_nobody_knows():
-    assert package_reference.package_of({"command": "npx", "args": ["--odd", "v"] * 5000 + ["a@1.0.0"]}) == ("npm", "v", None)
+CANDIDATES = lambda n: ["--with", ",".join(["a"] * n), *(x for i in range(n) for x in ("-A", f"b{i}==1")), "x"]
+
+
+@pytest.mark.parametrize("server", [
+    {"command": "npx", "args": ["--odd", "v"] * 5000 + ["a@1.0.0"]},
+    {"command": "uvx", "args": CANDIDATES(30_000)},
+    {"command": "uvx " + " ".join(CANDIDATES(300))},
+    {"command": "sh", "args": ["-c", "uvx " + " ".join(CANDIDATES(300))]},
+    {"command": "sh", "args": ["-c", "; ".join(["npx --odd a b@1.0.0"] * 300)]},
+    {"command": "uvx", "args": ["--with", ",".join(["a"] * 300), "x"]},
+    {"command": "env", "args": ["A=1"] * 300 + ["npx", "a@1.0.0"]},
+])
+def test_a_start_command_that_is_too_long_goes_to_a_person(server):
+    began = time.process_time()
+    assert package_reference.packages_of(server) == package_reference.UNREAD
+    found = [f for f in client_config.scan_mcp_servers({"x": server}, "x") if f.rule in ("M001", "M006")]
+    assert [f.rule for f in found] == ["M006"] and "没有读" in found[0].title  # what nobody read is not "without a version"
+    assert time.process_time() - began < 5
+
+
+def test_the_longest_start_command_that_is_read():
+    limit = package_reference.MAX_ARGUMENTS
+    server = lambda n: {"command": "npx", "args": ["a@1.0.0", *["/data"] * (n - 1)]}
+    assert package_reference.package_of(server(limit)) == ("npm", "a", "1.0.0") and not client_config.scan_mcp_servers({"x": server(limit)}, "x")
+    assert package_reference.packages_of(server(limit + 1)) == package_reference.UNREAD
+    assert package_reference.package_of({"command": "npx", "args": ["a@1.0.0", "--config", "x, " * 1000]}) == ("npm", "a", "1.0.0")  # the text of one argument is not counted
+
+
+def test_many_servers_in_one_file():
+    """Each one is short enough. After the limit of the file the others go to a person, and what starts nothing is still read."""
+    full = {"command": "uvx", "args": CANDIDATES(80)}
+    servers = {"first": {"command": "npx", "args": ["a@1.0.0"]}, **{f"s{i}": full for i in range(3000)}, "last": {"command": "npx", "args": ["b@1.0.0"]}, "far": {"url": "https://mcp.example.com"}}
+    began = time.process_time()
+    read = dict(zip(servers, package_reference.packages_in_file(servers.values()), strict=True))
+    assert time.process_time() - began < 5
+    assert read["first"][0] == [("npm", "a", "1.0.0")] and read["s0"] != package_reference.UNREAD == read["last"] and read["far"] == ([], [], [])
+    few = dict([*list(servers.items())[:200], ("last", servers["last"])])  # the scan of all their text takes longer than this limit is about
+    rules = {n: {f.rule for f in client_config.scan_mcp_servers(few, "x") if f.evidence.startswith(n + ":")} for n in ("first", "last")}
+    assert rules == {"first": set(), "last": {"M006"}}
 
 
 # ---------- 5. cache and repository scan ----------

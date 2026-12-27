@@ -6,6 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -68,6 +69,19 @@ def test_everything_that_is_installed(person):
     assert skill["digest"] == tree_digest(person / ".claude/skills/report") and skill["installed_basis"] == "file" and skill["place"] == "~/.claude/skills/report"
     at = {x["client"]: (x["state"], x["version"]) for x in r["standard"]["places"]}
     assert at == {"claude": ("missing", ""), "hook": ("missing", ""), "codex": ("installed", "2026.12")} and (r["standard"]["origin"], r["standard"]["version"]) == ("example", "")
+
+
+def test_a_start_command_that_is_too_long_is_not_read(tmp_path):
+    """Somebody else can write this file. Without a limit one of 2 MB kept the collector busy for minutes."""
+    n = 30_000
+    long = ["--with", ",".join(["a"] * n), *(x for i in range(n) for x in ("-A", f"b{i}==1")), "x"]
+    full = {"command": "uvx", "args": long[2:200]}
+    put(tmp_path / ".cursor/mcp.json", {"mcpServers": {"long": {"command": "uvx", "args": long}, "short": {"command": "npx", "args": ["a@1.0.0"]}}})
+    put(tmp_path / ".codeium/windsurf/mcp_config.json", {"mcpServers": {**{f"s{i}": full for i in range(1500)}, "last": {"command": "npx", "args": ["b@1.0.0"]}}})
+    began = time.process_time()
+    items = {x["name"]: x["problem"] for x in collect(tmp_path)["items"] if x["kind"] in ("mcp", "package")}
+    assert time.process_time() - began < 10
+    assert items["long"] == items["last"] == endpoint_collector.HIDDEN and items["npm:a"] == "" and "npm:b" not in items
 
 
 def test_a_profile_replaces_the_managed_file(person, tmp_path, monkeypatch):
