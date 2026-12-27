@@ -13,8 +13,13 @@ from human_approval import reviewers
 from inspection_runtime.data_types import home
 from inspection_runtime.state_store import Audit, db
 from tool_testing.https_service import certificate
-from tool_testing.people import signed_out, somebody
+from tool_testing.people import seed, signed_out, somebody
 from tool_testing.scenes.external_vault import TOKEN, VALUE, configure, events, fake, link, nowhere, secret_file, vault  # noqa: F401  (fake and vault are fixtures)
+
+
+def seeded():
+    seed("sec", "sec", "security", "1", "correct horse battery")
+    return "sec"
 
 
 # ---------- the same rules as for a local entry ----------
@@ -29,9 +34,10 @@ def test_lease_rules_and_no_copy_on_disk(fake):
     with pytest.raises(SecretError):
         credential_vault.lease("gh/bot", "bot", tenant="c1")
     assert credential_vault.disable("gh/bot", "leak") == ["bot"]
+    assert len(fake.seen) == n + 1  # disable() looks which value it stopped
     with pytest.raises(SecretError):
         credential_vault.lease("gh/bot", "bot")
-    assert len(fake.seen) == n  # refused before Vault is asked
+    assert len(fake.seen) == n + 1  # refused before Vault is asked
     assert [e["ok"] for e in events("secret_lease")] == [True, False, False, False]
     assert nowhere(VALUE) and nowhere("tok-1")
     with db(credential_vault.SCHEMA) as c:
@@ -135,14 +141,16 @@ def test_a_wrong_answer_is_refused_and_recorded(fake, answer):
         assert c.execute("SELECT state FROM leases").fetchone()[0] == "failed"
 
 
-def again(fake, value=None):
-    """A new version in Vault. Without `value` the token is the same, as when somebody edits the field next to it."""
+def again(fake, value=None, after=None):
+    """A new version in Vault. Without `value` the token is the same, as when somebody edits the field next to it. `after`: seconds from now to its time."""
+    fake.older[fake.version] = fake.data, fake.made
     fake.version += 1
-    fake.made, fake.data = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5 * fake.version)), {"token": value or fake.data["token"], "user": f"u{fake.version}"}
+    after = 5 * fake.version if after is None else after
+    fake.made, fake.data = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + after)), {"token": value or fake.data["token"], "user": f"u{fake.version}"}
 
 
-def newer(fake):
-    again(fake, f"value-of-version-{fake.version + 1}")
+def newer(fake, after=None):
+    again(fake, f"value-of-version-{fake.version + 1}", after)
 
 
 def before_fingerprints():
@@ -234,14 +242,20 @@ def test_a_key_that_ended_is_not_linked_under_a_new_name(fake, same):
 
 # ---------- a version in Vault is not a value ----------
 
-@pytest.mark.parametrize("old", [False, True], ids=["", "before fingerprints"])
+@pytest.mark.parametrize("old", ["", "before fingerprints", "disabled before fingerprints"])
 @pytest.mark.parametrize("begun", [False, True])
 def test_a_leaked_key_does_not_come_back_with_a_new_version(fake, begun, old):
     link(upstream="proj_a/key_Old")
-    if old:
+    if old == "before fingerprints":
         before_fingerprints()
     credential_vault.disable("gh/bot", "leak")
-    number = credential_vault.begin_revocation("gh/bot", "proj_a/key_Old") if begun else ""
+    if old == "disabled before fingerprints":
+        before_fingerprints()
+        with db() as c:
+            c.execute("UPDATE vault_meta SET meta=json_remove(meta, '$.unread')")
+    known = credential_vault.unrevoked()[0]["upstream"]
+    assert known == "proj_a/key_Old" + "（未核对）" * (old == "before fingerprints")
+    number = credential_vault.begin_revocation("gh/bot", known) if begun else ""
     again(fake)
     for more in ({}, {"upstream": "proj_a/key_Old"}, {"upstream": "KEY 1"}):
         with pytest.raises(SecretError):
@@ -258,7 +272,8 @@ def test_a_leaked_key_does_not_come_back_with_a_new_version(fake, begun, old):
     newer(fake)
     link(upstream="proj_a/key_New")
     assert credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
-    assert [(r["state"], r["upstream"]) for r in credential_vault.retired()] == ([] if begun else [("leaked", "proj_a/key_Old")])
+    assert [(r["state"], r["upstream"]) for r in credential_vault.retired()] == ([("leaked", "proj_a/key_Old" + "（未核对）" * bool(old))] if not begun else
+                                                                            [("leaked", "")] if old.startswith("disabled") else [])  # nobody knows which value was revoked
 
 
 def test_an_entry_in_use_from_before_fingerprints_keeps_its_number(fake):
@@ -482,11 +497,240 @@ def test_a_number_from_before_fingerprints_is_not_revoked_without_a_person(fake,
     assert credential_vault.unrevoked()
     newer(fake)
     link(upstream="proj_a/key_New")
-    old, = credential_vault.retired()
+    old, = (r for r in credential_vault.retired() if r["upstream"])
     with pytest.raises(SecretError, match="没有保存值的指纹"):  # the doubt went with the number
         provider_revocation.revoke(old["id"])
     credential_vault.disable("gh/bot", "leak")
     assert not credential_vault.revocation("gh/bot")["doubt"]  # the new number is known
+
+
+# ---------- a value that Vault had and nobody asked for ----------
+
+listed = lambda: sorted((r["name"], r["state"], r["upstream"]) for r in credential_vault.retired())
+DOWN = (503, {}, {})
+
+
+def refused(fake, value):
+    """This value does not come into use: not by a rollback in Vault, not by a lease, a link or another name."""
+    again(fake, value)
+    for step in (lambda: credential_vault.lease("gh/bot", "bot"), link, lambda: link("gh/late"), lambda: credential_vault.put("late", value, ["bot"])):
+        with pytest.raises(SecretError):
+            step()
+
+
+@pytest.mark.parametrize("looked", [False, True], ids=["", "check-external"])
+def test_a_value_that_was_rotated_in_vault_and_never_leased_is_the_one_that_leaked(fake, person, looked):
+    link(upstream="proj_a/key_Old")
+    newer(fake, -60)
+    leaked = fake.data["token"]
+    if looked:
+        assert person("credential-management", "check-external")[0] == 0
+        assert listed() == [("gh/bot", "grace", "proj_a/key_Old")]  # the tool read another value, so the first one is replaced
+    credential_vault.disable("gh/bot", "leak")
+    assert listed() == [("gh/bot", "leaked", "proj_a/key_Old")]
+    entry, = credential_vault.unrevoked()
+    assert entry["name"] == "gh/bot" and not entry.get("upstream")  # the number is the one of the first value
+    with pytest.raises(SecretError, match="编号"):
+        provider_revocation.revoke("gh/bot")
+    with pytest.raises(SecretError, match="已停用"):
+        link()
+    newer(fake)
+    link()
+    assert [x[1:] for x in listed()] == [("leaked", ""), ("leaked", "proj_a/key_Old")]
+    refused(fake, leaked)
+    for r in credential_vault.retired():
+        if not r["upstream"]:
+            credential_vault.confirm_revoked(r["id"])
+    refused(fake, leaked)
+
+
+def test_a_version_between_that_nobody_read_is_open_work_too(fake):
+    link(upstream="proj_a/key_Old")
+    newer(fake, -60)
+    between = fake.data["token"]
+    newer(fake, -50)
+    credential_vault.lease("gh/bot", "bot")
+    credential_vault.disable("gh/bot", "leak")
+    assert listed() == [("gh/bot", "leaked", ""), ("gh/bot", "leaked", "proj_a/key_Old")]
+    newer(fake)
+    link()
+    refused(fake, between)
+
+
+def test_a_version_that_vault_no_longer_has_waits_for_a_person(fake, person):
+    link(upstream="proj_a/key_Old")
+    newer(fake, -60), newer(fake, -50)
+    del fake.older[2]
+    credential_vault.disable("gh/bot", "leak")
+    unread, = (r for r in credential_vault.retired() if r["state"] == "unread")
+    assert "Vault 版本 2" in person("credential-management", "pending-revocations")[1]
+    newer(fake)
+    for name in ("gh/bot", "gh/late"):  # it may be the value of version 2 again
+        with pytest.raises(SecretError, match="confirm-revocation"):
+            link(name)
+    credential_vault.disable("gh/bot", "again")
+    assert [r["id"] for r in credential_vault.retired() if r["state"] == "unread"] == [unread["id"]]
+    credential_vault.confirm_revoked(unread["id"])
+    newer(fake)
+    link()
+
+
+@pytest.mark.parametrize("new", [1, 2, 5])
+def test_an_entry_of_vault_that_was_deleted_and_made_again(fake, new):
+    """Its versions start again, and nobody can read any more what it held when the entry was disabled."""
+    link()
+    newer(fake, -60)
+    credential_vault.lease("gh/bot", "bot")
+    newer(fake, -50)
+    fake.answer = (404, {}, {})
+    credential_vault.disable("gh/bot", "leak")
+    fake.answer = None
+    fake.older, fake.version = {}, new - 1
+    again(fake, "value-of-the-new-entry")
+    fake.older = {n: (fake.data, fake.made) for n in range(1, new)}
+    with pytest.raises(SecretError, match="confirm-revocation"):
+        link()
+
+
+def test_an_enabled_entry_after_a_false_alarm_has_the_value_of_vault(fake):
+    link(upstream="proj_a/key_Old")
+    newer(fake, -60)
+    credential_vault.disable("gh/bot", "false alarm")
+    assert credential_vault.enable("gh/bot", seeded()) == []
+    assert credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
+
+
+@pytest.mark.parametrize("by", ["link", "check-external"])
+def test_vault_does_not_answer_when_the_entry_is_disabled(fake, person, by):
+    """Nothing keeps the entry in use. What Vault held at that time is read later, before anything comes back."""
+    link(upstream="proj_a/key_Old")
+    link("gh/two", ["two"])
+    newer(fake, -60)
+    leaked, fake.answer = fake.data["token"], DOWN
+    code, out = person("credential-management", "disable", "gh/bot", "--reason", "leak")
+    assert code == 0 and "没有读完" in out and credential_vault.listing()[0]["state"] == "disabled"
+    fake.answer = None
+    with pytest.raises(SecretError):  # nobody knows yet that this is the value of the disabled entry
+        credential_vault.lease("gh/two", "two")
+    if by == "link":
+        with pytest.raises(SecretError, match="已停用"):
+            link()
+    else:
+        assert "已停用" in person("credential-management", "check-external")[1]
+    assert listed() == [("gh/bot", "leaked", "proj_a/key_Old")] and credential_vault.unrevoked()
+    newer(fake)
+    good = fake.data["token"]
+    link()
+    assert credential_vault.lease("gh/bot", "bot")[1] == good
+    refused(fake, leaked)
+
+
+def test_vault_answers_again_only_after_the_new_value_was_written(fake):
+    link(upstream="proj_a/key_Old")
+    newer(fake, -60)
+    leaked, fake.answer = fake.data["token"], DOWN
+    credential_vault.disable("gh/bot", "leak")
+    fake.answer = None
+    newer(fake)
+    link()
+    assert credential_vault.lease("gh/bot", "bot")[1] == fake.data["token"]
+    assert listed() == [("gh/bot", "leaked", ""), ("gh/bot", "leaked", "proj_a/key_Old")]
+    refused(fake, leaked)
+
+
+@pytest.mark.parametrize("twice", [False, True])
+def test_an_old_version_that_vault_dropped_before_it_answered_again_waits_for_a_person(fake, twice):
+    newer(fake, -90)
+    link()
+    fake.answer = DOWN
+    credential_vault.disable("gh/bot", "leak")
+    fake.answer = None
+    del fake.older[1]
+    if twice:
+        credential_vault.disable("gh/bot", "another case")
+    newer(fake)
+    with pytest.raises(SecretError, match="confirm-revocation"):
+        link()
+    assert ("gh/bot", "unread", "Vault 版本 1 没有读到") in listed()
+
+
+def test_the_old_versions_cannot_be_read(fake, monkeypatch):
+    link()
+    newer(fake, -60)
+    real = external_vault.Client.read
+
+    def read(self, mount, path, field, version=0):
+        if version:
+            raise external_vault.BackendError("Vault 返回 500")
+        return real(self, mount, path, field)
+    monkeypatch.setattr(external_vault.Client, "read", read)
+    credential_vault.disable("gh/bot", "leak")
+    newer(fake)
+    with pytest.raises(SecretError, match="没有读完"):
+        link()
+    monkeypatch.undo()
+
+
+def test_an_entry_that_is_disabled_inside_a_transaction_is_looked_at_later(fake):
+    link()
+    n = len(fake.seen)
+    with db():
+        credential_vault.disable("gh/bot", "leak")
+    assert len(fake.seen) == n and credential_vault.listing()[0]["unread"]
+
+
+def test_a_value_from_before_the_entry_was_disabled_is_not_new(fake):
+    """For example from a snapshot that somebody restored: Vault did not have it when the entry was disabled."""
+    link()
+    credential_vault.disable("gh/bot", "leak")
+    newer(fake, -60)
+    with pytest.raises(SecretError, match="已停用"):
+        link()
+
+
+def test_two_entries_of_one_place(fake):
+    link(), link("gh/two", ["two"])
+    newer(fake, -60)
+    credential_vault.disable("gh/bot", "leak")
+    assert [s["name"] for s in credential_vault.ended_in_use()] == ["gh/two"]
+    with pytest.raises(SecretError):
+        credential_vault.lease("gh/two", "two")
+
+
+def test_a_value_that_was_replaced_and_is_in_vault_again_leaked_too(fake):
+    link(), link("gh/two", ["two"])
+    newer(fake, -60)
+    credential_vault.lease("gh/bot", "bot")
+    again(fake, VALUE, -50)
+    assert not credential_vault.ended_in_use()
+    credential_vault.disable("gh/bot", "leak")
+    assert [s["name"] for s in credential_vault.ended_in_use()] == ["gh/two"]
+
+
+@pytest.mark.parametrize("ended", [False, True])
+@pytest.mark.parametrize("replaced", [False, True])
+def test_the_provider_alone_never_closes_an_item_of_the_external_vault(fake, person, monkeypatch, replaced, ended):
+    """The value can change there without this tool, so the number that ended may be the one of another value."""
+    link(upstream="proj_a/key_Old")
+    credential_vault.disable("gh/bot", "leak")
+    item = "gh/bot"
+    if replaced:
+        newer(fake)
+        link()
+        item = credential_vault.retired()[0]["id"]
+    state = lambda done: provider_revocation.State("n", "p", "k", "u", "s", done, "h")
+    answers, ends = [state(ended), state(True)], []
+    monkeypatch.setenv("OPENAI_ADMIN_KEY", "admin-credential-for-the-test")
+    monkeypatch.setattr(provider_revocation, "_read", lambda *a: answers.pop(0))
+    monkeypatch.setattr(provider_revocation, "_end", lambda *a: ends.append(a[1:]))
+    code, out = person("credential-management", "revoke-at-provider", item, types=[item])
+    assert code == 2 and "已吊销，提供方确认" not in out and "confirm-revocation" in out and len(ends) == (not ended)
+    old, = credential_vault.retired()
+    assert not events("secret_revoked_upstream")
+    with pytest.raises(SecretError, match="外部 Vault"):
+        credential_vault.confirm_revoked(old["id"], "provider")
+    code, out = person("credential-management", "confirm-revocation", old["id"])
+    assert code == 0 and "Vault" in out and not credential_vault.retired()
 
 
 # ---------- login ----------

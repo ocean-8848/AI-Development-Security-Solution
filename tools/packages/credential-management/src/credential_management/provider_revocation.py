@@ -139,7 +139,7 @@ def _end(http, who: str, project: str, key: str) -> None:
 
 def revoke(item: str) -> str:
     """Show the key as the provider sees it, let the person at the terminal confirm, end it, and read the state again. Returns "" only when the provider shows that the
-    key ended for good, else the reason why this is not known; then it stays in the list of open revocations. `item`: a number of that list, or the name of a disabled entry."""
+    key ended for good, else the reason why this is not known; then it stays in the list of open revocations. So does every item of an entry in the external Vault, until a person confirms it. `item`: a number of that list, or the name of a disabled entry."""
     reviewers.here("在提供方吊销密钥", *credential_vault.REVOKERS)
     old = credential_vault.revocation(item)
     if old["doubt"]:  # it could end a healthy key, and report the leaked one as revoked
@@ -155,8 +155,7 @@ def revoke(item: str) -> str:
         if now.ended:  # an earlier call whose answer was lost, or somebody did it in the console. Or the number is the one of an older key: only a person can see that
             if not reviewers.human_confirms(item, "提供方显示这个密钥已经吊销。对照名称和值的首尾：它是要吊销的那个密钥时才确认。编号写错时，泄露的密钥仍然有效。"):
                 raise SecretError("没有得到终端前的人确认，没有记为已吊销")
-            credential_vault.confirm_revoked(credential_vault.begin_revocation(item, old["upstream"]), "provider")
-            return ""
+            return _finish(old, credential_vault.begin_revocation(item, old["upstream"]), who, "")
         if not reviewers.human_confirms(item, "对照名称和值的首尾，确认它是要吊销的那个密钥。吊销后不能恢复，使用它的程序会立即失败。"):
             raise SecretError("没有得到终端前的人确认，没有吊销")
         number = credential_vault.begin_revocation(item, old["upstream"])  # before the call: whatever happens to this program, the work is on the list
@@ -166,6 +165,12 @@ def revoke(item: str) -> str:
             why = "" if now.ended else f"提供方显示的状态是 {now.status}，不是永久吊销"
         except BackendError as e:
             why = str(e)
+    return _finish(old, number, who, why)
+
+
+def _finish(old: dict, number: str, who: str, why: str) -> str:
+    if not why and old["external"]:
+        why = f"提供方显示编号 {credential_vault.shown_number(old['upstream'])} 已永久吊销，但{credential_vault.BY_A_PERSON} {number}"
     if why:
         emit("provider_revocation_unconfirmed", "secrets", name=old["name"], old=number, provider=who, reason=why)
     else:

@@ -62,6 +62,7 @@ NO_DECISION = {
     "content_protection.retrieval_access.waiting": "moves marks of an older version",
     **{f"conversation_records.conversation_sessions.{x}": "what happened in a conversation" for x in ("follow", "record", "release")},
     "conversation_records.conversation_sessions.purge": "deletes what is past its date", "credential_management.credential_vault.grant": "the list of agents was given with put()",
+    "credential_management.credential_vault.look_external": "the fingerprint of what the external vault holds, as a lease writes it down; a value that was replaced becomes open work",
     "decision_review.decision_records.monitor": "goes to manual by itself", "decision_review.decision_records.seed": "test cases for the reviewers", "decision_review.decision_records.submit": "a result of the model",
     "coding_agent_hooks.client_events.before_stop": "what the hook saw", "development_review.code_audit.run": "a result", "development_review.coding_standard.record": "a result",
     "development_review.merge_request_audit.audit": "a result", **{f"development_review.gitlab_adapter.{x}": "the queue" for x in ("again", "claim", "enqueue", "serve", "step")},

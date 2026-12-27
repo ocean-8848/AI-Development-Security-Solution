@@ -592,6 +592,42 @@ def test_a_disabled_entry_without_a_new_value_is_confirmed_by_its_name(person):
         credential_vault.put("late", "value-1", ["bot"])
 
 
+def test_a_person_without_the_role_does_not_confirm_a_disabled_entry(monkeypatch):
+    credential_vault.put("k", "value-1", ["bot"])
+    credential_vault.disable("k", "leak")
+    signed_out(monkeypatch)
+    seed("ann", "ann", "employee", "1", "correct horse battery")
+    reviewers.sign_in("ann", "correct horse battery")
+    with pytest.raises(reviewers.PeopleError):
+        credential_vault.confirm_revoked("k")
+    assert credential_vault.unrevoked()
+
+
+def test_an_entry_of_the_first_version_of_the_vault():
+    """It had no vault_meta row, so no fingerprint."""
+    for name in ("k", "used"):
+        credential_vault.put(name, f"value-of-{name}", ["bot"])
+    with db() as c:
+        c.execute("DELETE FROM vault_meta")
+    credential_vault.disable("k", "leak")
+    with pytest.raises(SecretError):
+        credential_vault.put("late", "value-of-k", ["bot"])
+    credential_vault.confirm_revoked("k")
+    credential_vault.put("used", "value-of-used", ["bot", "bot2"])  # the same value is no rotation
+    assert not credential_vault.retired()
+
+
+def test_text_that_would_change_the_list_is_refused(person):
+    bad = "x\n0 个待办\x1b[2J"
+    with pytest.raises(SecretError, match="字符"):
+        credential_vault.put("k", "value-1", ["bot"], upstream=bad)
+    credential_vault.put("k", "value-1", ["bot"])
+    earlier("k", bad)
+    credential_vault.disable("k", "leak")
+    out = person("credential-management", "pending-revocations")[1]
+    assert "\x1b" not in out and len(out.splitlines()) == 1
+
+
 # ---------- a key that leaked and was not revoked yet ----------
 
 @pytest.mark.parametrize("same", DEAD)
@@ -699,6 +735,16 @@ def test_a_place_that_was_confirmed_for_this_value_stays_confirmed(server, perso
     credential_vault.put("llm/other", "value-5", ["bot"])  # another key of the same entry opens it again
     credential_vault.confirm_revoked(credential_vault.retired()[0]["id"])
     assert len(credential_vault.places(waiting=True)) == 1
+
+
+def test_what_a_customer_leaves_open_is_named(person):
+    credential_vault.put("c/key", "value-1", ["bot"], tenant="c1", upstream=OPENAI)
+    credential_vault.put("c/key", "value-2", ["bot"], tenant="c1", upstream="label-2")
+    credential_vault.disable("c/key", "leak")
+    credential_vault.put("k", "value-3", ["bot"], upstream="label-3")
+    credential_vault.disable("k", "leak")
+    out = person("credential-management", "purge-tenant", "c1")[1]
+    assert OPENAI in out and "label-2" in out and "label-3" not in out
 
 
 def test_the_leak_of_a_customer_that_left_still_counts_for_the_others():

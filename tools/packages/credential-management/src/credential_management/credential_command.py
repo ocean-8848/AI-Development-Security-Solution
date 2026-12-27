@@ -11,17 +11,17 @@ from human_approval import reviewers
 from inspection_runtime.data_types import existing, printable
 from inspection_runtime.state_store import emit
 from . import application_key_audit, credential_vault, provider_revocation
-from .secret_errors import BackendError
+from .secret_errors import SecretError
 
 
 def _check_external() -> int:
     linked, bad = credential_vault.externals(), 0
     for r in linked:
         try:
-            version, why = credential_vault.look_external(r)
+            version, why = credential_vault.look_external(r["name"])
             bad += bool(why)
             print(f"{r['name']}  {why or '正常'}  版本 {version}")
-        except BackendError as e:
+        except SecretError as e:
             bad += 1
             print(f"{r['name']}  {e}")
     print(f"{len(linked)} 个外部条目，{bad} 个问题")
@@ -40,7 +40,7 @@ def _link_arguments(s) -> None:
     for k in sorted(credential_vault.META):
         x.add_argument(f"--{k}")
     reviewers.by_option(x)
-    s.add_parser("check-external", help="登录外部 Vault，逐个读取登记的条目。只显示版本，不显示值")
+    s.add_parser("check-external", help="登录外部 Vault，逐个读取登记的条目。记录值的指纹，只显示版本，不显示值")
 
 
 def _place_arguments(s) -> None:
@@ -62,7 +62,7 @@ def _place_arguments(s) -> None:
 
 def _revoke(a) -> int:
     why = provider_revocation.revoke(a.item)
-    print(f"没有确认吊销：{why}。它仍在 pending-revocations 中。核对后重新运行，会先读取状态" if why else "已吊销，提供方确认")
+    print(f"没有确认吊销：{why}。它仍在 pending-revocations 中。重新运行时会先读取状态" if why else "已吊销，提供方确认")
     if n := len(credential_vault.places(waiting=True)):
         print(f"{n} 处使用位置等待更换：credential-management places --open")
     return 2 if why else 0
@@ -90,14 +90,36 @@ def _places(a) -> int:
 
 def _pending() -> int:
     for r in credential_vault.retired():
+        if r["state"] == "unread":
+            print(f"{r['id']}  {r['name']}  {r['upstream']}，其中的值可能已泄露。在提供方控制台核对旧的密钥都已吊销")
+            continue
         print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {credential_vault.shown_number(r['upstream'])}")
     for s in credential_vault.unrevoked():
-        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}")
+        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}{'。没有读完 Vault 中停用时的值，运行 check-external' if s.get('unread') else ''}")
     for s in credential_vault.ended_in_use():
         print(f"{s['name']}  还在使用，但它的值或提供方编号属于已停用、泄露或吊销的密钥（可能登记在别的条目中）。写入新值；确定只是编号写错时，改正编号{'。两者都用 link-external 登记' if s['external'] else ''}")
     if n := len(credential_vault.places(waiting=True)):
         print(f"吊销后还有 {n} 处使用位置没有确认更换：credential-management places --open")
     return 0
+
+
+def _disable(a) -> None:
+    print("已停用。24 小时内使用过它的 Agent：", "、".join(credential_vault.disable(a.name, a.reason)) or "无")
+    entry = next(s for s in credential_vault.listing() if s["name"] == a.name)
+    if entry.get("unread"):
+        print("没有读完 Vault 中现在和以前的值，不知道泄露的是哪一个。Vault 恢复后运行 check-external")
+    elif entry["external"]:
+        print("Vault 中现在和以前的值都当作已泄露，列在 pending-revocations 中，不能再次使用")
+    print("还要在提供方吊销。停用保险库中的条目不会让已泄露的值失效")
+
+
+def _purge(a) -> None:
+    names = {s["name"] for s in credential_vault.listing() if s["tenant"] == a.tenant}
+    left = [r for r in [*credential_vault.retired(), *credential_vault.unrevoked()] if r["name"] in names]
+    lines = [f"  {r['name']}  提供方编号 {credential_vault.shown_number(r.get('upstream'))}" for r in left]  # before the fingerprints go
+    print(f"已删除 {credential_vault.purge_tenant(a.tenant)} 个密钥。提醒客户在提供方吊销")
+    if lines:
+        print(f"其中 {len(lines)} 项还没有确认吊销。它们不再列入待办，这里也不再识别它们的值：", *lines, sep="\n")
 
 
 def arguments(p) -> None:
@@ -146,8 +168,7 @@ def arguments(p) -> None:
         elif a.action == "check-external":
             return _check_external()
         elif a.action == "disable":
-            print("已停用。24 小时内使用过它的 Agent：", "、".join(credential_vault.disable(a.name, a.reason)) or "无")
-            print("还要在提供方吊销。停用保险库中的条目不会让已泄露的值失效")
+            _disable(a)
         elif a.action == "rollback":
             credential_vault.rollback(a.name)
             print("已恢复旧值。失败的新值仍要在提供方吊销")
@@ -165,8 +186,9 @@ def arguments(p) -> None:
             credential_vault.remove_place(a.id)
         elif a.action == "confirm-revocation":
             credential_vault.confirm_revoked(a.id)
+            print("已按你的确认记为吊销。工具没有核对。值在外部 Vault 中时，Vault 中现在和以前的每个值都要在提供方吊销")
         elif a.action == "purge-tenant":
-            print(f"已删除 {credential_vault.purge_tenant(a.tenant)} 个密钥。提醒客户在提供方吊销")
+            _purge(a)
         elif a.action == "overdue":
             for r in credential_vault.overdue():
                 print(f"{r['name']}  {(time.time() - r['rotated']) / 86400:.0f} 天未轮换")

@@ -120,7 +120,9 @@ class Fake(BaseHTTPRequestHandler):
         elif s.answer:
             status, out, head = s.answer
         else:
-            out = {"data": {"data": s.data, "metadata": {"version": s.version, "created_time": s.made, "deletion_time": "", "destroyed": False}}}
+            asked = int(self.path.partition("?version=")[2] or s.version)
+            data, made = (s.data, s.made) if asked == s.version else s.older.get(asked, (None, ""))
+            status, out = (404, {"errors": []}) if data is None else (200, {"data": {"data": data, "metadata": {"version": asked, "created_time": made, "deletion_time": "", "destroyed": False}}})
         raw = out if isinstance(out, bytes) else json.dumps(out).encode()
         self.send_response(status)
         for k, v in ({"Content-Length": str(len(raw))} | head).items():
@@ -140,6 +142,7 @@ def fake(tmp_path):
     s.handle_error = lambda *a: None
     s.seen, s.logins, s.lease, s.good, s.answer, s.delay = [], 0, 3600, {"tok-1", f"{TOKEN}1", f"{TOKEN}2"}, None, 0
     s.data, s.version, s.made, s.cert, s.folder = {"token": VALUE}, 1, "2026-01-02T03:04:05.123456789Z", cert, folder
+    s.older = {}  # version: (data, time), what Vault still has of the versions before
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
     s.socket = ctx.wrap_socket(s.socket, server_side=True)

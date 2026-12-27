@@ -889,6 +889,10 @@
    "secrets"
   ],
   [
+   "secret_vault_looked",
+   "secrets"
+  ],
+  [
    "session_error",
    "modelgw"
   ],

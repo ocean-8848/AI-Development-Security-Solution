@@ -27,6 +27,10 @@ RELOGIN = 5.0        # seconds: a refusal within this time after a login is abou
 PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
 
 
+class NoValue(BackendError):
+    """Vault answered, and there is no value: the version was deleted, or is older than the ones that Vault keeps, or has no such field."""
+
+
 def is_text(value: object) -> bool:
     """JSON can hold half of a character, which no other program can receive and no fingerprint can be made of."""
     try:
@@ -146,19 +150,25 @@ class Client:
             self.token, self.since, self.until = auth["client_token"], now, now + (auth["lease_duration"] * 2 / 3 or 3600)
             return self.token
 
-    def read(self, mount: str, path: str, field: str) -> tuple[str, int, float]:
-        """(value, version, time when this version was written)."""
-        token = self._login()
-        status, out = self._ask("GET", f"/v1/{mount}/data/{path}", token)
+    def read(self, mount: str, path: str, field: str, version: int = 0) -> tuple[str, int, float]:
+        """(value, version, time when this version was written). `version`: an older one that Vault still has."""
+        token, asked, address = self._login(), version, f"/v1/{mount}/data/{path}" + (f"?version={version}" if version else "")
+        status, out = self._ask("GET", address, token)
         if status == 403 and (new := self._login(token)) != token:
-            status, out = self._ask("GET", f"/v1/{mount}/data/{path}", new)
+            status, out = self._ask("GET", address, new)
         if status != 200:
-            raise BackendError({403: "Vault 的策略不允许读取，或令牌已失效", 404: "Vault 中没有这个条目，或当前版本已删除", 503: "Vault 已封存或不可用"}.get(status, f"Vault 返回 {status}"))
+            raise (NoValue if status == 404 else BackendError)({403: "Vault 的策略不允许读取，或令牌已失效", 404: "Vault 中没有这个条目，或当前版本已删除", 503: "Vault 已封存或不可用"}.get(status, f"Vault 返回 {status}"))
         try:
             data, meta = out["data"]["data"], out["data"]["metadata"]
             version, made = meta["version"], datetime.fromisoformat(re.sub(r"\.\d+", "", meta["created_time"])).timestamp()
+            if asked not in (0, version):
+                raise BackendError("Vault 回答的不是所要的版本")
+            if field not in data:
+                raise NoValue("Vault 的条目中没有这个字段")
             value = data[field]
-        except (KeyError, TypeError, ValueError, OverflowError):
+        except (KeyError, TypeError, ValueError, OverflowError) as e:
+            if isinstance(e, BackendError):  # it is a ValueError too
+                raise
             raise BackendError("Vault 的条目中没有这个字段，或挂载点不是 KV v2") from None
         if not is_text(value) or type(version) is not int or not 0 < version < MAX_NUMBER or meta.get("destroyed") or meta.get("deletion_time"):
             raise BackendError("Vault 中的值为空、不是文字，或已删除")
