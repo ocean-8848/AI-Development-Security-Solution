@@ -104,7 +104,7 @@ export const LAYERS = [
   ] },
   { n: 12, name: '观测与响应', ask: '能不能看见、停下和证明', icon: 'observe', chapters: ['14', '15'], across: true, topics: [
     ['没有日志，或者无法关联', '统一字段和会话标识；防篡改', 'MO-01', 'DET-01 DET-04 DET-05 DET-09', 'log'],
-    ['攻击没有被发现', '部署必选检测用例；监控日志是否中断；持续做对抗测试', 'MO-04 MO-05 MO-07', 'DET-03 DET-10 DET-11 DET-13 DET-14 DET-19', 'eval obs'],
+    ['攻击没有被发现', '部署必选检测用例；监控日志是否中断；持续做对抗测试；用隔离的诱饵发现入侵', 'MO-04 MO-05 MO-07 MO-09', 'DET-03 DET-10 DET-11 DET-13 DET-14 DET-19 DET-20', 'eval obs'],
     ['出事时停不下来', '上线前确认止损手段；先止损再调查；复盘写回规则', 'MO-08', 'DET-02 DET-15 DET-16 DET-17 DET-18', 'respond'],
     ['AI 审计误报、漏报和误关闭告警', '高危发现要有证据；人签字；写明没有检查的部分；由代码决定能否关闭告警', 'AR-01 AR-02 AR-05', 'AUD-03 AUD-04 AUD-06 AUD-07 AUD-09 AUD-10 AUD-12 AUD-13 AUD-15 AUD-16 AUD-17 AUD-25', 'eval'],
     ['安全 AI 自身泄密或被注入', '只用批准的模型读源码；被审计材料只当数据', 'AR-03 AR-04 AR-06', 'AUD-01 AUD-02 AUD-05 AUD-11 AUD-14', 'obs'],
