@@ -114,6 +114,19 @@ def test_a_person_looks_at_the_other_places_after_it_is_gone_from_its_own(case, 
     assert of(case)["M-1"]["state"] == "cleared" and not of(case)["M-1"]["places_checked"], "it was seen again after the person looked"
 
 
+@pytest.mark.parametrize("name", ["unsure", "unconfirmed"])
+def test_nobody_has_checked_the_other_places_before_the_own_one_is_known(case, fleet, later, name):  # noqa: F811
+    """Such a mark would count later, when the place is clean, although the person did not know yet what to look for."""
+    later(5)
+    fleet.send(data("M-1", [], 0, {**READ, "npx": {"state": "failed", "reason": "x"}} if name == "unsure" else READ, collector=OURS if name == "unsure" else OURS | {"digest": "ab" * 32}))
+    assert of(case)["M-1"]["state"] == name
+    with pytest.raises(ValueError, match="完整上报"):
+        removal_cases.mark(case, ["M-1"], "places-checked", "adm")
+    later(5)
+    fleet.send(data("M-1", []))
+    assert of(case)["M-1"]["state"] == "cleared" and not of(case)["M-1"]["places_checked"]
+
+
 def outlet(tmp_path, monkeypatch, **cfg):
     (f := tmp_path / "outlet.yaml").write_text(yaml.safe_dump(cfg))
     monkeypatch.setenv("RESULT_OUTLET", str(f))
@@ -133,6 +146,19 @@ def test_the_notice_goes_to_the_person(case, tmp_path, monkeypatch, capsys):
     first = next(x for x in sent["findings"] if x["file"] == "M-1")
     assert first["owner"] == "wang@corp.example" and all(x in first["title"] for x in ("wang", "M-1", "npm:postmark-mcp@1.0.16", "卸载"))
     assert of(case)["M-1"]["notified"] and not of(case)["M-2"]["notified"]
+
+
+def test_the_notice_names_a_computer_that_nobody_has_checked(case, fleet, later, tmp_path, monkeypatch):  # noqa: F811
+    outlet(tmp_path, monkeypatch, file=str(tmp_path / "out.jsonl"))
+    removal_cases.contacts("person,contact\nwang,w@corp.example\nli,l@corp.example\n", "adm")
+    later(5)
+    for d in ("M-1", "M-2", "M-3"):
+        fleet.send(data(d, []))
+    removal_cases.mark(case, ["M-1", "M-2"], "credentials-not-needed", "adm")
+    removal_cases.mark(case, ["M-2"], "places-checked", "adm")
+    removal_cases.notify(case, "adm")
+    (sent,) = [json.loads(x) for x in (tmp_path / "out.jsonl").read_text().splitlines()]
+    assert [x["file"] for x in sent["findings"]] == ["M-1"] and "原来的位置没有再读到" in sent["findings"][0]["title"] and sent["result"] == "reject"
 
 
 def test_a_receiver_that_is_down_is_no_notice(case, tmp_path, monkeypatch, capsys):

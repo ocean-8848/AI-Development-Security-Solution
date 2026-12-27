@@ -8,11 +8,11 @@ import re
 from dataclasses import dataclass
 from urllib.parse import unquote
 
-from security_policies.client_settings import CLIENTS
+from security_policies.client_settings import CLIENTS, PROJECTS
 from security_policies.provider_catalog import CREDENTIAL_FILES
 from . import browser_extensions, version_ranges
 from .client_catalog import LOCAL_MARKERS, MCP_FILES
-from .endpoint_collector import EXTENSIONS, HIDDEN, PLACES, SHELL_FILES, USER_NPM, USER_PYTHON
+from .endpoint_collector import EXTENSIONS, HIDDEN, PLACES, SHELL_FILES, SITES, USER_NPM, USER_PYTHON
 
 REGISTRIES = ("npm", "pypi", "brew")
 KINDS = {"mcp", "skill", "client", "endpoint", "package", "editor", "credential", "key", "plugin", "extension", "browser"}  # `extension` does not say of what: Node.js can be publisher.name in an editor, and the name that a browser shows
@@ -34,24 +34,28 @@ def _everywhere(kind: str, own: list[str]) -> str:
     return _join([p for x in PLACES.values() for p in x[kind]] + [f"~/{p}" for p in own])
 
 
-# The files of projects are read only in the directories that Claude Code and Codex have written down
-_PROJECTS = "以及 Claude Code 和 Codex 记录过的项目中的同类文件"
-_MCP = _join(f"~/{p}" for files in MCP_FILES.values() for p in files) + f"，{_PROJECTS}"
-_MCP_NOT = "其他客户端的 MCP 配置（包括 Continue、Claude Desktop 和 VS Code 自己的），插件写在单独文件里的 MCP 服务，写法不是对象的 MCP 配置"
-_SETTINGS = lambda clients: _join(f"~/{p}" for c in clients for p in c.user) + f"，{_PROJECTS}，{_join(f'~/{p}' for p in SHELL_FILES)}"
+def _projects(places) -> str:
+    """Of projects only the ones that Claude Code and Codex have written down. The home directory can be one of them."""
+    return f"还有主目录、Claude Code 和 Codex 记录过的项目里的：{_join(places)}（一台设备超过 {PROJECTS} 个项目时，算没有读全）"
+
+
+_MCP = _join(f"~/{p}" for files in MCP_FILES.values() for p in files) + "，" + _projects(p for c in CLIENTS if c.name in MCP_FILES for p in c.project if not p.endswith(".env"))
+_MCP_NOT = "其他客户端的 MCP 配置（包括 Continue、Claude Desktop 和 VS Code 自己的），Claude Code 的 managed-mcp.json，没有记录过的项目，插件写在单独文件里的 MCP 服务，写法不是对象的 MCP 配置"
+_SETTINGS = lambda clients: _join(f"~/{p}" for c in clients for p in c.user) + f"，{_projects(p for c in clients for p in c.project)}，{_join(f'~/{p}' for p in SHELL_FILES)}"
+_SHELL_NOT = "启动文件中不在行首的赋值，被同一文件后面一行替换的赋值，启动文件引用的其他文件"
 # For each kind: (the places that are read, what is not read). No kind has one place that is the only one: also the table chrome_extensions of osquery reads a fixed list of profile directories
 # (osquery/tables/applications/chrome/utils.cpp, read on 2026-12-27) and not one that was given with --user-data-dir. So "nothing found" is never "on no computer"
 READS = {
-    "package": (f"npm 的全局目录（{_everywhere('npm', USER_NPM)}），~/.npm/_npx 中直接启动的包，Python 的目录（{_everywhere('python', USER_PYTHON)}），Homebrew（{_everywhere('brew', [])}），"
+    "package": (f"npm 的全局目录（{_everywhere('npm', USER_NPM)}），npx 的缓存（~/.npm/_npx）中直接启动的包，下列目录里各个 Python 版本或工具的 {' 和 '.join(SITES)}（{_everywhere('python', USER_PYTHON)}），Homebrew 的 Cellar 和 Caskroom（{_everywhere('brew', [])}），"
                 f"MCP 配置中用 npx、uvx 等启动的包（{_MCP}），Claude Code 插件自带的 MCP 配置，OpenCode 配置中的插件。macOS 和 Linux 各读自己有的目录",
-                f"{_MCP_NOT}，看不懂的启动命令和套在另一个程序里的启动命令（例如 uv run、python -m、deno、脚本），项目中的依赖，随别的包装上的依赖，用旧格式（egg-info）安装的 Python 包，uvx、bunx 和 pnpm dlx 的缓存，pnpm、yarn、Volta、pyenv、conda 和 python.org 安装的全局包"),
+                f"{_MCP_NOT}，看不懂的启动命令和套在另一个程序里的启动命令（例如 uv run、python -m、deno、脚本），项目中的依赖，随别的包装上的依赖，用旧格式（egg-info）安装的 Python 包，uvx、bunx 和 pnpm dlx 的缓存，pnpm、yarn、Volta、pyenv、conda 和 python.org 安装的全局包，上面没有列出的其他目录，包括用环境变量或配置改到别处的目录"),
     "editor": (f"{_join(f'~/{p}' for p in EXTENSIONS.values())}，以及主目录中其他编辑器的 ~/.<编辑器>/extensions", "便携版编辑器，用 --extensions-dir 指定的目录，JetBrains 等其他编辑器"),
     "plugin": ("Claude Code 的 ~/.claude/plugins/installed_plugins.json，OpenCode 的配置", "其他客户端的插件，用 --plugin-dir 等参数临时加载的插件。插件要写成 plugin:市场/名称"),
-    "skill": (f"{_join(f'~/{p}' for c in CLIENTS for p in c.skills)}，{_PROJECTS}，Claude Code 插件中的 skills 目录", "其他目录。Skill 的名称是使用者自己写的，同一个 Skill 可以用别的名称，查内容指纹更准"),
+    "skill": (f"{_join(f'~/{p}' for c in CLIENTS for p in c.skills)}，{_projects(p for c in CLIENTS for p in c.skills)}，Claude Code 插件中的 skills 目录", "其他目录。Skill 的名称是使用者自己写的，同一个 Skill 可以用别的名称，查内容指纹更准"),
     "mcp": (_MCP, f"{_MCP_NOT}。MCP 服务的名称是使用者自己写的，用 npx 或 uvx 启动的服务按包名记录，改查 npm: 或 pypi: 加包名"),
     "client": (f"主目录中这些客户端留下的配置：{_join(x.replace(' ', '-') for x in LOCAL_MARKERS)}", "其他客户端，没有在主目录留下配置的客户端"),
-    "endpoint": (_SETTINGS([c for c in CLIENTS if c.address]), "Cursor 等不把模型地址写在文件里的客户端，MCP 服务的地址，含有变量的地址，其他方式设置的环境变量"),
-    "key": (f"最外层的变量和 env：{_SETTINGS(CLIENTS)}", "钥匙串，其他文件，MCP 服务和模型条目自己的密钥，其他方式设置的环境变量。采集器不认识的变量名记为 other-variable，不能按原名查"),
+    "endpoint": (_SETTINGS([c for c in CLIENTS if c.address]), f"Cursor 等不把模型地址写在文件里的客户端，MCP 服务的地址，含有变量的地址，{_SHELL_NOT}，这些文件中采集器不认识的字段，没有记录过的项目，其他方式设置的环境变量"),
+    "key": (f"最外层的变量和 env：{_SETTINGS(CLIENTS)}", f"钥匙串，其他文件，没有记录过的项目，MCP 服务和模型条目自己的密钥，{_SHELL_NOT}，其他方式设置的环境变量。采集器不认识的变量名记为 other-variable，不能按原名查"),
     "credential": (_join(f"~/{p}" for p in CREDENTIAL_FILES) + "，以及记录过的项目中的 .npmrc", "钥匙串和其他文件"),
     "digest": ("Skill、插件和本机 MCP 服务的内容指纹", "软件包、编辑器插件和浏览器插件没有内容指纹，要写名称和版本查。文件过大的 Skill 和插件也没有"),
     "browser": ("Fleet 的 chrome_extensions 表和 ai_tools 表", "采集器不读浏览器插件。Fleet 只看浏览器默认的配置目录，chrome_extensions 不含 Firefox 和 Safari，ai_tools 只有它认作 AI 的插件。不能按显示名称查，写 browser:插件的编号"),

@@ -40,7 +40,8 @@ PLACES = {
               "python": ["/usr/lib", "/usr/local/lib"], "brew": ["/home/linuxbrew/.linuxbrew"]},
 }
 USER_NPM = [".npm-global/lib/node_modules", ".nvm/versions/node/*/lib/node_modules", ".local/share/fnm/node-versions/*/installation/lib/node_modules", ".bun/install/global/node_modules"]
-USER_PYTHON = ["Library/Python", ".local/lib", ".local/share/uv/tools", ".local/pipx/venvs"]
+USER_PYTHON = ["Library/Python", ".local/lib", ".local/share/uv/tools", ".local/pipx/venvs", ".local/share/pipx/venvs", "Library/Application Support/pipx/venvs"]  # pipx has moved: the old place, and the one on Linux and on macOS
+SITES = ("site-packages", "dist-packages")  # pip and apt of Debian and Ubuntu write to the second one
 EXTENSIONS = {"VS Code": ".vscode/extensions", "Cursor": ".cursor/extensions", "Windsurf": ".windsurf/extensions"}
 OTHER_EDITORS = "other editors:extensions"  # VS Code Insiders, VSCodium, a remote server and others keep theirs in the same way, in a directory of their own
 HIDDEN = "package-not-read"  # the problem of an item that starts a package that its name does not say
@@ -49,6 +50,7 @@ RULES_FILE = "secure_coding_standard.yaml"  # deploy/install-standard.sh puts it
 BLOCK = re.compile(r"<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->", re.S)
 
 
+PROJECT_LIST = "projects"  # whether the settings of every project were read that Claude Code and Codex have written down
 HOMES = "homes"  # the list of home directories itself: an account that is missing then is a removed one
 
 
@@ -56,8 +58,8 @@ def fixed_sources(platform: str, shared: bool) -> set[str]:
     """The places that the report of every computer names, whatever is installed. The central service compares: a place that is not named was not read."""
     if shared:
         return {f"{kind}:{p}" for kind in ("npm", "python", "brew") for p in PLACES.get(platform, {}).get(kind, [])}
-    return {"clients", "Claude Code:plugins", "npx", OTHER_EDITORS, *(f"{x}:extensions" for x in EXTENSIONS), *(f"shell:{rc}" for rc in SHELL_FILES), *(f"credential:~/{p}" for p in CREDENTIAL_FILES), *(f"npm:~/{p}" for p in USER_NPM),
-            *(f"python:~/{p}" for p in USER_PYTHON), *(f"{c.name}:~/{p}" for c in client_settings.CLIENTS for p in (*c.user, *c.skills))}
+    return {"clients", PROJECT_LIST, "Claude Code:plugins", "npx", OTHER_EDITORS, *(f"{x}:extensions" for x in EXTENSIONS), *(f"shell:{rc}" for rc in SHELL_FILES), *(f"credential:~/{p}" for p in CREDENTIAL_FILES), *(f"npm:~/{p}" for p in USER_NPM),
+            *(f"python:~/{p}" for p in USER_PYTHON), *(f"{c.name}:~/{p}" for c in client_settings.CLIENTS for p in (*c.user, *c.project, *c.skills))}  # the home directory can be a project too
 
 
 def sha(text: str | bytes) -> str:
@@ -96,10 +98,12 @@ class Collection:
         """Run `read` for one place, and record whether it was read to the end."""
         state, reason, before = "read", "", len(self.items)
         try:
-            if os.path.lexists(path):
-                read()
-            else:
+            try:
+                path.lstat()  # os.path.lexists() answers False too for what may not be read, and then what was in it would look removed
+            except (FileNotFoundError, NotADirectoryError):
                 state = "absent"
+            else:
+                read()
         except (OSError, ValueError, TypeError, AttributeError, RecursionError) as e:
             state, reason = "failed", str(e) if re.fullmatch(r"[a-z-]{1,40}", str(e)) else type(e).__name__
         for x in self.items[before:]:
@@ -248,7 +252,7 @@ def keys(c: Collection, client: str, path: Path, pairs, scope: str) -> None:
 
 
 def client_files(c: Collection, project_dirs: list[Path], managed: dict[str, Path] | None = None) -> None:
-    seen = set()
+    seen, project_dirs = set(), [*project_dirs, c.home]  # somebody who starts a client in the home directory has the settings of a project there
     for s in client_settings.settings(c.home, project_dirs, managed):
         key = f"{s.client}:{c.place(s.path)}"
         seen.add(key)
@@ -275,7 +279,11 @@ def client_files(c: Collection, project_dirs: list[Path], managed: dict[str, Pat
 def shell_files(c: Collection) -> None:
     for rc in SHELL_FILES:
         def read(p=c.home / rc) -> None:
-            text = p.read_text("utf-8", "replace") if p.stat().st_size < 4_000_000 else ""
+            if not p.is_file():
+                raise ValueError("unreadable")
+            if p.stat().st_size > client_settings.LIMIT:  # what nobody looked at is not a place without an address
+                raise ValueError("too-large")
+            text = p.read_text("utf-8", "replace")
             pairs = {k: v for k, v in json.loads(text).items()} if p.suffix == ".json" else assignments(text)
             for k, v in pairs.items():
                 if k in BASE_VARS and v:
@@ -332,7 +340,7 @@ def extensions(c: Collection) -> None:
 def npm_packages(c: Collection, root: Path, client: str = "npm", only: set[str] | None = None) -> None:
     for d in sorted(x for p in root.iterdir() for x in (p.iterdir() if p.name.startswith("@") and p.is_dir() else [p])):
         name = d.relative_to(root).as_posix()
-        if d.name.startswith(".") or not (d / "package.json").is_file() or (only is not None and name not in only):
+        if d.name.startswith(".") or not is_there(d / "package.json") or (only is not None and name not in only):
             continue
         try:
             m = _json(d / "package.json")
@@ -349,15 +357,15 @@ def npx_packages(c: Collection) -> None:
 
     def read() -> None:
         for d in sorted(root.iterdir()):
-            if (d / "package.json").is_file() and (d / "node_modules").is_dir():
+            if is_there(d / "package.json") and is_there(d / "node_modules"):
                 npm_packages(c, d / "node_modules", "npx", set(_json(d / "package.json").get("dependencies") or {}))
     c.source("npx", root, read)
 
 
 def python_packages(c: Collection, root: Path) -> None:
-    for pattern in ("*/site-packages", "*/lib/python/site-packages", "*/lib/python*/site-packages"):
+    for pattern in (f"{x}/{site}" for site in SITES for x in ("*", "*/lib/python", "*/lib/python*")):
         for site in below(root, pattern):
-            for d in sorted(site.glob("*.dist-info")):
+            for d in sorted(site.iterdir()):  # glob() says nothing about a directory that may not be read
                 if m := re.fullmatch(r"(.+)-([^-]+)\.dist-info", d.name):
                     c.add("python", "package", package_name("pypi", m[1]), d, version=m[2], scope="global")
 
@@ -418,7 +426,13 @@ def collect_home(home: Path, managed: Path, client_managed: dict[str, Path] | No
     """Everything below one home directory. In a daemon it runs with the rights of the person whose directory it is."""
     c = Collection(home, sha(home.name)[:12])
     here, gone = client_settings.named_projects(home)
-    c.projects = here + gone  # each place in one that is gone is reported as absent, so what was in it counts as removed
+    most = client_settings.PROJECTS
+    c.projects = here[:most] + gone[:most]  # each place in one that is gone is reported as absent, so what was in it counts as removed
+
+    def all_of_them() -> None:
+        if len(here) > most:  # then this computer was not read whole
+            raise ValueError("too-many")
+    c.source(PROJECT_LIST, home, all_of_them)
     c.source("clients", home, lambda: [c.add(x.name, "client", x.name.replace(" ", "-"), next(home / m for m in x.markers if (home / m).exists())) for x in client_settings.present(home)])
     claude_plugins(c)
     for client in client_settings.CLIENTS:

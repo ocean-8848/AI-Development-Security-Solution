@@ -1,5 +1,7 @@
 """Exported results of Fleet (fleetdm.com). The files are made up after the public API reference; no real Fleet was used."""
 import json
+import os
+import re
 import time
 
 import pytest
@@ -326,6 +328,14 @@ def test_the_table_that_saw_it_was_asked_again(ticket, tmp_path, capsys):
     assert risk_trends.report()["items"][0]["trend"] == "待补查"
     bring(tmp_path, capsys, [no_chrome("W-1")], expected=["W-1"], snapshots=COMPLETE)
     assert snapshot_history.retest(ticket, "sec") == "verified" and risk_trends.report()["items"][0]["trend"] == "本次消失"
+
+
+def test_the_command_says_what_a_passed_retest_does_not_say(ticket, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(snapshot_history.reviewers, "login", lambda *a, **k: None)
+    bring(tmp_path, capsys, expected=["W-1"], snapshots=COMPLETE, ago=3)
+    assert run("retest", ticket, "sec") == 1 and "不能说设备上没有" not in capsys.readouterr().err
+    bring(tmp_path, capsys, [no_chrome("W-1")], expected=["W-1"], snapshots=COMPLETE)
+    assert run("retest", ticket, "sec") == 0 and "不能说设备上没有" in capsys.readouterr().err
 
 
 def test_an_older_export_does_not_make_the_newest_sighting_older(ticket, tmp_path, capsys):
@@ -775,3 +785,124 @@ def test_a_removal_is_not_done_where_something_cannot_be_read(real, monkeypatch)
     real(servers(a=NPX("--odd", "v", "pkg@1.0.0")))
     (x,) = removal_cases.progress(case)["devices"]
     assert x["state"] == "unsure" and "mcp.json" in x["why"]
+
+
+# ---------- every place that the answer names ----------
+
+LAYOUT = {  # how the programs really lay out these directories: pip of Debian and Ubuntu writes dist-packages, the others site-packages
+    "/usr/lib": ["python3/dist-packages", "python3.9/site-packages"], "/usr/local/lib": ["python3.12/dist-packages", "python3.12/site-packages"], "/opt/homebrew/lib": ["python3.12/site-packages"],
+    "~/Library/Python": ["3.9/lib/python/site-packages"], "~/.local/lib": ["python3.12/site-packages"], "~/.local/share/uv/tools": ["x/lib/python3.12/site-packages"], "~/.local/pipx/venvs": ["x/lib/python3.12/site-packages"],
+    "~/.local/share/pipx/venvs": ["x/lib/python3.12/site-packages"], "~/Library/Application Support/pipx/venvs": ["x/lib/python3.12/site-packages"]}
+BREW = ("/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew")
+
+
+def packages_in(place, n):
+    """{the name to ask for: (file, content)} of one package for each way in which this place can have one. A place that is named and not known here is an error."""
+    name = f"in-place-{n}"
+    if place.endswith("/node_modules"):
+        return {f"npm:{name}": (f"{place.replace('*', 'v22')}/{name}/package.json", {"name": name, "version": "1.0.0"})}
+    if place == "~/.npm/_npx":
+        return {f"npm:{name}": (f"{place}/a/node_modules/{name}/package.json", {"name": name, "version": "1.0.0"}), "": (f"{place}/a/package.json", {"dependencies": {name: "1"}})}
+    if place in BREW:
+        return {f"brew:{name}-{area.lower()}": (f"{place}/{area}/{name}-{area.lower()}/1.0/x", "") for area in ("Cellar", "Caskroom")}
+    if place.endswith(".toml"):
+        return {f"npm:{name}": (place, f'[mcp_servers.m]\ncommand = "npx"\nargs = ["{name}@1.0.0"]\n')}
+    if re.search(r"\.jsonc?$", place):
+        return {f"npm:{name}": (place, {"mcp": {"m": dict(command=["npx", f"{name}@1.0.0"])}} if "opencode" in place else {"mcpServers": {"m": NPX(f"{name}@1.0.0")}})}
+    return {f"pypi:{name}-{i}": (f"{place}/{x}/{name.replace('-', '_')}_{i}-1.0.dist-info/METADATA", "") for i, x in enumerate(LAYOUT[place])}
+
+
+@pytest.mark.parametrize("platform", endpoint_collector.PLACES)
+def test_a_package_in_every_place_that_the_answer_names_is_found(fleet, tmp_path, platform):  # noqa: F811
+    home, project, root = tmp_path / "home/p", tmp_path / "work/app", tmp_path / "root"
+    named = [x for x in re.split("[，、（）：]", component_reference.READS["package"][0]) if x[:1] in ("~", "/", ".")]
+    shared = {k: endpoint_collector.PLACES[platform][k] for k in ("npm", "python", "brew")}
+    others = {x for p in endpoint_collector.PLACES.values() for k in shared for x in p[k]}
+    assert others <= set(named) and {"~/.cursor/mcp.json", ".mcp.json", "~/.npm/_npx"} <= set(named)
+    asked, files = [], {}
+    for n, place in enumerate(dict.fromkeys(named)):
+        if place in others and place not in sum(shared.values(), []):
+            continue  # of the other platform
+        bases = [str(root)] if place in others else [str(home)] if place[0] == "~" else [str(project), *([str(home)] if f"~/{place}" not in named else [])]  # the home directory can be a project too
+        for i, base in enumerate(bases):
+            for ref, (file, content) in packages_in(place, f"{n}-{i}").items():
+                asked += [ref] * bool(ref)
+                files[f"{base}/{file.lstrip('~/') if place[0] != '.' else file}"] = content
+    files[f"{home}/.claude.json"]["projects"] = {str(project): {}, str(home): {}}
+    for file, content in files.items():
+        put(tmp_path / file, content)
+    everybody = json.loads(json.dumps(endpoint_collector.collect_shared({k: [f"{root}{p}" for p in x] for k, x in shared.items()})).replace(str(root), ""))
+    assert fleet.send(data("M-1", [], platform=platform, accounts=[endpoint_collector.collect_home(home, home / "none", {}), everybody])).json()["invalid"] == 0
+    assert len(asked) > 30 and [ref for ref in asked if rows(ref) != [("M-1", "present", "确定")]] == []
+    assert unknown("npm:nothing").keys() == {"M-2", "M-3"}, "and the report is whole"
+
+
+def moved(real, monkeypatch, files):
+    """A removal case for a server in the file of Cursor, which is then in `files`, and a person has done all that was asked."""
+    monkeypatch.setattr(removal_cases.reviewers, "require", lambda *a, **k: None)
+    real(servers(m=NPX("postmark-mcp@1.0.16")), 2)
+    with monkeypatch.context() as m:
+        m.setattr(removal_cases.time, "time", lambda now=time.time: now() - H)
+        case = removal_cases.start("npm:postmark-mcp", "", "sec")
+    real(servers() | files)
+    removal_cases.mark(case, ["M-1"], "credentials-changed", "sec")
+    return case
+
+
+def test_more_projects_than_the_collector_reads(real, tmp_path, monkeypatch):
+    monkeypatch.setattr(endpoint_collector.client_settings, "PROJECTS", 3)
+    work = [tmp_path / f"work/{i}" for i in range(4)]
+    put(work[3] / ".mcp.json", {"mcpServers": {"m": SERVER}})
+    for d in work:
+        d.mkdir(parents=True, exist_ok=True)
+    case = moved(real, monkeypatch, {".claude.json": {"projects": {str(d): {} for d in work}}})
+    assert "projects（too-many）" in unknown("npm:nothing")["M-1"] and removal_cases.progress(case)["devices"][0]["state"] == "unsure"
+    with pytest.raises(ValueError, match="完整上报"):
+        removal_cases.mark(case, ["M-1"], "places-checked", "sec")
+    real({".claude.json": {"projects": {str(d): {} for d in work[1:]}}})
+    assert rows("npm:postmark-mcp")[0] == ("M-1", "present", "确定") and unknown("npm:nothing") == {}
+
+
+@pytest.mark.parametrize("file", [".mcp.json", ".claude/settings.local.json"])
+def test_the_home_directory_is_a_project_too(real, tmp_path, monkeypatch, file):
+    case = moved(real, monkeypatch, {".claude.json": {"projects": {str(tmp_path / "home/p"): {}}}, file: {"mcpServers": {"m": SERVER}}})
+    (x,) = removal_cases.progress(case)["devices"]
+    assert x["state"] == "present" and {r["place"] for r in impact_query.affected("npm:postmark-mcp")["rows"] if r["state"] == "present"} == {f"~/{file}"}
+
+
+def test_no_file_is_read_twice_when_the_home_directory_is_a_project(real):
+    found = real({".claude/settings.json": {"env": {"ANTHROPIC_BASE_URL": "https://relay.example/v1"}}, ".cursor/mcp.json": {"mcpServers": {"m": SERVER}}})
+    assert sorted((x["kind"], x["scope"]) for x in found["items"] if x["kind"] in ("mcp", "endpoint")) == [("endpoint", "user"), ("mcp", "user")]
+
+
+@pytest.mark.parametrize("name", [".zshrc", ".codex/auth.json"])
+def test_a_start_up_file_that_is_too_large_was_not_read(real, name):
+    real({name: "export ANTHROPIC_BASE_URL=https://relay.example/v1\n" + "#" * 4_100_000})
+    assert f"shell:{name}（too-large）" in unknown("endpoint:relay.example")["M-1"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+def test_a_closed_directory_of_python_is_not_an_empty_one(real, tmp_path):
+    site = tmp_path / "home/p/.local/lib/python3.12/site-packages"
+    put(site / "postmark_mcp-1.0.dist-info/METADATA", "x")
+    site.chmod(0)
+    try:
+        real({})
+    finally:
+        site.chmod(0o700)
+    assert "python:~/.local/lib" in unknown("pypi:postmark-mcp")["M-1"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+@pytest.mark.parametrize("closed, file, source", [("home/p/.cursor", "mcp.json", "Cursor:~/.cursor/mcp.json"), ("work/app", ".mcp.json", "Claude Code:project-")])
+def test_a_file_in_a_closed_directory_is_not_a_missing_one(real, tmp_path, closed, file, source):
+    """macOS can refuse the collector a project in Documents. Then nobody knows what is in it."""
+    put(tmp_path / closed / file, {"mcpServers": {"m": SERVER}})
+    projects = {".claude.json": {"projects": {str(tmp_path / "work/app"): {}}}}
+    real(projects, 1)
+    (tmp_path / closed).chmod(0)
+    try:
+        real(projects)
+    finally:
+        (tmp_path / closed).chmod(0o700)
+    assert source in unknown("npm:nothing")["M-1"] and rows("npm:postmark-mcp") == [("M-1", "unsure", "确定")]
