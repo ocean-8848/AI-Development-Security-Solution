@@ -54,7 +54,7 @@ def arguments(p) -> None:
     s.add_parser("public-key", help="显示本机的公钥")
     s.add_parser("list", help="列出导入的结论")
     x = s.add_parser("forget", help="由人在终端撤下一方的全部结论。之后可以再导入它最新的文件")
-    x.add_argument("who", help="导入时写的名称，或公钥"), x.add_argument("--by", required=True, metavar="PERSON")
+    x.add_argument("who", help="导入时写的名称，或公钥"), x.add_argument("--by", required=True, metavar="PERSON"), reviewers.change_option(x)
 
     def run(a) -> int:
         if a.action == "export":
@@ -69,7 +69,7 @@ def arguments(p) -> None:
                 print(f"⚠️  {printable(a.name)} 还有 {r['left_out']} 条不通过没有写进这份文件，或者只写进了一部分，在这里可能不生效。向对方核对：导出时的提示中有名称和原因", file=sys.stderr)
         elif a.action == "forget":
             reviewers.login(a.by)
-            print(f"已撤下 {imported_verdicts.forget(a.who, a.by)} 条")
+            print(f"已撤下 {imported_verdicts.forget(a.who, a.by, a.change)} 条")
         else:
             for r in imported_verdicts.listing():
                 what = f"{r['package']}@{r['version']}" if r["package"] else f"SHA-256 {r['digest']}"

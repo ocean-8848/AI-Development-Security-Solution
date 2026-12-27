@@ -123,6 +123,8 @@ def _checked(card: dict, by: str) -> dict:
     owners = card.get("owners") if isinstance(card.get("owners"), dict) else {}
     if any(not isinstance(owners.get(k), str) or not owners[k].strip() for k in ("business", "technical")):
         raise AssetError("需要业务责任人和技术责任人（GOV-02）")
+    if not isinstance(card.get("required_checks") or [], list):  # refused here, or the asset is registered and only then the command fails
+        raise AssetError("required_checks 必须是检查名称的列表")
     card = {**card, "declared_by": by or f"{getpass.getuser()}（操作系统账号，没有登录）"}
     card.pop("operation_level_from", None), card.pop("policy_digest", None)
     if isinstance(card.get("right_until"), date):  # YAML reads a date without quotes as one, and the store keeps text

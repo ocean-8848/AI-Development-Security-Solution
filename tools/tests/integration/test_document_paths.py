@@ -8,7 +8,8 @@ from tool_testing.places import TOOLS
 
 ROOT = TOOLS.parent
 # The page, and the folders from which its paths count, as it says itself
-PAGES = {"tools/README.md": ("tools", ""), "docs/agent-security.md": ("tools", ""), **{p.relative_to(ROOT).as_posix(): ("tools",) for p in sorted((TOOLS / "deploy").rglob("*.md"))}}
+PAGES = {"tools/README.md": ("tools", ""), "docs/agent-security.md": ("tools", ""), **{p.relative_to(ROOT).as_posix(): ("tools",) for p in sorted((TOOLS / "deploy").rglob("*.md"))},
+         "tools/deploy/ai-gateway/README.md": ("tools", "tools/deploy/ai-gateway")}  # its steps begin with cd to that folder
 TRACKED = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split("\0")
 TOP = {p.split("/")[0] for p in TRACKED} | {p.split("/")[1] for p in TRACKED if p.startswith("tools/") and p.count("/") > 1}
 FILE = re.compile(r"(?<![\w/.~<>{}@$*%-])((?:\.{1,2}/)*[\w.-]+(?:/[\w.-]+)*\.(?:sh|plist|cron|py|yaml|yml|json|md|toml|mjs|env|example))(?![\w/*<{-])")
