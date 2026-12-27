@@ -37,7 +37,7 @@ services:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - "${DECOY_TLS:?写证书目录的绝对路径，其中有 tls.crt 和 tls.key}:/etc/decoy-tls:ro"
       - socket:/run/decoy:ro
-    logging: {options: {max-size: 10m, max-file: "3"}}
+    logging: {options: {max-size: 50m, max-file: "4"}}     # 剧本用它核对来源
 volumes:
   socket:
     driver: local

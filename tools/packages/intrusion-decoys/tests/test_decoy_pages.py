@@ -55,6 +55,24 @@ def test_a_wrong_configuration_is_refused(tmp_path, change):
         decoy_bundle.load(tmp_path / "d.yaml")
 
 
+@pytest.mark.parametrize("source,fits", [("10.1.0.0/16", True), ("10.0.0.0/15", False), ("0.0.0.0/0", False), ("2001:db8:1::/48", True), ("2001:db8::/47", False)])
+def test_a_known_range_cannot_be_the_whole_network(tmp_path, source, fits):
+    (tmp_path / "d.yaml").write_text(yaml.safe_dump(config(known=[(source, 9)])), "utf-8")
+    if fits:
+        return decoy_bundle.load(tmp_path / "d.yaml")
+    with pytest.raises(ValueError, match="范围太大"):
+        decoy_bundle.load(tmp_path / "d.yaml")
+
+
+def test_fifty_credentials_lead_to_one_decoy_and_no_more(tmp_path, monkeypatch):
+    scene, there = bundled(tmp_path), {f"DC-{i:08x}": "wiki" for i in range(51)}
+    monkeypatch.setattr(decoy_bundle.decoy_credentials, "placed_for", lambda name: there)
+    with pytest.raises(ValueError, match="51 个，最多 50"):
+        decoy_bundle.bundle(scene.site, tmp_path / "b")
+    there.popitem()
+    decoy_bundle.bundle(scene.site, tmp_path / "b")
+
+
 def test_two_decoys_share_nothing_to_search_for(tmp_path):
     """Nothing that a search on the internet could take from one decoy to find the other: addresses, title, headers, the look of a credential, words. Sentences can be the same."""
     one = bundled(tmp_path)

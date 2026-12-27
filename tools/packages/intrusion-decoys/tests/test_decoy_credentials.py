@@ -99,6 +99,13 @@ def test_a_shown_credential_on_a_real_system_is_critical(tmp_path):
     assert len(found) == 3 and {(x["level"], x["decoy"]) for x in found} == {("critical", "paper-room")}
 
 
+def test_what_a_decoy_showed_before_is_withdrawn(tmp_path):
+    scene = Scene(tmp_path / "s", 1e9)
+    old = {r["id"] for r in decoy_credentials.listing()}
+    scene.build()
+    assert len(old) == 2 and {r["id"]: r["state"] for r in decoy_credentials.listing() if r["id"] in old} == dict.fromkeys(old, "withdrawn") and len(decoy_credentials.listing()) == 4
+
+
 def test_one_use_is_one_event_however_often_the_log_is_read(tmp_path):
     """The day is the one in the log, not the one of the search."""
     r, log, day = issued(), tmp_path / "a.log", today() - timedelta(days=3)
@@ -117,6 +124,28 @@ def test_a_log_that_was_not_read_to_its_end_is_not_clean(tmp_path, capsys, conte
     assert "没有读完" in out.err and r["id"] in out.out
     log.write_bytes(b"")
     assert start("intrusion-decoys", "credentials", "find", log, "--where", "x") == 3
+
+
+@pytest.mark.parametrize("before", [b"a\0b\n", b"a" * 1_000_001 + b"\n", b"\x1f\x8b\x08\n", b"a" * 999_990 + b" "], ids=["NUL", "long", "packed", "across two parts"])
+def test_a_bad_line_does_not_hide_what_comes_after_it(tmp_path, before):
+    r, log = issued(), tmp_path / "a.log"
+    log.write_bytes(b"2026-01-02 start\n" + before + r["value"].encode() + b"\n")
+    (x,), gap = decoy_credentials.find(log, "x")
+    assert x["credential"] == r["id"] and x["level"] == "critical" and gap
+
+
+def test_a_log_in_another_encoding_is_searched_and_not_clean(tmp_path):
+    r, log = issued(), tmp_path / "a.log"
+    log.write_bytes(f"x\n{r['value']}\n".encode("utf-16"))
+    (x,), gap = decoy_credentials.find(log, "x")
+    assert x["credential"] == r["id"] and "UTF-8" in gap
+
+
+def test_a_long_line_has_one_day(tmp_path):
+    r, log, day = issued(), tmp_path / "a.log", (today() - timedelta(days=3)).isoformat()
+    log.write_bytes(f"{day} {r['value']} ".encode() + b"a " * 600_000 + r["value"].encode() + b"\n")
+    (x,), _ = decoy_credentials.find(log, "x")
+    assert (x["day"], x["count"]) == (day, 2)
 
 
 def test_our_scanner_knows_the_decoys(tmp_path):

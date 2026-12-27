@@ -123,6 +123,21 @@ def test_a_full_decoy_still_reports_a_first_contact(make, monkeypatch):
     assert [x["where"] for x in found if x["step"] == "limited"] == ["connections、detail、egress、rate、sessions"]
 
 
+def test_a_clock_that_steps_back_hides_nobody(make):
+    """A correction of some seconds, at noon, so that it is the same hour."""
+    r, s = placed(), make()
+    s.now += 60
+    s.ask("/", key=r["value"])
+    s.jump = -4
+    s.ask("/", key=r["value"])
+    for _ in range(4):
+        s.ask(pause=0)
+    s.decoy.tick(everything=True)
+    s.jump = 0
+    found, wrong = s.collect()
+    assert not wrong and [x["level"] for x in found if x["step"] == "placed"] == ["critical"]
+
+
 # ---------- does it still work ----------
 
 def test_a_decoy_that_no_longer_counts_is_reported(make):
@@ -146,6 +161,13 @@ def test_a_decoy_without_a_file_is_silent_and_a_folder_that_is_not_there_is_no_r
     assert start("intrusion-decoys", "collect", s.file, s.events) == 1 and "没有 state.json" in capsys.readouterr().out
     assert start("intrusion-decoys", "collect", s.file, s.events) == 0
     assert start("intrusion-decoys", "collect", s.file, tmp_path / "gone") == 3
+
+
+def test_a_probe_and_then_collect_is_no_silence(make):
+    s = make()
+    s.decoy.tick()
+    s.ask(s.bundle["probe"]), s.decoy.tick()
+    assert contact_alerts.collect(s.site, s.events, s.now) == ([], [])
 
 
 def test_the_day_after_a_limit_is_a_new_event(make):
@@ -222,6 +244,31 @@ def test_what_is_not_valid_is_left_out_and_the_rest_counts(make, name):
     (s.events / "state.json").write_text(json.dumps(change(written(s), HOSTILE[name])))
     found, wrong = contact_alerts.collect(s.site, s.events, s.now)
     assert [x["step"] for x in found] == ["touched", "unreadable"] and wrong and MARK not in str(found) + str(wrong) + (home() / "audit.jsonl").read_text("utf-8")
+
+
+def test_one_source_that_is_not_valid_does_not_hide_a_critical_step(make):
+    r, s = placed(), make()
+    s.ask("/", key=r["value"], source="10.1.2.9"), s.ask("/", key=r["value"])
+    d = written(s)
+    step = hour(d)[f"placed:{r['id']}"]
+    for wrong in ({"10.1.2.9": step["sources"]["10.1.2.9"]}, {}):
+        step["sources"] = wrong | {MARK: {}}
+        (s.events / "state.json").write_text(json.dumps(d))
+        state = contact_alerts._state(d, "paper-room", {r["id"]: "x"}, s.now, set())
+        x, = [x for x in contact_alerts._contacts(s.site, state, {r["id"]: "x"}) if x["step"] == "placed"]
+        assert (x["level"], x["source"]) == ("critical", "10.1.2.9" if wrong else "")
+    assert [x["step"] for x in contact_alerts.collect(s.site, s.events, s.now)[0]] == ["placed", "touched", "touched", "unreadable"]
+
+
+def test_a_file_over_its_limit_is_not_read(make, monkeypatch):
+    """Both are valid in everything else."""
+    s = make()
+    s.ask(), s.decoy.tick(everything=True)
+    text = json.dumps(written(s))
+    (s.events / "state.json").write_text(text + " " * 1_000_001)
+    monkeypatch.setattr(contact_alerts, "SESSION_BYTES", 100)
+    found, wrong = contact_alerts.collect(s.site, s.events, s.now)
+    assert wrong == [f"sessions-{today(s.now)}.jsonl 太大", "state.json 太大"] and [x["step"] for x in found] == ["unreadable"]
 
 
 WHOLE = {"no JSON": "{", "deep": "[" * 100_000, "a list": "[]", "another decoy": {"decoy": "other"}, "another version": {"version": 2}, "the future": {"written": 9 * 10**11}, "no time": {"written": "x"}, "too large": "{}" + " " * 1_000_001}

@@ -163,6 +163,41 @@ def test_each_limit_holds(tmp_path, monkeypatch):
     assert len(files) == 1 and 4000 < files[0].stat().st_size <= 5000 and "detail" in limits(s)
 
 
+def test_a_body_over_one_kilobyte_is_refused(scene):
+    """A move of the maze that is right in everything else."""
+    at = json.loads(scene.ask(scene.pages.maze, key=scene.key).body)["at"]
+    move = json.dumps({"at": at, "go": "east"}).encode()
+    post = lambda body, source: get(scene.pages.maze, source=source, method="POST", body=body, X_Paper_Key=scene.key)
+
+    async def steps(port):
+        return await talk(port, post(move.ljust(1024), "10.1.2.4")), await talk(port, post(move.ljust(1025), "10.1.2.5"))
+    fits, larger = serving(scene, steps)
+    assert b" 200 OK" in fits and larger == scene.decoy.wire(scene.pages.refused)
+
+
+def test_a_body_that_never_ends_still_counts_in_full(scene, monkeypatch):
+    r = decoy_credentials.issue("gateway-key", prefix="ppr_", host="gw.firm.test", where="wiki", purpose="x", owner=somebody(), days=9, decoy="paper-room")
+    scene.build()
+    monkeypatch.setattr(decoy_service, "READ_SECONDS", 1)
+    raw = get(scene.pages.maze, method="POST", body=b"{}", X_Paper_Key=r["value"]).replace(b"Content-Length: 2", b"Content-Length: 50")
+    assert serving(scene, lambda port: talk(port, raw)) == b""
+    assert set(scene.decoy.counts.data["hours"].popitem()[1]) == {"touched", "followed", f"placed:{r['id']}"}
+
+
+def test_two_addresses_from_the_proxy_are_none(scene):
+    raw = get().replace(b"X-Real-IP: 10.1.2.3\r\n", b"X-Real-IP: 10.1.2.3\r\nX-Real-IP: 10.4.4.4\r\n")
+    serving(scene, lambda port: talk(port, raw))
+    assert not {"10.1.2.3", "10.4.4.4"} & set(scene.decoy.sessions)
+
+
+def test_a_session_over_its_limit_does_not_wait(scene):
+    ask = lambda: scene.decoy.decide(decoy_service.Request("GET", "/", source="10.1.2.3"))[1]
+    assert ask()
+    scene.now += 1
+    scene.decoy.sessions["10.1.2.3"].bytes_sent = 10_000_001
+    assert not ask()
+
+
 def test_small_answers_are_small(tmp_path):
     s = Scene(tmp_path / "s", NOW, server="s" * 40, not_found="n" * 60)
     assert all(len(s.decoy.wire(a)) <= 300 for a in (s.pages.missing, s.pages.refused, s.pages.locked))
@@ -183,7 +218,8 @@ def test_the_state_never_gets_larger_than_a_megabyte(tmp_path):
     for hour in range(72):
         for i in range(25):
             s.decoy.counts.contact(steps, f"2001:db8:{hour:x}aaa:{i:x}bbb::/64", NOW + hour * 3600)
-        s.decoy.counts.write(NOW + hour * 3600)
+        s.now = NOW + hour * 3600
+        s.decoy.counts.write(s.now)
     assert 400_000 < (s.events / "state.json").stat().st_size <= 1_000_000
     hours = s.state()["hours"]
     assert len(hours) == 48 and all(x["touched"]["others"] >= 5 for x in hours.values())
@@ -205,6 +241,67 @@ def test_a_new_visitor_is_in_the_file_at_the_next_look_and_the_rest_waits(scene)
     before = scene.state()
     scene.start()
     assert scene.decoy.counts.data["hours"] == before["hours"], "a restart keeps what was counted"
+
+
+def test_a_probe_is_in_the_file_at_the_next_look(scene):
+    scene.ask(), scene.decoy.tick()
+    scene.ask(scene.bundle["probe"]), scene.decoy.tick()
+    assert scene.state()["last_probe"] == int(scene.now)
+
+
+def test_a_clock_that_was_wrong_for_a_moment_loses_nothing(scene):
+    """A month ahead for some seconds, also with a visitor in them, and back."""
+    scene.ask(), scene.decoy.tick(everything=True)
+    kept, (details,) = scene.state()["hours"], scene.events.glob("sessions-*")
+    before = details.read_text()
+    scene.jump = 30 * 86400
+    for _ in range(5):
+        scene.now += 1
+        scene.decoy.tick()
+    scene.ask(source="10.8.8.8"), scene.decoy.tick()
+    scene.jump = 0
+    scene.ask(source="10.1.2.4"), scene.decoy.tick()
+    hour, = kept
+    assert set(scene.state()["hours"][hour]["touched"]["sources"]) == {"10.1.2.3", "10.1.2.4"} and details.read_text().startswith(before)
+    assert scene.state()["written"] == int(scene.now)
+    scene.now += 3700
+    scene.decoy.tick()
+    assert list(scene.state()["hours"]) == [hour] and "10.8.8.8" not in scene.decoy.sessions, "after an hour without a jump the clock is believed again"
+    scene.jump = 30 * 86400
+    scene.decoy.tick()
+    scene.now += 3700
+    scene.decoy.tick()
+    assert not scene.state()["hours"]
+
+
+def test_a_clock_that_is_set_back_does_not_stop_the_file(scene):
+    scene.ask(), scene.decoy.tick()
+    scene.jump = -7200
+    scene.now += 1
+    scene.decoy.tick()
+    assert scene.state()["written"] == int(scene.now) - 7200
+
+
+HOUR = decoy_service.hour_of(NOW)
+SPOILT = {"hours": {"hours": []}, "limits": {"limits": None}, "an hour": {"hours": {HOUR: 5}}, "a step": {"hours": {HOUR: {"touched": {"count": 1}}}}, "a source": {"hours": {HOUR: {"touched": {"count": 1, "others": 0, "sources": {"10.1.2.3": 1}}}}},
+          "a limit": {"limits": {"rate": {"first": 10**30, "last": 1, "count": 1}}}, "the probe": {"last_probe": "x"}}
+
+
+@pytest.mark.parametrize("name", SPOILT)
+def test_a_damaged_state_does_not_stop_the_decoy(scene, name):
+    scene.ask(), scene.decoy.tick()
+    (scene.events / "state.json").write_text(json.dumps(scene.state() | SPOILT[name]))
+    scene.start()
+    for _ in range(4):
+        scene.ask(pause=0)
+    scene.decoy.tick()
+    assert scene.state()["hours"].popitem()[1]["touched"]["count"] == 4 and set(scene.state()["limits"]) == {"rate"}
+
+
+def test_an_old_file_that_cannot_be_deleted_does_not_stop_the_state(scene):
+    (scene.events / "sessions-2020-01-01.jsonl").mkdir()
+    scene.ask(), scene.decoy.tick()
+    assert scene.state()["hours"]
 
 
 def test_a_session_ends_after_a_quarter_of_an_hour(scene):

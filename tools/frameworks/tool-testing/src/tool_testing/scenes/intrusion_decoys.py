@@ -19,10 +19,10 @@ def config(name="paper-room", view="internal", url="https://paper.firm.test", kn
 
 
 class Scene:
-    """`now` is the clock of the decoy and of the register."""
+    """`now` is the time, for the register too. `jump`: how wrong the clock of the decoy is."""
 
     def __init__(self, folder: Path, now: float, **settings):
-        self.now, self.events, self.file, self.out = now, folder / "events", folder / "decoy.yaml", folder / "bundle.json"
+        self.jump, self.now, self.events, self.file, self.out = 0, now, folder / "events", folder / "decoy.yaml", folder / "bundle.json"
         self.events.mkdir(parents=True)
         self.file.write_text(yaml.safe_dump(config(**settings), allow_unicode=True), "utf-8")
         self.build()
@@ -35,7 +35,7 @@ class Scene:
     def start(self) -> None:
         self.bundle = decoy_service.load(self.out)
         self.decoy = decoy_service.Decoy(self.bundle, self.events)
-        self.decoy.clock = lambda: self.now
+        self.decoy.clock, self.decoy.counts.monotonic = lambda: self.now + self.jump, lambda: self.now
         self.pages = self.decoy.pages
         self.key = self.bundle["shown"]["gateway-key"]
 

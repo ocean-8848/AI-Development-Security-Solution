@@ -4,7 +4,7 @@
 
 诱饵端没有网络，也没有登记端的代码。它不在来访者的机器上运行任何东西，不回连，不提供下载，也不保存来访者写的内容。
 
-**没有验证**：`compose.yaml` 中的 nginx（制作时本机没有镜像）、镜像构建、真实的 TLS、经另一台主机取回。诱饵容器用本机的 `python:3.12-slim` 验证过：只有 `lo`，经套接字能取到页面；满载 1 小时，内存最高 23 MB。测试结果见 [P08](../../../handbook/products/P08-verification.md) 第 2.16 节。
+**没有验证**：`compose.yaml` 中的 nginx（制作时本机没有镜像）、镜像构建、真实的 TLS、经另一台主机取回。诱饵容器用本机的 `python:3.12-slim` 验证过：只有 `lo`，经套接字能取到页面；满载 1 小时，内存最高 23 MB（用没有提交的临时脚本测量）。测试结果见 [P08](../../../handbook/products/P08-verification.md) 第 2.16 节。
 
 **这是演示级别的 MVP，没有遇到过真实的攻击者。** 没有数据说明它能发现多少入侵。
 
@@ -12,7 +12,7 @@
 
 没有做完时，只在实验网络中运行。
 
-- [ ] 法务书面确认范围、隐私说明和日志期限。来源地址可能是个人信息，登记端保存 180 天。
+- [ ] 法务书面确认范围、隐私说明和日志期限。来源地址可能是个人信息。登记端把会话明细和每天的次数保存 180 天。**接触的登记、告警、案件和审计日志中也有来源地址，本工具不删除它们**，期限由审计日志的规定决定。
 - [ ] 没有参与开发的人看过诱饵的全部内容：没有可执行的东西，没有让程序或 Agent 破坏、攻击的文字。
 - [ ] 登记全部内部扫描器和监控，写进配置的 `known`。
 - [ ] 从每个网络位置访问一次，结果与预期相同。
@@ -55,12 +55,14 @@ docker compose -f deploy/intrusion-decoys/compose.yaml up -d --build
 
 ```cron
 */5 * * * * intrusion-decoys probe /etc/decoys/old-reports.yaml
-*/2 * * * * rsync -rt --no-links --max-size=11m <只读账号>@<诱饵>:/srv/decoy-events/ /var/lib/decoys/old-reports/; intrusion-decoys collect /etc/decoys/old-reports.yaml /var/lib/decoys/old-reports; incident-response detection run
+*/2 * * * * rsync -rt --no-links --max-size=11m --include=state.json --include='sessions-20??-??-??.jsonl' --exclude='*' --delete --delete-excluded <只读账号>@<诱饵>:/srv/decoy-events/ /var/lib/decoys/old-reports/; intrusion-decoys collect /etc/decoys/old-reports.yaml /var/lib/decoys/old-reports; incident-response detection run
 ```
 
 - 三步用 `;` 分开，不用 `&&`。取回失败时，`collect` 仍要运行：`state.json` 10 分钟没有更新就告警。`collect` 有新事件时返回 1，检测也仍要运行。
 - 只读账号只能运行这一条 rsync。诱饵一方没有登记端的任何账号。
-- `credentials find` 按同样的方式检查网关、数据库和对象存储的日志。日志由各系统导出；没有接上的系统，诱饵凭证被使用时不会告警。
+- 取回的目录只放这个诱饵的文件：`--delete` 会删除其他内容，也使诱饵删除的旧明细不再留在这里。
+- `/var/lib/decoys` 放在单独的分区，或设置配额（例如每个诱饵 200 MB）。诱饵被攻破时，能用很多日期的文件写满它，不能写满审计日志的分区。
+- `credentials find` 按同样的方式检查网关、数据库和对象存储的日志。日志由各系统导出；没有接上的系统，诱饵凭证被使用时不会告警。它返回 3 表示没有做完，例如有的行太长或不是文本；这时不写事件，所以定时任务要把返回 3 通知给人。
 
 ## 5. 处理告警
 
@@ -77,11 +79,15 @@ docker compose -f deploy/intrusion-decoys/compose.yaml up -d --build
 ## 6. 局限
 
 - 诱饵有固定的句子，代码是公开的。有耐心的人能认出它。
+- 诱饵的上限只管诱饵自己的回答。TLS 握手和前端代理自己的回答不计入，要由外面的防火墙或带宽限制。
 - 每天出站的字节数在重新启动后从 0 开始计算。
+- 诱饵同时有 64 个连接时，新的来访者没有记录，只有 `limited` 告警。
+- 很多地址同时请求时，前端代理的日志（最多 200 MB）可能在取走之前被挤掉。需要长期核对来源时，把它实时送到另一台机器。
+- 诱饵的时钟错误超过 1 小时，或启动时就是错的，还没有取回的接触可能丢失。时钟短时间跳变时不删除记录。
 - 已登记的扫描器也能用完诱饵的上限，所以会有 `limited` 告警。
 - 识别凭证时只解一层编码。压缩、加密或两层编码以后找不到。
 - 主机全部内存或分区写满时，诱饵只能停止记录。登记端在 10 分钟后发现。
 
 ## 7. 停用
 
-停止两个容器，删除 `bundle.json` 和事件目录，去掉定时任务，然后对每个诱饵凭证运行 `intrusion-decoys credentials withdraw <编号> --reason <原因> --by <人员>`。撤回后仍识别一年。
+停止两个容器，去掉定时任务，删除 `bundle.json`、事件目录和登记端取回的目录（例如 `/var/lib/decoys/old-reports`），然后对每个诱饵凭证运行 `intrusion-decoys credentials withdraw <编号> --reason <原因> --by <人员>`。撤回后仍识别一年。

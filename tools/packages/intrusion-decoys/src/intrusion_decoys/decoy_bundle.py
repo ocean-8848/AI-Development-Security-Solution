@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 import re
 import secrets
 import time
@@ -18,6 +17,7 @@ from inspection_runtime.state_store import db, emit, today
 from . import decoy_credentials, example_look
 
 SCHEMA = "CREATE TABLE IF NOT EXISTS decoy_sites(name TEXT PRIMARY KEY, probe_path TEXT, person TEXT, at REAL);"
+WIDEST = {4: 16, 6: 48}       # a larger range would switch off the alerts for a whole network
 KNOWN_DAYS, PLACED = 90, 50  # how long a scanner may be registered; credentials that lead to one decoy, so that state.json keeps its size
 # Programs that say their own name. Everybody can write another one, so this is a hint for the report and never decides anything
 CLIENTS = {"artex": ["artex"], "nikto": ["nikto"], "nmap": ["nmap scripting engine"], "nuclei": ["nuclei"], "sqlmap": ["sqlmap"]}
@@ -49,6 +49,7 @@ def _known(x: object) -> tuple:
     _need(isinstance(x, dict) and set(x) == {"source", "who", "until"}, "known 的每一项写 source、who 和 until")
     net, until = ipaddress.ip_network(str(x["source"])), x["until"] if isinstance(x["until"], date) else date.fromisoformat(str(x["until"]))
     _need(net.version == 4 or net.prefixlen <= 64, f"known 中的 {net}：IPv6 按 /64 记录来源，写 /64 或更大的范围")
+    _need(net.prefixlen >= WIDEST[net.version], f"known 中的 {net}：范围太大，最大是 /{WIDEST[net.version]}。只写扫描器自己的地址")
     _need(until <= today() + timedelta(days=KNOWN_DAYS), f"known 中的 {net}：until 最长 {KNOWN_DAYS} 天")
     _need(isinstance(x["who"], str) and x["who"].strip(), f"known 中的 {net}：who 必填")
     return net, x["who"], until.isoformat()
@@ -103,18 +104,9 @@ def bundle(site: Site, out: Path) -> dict:
                 "shown": {"gateway-key": key["value"], "database": login["text"].partition("=")[2]}, "shown_marks": sorted(h for r in mine if r["shown"] for h in r["hashes"]),
                 "placed": {h: r["id"] for r in mine if not r["shown"] for h in r["hashes"]}, "clients": CLIENTS}
         c.execute("INSERT OR REPLACE INTO decoy_sites VALUES(?,?,?,?)", (site.name, made["probe"], who, time.time()))
-        _write_private(out, json.dumps(made, indent=1))
+        decoy_credentials.write_private(out, json.dumps(made, indent=1))
     emit("decoy_bundled", "decoys", decoy=site.name, user=who, credentials=[key["id"], login["id"]], placed=len(placed))
     return {"credentials": [key["id"], login["id"]], "placed": len(placed)}
-
-
-def _write_private(out: Path, text: str) -> None:
-    """The only place with the values. Nobody else may read it, not even for the moment before a chmod."""
-    new = out.with_name(out.name + ".new")
-    new.unlink(missing_ok=True)
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(new, out)
 
 
 def probe_path(name: str) -> str:

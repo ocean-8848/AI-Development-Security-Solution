@@ -16,6 +16,7 @@ import signal
 import sys
 import time
 from collections import Counter
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from http import HTTPStatus
 from pathlib import Path
@@ -34,6 +35,7 @@ SESSION_GAP, SESSION_SECONDS, SESSION_BYTES, SESSION_REQUESTS, SESSIONS = 900, 3
 DETAIL_BYTES, DETAIL_DAYS = 10_000_000, 7
 SOURCES, ALL_SOURCES, HOURS = 20, 6000, 48         # sources for one step in one hour; in the whole file, so that it stays below 1 MB
 STATE_SECONDS, TICK = 60, 0.5
+JUMP, BELIEVED = 60, 3600                          # a clock that jumps by more is believed again after this time without a jump
 LIMITS = ("connections", "rate", "egress", "sessions", "detail")
 
 hour_of = lambda t: time.strftime("%Y-%m-%dT%H", time.gmtime(t))
@@ -54,25 +56,35 @@ def address(text: str) -> str:
 
 # ---------- what is counted ----------
 
+def _whole(old: dict) -> bool:
+    """Whether every part of a state.json has its shape. One that has not would stop all counts after it."""
+    number = lambda x: type(x) is int and 0 <= x < 10**11
+    seen = lambda x: isinstance(x, dict) and set(x) == {"first", "last", "count"} and all(map(number, x.values()))
+    step = lambda x: isinstance(x, dict) and set(x) == {"count", "others", "sources"} and number(x["count"]) and number(x["others"]) and isinstance(x["sources"], dict) and all(map(seen, x["sources"].values()))
+    return number(old["last_probe"]) and isinstance(old["limits"], dict) and all(map(seen, old["limits"].values())) \
+        and isinstance(old["hours"], dict) and all(isinstance(hour, dict) and all(map(step, hour.values())) for hour in old["hours"].values())
+
+
 class Counts:
     """state.json. Its size has a limit whatever happens, and a visitor who is new in this hour is in the file within a second."""
 
     def __init__(self, folder: Path, decoy: str):
         self.file, self.dirty = folder / "state.json", True
+        self.monotonic, self.offset, self.since = time.monotonic, None, float("-inf")
         self.data = {"version": 1, "decoy": decoy, "written": 0, "last_probe": 0, "limits": {}, "hours": {}}
         try:
             old = json.loads(self.file.read_text("utf-8"))
-            if (old["version"], old["decoy"]) == (1, decoy):
+            if (old["version"], old["decoy"]) == (1, decoy) and _whole(old):
                 self.data |= {k: old[k] for k in ("last_probe", "limits", "hours")}
-        except (OSError, ValueError, KeyError, TypeError):
-            pass  # the first start
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            pass  # the first start, or a damaged file
 
     def contact(self, steps: list[str], source: str, now: float) -> None:
         for step in steps:
             one = self.data["hours"].setdefault(hour_of(now), {}).setdefault(step, {"count": 0, "others": 0, "sources": {}})
             one["count"] += 1
             if seen := one["sources"].get(source):
-                seen |= {"last": int(now), "count": seen["count"] + 1}
+                seen |= {"last": max(seen["last"], int(now)), "count": seen["count"] + 1}  # a clock can step back
             elif source and len(one["sources"]) < SOURCES and self._all_sources() < ALL_SOURCES:
                 one["sources"][source] = {"first": int(now), "last": int(now), "count": 1}
                 self.dirty = True
@@ -87,17 +99,26 @@ class Counts:
         """Each day begins a new count."""
         one = self.data["limits"].get(name)
         if one and day_of(one["first"]) == day_of(now):
-            one |= {"last": int(now), "count": one["count"] + 1}
+            one |= {"last": max(one["last"], int(now)), "count": one["count"] + 1}
         else:
             self.data["limits"][name] = {"first": int(now), "last": int(now), "count": 1}
             self.dirty = True
 
+    def steady(self, now: float) -> bool:
+        """Whether the clock made no jump for an hour. Until then nothing is deleted: a wrong clock would take contacts with it that nobody fetched yet."""
+        offset = now - self.monotonic()
+        if self.offset is None or abs(offset - self.offset) > JUMP:
+            self.since = self.since if self.offset is None else self.monotonic()
+            self.offset = offset
+        return self.monotonic() - self.since >= BELIEVED
+
     def write(self, now: float) -> None:
-        if not self.dirty and now - self.data["written"] < STATE_SECONDS:
+        if not self.dirty and 0 <= now - self.data["written"] < STATE_SECONDS:
             return
-        oldest = hour_of(now - (HOURS - 1) * 3600)
-        self.data["hours"] = {h: x for h, x in self.data["hours"].items() if h >= oldest}
-        self.data["limits"] = {k: x for k, x in self.data["limits"].items() if x["first"] > now - HOURS * 3600}
+        if self.steady(now):
+            oldest, newest = hour_of(now - (HOURS - 1) * 3600), hour_of(now)
+            self.data["hours"] = {h: x for h, x in self.data["hours"].items() if oldest <= h <= newest}
+            self.data["limits"] = {k: x for k, x in self.data["limits"].items() if now - HOURS * 3600 < x["first"] <= now}
         text = json.dumps(self.data | {"written": int(now)}, separators=(",", ":"))
         new = self.file.with_name("state.json.new")
         with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640), "w", encoding="utf-8") as f:
@@ -204,7 +225,8 @@ class Decoy:
             return request
         except TimeoutError:
             if some:
-                self.decide(Request(source=request.source, bad=True))
+                request.bad = True
+                self.decide(request)
             return None
 
     def _head(self, event: h11.Request, request: Request) -> None:
@@ -223,7 +245,7 @@ class Decoy:
         """(the answer, or None to close the connection; whether it may wait). Counts first, then looks at the limits."""
         now = self.clock()
         if request.path == self.bundle["probe"]:
-            self.counts.data["last_probe"] = int(now)
+            self.counts.data["last_probe"], self.counts.dirty = int(now), True
             return self.pages.missing, False
         shown = bool(request.marks & set(self.bundle["shown_marks"]))
         placed = sorted({cid for m, cid in self.bundle["placed"].items() if m in request.marks})
@@ -264,7 +286,7 @@ class Decoy:
         if not request.source:
             return None
         s = self.sessions.get(request.source)
-        if s and now - s.last > SESSION_GAP:
+        if s and abs(now - s.last) > SESSION_GAP:
             self._end(s, now)
             s = None
         if not s:
@@ -272,7 +294,7 @@ class Decoy:
                 self.counts.limit("sessions", now)
                 return None
             s = self.sessions[request.source] = Session(request.source, int(now), int(now))
-        s.last, s.requests, s.known_client = int(now), s.requests + 1, s.known_client or request.client
+        s.last, s.requests, s.known_client = max(s.last, int(now)), s.requests + 1, s.known_client or request.client
         s.steps += [x for x in dict.fromkeys(step.partition(":")[0] for step in steps) if x not in s.steps]
         return s
 
@@ -295,11 +317,12 @@ class Decoy:
 
     def tick(self, everything: bool = False) -> None:
         now = self.clock()
-        for s in [s for s in self.sessions.values() if everything or now - s.last > SESSION_GAP]:
+        for s in [s for s in self.sessions.values() if everything or abs(now - s.last) > SESSION_GAP]:
             self._end(s, now)
         oldest = f"sessions-{day_of(now - DETAIL_DAYS * 86400)}.jsonl"
-        for old in [p for p in self.folder.glob("sessions-*.jsonl") if p.name <= oldest]:
-            old.unlink(missing_ok=True)
+        for old in [p for p in self.folder.glob("sessions-*.jsonl") if p.name <= oldest] if self.counts.steady(now) else ():
+            with suppress(OSError):  # the counts matter more
+                old.unlink()
         self.counts.dirty |= everything
         self.counts.write(now)
 

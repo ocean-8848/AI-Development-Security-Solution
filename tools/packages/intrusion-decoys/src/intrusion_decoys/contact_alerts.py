@@ -23,7 +23,7 @@ LEVELS = {"touched": ("medium", None), "followed": ("high", None), "inner": ("hi
 LIMITS = ("connections", "rate", "egress", "sessions", "detail")
 OTHERS, VISITORS = "其他来源", 20  # how many visitors get an alert of their own for one step on one day
 STATE_BYTES, SESSION_BYTES = 1_000_000, 11_000_000
-OLD, AHEAD, HOURS = 600, 300, 48  # seconds without a new state.json; how far the clock of the decoy may be ahead
+OLD, AHEAD, HOURS = 600, 300, 50  # seconds without a new state.json; how far the clock of the decoy may be ahead; how old an hour may be, two more than the decoy keeps
 QUIET = 900                       # seconds without a probe
 KEEP_DAYS, SESSION_DAYS, SESSIONS_A_DAY = 180, 7, 40_000
 MOST = 10**12
@@ -93,10 +93,13 @@ def _state(d: dict, name: str, placed: dict, now: float, wrong: set[str]) -> dic
         for step, x in _pairs(steps, "hours", wrong):
             base, _, credential = step.partition(":")
             if (step in LEVELS and step != "placed" or base == "placed" and credential in placed) and isinstance(x, dict) and set(x) == {"count", "others", "sources"} and number(x["count"]) \
-                    and number(x["others"]) and isinstance(x["sources"], dict) and len(x["sources"]) <= VISITORS and all(_source(s) and _seen(v, begin, begin + 3600) for s, v in x["sources"].items()):
-                out["hours"].append((hour, begin, base, credential, x))
+                    and number(x["others"]) and isinstance(x["sources"], dict) and len(x["sources"]) <= VISITORS:
+                valid = {s: v for s, v in x["sources"].items() if _source(s) and _seen(v, begin, begin + 3600)}
+                if len(valid) < len(x["sources"]):
+                    wrong.add("state.json 有无效的来源")
+                out["hours"].append((hour, begin, base, credential, x | {"sources": valid}))
             else:
-                wrong.add("state.json 有无效的步骤或来源")
+                wrong.add("state.json 有无效的步骤")
     return out
 
 
@@ -142,7 +145,7 @@ def _contacts(site: Site, state: dict, placed: dict) -> list[dict]:
         if not level:
             continue
         if step == "placed" or site.public:
-            if counted or x["others"]:
+            if x["count"]:  # also when no source of it was valid
                 first = next(iter(counted), "")
                 out.append(make(source=first, known=bool(first and who[first]), count=max(1, x["count"]), first_seen=min((v["first"] for v in counted.values()), default=begin),
                                 last_seen=max((v["last"] for v in counted.values()), default=begin)))

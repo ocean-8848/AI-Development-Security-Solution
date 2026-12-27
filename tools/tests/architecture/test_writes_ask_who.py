@@ -95,7 +95,7 @@ ELSEWHERE = {
     **dict.fromkeys(("agent_assessment.safety_regression.arguments", "component_trust.package_proxy_rules.save", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
                      "development_review.coding_standard.arguments", "development_review.coding_standard.sync", "development_review.design_review.arguments", "development_review.merge_request_audit.write",
                      "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill",
-                     "intrusion_decoys.decoy_bundle._write_private", "intrusion_decoys.decoy_credentials.run"), "an output that was asked for"),
+                     "intrusion_decoys.decoy_credentials.write_private"), "an output that was asked for"),
     "inspection_runtime.result_outlet._to_file": "the file in the configuration of the administrator",
     # a folder that is thrown away afterwards
     **dict.fromkeys(("agent_assessment.external_agent_review.decoy", "agent_assessment.external_agent_review.trial", "component_trust.package_fetch._unpack", "component_trust.quarantined_install._checkout",

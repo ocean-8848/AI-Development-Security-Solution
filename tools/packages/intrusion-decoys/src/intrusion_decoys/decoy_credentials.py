@@ -4,6 +4,7 @@ The register holds the hash of the random part and never the value. issue() show
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import string
@@ -26,7 +27,7 @@ SHOWN = "decoy:"  # the place of a credential that a decoy shows by itself
 TAKEN = ("sk-", "akia", "asia", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-", "xox", "hf_", "aiza", "ltai")  # somebody else would get the report of a leak
 HOST = re.compile(r"(?=.{4,100}$)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]")
 DECOY = re.compile(r"[a-z0-9][a-z0-9-]{1,40}")
-LINE = 1_000_000  # a longer line is not read
+PART, OVERLAP = 1_000_000, 1000  # a longer line is read in parts, and what lies across two of them is seen in the second
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _DAY = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)(?!\d)|\b(\d\d)/(" + "|".join(_MONTHS) + r")/(20\d\d)")
 
@@ -158,24 +159,35 @@ def _day_of(line: str) -> str:
 
 
 def find(log: Path, where: str) -> tuple[list[dict], str]:
-    """(new contacts, why the file was not read to its end or ""). Whoever uses one of these values on a real system read it somewhere, so this is always the highest level."""
+    """(new contacts, why a part of the file may be unread or ""). It reads on after such a part, because the visitor could have written it.
+    Whoever uses one of these values on a real system read it somewhere, so this is always the highest level."""
     known = {h: r for r in recognised() for h in r["hashes"]}
-    hits, gap, any_line = {}, "", False
+    hits, gap, rest, any_line = {}, "", b"", False
     with open(log, "rb") as f:
-        while raw := f.readline(LINE + 1):
-            any_line = True
-            if len(raw) > LINE or b"\0" in raw or raw.startswith(b"\x1f\x8b"):
-                gap = "有一行太长" if len(raw) > LINE else "它不是文本，先解压或转换为 UTF-8"
-                break
-            line = raw.decode("utf-8", "replace")
-            for r in {r["id"]: r for h in marks(line) if (r := known.get(h))}.values():
-                key = (r["id"], _day_of(line))
+        while raw := f.readline(PART):
+            line = (rest + raw).replace(b"\0", b"").decode("utf-8", "replace")
+            if not rest:
+                day = _day_of(line)
+            if rest or b"\0" in raw or raw.startswith(b"\x1f\x8b"):
+                gap = "有的行太长，或者不是文本。压缩文件先解压，其他编码先转换为 UTF-8"
+            for r in {r["id"]: r for h in marks(line) - (marks(rest.decode("utf-8", "replace")) if rest else set()) if (r := known.get(h))}.values():
+                key = (r["id"], day)
                 hits[key] = (r, hits.get(key, (r, 0))[1] + 1)
+            any_line, rest = True, b"" if raw.endswith(b"\n") else raw[-OVERLAP:]
     if not any_line:
         raise ValueError(f"{log}：文件是空的，没有内容可检查。核对日志是否导出成功")
     now = time.time()
     return contact_events.record([contact_events.contact(r["decoy"], "used", "critical", day, credential=cid, reported_by="log", where=where, count=n, first_seen=now, last_seen=now)
                                   for (cid, day), (r, n) in sorted(hits.items(), key=lambda x: x[0])]), gap
+
+
+def write_private(out: Path, text: str) -> None:
+    """A file that tells which credentials are decoys. Nobody else may read it, not even for the moment before a chmod."""
+    new = out.with_name(out.name + ".new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(new, out)
 
 
 def arguments(p) -> None:
@@ -220,15 +232,15 @@ def run(a) -> int:
         print(f"{len(found)} 个诱饵凭证")
         return int(any(r["late"] for r in found))
     elif a.action == "fingerprints":
-        a.out.write_text(json.dumps(fingerprints(), indent=1))
-        a.out.chmod(0o600)
-        print(f"已写入 {len(fingerprints())} 个指纹。按机密保存，不要放进有诱饵的仓库")
+        found = fingerprints()
+        write_private(a.out, json.dumps(found, indent=1))
+        print(f"已写入 {len(found)} 个指纹。按机密保存，不要放进有诱饵的仓库")
     else:
         new, gap = find(a.log, a.where)
         for x in new:
             print(f"critical  {x['credential']}  {x['day']}  在 {printable(a.where)} 的日志中出现 {x['count']} 次")
         if gap:
-            raise ValueError(f"{a.log}：没有读完，{gap}。读到的部分有 {len(new)} 个新发现")
+            raise ValueError(f"{a.log}：没有读完，{gap}。其余部分有 {len(new)} 个新发现")
         print(f"{len(new)} 个新发现")
         return int(bool(new))
     return 0

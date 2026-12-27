@@ -3,6 +3,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -119,6 +120,20 @@ def test_the_secret_scan_with_the_list_reports_only_the_real_key(tmp_path, capsy
     assert "real.env" in out and "settings.env" not in out
 
 
+@pytest.mark.skipif(not shutil.which("rsync"), reason="rsync is not on this computer")
+def test_the_fetch_takes_only_our_files_and_keeps_no_old_ones(tmp_path):
+    """The command of the README between two folders of this computer."""
+    there, here = tmp_path / "there", tmp_path / "here"
+    there.mkdir(), here.mkdir()
+    today, line = "sessions-2026-12-27.jsonl", re.search(r"rsync [^;`]+?(?=;)", (DEPLOY / "README.md").read_text("utf-8"))[0]
+    fetch = [x.replace("<只读账号>@<诱饵>:/srv/decoy-events/", f"{there}/").replace("/var/lib/decoys/old-reports/", f"{here}/") for x in shlex.split(line)]
+    (here / "sessions-2026-11-01.jsonl").write_text("10.1.2.3"), (here / "fill-0").write_text("x")
+    (there / "state.json").write_text("{}"), (there / today).write_text("{}"), (there / "fill-1").write_text("x"), (there / "sub").mkdir()
+    (there / "sessions-x.jsonl").write_text("x"), (there / "sessions-2026-12-26.jsonl").symlink_to("/etc/hosts")
+    r = subprocess.run(fetch, capture_output=True, text=True, timeout=60)
+    assert sorted(x.name for x in here.iterdir()) == [today, "state.json"], r.stderr
+
+
 # ---------- the container ----------
 
 COMPOSE = yaml.safe_load((DEPLOY / "compose.yaml").read_text("utf-8"))
@@ -141,6 +156,13 @@ def test_the_front_keeps_no_text_of_the_visitor():
     fmt = conf.partition("log_format short '")[2].partition("'")[0]
     assert set(fmt.split()) == {"$time_iso8601", "$remote_addr", "$status", "$body_bytes_sent"} and conf.count("access_log ") == 1 and "error_log /dev/stderr crit;" in conf
     assert "proxy_set_header X-Real-IP $remote_addr;" in conf and "limit_conn visitors 4;" in conf and "client_header_timeout 10s;" in conf and "client_max_body_size 16k;" in conf
+
+
+def test_the_front_has_no_page_of_its_own_for_a_closed_connection():
+    """Only what the file says. Whether nginx does it was not tested: see _through_nginx."""
+    conf = (DEPLOY / "nginx.conf").read_text("utf-8")
+    assert "error_page 502 503 504 = @drop;" in conf and re.search(r"location @drop \{ return 444; \}", conf)
+    assert "limit_req_zone $binary_remote_addr zone=" in conf and "limit_req zone=requests" in conf and re.search(r"map \$limit_req_status \$logged \{ REJECTED 0; default 1; \}", conf) and "short if=$logged;" in conf
 
 
 ASK = """import socket, sys
@@ -218,3 +240,6 @@ def _through_nginx(compose, tmp_path):
         time.sleep(0.5)
     logs = compose("logs", "front").stdout
     assert "Paper Room" in r.stdout and " 200 " in logs and "evil-mark" not in logs
+    compose("stop", "--timeout", "5", "decoy")
+    r = subprocess.run(["curl", "-sk", f"https://127.0.0.1:{port}/"], capture_output=True, text=True, timeout=60)
+    assert r.stdout == "" and r.returncode, "a decoy that closes the connection is no page of nginx"

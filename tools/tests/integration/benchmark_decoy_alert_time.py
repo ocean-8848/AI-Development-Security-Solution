@@ -56,7 +56,7 @@ def main() -> None:
     decoy = subprocess.Popen([BIN / "intrusion-decoys", "serve", out, "--events", events, "--port", str(port)], env=outside, stdout=subprocess.DEVNULL)
     run = lambda *a: subprocess.run([str(x) for x in a], capture_output=True)
     jobs = [(5, lambda: run(BIN / "intrusion-decoys", "probe", file)),
-            (2, lambda: [run("rsync", "-rt", "--no-links", "--max-size=11m", f"{events}/", f"{pulled}/"), run(BIN / "intrusion-decoys", "collect", file, pulled), run(BIN / "incident-response", "detection", "run")])]
+            (2, lambda: [run("rsync", "-rt", "--no-links", "--max-size=11m", "--include=state.json", "--include=sessions-20??-??-??.jsonl", "--exclude=*", "--delete", "--delete-excluded", f"{events}/", f"{pulled}/"), run(BIN / "intrusion-decoys", "collect", file, pulled), run(BIN / "incident-response", "detection", "run")])]
     done = threading.Event()
 
     def cron(minutes: int, job) -> None:
