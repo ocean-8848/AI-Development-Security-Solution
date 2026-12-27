@@ -1,0 +1,96 @@
+# 终端盘点 `endpoint-inventory`
+
+盘点员工电脑和日志中的 AI 服务、组件和模型入口。出现投毒通报时，列出受影响的设备和不能确定的设备。
+
+演示级别，不用于生产。没有在真实的 MDM 和 Fleet 上验证。它是[产品 K02](../../../handbook/products/P01-governance-people.md#k02)的实现。
+
+## 单独安装
+
+需要 [uv](https://docs.astral.sh/uv/)。在 `tools/` 目录运行：
+
+```bash
+uv venv
+uv pip install ./packages/endpoint-inventory
+source .venv/bin/activate      # 在这个终端中直接写 endpoint-inventory
+```
+
+已经用 `uv sync` 装齐全部工具时，不做这一步，在下面的命令前加 `uv run`。
+
+按需要再安装：
+
+```bash
+uv pip install ./packages/reviewer-directory                          # 登记人员；写有 --by <人员> 的命令要本人在终端登录
+uv pip install "./packages/endpoint-inventory[registry,scanner]"      # 核对资产有没有批准，扫描找到的 Skill 和 MCP
+```
+
+登记第一个人和输入口令的办法，见[登录、退出和忘记口令](../../README.md#登录退出和忘记口令)。没有装可选的工具时会怎样，见[工具表](../../README.md#工具和它们的关系)。
+
+## 第一条命令
+
+```bash
+endpoint-inventory fleet examples/fleet.json      # 预期退出码 1：样本中有要由人看的项目
+```
+
+样本是自造的四台设备。输出的 `impact` 写明 `mcp:docs@1` 在 D01 和 D02 上，`unknown` 列出需要补查的 D02、D03 和 D04。这条命令不保存结果。字段和验收剧本见 [K02 离线批次](../../../docs/agent-security.md#可运行范围k02-离线批次)。
+
+## 常用任务
+
+命令在 `tools/` 目录运行。先后步骤、状态和退出码的意思不在这里重复，见每一节的链接。
+
+### 收集设备的情况
+
+步骤见[全公司盘点和受影响范围](../../../docs/agent-security.md#全公司盘点和受影响范围)。用 Jamf Pro 下发时，步骤和脚本见 [`deploy/jamf/README.md`](../../deploy/jamf/README.md)。
+
+```bash
+endpoint-inventory serve                                                              # 中心服务，默认只监听本机
+endpoint-inventory collector-package --out endpoint-collector.pyz                     # 采集器，一个文件
+endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>            # 下发之前登记采集器
+endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
+sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>      # 在员工的 Mac 上，由 MDM 运行
+endpoint-inventory approved-standard <规范目录> --by <管理员>                         # 批准一个版本的编码规范，用来判断设备上的是不是最新
+endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果；查询在 examples/fleetdm-queries.sql
+```
+
+### 每天检查
+
+哪些命令能放进定时任务，见[没有人在场的定时任务](../../README.md#没有人在场的定时任务)。
+
+```bash
+endpoint-inventory coverage                                       # 覆盖率，多久没有上报
+endpoint-inventory reconcile --gateway https://ai-gw.example.com  # 设备上的配置与网关的使用记录对账
+```
+
+### 收到投毒通报
+
+步骤、查询条件的写法和每个状态的意思，见[收到投毒通报以后](../../../docs/agent-security.md#收到投毒通报以后)。
+
+```bash
+endpoint-inventory affected npm:postmark-mcp@1.0.16                                   # 几台有它，几台不知道；加 --names --by <安全人员> 列出是谁
+endpoint-inventory contacts <CSV> --by <管理员>                                       # 人员代号对应的邮箱或工单受理人
+endpoint-inventory removal start "npm:postmark-mcp@<1.0.17" --by <安全人员>           # 开始一次处置，得到编号
+endpoint-inventory removal notify <处置编号> --by <安全人员>                          # 通知每个人
+endpoint-inventory removal show <处置编号>                                            # 进度
+endpoint-inventory removal mark <处置编号> places-checked <设备编号> --by <安全人员>  # 已由人检查这台设备的其他位置
+endpoint-inventory removal export <处置编号> --by <安全人员> --out <文件>             # 导出还没有完成的设备
+```
+
+### 只看一台 Mac
+
+`endpoint-inventory local --console` 盘点本机并打开控制台。范围和可选的检查见 [macOS 本机盘点](../../../docs/agent-security.md#macos-本机盘点)。
+
+其他子命令用 `endpoint-inventory --help` 查看。
+
+## 状态保存在哪里
+
+状态目录是变量 `ADSS_HOME` 指定的目录，没有设置时是 `~/.adss`。`adss.db` 保存盘点结果、设备和处置，`audit.jsonl` 是审计日志。其他工具使用同一个目录。试用时把 `ADSS_HOME` 设为一个新目录，看完删除它。
+
+## 不能做什么
+
+见产品说明 [K02 的"局限"](../../../handbook/products/P01-governance-people.md#k02)。
+
+## 继续阅读
+
+- 需求、步骤和验收：[`docs/agent-security.md`](../../../docs/agent-security.md)
+- 用 Jamf Pro 下发：[`deploy/jamf/README.md`](../../deploy/jamf/README.md)
+- 退出码：[退出码和报错](../../README.md#退出码和报错)
+- 其他工具：[`tools/README.md`](../../README.md)

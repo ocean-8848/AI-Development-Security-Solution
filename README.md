@@ -61,7 +61,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `docs/` | 项目的需求和调研，说明"为什么这样做"。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求澄清、验收标准和当时的结果。其中的数字不再更新 | 源文件 |
 | [`docs/GOAL-violation-intent.md`](docs/GOAL-violation-intent.md) | 识别和拦截员工 AI 违规行为（K08 的意图识别、K33）的需求、验收标准、进度和结果 | 源文件 |
-| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`endpoint-inventory`）的需求、用法和验收步骤，当前使用。"目标架构"一节只实现了一部分 | 源文件 |
+| [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`endpoint-inventory`）的需求、步骤和验收，当前使用。"目标架构"一节只实现了一部分 | 源文件 |
 | [`docs/research/`](docs/research/README.md) | 组件调研（持续维护）和调研快照（写明截止日期，不再更新），用来追溯来源 | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
 | `handbook/chapters/` | 方案正文。控制要求只在这里定义 | 源文件，有生成的部分 |
@@ -75,7 +75,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
 | `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
-| `tools/packages/` | 22 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
+| `tools/packages/` | 22 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md)。`endpoint-inventory` 另有[自己的说明](tools/packages/endpoint-inventory/README.md) | 源文件 |
 | `tools/frameworks/` | 各工具共用的部分，没有命令：命令行和状态库、规则和策略、停止状态、人员和批准、会话记录、测试支持 | 源文件 |
 | `tools/migration.json` | 旧命令和旧文件的对照。`tools/README.md` 的迁移表由它生成 | 源文件 |
 | `tools/bench/` | 两个基准：组件扫描和仓库检查。含清单、标注、脚本和结果，下载的缓存不提交 | 源文件 |

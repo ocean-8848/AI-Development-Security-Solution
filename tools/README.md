@@ -321,28 +321,7 @@ uv run development-review coding-standard repositories               # 每个仓
 
 做法见[第 05 章](../handbook/chapters/05-ai-assisted-development.md) 6.6 节。
 
-## 终端盘点
-
-```bash
-uv run endpoint-inventory collector-package --out endpoint-collector.pyz                    # 采集器，一个文件
-uv run endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
-sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>            # 在员工的 Mac 上，由 MDM 运行
-uv run endpoint-inventory serve                                                             # 中心服务，默认只监听本机
-uv run endpoint-inventory affected npm:postmark-mcp@1.0.16                                  # 几台有它，还在不在，几台不知道；加 --names --by <安全人员> 列出是谁
-uv run endpoint-inventory affected "npm:postmark-mcp@>=1.0.0 <1.0.17"                        # 版本范围：npm 的写法；PyPI 写 "pypi:<包名>>=1.0,<2.0"
-uv run endpoint-inventory removal start "npm:postmark-mcp@<1.0.17" --by <安全人员>            # 从通报开始一次处置，得到编号
-uv run endpoint-inventory removal notify <处置编号> --by <安全人员>                           # 通知每个人；没有配置结果出口时输出清单，并说明没有送出
-uv run endpoint-inventory removal show <处置编号>                                            # 进度：仍在、不能确定、原来的位置没有再读到、其他位置有没有检查、凭证
-uv run endpoint-inventory removal mark <处置编号> places-checked <设备编号> --by <安全人员>  # 已由人检查这台设备的其他位置
-uv run endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>  # 导入 Fleet 的结果；查询在 examples/fleetdm-queries.sql
-uv run endpoint-inventory removal export <处置编号> --by <安全人员> --out <文件>              # 导出还没有完成的设备
-uv run endpoint-inventory contacts <CSV> --by <管理员>                                       # 人员代号对应的邮箱或工单受理人
-uv run endpoint-inventory approved-standard <规范目录> --by <管理员>                          # 批准一个版本的编码规范，中心服务用它判断是不是最新
-uv run endpoint-inventory coverage
-uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
-```
-
-步骤和状态的意思见 [`docs/agent-security.md`](../docs/agent-security.md)。没有在真实的 MDM 和 Fleet 上验证。用 Jamf Pro 下发时，步骤和脚本见 [`deploy/jamf/README.md`](deploy/jamf/README.md)。
+## 托管基线的文件放在哪里
 
 `configuration-checks baseline compile <基线> --out <目录>` 另外生成 `npmrc`、`pip.conf`、`brew.env`、`codex-managed_config.toml`、`squid-egress.conf` 和三个 `.plist`：
 
@@ -355,6 +334,11 @@ uv run endpoint-inventory reconcile --gateway https://ai-gw.example.com
 | `com.anthropic.claudecode.plist`、`com.google.Chrome.plist`、`com.microsoft.Edge.plist` | 不直接放置。在 MDM 中作为配置描述文件的自定义设置上传 |
 | `squid-egress.conf` | 公司的出站代理，不放在员工电脑上 |
 | `secure_coding_standard.yaml` | 不单独放置。`deploy/install-standard.sh` 用它核对规范目录和基线目录是同一个版本 |
+
+## 终端盘点
+
+`endpoint-inventory` 盘点员工电脑和日志中的 AI 服务、组件和模型入口。出现投毒通报时，它列出受影响的设备。
+怎样单独安装、第一条命令和常用任务，见[它的说明](packages/endpoint-inventory/README.md)。
 
 ## 合并请求审计
 
