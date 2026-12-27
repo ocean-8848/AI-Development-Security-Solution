@@ -118,7 +118,7 @@ AI 供应链比传统软件供应链多出三类风险：
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | — | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-13、SCM-15、SCM-17、SCM-18、SCM-21、SCM-22 |
+| [K04 内部制品仓库与 MCP 注册中心](../products/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | — | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-13、SCM-15、SCM-17、SCM-18、SCM-21、SCM-22 |
 | [K03 AI 组件准入扫描器](../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
 | [K13 研发 Agent 基线管理](../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | SCM-05、SCM-10、SCM-14 |
 | [K14 一次性沙箱](../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | SCM-04、SCM-16 |

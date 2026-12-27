@@ -679,7 +679,7 @@ flowchart TB
 | K28 外部 Agent 准入 | ○ 外部 Agent | ○ 外部 Agent |  |  |  |
 | K29 AI 网关配置审计 | ○ 自建或开源 AI 网关 | ○ 自建或开源 AI 网关 | ○ 自建或开源 AI 网关 |  |  |
 | K30 AI 账号与浏览器管控 | ● | ● |  |  |  |
-| K31 Agent 运行环境体检 |  | ○ 使用研发 Agent | ○ Agent 与自动化 |  |  |
+| K31 Agent 运行环境体检 | ○ 外部 Agent | ○ 使用研发 Agent | ○ Agent 与自动化 |  |  |
 | K32 云端研发环境检查 |  | ○ 云 IDE、使用 CI Agent | ○ 云 IDE、使用 CI Agent |  |  |
 | K33 违规意图识别 | ○ 自建或开源 AI 网关 | ○ 自建或开源 AI 网关 |  |  |  |
 

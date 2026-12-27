@@ -337,6 +337,10 @@ MVP 能做到：
 - 加密保存。按 Agent 授权，使用时签发限时租约。配置文件只写 `vault://` 引用。
 - 真实密钥可以只放在公司的 HashiCorp Vault（KV v2）中，本机只有引用、授权名单和租约。授权、停用和审计的规则相同，不缓存值，连不上时拒绝。
 - 轮换时保留旧值一段时间。旧值在提供方吊销并确认后，轮换才算完成。
+- 在 OpenAI 和 Anthropic 吊销旧值：先显示提供方登记的名称、项目、最后使用时间和登记过的使用位置，由人输入编号确认。吊销以后读回状态，显示永久失效才记为"已吊销"。其他提供方仍由人吊销。
+- 已停用、泄露或吊销的值不能再保存，换一个条目名称也不行。一个提供方编号只能属于一个值。
+- 停用外部 Vault 的条目时，读取现在的版本和最多 20 个以前的版本，全部列为等待吊销。没有读到的写明，由人核对。
+- 登记密钥还放在哪些平台，例如 CI 和云函数。密钥停用以后，逐个确认这些位置已经更换。
 - 客户自带的密钥按客户隔离，可以一次全部删除。
 - 审计清单：负责人、共用、超期、负责人离职和没有消费上限的密钥。
 - 检查应用代码：前端密钥、写入日志或提示、没有登录检查的模型代理接口。
@@ -346,6 +350,11 @@ MVP 能做到：
 uv run credential-management put <名称> --agent <Agent> --owner <负责人> --provider <提供方>   # 值从终端读取
 uv run credential-management link-external --help                                             # 登记 Vault 中的密钥，配置见 examples/external-vault.yaml
 uv run credential-management check-external                                                    # 检查与 Vault 的连接
+uv run credential-management pending-revocations                                               # 等待吊销的旧值和它们的编号
+uv run credential-management revoke-at-provider <编号> --by <安全人员>                          # 在 OpenAI 或 Anthropic 吊销，再读回状态
+uv run credential-management confirm-revocation <编号> --by <人员>                              # 其他提供方和外部 Vault：由人吊销以后确认
+uv run credential-management add-place <名称> --platform <平台> --purpose <用途> --owner <负责人> --by <人员>   # 登记使用位置
+uv run credential-management places --open                                                     # 还要更换的位置；换好以后用 confirm-place
 uv run credential-management audit
 uv run credential-management app-check samples/appkeys/bad
 uv run credential-management scan <仓库> --history
@@ -356,13 +365,13 @@ uv run credential-management disable <名称> --reason <原因>                 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 集中托管密钥；短期令牌签发；扫描代码、提示模板、知识库、日志、训练集中的密钥；AI 应用的密钥清单、轮换、客户密钥隔离和用量对账 |
-| 怎样起作用 | 检查、记录。前提：由 CI 阻止合并，由人在提供方吊销密钥并导出用量 |
+| 怎样起作用 | 检查、记录。前提：由 CI 阻止合并；由人启动吊销，并导出用量 |
 | 完全做到的控制 | [IAM-22](../chapters/13-identity-access-secrets.md) |
-| 部分做到的控制 | [DEV-10](../chapters/05-ai-assisted-development.md)：加密保存并按 Agent 授权取用；不签发短期令牌，租约到期后值仍有效<br>[DAT-07](../chapters/10-data-security-privacy.md)：扫描文本文件中的密钥；跳过 2 MB 以上的文件，不阻止写入<br>[OUT-07](../chapters/12-ai-output-security.md)：扫描密钥和密钥的用法；不做通用的静态安全扫描<br>[IAM-04](../chapters/13-identity-access-secrets.md)：发现共用的密钥和未登记的上限；不检查账号或项目是否分开<br>[IAM-09](../chapters/13-identity-access-secrets.md)：在调用时注入，并检查写进提示的密钥；知识库中的密钥由 K09 剔除<br>[IAM-10](../chapters/13-identity-access-secrets.md)：提示超期并跟踪未吊销的旧值；不验证旧值在提供方已失效<br>[IAM-11](../chapters/13-identity-access-secrets.md)：扫描文本文件和 Git 历史，并列出没有扫描的文件；不读 Office 文档<br>[IAM-15](../chapters/13-identity-access-secrets.md)：停用库中的密钥并列出使用者；不在提供方吊销<br>[IAM-16](../chapters/13-identity-access-secrets.md)：登记各项信息并检查缺项；缺少提供方密钥编号时不提示<br>[IAM-17](../chapters/13-identity-access-secrets.md)：发现客户端密钥和无登录的代理；不检查用户限额，不签发临时令牌<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现日志、网址和子进程中的密钥；不检查追踪平台和工作负载身份<br>[IAM-19](../chapters/13-identity-access-secrets.md)：提示没有登记消费上限的模型密钥；不检查提供方的其他限制<br>[IAM-20](../chapters/13-identity-access-secrets.md)：按客户加密、隔离和删除；客户编号由调用方传入，没有接入登录会话<br>[IAM-21](../chapters/13-identity-access-secrets.md)：发现负责人离职的密钥；不按供应商或组件事件列出密钥，不计时<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：扫描文件并由网关注入；不扫描镜像和快照，注入的是长期密钥<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：加密保存上游密钥；自己不签发虚拟密钥。调用方的令牌和有效期由 K12 签发，模型范围和令牌预算由 K06 的调用方配置执行 |
+| 部分做到的控制 | [DEV-10](../chapters/05-ai-assisted-development.md)：加密保存并按 Agent 授权取用；不签发短期令牌，租约到期后值仍有效<br>[DAT-07](../chapters/10-data-security-privacy.md)：扫描文本文件中的密钥；跳过 2 MB 以上的文件，不阻止写入<br>[OUT-07](../chapters/12-ai-output-security.md)：扫描密钥和密钥的用法；不做通用的静态安全扫描<br>[IAM-04](../chapters/13-identity-access-secrets.md)：发现共用的密钥和未登记的上限；不检查账号或项目是否分开<br>[IAM-09](../chapters/13-identity-access-secrets.md)：在调用时注入，并检查写进提示的密钥；知识库中的密钥由 K09 剔除<br>[IAM-10](../chapters/13-identity-access-secrets.md)：提示超期，跟踪未吊销的旧值；在 OpenAI 和 Anthropic 吊销并读回状态。不自动生成和更换密钥，不支持其他提供方，不用旧值调用来验证失效<br>[IAM-11](../chapters/13-identity-access-secrets.md)：扫描文本文件和 Git 历史，并列出没有扫描的文件；不读 Office 文档<br>[IAM-15](../chapters/13-identity-access-secrets.md)：停用库中的密钥，列出 24 小时内的使用者，在 OpenAI 和 Anthropic 吊销，跟踪登记过的使用位置；不自动触发，不支持其他提供方，不检查泄露期间的使用日志，看不到没有登记的位置<br>[IAM-16](../chapters/13-identity-access-secrets.md)：登记各项信息和使用位置并检查缺项，拒绝已经属于另一个值的编号；缺少提供方密钥编号时不提示，不与提供方的密钥列表比对<br>[IAM-17](../chapters/13-identity-access-secrets.md)：发现客户端密钥和无登录的代理；不检查用户限额，不签发临时令牌<br>[IAM-18](../chapters/13-identity-access-secrets.md)：发现日志、网址和子进程中的密钥；不检查追踪平台和工作负载身份<br>[IAM-19](../chapters/13-identity-access-secrets.md)：提示没有登记消费上限的模型密钥；不检查提供方的其他限制<br>[IAM-20](../chapters/13-identity-access-secrets.md)：按客户加密、隔离和删除；客户编号由调用方传入，没有接入登录会话<br>[IAM-21](../chapters/13-identity-access-secrets.md)：发现负责人离职的密钥；不按供应商或组件事件列出密钥，不计时<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：扫描文件并由网关注入；不扫描镜像和快照，注入的是长期密钥<br>[CLD-36](../chapters/21-cloud-deployment-external-ai.md)：加密保存上游密钥；自己不签发虚拟密钥。调用方的令牌和有效期由 K12 签发，模型范围和令牌预算由 K06 的调用方配置执行 |
 | 设计参考 | Vault 的租约；OWASP 密钥管理指南 |
-| 验证 | 自动化测试；真实的 HashiCorp Vault 2.2.3 开发模式。生产模式和高可用的 Vault、Vault Agent **没有**测试 |
-| 局限 | 不调用提供商接口：吊销由人完成并确认，用量文件由人导出；Vault 只支持 KV v2，不支持动态密钥；没有工作负载身份联合；主密钥是本机的明文文件（使用外部 Vault 时，密钥的值不在本机），没有 KMS 或 HSM，也没有主密钥轮换和全库重新加密；租约只记录时间，值交出后到期也不会失效，要靠提供方吊销；`disable` 不要求登录，日志记下操作系统账号，短时间内大量停用由 UC-39 告警；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；代码检查会漏报和误报 |
-| 引入的风险 | **密钥集中在一处；轮换造成中断。** 密钥库失守等于全部密钥失守。扫描结果中有密钥位置，需要严格限制访问。自动吊销会让没有登记的应用停止。 |
+| 验证 | 自动化测试；以前在真实的 HashiCorp Vault 2.2.3 开发模式中测试过取值和停用。读取以前的版本只用模拟的 Vault 测试。生产模式和高可用的 Vault、Vault Agent **没有**测试。OpenAI 和 Anthropic 的吊销只用本机模拟的服务测试，**没有调用过真实的接口** |
+| 局限 | 只在 OpenAI 和 Anthropic 吊销，需要管理员密钥，不支持经过代理访问；其他提供方由人吊销并确认，工具相信人的确认。值在外部 Vault 中时，工具可以吊销登记的编号，但不会自己记为"已吊销"，由人核对每个版本。Vault 已经丢弃或没有读到的版本，再次写入时工具认不出来。使用位置由人登记。用量文件由人导出；Vault 只支持 KV v2，不支持动态密钥；没有工作负载身份联合；主密钥是本机的明文文件（使用外部 Vault 时，密钥的值不在本机），没有 KMS 或 HSM，也没有主密钥轮换和全库重新加密；租约只记录时间，值交出后到期也不会失效，要靠提供方吊销；`disable` 不要求登录，日志记下操作系统账号，短时间内大量停用由 UC-39 告警；与被保护的 Agent 同一用户、同一台机器运行时，能直接改状态库的进程可以绕过它，生产环境要用独立账号或独立主机部署；代码检查会漏报和误报 |
+| 引入的风险 | **密钥集中在一处；轮换造成中断。** 密钥库失守等于全部密钥失守。扫描结果中有密钥位置，需要严格限制访问。吊销以后，没有登记的应用会停止。能吊销密钥的管理员密钥失守时，攻击者可以让全部应用停止。 |
 | 实现难点 | **不知道谁还在用旧密钥。** 很多提供商只有长期密钥，不支持短期凭证。应用一旦拿到密钥，库就管不到它的去向。"第一个密钥"从哪里来没有完美答案。 |
 | 降低方法 | 优先使用工作负载身份，不发密钥。由网关注入，应用看不到值。轮换时新旧并存，确认无人使用后再吊销 |
 | 生产选择 | 采购或开源。示例：HashiCorp Vault、云 KMS / Secrets Manager；gitleaks、TruffleHog |

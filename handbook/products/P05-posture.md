@@ -73,6 +73,7 @@ MVP 能做到：
 - 生成 Squid 的出站示例：只放行写明的域名，其余全部拒绝。
 - 写明 Hook 自己出错时怎样处理（`hook_on_fault`），Hook 的事件送到哪里（`result_outlet`），以及公司的动作规范（`tool_call_norms`，规范文件一起下发）。三项写进 Claude Code 的托管设置；Codex 要由设备管理另外设置变量。基线中不认识的字段报错，`login` 和 `browser` 里面的字段也一样。
 - 只读比对本机配置，列出与基线不同的地方。
+- 生成和比对时，写明厂商文档中不读取托管设置的入口，例如 Claude Code 的云端会话。这些入口要在厂商的管理后台另外设置。
 - 用一份安全编码规范生成各工具的指令文件：14 条规则，其中 11 条每次加载；4 种语言有示例。
 - 把规范写进仓库，只改自己的标记段。检查电脑和仓库中的规范是否缺失、过期或被覆盖。
 - 从公司的规范文档得到规则：每条规则写明什么时候用、调用什么、文档在哪里。示例包括验签、密钥托管和配置。
@@ -100,7 +101,7 @@ uv run development-review coding-standard repositories               # 每个仓
 | 部分做到的控制 | [DEV-02](../chapters/05-ai-assisted-development.md)：生成锁定配置和安全编码规范，并比对本机；不下发，不测钩子失效时客户端是否拒绝<br>[DEV-06](../chapters/05-ai-assisted-development.md)：禁用跳过确认的参数；没有限定默认模式，没有关闭自动模式<br>[DEV-08](../chapters/05-ai-assisted-development.md)：按策略生成拒绝列表；不保证必需项，示例缺递归删除等四类<br>[DEV-09](../chapters/05-ai-assisted-development.md)：Claude 拒读密钥路径；Codex 没有，示例缺多个必需路径<br>[SCM-05](../chapters/11-ai-supply-chain.md)：生成 Claude 插件市场白名单，以及 npm、pip 和 Homebrew 的镜像配置；员工和项目能改 npm 和 pip 的配置，不管 Codex 和手工复制的 Skill<br>[SCM-10](../chapters/11-ai-supply-chain.md)：为 npm 和 pip 生成版本冷静期，默认 7 天；Homebrew 没有这项设置，不检查维护者和名称<br>[SCM-14](../chapters/11-ai-supply-chain.md)：生成全机的 npm 配置，默认不运行安装脚本；不下发，员工和项目能改回去，不管 pip 从源码构建时运行的脚本，没有例外列表<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 和 Codex 全自动；不覆盖其他 Agent<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：Claude 限定登录组织和提供方；Codex 只设默认请求地址，能否锁定需要核实 |
 | 设计参考 | 厂商托管设置文档 |
 | 验证 | 自动化测试；**没有在真实的 Jamf 和终端上下发，写文件后的钩子没有在真实的 Claude Code 和 Codex 会话中运行** |
-| 局限 | 只生成文件，由 MDM 下发。安装脚本不安装 npm、pip 和 Homebrew 的配置。pip 的冷静期要求索引提供上传时间。出站示例没有在真实的 Squid 上运行，描述文件没有在真实的 Jamf 上下发。基线配置不支持 Gemini CLI 和 Cursor；规范支持 Cursor，不支持 Gemini CLI。安装脚本不支持 Windows，Windows 要由设备管理工具复制文件。漂移检查读取 Claude Code 的描述文件，不读取 Codex 的描述文件：Codex 用描述文件下发时，会报告托管文件缺失。规范的检查逐行匹配，跨行的写法和变量传递会漏掉；验签写在中间件或别的文件中时，"没有接"会误报，所以只交给人判断；规则由人从文档写成，没有从 Word 或 Wiki 自动生成；仓库的规范版本只来自做过合并请求审计的仓库；登录和数据归属没有程序检查；新依赖和测试弱化只在合并请求中检查 |
+| 局限 | 只生成文件，由 MDM 下发。安装脚本不安装 npm、pip 和 Homebrew 的配置。pip 的冷静期要求索引提供上传时间。出站示例没有在真实的 Squid 上运行，描述文件没有在真实的 Jamf 上下发。不读取托管设置的入口只依据厂商文档（2026 年 12 月 27 日查阅），没有实测；没有列出的入口，不表示会读取。基线配置不支持 Gemini CLI 和 Cursor；规范支持 Cursor，不支持 Gemini CLI。安装脚本不支持 Windows，Windows 要由设备管理工具复制文件。漂移检查读取 Claude Code 的描述文件，不读取 Codex 的描述文件：Codex 用描述文件下发时，会报告托管文件缺失。规范的检查逐行匹配，跨行的写法和变量传递会漏掉；验签写在中间件或别的文件中时，"没有接"会误报，所以只交给人判断；规则由人从文档写成，没有从 Word 或 Wiki 自动生成；仓库的规范版本只来自做过合并请求审计的仓库；登录和数据归属没有程序检查；新依赖和测试弱化只在合并请求中检查 |
 | 引入的风险 | **错误的基线会同时影响全部研发。** 下发通道失守后，攻击者可以改写每台电脑的 Agent 配置。基线太严时，研发会改用没有管控的工具。 |
 | 实现难点 | **工具更新快，配置项经常变化。** 各工具的配置格式不同，部分限制只是提示，不是强制。新版本会增加默认开启的能力。管理员权限的员工可以改回去。 |
 | 降低方法 | 先在小组试用，再逐步下发。每次升级后重新验证限制。检查实际状态，不只检查下发记录 |
@@ -153,11 +154,18 @@ MVP 能做到：
 - 测试能否直接访问互联网和云元数据服务。
 - 检查能否修改启动文件或 Agent 配置，从而影响以后的会话。
 - 检查脚本只用标准库，可以在容器、CI 或云端会话中运行，再带回结果判定。它只报告名称和路径，不读取凭证的值。
+- 检查自托管的个人 Agent，现在支持 OpenClaw。读入它自己的审计结果，或者检查它的配置文件。只读，不启动 OpenClaw。
+- 检查配置文件的五个方面：监听地址、登录验证、运行命令、消息通道和工作目录。例如，没有登录验证，或者任何人都能给 Agent 发私信，都不通过。
+- 工具不认识的设置，以及没有写、默认值又会放行的设置，转人工。审计没有完成时写"没有检查"。
+- 每次都写明：办公电脑默认不允许自托管个人 Agent，例外要有负责人、数据等级和到期日。检查通过不等于批准。
 
 ```bash
 uv run configuration-checks runtime --network             # 体检当前环境
 uv run configuration-checks runtime --sandbox             # 体检 K14 沙箱
 uv run configuration-checks runtime --script > probe.py   # 在别处运行，再用 --result 判定
+uv run configuration-checks personal-agent import-audit <审计结果.json>   # 先在那台电脑上运行 openclaw security audit --json
+uv run configuration-checks personal-agent check-config <openclaw.json 或它的目录>
+uv run configuration-checks personal-agent list-settings   # 检查认识哪些设置
 ```
 
 | 项目 | 内容 |
@@ -165,10 +173,10 @@ uv run configuration-checks runtime --script > probe.py   # 在别处运行，�
 | 完整产品的能力 | 从环境内部实测可读凭证、网络可达、主机接触面和隔离强度 |
 | 怎样起作用 | 检查。前提：启动流程先运行体检，并按退出码停止使用 |
 | 完全做到的控制 | [CLD-15](../chapters/21-cloud-deployment-external-ai.md) |
-| 部分做到的控制 | [IAM-18](../chapters/13-identity-access-secrets.md)：报告环境变量中的凭证名；不查镜像、日志和追踪，不改变交付<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：报告会话中的环境变量和凭证文件；不查部署文件，不注入短期凭证<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：实测元数据和一个公网地址；不设置出站拒绝，默认不测网络<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：实测 root、套接字、高危能力和集群令牌；不判只读根和资源上限<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：报告能读到的日常凭证；不提供隔离环境，不判断虚拟机级隔离<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：列出 Linux 上监听全部网卡的端口；不测鉴权，不看本地端口 |
+| 部分做到的控制 | [IAM-18](../chapters/13-identity-access-secrets.md)：报告环境变量中的凭证名；不查镜像、日志和追踪，不改变交付<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：报告会话中的环境变量和凭证文件；不查部署文件，不注入短期凭证<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：实测元数据和一个公网地址；不设置出站拒绝，默认不测网络<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：实测 root、套接字、高危能力和集群令牌；不判只读根和资源上限<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：报告能读到的日常凭证；检查 OpenClaw 的工作目录是不是过宽，例如主目录。不提供隔离环境，不判断虚拟机级隔离<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：列出 Linux 上监听全部网卡的端口；检查 OpenClaw 配置中的监听地址、登录验证和消息通道。不测鉴权，不看本地端口<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：检查 OpenClaw 的配置是不是不询问就运行命令；只看配置文件，不实测两种入口，不覆盖其他外部 Agent |
 | 设计参考 | NVIDIA 和 Anthropic 的沙箱指南 |
-| 验证 | 自动化测试；本机 |
-| 局限 | 只测试列出的路径和地址；不尝试逃逸；不能代替渗透测试 |
+| 验证 | 自动化测试；本机。OpenClaw 的部分依据它的文档和源码（v2026.12.21，2026 年 12 月 27 日查阅），**没有在真实安装的 OpenClaw 上运行** |
+| 局限 | 只测试列出的路径和地址；不尝试逃逸；不能代替渗透测试。个人 Agent 只支持 OpenClaw，通过只说明在认识的设置中没有找到危险值；不读 `$include` 引用的文件，不看它实际用什么参数启动；不能代替在运行环境中的体检 |
 | 引入的风险 | **体检报告列出凭证位置和可达地址。** 报告就是逃逸路线图。探测内网会触发告警。"体检通过"会被理解为不能逃逸。 |
 | 实现难点 | **只能测到已经想到的路径。** 环境由镜像、平台和用户配置共同决定，每次启动可能不同。没有发现凭证，不代表凭证拿不到。 |
 | 降低方法 | 报告不写凭证的值，并限制访问。每次更换镜像后重新运行。告知安全运营团队测试时间 |

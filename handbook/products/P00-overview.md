@@ -146,7 +146,7 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K03 | [AI 组件准入扫描器](P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model`、`component-trust package`、`component-trust verdicts`、`component-trust package-proxy-rules` |
-| K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` |
+| K04 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust marketplace`、`component-trust install`、`component-trust check-installed-skills` |
 | K28 | [外部 Agent 准入](P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
 | K05 | [红队与评估流水线](P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` |
 
@@ -174,7 +174,7 @@ flowchart TB
 |---|---|---|---|---|
 | K13 | [研发 Agent 基线管理](P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | 约束 | `configuration-checks baseline`、`development-review coding-standard` |
 | K30 | [AI 账号与浏览器管控](P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | 约束、观测 | `configuration-checks baseline`、`configuration-checks client-access` |
-| K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `configuration-checks runtime` |
+| K31 | [Agent 运行环境体检](P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `configuration-checks runtime`、`configuration-checks personal-agent` |
 | K32 | [云端研发环境检查](P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `configuration-checks cloud-development` |
 | K26 | [AI 部署与行为基线检查](P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `configuration-checks repository`、`configuration-checks deployment`、`configuration-checks component-vulnerabilities`、`configuration-checks behaviour-drift` |
 | K27 | [工作流编排审计](P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `configuration-checks workflow` |

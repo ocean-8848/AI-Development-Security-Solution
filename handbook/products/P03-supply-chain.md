@@ -130,25 +130,31 @@ uv run agent-assessment scanner-accuracy samples --llm off      # 统计漏报�
 
 ### <a id="k04"></a>K04 内部制品仓库与 MCP 注册中心
 
-**企业内部的 Skill 市场：上架评审、签名、按适用范围安装、回滚和撤销。**
+**企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销。**
 
 公共市场的组件随时可以改变。企业需要一个来源，知道谁评审过，也能一次撤掉所有安装。
 
 MVP 能做到：
 
+- 收三种组件：Skill 目录、Claude Code 插件目录，或只写了一个 MCP Server 的 JSON 文件。三种用同一套扫描、第二人评审和签名。
 - 提交时扫描，并保存扫描过的同一份字节。
 - 用沙箱（K14）运行组件自带的脚本，记录行为。
 - 提交时拒绝含密钥的组件。内网地址、手机号等个人信息，以及插件包中的钩子，列给评审人确认。
 - 提醒评审人：描述声称适用于全部任务，或者与已上架 Skill 的描述大体相同。
+- 提交插件和 MCP Server 时，拒绝没有锁定精确版本的软件包、不是 https 的远程地址和其他客户端的目录格式。把钩子、本机命令、远程地址和环境变量名列给评审人。
+- 不启动 MCP Server，所以没有检查它的工具清单。评审人会看到这句说明。
+- 把批准的组件写进公司的 Git 仓库，成为 Claude Code 的插件市场（`marketplace export`）。工具只写文件，由人提交和推送。
+- 核对市场仓库（`marketplace check`）：当前提交和磁盘上的文件，要与批准的内容一致。多出的文件也算不同。
 - 由第二个人评审后签名。发布者不能评审自己的组件。签名内容包括适用范围和复审日期。
 - 安装时先校验签名和哈希，再解包。限定了适用范围的组件，安装人的角色不在范围内就拒绝；过了复审日期的组件不能再安装。
 - 提交、评审、安装、复审、移交和回滚都要本人登录，只写人员编号不行。撤销不用登录，紧急时任何人都能做；审计日志记下操作系统账号，短时间内大量撤销由 UC-39 告警。
 - 撤销后，每台设备同步时把组件移到隔离区，不装回旧版本。回滚由负责人或安全人员办理：撤销最新版本，同步时装回上一个版本。紧急时先撤销，不用回滚。规则更新后，重新扫描已上架的组件：有 HIGH 及以上发现的撤销，有较低发现或没有查完的列出名称，请人查看。
+- 撤销插件或 MCP Server 以后，要再次导出并推送。组件从市场文件中移除，市场文件要求客户端卸载它。导出时还给出一段托管设置，用来停用已撤销的组件。
 - 移交负责人；列出过了复审日期、负责人已停用的组件。
 - 导出 CycloneDX 格式的 AI-BOM。
 
 ```bash
-uv run component-trust registry submit <Skill 目录> --version 1.0.0 --by <发布者> --audience reviewer,security
+uv run component-trust registry submit <Skill 或插件目录> --version 1.0.0 --by <发布者> --audience reviewer,security
 uv run component-trust registry publish <名称> 1.0.0 --by <评审人>
 uv run component-trust registry install <名称> --client claude --by <安装人>
 uv run component-trust registry revoke <名称> --reason <原因>     # 每台设备再运行 component-trust registry sync
@@ -157,6 +163,9 @@ uv run component-trust registry due                               # 过了复审
 uv run component-trust registry transfer <名称> --to <新负责人> --by <负责人或安全人员>
 uv run component-trust registry renew <名称> --by <评审人>
 uv run component-trust registry bom                         # 模型的哈希取自资产卡片的 sha256，没有写时标为"没有记录"
+uv run component-trust registry submit <MCP Server 的 JSON 文件> --description <用途> --version 1.0.0 --by <发布者>
+uv run component-trust marketplace export <市场仓库的检出目录> --name <市场名称> --owner <负责团队> --by <安全人员>   # 只写文件，由人提交和推送
+uv run component-trust marketplace check <市场仓库的检出目录>          # 0 一致；1 有批准的组件还没有导出；2 不同；3 不能核对
 uv run component-trust install skill <来源> --client claude       # 没有市场时：先扫描，再安装扫描过的副本
 uv run component-trust check-installed-skills                                  # 比对已安装的 Skill 和登记记录
 ```
@@ -166,10 +175,10 @@ uv run component-trust check-installed-skills                                  #
 | 完整产品的能力 | 唯一获取来源；版本锁定与哈希校验；隔离区；一键下架；生成 AI-BOM |
 | 怎样起作用 | 拦截、记录。前提：终端锁定安装来源，并定时运行同步和重扫 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DEV-20](../chapters/05-ai-assisted-development.md)：撤销后列出安装并隔离本机 Skill；不覆盖其他扩展和其他主机<br>[AGT-04](../chapters/07-agent-automation.md)：安装前扫描并要求固定版本；不记录工具描述哈希<br>[SCM-01](../chapters/11-ai-supply-chain.md)：列出已发布 Skill 和已批准模型；登记负责人和复审日期，过期后停止新安装，列出过期和负责人已停用的组件。不按系统生成，缺许可和模型哈希；不自动下架无人接手的组件<br>[SCM-03](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；列出插件包中的钩子、命令、子 Agent 和 MCP 配置。动态测试没做成也能发布；不单独解析钩子的内容<br>[SCM-04](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-05](../chapters/11-ai-supply-chain.md)：提供内部 Skill 安装；不含模型和依赖，不阻断公共来源<br>[SCM-06](../chapters/11-ai-supply-chain.md)：Skill 版本不可覆盖并校验哈希；MCP 包只记录哈希，不校验<br>[SCM-12](../chapters/11-ai-supply-chain.md)：新版本重新扫描和评审，并列出文件、描述、权限声明和钩子的变化；能回滚到上一个已发布的版本。只管 Skill 目录，不管 MCP 服务器；不分批发布<br>[SCM-15](../chapters/11-ai-supply-chain.md)：手动重扫已发布 Skill 并撤销；不定时，不比对恶意组件通报<br>[SCM-13](../chapters/11-ai-supply-chain.md)：提醒声称适用于全部任务、与已上架 Skill 描述大体相同的描述，并拒绝相似的名称；不检查终端上组织、项目和个人目录中的同名 Skill<br>[SCM-17](../chapters/11-ai-supply-chain.md)：输出 CycloneDX 清单；没有依赖 SBOM，不归档<br>[SCM-18](../chapters/11-ai-supply-chain.md)：撤销后停止安装并列出安装位置；不定位系统，不轮换凭证<br>[SCM-21](../chapters/11-ai-supply-chain.md)：评审人签名适用范围，安装时按安装人的角色校验；按角色不按团队，挡不住复制已安装的文件，不由终端管理强制安装<br>[SCM-22](../chapters/11-ai-supply-chain.md)：上架时拒绝含密钥的组件，内网地址和个人信息交给评审人确认；不审批对外发布，不轮换密钥 |
+| 部分做到的控制 | [DEV-20](../chapters/05-ai-assisted-development.md)：撤销后列出安装并隔离本机 Skill；插件和 MCP Server 从市场文件中移除。不核对各台电脑有没有卸载，不覆盖其他客户端<br>[AGT-04](../chapters/07-agent-automation.md)：安装前扫描并要求固定版本；不记录工具描述哈希<br>[SCM-01](../chapters/11-ai-supply-chain.md)：列出已发布的 Skill、插件、MCP Server 和已批准模型；登记负责人和复审日期，过期后停止新安装，列出过期和负责人已停用的组件。不按系统生成，缺许可和模型哈希；不自动下架无人接手的组件<br>[SCM-03](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；列出插件包中的钩子、命令、子 Agent 和 MCP 配置。动态测试没做成也能发布；不单独解析钩子的内容，不启动 MCP Server 检查工具清单<br>[SCM-04](../chapters/11-ai-supply-chain.md)：扫描、试运行并由第二人发布；动态测试没做成也能发布<br>[SCM-05](../chapters/11-ai-supply-chain.md)：提供 Skill、插件和 MCP Server 的内部来源；不含模型和依赖，不阻断公共来源<br>[SCM-06](../chapters/11-ai-supply-chain.md)：版本不可覆盖；安装 Skill 和导出市场时校验签名和哈希，MCP 的软件包要锁定精确版本。Claude Code 从市场安装时不校验我们的签名；MCP 的软件包只锁定版本号，不锁定内容<br>[SCM-12](../chapters/11-ai-supply-chain.md)：新版本重新扫描和评审，并列出文件、描述、权限声明和钩子的变化；能回滚到上一个已发布的版本。不比较 MCP Server 的工具描述，不分批发布<br>[SCM-15](../chapters/11-ai-supply-chain.md)：手动重扫已发布 Skill 并撤销；不定时，不比对恶意组件通报<br>[SCM-13](../chapters/11-ai-supply-chain.md)：提醒声称适用于全部任务、与已上架 Skill 描述大体相同的描述，并拒绝相似的名称；不检查 MCP Server 的工具描述，不检查终端上组织、项目和个人目录中的同名 Skill<br>[SCM-17](../chapters/11-ai-supply-chain.md)：输出 CycloneDX 清单；没有依赖 SBOM，不归档<br>[SCM-18](../chapters/11-ai-supply-chain.md)：撤销后停止安装和导出，列出 Skill 的安装位置；不推送到终端，不定位系统，不轮换凭证<br>[SCM-21](../chapters/11-ai-supply-chain.md)：评审人签名适用范围，安装 Skill 时按安装人的角色校验；市场可以按角色分开导出，但客户端安装时不核对角色，读取权限由代码平台控制。按角色不按团队，挡不住复制已安装的文件，不由终端管理强制安装<br>[SCM-22](../chapters/11-ai-supply-chain.md)：上架时拒绝含密钥的组件，内网地址和个人信息交给评审人确认；不审批对外发布，不轮换密钥 |
 | 设计参考 | 插件市场清单；制品库冷静期 |
-| 验证 | 自动化测试 |
-| 局限 | 没有图形界面；重新扫描只用规则，不让大模型判断，列出要人看的组件时退出码仍是 0；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务；仓库是本机目录，没有中心服务；压缩包只限制总大小，不限制成员数量；下载只跟随指向 npm 和 PyPI 自己域名的 https 重定向。适用范围只按角色，人员没有团队信息；回滚装回的旧版本不再检查适用范围；内网地址只认私有 IP 段和 .internal、.corp 等后缀 |
+| 验证 | 自动化测试。市场文件的格式依据 Claude Code 文档（2026 年 12 月查阅）。**没有在真实的 Claude Code 中安装导出的市场，也没有在 Windows 上运行** |
+| 局限 | 市场只支持 Claude Code，Skill 以外的组件不能用 `registry install` 安装。`marketplace check` 只看当前提交和磁盘上的文件，不看其他分支、标签、远程仓库和员工电脑；README.md 等几个说明文件只核对名称，不核对内容。含符号链接的组件不能上架，文件名只能用字母、数字、中文和少数符号。没有图形界面；重新扫描只用规则，不让大模型判断，列出要人看的组件时退出码仍是 0；不代理 npm 和 PyPI；签名密钥在本机，生产环境使用硬件或云端签名服务；仓库是本机目录，没有中心服务；压缩包只限制总大小，不限制成员数量；下载只跟随指向 npm 和 PyPI 自己域名的 https 重定向。适用范围只按角色，人员没有团队信息；回滚装回的旧版本不再检查适用范围；内网地址只认私有 IP 段和 .internal、.corp 等后缀 |
 | 引入的风险 | **一次错误上架会影响全公司。** 市场是全公司的安装来源。签名密钥或管理员账号失守，等于向每台电脑发布代码。员工会认为市场里的内容不需要再判断。 |
 | 实现难点 | **审核速度跟不上更新速度。** 版本更新频繁，每次都要重新评审。有些插件在运行时拉取远程内容，锁定版本没有用。撤销需要推到每台终端，离线设备收不到。 |
 | 降低方法 | 发布者与评审者分离。签名密钥放进硬件。设冷静期。撤销后检查终端的实际状态 |

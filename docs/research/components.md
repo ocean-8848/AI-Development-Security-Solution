@@ -7,7 +7,7 @@
 | 组件 | 参考产品 | 借鉴 | 不采用 |
 |---|---|---|---|
 | K01 AI 资产与准入平台 | ServiceNow AI Control Tower、Credo AI、OneTrust〔二手〕；[VerifyWise](https://github.com/verifywise-ai/verifywise)（源码可见，VCEL 1.1） | 生命周期状态；答案决定等级和批准人；只追加的变更记录；读取 [nuclei](https://github.com/projectdiscovery/nuclei) 和 [httpx](https://github.com/projectdiscovery/httpx)（都是 MIT）的结果，与资产清单比较 | 法规条文库、多租户、审批界面；自己扫描公网 |
-| K02 影子 AI 发现 | [Defender for Cloud Apps](https://learn.microsoft.com/en-us/defender-cloud-apps/set-up-cloud-discovery)（31,000 多个应用、90 多个风险因素〔自报〕） | 导入代理日志；应用目录；批准和禁止两种状态 | 大型应用目录；在线阻断。MVP 的目录只有常见 AI 服务 |
+| K02 影子 AI 发现 | [Defender for Cloud Apps](https://learn.microsoft.com/en-us/defender-cloud-apps/set-up-cloud-discovery)（31,000 多个应用、90 多个风险因素〔自报〕）；[Fleet](https://github.com/fleetdm/fleet) 的 [`ai_tools` 表](https://github.com/fleetdm/fleet/blob/main/schema/tables/ai_tools.yml)（2026 年 12 月查阅；`ee/` 目录另有许可证） | 导入代理日志；应用目录；批准和禁止两种状态；导入 Fleet 导出的文件，查 Windows 电脑和浏览器扩展 | 大型应用目录；在线阻断。MVP 的目录只有常见 AI 服务。不连接 Fleet 的 API，不采用它给出的风险标记 |
 | K18 决策记录与质检 | Evidently | 漂移指标；PSI 0.1 和 0.25 只是经验值，阈值可配置 | 图表和模型训练监控 |
 | K19 内容标识 | GB 45438-2025（[云厂商说明](https://help.aliyun.com)〔二手〕）；C2PA | 显式标识用词；隐式 `AIGC` 字段；签名绑定内容 | 完整 C2PA 清单、音频和视频 |
 | K21 反钓鱼与上报 | 邮件安全网关；NIST Phish Scale（TN 2276） | 用难度解释点击率；上报率比点击率重要 | 收发邮件。演练只生成文件 |
@@ -31,7 +31,7 @@
 | 组件 | 参考产品 | 借鉴 | 不采用 |
 |---|---|---|---|
 | K03 组件准入扫描器 | mcp-scan 类工具；picklescan（MIT）；modelscan（Apache-2.0）；fickling（LGPL-3.0） | 工具描述也要扫描；结果带证据；读取其他扫描器的 SARIF 结果，例如 [Cisco skill-scanner](https://github.com/cisco-ai-defense/skill-scanner)；[Verdaccio](https://github.com/verdaccio/verdaccio)（MIT）6.11.5 自带的过滤器执行冷静期和禁用名单（2026 年 12 月查阅） | 自己写 npm 代理；危险函数黑名单。picklescan（CVE-2025-1716、-10155、-10156、-10157）和 fickling（CVE-2026-22608、-22609、-22612）都被绕过 |
-| K04 内部市场与注册中心 | [Claude Code 插件市场](https://code.claude.com/docs/en/plugin-marketplaces.md)；[Agent Skills 规范](https://agentskills.io/specification)；MCP Registry（预览，`server.json` 2025-12-11）；JFrog 未成熟包策略；CycloneDX 1.7 | 按提交哈希锁定；冷静期；撤销；AI-BOM | 图形界面；npm 和 PyPI 镜像（npm 的包代理见 K03） |
+| K04 内部市场与注册中心 | [Claude Code 插件市场](https://code.claude.com/docs/en/plugin-marketplaces.md)；[Agent Skills 规范](https://agentskills.io/specification)；MCP Registry（预览，`server.json` 2025-12-11）；JFrog 未成熟包策略；CycloneDX 1.7 | 按提交哈希锁定；冷静期；撤销；AI-BOM；用公司的 Git 仓库作市场，由工具写入市场文件 | 图形界面；自建市场网站；由工具提交和推送；npm 和 PyPI 镜像（npm 的包代理见 K03） |
 | K05 红队与评估 | garak（Apache-2.0）；PyRIT（MIT）；promptfoo（MIT）；AgentDojo；OR-Bench（arXiv 2405.20947） | 探针和变形分开；以 Agent 的实际动作判定成败；同时报告过度拒答；验收运行中的 Agent 时，只看工具端的记录 | 大规模攻击库；自动生成攻击；用模型给回答评分 |
 | K28 外部 Agent 准入 | [ZCode 抓包分析](https://mixed-news.com/en/zai-zcode-packed-42411-files-564-upload-attempts/) | 在假仓库中试运行，把实际出站和声明比对 | 解密厂商流量；反编译 |
 
@@ -44,7 +44,7 @@
 | K08 护栏 | NeMo Guardrails、Prompt Guard、Bedrock Guardrails | 输入和输出分开检查；LiteLLM 只把请求的一部分交给护栏，所以在它之前检查整个请求 | 本地分类模型。MVP 使用规则，所以漏报较多，见 P08 第 2.4 节 |
 | K09 RAG 安全层 | Azure AI Search 文档级权限；Bedrock 元数据过滤；Qdrant `is_tenant`；OpenFGA | 权限随分块保存；先过滤再检索；来源隔离（spotlighting，微软说明它是概率性的） | 向量检索。MVP 使用关键词，权限逻辑相同 |
 | K10 DLP | Microsoft Purview 精确匹配和文档指纹；Presidio | 指纹用于识别改写过的代码；可逆脱敏 | 终端代理、图片识别 |
-| K11 密钥管理与扫描 | Vault（BUSL-1.1〔未核实〕）；gitleaks（MIT，维护模式）；TruffleHog（AGPL-3.0） | 租约有期限；按 Agent 整批吊销；轮换、清单和对账见 [AI 应用密钥管理](app-secrets.md) | 在线验证密钥。它会把密钥发给第三方 |
+| K11 密钥管理与扫描 | Vault（BUSL-1.1〔未核实〕）；gitleaks（MIT，维护模式）；TruffleHog（AGPL-3.0）；[OpenAI 的管理接口](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/subresources/api_keys/methods/delete)和 [Anthropic 的管理接口](https://platform.claude.com/docs/en/manage-claude/admin-api)（2026 年 12 月查阅） | 租约有期限；按 Agent 整批吊销；轮换、清单和对账见 [AI 应用密钥管理](app-secrets.md)；吊销后读回状态，永久失效才算完成 | 在线验证密钥。它会把密钥发给第三方。不用 Anthropic 的"停用"代替删除，因为停用可以撤回；不自动创建新密钥 |
 | K12 身份与短期凭证 | RFC 8693；MCP 授权规范 2026-07-28；Entra Agent ID；SPIFFE；[GAM](https://github.com/GAM-team/GAM/wiki/Users-Tokens)（Apache-2.0）和 [Microsoft Graph 的授权接口](https://learn.microsoft.com/en-us/graph/api/resources/oauth2permissiongrant)（2026 年 12 月查阅） | 受众限定；令牌同时写明用户和 Agent；不透传令牌；导入外部应用的授权名单，删除后逐项核对 | 完整 OAuth 服务器。不持有 Google 和 Entra 的管理员凭证，删除由管理员执行 |
 | K14 一次性沙箱 | Anthropic sandbox-runtime（Apache-2.0）；gVisor；Firecracker；E2B（Apache-2.0）；Docker Sandboxes | 文件和网络一起限制；诱饵凭证 | 微型虚拟机。macOS 使用系统沙箱，Linux 使用 Docker |
 | K15 出站控制 | Harden-Runner | 先审计后阻断；解析一次后使用同一地址，防止重绑定 | TLS 解密；DNS 隧道检测 |
@@ -58,7 +58,7 @@
 | K27 工作流编排审计 | Dify 源代码（DSL 0.7.0）；n8n 导出说明 | 把画布当作数据流图，查找从不可信输入到危险节点的路径 | Coze、Flowise、Langflow 格式。n8n 的结构部分来自记忆〔未核实〕 |
 | K29 网关配置审计 | [LiteLLM 安全实践](https://docs.litellm.ai/docs/proxy/security_best_practices)；one-api 和 new-api 源代码 | 每条规则对应一个公开漏洞或默认值 | 漏洞利用验证。探测只发送无害请求 |
 | K30 账号与浏览器管控 | 各厂商租户限制文档；Chrome 和 Edge 策略；AWS Bedrock 文档 | 网络、客户端、浏览器和云四层同时限制 | TLS 解密代理。MVP 只生成策略文件 |
-| K31 运行环境体检 | [NVIDIA AI 红队指南](https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk)；[Anthropic 部署指南](https://code.claude.com/docs/en/agent-sdk/secure-deployment) | 从环境内部实测，不只读配置 | 逃逸尝试 |
+| K31 运行环境体检 | [NVIDIA AI 红队指南](https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk)；[Anthropic 部署指南](https://code.claude.com/docs/en/agent-sdk/secure-deployment)；[OpenClaw](https://github.com/openclaw/openclaw) 自带的 `security audit`（2026 年 12 月查阅） | 从环境内部实测，不只读配置；读入 OpenClaw 自己的审计，不重写它 | 逃逸尝试；替用户修改 OpenClaw 的配置 |
 | K32 云端研发环境检查 | zizmor、actionlint；Codespaces 自动执行研究〔二手〕 | 打开仓库就会执行的文件是代码，要评审 | 云平台 API 读取 |
 
 ## 6. 观测和响应

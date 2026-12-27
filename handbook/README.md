@@ -233,7 +233,7 @@ flowchart TB
 | P00 | [产品总览](products/P00-overview.md) | 产品全景、33 个组件的目录、从哪里开始、快速开始、统一的设计规则 |
 | P01 | [治理、人员与业务产品](products/P01-governance-people.md) | 资产与准入、影子 AI 发现、决策质检、内容标识、反钓鱼、带外核验 |
 | P02 | [产研流程产品](products/P02-development.md) | 设计评审、原型检查、变更闸门、AI 审计工作台 |
-| P03 | [供应链产品](products/P03-supply-chain.md) | 准入扫描器、内部 Skill 市场、外部 Agent 准入、红队与评估 |
+| P03 | [供应链产品](products/P03-supply-chain.md) | 准入扫描器、内部组件市场、外部 Agent 准入、红队与评估 |
 | P04 | [运行时产品](products/P04-runtime.md) | 模型网关、策略网关、护栏、RAG 安全层、敏感数据识别、密钥、身份、沙箱、出站代理 |
 | P05 | [基线、部署与配置检查产品](products/P05-posture.md) | Agent 基线、账号与浏览器、运行环境体检、云端研发环境、部署边界、工作流、AI 网关 |
 | P06 | [观测与响应产品](products/P06-detect-respond.md) | 检测与告警、止损编排、控制台 |
