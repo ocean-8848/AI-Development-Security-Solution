@@ -1,0 +1,12 @@
+// Invented example. Every block here is a setting that the check must find.
+{
+  gateway: { bind: "lan", auth: { mode: "none" } },
+  agents: { defaults: { workspace: "~" }, entries: { main: {}, boxed: { sandbox: { mode: "all" } } } },   // and /elevated takes the second one out of its sandbox
+  tools: { exec: { mode: "full" }, elevated: { allowFrom: { whatsapp: ["*"] } } },   // commands run on this computer and nobody is asked
+  channels: {
+    telegram: { dmPolicy: "open", allowFrom: ["*"] },
+    whatsapp: { dmPolicy: "pairing", groupPolicy: "allowlist", groupAllowFrom: ["*"] },
+    discord: { guilds: { "*": { users: ["*"] } } },
+    slack: { accounts: { work: { groupPolicy: 'open' } } },
+  },
+}

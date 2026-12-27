@@ -1,0 +1,23 @@
+{
+  "ts": 1798286400000,
+  "summary": {
+    "critical": 0,
+    "warn": 0,
+    "info": 2
+  },
+  "findings": [
+    {
+      "checkId": "summary.attack_surface",
+      "severity": "info",
+      "title": "Exposure summary",
+      "detail": "groups: open=0, allowlist=1\ndirect messages: open=0\ntools.elevated: disabled\nhooks.webhooks: disabled\nhooks.internal: disabled\nbrowser control: disabled"
+    },
+    {
+      "checkId": "gateway.tailscale_serve",
+      "severity": "info",
+      "title": "Tailscale Serve exposure enabled",
+      "detail": "gateway.tailscale.mode=\"serve\" exposes the Gateway to your tailnet (loopback behind Tailscale)."
+    }
+  ],
+  "secretDiagnostics": []
+}

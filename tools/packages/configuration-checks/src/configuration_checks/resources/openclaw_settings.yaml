@@ -1,0 +1,162 @@
+# K31: the settings of openclaw.json that `personal-agent check-config` knows. OpenClaw has several hundred, and a list of the dangerous ones is never complete.
+# So the check promises only what stands here: a pass says how many settings it judged, `personal-agent list-settings` prints them, and a setting that is not here goes to a person.
+# The five subjects are: who can connect, the login, how commands run, who can send messages, and which folder the agent works in.
+# Read on 2026-12-27 in openclaw/openclaw at commit 174055317bf9, release v2026.12.21: src/config/zod-schema.*.ts, extensions/*/src/config-schema.ts and docs/gateway.
+#
+# A name has below it one of these:
+#   judged   a rule in the program decides
+#   a list   only these values need no person. It has the default of OpenClaw in it, or the setting is in `write` at the end: a file that says nothing gets the default
+#   any      somebody read what it does, and it changes none of the five subjects. The check does not judge it, also nothing inside it, and the result names it
+#   a map    the settings inside it
+# `_judged` and `_` list names with `judged` and with `any`. `*` stands for a part of a name, such as the id of an agent, and for each item of a list.
+# When you are not sure that a setting is harmless, leave it out: then a person looks at it.
+
+shared:
+  sandbox: &sandbox
+    _judged: [mode, workspaceAccess, workspaceRoot]
+    _: [scope, prune]
+    backend: [docker, podman]  # with "ssh" the commands run on another computer
+    dangerous_network_mode: [false]
+    docker:
+      _: [image, containerPrefix, workdir, tmpfs, env, pidsLimit, memory, memorySwap, cpus, ulimits, dns]
+      readOnlyRoot: [true]
+      network: [none, bridge]
+      dangerouslyAllowReservedContainerTargets: [false]
+      dangerouslyAllowExternalBindSources: [false]
+      dangerouslyAllowContainerNamespaceJoin: [false]
+      binds: [[]]
+    browser: {enabled: [false], allowHostControl: [false], binds: [[]]}
+  tools: &tools
+    _judged: [profile, allow, alsoAllow, deny, byProvider, codeMode]  # codeMode also when it is absent
+    toolsBySender: any  # it can only take tools away. The notes of every result name it
+    elevated: {_judged: [enabled, allowFrom]}
+    exec:
+      _judged: [mode, security, ask, host]
+      _: [node, strictInlineEval, commandHighlighting, grantExpiryDays, reviewer, backgroundMs, approvalRunningNoticeMs, timeoutSeconds, cleanupMs, notifyOnExit, notifyOnExitEmptySuccess]
+      applyPatch: {enabled: any, allowModels: any, workspaceOnly: [true]}
+    openclaw: {autoApproveChanges: [false]}
+    fs: {workspaceOnly: [true]}
+    swarm: [false]
+    sandbox: any  # a second list for tools inside the sandbox. It adds nothing outside it
+    subagents: any  # it can only take tools away
+    web:
+      search: {_: [enabled, provider, maxResults, timeoutSeconds, cacheTtlMinutes]}
+      fetch: {_: [enabled, provider, maxChars, maxCharsCap, maxResponseBytes, timeoutSeconds, cacheTtlMinutes, maxRedirects, userAgent, readability]}
+    toolSearch: any
+    loopDetection: any
+    updatePlan: any
+  agent: &agent
+    _judged: [workspace, cwd]
+    _: [id, name, description, default, recommendedPrompts, model, modelProfile, modelSelectionScope, modelPolicy, utilityModel, decisionModel, imageModel, mediaModels, voiceModel,
+        pdfModel, pdfMaxMb, pdfMaxPages, activityRecapTimeoutSeconds, thinkingDefault, verboseDefault, toolProgressDetail, reasoningDefault, fastModeDefault, contextInjection, bootstrapMaxChars, bootstrapTotalMaxChars,
+        experimental, skills, params, skipBootstrap, skipOptionalBootstrapFiles, silentReply, repoRoot, userTimezone, startupContext, contextPruning, promptCacheKeepWarm, contextHandoff, contextLimits, compaction,
+        blockStreamingDefault, blockStreamingBreak, blockStreamingChunk, blockStreamingCoalesce, timeoutSeconds, mediaMaxMb, imageMaxDimensionPx, imageQuality, typingIntervalSeconds, typingMode, humanDelay,
+        maxConcurrent, tts, skillsLimits, identity, publicCard, groupChat]
+    models: {"*": {_judged: [codeMode], _: [alias, params, streaming]}}  # `agentRuntime` can choose a program with its own rules for commands
+    embeddedAgent: {executionContract: any, cyberFailover: any, projectSettingsPolicy: [sanitize, ignore]}
+    subagents: {_: [delegationMode, allowAgents, model, thinking, requireAgentId, maxConcurrent, maxSpawnDepth, maxChildrenPerAgent, archiveAfterMinutes, runTimeoutSeconds, announceTimeoutMs]}
+    runtime: {type: [embedded]}
+    elevatedDefault: ["off"]
+    sandbox: *sandbox
+  room: &room  # a group, a guild, a channel in it, or a topic
+    _judged: [groupPolicy, users, roles, allowFrom, groupAllowFrom, groupSenderAllowFrom, enabled]  # in personal_agent_channels.py
+    _: [requireMention, requireMentionInBotThreads, ignoreOtherMentions, ingest, disableAudioPreflight, skills, systemPrompt, agentId, errorPolicy, slug, includeThreadStarter, autoThread, autoThreadName, autoArchiveDuration,
+        presenceEvents, reactionNotifications, replyToMode, name,
+        tools, toolsBySender]  # they can only take tools away. The notes of every result name them
+    allowBots: [false]
+    groups: &rooms {"*": *room}
+    rooms: *rooms
+    guilds: *rooms
+    teams: *rooms
+    channels: *rooms
+    topics: *rooms
+  channel: &channel
+    _judged: [enabled, dmPolicy, allowFrom, groupPolicy, groupAllowFrom, groupSenderAllowFrom, users, roles]
+    _: [name, defaultAccount, capabilities, markdown, defaultTo, mentionPatterns, mentionAliases, contextVisibility, historyLimit, dmHistoryLimit, textChunkLimit, chunkMode, streaming, healthMonitor, responsePrefix,
+        mediaMaxMb, replyToMode, replyToModeByChatType, joinIntro, richMessages, widgets, linkPreview, silentErrorReplies, errorPolicy, autoTopicLabel, unfurlLinks, unfurlMedia, suppressEmbeds, maxLinesPerMessage,
+        requireMention, requireMentionInBotThreads, implicitMentions, thread, threadBindings, presenceEvents, typingReaction, reactionNotifications, reactionAllowlist, reactionLevel, ackReaction, sendReadReceipts, debounceMs,
+        selfChatMode, botToken, tokenFile, token, appToken, userToken, userTokenReadOnly, signingSecret, applicationId, appId, appSecret, account, homeserver, userId, accessToken, botLoopProtection]
+    dm: {_judged: [policy, allowFrom], _: [enabled, groupChannels], groupEnabled: [false]}
+    allowBots: [false]
+    configWrites: [false]  # somebody in the chat can change this file
+    dangerouslyAllowNameMatching: [false]
+    execApprovals: {enabled: [false, auto]}  # with "auto", the default, the owners approve that the file names elsewhere. Other `approvers` go to a person
+    network: {autoSelectFamily: any, dnsResultOrder: any, dangerouslyAllowPrivateNetwork: [false]}
+    mode: [socket]
+    accounts: {"*": *channel}
+    groups: *rooms
+    rooms: *rooms
+    guilds: *rooms
+    teams: *rooms
+    channels: *rooms
+    topics: *rooms
+
+settings:
+  _judged: [$include, accessGroups]
+  _: [$schema, meta, wizard, telemetry, ui, auth, tts, messages, repositoryBranchPrefix, worktreeAcceleration, worktreeMaxCount, update]
+  logging: {_: [level, consoleLevel, consoleStyle]}  # others can write what people said, or credentials, to a file
+  env: {vars: {"*_API_KEY": any}, shellEnv: {enabled: [false], timeoutMs: any}}  # a variable can change how OpenClaw itself runs
+  models:
+    _: [mode, catalogRefresh, usage]
+    providers: {"*": {_: [name, icon, baseUrl, apiKey, api, maxTokens, timeoutSeconds, region, injectNumCtxForOpenAICompat, params, headers, authHeader, models], auth: [api-key, aws-sdk, oauth, token, none]}}
+  session: {_: [scope, dmScope, groupScope, notifyOnCreate, identityLinks, resetTriggers, reset, resetByType, resetByChannel, store, mainKey, sendPolicy, maintenance]}
+  commands: {_: [native, nativeSkills, text, restart], bash: [false], config: [false], mcp: [false], plugins: [false], debug: [false]}
+  bindings: {"*": {type: [route], _: [agentId, comment, match, session]}}
+  cron: {_: [enabled, skipMissedJobs, labelResults, sessionRetention, delivery, failureAlert], triggers: {enabled: [false]}}
+  discovery: {mdns: {mode: ["off", minimal]}}
+  hooks: {enabled: [false], internal: {enabled: [false]}}
+  plugins: {enabled: [false], deny: any}
+  acp: {enabled: [false]}
+  browser: {enabled: [false]}
+  mcp: {sessionIdleTtlMs: any, servers: [{}], apps: {enabled: [false]}}
+  skills: {limits: any, allowBundled: any}
+  approvals: {exec: {enabled: [false]}, plugin: {enabled: [false]}}
+  gateway:
+    _judged: [bind, customBindHost, mode]
+    _: [port, reload, remote, tls, push]
+    tailscale: {_judged: [mode], preserveFunnel: [false]}
+    auth: {_judged: [mode, token, password], allowTailscale: [false]}
+    controlUi:
+      _: [enabled, basePath, environment, communityInvite, newSessionModelDefaults, sessionObserver, automaticallyFetchFavicons]
+      allowExternalEmbedUrls: [false]
+      dangerouslyAllowHostHeaderOriginFallback: [false]
+      dangerouslyDisableDeviceAuth: [false]
+      embedSandbox: [strict, scripts]  # with "scripts", the default, a page has no access to the control page. "trusted" gives it
+    terminal: {enabled: [false]}
+    cliAgents: {enabled: [false]}
+    allowRealIpFallback: [false]
+    trustedProxies: [[]]
+    tools: {deny: any}
+    http: {securityHeaders: any, endpoints: {chatCompletions: {enabled: [false]}, responses: {enabled: [false]}}}
+    nodes: {browser: {mode: ["off"]}, pairing: {autoApproveLocal: [false], autoApproveCidrs: [[]], sshVerify: [false]}, pluginTools: {enabled: [false]}, allowSkills: [false], commands: {deny: any}}
+  tools: *tools
+  agents:
+    ownership: any
+    defaults: *agent
+    entries: &agents {"*": {<<: *agent, newSessionPermissionMode: judged, tools: *tools}}
+    list: *agents
+  channels:
+    modelByChannel: any
+    defaults: {_judged: [groupPolicy], _: [contextVisibility, botLoopProtection, implicitMentions]}
+    "*": *channel
+
+# Settings whose default opens something in the five subjects. When one is absent, the file does not say what the owner wants, so a person has to look.
+# The value is the one that needs no person. `tools.codeMode` and `gateway.bind` have rules of their own in the program.
+# Not here: `configWrites` (without `commands.config`, which is off, nobody in a chat can change the file), `plugins` (which plugins are installed is not in this file; the notes say so),
+# `tools.exec.applyPatch.workspaceOnly` (`tools.fs.workspaceOnly` covers it), `tools.openclaw.autoApproveChanges` (only sessions with full access do not ask then, and those are found)
+# and `elevatedDefault` (without a list in `tools.elevated.allowFrom` it changes nothing).
+write:
+  acp.enabled: false  # other agents such as Codex start outside the sandbox, and tools.exec does not apply to them
+  browser.enabled: false
+  cron.triggers.enabled: false  # scripts at fixed times
+  gateway.cliAgents.enabled: false
+  gateway.terminal.enabled: false  # a shell on this computer for administrators
+  gateway.nodes.allowSkills: false
+  gateway.nodes.browser.mode: "off"
+  gateway.nodes.pairing.autoApproveLocal: false
+  gateway.nodes.pairing.sshVerify: false
+  gateway.nodes.pluginTools.enabled: false
+  tools.fs.workspaceOnly: true
+  tools.swarm: false
+write_for_channels:  # other channels ignore bots, or have no such setting. https://docs.openclaw.ai/channels/bot-loop-protection
+  allowBots: {value: false, channels: [discord, mattermost, slack]}

@@ -1,0 +1,30 @@
+{
+  "ts": 1798286400000,
+  "summary": {
+    "critical": 1,
+    "warn": 1,
+    "info": 1
+  },
+  "findings": [
+    {
+      "checkId": "summary.attack_surface",
+      "severity": "info",
+      "title": "Exposure summary",
+      "detail": "groups: open=0, allowlist=1\ndirect messages: open=0\ntools.elevated: disabled\nhooks.webhooks: disabled\nhooks.internal: disabled\nbrowser control: disabled"
+    },
+    {
+      "checkId": "gateway.bind_no_auth",
+      "severity": "critical",
+      "title": "Gateway binds beyond loopback without auth",
+      "detail": "gateway.bind=\"lan\" but no gateway.auth token/password is configured.",
+      "remediation": "Set gateway.auth (token recommended) or bind to loopback."
+    },
+    {
+      "checkId": "tools.exec.security_full_configured",
+      "severity": "warn",
+      "title": "Exec security=full is configured",
+      "detail": "Full exec trust is enabled for: main."
+    }
+  ],
+  "secretDiagnostics": []
+}

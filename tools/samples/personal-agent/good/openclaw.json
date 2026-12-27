@@ -1,0 +1,27 @@
+/* Invented example, after the hardened baseline of the OpenClaw documentation.
+   It has the words of the dangerous settings in places where they do no harm: bind: "lan", mode: "none" */
+{
+  gateway: {
+    mode: "local",
+    bind: "loopback",
+    auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
+    // The defaults of the settings below are open. A file that does not name them is not a pass
+    terminal: { enabled: false },
+    cliAgents: { enabled: false },
+    nodes: { allowSkills: false, browser: { mode: "off" }, pairing: { autoApproveLocal: false, sshVerify: false }, pluginTools: { enabled: false } },
+  },
+  agents: {
+    defaults: { sandbox: { mode: "all" } },
+    entries: { helper: { name: 'open, full and lan', tools: { exec: { mode: "ask" } } } },
+  },
+  acp: { enabled: false },
+  browser: { enabled: false },
+  cron: { triggers: { enabled: false } },
+  tools: { exec: { mode: "ask" }, elevated: { enabled: false }, codeMode: false, swarm: false, fs: { workspaceOnly: true } },
+  channels: {
+    defaults: { groupPolicy: "allowlist" },
+    telegram: { groupAllowFrom: ["1000001"], groups: { "-1000002": { allowFrom: ["1000001", "1000003"] } } },
+    discord: { allowBots: false, guilds: { "1000004": { users: ["1000005"] } } },
+    whatsapp: { dmPolicy: "pairing", groupPolicy: "disabled", groups: { "*": { requireMention: true } } },
+  },
+}

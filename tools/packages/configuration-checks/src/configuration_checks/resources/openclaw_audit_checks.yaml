@@ -1,0 +1,180 @@
+# K31: every check that `openclaw security audit` can report. An id that is not here was never read by us, so it goes to a person.
+# Read on 2026-12-27 in openclaw/openclaw at commit 174055317bf96a75969caa0024e1693af1579b7a, release v2026.12.21:
+#   docs/gateway/security/audit-checks.md, src/security/audit*.ts and the security-audit.ts of the channels and of the browser.
+#   https://docs.openclaw.ai/gateway/security/audit-checks
+# `*` stands for the name of a channel, an account or a plugin. The severity (critical, warn, info) comes from the report, because it depends on the other settings.
+# `incomplete: true`: the finding says that a part was not looked at.
+groups:
+  - title: 审计的这一部分没有检查完
+    control: CLD-15
+    incomplete: true
+    checks:
+      - "channels.*.account.read_only_resolution"
+      - gateway.probe_auth_secretref_unavailable
+      - gateway.probe_failed
+      - "plugins.*.security_audit_failed"
+      - plugins.code_safety.manifest_parse_error
+      - plugins.code_safety.scan_failed
+      - plugins.code_safety.scan_truncated
+      - sandbox.browser_container.docker_probe_timeout
+      - sandbox.browser_container.hash_label_missing
+      - skills.code_safety.scan_failed
+      - skills.code_safety.scan_truncated
+      - skills.workspace.scan_truncated
+      - tools.exec.mcporter_registry_inspection_incomplete
+  - title: 运行命令的设置有风险
+    control: CLD-26
+    checks:
+      - models.small_params
+      - "tools.elevated.allowFrom.*.large"
+      - "tools.elevated.allowFrom.*.wildcard"
+      - tools.exec.agent_skill_mcp_boundary_drift
+      - tools.exec.allowlist_interpreter_without_strict_inline_eval
+      - tools.exec.auto_allow_skills_enabled
+      - tools.exec.fs_tools_disabled_but_exec_enabled
+      - tools.exec.host_sandbox_no_sandbox_agents
+      - tools.exec.host_sandbox_no_sandbox_defaults
+      - tools.exec.safe_bin_profiles_unbounded
+      - tools.exec.safe_bin_trusted_dirs_risky
+      - tools.exec.safe_bins_broad_behavior
+      - tools.exec.safe_bins_interpreter_unprofiled
+      - tools.exec.security_full_configured
+      - tools.profile_minimal_overridden
+      - tools.toolsBySender.mutable_entries
+  - title: 沙箱的设置有风险
+    control: CLD-14
+    checks:
+      - sandbox.bind_mount_non_absolute
+      - sandbox.browser_cdp_bridge_unrestricted
+      - sandbox.browser_container.hash_epoch_stale
+      - sandbox.browser_container.non_loopback_publish
+      - sandbox.dangerous_apparmor_profile
+      - sandbox.dangerous_bind_mount
+      - sandbox.dangerous_network_mode
+      - sandbox.dangerous_seccomp_profile
+      - sandbox.docker_config_mode_off
+      - sandbox.github_identity_exposed
+      - sandbox.refused_bind_mount
+  - title: 插件、Hook 或技能的来源和版本有风险
+    control: CLD-25
+    checks:
+      - hooks.installs_missing_integrity
+      - hooks.installs_unpinned_npm_specs
+      - hooks.installs_version_drift
+      - mcp.apps.enabled
+      - plugins.allow_phantom_entries
+      - plugins.code_safety
+      - plugins.code_safety.entry_escape
+      - plugins.code_safety.entry_path
+      - plugins.extensions_no_allowlist
+      - plugins.installs_missing_integrity
+      - plugins.installs_unpinned_npm_specs
+      - plugins.installs_version_drift
+      - plugins.tools_reachable_permissive_policy
+      - skills.code_safety
+      - skills.workspace.symlink_escape
+  - title: 配置和状态文件的权限或密钥有风险
+    control: CLD-14
+    checks:
+      - config.secrets.gateway_password_in_config
+      - config.secrets.hooks_token_in_config
+      - fs.auth_profiles.perms_readable
+      - fs.auth_profiles.perms_writable
+      - fs.config.perms_group_readable
+      - fs.config.perms_world_readable
+      - fs.config.perms_writable
+      - fs.config.symlink
+      - fs.config_include.perms_group_readable
+      - fs.config_include.perms_world_readable
+      - fs.config_include.perms_writable
+      - fs.credentials_dir.perms_readable
+      - fs.credentials_dir.perms_writable
+      - fs.log_file.perms_readable
+      - fs.sessions_store.perms_readable
+      - fs.state_dir.perms_group_writable
+      - fs.state_dir.perms_readable
+      - fs.state_dir.perms_world_writable
+      - fs.state_dir.symlink
+      - fs.synced_dir
+  - title: 本地服务、远程入口或消息通道的设置有风险
+    control: CLD-17
+    checks:
+      - browser.control_invalid_config
+      - browser.control_no_auth
+      - browser.extension_relay_legacy_auth
+      - browser.remote_cdp_http
+      - browser.remote_cdp_private_host
+      - "channels.*.allowFrom.dangerous_name_matching_enabled"
+      - "channels.*.allowFrom.mutable_entries_inert"
+      - "channels.*.dm.disabled"
+      - "channels.*.dm.locked"
+      - "channels.*.dm.open"
+      - "channels.*.dm.open_invalid"
+      - "channels.*.dm.wildcard_routing_unverified.*"
+      - "channels.*.group.open"
+      - "channels.*.routing.owner_missing.*"
+      - "channels.*.toolsBySender.mutable_entries"
+      - "channels.*.warning.*"
+      - channels.discord.allowFrom.name_based_entries
+      - channels.discord.allowlisted_groups.broad_members
+      - channels.discord.commands.native.no_allowlists
+      - channels.discord.groups.open
+      - "channels.dm.session_collision.*"
+      - channels.feishu.doc_owner_open_id
+      - channels.slack.commands.slash.no_allowlists
+      - channels.slack.groups.open
+      - channels.telegram.allowFrom.invalid_entries
+      - channels.telegram.groups.allowFrom.missing
+      - channels.telegram.groups.allowFrom.wildcard
+      - channels.telegram.groups.open
+      - channels.zalouser.groups.mutable_entries
+      - discovery.mdns_full_mode
+      - gateway.auth_no_rate_limit
+      - gateway.bind_no_auth
+      - gateway.control_ui.allowed_origins_required
+      - gateway.control_ui.allowed_origins_wildcard
+      - gateway.control_ui.host_header_origin_fallback
+      - gateway.env_token_overrides_config
+      - gateway.http.no_auth
+      - gateway.http.session_key_override_enabled
+      - gateway.loopback_no_auth
+      - gateway.nodes.allow_commands_dangerous
+      - gateway.nodes.deny_commands_ineffective
+      - gateway.password_placeholder_value
+      - gateway.password_too_short
+      - gateway.real_ip_fallback_enabled
+      - gateway.tailscale_funnel
+      - gateway.tailscale_serve
+      - gateway.token_placeholder_value
+      - gateway.token_too_short
+      - gateway.tools_invoke_http.dangerous_allow
+      - gateway.trusted_proxies_missing
+      - gateway.trusted_proxy_allow_loopback
+      - gateway.trusted_proxy_auth
+      - gateway.trusted_proxy_device_auto_approve
+      - gateway.trusted_proxy_device_auto_approve_admin
+      - gateway.trusted_proxy_narrow_to_device_grant
+      - gateway.trusted_proxy_no_allowlist
+      - gateway.trusted_proxy_no_proxies
+      - gateway.trusted_proxy_no_user_header
+      - hooks.allowed_agent_ids_unrestricted
+      - hooks.path_root
+      - hooks.request_session_key_enabled
+      - hooks.request_session_key_prefixes_missing
+      - hooks.token_reuse_gateway_token
+      - hooks.token_too_short
+      - security.exposure.open_channels_with_exec
+      - security.exposure.open_groups_with_control_plane_tools
+      - security.exposure.open_groups_with_elevated
+      - security.exposure.open_groups_with_runtime_or_fs
+      - security.trust_model.cross_agent_session_access_default
+      - security.trust_model.group_scope_main
+      - security.trust_model.multi_user_heuristic
+  - title: 审计的其他结果
+    control: CLD-15
+    checks:
+      - config.agent_roster.invalid_default_count
+      - config.insecure_or_dangerous_flags
+      - runtime.node_security_patch
+      - security.audit.suppressions.active
+      - summary.attack_surface
