@@ -7,6 +7,7 @@
 - 测试结果和公共局限：[P08](../handbook/products/P08-verification.md)
 - 参考产品：[调研资料](../docs/research/README.md)
 - 每个目录放什么：[仓库地图](../README.md#目录)
+- 有哪些部署目录，各要准备什么：[部署目录](deploy/README.md)
 
 ## 五分钟试一次
 
@@ -225,6 +226,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 ```bash
 uv run python examples/lifecycle.py --llm off   # 从需求到事件处置；结束时显示状态目录
 uv run python examples/demo.py --llm off        # 扫描器、网关和护栏的演示
+uv run python examples/payment_drill.py         # 支付 Agent 的离线预算演练；说明见 docs/research/agent-payments.md
 uv run pytest -q                                # 自动化测试，不联网；只有第一次构建安装包时，uv 可能下载构建工具
 ```
 

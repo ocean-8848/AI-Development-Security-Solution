@@ -143,7 +143,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 ## 可运行范围：K02 离线批次
 
-在 tools 目录运行 `uv run endpoint-inventory fleet examples/fleet.json`。输入为[合成样本](../tools/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。不是安全认证或实际阻断。
+在 tools 目录运行 `uv run endpoint-inventory fleet examples/fleet.json`。输入为[合成样本](../tools/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。样本中有待复核的项目，所以预期退出 1。不是安全认证或实际阻断。
 
 | 对象 | 字段与约束 |
 |---|---|
