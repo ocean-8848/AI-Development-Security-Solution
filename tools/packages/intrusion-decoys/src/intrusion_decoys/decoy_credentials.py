@@ -195,7 +195,7 @@ def arguments(p) -> None:
     x.add_argument("id"), x.add_argument("--reason", required=True)
     reviewers.by_option(x)
     s.add_parser("list", help="列出全部凭证，不含原文")
-    s.add_parser("fingerprints", help="写出 credential-management scan --baseline 能读的文件").add_argument("--out", type=Path, required=True)
+    s.add_parser("fingerprints", help="写出密钥扫描的基线文件，扫描时用 --baseline 读取").add_argument("--out", type=Path, required=True)
     x = s.add_parser("find", help="在一个真实系统的日志中查找诱饵凭证")
     x.add_argument("log", type=Path), x.add_argument("--where", required=True, help="日志来自哪个系统")
     p.set_defaults(fn=run)

@@ -32,7 +32,7 @@ intrusion-decoys credentials fingerprints --out decoy-baseline.json
 
 - 凭证的原文只显示一次。需要放在别处的凭证，在 `bundle` 之前发放；之后发放的，要重新运行 `bundle` 并换掉诱饵端的文件。
 - `bundle.json` 含诱饵凭证的原文，只有当前账号能读。用安全的方式送到诱饵的虚拟机，然后删除登记端的文件。
-- `decoy-baseline.json` 给密钥扫描使用，这样诱饵凭证不会报成泄露。`credential-management scan` 用 `--baseline` 读取它。其他扫描方式还没有读取。
+- `decoy-baseline.json` 给密钥扫描使用，这样诱饵凭证不会报成泄露。命令是 `credential-management scan <目录> --baseline decoy-baseline.json`。其他扫描方式还没有读取。
 
 ## 3. 在诱饵的虚拟机启动
 
@@ -82,4 +82,4 @@ docker compose -f deploy/intrusion-decoys/compose.yaml up -d --build
 
 ## 7. 停用
 
-停止两个容器，删除 `bundle.json` 和事件目录，去掉定时任务，然后对每个诱饵凭证运行 `intrusion-decoys credentials withdraw`。撤回后仍识别一年。
+停止两个容器，删除 `bundle.json` 和事件目录，去掉定时任务，然后对每个诱饵凭证运行 `intrusion-decoys credentials withdraw <编号> --reason <原因> --by <人员>`。撤回后仍识别一年。
