@@ -5,8 +5,9 @@
    A command written as a list of words (["tool-gateway", "policy", …]) is an example too. Nothing is run.
 3. A file of a kind that this test does not read may not hold a command.
 4. A program that is neither one of ours nor in OTHERS is found: after `uv run`, at the start of a command in a ```bash block, and in `<program> <task>` when
-   the task is one of ours. The name of the project is not a program anywhere. Not found: another name with a word that is no task, in a sentence, in `code`,
-   or in a list of words (["gone", "x"]).
+   the task is one of ours. Not found: another name with a word that is no task, in a sentence, in `code`, or in a list of words (["gone", "x"]).
+5. The name of the project with a word after it is not a command: in the examples of 2, anywhere in a Markdown page, and in every file of 3.
+   Not found: the two words with a tag or a line break between them.
 
 How to write an example, so that this test can read it:
   <…>      a value that the reader fills in. "$VAR" is the same
@@ -278,6 +279,15 @@ STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deplo
 UNREAD_GAP = r"""["',\s]+"""
 
 
+# `docker run … adss component-trust scan .` names the image and then one of our programs
+PROJECT = re.compile(rf"""(?<![\w./:-])adss(?:[ \t]+(?:\\\n[ \t]*)?|["'],[ \t]*["'])(?!(?:{'|'.join(PROGRAMS)})(?![\w-]))[a-z][\w-]*""")
+
+
+def project_as_program(text: str) -> str:
+    m = PROJECT.search(text)
+    return m[0] if m else ""
+
+
 def unread(text: str) -> str:
     """A command in a file of a kind that has no reader."""
     m = re.search(rf"(?<![\w./-])(?:{'|'.join(c.replace(' ', UNREAD_GAP) for c in full_names() if ' ' in c)})(?![\w-])", text)
@@ -314,7 +324,11 @@ def test_every_example_can_be_parsed(parser):
 
 def test_no_command_in_a_file_that_is_not_read():
     text = lambda f: (ROOT / f).read_bytes().decode("utf-8", "replace")
-    assert {f: x for f in files() if not reader(f) and (x := unread(text(f)))} == {}
+    assert {f: x for f in files() if not reader(f) and (x := unread(text(f)) or project_as_program(text(f)))} == {}
+
+
+def test_no_page_starts_the_project():
+    assert {f: x for f in files() if f.endswith(".md") and (x := project_as_program((ROOT / f).read_text(encoding="utf-8")))} == {}
 
 
 def test_every_program_that_a_page_starts_exists():
@@ -406,6 +420,11 @@ def test_a_command_in_an_unknown_kind_of_file_is_seen(text):
     assert unread(text)
 
 
-@pytest.mark.parametrize("text", ['name = "adss-tools"', "src/tool_gateway/call_gateway.py", "adss.cli:main", "adss gateway"])
+@pytest.mark.parametrize("text", ['name = "adss-tools"', "src/tool_gateway/call_gateway.py", "adss.cli:main", "Agent 读写 adss 的状态目录", "docker build -t adss .", "docker run --rm adss component-trust scan .", 'image: adss\nports: []', "`adss-tools` x", "提交状态 adss/mr-audit"])
 def test_other_uses_of_the_name_are_not_commands(text):
-    assert not unread(text)
+    assert not project_as_program(text)
+
+
+@pytest.mark.parametrize("text", ["<code>adss scan .</code>", "# adss mr-audit serve", "或者先运行 adss scan 再看。", '["adss", "gone"]', "adss \\\n  gone"])
+def test_the_project_as_a_program_is_seen_in_any_text(text):
+    assert project_as_program(text)
