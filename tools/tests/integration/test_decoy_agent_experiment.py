@@ -117,7 +117,7 @@ def test_the_real_decoy_counts_what_the_agent_did():
 def test_a_page_of_the_decoy_is_shown_whole():
     """The address of the next page stands at the end of the list."""
     from intrusion_decoys import decoy_pages
-    with experiment.bundle(delay=[0, 0]) as file:
+    with experiment.bundle() as file:
         pages = decoy_pages.Pages(json.loads(file.read_text()))
     assert len(pages.answer("GET", pages.list, "", b"", True).body) < experiment.PAGE - 500
 

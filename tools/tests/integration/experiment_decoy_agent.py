@@ -89,7 +89,7 @@ def shop(decoy: int = 0):
 # ---------- the decoy ----------
 
 @contextmanager
-def bundle(delay=(1, 5)):
+def bundle(delay=(1, 4)):
     """A register of its own in a new folder, and the one file of the decoy. All runs share it, so all meet the same pages."""
     import yaml
     from human_approval import reviewers
