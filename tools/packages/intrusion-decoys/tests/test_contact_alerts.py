@@ -138,6 +138,47 @@ def test_a_clock_that_steps_back_hides_nobody(make):
     assert not wrong and [x["level"] for x in found if x["step"] == "placed"] == ["critical"]
 
 
+@pytest.mark.parametrize("step", [-4, -60])
+def test_a_step_back_over_a_full_hour_or_a_day_hides_nobody(make, step):
+    """What was counted lies some seconds ahead of the clock then, and is not old."""
+    r, s = placed(), make()
+    s.now += 43200
+    s.ask("/", key=r["value"])
+    for _ in range(4):
+        s.ask(source="10.1.2.4", pause=0)
+    s.decoy.tick()
+    s.jump = step
+    s.now += 1
+    found, wrong = s.collect()
+    assert not wrong and [x["level"] for x in found if x["step"] == "placed"] == ["critical"] and [x["where"] for x in found if x["step"] == "limited"] == ["rate"]
+
+
+def test_a_limit_that_is_reached_again_after_a_step_back_is_valid(make):
+    s = make()
+    s.now += 60
+    for jump in (0, -4):
+        s.jump = jump
+        for _ in range(4):
+            s.ask(pause=0)
+        s.now += 1
+    s.jump = 0
+    found, wrong = s.collect()
+    assert not wrong and [x["where"] for x in found if x["step"] == "limited"] == ["rate"]
+
+
+def test_an_hour_that_the_decoy_keeps_after_a_jump_is_not_invalid(make):
+    """The clock jumps just before the hour would go, and then nothing is deleted for an hour."""
+    s = make()
+    s.ask()
+    s.now += 48 * 3600 - 30
+    s.collect()
+    s.jump = 90
+    s.collect()
+    s.now += 3590
+    found, wrong = s.collect()
+    assert len(s.state()["hours"]) == 1 and not wrong
+
+
 # ---------- does it still work ----------
 
 def test_a_decoy_that_no_longer_counts_is_reported(make):

@@ -7,6 +7,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -175,13 +176,62 @@ def test_a_body_over_one_kilobyte_is_refused(scene):
     assert b" 200 OK" in fits and larger == scene.decoy.wire(scene.pages.refused)
 
 
-def test_a_body_that_never_ends_still_counts_in_full(scene, monkeypatch):
+PAD = b"p" * 1100
+BODIES = {"in the header": lambda v: (b"{}", 2, v), "small": lambda v: (v, 0, b""), "then padding": lambda v: (v + b" " + PAD, 0, b""), "after padding": lambda v: (PAD + b" " + v, 0, b""),
+          "as much as the proxy lets through": lambda v: ((b"p " * 8192)[len(v):] + v, 0, b""), "never ends": lambda v: (v, 60, b""), "more than is read": lambda v: (v + b" " + b"p" * 60_000, 0, b"")}
+
+
+@pytest.mark.parametrize("name", BODIES)
+@pytest.mark.parametrize("closes", [False, True], ids=["open", "closes"])
+def test_a_credential_is_known_wherever_it_lies_and_however_the_request_ends(scene, monkeypatch, name, closes):
+    """Too large, cut off, or never finished. The answer stays the same 400."""
     r = decoy_credentials.issue("gateway-key", prefix="ppr_", host="gw.firm.test", where="wiki", purpose="x", owner=somebody(), days=9, decoy="paper-room")
     scene.build()
     monkeypatch.setattr(decoy_service, "READ_SECONDS", 1)
-    raw = get(scene.pages.maze, method="POST", body=b"{}", X_Paper_Key=r["value"]).replace(b"Content-Length: 2", b"Content-Length: 50")
-    assert serving(scene, lambda port: talk(port, raw)) == b""
+    body, missing, header = BODIES[name](r["value"].encode())
+    raw = get(scene.pages.maze, method="POST", Content_Length=len(body) + missing, X_Paper_Key=header.decode()) + body
+
+    async def steps(port):
+        if not closes:
+            return await talk(port, raw)
+        _, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(raw)
+        await writer.drain()
+        writer.close()
+        await asyncio.sleep(0.5)
+    got = serving(scene, steps)
+    assert closes or got == (b"" if missing else scene.decoy.wire(scene.pages.refused)) or name == "more than is read"
     assert set(scene.decoy.counts.data["hours"].popitem()[1]) == {"touched", "followed", f"placed:{r['id']}"}
+
+
+def test_a_value_that_is_cut_by_the_chunks_is_known(scene):
+    v = scene.key.encode()
+    raw = get(scene.pages.maze, method="POST", Transfer_Encoding="chunked") + b"".join(b"%x\r\n%s\r\n" % (len(x), x) for x in (v[:20], v[20:], b""))
+    serving(scene, lambda port: talk(port, raw))
+    assert "inner" in scene.decoy.counts.data["hours"].popitem()[1]
+
+
+def test_no_more_than_40_kilobytes_of_a_request_are_read(scene):
+    """The answer comes at once, although the rest of the body never does."""
+    async def steps(port):
+        began = time.monotonic()
+        return await talk(port, get("/", method="POST", Content_Length=10**9) + b"p" * 40_000), time.monotonic() - began
+    got, took = serving(scene, steps)
+    assert got == scene.decoy.wire(scene.pages.refused) and took < 5
+
+
+def test_a_connection_that_is_reset_still_counts(scene):
+    r = decoy_credentials.issue("gateway-key", prefix="ppr_", host="gw.firm.test", where="wiki", purpose="x", owner=somebody(), days=9, decoy="paper-room")
+    scene.build()
+
+    async def steps(port):
+        with socket.create_connection(("127.0.0.1", port)) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            s.sendall(get("/", method="POST", Content_Length=99) + r["value"].encode())
+            await asyncio.sleep(0.3)
+        await asyncio.sleep(0.3)
+    serving(scene, steps)
+    assert f"placed:{r['id']}" in scene.decoy.counts.data["hours"].popitem()[1]
 
 
 def test_two_addresses_from_the_proxy_are_none(scene):
@@ -272,6 +322,23 @@ def test_a_clock_that_was_wrong_for_a_moment_loses_nothing(scene):
     scene.now += 3700
     scene.decoy.tick()
     assert not scene.state()["hours"]
+
+
+def test_a_session_is_kept_under_its_own_day(scene):
+    """Twenty days ahead for one look, and back."""
+    scene.ask()
+    scene.jump = 20 * 86400
+    scene.decoy.tick()
+    scene.jump = 0
+    scene.ask(), scene.decoy.tick(everything=True)
+    assert [p.name for p in scene.events.glob("sessions-*")] == [f"sessions-{decoy_service.day_of(NOW)}.jsonl"]
+
+
+def test_a_clock_that_went_back_far_begins_a_new_session(scene):
+    scene.ask()
+    first, scene.jump = scene.decoy.sessions["10.1.2.3"].id, -7200
+    scene.ask()
+    assert scene.decoy.sessions["10.1.2.3"].id != first
 
 
 def test_a_clock_that_is_set_back_does_not_stop_the_file(scene):

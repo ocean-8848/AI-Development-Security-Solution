@@ -131,7 +131,25 @@ def test_a_bad_line_does_not_hide_what_comes_after_it(tmp_path, before):
     r, log = issued(), tmp_path / "a.log"
     log.write_bytes(b"2026-01-02 start\n" + before + r["value"].encode() + b"\n")
     (x,), gap = decoy_credentials.find(log, "x")
-    assert x["credential"] == r["id"] and x["level"] == "critical" and gap
+    assert x["credential"] == r["id"] and x["level"] == "critical" and x["count"] == 1 and gap
+
+
+@pytest.mark.parametrize("kind", decoy_credentials.KINDS)
+@pytest.mark.parametrize("line", ["a\0api_key={}\0user=1", "user\0{}\0next\0", "key={}\0next", "user\0{} x"])
+def test_a_credential_beside_a_nul_is_found(tmp_path, kind, line):
+    """As in a copy of the environment of a process."""
+    r, log = issued(kind), tmp_path / "a.log"
+    log.write_text(line.format(r["value"]) + "\n")
+    (x,), gap = decoy_credentials.find(log, "x")
+    assert (x["credential"], x["count"]) == (r["id"], 1) and gap
+
+
+def test_a_value_where_two_parts_meet_is_one_use(tmp_path):
+    """The end of the first part is read again with the second."""
+    r, log = issued(), tmp_path / "a.log"
+    log.write_bytes(b"a" * 999_900 + b" " + r["value"].encode() + b" " + b"a" * 500 + b"\n")
+    (x,), _ = decoy_credentials.find(log, "x")
+    assert x["count"] == 1
 
 
 def test_a_log_in_another_encoding_is_searched_and_not_clean(tmp_path):

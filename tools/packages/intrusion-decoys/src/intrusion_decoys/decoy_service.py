@@ -29,6 +29,7 @@ from .decoy_pages import LONG_BYTES, Answer, Pages
 CONNECTIONS, WAITING = 64, 16
 READ_SECONDS, WRITE_SECONDS = 10, 10
 HEAD_BYTES, BODY_BYTES, SMALL_BYTES = 16_384, 1024, 300
+READ_BYTES = 40_000                                # of one request, only to look for credentials: more than a header and the 16 KB of a body that the proxy lets through
 RATE_SMALL, RATE_CLOSED, RATE_SOURCE = 20, 40, 2  # requests in a second
 DAY_BYTES = 1_000_000_000                          # of long answers
 SESSION_GAP, SESSION_SECONDS, SESSION_BYTES, SESSION_REQUESTS, SESSIONS = 900, 3600, 10_000_000, 2000, 1000
@@ -116,9 +117,10 @@ class Counts:
         if not self.dirty and 0 <= now - self.data["written"] < STATE_SECONDS:
             return
         if self.steady(now):
-            oldest, newest = hour_of(now - (HOURS - 1) * 3600), hour_of(now)
+            ahead = now + 2 * JUMP  # a step back that is no jump leaves what was counted some seconds ahead
+            oldest, newest = hour_of(now - (HOURS - 1) * 3600), hour_of(ahead)
             self.data["hours"] = {h: x for h, x in self.data["hours"].items() if oldest <= h <= newest}
-            self.data["limits"] = {k: x for k, x in self.data["limits"].items() if now - HOURS * 3600 < x["first"] <= now}
+            self.data["limits"] = {k: x for k, x in self.data["limits"].items() if now - HOURS * 3600 < x["first"] <= ahead}
         text = json.dumps(self.data | {"written": int(now)}, separators=(",", ":"))
         new = self.file.with_name("state.json.new")
         with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640), "w", encoding="utf-8") as f:
@@ -151,9 +153,9 @@ class Request:
     path: str = ""
     query: str = ""
     source: str = ""
-    marks: frozenset[str] = frozenset()
     client: str = ""
     body: bytes = b""
+    raw: bytes = b""  # everything that came, also of a request that is bad or never ended
     bad: bool = False
 
 
@@ -196,35 +198,34 @@ class Decoy:
 
     async def _read(self, reader: asyncio.StreamReader, peer: str) -> Request | None:
         """None: nothing came. `bad`: it is no request, too large or too slow."""
-        parser, request, size, some = h11.Connection(h11.SERVER, max_incomplete_event_size=HEAD_BYTES), Request(source=peer), 0, False
+        parser, request = h11.Connection(h11.SERVER, max_incomplete_event_size=HEAD_BYTES), Request(source=peer)
         try:
             async with asyncio.timeout(READ_SECONDS):
                 while True:
                     event = parser.next_event()
                     if event is h11.NEED_DATA:
                         data = await reader.read(4096)
-                        if not data and not some:
+                        if not data and not request.raw:
                             return None
-                        some = True
+                        request.raw += data
+                        if len(request.raw) > READ_BYTES:
+                            request.bad = True
+                            return request
                         parser.receive_data(data)
                     elif isinstance(event, h11.Request):
                         self._head(event, request)
                     elif isinstance(event, h11.Data):
-                        size += len(event.data)
-                        if size > BODY_BYTES:
-                            request.bad = True
-                            return request
                         request.body += bytes(event.data)
                     elif isinstance(event, h11.EndOfMessage):
-                        request.marks |= marks(request.body.decode("latin-1"))
+                        request.bad |= len(request.body) > BODY_BYTES
                         return request
                     else:
                         raise h11.RemoteProtocolError("closed")
         except h11.RemoteProtocolError:
             request.bad = True
             return request
-        except TimeoutError:
-            if some:
+        except OSError:  # too slow, or the visitor broke the connection
+            if request.raw:
                 request.bad = True
                 self.decide(request)
             return None
@@ -234,7 +235,6 @@ class Decoy:
         target, headers = text(event.target), [(text(k), text(v)) for k, v in event.headers]
         request.method = text(event.method)
         request.path, _, request.query = target.partition("?")
-        request.marks = frozenset(marks("\n".join([target, *(v for _, v in headers)])))
         client = " ".join(v for k, v in headers if k == "user-agent").lower()
         request.client = next((name for name, words in self.bundle["clients"].items() if any(w in client for w in words)), "")
         said = [v for k, v in headers if k == "x-real-ip"]  # the proxy in front replaces what the visitor wrote
@@ -247,8 +247,9 @@ class Decoy:
         if request.path == self.bundle["probe"]:
             self.counts.data["last_probe"], self.counts.dirty = int(now), True
             return self.pages.missing, False
-        shown = bool(request.marks & set(self.bundle["shown_marks"]))
-        placed = sorted({cid for m, cid in self.bundle["placed"].items() if m in request.marks})
+        found = marks((request.raw if request.body in request.raw else request.raw + b"\n" + request.body).decode("latin-1"))  # the body can come in chunks that cut a value
+        shown = bool(found & set(self.bundle["shown_marks"]))
+        placed = sorted({cid for m, cid in self.bundle["placed"].items() if m in found})
         steps = ["touched", *["followed"] * self.pages.knows_the_way(request.path), *["inner"] * shown, *(f"placed:{x}" for x in placed)]
         self.counts.contact(steps, request.source, now)
         session = self._session(request, steps, now)
@@ -300,7 +301,7 @@ class Decoy:
 
     def _end(self, s: Session, now: float) -> None:
         self.sessions.pop(s.source, None)
-        file, line = self.folder / f"sessions-{day_of(now)}.jsonl", json.dumps(asdict(s), separators=(",", ":")).encode() + b"\n"
+        file, line = self.folder / f"sessions-{day_of(s.last)}.jsonl", json.dumps(asdict(s), separators=(",", ":")).encode() + b"\n"
         try:
             with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640), "ab") as f:
                 if f.tell() + len(line) > DETAIL_BYTES:

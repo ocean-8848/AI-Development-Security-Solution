@@ -158,6 +158,11 @@ def _day_of(line: str) -> str:
     return now.isoformat()
 
 
+def _marks(raw: bytes) -> set[str]:
+    """A NUL is either half of a letter in UTF-16 or the end of a field, so both are tried."""
+    return {m for instead in (b"", b" ") for m in marks(raw.replace(b"\0", instead).decode("utf-8", "replace"))} if b"\0" in raw else marks(raw.decode("utf-8", "replace"))
+
+
 def find(log: Path, where: str) -> tuple[list[dict], str]:
     """(new contacts, why a part of the file may be unread or ""). It reads on after such a part, because the visitor could have written it.
     Whoever uses one of these values on a real system read it somewhere, so this is always the highest level."""
@@ -165,12 +170,11 @@ def find(log: Path, where: str) -> tuple[list[dict], str]:
     hits, gap, rest, any_line = {}, "", b"", False
     with open(log, "rb") as f:
         while raw := f.readline(PART):
-            line = (rest + raw).replace(b"\0", b"").decode("utf-8", "replace")
             if not rest:
-                day = _day_of(line)
+                day = _day_of(raw.replace(b"\0", b"").decode("utf-8", "replace"))
             if rest or b"\0" in raw or raw.startswith(b"\x1f\x8b"):
                 gap = "有的行太长，或者不是文本。压缩文件先解压，其他编码先转换为 UTF-8"
-            for r in {r["id"]: r for h in marks(line) - (marks(rest.decode("utf-8", "replace")) if rest else set()) if (r := known.get(h))}.values():
+            for r in {r["id"]: r for h in _marks(rest + raw) - _marks(rest) if (r := known.get(h))}.values():
                 key = (r["id"], day)
                 hits[key] = (r, hits.get(key, (r, 0))[1] + 1)
             any_line, rest = True, b"" if raw.endswith(b"\n") else raw[-OVERLAP:]

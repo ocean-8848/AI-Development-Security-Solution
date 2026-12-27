@@ -17,6 +17,7 @@ import yaml
 from human_approval import reviewers
 from incident_response import containment
 from inspection_runtime.state_store import db
+from intrusion_decoys import decoy_service
 from tool_testing.commands import start
 from tool_testing.containers import docker
 from tool_testing.people import somebody
@@ -154,7 +155,7 @@ def test_the_image_has_only_the_three_modules_and_every_limit():
 def test_the_front_keeps_no_text_of_the_visitor():
     conf = (DEPLOY / "nginx.conf").read_text("utf-8")
     fmt = conf.partition("log_format short '")[2].partition("'")[0]
-    assert set(fmt.split()) == {"$time_iso8601", "$remote_addr", "$status", "$body_bytes_sent"} and conf.count("access_log ") == 1 and "error_log /dev/stderr crit;" in conf
+    assert set(fmt.split()) == {"$time_iso8601", "$remote_addr", "$status", "$body_bytes_sent", "$limit_req_status"} and conf.count("access_log ") == 1 and "error_log /dev/stderr crit;" in conf
     assert "proxy_set_header X-Real-IP $remote_addr;" in conf and "limit_conn visitors 4;" in conf and "client_header_timeout 10s;" in conf and "client_max_body_size 16k;" in conf
 
 
@@ -162,7 +163,10 @@ def test_the_front_has_no_page_of_its_own_for_a_closed_connection():
     """Only what the file says. Whether nginx does it was not tested: see _through_nginx."""
     conf = (DEPLOY / "nginx.conf").read_text("utf-8")
     assert "error_page 502 503 504 = @drop;" in conf and re.search(r"location @drop \{ return 444; \}", conf)
-    assert "limit_req_zone $binary_remote_addr zone=" in conf and "limit_req zone=requests" in conf and re.search(r"map \$limit_req_status \$logged \{ REJECTED 0; default 1; \}", conf) and "short if=$logged;" in conf
+    assert "limit_req_zone $binary_remote_addr zone=" in conf and "short if=$logged;" in conf
+    rate, burst = int(re.search(r"rate=(\d+)r/s;", conf)[1]), int(re.search(r"limit_req zone=requests burst=(\d+) nodelay;", conf)[1])
+    assert rate > decoy_service.RATE_CLOSED and burst >= rate, "the decoy counts first and then limits, so the front lets more through than the decoy answers"
+    assert '{ "~^REJECTED:00" 1; "~^REJECTED" 0; default 1; }' in conf, "what the front drops leaves a trace"
 
 
 ASK = """import socket, sys

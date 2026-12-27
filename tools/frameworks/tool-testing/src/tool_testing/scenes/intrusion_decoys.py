@@ -41,10 +41,9 @@ class Scene:
 
     def ask(self, target="/", source="10.1.2.3", method="GET", key="", body=b"", client="", pause=1.0):
         """One request, after `pause` seconds. The answer, or None when the connection is closed."""
-        from intrusion_decoys.credential_marks import marks
         self.now += pause
         path, _, query = target.partition("?")
-        r = decoy_service.Request(method, path, query, source, frozenset(marks("\n".join([target, key, body.decode("latin-1")]))), client, body)
+        r = decoy_service.Request(method, path, query, source, client, body, "\n".join([target, key]).encode("latin-1", "replace"))
         return self.decoy.decide(r)[0]
 
     def collect(self, probed=True):
