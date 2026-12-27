@@ -21,3 +21,12 @@ def test_a_range(eco, spec, inside, outside, unknown):
 def test_what_nobody_can_read_is_refused(eco, spec):
     with pytest.raises(ValueError, match="看不懂版本"):
         matcher(eco, spec)
+
+
+@pytest.mark.parametrize("spec, same, other, unknown", [
+    ("market", "market", "", "1.0.0 0a1b2c3d4e5f0a1b"), ("1.0.1", "1.0.1 v1.0.1 1.0.1+build", "1.0.0 1.0.1-beta 2024.1", "main 0a1b2c3d4e5f0a1b 0a1b2c3d4e5f"), ("v2", "2.0.0 2", "1.0.0", "2.1.0 main"), ("1.2", "1.2.0", "1.3.0", "1.2.3"),
+    ("0a1b2c3d4e5f", "0a1b2c3d4e5f 0a1b2c3 0a1b2c3d4e5f" + "0" * 28, "0a1b2c3d4e50", "1.0.0 0a1b2c3d4e5f0a1b"), ("0a1b2c3d4e5f0a1b", "0a1b2c3d4e5f0a1b", "0a1b2c3d4e5f0a1c", "1.0.0"), ("0a1b2c3d4e5f0a1b" * 4, "0a1b2c3d4e5f0a1b", "0a1b2c3d4e5f0a1c", "1.0.0"),
+    ("https-443", "https-443", "http-80", "1.0.0")])
+def test_only_versions_of_the_same_form_can_say_no(spec, same, other, unknown):
+    of = matcher("", spec)
+    assert [{of(v) for v in x.split()} for x in (same, other, unknown)] == [{True}, {False} if other else set(), {None}]

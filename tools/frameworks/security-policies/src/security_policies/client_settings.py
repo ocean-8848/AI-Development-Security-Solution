@@ -129,7 +129,8 @@ def _read(client: str, scope: str, path: Path) -> Setting | None:
 
 
 def named_projects(home: Path) -> tuple[list[Path], list[Path]]:
-    """(directories in which Claude Code or Codex was used, from their own lists; the ones in these lists that do not exist any more)."""
+    """(directories in which Claude Code or Codex was used, from their own lists; the ones in these lists that do not exist any more). All of them, without the home directory:
+    who reads only the first PROJECTS has to say so."""
     names: set[str] = set()
     for file, get in ((".claude.json", lambda d: d.get("projects")), (".codex/config.toml", lambda d: d.get("projects"))):
         s = _read("", "user", home / file)
@@ -139,11 +140,11 @@ def named_projects(home: Path) -> tuple[list[Path], list[Path]]:
     for p in map(Path, sorted(names)):
         if p.is_absolute() and p != home:
             (here if _there(p) else gone).append(p)
-    return here[:PROJECTS], gone[:PROJECTS]
+    return here, gone
 
 
 def projects(home: Path) -> list[Path]:
-    return named_projects(home)[0]
+    return named_projects(home)[0][:PROJECTS]
 
 
 def _there(p: Path) -> bool:
@@ -165,7 +166,10 @@ def settings(home: Path, project_dirs: list[Path] = (), managed: dict[str, Path]
             places.append(("managed", Path(m)))
         if managed is None and plat == "darwin" and c.name == "Claude Code":
             places.append(("managed", Path(PROFILE)))
+        once: dict[Path, str] = {}
         for scope, path in places:
+            once.setdefault(path, scope)  # the home directory can be one of the projects
+        for path, scope in once.items():
             if s := _read(c.name, scope, path):
                 yield s
 

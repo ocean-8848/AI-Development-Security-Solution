@@ -106,7 +106,33 @@ def _pypi(spec: str) -> Answer:
 
 
 def _text(spec: str) -> Answer:
-    return lambda version: version == spec
+    """Only two versions of the same form can differ. A Skill and a local MCP server have a part of their fingerprint as the version, a plugin can have a commit: nobody can say whether that is 1.2.0.
+    A word such as `main` or `market` can be the name of something else (`plugin@market`), so another version does not say no."""
+    form, wanted = _form(spec)
+
+    def answer(version: str) -> bool | None:
+        other, found = _form(version)
+        if version == spec:
+            return True
+        if form != other or form == "word":
+            return None
+        if form == "number":
+            (a, pre), (b, last) = wanted, found
+            size = max(len(a), len(b))
+            same = pre == last and a + (0,) * (size - len(a)) == b + (0,) * (size - len(b))
+            return True if same else None if not pre and len(a) < len(b) and b[:len(a)] == a else False  # 1.2 can mean every 1.2.x
+        return form != "address" and (wanted.startswith(found) or found.startswith(wanted))  # a part of a fingerprint is the same one
+    return answer
+
+
+def _form(text: str) -> tuple[str, object]:
+    if re.fullmatch(r"[0-9a-f]{16}|[0-9a-f]{64}", text):
+        return "fingerprint", text
+    if re.fullmatch(r"[0-9a-f]{7,40}", text):
+        return "commit", text
+    if m := re.fullmatch(r"v?(\d+(?:\.\d+)*)(?:-([\w.-]+))?(?:\+[\w.-]+)?", text):
+        return "number", (tuple(map(int, m[1].split("."))), m[2])
+    return ("address" if re.fullmatch(r"https?-\d+", text) else "word"), text
 
 
 def matcher(ecosystem: str, spec: str) -> Answer:

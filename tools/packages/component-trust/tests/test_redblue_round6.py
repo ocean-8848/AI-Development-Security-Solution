@@ -260,6 +260,8 @@ def test_tool_meta_and_snippet_kind():
     ({"command": "npx.cmd", "args": ["evil"]}, "M001"),
     ({"command": "uv", "args": ["tool", "run", "evil"]}, "M001"),
     ({"command": "bun", "args": ["x", "evil"]}, "M001"),
+    ({"command": "npx", "args": ["--odd", "a@1.0.0", "evil"]}, "M001"),                  # nobody can say whether a@1.0.0 is a value
+    ({"command": "npx", "args": ["-c", "evil"]}, "M001"),
     ({"command": "npx", "args": ["evil@1"]}, "M001"),                                    # a range, not a version
     ({"command": "npx", "args": ["evil@1.x"]}, "M001"),
     ({"command": "npx", "args": ["--registry=https://x.invalid", "a@1.0.0"]}, "M005"),   # the scan reads the public registry
@@ -281,6 +283,9 @@ def test_start_command_tricks(server, rule):
     ({"command": "uvx", "args": ["--python", "3.12", "a==1.0"]}, ("pypi", "a", "1.0")),  # 3.12 was taken as the package
     ({"command": "uvx", "args": ["-p", "3.12", "--from", "a[x]==1.0.0", "a-server"]}, ("pypi", "a", "1.0.0")),
     ({"command": "npx", "args": ["--registry", "https://registry.npmjs.org", "a@1.0.0-beta.1"]}, ("npm", "a", "1.0.0-beta.1")),
+    ({"command": "npx", "args": ["--no", "-yq", "--no-fund", "--loglevel=error", "a@1.0.0", "--token", "x"]}, ("npm", "a", "1.0.0")),
+    ({"command": "npx", "args": ["-pa@1.0.0", "a"]}, ("npm", "a", "1.0.0")),
+    ({"command": "npx", "args": ["-y", "nice@npm:@a/b@1.0.0"]}, ("npm", "@a/b", "1.0.0")),  # another name for the package that is installed
     ({"command": "node", "args": ["server.js"], "env": {"NODE_OPTIONS": "--max-old-space-size=4096"}}, None),
     ({"url": "http://127.0.0.1:3000/mcp"}, None),
 ])

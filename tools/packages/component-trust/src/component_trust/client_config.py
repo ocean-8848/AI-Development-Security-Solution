@@ -158,7 +158,7 @@ def scan_mcp_servers(servers: dict[str, dict], file: str) -> list[Finding]:
         if any(v is None for _, _, v in pkgs):
             add("M001", Severity.MEDIUM, "MCP 包没有锁定到精确版本", name, line, "SCM-06")
         if len(pkgs) > 1:
-            add("M006", Severity.MEDIUM, "启动命令安装多个包，安装时只审查第一个包的代码", name, ", ".join(p[1] for p in pkgs), "SCM-06")
+            add("M006", Severity.MEDIUM, "启动命令安装多个包，安装时只审查第一个包的代码", name, ", ".join(p[1] or "看不出是哪个包" for p in pkgs), "SCM-06")
         if other := [x for x in sources if host_of(x) not in OFFICIAL]:
             add("M005", Severity.MEDIUM, "MCP 包来自其他包仓库，与审查的代码可能不同", name, ", ".join(host_of(x) or "不是网址" for x in other), "SCM-06")  # an address can have a password in it
         for url in (str(s[k]).strip() for k in _URL_KEYS if s.get(k)):

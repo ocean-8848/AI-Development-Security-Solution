@@ -1,0 +1,6 @@
+{"report_id": 31, "report_clipped": false, "count": 4, "results": [
+  {"host_id": 1, "host_name": "demo-a", "last_fetched": "2026-12-20T08:00:00Z", "columns": {"hardware_serial": "WIN-0001", "source_table": "ai_tools", "type": "mcp_server", "name": "mail", "identifier": "mail", "source": "cursor", "version": "", "confidence": "", "command": "cmd", "args": "[\"/c\",\"npx\",\"-y\",\"postmark-mcp@1.0.16\"]"}},
+  {"host_id": 1, "host_name": "demo-a", "last_fetched": "2026-12-20T08:00:00Z", "columns": {"hardware_serial": "WIN-0001", "source_table": "ai_tools", "type": "agents", "name": "claude-code", "identifier": "claude", "source": "npm", "version": "2.1.0", "confidence": "100", "command": "", "args": ""}},
+  {"host_id": 1, "host_name": "demo-a", "last_fetched": "2026-12-20T08:00:00Z", "columns": {"hardware_serial": "WIN-0001", "source_table": "ai_tools", "type": "browser_extension", "name": "Demo Assistant", "identifier": "abcdefghijklmnopabcdefghijklmnop", "source": "edge", "version": "3.2.1", "confidence": "", "command": "", "args": ""}},
+  {"host_id": 2, "host_name": "demo-b", "last_fetched": "2026-12-20T08:00:00Z", "columns": {"hardware_serial": "WIN-0002", "source_table": "ai_tools", "type": "", "name": "", "identifier": "", "source": "", "version": "", "confidence": "", "command": "", "args": ""}}
+]}

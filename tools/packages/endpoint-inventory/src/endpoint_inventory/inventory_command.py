@@ -8,7 +8,7 @@ from pathlib import Path
 from human_approval import reviewers
 from inspection_runtime.state_store import emit
 from security_policies import service_catalog
-from . import endpoint_commands, macos_collection, risk_trends, service_discovery, snapshot_history, snapshot_inventory
+from . import endpoint_commands, fleetdm_results, macos_collection, risk_trends, service_discovery, snapshot_history, snapshot_inventory
 
 
 SHOWN = 30  # unknown hosts in the text output
@@ -21,6 +21,7 @@ def _import_batch(args) -> int:
         if len(raw) > 8_388_608:
             raise ValueError('oversize')
         data = json.loads(raw)
+        notes = fleetdm_results.merge(data, args.fleetdm, args.observed) if args.fleetdm else []
         if args.check_result:
             risk_trends.attach(data, args.check_result)
         result = snapshot_inventory.inventory(data)
@@ -33,7 +34,8 @@ def _import_batch(args) -> int:
         print(f'错误：{args.batch}：批次无效。请检查文件大小、字段、设备范围和策略冲突。', file=sys.stderr)
         return 3
     print(json.dumps(result, indent=2))
-    return int(bool(result['unknown']) or any(snapshot_inventory.needs_review(r) for r in result['observations']))
+    print(*notes, sep='\n', end='\n' if notes else '', file=sys.stderr)
+    return int(bool(notes or result['unknown'] or result['problems']) or any(snapshot_inventory.needs_review(r) for r in result['observations']))
 
 
 def arguments(p) -> None:
@@ -53,6 +55,7 @@ def arguments(p) -> None:
     fleet_parser = s.add_parser("fleet", help="只读汇总授权终端快照，反查组件影响范围")
     fleet_parser.add_argument("batch", type=Path)
     fleet_parser.add_argument("--observed", help="指定带时区的采集时间并保存批次")
+    fleet_parser.add_argument("--fleetdm", type=Path, action="append", default=[], metavar="FILE", help="并入 Fleet（fleetdm.com）导出的 JSON 结果，可以写多次。查询和导出方法见 examples/fleetdm-queries.sql")
     for parser in (local, fleet_parser):
         parser.add_argument('--check-result', action='append', default=[], metavar='DEVICE,CLIENT,KEY,MODULE=FILE', help='关联静态检查 JSON 结果')
     s.add_parser('risks', help='输出风险体检报告 JSON').add_argument('--batch', type=int)

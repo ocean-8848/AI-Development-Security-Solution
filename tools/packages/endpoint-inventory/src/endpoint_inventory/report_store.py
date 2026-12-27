@@ -276,6 +276,12 @@ def present(kinds: tuple[str, ...]) -> list[dict]:
         return [r for r in rows(con.execute("SELECT * FROM component_spans WHERE gone IS NULL ORDER BY device, client, name")) if r["kind"] in kinds]
 
 
+def unreadable() -> list[dict]:
+    """What is on a computer and did not say what it is: a package that the start command hides, an extension without a name, a Skill or plugin without a fingerprint."""
+    with db(SCHEMA) as con:
+        return rows(con.execute("SELECT device, kind, name, place, problem, digest FROM component_spans WHERE gone IS NULL AND problem<>'' ORDER BY device, place"))
+
+
 def failed_sources() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     with db(SCHEMA) as con:

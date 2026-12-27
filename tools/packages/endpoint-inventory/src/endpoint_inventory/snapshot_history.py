@@ -1,11 +1,13 @@
 """K02 Single-scope offline snapshots and evidence-based removal tickets."""
 import json
+import sys
 from datetime import date, datetime, timezone
 
 from pydantic import TypeAdapter
 
 from human_approval import reviewers
 from inspection_runtime.state_store import canonical, db, emit, rows, sha
+from . import fleetdm_sightings
 from .snapshot_inventory import Label, inventory, needs_review, signals
 
 ROLES = ("security", "admin")
@@ -82,6 +84,16 @@ def batches(last):
             yield batch, json.loads(payload)
 
 
+def fleet_sightings():
+    """What Fleet has seen, for the question who has a component: ({device: {table: time}} of every computer in the scope, {} for one without a result; every item, also one that the last result does not have).
+    An item that is not in the last result can still be there, so it is kept, with `last` False."""
+    with db(SCHEMA, write=False) as con:
+        devices = latest(con)[1].get('devices', {})
+        found, items = fleetdm_sightings.collect(json.loads(payload) for (payload,) in con.execute(
+            "SELECT payload FROM fleet_batches WHERE json_extract(payload,'$.fleet') IS NOT NULL ORDER BY id"))
+    return {d: found.get(d, {}) for d in devices} if found else {}, items
+
+
 def open_tickets():
     with db(SCHEMA, write=False) as con:
         return rows(con.execute('SELECT * FROM fleet_tickets WHERE closed IS NULL'))
@@ -105,6 +117,16 @@ def assign(device, key, owner, due):
         return ticket
 
 
+def _last_sightings(last, wanted):
+    """{(device, client, key): how it was seen last, with the newest time of each table} of every link that is `wanted`, in the batches up to this one."""
+    found = {}
+    for _, data in batches(last):
+        for r in data['observations']:
+            if wanted(link := (r['device'], r['client'], r['key'])):
+                found[link] = fleetdm_sightings.newest(found.get(link), r)
+    return found
+
+
 def retest(ticket, reviewer):
     reviewers.require(reviewer, '复测移除工单', *ROLES)
     TypeAdapter(Label).validate_python(reviewer)
@@ -118,7 +140,7 @@ def retest(ticket, reviewer):
             result = 'stale'
         elif device in report['impact'].get(row['asset'], []):
             result = 'present'
-        elif report['devices'].get(device) != 'complete':
+        elif not all(fleetdm_sightings.absent(report, r) for r in _last_sightings(batch, lambda x: (x[0], x[2]) == (device, row['asset'])).values()):
             result = 'unknown'
         else:
             result = 'verified'
@@ -144,11 +166,13 @@ def dashboard(selected=None):
         if batch > 1:
             prev = json.loads(con.execute('SELECT payload FROM fleet_batches WHERE id=?', (batch-1,)).fetchone()[0])
             def links(data):
-                return {(r['device'], r['client'], r['key']) for r in data['observations']}
+                return {(r['device'], r['client'], r['key']): r for r in data['observations']}
             old, current = links(prev), links(report)
-            report['changes'] = [(*link, '新观察') for link in sorted(current-old)] + [
-                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if report['devices'][link[0]] == 'complete' else '待补查')
-                for link in sorted(old-current)]
+            new, lost = sorted(current.keys()-old.keys()), old.keys()-current.keys()
+            seen = _last_sightings(batch-1, lost.__contains__) if lost else {}
+            report['changes'] = [(*link, '新观察') for link in new] + [
+                (*link, '设备已退出' if link[0] not in report['devices'] else '本次未见' if fleetdm_sightings.absent(report, seen[link]) else '待补查')
+                for link in sorted(lost)]
         return dict(batch=batch, history=history, tickets=tickets, **report)
 
 
@@ -161,6 +185,8 @@ def command(args):
             reviewers.login(args.reviewer)
             result = retest(args.ticket, args.reviewer)
             print(result)
+            if result == 'verified':  # what was asked is the source that saw it, and nothing else
+                print('只说明原来看到它的来源里没有再看到，不能说设备上没有', file=sys.stderr)
             return int(result != 'verified')
         else:
             print(json.dumps(dashboard(), ensure_ascii=False, indent=2))
