@@ -230,7 +230,7 @@ flowchart TB
 
 | # | 章节 | 核心内容 |
 |---|---|---|
-| P00 | [产品总览](products/P00-overview.md) | 产品全景、34 个组件的目录、从哪里开始、快速开始、统一的设计规则 |
+| P00 | [产品总览](products/P00-overview.md) | 产品全景、34 个组件的目录、按场景选工具、快速开始、统一的设计规则 |
 | P01 | [治理、人员与业务产品](products/P01-governance-people.md) | 资产与准入、影子 AI 发现、决策质检、内容标识、反钓鱼、带外核验 |
 | P02 | [产研流程产品](products/P02-development.md) | 设计评审、原型检查、变更闸门、AI 审计工作台 |
 | P03 | [供应链产品](products/P03-supply-chain.md) | 准入扫描器、内部组件市场、外部 Agent 准入、红队与评估 |

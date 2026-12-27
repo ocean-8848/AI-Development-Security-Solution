@@ -207,17 +207,43 @@ flowchart TB
 
 > ⚠️ 警告：这些工具的状态保存在本机文件中。能写状态目录的 Agent 可以改掉批准、停止和下线的记录，命令和接口的身份检查拦不住它。Agent **必须**在沙箱中或用另一个系统用户运行，或者把状态放在它够不到的服务器上。
 
-## 4. 从哪里开始
+## 4. 按场景选工具
 
-| 目标 | 先用 | 为什么 |
-|---|---|---|
-| 一小时内看到结果 | [K26](P05-posture.md#k26)、[K32](P05-posture.md#k32)、[K31](P05-posture.md#k31) | 只读检查，不需要部署服务 |
-| 摸清公司在用哪些 AI | [K02](P01-governance-people.md#k02)、[K01](P01-governance-people.md#k01) | 从现有日志开始 |
-| 放心安装 Skill 和 MCP | [K03](P03-supply-chain.md#k03)、[K04](P03-supply-chain.md#k04) | 安装是最常见的入口 |
-| 上线一个能操作系统的 Agent | [K12](P04-runtime.md#k12)、[K07](P04-runtime.md#k07)、[K14](P04-runtime.md#k14)、[K15](P04-runtime.md#k15) | 身份、裁决和隔离缺一不可 |
-| 管好模型密钥和费用 | [K06](P04-runtime.md#k06)、[K11](P04-runtime.md#k11) | 密钥离开应用，用量可以对账 |
+先找到自己的场景，再看状态。
 
-按场景选择产品，见 [19 场景拆解与产品映射](../chapters/19-scenario-tooling.md)第 10 节的矩阵。按阶段建设，见同一章第 11 节。
+| 状态 | 含义 |
+|---|---|
+| 可以试点部署 | 仓库中有部署文件和启动步骤。不表示在真实的企业中验证过 |
+| 只有检查或库 | 命令可以运行，但是没有部署目录。常驻运行、备份和升级要自己安排 |
+| 没有答案 | 没有工具能做到。方案最多给出管理要求 |
+
+"局限"一栏链接到产品小节，已知的不足写在那里的"局限"一行。
+
+| 场景 | 用哪些工具 | 现在的状态 | 部署 | 局限 |
+|---|---|---|---|---|
+| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`、`model-gateway`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/ai-gateway` | [模型网关](P04-runtime.md#k06)、[护栏](P04-runtime.md#k08)、[身份与短期凭证](P04-runtime.md#k12) |
+| 管住 Agent 能用哪些工具和 API，危险操作由人批准 | `tool-gateway`、`nonhuman-identity`、`credential-proxy` | 可以试点部署 | `tools/deploy/pilot` | [策略网关](P04-runtime.md#k07)、[身份与短期凭证](P04-runtime.md#k12)、[出站控制与终端检测](P04-runtime.md#k15) |
+| 员工和 CI 只从公司的代理安装 npm 包 | `component-trust`，加上开源的 Verdaccio | 可以试点部署 | `tools/deploy/package-proxy` | [AI 组件准入扫描器](P03-supply-chain.md#k03) |
+| 盘点员工电脑上的 AI，查出受影响的人和设备 | `endpoint-inventory`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/jamf` | [影子 AI 发现](P01-governance-people.md#k02)、[AI 资产与准入平台](P01-governance-people.md#k01) |
+| 让编码 Agent 遵守公司的规范和设置 | `development-review`、`configuration-checks` | 可以试点部署 | `tools/deploy/jamf` | [研发 Agent 基线管理](P05-posture.md#k13) |
+| 审计每个合并请求的代码 | `development-review` | 可以试点部署 | `tools/deploy/compose.yaml` | [AI 审计工作台](P02-development.md#k20) |
+| 用诱饵发现入侵者 | `intrusion-decoys`、`incident-response` | 可以试点部署 | `tools/deploy/intrusion-decoys` | [入侵诱饵](P06-detect-respond.md#k34) |
+| 建公司内部的 Skill、MCP 和插件市场 | `component-trust` | 只有检查或库 | 没有部署目录 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) |
+| 安装之前扫描 Skill、MCP 和插件 | `component-trust`、`coding-agent-hooks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/deploy/github-component-scan.yml`、`tools/deploy/gitlab-component-scan.yml` | [AI 组件准入扫描器](P03-supply-chain.md#k03) |
+| 保管模型密钥，应用不直接持有它 | `credential-management`、`model-gateway` | 只有检查或库 | 没有部署目录 | [密钥管理与密钥扫描](P04-runtime.md#k11)、[模型网关](P04-runtime.md#k06) |
+| 查出哪些外部 AI 应用能读员工的邮箱和网盘 | `nonhuman-identity` | 只有检查或库 | 没有部署目录 | [身份与短期凭证](P04-runtime.md#k12) |
+| 检查仓库、部署文件和 Agent 的运行环境 | `configuration-checks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/ci/github-configuration-checks.yml`、`tools/ci/gitlab-configuration-checks.yml` | [AI 部署与行为基线检查](P05-posture.md#k26)、[云端研发环境检查](P05-posture.md#k32)、[Agent 运行环境体检](P05-posture.md#k31) |
+| 在隔离环境中运行 Agent 和不可信的程序 | `execution-isolation` | 只有检查或库 | 没有部署目录 | [一次性沙箱](P04-runtime.md#k14)、[出站控制与终端检测](P04-runtime.md#k15) |
+| 发现攻击，停下出事的 Agent | `incident-response` | 只有检查或库 | 没有部署目录 | [AI 遥测与 SIEM 检测](P06-detect-respond.md#k16)、[止损编排](P06-detect-respond.md#k17) |
+| 限制办公软件自带的 AI 和 AI 会议机器人 | 没有 | 没有答案 | 没有 | 来源：[第 19 章](../chapters/19-scenario-tooling.md) 4.1 节的两个子场景。能用的管理办法见[第 04 章](../chapters/04-employee-ai-assistants.md) |
+| 让 AI 查询数据库时，每个人只得到自己有权看的数据 | 没有 | 没有答案 | 没有 | 来源：`docs/research/gap-analysis-2026-12-26.md` 第 4 节的"智能问数、数据 Agent" |
+
+- 想在一小时内看到结果，先用"检查仓库、部署文件和 Agent 的运行环境"。它只读，不需要部署服务。
+- 要上线一个能操作系统的 Agent，身份、裁决和隔离缺一不可。所以表中"管住 Agent"和"隔离环境"两行要一起用。
+- 诱饵只能发现入侵。防止入侵要先做六件基础工作，其中两件在本方案中没有对应的控制，见[第 19 章](../chapters/19-scenario-tooling.md) 8.1 节。
+- 每个部署目录需要准备什么，见仓库的 `tools/deploy/README.md`。
+
+本表决定一个场景用哪些工具、现在到什么状态。[第 19 章](../chapters/19-scenario-tooling.md)第 10 节的矩阵决定哪类业务在什么条件下需要哪个组件。建设的先后见同一章第 11 节。
 
 ## 5. 快速开始
 
