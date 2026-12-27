@@ -62,7 +62,7 @@ about('恢复文件：git checkout HEAD -- <路径>。确实要删除时，同�
   const lost = (f, who) => expect(here(f), `缺少 ${f}。需要它的是：${who}`);
   // The scripts load each other: read from the code, so nobody keeps this list by hand
   for (const f of readdirSync(join(HB, 'tools')).filter(f => f.endsWith('.mjs') && f !== 'check.selftest.mjs')) for (const m of read(join(HB, 'tools', f)).matchAll(/\b(?:from|import|load)\s*\(?\s*'\.\/([^']+)'/g)) lost(`handbook/tools/${m[1]}`, `handbook/tools/${f}`);
-  for (const [f, who] of [['README.md', '目录和组件数量的检查'], ['handbook/README.md', '章节目录、结构图和网页首页'], ['handbook/docs/WRITING-GUIDE.md', '网页的写作指南'], ['tools/README.md', '命令表'], ['docs/research/README.md', '调研目录'], ['docs/research/components.md', '产品目录与调研报告的比较'],
+  for (const [f, who] of [['README.md', '目录和组件数量的检查'], ['handbook/README.md', '章节目录、结构图和网页首页'], ['handbook/docs/WRITING-GUIDE.md', '网页的写作指南'], ['tools/README.md', '命令表'], ['tools/MIGRATION.md', '旧命令的对照'], ['docs/research/README.md', '调研目录'], ['docs/research/components.md', '产品目录与调研报告的比较'],
     ['handbook/radar/items.json', '研究动态页和各章的"最新动态"'], ['handbook/tools/build.mjs', '构建网页'], ['handbook/tools/shell-head.html', '构建网页'], ['handbook/tools/shell-tail.html', '构建网页'], ['handbook/tools/package.json', '网页指纹'], ['handbook/tools/package-lock.json', '网页指纹和 npm ci'],
     ['handbook/interactive/index.html', '交互工具的卡片'], ['handbook/interactive/assets/common.css', '构建交互工具'], ['handbook/interactive/assets/chapter-links.js', '交互工具的章节链接'],
     ['tools/tests/claims.json', '"完全做到的控制"的守卫测试'], ['tools/tests/scoping_samples.json', '定级工具、K24 和 K01 的比较'], ['tools/pyproject.toml', '命令的比较'], ['tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py', '决策矩阵的比较'], ['tools/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml', '检测用例的比较'],
@@ -222,9 +222,9 @@ expect(components.length === K.length, 'P00 的产品目录有读不出命令的
 for (const [k, , cs] of components) expect(cs.length, `P00 没有写 ${k} 的命令`, () => near(pageOf('P00'), `| ${k} |`));
 for (const c of entries) expect(!components.some(([, , cs]) => cs.includes(c)), `命令 ${c} 既是组件的命令，又是公共入口`, () => near(pageOf('P00'), `| \`${c}\` |`));
 expect(new Set(entries).size === entries.length, 'P00 的公共入口有重复的命令', () => near(pageOf('P00'), `| \`${entries.find((c, i) => entries.indexOf(c) !== i)}\` |`));
-// The old commands of `adss` stand only in tools/migration.json and in the section of tools/README.md that is made from it
+// The old commands of `adss` stand only in tools/migration.json and in tools/MIGRATION.md, which is made from it
 about('改 tools/migration.json，再运行 node sync.mjs。左边是旧的名称或位置，右边是现在的');
-const OLD = moved(TOOLS), TR = join(ROOT, 'tools/README.md'), oldAt = c => near(join(ROOT, MOVED), `"${c}": `);
+const OLD = moved(TOOLS), oldAt = c => near(join(ROOT, MOVED), `"${c}": `);
 need(OLD.commands, 40, '迁移表中的命令', MOVED), need(OLD.files, 80, '迁移表中的模块和文件', MOVED);
 for (const [a, b] of OLD.commands) expect(inCli.has(b), `旧命令 adss ${a} 改为 ${b}，但没有工具登记它`, () => oldAt(a));
 for (const [a, b] of OLD.actions) expect([...inCli.keys()].some(c => b.startsWith(`${c} `)), `旧命令 adss ${a} 改为 ${b}，但没有工具登记它`, () => oldAt(a));
@@ -233,13 +233,12 @@ for (const [a, b] of OLD.files) {
   expect(existsSync(join(TOOLS, b)), `迁移表的新位置 ${b} 不存在`, () => oldAt(a));
 }
 for (const x of (() => { const s = read(join(ROOT, MOVED)); return [...s.matchAll(/^ {2}"([^"]+)": /gm)].map(m => m[1]).filter((k, i, all) => all.indexOf(k) !== i); })()) expect(false, `迁移表把 ${x} 写了两次`, () => oldAt(x));
-about('改成新命令：对照 tools/README.md 的"从旧命令迁移"');
+about('改成新命令：对照 tools/MIGRATION.md');
 {
   // "由 adss … 生成" stands in files that older versions wrote, see tools/tests/contracts/stored_names.json
   const form = new RegExp(`(?<![\\w./:-]|由 )adss["'\\s,]+(${OLD.commands.map(([a]) => a).sort((x, y) => y.length - x.length).join('|')})(?![\\w-])|src/adss\\b|tools/src/`, 'g');
-  for (const f of present.filter(f => /\.(md|ya?ml|json|toml|sh|html|css|js|mjs|py|txt|example)$|Dockerfile$/.test(f) && !/^(CLAUDE\.md$|handbook\/dist\/|handbook\/tools\/check\.|docs\/GOAL\.md$|tools\/(tests|samples)\/|tools\/migration\.json$|tools\/packages\/[\w-]+\/tests\/)/.test(f))) {
-    const s = read(join(ROOT, f)), clean = f === 'tools/README.md' ? s.replace(/^## 从旧命令迁移\n[\s\S]*?(?=^## )/m, x => x.replace(/[^\n]/g, ' ')) : s;
-    for (const m of clean.matchAll(form)) expect(false, `${f} 还写着旧的命令或路径：${m[0].replace(/\s+/g, ' ')}`, () => at(join(ROOT, f), m.index));
+  for (const f of present.filter(f => /\.(md|ya?ml|json|toml|sh|html|css|js|mjs|py|txt|example)$|Dockerfile$/.test(f) && !/^(CLAUDE\.md$|handbook\/dist\/|handbook\/tools\/check\.|docs\/GOAL\.md$|tools\/(tests|samples)\/|tools\/migration\.json$|tools\/MIGRATION\.md$|tools\/packages\/[\w-]+\/tests\/)/.test(f))) {
+    for (const m of read(join(ROOT, f)).matchAll(form)) expect(false, `${f} 还写着旧的命令或路径：${m[0].replace(/\s+/g, ' ')}`, () => at(join(ROOT, f), m.index));
   }
 }
 const sectionAt = v => { const [k, c] = v.split(' '), x = sections.find(s => s[0] === k); if (!x) return ''; const from = read(x[2]).indexOf(x[1]), i = x[1].indexOf(`[${c}]`); return at(x[2], from + Math.max(i, 0)); };
@@ -852,7 +851,7 @@ about('写成"R3 按矩阵人工确认或拒绝"，或者写明是 T0–T2 触�
 {
   const ACT = '人工(?:确认|批准)(?!率|或(?:被|直接)?拒绝)', R3 = 'R3 ?(?:操作|调用|工具|动作)?';
   const every = new RegExp(`${R3}[^。；，|\\n]{0,8}(?:一律|全部|强制|都|均|必须|始终|仍然|总是)[^。；|\\n]{0,10}${ACT}|(?:所有|全部|任何|每个|凡是)(?:的)? ?R3[^。；|\\n]{0,12}${ACT}|R3 ?(?:操作|调用)${ACT}`, 'g');
-  for (const f of present.filter(f => /^(README\.md|tools\/README\.md|docs\/.*\.md|handbook\/(?!dist\/|tools\/).*\.(md|html))$/.test(f)))
+  for (const f of present.filter(f => /^(README\.md|tools\/(?:packages\/[\w-]+\/)?(?:README|MIGRATION|CHANGES)\.md|docs\/.*\.md|handbook\/(?!dist\/|tools\/).*\.(md|html))$/.test(f)))
     for (const l of read(join(ROOT, f)).split('\n')) for (const m of l.matchAll(every))
       expect(/T0[^。；|]{0,12}$/.test(l.slice(0, m.index)), `${f} 写了"${m[0]}"。矩阵拒绝 T3、T4 触发的 R3，写成"R3 按矩阵人工确认或拒绝"`, () => near(join(ROOT, f), l));
 }

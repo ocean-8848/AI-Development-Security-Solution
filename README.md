@@ -77,7 +77,9 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
 | `tools/packages/` | 22 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md)。`endpoint-inventory` 另有[自己的说明](tools/packages/endpoint-inventory/README.md) | 源文件 |
 | `tools/frameworks/` | 各工具共用的部分，没有命令：命令行和状态库、规则和策略、停止状态、人员和批准、会话记录、测试支持 | 源文件 |
-| `tools/migration.json` | 旧命令和旧文件的对照。`tools/README.md` 的迁移表由它生成 | 源文件 |
+| `tools/migration.json` | 旧命令和旧文件的对照 | 源文件 |
+| [`tools/MIGRATION.md`](tools/MIGRATION.md) | 怎样从旧命令 `adss` 升级，以及旧名和新名的对照表 | 源文件，有生成的部分：对照表来自 `tools/migration.json` |
+| [`tools/CHANGES.md`](tools/CHANGES.md) | 会影响现有部署的变化：谁受影响，怎样改 | 源文件 |
 | `tools/bench/` | 两个基准：组件扫描和仓库检查。含清单、标注、脚本和结果，下载的缓存不提交 | 源文件 |
 | `tools/tests/` | 跨工具的测试：集成、契约和架构。单个工具的测试在它自己的目录中 | 源文件 |
 | `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置 | 源文件 |
