@@ -7,7 +7,7 @@ from collections.abc import Iterable
 
 from inspection_runtime.data_types import printable
 from . import asset_intake, training_data
-from .name_comparison import compare, names_nobody, words
+from .name_comparison import LONGEST, compare, names_nobody, words
 
 FIELDS = (("supplier", "供应商"), ("sub_processors", "子处理者"))
 MOST = 1000  # entries of one list that are compared; no real card has so many
@@ -47,9 +47,18 @@ def _own(a: dict, asked: Iterable[str]) -> tuple[str, list[str]]:
         if names is None or key == "supplier" and not names:
             note("unknown", f"{label}没有填写或看不懂（{key}）")
     # A service bought from a reseller names its maker only here. That is no statement about the supplier, so a person decides
-    for label, text in (("资产名称", a["name"]), ("来源", card.get("source") if a["type"] == "dataset" else None)):
+    texts = [("资产名称", a["name"])]
+    if a["type"] == "dataset":
+        source = card.get("source")
+        # Only one plain text answers the question. Another form is unknown, and what can be read in a list still counts
+        if names_nobody(source):
+            note("unknown", "来源没有填写或看不懂（source）")
+        texts += [("来源", x) for x in (source[:MOST] if isinstance(source, list) else [source])]
+    for label, text in texts:
         if isinstance(text, str) and any(compare(text, q) for q in asked):
-            note("similar", f"{label} {printable(text, 100)}")
+            # A long description is similar to every name, so the reader is told that this is no hit
+            long = f"（超过 {LONGEST} 个字符，程序没有比较）" if len("".join(words(text))) > LONGEST else ""
+            note("similar", f"{label} {printable(text, 100)}{long}")
     return result, why
 
 

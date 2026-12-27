@@ -175,3 +175,23 @@ def test_a_list_too_long_to_compare_goes_to_a_person_and_is_no_pass():
     got = impact("Example Cloud")
     assert [got[n][0] for n in "abc"] == ["unknown", "affected", "not_named"] and "1000" in got["a"][1]
     assert time.process_time() - start < 15
+
+
+@pytest.mark.parametrize("source,result", [(["OpenAI", "内部日志"], "similar"), (["内部日志"], "unknown"), ([], "unknown"), (None, "unknown"), ({"from": "OpenAI"}, "unknown"), (7, "unknown"), ("", "unknown"), ("待定", "unknown"),
+                                           ("见合同", "unknown"), (["内部日志"] * 1000 + ["OpenAI"], "unknown"), ("内部日志", "not_named")])
+def test_a_data_set_whose_source_is_not_one_plain_text_is_not_filled_in(person, source, result):
+    card("a", type="dataset", source=source, supplier="Contoso Reseller", sub_processors=[])
+    got = impact("OpenAI")["a"]
+    assert got[0] == result and ("来源没有填写或看不懂（source）" in got[1]) == (result != "not_named")
+    assert ask(person, "OpenAI")[0] == int(result != "not_named")
+
+
+def test_a_data_set_without_a_source_is_unknown_and_other_assets_need_none():
+    card("a", type="dataset", supplier="Contoso Reseller", sub_processors=[]), card("b", supplier="Contoso Reseller", sub_processors=[])
+    assert {k: v[0] for k, v in impact("OpenAI").items()} == {"a": "unknown", "b": "not_named"}
+
+
+def test_a_source_too_long_to_compare_says_so():
+    card("a", type="dataset", source="内部客服日志" * 60, supplier="Own team", sub_processors=[])
+    result, why = impact("OpenAI")["a"]
+    assert result == "similar" and "超过 300 个字符" in why

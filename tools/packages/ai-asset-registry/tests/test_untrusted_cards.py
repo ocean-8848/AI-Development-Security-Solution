@@ -89,3 +89,11 @@ def test_required_checks_that_are_no_list_are_refused_before_anything_is_stored(
     with pytest.raises(asset_intake.AssetError, match="required_checks"):
         asset_intake.change(aid, required_checks=value)
     assert asset_intake.get(aid)["card"]["required_checks"] == ["ci"]
+
+
+def test_the_name_and_the_source_that_match_a_supplier_are_printed_filtered(person):
+    asset_intake.add({**CARD, "name": "Acme " + FORGED})
+    asset_intake.add({**CARD, "type": "dataset", "name": "one", "source": "Acme " + FORGED})
+    asset_intake.add({**CARD, "type": "dataset", "name": "two", "source": ["Acme " + FORGED]})
+    out = clean(person("ai-asset-registry", "supplier-impact", "Acme")[1])
+    assert out.count("来源 Acme a\\u{1b}") == 2 and "资产名称 Acme a\\u{1b}" in out
