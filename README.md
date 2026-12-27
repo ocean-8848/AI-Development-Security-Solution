@@ -11,28 +11,33 @@
 
 ## 从哪里开始
 
-- **最近 7 天的新攻击和新防守**：网页版的"研究动态"页，数据在 [`handbook/radar/items.json`](handbook/radar/items.json)。每条写明现有控制能否应对。
+有具体的场景时，从这张表开始：
 
-- **行业专项 01**：[金融与交易 Agent 安全](handbook/industries/I01-financial-agents.md) · [T04 专项验收及对账单](handbook/templates/T04-financial-review.md) · [金融 Agent 安全评估中心](handbook/interactive/financial-review.html)。
-- **交易和支付 Agent**：[八类场景与协议对照](docs/research/agent-payments.md) · [离线预算演练](tools/examples/payment_drill.py) · [第 08 章 6.5–6.6 节](handbook/chapters/08-ai-business-decisions.md)。
+| 场景 | 工具 | 部署位置 | 说明 |
+|---|---|---|---|
+| 建公司内部的 Skill、MCP 和插件市场 | `component-trust` | 没有部署目录 | [内部制品仓库](handbook/products/P03-supply-chain.md#k04) |
+| 安装之前扫描 Skill、MCP 和插件 | `component-trust` | 没有部署目录。有[流水线模板](tools/deploy/README.md#流水线模板和脚本) | [组件扫描器](handbook/products/P03-supply-chain.md#k03) |
+| 保管模型密钥 | `credential-management` | 没有部署目录 | [密钥管理](handbook/products/P04-runtime.md#k11) |
+| 员工经一个 AI 网关使用模型 | LiteLLM 加 `content-protection`、`nonhuman-identity` | [`tools/deploy/ai-gateway`](tools/deploy/ai-gateway/README.md) | [模型网关](handbook/products/P04-runtime.md#k06) |
+| 员工和 CI 只从公司的代理安装 npm 包 | Verdaccio 加 `component-trust` | [`tools/deploy/package-proxy`](tools/deploy/package-proxy/README.md) | [组件扫描器](handbook/products/P03-supply-chain.md#k03) |
+| 盘点员工电脑上的 AI | `endpoint-inventory` | [`tools/deploy/jamf`](tools/deploy/jamf/README.md) | [影子 AI 发现](handbook/products/P01-governance-people.md#k02) |
+| 用 AI 审计合并请求的代码 | `development-review` | [`tools/deploy/compose.yaml`](tools/README.md#合并请求审计) | [审计工作台](handbook/products/P02-development.md#k20) |
+| 管住 Agent 能用哪些工具 | `tool-gateway` | [`tools/deploy/pilot`](tools/deploy/pilot/README.md) | [策略网关](handbook/products/P04-runtime.md#k07) |
+| 用诱饵发现入侵者 | `intrusion-decoys` | [`tools/deploy/intrusion-decoys`](tools/deploy/intrusion-decoys/README.md) | [入侵诱饵](handbook/products/P06-detect-respond.md#k34) |
+| 停下出事的 Agent | `incident-response` | 没有部署目录 | [止损编排](handbook/products/P06-detect-respond.md#k17) |
 
-- **向个人或企业交付 Agent**：[第 20 章第 6.5 节](handbook/chapters/20-product-lifecycle.md)从员工电脑讲到客户退出；用 [T01 第 14.1 节](handbook/templates/T01-ai-system-intake-review.md)记录分环境验收结果。
+这里只列常见的场景。全部场景、现在的状态和局限见[产品总览](handbook/products/P00-overview.md)第 4 节。各部署目录要准备什么，见 [`tools/deploy/README.md`](tools/deploy/README.md)。
 
-- **macOS 本机盘点**：在 `tools/` 运行 `ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console`。打开终端打印的本地地址。
-- **企业 AI 终端盘点**：[产品需求与试点验收](docs/agent-security.md) · [12 个场景的覆盖情况](docs/research/scenario-coverage.md) · [Axivow 源码对照](docs/research/axivow.md)。在 `tools/` 运行 `uv run endpoint-inventory fleet examples/fleet.json`。样本有待复核项，预期退出码为 1。
-
-- **保护 AI**：从[业务方案和三个上线案例](handbook/chapters/19-scenario-tooling.md)选一个场景，再用[基线验收表](handbook/chapters/17-audit-checklist-maturity.md)第 3.4 节抽查。
-- **用 AI 做安全**：从[试点评估](handbook/chapters/22-ai-for-security.md)比较人工与辅助流程的质量和成本。
-- **审批投入**：看[实施路线图](handbook/chapters/18-implementation-roadmap.md)第 1 节，确定范围、预算和停止条件。
+没有具体的场景时：
 
 | 你想 | 先看 | 用时（估计） |
 |---|---|---|
 | 知道这件事和我有什么关系 | [方案总览](handbook/README.md)第 1 节和第 5 节 | 10 分钟 |
+| 审批投入：范围、预算和停止条件 | [第 18 章](handbook/chapters/18-implementation-roadmap.md)第 1 节 | 10 分钟 |
 | 看要治理哪些层面，有没有遗漏 | [第 01 章](handbook/chapters/01-landscape-threat-model.md)第 2 节；下载后打开[分层治理地图](handbook/interactive/governance-map.html) | 15 分钟 |
 | 在一个小团队里马上行动 | [第 18 章](handbook/chapters/18-implementation-roadmap.md) 2.3 节：首周五件事 | 15 分钟 |
 | 给一个 AI 场景定级，并拿到控制清单 | 下载仓库后在浏览器打开 [定级工具](handbook/interactive/scenario-scoping.html) | 10 分钟 |
-| 让 AI 按公司的规范写代码 | [第 05 章](handbook/chapters/05-ai-assisted-development.md) 6.6 节；工具是 `development-review coding-standard` | 10 分钟 |
-| 在每个合并请求上自动审计代码 | [第 25 章](handbook/chapters/25-ai-for-code-security.md) 3.9 节；工具是 `development-review merge-request` | 10 分钟 |
+| 知道最近 7 天的新攻击和新防守 | 网页版的"研究动态"页，数据在 [`handbook/radar/items.json`](handbook/radar/items.json) | 5 分钟 |
 | 看产品运行 | 下面的命令 | 5 分钟 |
 | 修改方案或代码 | [CLAUDE.md](CLAUDE.md)：每个事实在哪里改、怎样检查 | 10 分钟 |
 
@@ -40,7 +45,7 @@
 cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 ```
 
-不需要读完全部章节。先读第 01 章的分级，再读自己场景的那一章。
+不需要读完全部章节。先读第 01 章的分级，再读自己场景的那一章。交付 Agent、金融 Agent、验收和用 AI 做安全的入口，见[方案总览](handbook/README.md)第 1 节和第 3 节。
 
 ## 目录
 
@@ -81,7 +86,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `tools/hooks/` | Claude Code 和 Codex 的 Hook 配置 | 源文件 |
 | `tools/.claude-plugin/`、`tools/.codex-plugin/` | 两种客户端的插件声明 | 源文件 |
 | `tools/ci/` | 给业务项目用的 GitLab 流水线示例，逐个工具的隔离检查 `check_isolation.py`，以及把测试分成几份的 `test_shares.py`。本仓库自己的 CI 在 `.github/workflows/` | 源文件 |
-| `tools/deploy/` | 部署合并请求审计服务、AI 网关和 npm 包代理，在员工电脑上安装规范，以及组件扫描的流水线模板 | 源文件 |
+| [`tools/deploy/`](tools/deploy/README.md) | 部署文件和步骤：AI 网关、Agent 工具网关的试点、npm 包代理、入侵诱饵和合并请求审计，用 Jamf 下发到员工电脑，以及组件扫描的流水线模板。目录见其中的 `tools/deploy/README.md` | 源文件 |
 
 修改后运行：
 
