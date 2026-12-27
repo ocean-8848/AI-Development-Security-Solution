@@ -10,8 +10,8 @@
 
 ```bash
 uv venv
+source .venv/bin/activate      # 先激活，才不会装进别的 Python 环境；以后在这个终端中直接写 endpoint-inventory
 uv pip install ./packages/endpoint-inventory
-source .venv/bin/activate      # 在这个终端中直接写 endpoint-inventory
 ```
 
 已经用 `uv sync` 装齐全部工具时，不做这一步，在下面的命令前加 `uv run`。
@@ -28,10 +28,10 @@ uv pip install "./packages/endpoint-inventory[registry,scanner]"      # 核对�
 ## 第一条命令
 
 ```bash
-endpoint-inventory fleet examples/fleet.json      # 预期退出码 1：样本中有要由人看的项目
+endpoint-inventory fleet examples/fleet.json
 ```
 
-样本是自造的四台设备。输出的 `impact` 写明 `mcp:docs@1` 在 D01 和 D02 上，`unknown` 列出需要补查的 D02、D03 和 D04。这条命令不保存结果。字段和验收剧本见 [K02 离线批次](../../../docs/agent-security.md#可运行范围k02-离线批次)。
+预期退出码是 1，因为样本中有要由人看的项目。样本是自造的四台设备。输出的 `impact` 写明 `mcp:docs@1` 在 D01 和 D02 上，`unknown` 列出需要补查的 D02、D03 和 D04。这条命令不保存结果。字段和验收剧本见 [K02 离线批次](../../../docs/agent-security.md#可运行范围k02-离线批次)。
 
 ## 常用任务
 
@@ -47,9 +47,21 @@ endpoint-inventory collector-package --out endpoint-collector.pyz               
 endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>            # 下发之前登记采集器
 endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
 sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>      # 在员工的 Mac 上，由 MDM 运行
+endpoint-inventory expected-devices <CSV> --by <管理员>                               # 导入设备总表，作为覆盖率的总数
 endpoint-inventory approved-standard <规范目录> --by <管理员>                         # 批准一个版本的编码规范，用来判断设备上的是不是最新
 endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果；查询在 examples/fleetdm-queries.sql
 ```
+
+`<规范目录>` 由另一个工具的 `development-review coding-standard compile …` 生成，见[安全编码规范](../../README.md#安全编码规范)。
+
+### 从日志中找 AI 服务
+
+```bash
+endpoint-inventory report <代理日志>      # 访问了哪些 AI 服务，几个人，上传了多少
+endpoint-inventory blocklist              # 未批准服务的域名清单，供代理阻断
+```
+
+能读哪些日志，见[产品 K02](../../../handbook/products/P01-governance-people.md#k02)。
 
 ### 每天检查
 
@@ -68,7 +80,7 @@ endpoint-inventory reconcile --gateway https://ai-gw.example.com  # 设备上的
 endpoint-inventory affected npm:postmark-mcp@1.0.16                                   # 几台有它，几台不知道；加 --names --by <安全人员> 列出是谁
 endpoint-inventory contacts <CSV> --by <管理员>                                       # 人员代号对应的邮箱或工单受理人
 endpoint-inventory removal start "npm:postmark-mcp@<1.0.17" --by <安全人员>           # 开始一次处置，得到编号
-endpoint-inventory removal notify <处置编号> --by <安全人员>                          # 通知每个人
+endpoint-inventory removal notify <处置编号> --by <安全人员>                          # 通知每个人；没有配置结果出口时只输出清单，不送出
 endpoint-inventory removal show <处置编号>                                            # 进度
 endpoint-inventory removal mark <处置编号> places-checked <设备编号> --by <安全人员>  # 已由人检查这台设备的其他位置
 endpoint-inventory removal export <处置编号> --by <安全人员> --out <文件>             # 导出还没有完成的设备
@@ -76,13 +88,17 @@ endpoint-inventory removal export <处置编号> --by <安全人员> --out <文�
 
 ### 只看一台 Mac
 
-`endpoint-inventory local --console` 盘点本机并打开控制台。范围和可选的检查见 [macOS 本机盘点](../../../docs/agent-security.md#macos-本机盘点)。
+```bash
+ADSS_HOME="$HOME/.adss-mac" endpoint-inventory local --console
+```
+
+它盘点本机并打开控制台，结果放在单独的状态目录中。范围和可选的检查见 [macOS 本机盘点](../../../docs/agent-security.md#macos-本机盘点)。
 
 其他子命令用 `endpoint-inventory --help` 查看。
 
 ## 状态保存在哪里
 
-状态目录是变量 `ADSS_HOME` 指定的目录，没有设置时是 `~/.adss`。`adss.db` 保存盘点结果、设备和处置，`audit.jsonl` 是审计日志。其他工具使用同一个目录。试用时把 `ADSS_HOME` 设为一个新目录，看完删除它。
+状态目录是变量 `ADSS_HOME` 指定的目录，没有设置时是 `~/.adss`。`adss.db` 保存盘点结果、设备和处置，`audit.jsonl` 是审计日志，`keys/master.key` 是主密钥，设备凭证由它推导。目录中有密钥，不要共享。备份时，`adss.db` 和 `keys/master.key` 一起备份；主密钥也可以由变量 `ADSS_MASTER_KEY` 提供。其他工具使用同一个目录。试用时把 `ADSS_HOME` 设为一个新目录，看完删除它。
 
 ## 不能做什么
 
