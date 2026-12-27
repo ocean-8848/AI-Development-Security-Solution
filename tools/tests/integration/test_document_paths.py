@@ -8,7 +8,7 @@ from tool_testing.places import TOOLS
 
 ROOT = TOOLS.parent
 # The page, and the folders from which its paths count, as it says itself
-PAGES = {**{p: ("tools", "") for p in ("tools/README.md", "tools/MIGRATION.md", "tools/CHANGES.md", "docs/agent-security.md")},
+PAGES = {**{p: ("tools", "") for p in ("tools/README.md", "docs/agent-security.md")},
          **{p.relative_to(ROOT).as_posix(): ("tools",) for p in sorted((TOOLS / "packages").glob("*/README.md"))},
          **{p.relative_to(ROOT).as_posix(): ("tools",) for p in sorted((TOOLS / "deploy").rglob("*.md"))},
          "tools/deploy/ai-gateway/README.md": ("tools", "tools/deploy/ai-gateway")}  # its steps begin with cd to that folder
@@ -19,7 +19,6 @@ FILE = re.compile(r"(?<![\w/.~<>{}@$*%-])((?:\.{1,2}/)*[\w.-]+(?:/[\w.-]+)*\.(?:
 
 def names(text: str) -> tuple[set[str], set[str]]:
     """(paths of files of this repository, targets of links). Written by a command (out/…), kept on another computer (/Library/…) or named by a person (<…>) is not one of them."""
-    text = re.sub(r"^\| `[^`]+` \|(?= `[^`]+` \|$)", "|", text, flags=re.M)  # the old name in a row "old | new"
     links = {x for x in re.findall(r"\]\(([^)#\s]+)", text) if "://" not in x and not x.startswith("mailto:")}
     text = re.sub(r"\[[^\]\n]*\]\([^)\n]*\)", "", text)
     code = re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", text, flags=re.S)) + [line for block in re.findall(r"```\w*\n(.*?)```", text, re.S) for line in block.splitlines()]
@@ -39,7 +38,7 @@ def test_every_file_that_a_page_names_is_there(page):
 
 
 def test_the_pages_name_files():
-    assert all(len(names((ROOT / p).read_text("utf-8"))[0]) > 5 for p in ("tools/README.md", "tools/MIGRATION.md", "tools/deploy/jamf/README.md"))
+    assert all(len(names((ROOT / p).read_text("utf-8"))[0]) > 5 for p in ("tools/README.md", "tools/deploy/jamf/README.md"))
 
 
 @pytest.mark.parametrize("bad", ["`../install-collector.sh`", "`deploy/jamf/install-collector.sh`", "`run-collector.sh`", "[x](../nothing.md)", "```bash\ncp deploy/nothing.sh out/\n```"])
@@ -48,7 +47,6 @@ def test_a_wrong_path_is_found(bad):
     assert not missing("tools/deploy/jamf/README.md", "`deploy/install-collector.sh`, `out/x.sh`, [x](../../README.md)", ("tools",))
 
 
-def test_a_wrong_path_is_found_in_the_guide_of_a_tool_and_in_the_table_of_the_old_names():
-    assert missing("tools/MIGRATION.md", "| `src/old.py` | `packages/gone/src/new.py` |\n", PAGES["tools/MIGRATION.md"]) == ["packages/gone/src/new.py"]
+def test_a_wrong_path_is_found_in_the_guide_of_a_tool():
     page = "tools/packages/endpoint-inventory/README.md"
     assert missing(page, "```bash\nx fleet examples/gone.json\n```\n[x](../../GONE.md)\n", PAGES[page]) == ["examples/gone.json", "../../GONE.md"]

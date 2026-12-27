@@ -1,10 +1,9 @@
 # ADSS 工具 MVP
 
-《AI研发安全方案与产品》全部 34 个组件的可运行版本，分成 22 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。旧命令 `adss` 已经去掉，见[从旧命令迁移](MIGRATION.md)。
+《AI研发安全方案与产品》全部 34 个组件的可运行版本，分成 22 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。
 
 - 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
 - 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
-- 升级已有的部署之前：[会影响现有部署的变化](CHANGES.md)
 - 测试结果和公共局限：[P08](../handbook/products/P08-verification.md)
 - 参考产品：[调研资料](../docs/research/README.md)
 - 每个目录放什么：[仓库地图](../README.md#目录)
@@ -28,14 +27,14 @@ uv run ai-asset-registry record-check AI-AGT-0001 scan demo-state/scan.json     
 uv run ai-asset-registry show AI-AGT-0001                                                 # 卡片、定级和检查结果
 ```
 
-第 4 行和第 5 行要在终端中输入口令，不能放进脚本。登录只在一条命令中有效，见[登录、退出和忘记口令](#登录退出和忘记口令)。看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多，所以最好的结果是"需要人看"（退出码 1）。脚本只想拦住"拒绝"时，加 `--fail-on reject`。
+第 4 行和第 5 行要在终端中输入口令，不能放进脚本。登录只在一条命令中有效，见[登录、退出和忘记口令](#登录退出和忘记口令)。看完关闭这个终端（`ADSS_HOME` 只在其中有效），再删除 `demo-state`。`--llm off` 只用规则，漏掉的内容比使用大模型时多，所以最好的结果是"需要人看"（退出码 1）。脚本只想拦住"拒绝"时，加 `--fail-on reject`。同样的原因，加了 `--llm off` 以后，`component-trust install …` 还要加 `--accept-risk` 并由本人在终端中确认，`tool-gateway policy pin …` 也要本人确认。
 
 ## 安装
 
 | 需要 | 在 `tools/` 目录运行 |
 |---|---|
 | 全部工具 | `uv sync`，再用 `uv run <工具> …` |
-| 一个工具 | `uv venv`，再运行 `uv pip install ./packages/component-trust`。它需要的公共部分和必需的工具一起安装 |
+| 一个工具 | 依次运行 `uv venv`、`source .venv/bin/activate` 和 `uv pip install ./packages/component-trust`。先激活，才不会装进别的 Python 环境。它需要的公共部分和必需的工具一起安装 |
 | 一个工具和它可选的工具 | `uv pip install "./packages/component-trust[registry]"`。方括号中的名称见这个工具的 `pyproject.toml` |
 | 看已安装的工具 | `uv run python -m inspection_runtime.installed_tools` |
 
@@ -79,6 +78,10 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 ## 登录、退出和忘记口令
 
 命令写了 `--by <人员>` 时，本人在终端输入口令。
+
+- 开始、放行或改变一件事的步骤要本人登录。只写人员代号不能证明是本人。
+- 多数只让一件事停下来的步骤不用登录，日志记下操作系统账号，例如 `tool-gateway policy kill …`、`component-trust registry revoke …` 和 `credential-management disable …`。例外是 `component-trust package refuse …` 和 `endpoint-inventory revoke-device …`，它们要登录。
+- 人员目录为空时，有的命令可以不写 `--by`，但是要有人在终端前办理。
 
 | 问题 | 回答 |
 |---|---|
@@ -127,7 +130,8 @@ uv run reviewer-directory task-identity revoke nightly-devices --reason <原因>
 
 - 唯一的例外是 `coding-agent-hooks`：没有做完时也是 2。客户端只在 2 时阻断，返回 3 等于放行。
 - 报错写到标准错误，写明文件；YAML 语法错误还写明行和列。
-- 0.2.0 以前，参数不对时是 2，与"拒绝"分不开。
+- 检查命令读到空文件或空的标准输入时返回 3。目录中没有可以检查的内容时，写"没有内容可检查"并返回 0，这个结果不能用于 `ai-asset-registry record-check …`。
+- 两个提交之间没有改动时，`development-review changes …` 和 `development-review merge-request run …` 返回 3。先取到最新的目标分支。
 
 ## 把结果送到公司的系统
 
@@ -147,7 +151,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 - 地址指向本机、私有网络或云的元数据服务时，拒绝发送。连接前按解析结果再检查一次。接收端在公司内网时，把主机名写进 `internal_hosts`。
 - 不读进程的 `HTTPS_PROXY`、`ALL_PROXY` 等变量。公司要求走代理时，由管理员在出口配置中写 `proxy: http://主机名:端口`，代理在内网时把它的主机名也写进 `internal_hosts`。代理需要账号时现在不支持。
 - 每个出口最多暂存 5000 条或 200 MB。放不下的不保存，只计数。放不下、等了一天或被拒绝时，写告警事件（UC-38）。
-- Hook 的拒绝、询问、故障、申诉和看不清的动作放在结果的 `events` 中。没有设置 `RESULT_OUTLET` 时，这些事件只在本机；用 `coding-agent-hooks --status` 查看。
+- Hook 的拒绝、询问、故障、申诉和看不清的动作放在结果的 `events` 中。没有设置 `RESULT_OUTLET` 时，这些事件只在本机；用 `coding-agent-hooks --status` 查看。误报申诉的 `id` 是判定的编号加 `-D`。
 - 中心导入 Hook 的事件：接收端核对签名，把每份结果存成一行，再运行 `incident-response detection ingest <文件>`。`file` 出口写的文件也可以直接导入。
 - `incident-response detection run` 送出没有处理完的告警，对象写 `alerts`。内容只有告警编号、规则、等级和事件数，没有人名和原文；收到的人用编号查看详情。告警关闭后，下一次运行时通知接收端关闭。
 - 工单通过 Webhook 建立，模板在 `examples/tickets-gitlab-issue.yaml` 和 `examples/tickets-generic-json.yaml`。复查时不再发现，才关闭。

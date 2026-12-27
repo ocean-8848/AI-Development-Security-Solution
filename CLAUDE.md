@@ -28,7 +28,6 @@
 | 产品名称、做到的控制、风险和难点 | `handbook/products/P01`–`P06` 的产品小节 | 各章"落实控制的产品"、P00 目录 |
 | 模块对应哪个组件 | `tools/packages/*/src/` 和 `tools/frameworks/*/src/` 中模块第一行的 K 编号 | `tools/README.md` 的组件表 |
 | 工具的依赖和核心任务 | 各工具 `pyproject.toml` 的 `[tool.tool-map]` | `tools/README.md` 的工具表和依赖图；`tools/ci/check_isolation.py` 运行核心任务 |
-| 旧名和新名 | `tools/migration.json` | `tools/README.md` 的"从旧命令迁移" |
 | T、R、L、S 分级 | 第 01 章 4.2 节和第 5 节 | — |
 | 决策矩阵 | 第 07 章 4.0 节 | `tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py` 和交互工具由人同步，`check.mjs` 比较 |
 | 实物图和结构图的图标 | `handbook/tools/figures.mjs`、`objects.mjs` | `handbook/figures/*.svg`，禁止手工修改 |

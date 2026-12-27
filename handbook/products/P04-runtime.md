@@ -344,14 +344,14 @@ MVP 能做到：
 - 停用外部 Vault 的条目时，读取现在的版本和最多 20 个以前的版本，全部列为等待吊销。没有读到的写明，由人核对。
 - 登记密钥还放在哪些平台，例如 CI 和云函数。开始吊销或确认吊销以后，这些位置列为等待更换，由人逐个确认。密钥只是停用时，`places --open` 不列出它的位置，要用 `places --key <名称>` 查看。
 - 客户自带的密钥按客户隔离，可以一次全部删除。
-- 审计清单：负责人、共用、超期、负责人离职和没有消费上限的密钥。
+- 审计清单：负责人、共用、超期、负责人离职和没有消费上限的密钥，以及还在使用的已泄露或吊销的值（KEY08）。
 - 检查应用代码：前端密钥、写入日志或提示、没有登录检查的模型代理接口。
 - 扫描仓库和提交历史。把提供方用量与网关日志对账，找出网关之外的使用。
 
 ```bash
 uv run credential-management put <名称> --agent <Agent> --owner <负责人> --provider <提供方>   # 值从终端读取
 uv run credential-management link-external --help                                             # 登记 Vault 中的密钥，配置见 examples/external-vault.yaml
-uv run credential-management check-external                                                    # 检查与 Vault 的连接
+uv run credential-management check-external                                                    # 检查与 Vault 的连接；已停用的条目，以及值已泄露或吊销的条目，也算问题（退出码 2）
 uv run credential-management pending-revocations                                               # 等待吊销的旧值和它们的编号
 uv run credential-management revoke-at-provider <编号> --by <安全人员>                          # 吊销并读回状态。登记的编号要写成 proj_…/key_…（OpenAI）或 apikey_…（Anthropic）
 uv run credential-management confirm-revocation <编号> --by <人员>                              # 其他提供方和外部 Vault：由人吊销以后确认

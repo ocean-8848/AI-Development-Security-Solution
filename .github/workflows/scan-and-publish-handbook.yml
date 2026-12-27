@@ -70,7 +70,7 @@ jobs:
           node handbook/tools/figures.mjs
           node handbook/tools/sync.mjs
           node handbook/tools/build.mjs
-          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md tools/MIGRATION.md)
+          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md)
           if [ -n "$CHANGED" ]; then echo "$CHANGED"; exit 1; fi
       # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable ADSS_CODE_SCANNING to true after you enable it.
       - name: Upload results

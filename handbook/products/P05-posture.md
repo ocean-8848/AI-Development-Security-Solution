@@ -136,7 +136,7 @@ uv run configuration-checks client-access check --gateway https://ai-gw.example.
 | 部分做到的控制 | [USE-04](../chapters/04-employee-ai-assistants.md)：生成扩展白名单并检查已装扩展；不能阻止 AI 会议机器人进入会议，不管 AI 浏览器<br>[USE-06](../chapters/04-employee-ai-assistants.md)：生成租户限制，找出个人账号；不强制 SSO，只覆盖四家厂商<br>[USE-08](../chapters/04-employee-ai-assistants.md)：从员工电脑实测能不能连到模型提供商；生成浏览器的 AI 服务阻断清单；只管 Chrome，只测 TCP 连接，没有阻断页<br>[CLD-41](../chapters/21-cloud-deployment-external-ai.md)：生成 Squid 租户标识规则；未登录阻断只覆盖 ChatGPT<br>[CLD-42](../chapters/21-cloud-deployment-external-ai.md)：限制 Claude Code 登录和提供方；检查电脑上的提供商密钥和请求地址，覆盖六种客户端；Codex 的请求地址能否锁定需要核实，不检查 IDE 插件和浏览器<br>[CLD-44](../chapters/21-cloud-deployment-external-ai.md)：生成 AWS 的模型、端点和护栏策略；不开启日志，不支持其他云 |
 | 设计参考 | 各厂商租户限制文档 |
 | 验证 | 自动化测试；**策略文件没有在真实租户、浏览器和 AWS 账号验证** |
-| 局限 | 看不到手机和个人电脑；会议机器人只能阻断清单中的网站，不能阻止机器人进入会议，别人带来的机器人也管不到；基线写了 `login.bedrock` 或 `login.gateway` 时，Codex 仍可以用 API 密钥登录；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测。终端检查只认识列出的变量名和密钥格式，看不到项目目录中的 `.env`、密钥管理器和自己写的脚本；网络探测只建立 TCP 连接，代理接受连接后再拒绝时会误报 |
+| 局限 | 看不到手机和个人电脑；会议机器人只能阻断清单中的网站，不能阻止机器人进入会议，别人带来的机器人也管不到；基线写了 `login.bedrock` 或 `login.gateway` 时，Codex 仍可以用 API 密钥登录；加入请求头需要能解密 TLS 的网关；上线前逐个服务实测。终端检查只认识列出的变量名和密钥格式，看不到项目目录中的 `.env`、密钥管理器和自己写的脚本；网络探测只建立 TCP 连接，代理接受连接后再拒绝时会误报；`configuration-checks client-access` 没有限制 YAML 别名展开后的大小，不要用它检查来源不明的文件 |
 | 引入的风险 | **TLS 解密影响隐私和安全。** 加入租户请求头需要解密流量，解密点会看到员工的全部内容。策略错误会让全公司不能使用 AI。 |
 | 实现难点 | **个人设备和手机不受控。** 每个 AI 服务的限制方法不同，有的没有企业版限制。浏览器助手变化快，用户换一个浏览器就能绕过。证书固定的客户端不能解密。 |
 | 降低方法 | 启用前告知员工（USE-17）。只解密 AI 域名，排除医疗和银行站点。先观察，再阻断。提供好用的公司账号（CLD-45） |
@@ -216,7 +216,7 @@ uv run configuration-checks cloud-development <自己的仓库>
 | 部分做到的控制 | [DEV-04](../chapters/05-ai-assisted-development.md)：查开发容器、IDE 任务、Agent 钩子和 Cursor 常驻规则；不查 MCP 自启、Git 钩子和扩展推荐<br>[DEV-12](../chapters/05-ai-assisted-development.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限，不查各环境是否共用数据库和账号<br>[PDL-17](../chapters/20-product-lifecycle.md)：查 GitHub 任务和工作流的写权限与密钥；不查任务拆分<br>[PDL-19](../chapters/20-product-lifecycle.md)：找出同一 CI 任务中的编码和部署；不查云端 Agent 的生产权限<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：查开发容器的环境变量和挂载；不查镜像和快照，不注入短期凭证<br>[CLD-04](../chapters/21-cloud-deployment-external-ai.md)：查是否声明权限和时间上限；不查人工批准和分支保护<br>[CLD-06](../chapters/21-cloud-deployment-external-ai.md)：找出自动执行配置、仓库 `.env` 中改变下载源和加载器的变量，以及关闭的工作区信任；不执行评审和受限模式<br>[CLD-07](../chapters/21-cloud-deployment-external-ai.md)：找出仓库中设为公开的端口；不查也不设置平台默认值<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：查 CI、VS Code 和仓库内 Claude Code、Gemini CLI 配置的全自动选项；不查用户级配置、其他客户端和命令行默认值 |
 | 设计参考 | Codespaces 自动执行研究 |
 | 验证 | 自动化测试 |
-| 局限 | 静态检查；看不到云平台和代码平台的在线设置。GitLab 引入的其他文件和项目变量不读取，在说明中写明；没有用真实的 GitLab 核对。常驻规则只按命令写法识别，用自然语言描述的命令会漏报。仓库的 `.env` 只按变量名识别下载源、代理、证书和加载器（规则 I020），不认识各工具自己的变量；模型的请求地址只认识五个常见变量（规则 I022）。也不检查 `.env.local` 等其他文件名 |
+| 局限 | 静态检查；看不到云平台和代码平台的在线设置。GitLab 引入的其他文件和项目变量不读取，在说明中写明；没有用真实的 GitLab 核对。常驻规则只按命令写法识别，用自然语言描述的命令会漏报。仓库的 `.env` 只按变量名识别下载源、代理、证书和加载器（规则 I020），不认识各工具自己的变量；模型的请求地址只认识五个常见变量（规则 I022）。也不检查 `.env.local` 等其他文件名。没有限制 YAML 别名展开后的大小，不要用它检查来源不明的文件 |
 | 引入的风险 | **结果给出可投毒的仓库和流水线。** 发现清单告诉攻击者哪个流水线最容易利用。误报会拖慢合并。 |
 | 实现难点 | **线上设置不在代码中。** 自动执行的文件种类不断增加，规则总是落后。分支保护、密钥范围和环境审批在平台上设置，文件中看不到。 |
 | 降低方法 | 限制报告的访问。用平台接口补查在线设置。把自动执行的文件交给指定的人评审 |
@@ -294,7 +294,7 @@ uv run configuration-checks workflow samples/workflow/dify-combined-bad.yml   # 
 | 部分做到的控制 | [AGT-03](../chapters/07-agent-automation.md)：在一个工作流文件中找出"读内部数据再用 GET 外发"这一种组合；不登记任务、参与身份和组合后的等级，不认识其他组合<br>[CLD-31](../chapters/21-cloud-deployment-external-ai.md)：审计导出文件；不导出，不阻止未审计的发布<br>[CLD-32](../chapters/21-cloud-deployment-external-ai.md)：查到达写操作和代码节点的路径；GET 请求只在带出内部数据时报告；经过人工节点的路径不报告，看不出人工节点放行了 T4 触发的 R2 操作<br>[CLD-33](../chapters/21-cloud-deployment-external-ai.md)：查常见密钥格式、密钥变量和请求头；其他位置的随机串会漏掉<br>[CLD-34](../chapters/21-cloud-deployment-external-ai.md)：查 SSRF 地址和无鉴权 Webhook；不查部署位置、默认密钥和沙箱 |
 | 设计参考 | 污点分析 |
 | 验证 | 自动化测试 |
-| 局限 | 只支持 Dify 和 n8n；静态检查；组合效果只认识一种，不跨工作流文件，不跟踪会话变量，也不知道哪些公网域名属于企业自己；n8n 的部分结构没有用官方资料核实 |
+| 局限 | 只支持 Dify 和 n8n；静态检查；组合效果只认识一种，不跨工作流文件，不跟踪会话变量，也不知道哪些公网域名属于企业自己；n8n 的部分结构没有用官方资料核实；没有限制 YAML 别名展开后的大小，不要用它检查来源不明的文件 |
 | 引入的风险 | **只查到已支持平台的已知节点。** 导出的流程文件可能有密钥，审计工具会接触它们。业务人员把"审计通过"理解为可以连接任何数据。 |
 | 实现难点 | **低代码流程没有固定语义。** 代码节点可以做任何事，静态分析只能标出来。平台更新后结构会变。业务人员数量多，流程没有版本和负责人。 |
 | 降低方法 | 导出前去掉密钥。有代码节点的流程按代码评审。发布权限与编辑权限分离 |

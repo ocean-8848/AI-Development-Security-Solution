@@ -23,8 +23,6 @@ export const place = (tools, f) => { const d = f.split('/')[0].replaceAll('_', '
 /** Every Python module of the tools and the shared parts: path such as component_trust/cli.py → text without comment lines. */
 export const modules = tools => new Map(['frameworks', 'packages'].flatMap(k => readdirSync(join(tools, k)).filter(d => existsSync(join(tools, k, d, 'pyproject.toml'))).flatMap(d => below(join(tools, k, d, 'src')).filter(f => f.endsWith('.py'))
   .map(f => [f, readFileSync(join(tools, k, d, 'src', f), 'utf8').replace(/^[ \t]*#.*$/gm, '')]))).sort((a, b) => a[0] < b[0] ? -1 : 1));
-/** tools/migration.json: what earlier versions called a command, an action of a command, and a file. Each as [old, new]. */
-export const moved = tools => { const d = JSON.parse(readFileSync(join(tools, 'migration.json'), 'utf8')); return { commands: Object.entries(d.commands), actions: Object.entries(d.actions), files: Object.entries(d.files) }; };
 /** What each tool declares in its pyproject.toml: { name, about, task, required: [tool, why], optional: [tools, why] }. tools/tests/architecture compares it with the imports. */
 export const tools = root => readdirSync(join(root, 'packages')).filter(d => existsSync(join(root, 'packages', d, 'pyproject.toml'))).sort().map(d => {
   const text = readFileSync(join(root, 'packages', d, 'pyproject.toml'), 'utf8'), part = n => text.match(new RegExp(`^\\[${n.replaceAll('.', '\\.')}\\][^\\n]*\\n([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, 'm'))?.[1] ?? '';

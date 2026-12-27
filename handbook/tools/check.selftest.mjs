@@ -30,7 +30,7 @@ const drop = f => rmSync(at(f));
 const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsWith(start)); if (l.length !== 1) throw new Error(`${f} 中应该有一行以 ${start} 开头，实际有 ${l.length} 行`); return l[0] + '\n'; };
 const build = () => run(process.execPath, ['handbook/tools/build.mjs']);
 
-const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/products/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', MOVED = 'tools/migration.json', TR = 'tools/README.md', MIGRATION = 'tools/MIGRATION.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
+const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/products/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', TR = 'tools/README.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
 const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
@@ -134,21 +134,7 @@ const CASES = [
   ['07 命令的说明和模块的第一行写了不同的组件', () => swap(PACKAGE + 'labels.py', '"""K19 ', '"""K18 '), 'content_labeling/cli.py 写明 content-labeling 属于 K19，但 content_labeling/labels.py 的第一行没有写 K19', { raw: true }],
   ['07 tools/README.md 的命令表过期', () => swap(P00, `、\`${GATE} shared-mcp\``, ''), /tools\/README\.md 的派生内容过期/],
 
-  ['07 旧命令的迁移表过期', () => swap(MIGRATION, line(MIGRATION, '| `adss label` |'), ''), /tools\/MIGRATION\.md 的派生内容过期/],
-  ['07 旧文件的迁移表过期', () => swap(MIGRATION, line(MIGRATION, '| `src/adss/label.py` |'), ''), /tools\/MIGRATION\.md 的派生内容过期/],
-  ['07 旧命令改为没有的新命令', () => swap(MOVED, '"label": "content-labeling"', '"label": "content-labels"'), '旧命令 adss label 改为 content-labels，但没有工具登记它', { sync: true }],
-  ['07 旧的子命令改为没有的新命令', () => swap(MOVED, '"tool-gateway ' + 'mcp serve', '"tool-gateway gone serve'), '旧命令 adss gate run 改为 tool-gateway gone serve <策略文件>，但没有工具登记它', { sync: true }],
-  ['07 迁移表把一个旧命令写了两次', () => swap(MOVED, '  "label": "content-labeling",\n', '  "label": "content-labeling",\n  "label": "content-labeling",\n'), '迁移表把 label 写了两次', { raw: true }],
-  ['07 迁移表的新位置不存在', () => swap(MOVED, 'content_labeling/labels.py', 'content_labeling/gone.py'), '迁移表的新位置 packages/content-labeling/src/content_labeling/gone.py 不存在', { sync: true }],
-  ['07 迁移表的旧位置还在', () => put('tools/src/adss/label.py', ''), '迁移表的旧位置 src/adss/label.py 还在', { raw: true }],
-  ['07 迁移表没有内容', () => put(MOVED, '{"commands": {}, "actions": {}, "files": {}}'), ['迁移表中的命令：只读到 0 项', '迁移表中的模块和文件：只读到 0 项'], { sync: true }],
   ['07 工具表过期', () => swap(PYPROJECT, 'core-task = "', 'core-task = "先'), /tools\/README\.md 的派生内容过期/],
-  ...[['文档', () => add(MAP, '\n运行 `uv run adss gate pending`。\n'), 'README.md'], ['CI', () => add('tools/ci/gitlab-mr-audit.yml', '\n# adss mr-audit run\n'), 'tools/ci/gitlab-mr-audit.yml'], ['分开写的参数', () => add('tools/deploy/compose.yaml', '\n# ["adss", "mr-audit"]\n'), 'tools/deploy/compose.yaml'],
-    ['旧的路径', () => add(GUARD, '\n# see src/adss/scan.py\n'), GUARD], ['上一个版本的路径', () => add(MAP, '\n`tools/src/component_trust/`\n'), MAP], ['工具的 README', () => add(TR, '\n`adss scan .`\n'), TR],
-    // Only the page made from migration.json may hold them: not a section with its old title, not the list of changes beside it, not a page of the same name elsewhere
-    ['README 中又有迁移一节', () => add(TR, '\n## 从旧命令迁移\n\n`adss scan .`\n\n## 样例\n'), TR], ['变化一页', () => add('tools/CHANGES.md', '\n`adss scan .`\n'), 'tools/CHANGES.md'],
-    ['别处的同名页面', () => put('tools/packages/content-labeling/MIGRATION.md', '`adss scan .`\n'), 'tools/packages/content-labeling/MIGRATION.md'], ['一个工具的说明', () => add('tools/packages/endpoint-inventory/README.md', '\n`adss scan .`\n'), 'tools/packages/endpoint-inventory/README.md']].map(([what, f, where]) => [`07 还写着旧命令：${what}`, f, `${where} 还写着旧的命令或路径`, { raw: true }]),
-  ['07 名称中有 adss 的数据不算旧命令', () => add(MAP, '\n状态目录是 `.adss/`，提交状态是 `adss/mr-audit`，身份是 `adss-identity`，标记是 `adss:code-standard`。\n'), null],
 
   ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],
   ['17 labs.mjs 写了没有的工具', () => drop(LAB + 'trust-risk-matrix.html'), /trust-risk-matrix/, { build: /ENOENT/ }],
@@ -218,7 +204,7 @@ const CASES = [
 
   ...['R3 一律人工确认。', 'R3 操作全部人工确认。', 'R3 强制人工确认。', 'R3 操作执行前必须经过人工确认。', '所有 R3 调用都要人工批准。', '每个 R3 操作经过人工确认。'].map(s => [`22 ${s}`, () => add(C15, `\n${s}\n`), /15-monitoring.*矩阵拒绝 T3、T4 触发的 R3/]),
   ['22 交互工具中的简写', () => add(FINANCE, '<p>R3 操作人工确认</p>'), /financial-review\.html 写了"R3 操作人工确认"/],
-  ...['tools/CHANGES.md', 'tools/packages/endpoint-inventory/README.md'].map(f => [`22 ${f} 中的简写`, () => add(f, '\nR3 操作人工确认。\n'), `${f} 写了"R3 操作人工确认"`, { raw: true }]),
+  ['22 工具说明中的简写', () => add('tools/packages/endpoint-inventory/README.md', '\nR3 操作人工确认。\n'), 'tools/packages/endpoint-inventory/README.md 写了"R3 操作人工确认"', { raw: true }],
   ['22 正确的写法', () => add(C15, '\nR3 一律按矩阵人工确认或拒绝。T0–T2 触发的 R3 必须人工确认，T3、T4 触发的 R3 直接拒绝。R3 操作始终需要人工确认或被拒绝。指标是 R3 人工确认率。\n'), null],
 
   ...['必须', '不得', '只能', '不计入', '应该'].map(w => [`23 理由中写"${w}"`, () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', `理由：地址${w}先检查。`)); }, new RegExp(`OUT-06 的理由中有规范用语"${w}"`), { sync: true }]),
@@ -450,7 +436,7 @@ function fingerprint() {
 
 /** Delete one needed file at a time: the message names the file, and no stack of Node is shown. The list comes from the folders, so a new page or script is tried too. */
 function missingFiles() {
-  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(chapters|products|templates|industries|docs|radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/tools\/(?!check\.)|^handbook\/README\.md$|^(README|tools\/README|tools\/MIGRATION)\.md$|^tools\/tests\/(claims|scoping_samples)\.json$|^tools\/migration\.json$|^tools\/packages\/[\w-]+\/src\/(component_trust\/component_scan|development_review\/change_checks|coding_agent_hooks\/client_events)\.py$|^tools\/packages\/[\w-]+\/src\/incident_response\/resources\/event_detection_rules\.yaml$|^tools\/frameworks\/[\w-]+\/src\/security_policies\/(trust_risk_matrix\.py|resources\/instruction_files\.json)$/.test(f));
+  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(chapters|products|templates|industries|docs|radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/tools\/(?!check\.)|^handbook\/README\.md$|^(README|tools\/README)\.md$|^tools\/tests\/(claims|scoping_samples)\.json$|^tools\/packages\/[\w-]+\/src\/(component_trust\/component_scan|development_review\/change_checks|coding_agent_hooks\/client_events)\.py$|^tools\/packages\/[\w-]+\/src\/incident_response\/resources\/event_detection_rules\.yaml$|^tools\/frameworks\/[\w-]+\/src\/security_policies\/(trust_risk_matrix\.py|resources\/instruction_files\.json)$/.test(f));
   if (files.length < 80) return `只找到 ${files.length} 个要试的文件`;
   for (const f of files) {
     const s = readFileSync(at(f)); drop(f);
