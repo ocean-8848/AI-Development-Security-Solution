@@ -8,6 +8,7 @@ What goes wrong inside this service is also a "no" in the format of the gateway:
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -148,6 +149,110 @@ def litellm(rules: Rules, b: dict) -> tuple[dict, list[str]]:
     return ({"action": "GUARDRAIL_INTERVENED", "texts": new} if new != texts else {"action": "NONE"}), names
 
 
+# ---------- LiteLLM, the whole body of a request: POST /litellm/request-body ----------
+# LiteLLM shows a guardrail only a part of a request and sends the provider all of it, also fields that it does not know: with an Anthropic model, `system` on /v1/chat/completions.
+# So whoever has the body asks here before LiteLLM works with it (deploy/ai-gateway/config/company_login_auth.py). One rule, and no list of what LiteLLM shows:
+# every text is checked wherever it stands, and what is not text, or has a name that is not below, is refused. A field that LiteLLM or a provider adds later is refused too.
+
+_BOTH = {"model", "messages", "max_tokens", "stream", "temperature", "top_p", "tools", "tool_choice"}
+_FIELDS = {
+    "/v1/messages": _BOTH | {"system", "metadata", "stop_sequences", "top_k", "thinking", "output_config", "context_management", "service_tier"},
+    "/v1/chat/completions": _BOTH | {"max_completion_tokens", "stop", "stream_options", "parallel_tool_calls", "response_format", "reasoning_effort", "user", "n", "seed", "frequency_penalty",
+                                     "presence_penalty"},
+}
+_ROLES = {"system", "developer", "user", "assistant", "tool"}
+# The names inside a field. Not here: image, document, file, redacted_thinking, tools that the provider runs, and everything that names an address to fetch
+_KEYS = set("""role content type text name id cache_control ttl scope input tool_use_id is_error caller thinking signature thinking_blocks reasoning_content tool_name tool definition
+    tool_calls tool_call_id function arguments index description input_schema input_examples parameters strict defer_loading eager_input_streaming disable_parallel_tool_use
+    budget_tokens display user_id effort format schema json_schema include_usage edits keep value trigger clear_at_least clear_tool_inputs exclude_tools""".split())
+_KINDS = set("""text tool_use tool_result thinking tool_reference tool_addition tool_removal tool_definition custom function ephemeral direct adaptive enabled disabled auto any none tool
+    json_schema json_object clear_thinking_20251015 clear_tool_uses_20250919 thinking_turns tool_uses input_tokens""".split())
+_DATA = {"input", "input_schema", "input_examples", "parameters", "schema"}  # written by the caller in any form, so only the texts in it count
+
+
+def _named(x) -> str:
+    """A field name for the refusal. The caller wrote it, so it can also be a secret."""
+    return x if isinstance(x, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,39}", x) else "（名称不能显示）"
+
+
+def _known(x) -> None:
+    for v in x if isinstance(x, list) else ():
+        _known(v)
+    if not isinstance(x, dict):
+        return
+    kind = x.get("type", "text")
+    if not isinstance(kind, str) or kind not in _KINDS:
+        raise No(f"ADSS：网关不能检查 {_named(kind)} 类型的内容，所以没有发出。只接受文字和客户端自己运行的工具")
+    for k, v in x.items():
+        if v is not None and k not in _KEYS:
+            raise No(f"ADSS：网关不能检查字段 {_named(k)}，所以没有发出")
+        if k not in _DATA:
+            _known(v)
+
+
+def _everything(x) -> list[str]:
+    """All strings, names and long numbers: each of them reaches the provider. Escapes in a string that holds JSON must not hide a text."""
+    if isinstance(x, dict):
+        return [s for k, v in x.items() for s in (k, *_everything(v))]
+    if isinstance(x, list):
+        return [s for v in x for s in _everything(v)]
+    if isinstance(x, str):
+        try:
+            inner = json.loads(x) if x.lstrip()[:1] in ("{", "[", '"') else None
+        except ValueError:
+            inner = None
+        return [x, *(_everything(inner) if inner != x else ())]
+    return [str(x)] if isinstance(x, (int, float)) and abs(x) >= 1e6 else []
+
+
+def _taken(blocks, *kinds: str) -> list[str]:
+    """Take the texts out that LiteLLM shows to the guardrail later. It can put a clean text in their place, and nothing else can."""
+    out = []
+    for b in blocks if isinstance(blocks, list) else ():
+        if b.get("type") == "text" and isinstance(b.get("text"), str):
+            out.append(b.pop("text"))
+        elif b.get("type") in kinds and isinstance(b.get("content"), str):
+            out.append(b.pop("content"))
+        elif b.get("type") in kinds:
+            out += _taken(b.get("content"))
+    return out
+
+
+def litellm_body(rules: Rules, b: dict) -> tuple[dict, list[str]]:
+    path, body, headers = b.get("path"), b.get("body"), b.get("headers")
+    if not isinstance(path, str) or path not in _FIELDS or not isinstance(body, dict) or not isinstance(headers, list):
+        raise Unreadable("需要 path、headers 和 body")
+    if more := [k for k in body if k not in _FIELDS[path]]:
+        raise No(f"ADSS：网关不能检查字段 {_named(more[0])}，所以没有发出")
+    if not isinstance(body.get("model"), str) or not re.fullmatch(r"[\w.:/\[\]-]{1,128}", body["model"], re.A):  # a comma would ask several models
+        raise No("ADSS：model 无效")
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not all(isinstance(m, dict) and isinstance(m.get("role"), str) and m["role"] in _ROLES for m in messages):
+        raise No("ADSS：messages 中有无法识别的消息")
+    for blocks in (body.get("system"), *(m.get("content") for m in messages)):
+        if blocks is not None and not isinstance(blocks, str) and not (isinstance(blocks, list) and all(isinstance(x, dict) for x in blocks)):
+            raise No("ADSS：content 必须是文字，或者内容块的列表")
+    _known(list(body.values()))
+    # The headers that LiteLLM sends on
+    for h in headers:
+        if not isinstance(h, list) or len(h) != 2 or not all(isinstance(x, str) for x in h) or not h[0].startswith("anthropic-") or not re.fullmatch(r"[\w.,:; /-]{0,1000}", h[1], re.A):
+            raise No("ADSS：anthropic-* 请求头无效")
+    shown = _taken(body.get("system"))
+    if isinstance(body.get("system"), str):
+        shown.append(body.pop("system"))
+    for m in messages:
+        inner = ("tool_result",) if path == "/v1/messages" and m["role"] != "system" else ()
+        shown += [m.pop("content")] if isinstance(m.get("content"), str) else _taken(m.get("content"), *inner)
+    rest = list(dict.fromkeys(_everything(body) + [h[1] for h in headers]))
+    new, names = of_request(rules, rest)
+    if new != rest:
+        raise No(f"ADSS：消息文字以外的位置有敏感数据（{_hits(names)}），不能替换，所以没有发出")
+    # Checked again although LiteLLM shows them: if a later version stops doing it, an instruction is still found. It replaces the secrets.
+    for t in _flat(list(dict.fromkeys(shown))):
+        names += of_request(rules, [t])[1]
+    return {"action": "NONE"}, names
+
+
 # ---------- agentgateway: POST /request and /response ----------
 
 def _messages(items) -> list[dict]:
@@ -270,6 +375,7 @@ def _reject(reason: str) -> dict:
 
 HOOKS = {
     "/beta/litellm_basic_guardrail_api": Hook("litellm", litellm, lambda why: {"action": "BLOCKED", "blocked_reason": why}),
+    "/litellm/request-body": Hook("litellm", litellm_body, lambda why: {"action": "BLOCKED", "blocked_reason": why}),
     "/request": Hook("agentgateway", agentgateway_request, _reject),
     "/response": Hook("agentgateway", agentgateway_response, _reject),
     "/portkey": Hook("portkey", portkey, lambda why: {"verdict": False, "data": {"reason": why}}, fails_open=True),

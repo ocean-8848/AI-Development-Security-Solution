@@ -1,0 +1,31 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+{$GATEWAY_DOMAIN} {
+	# internal：Caddy 自己签发，只用于试用。正式证书：GATEWAY_TLS="/certs/cert.pem /certs/key.pem"
+	tls {$GATEWAY_TLS}
+	header -Server
+	request_body {
+		max_size 20MB
+	}
+	# 只放行模型接口。LiteLLM 的其他接口能生成密钥、修改设置或查看日志，一律返回 404。
+	# 没有 /v1/responses：LiteLLM 不把其中内置 shell 工具的调用交给护栏，检查不到就不放行。
+	# 没有 /v1/messages/count_tokens：LiteLLM 不经过护栏，直接把提示词发给提供方计数。Claude Code 没有它时自己估算。
+	# 比较的是请求行的原文，必须逐字相同，因为转发的也是原文。不要改用 path 或 path_regexp：它们比较整理后的路径，
+	# 于是 /anthropic/../v1/messages 也算 /v1/messages，LiteLLM 却把它交给不经过护栏的 /anthropic 接口。
+	# 所以含有 .、..、//、反斜杠、%2f、%2e 的写法、大小写不同的写法和其他查询参数，也都返回 404。
+	@models {
+		method GET POST
+		vars_regexp {http.request.orig_uri} ^/v1/(chat/completions|messages([?]beta=true)?|models([?]limit=[0-9]+)?)$
+	}
+	handle @models {
+		reverse_proxy 127.0.0.1:4000 {
+			header_up -X-Litellm-*
+			header_up Host {upstream_hostport}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

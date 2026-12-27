@@ -105,6 +105,7 @@ ELSEWHERE = {
     # no file at all, the words only look like it
     "component_trust.model_file_scan.archive": "reads a part of an archive", "content_protection.data_classification.office_text": "reads a part of an archive", "endpoint_inventory.endpoint_collector.post": "opens an address",
     "model_gateway.model_routing._inspect": "replace() of the pseudonyms",
+    "nonhuman_identity.gateway_login._open_browser": "opens the browser of the person",
 }
 # These do write state without the common way.
 OLDER = {"execution_control.agent_stop.import_old_stops", "tool_gateway.call_gateway.import_old_state"}  # gate.db, the file of an older version; its rows go into adss.db

@@ -2,6 +2,8 @@
 # 1. 在 LiteLLM 所在的机器上启动：GATEWAY_GUARDRAILS_TOKEN=<至少 16 个字符> content-protection gateway-guardrails serve examples/norms.yaml
 # 2. 给 LiteLLM 设置同一个环境变量 GATEWAY_GUARDRAILS_TOKEN，把下面的 guardrails 一节合并到它的 config.yaml
 # 这种接入拦截后客户端得到错误。需要文字实时显示、需要跟踪整个会话时，改用 examples/litellm_tool_call_check.py
+# 局限：LiteLLM 只把请求的一部分交给护栏。/v1/chat/completions 中的 system、mcp_servers 和文件，以及工具的说明和参数，不经检查就发给提供方。
+# 需要检查整个请求时，参考 deploy/ai-gateway/config/company_login_auth.py：在 LiteLLM 处理之前调用护栏的 /litellm/request-body
 model_list:
   - model_name: chat
     litellm_params: {model: openai/chat, api_base: https://model.example.com/v1, api_key: os.environ/OPENAI_API_KEY}
