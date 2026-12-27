@@ -24,7 +24,7 @@ def test_a_text_on_the_standard_input_still_works(monkeypatch, capsys):
     assert start("content-protection", "guard", "check") == 0 and json.loads(capsys.readouterr().out)["action"] == "allow"
 
 
-@pytest.mark.parametrize("words", [["configuration-checks", "deployment"], ["configuration-checks", "workflow"], ["configuration-checks", "cloud-development"], ["credential-management", "app-check"],
+@pytest.mark.parametrize("words", [["configuration-checks", "deployment"], ["configuration-checks", "repository"], ["configuration-checks", "workflow"], ["configuration-checks", "cloud-development"], ["credential-management", "app-check"],
                                    ["development-review", "prototype"], ["development-review", "coding-standard", "scan"], ["content-protection", "sensitive-data", "check"], ["component-trust", "scan"]], ids=" ".join)
 def test_an_empty_file_is_a_mistake_in_the_call(capsys, tmp_path, words):
     (f := tmp_path / "empty.md").write_text("")

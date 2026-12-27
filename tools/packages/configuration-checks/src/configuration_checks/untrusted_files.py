@@ -59,6 +59,8 @@ def walk_files(root: Path, exclude: list[str]) -> tuple[list[Path], list[tuple[s
     if root.is_symlink() or not root.exists():
         raise ValueError(f"目标不存在，或者是符号链接：{root}")
     if root.is_file():
+        if root.stat().st_size <= MAX_BYTES and not root.read_bytes().strip():
+            raise ValueError(f"{root} 是空文件，没有内容可检查。核对路径，或者先生成这个文件")
         return [root], [], []
     out, missed, skipped, left = [], [], Counter(), 0
 
