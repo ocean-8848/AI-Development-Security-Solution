@@ -764,8 +764,9 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 采集器 1.2.0 多读几处位置，例如更多编辑器的插件目录。没有读完的位置写明。旧采集器的上报没有这些位置，列为"不能确定" | 已经下发的采集器 | 先升级中心服务，再生成、登记和下发新采集器 |
 | `credential-management check-external` 也报告已停用的条目，以及值已泄露或吊销的条目，返回 2。以前停用的条目只要 Vault 能回答就算正常，返回 0。`credential-management audit` 也报告还在使用的已泄露或吊销的值（KEY08，严重） | 定时检查 Vault 连接和审计密钥的任务 | 吊销旧值，再写入新值；不再使用的条目按清单处理。已停用的外部条目一直返回 2，处理完清单也一样；登记新值，或者确认误报并恢复以后才停止 |
 | `credential-management put …`、`credential-management rollback …` 和 `credential-management link-external …` 拒绝已停用、泄露或吊销的值，也拒绝已经属于另一个值的提供方编号。换一个条目名称也拒绝。以前只在同一个条目中拒绝，也不核对提供方编号 | 轮换时沿用旧的 `--upstream` 的脚本 | 在提供方生成新密钥，写新的编号 |
-| `credential-management disable …` 停用外部 Vault 的条目时，读取现在的版本和最多 20 个以前的版本，读到的值全部列为等待吊销。没有读到的版本也列入清单，由人确认以后才能登记新值。比最近使用的版本更早的例外：没有读到时只写明，不列入清单 | 使用外部 Vault 的团队 | 用 `credential-management pending-revocations` 查看，在提供方核对，再运行 `credential-management confirm-revocation …`。Vault 没有回答时，先运行 `credential-management check-external` |
+| `credential-management disable …` 停用外部 Vault 的条目时，读取现在的版本和最多 20 个以前的版本，读到的值全部列为等待吊销。没有读到的版本也列入清单，由人确认以后才能登记新值。比最近使用的版本更早的例外：没有读到时只写明，不列入清单。停用时没有读完、以后才读取的，没有这个例外 | 使用外部 Vault 的团队 | 用 `credential-management pending-revocations` 查看，在提供方核对，再运行 `credential-management confirm-revocation …`。Vault 没有回答时，先运行 `credential-management check-external` |
 | `component-trust registry submit …` 拒绝不是普通文件的内容，以及含特殊符号或以点开头的文件名。以前只拒绝符号链接 | 组件中有这类文件的发布者；以前批准的、文件名不合规则的组件，不能再安装、同步和导出 | 改名或删除后提交新版本。`component-trust registry rescan` 列出文件名不合规则的组件 |
+| MCP 的启动命令中有不认识的选项，或者命令太长没有读取时，`component-trust scan` 报 M006，由人核对。`endpoint-inventory affected …` 把这台设备列为"不确定"或"未知" | 用包启动器的不常见选项配置 MCP Server 的团队 | 能去掉的选项去掉，把命令写短；其他的由人核对安装的是哪个包 |
 | 含符号链接的目录，指纹算法变了 | 以前登记的这类 Skill，会显示"已变更" | 检查内容后重新安装。只有普通文件的目录不受影响 |
 
 **定时任务和配置**

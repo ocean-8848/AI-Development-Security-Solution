@@ -156,6 +156,10 @@ MVP 能做到：
 - 检查脚本只用标准库，可以在容器、CI 或云端会话中运行，再带回结果判定。它只报告名称和路径，不读取凭证的值。
 - 检查自托管的个人 Agent，现在支持 OpenClaw。读入它自己的审计结果，或者检查它的配置文件。只读，不启动 OpenClaw。
 - 检查配置文件的五个方面：监听地址、登录验证、运行命令、消息通道和工作目录。例如，没有登录验证，或者任何人都能给 Agent 发私信，都不通过。
+- 检查工作目录。用户主目录、根目录、系统目录和其中的目录（例如 `/usr/local/bin`、`/Library/LaunchDaemons`、`/var/log`、`/var/cron/tabs`、`C:\Windows\System32`）、`~/.openclaw` 本身、主目录中的隐藏目录、`Library` 和 `AppData` 都会报告。Agent 能读写其中的凭证和设置，或者放入以后会运行的程序。
+- 语音设置（`tts`）中的 `providers` 和 `personas`、沙箱的工具名单（`tools.sandbox`）、模型的 `agentRuntime`，都转人工。它们可以指定要运行的命令，放开沙箱默认禁止的工具，或者改用另一个程序。语音设置的旧位置 `messages.tts` 只要出现就转人工。
+- 群与主会话共用一个会话（`groupScope: main`），或者 Telegram 群里的任何人都能按按钮（`inlineButtons` 为 `group` 或 `all`）时，转人工。
+- 文件中有读过说明、与这五个方面无关或者只会收紧的设置时，在说明中列出名称，不影响结果。
 - 工具不认识的设置，以及没有写、默认值又会放行的设置，转人工。审计没有完成时写"没有检查"。
 - 每次都写明：办公电脑默认不允许自托管个人 Agent，例外要有负责人、数据等级和到期日。检查通过不等于批准。
 
@@ -176,7 +180,7 @@ uv run configuration-checks personal-agent list-settings   # 检查认识哪些�
 | 部分做到的控制 | [IAM-18](../chapters/13-identity-access-secrets.md)：报告环境变量中的凭证名；不查镜像、日志和追踪，不改变交付<br>[CLD-02](../chapters/21-cloud-deployment-external-ai.md)：报告会话中的环境变量和凭证文件；不查部署文件，不注入短期凭证<br>[CLD-10](../chapters/21-cloud-deployment-external-ai.md)：实测元数据和一个公网地址；不设置出站拒绝，默认不测网络<br>[CLD-11](../chapters/21-cloud-deployment-external-ai.md)：实测 root、套接字、高危能力和集群令牌；不判只读根和资源上限<br>[CLD-14](../chapters/21-cloud-deployment-external-ai.md)：报告能读到的日常凭证；检查 OpenClaw 的工作目录是不是过宽，例如主目录。不提供隔离环境，不判断虚拟机级隔离<br>[CLD-17](../chapters/21-cloud-deployment-external-ai.md)：列出 Linux 上监听全部网卡的端口；检查 OpenClaw 配置中的监听地址、登录验证和消息通道。不测鉴权，不看本地端口<br>[CLD-26](../chapters/21-cloud-deployment-external-ai.md)：检查 OpenClaw 的配置是不是不询问就运行命令；只看配置文件，不实测两种入口，不覆盖其他外部 Agent |
 | 设计参考 | NVIDIA 和 Anthropic 的沙箱指南 |
 | 验证 | 自动化测试；本机。OpenClaw 的部分依据它的文档和源码（v2026.12.21，2026 年 12 月 27 日查阅），**没有在真实安装的 OpenClaw 上运行** |
-| 局限 | 只测试列出的路径和地址；不尝试逃逸；不能代替渗透测试。个人 Agent 只支持 OpenClaw，通过只说明在认识的设置中没有找到危险值；不读 `$include` 引用的文件，不看它实际用什么参数启动；不能代替在运行环境中的体检 |
+| 局限 | 只测试列出的路径和地址；不尝试逃逸；不能代替渗透测试。个人 Agent 只支持 OpenClaw，通过只说明在认识的设置中没有找到危险值；不读 `$include` 引用的文件，不看它实际用什么参数启动；不能代替在运行环境中的体检。`tools` 的 `profile`、`allow`、`alsoAllow` 和 `deny` 只判断工具 `exec` 能不能使用；放行 `gateway`、`nodes`、`cron` 等其他工具，不会报告。不判断模型的名称：旧写法 `claude-cli/…` 会改用另一个程序，`tools.exec` 管不到它自己的命令。`/opt` 和 `/var/lib` 下面的单独目录不报告（`/opt/homebrew` 除外）。`/var` 下面只认识 `run`、`spool`、`at`、`cron`、`db`、`log`、`mail`、`root`、`home` 和 `lib` 本身，其他目录（例如 `/var/www`）不报告。macOS 的系统盘改过名称时，`/Volumes/` 下的路径认不出来。不认识的设置，名称只有英文字母时，60 个字符以内会显示。其他位置的名称，16 个字符以内的、数字编号和环境变量的名称会显示。凭证如果写在名称的位置，可能出现在结果中 |
 | 引入的风险 | **体检报告列出凭证位置和可达地址。** 报告就是逃逸路线图。探测内网会触发告警。"体检通过"会被理解为不能逃逸。 |
 | 实现难点 | **只能测到已经想到的路径。** 环境由镜像、平台和用户配置共同决定，每次启动可能不同。没有发现凭证，不代表凭证拿不到。 |
 | 降低方法 | 报告不写凭证的值，并限制访问。每次更换镜像后重新运行。告知安全运营团队测试时间 |
