@@ -173,18 +173,18 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 <!-- sync:modules -->
 | 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
-| K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_intake.py` |
+| K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_commands.py`、`ai_asset_registry/asset_intake.py`、`ai_asset_registry/name_comparison.py`、`ai_asset_registry/public_exposure.py`、`ai_asset_registry/supplier_impact.py`、`ai_asset_registry/training_data.py` |
 | K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_health.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/removal_cases.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`endpoint_inventory/version_ranges.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
-| K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package` | `component_trust/__init__.py`、`component_trust/client_config.py`、`component_trust/component_discovery.py`、`component_trust/component_scan.py`、`component_trust/model_file_scan.py`、`component_trust/package_check.py`、`component_trust/source_readings.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
+| K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package`、`component-trust verdicts`、`component-trust package-proxy-rules` | `component_trust/__init__.py`、`component_trust/client_config.py`、`component_trust/component_discovery.py`、`component_trust/component_scan.py`、`component_trust/imported_verdicts.py`、`component_trust/model_file_scan.py`、`component_trust/other_scanner_results.py`、`component_trust/package_check.py`、`component_trust/package_proxy_rules.py`、`component_trust/source_readings.py`、`component_trust/verdict_exchange.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
 | K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/installed_components.py`、`component_trust/quarantined_install.py` |
-| K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` | `agent_assessment/__init__.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
+| K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` | `agent_assessment/__init__.py`、`agent_assessment/agent_acceptance.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
 | K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/content_policy_checks.py`、`model_gateway/gateway_keys.py`、`model_gateway/message_text.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
 | K07 | 策略网关 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals`、`tool-gateway platform-decisions` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/approval_notices.py`、`tool_gateway/approval_page.py`、`tool_gateway/approval_rules.py`、`tool_gateway/approval_sessions.py`、`tool_gateway/call_gateway.py`、`tool_gateway/data_levels.py`、`tool_gateway/mcp_service.py`、`tool_gateway/platform_decisions.py`、`tool_gateway/result_cleaning.py`、`tool_gateway/shared_mcp_gateway.py` |
 | K08 | 护栏 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` | `content_protection/__init__.py`、`content_protection/content_guard.py`、`content_protection/content_policy.py`、`content_protection/folded_text.py`、`content_protection/gateway_guardrails.py`、`content_protection/intent_command.py`、`content_protection/link_checks.py`、`content_protection/system_prompt_leak.py`、`security_policies/content_inspection.py`、`security_policies/redaction.py`、`security_policies/tool_call_intent.py` |
 | K09 | RAG 安全层 | `content-protection retrieval` | `content_protection/retrieval_access.py` |
 | K10 | DLP 与敏感数据识别 | `content-protection sensitive-data` | `content_protection/data_classification.py` |
 | K11 | 密钥管理与密钥扫描 | `credential-management` | `credential_management/__init__.py`、`credential_management/application_key_audit.py`、`credential_management/credential_command.py`、`credential_management/credential_vault.py`、`credential_management/external_vault.py`、`security_policies/application_source_rules.py`、`security_policies/secret_detection.py` |
-| K12 | 身份与短期凭证 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` | `incident_response/agent_risk.py`、`nonhuman_identity/__init__.py`、`nonhuman_identity/agent_identities.py`、`nonhuman_identity/company_login.py`、`nonhuman_identity/company_login_command.py`、`nonhuman_identity/offboarding.py`、`nonhuman_identity/person_rights.py` |
+| K12 | 身份与短期凭证 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` | `incident_response/agent_risk.py`、`nonhuman_identity/__init__.py`、`nonhuman_identity/agent_identities.py`、`nonhuman_identity/application_access.py`、`nonhuman_identity/application_grants.py`、`nonhuman_identity/company_login.py`、`nonhuman_identity/company_login_command.py`、`nonhuman_identity/gateway_login.py`、`nonhuman_identity/offboarding.py`、`nonhuman_identity/person_rights.py` |
 | K13 | 研发 Agent 基线管理 | `configuration-checks baseline`、`development-review coding-standard` | `configuration_checks/__init__.py`、`configuration_checks/managed_baseline.py`、`development_review/__init__.py`、`development_review/coding_standard.py` |
 | K14 | 一次性沙箱 | `execution-isolation sandbox` | `execution_isolation/__init__.py`、`execution_isolation/disposable_sandbox.py` |
 | K15 | 出站控制与终端检测 | `execution-isolation egress`、`credential-proxy` | `credential_proxy/__init__.py`、`credential_proxy/proxy_service.py`、`execution_isolation/network_egress.py`、`security_policies/outbound_addresses.py` |
@@ -274,7 +274,9 @@ uv run component-trust install mcp files --client codex -- npx -y @modelcontextp
 uv run component-trust check-installed-skills
 ```
 
-`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。
+`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。业务仓库可以从 `deploy/github-component-scan.yml` 或 `deploy/gitlab-component-scan.yml` 开始，它们没有在真实的平台上运行过。
+
+让员工和 CI 只从公司的代理安装 npm 包，见 [`deploy/package-proxy/README.md`](deploy/package-proxy/README.md)。这个镜像没有启动过。
 
 ## Claude Code 插件
 
@@ -475,6 +477,10 @@ uv run incident-response detection run                                          
 - 意图记录的 `finding` 区分违规、允许和无法判断。识别到动作不等于违规。
 - 复核案件用 `incident-response violation-cases review …`。误报会关闭告警；例外最多 90 天。
 - 原始日志由你自己删除。程序只提示，不会删除你的文件。
+
+## 员工的 AI 网关
+
+员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/ai-gateway/README.md`](deploy/ai-gateway/README.md)。只适合试点，整套容器没有启动过。
 
 ## 网关密钥泄露
 
@@ -768,8 +774,6 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `configuration-checks model-gateway …` 单独检查没有漏洞的 ContextForge、agentgateway 镜像，或 Helm values 中的 LiteLLM 时，结果是通过，并说明只比较了版本。以前报错（退出码 3） | 按退出码判断的流水线 | 不把这个结果当作设置已经检查 |
 | LiteLLM 把设置放进数据库（`STORE_MODEL_IN_DB`）时转人工（G019）。变量写在 `env_file`、`.env`、同一目录的 ConfigMap 或 `environment_variables` 中也能看到；来源读不到或者是 Secret 时，写"无法判断" | 使用 LiteLLM 的团队 | 直接写明 `STORE_MODEL_IN_DB` 的值，可以消除"无法判断"。只关闭它不够：LiteLLM 仍然读取数据库中的 MCP Server 和搜索工具，要在管理界面核对 |
 | LiteLLM 的 `mcp_servers` 和 `include` 的文件会检查。没有安装 `component-trust`、文件读不到或结构不对时，只有这一部分转人工。明文凭证不论长短都报告（M003，高） | 使用 LiteLLM 的团队 | 安装 `configuration-checks[scanner]`；把凭证改为 `os.environ/<变量名>` |
-| `endpoint-inventory fleet` 在批次中有没有读到的内容时也返回 1。以前只有整台设备未知，或组件要人看时才返回 1 | 按退出码判断的定时任务 | 看结果中的 `problems` |
-| `endpoint-inventory affected` 查浏览器插件的编号，或带空格的显示名称时，只有采集器上报的设备列为"不能确定"。采集器不读浏览器 | 用查询结果判断有没有影响的人 | 用 `--fleetdm` 并入 Fleet 的结果，再按编号查 |
 | G019、G038 和 MCP 发现的文字变了，已接受的条目可能重新出现 | 用 `configuration-checks repository <仓库> --baseline <文件>` 的团队 | 看过后重新登记 |
 | `configuration-checks deployment …` 检查任意资源中的 Pod，例如 RayCluster、InferenceService 和 Argo Workflow；读不出 Pod 的种类转人工（B028）。Workflow 改变所引用模板的 Pod，或者一个清单超过 500 个 Pod 时，也转人工 | 用 Kubernetes 运行 AI 的团队 | 按提示修正；把引用的 WorkflowTemplate 和 ServingRuntime 放在同一目录检查 |
 | `configuration-checks deployment …` 和 `configuration-checks repository` 读取 `kustomization.yaml`。其中的 Helm chart、远程资源和 JSON 补丁转人工（B028）。以前跳过，所以有的仓库从通过变为需要人看 | 使用 Kustomize 的团队 | 先运行 `kustomize build`，再检查输出的文件 |
@@ -784,6 +788,13 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 两个提交之间没有改动时，`development-review changes …` 和 `development-review merge-request run …` 报错（退出码 3），以前是 0；`incident-response detection ingest …` 读到空文件时也报错 | 用这些命令的流水线和定时任务 | 先取到最新的目标分支。没有外部事件时，不运行导入 |
 | 误报申诉在结果出口中的 `id` 以 `-D` 结尾；没有申诉的编号是判定本身。Hook 的每次拒绝和询问也会送出 | 设置了 `RESULT_OUTLET` 的开发者电脑 | 接收端按 `tool` 和 `events` 区分。不想收 Hook 的事件时，不在这些电脑上设置变量 |
 | Agent 修改流水线文件、Hook 配置和托管设置时要本人确认；Codex 中直接拒绝 | 使用 `coding-agent-hooks` 的开发者 | 在 Claude Code 中看过后确认；在 Codex 中让 Agent 写成补丁文件，由本人应用 |
+| 应用或 Agent 的卡片在 `derived_from` 中写了知识库或数据集时，来源没有批准就不能批准它 | 有这类卡片的资产，重新批准时 | 先批准来源。已经给出的批准仍然有效 |
+| 模型的 `derived_from` 只能写模型。写知识库、应用或 SaaS 时不能批准 | 用这些内容训练的模型，重新批准时 | 把内容登记为数据集（`type: dataset`），写进模型的 `training_data` |
+| 写了来源的资产，批准也对应上游的卡片 | 升级时只有一部分人批准过的资产 | 已经签字的人重新批准一次 |
+| 资产登记后不能改变名称和类型，名称不能写成资产编号的形式 | 用变更来改名的做法 | 登记新的资产，再停用旧的 |
+| YAML 文件的别名展开后过大、嵌套过深时报错（退出码 3），适用于全部工具 | 大量使用别名的配置 | 减少别名，或分成几个文件 |
+| `component-trust scan` 也检查规则文件用 `../` 导入的文件，例如 `sub/CLAUDE.md` 中的 `@../CLAUDE.md`。以前漏掉 | 子目录中有规则文件的仓库 | 按报告修改；结果可能比以前严 |
+| 导入的结论中有"不通过"或"需要人看"的内容时，以前版本留下的包的"通过"都变为"没有检查过" | 使用 `component-trust verdicts import …` 的电脑 | 用 `component-trust package check …` 重新检查一次 |
 | `component-trust package lookup …` 没有写 `--digest` 时，不会回答"通过" | 自己写的安装检查 | 传入将要安装的文件的 SHA-256 |
 | 门禁模式下，没有完成的审计写成失败 | 用 `gate` 模式、没有配置模型的合并请求审计 | 配置模型；急需合并时由安全人员运行 `development-review merge-request accept-gaps …` |
 | `scp`、`rsync` 传到别的机器也算上传；认不准的收款地址要人工确认 | 使用 `norms` 的网关和 LiteLLM 插件；策略网关 | 把公司的机器写进规范的 `allowed_targets`；用 `content-protection intent payment-address add` 登记公司的地址 |

@@ -141,6 +141,7 @@ DLP 处理规则：
 | [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | USE-07、USE-09 |
 | [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | USE-07、USE-09 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | USE-01 |
+| [K08 护栏](../products/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | USE-07 |
 | [K28 外部 Agent 准入](../products/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | — | USE-03 |
 
 MVP 没有覆盖的控制：USE-02、USE-10、USE-11、USE-13、USE-15、USE-17。它们靠制度、流程、合同或其他系统落实。

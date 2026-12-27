@@ -47,8 +47,8 @@ flowchart TB
 | 组件 | 海外商业产品 | 国内商业产品 | 开源项目 | 市场成熟度 |
 |---|---|---|---|---|
 | K01 资产与准入平台 | ServiceNow AI Control Tower、OneTrust AI Governance、Credo AI | 各 GRC 厂商的 AI 治理模块 | — | 中：治理流程可买，S 等级规则需自己配置 |
-| K02 影子 AI 发现 | Netskope、Zscaler、Microsoft Defender for Cloud Apps、Palo Alto AI Access Security、Cato（Aim）、SentinelOne（Prompt Security） | 各 SASE / 上网行为管理厂商的 AI 应用识别 | Fleet（终端查询，基于 osquery；`ee/` 目录另有许可证） | 高 |
-| K03 AI 组件准入扫描器 | Snyk Agent Scan、Prisma AIRS 模型扫描、HiddenLayer 模型扫描、JFrog 模型扫描 | 腾讯朱雀 AI-Infra-Guard（开源，可私有化） | Cisco mcp-scanner、modelscan、picklescan、fickling、GuardDog、AI-Infra-Guard | 中：MCP 与模型文件扫描已有产品；Skill、规则文件、IDE 插件的覆盖仍不完整 |
+| K02 影子 AI 发现 | Netskope、Zscaler、Microsoft Defender for Cloud Apps、Palo Alto AI Access Security、Cato（Aim）、SentinelOne（Prompt Security） | 各 SASE / 上网行为管理厂商的 AI 应用识别 | — | 高 |
+| K03 AI 组件准入扫描器 | Snyk Agent Scan、Prisma AIRS 模型扫描、HiddenLayer 模型扫描、JFrog 模型扫描 | 腾讯朱雀 AI-Infra-Guard（开源，可私有化） | Cisco mcp-scanner 和 skill-scanner、modelscan、picklescan、fickling、GuardDog、AI-Infra-Guard；Verdaccio（npm 包代理） | 中：MCP 与模型文件扫描已有产品；Skill、规则文件、IDE 插件的覆盖仍不完整 |
 | K04 内部制品仓库与 MCP 注册中心 | JFrog Artifactory（含模型仓库）、Sonatype Nexus、各云厂商的私有 MCP 目录 | 各云厂商的模型与插件市场私有化版本 | Harbor、官方 MCP Registry、CycloneDX | 中：制品仓库成熟；MCP 注册中心多为早期产品 |
 | K05 红队与评估 | Prisma AIRS 红队、F5 AI Red Team（CalypsoAI）、Zscaler（SPLX）、Check Point（Lakera Red）、Mindgard、HiddenLayer | 绿盟、360、奇安信、蚂蚁集团（蚁天鉴）等的大模型安全评测产品 | garak、PyRIT、promptfoo、AI-Infra-Guard | 高：攻击样本库可买；企业自己的事故样本需自建 |
 | K06 模型网关 | Kong AI Gateway、Cloudflare AI Gateway、Azure API Management、各云厂商的模型路由 | 各云厂商的大模型服务平台 | LiteLLM、Agent Router（原名 Envoy AI Gateway） | 高 |

@@ -429,8 +429,6 @@ credential-management app-check ./my-app                               # 客户�
 credential-management put llm/prod --agent adss-model-gateway --asset qa --env prod --owner ann \
   --provider openai --upstream key_123 --revoke https://… --cap 2000   # 保存或轮换，值从终端输入
 credential-management pending-revocations                                          # 等待在提供商吊销的旧值
-credential-management revoke-at-provider <编号> --by <人员>                         # 在 OpenAI 或 Anthropic 吊销，并读回状态
-credential-management places --open                                                # 吊销后还没有更换的位置
 credential-management audit                                            # 共用、超期、负责人离职、没有吊销
 credential-management reconcile usage.csv                              # 用量对账
 ```
