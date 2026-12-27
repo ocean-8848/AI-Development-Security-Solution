@@ -109,7 +109,7 @@ docker compose run --rm admin reviewer-directory deactivate ann --by root       
 
 - 已验证（2026-12-27）：第三方镜像的摘要与镜像仓库接口的回答相同；`docker compose config` 能读取，缺少密钥时拒绝；登录命令、登录服务和认证插件，用本机的假身份提供方测试；认证插件的接口对照了 LiteLLM 1.115.1 的文档和源代码；放行路径的规则用 40 多种写法测试，Caddy 比较请求行原文这一点来自 Caddy 2.11.9 的源代码。
 - 已验证（2026-12-27）：在本机不用容器，运行完整的 LiteLLM **1.113.0** 代理、本目录的 `litellm.yaml` 和登录插件、真实的护栏服务，模型和登录服务用替代品。30 多个位置各放一段提示注入，全部返回 400，模型没有收到；去掉登录插件的检查后，多数位置的文字到达了模型。1.115.1 只对照了源代码。
-- 已验证（2026-12-27）：整套容器在 GitHub 的 Linux 主机上启动，使用固定的 LiteLLM 1.115.1、PostgreSQL 和 Caddy，模型和登录服务用替代品（[运行记录](https://github.com/ocean-8848/AI-Development-Security-Solution/actions/runs/52069873830)）。168 项检查中 164 项通过。另外 4 项是同一个检查的四种情况：网关拒绝了违规的工具调用，但是检查要求回答中没有 `vercel`，而拒绝的说明写了目标 `vercel.com`。检查已经改正，**改正后还没有重新运行**。
+- 已验证（2026-12-27）：整套容器在 GitHub 的 Linux 主机上启动，使用固定的 LiteLLM 1.115.1、PostgreSQL 和 Caddy，模型和登录服务用替代品（[运行记录](https://github.com/ocean-8848/AI-Development-Security-Solution/actions/runs/52071842712)）。168 项检查全部通过。第一次运行有 4 项不通过，原因是检查写错，改正后重新运行。
 - 怎样重复这个测试：在 `tools/` 目录运行 `TEST_AI_GATEWAY=1 uv run pytest tests/integration/test_ai_gateway_deployment.py`。[test-ai-gateway-weekly.yml](../../../.github/workflows/test-ai-gateway-weekly.yml) 每周运行它，跳过算失败。它用 TLS 连接逐字发送特殊写法的路径，并核对模型没有收到这些请求；还把提示注入放到请求的每个位置，核对模型没有收到。
 - 没有验证：真实的身份提供方、真实的模型提供方和其他客户端。Claude Code 只核对了几个录下的请求，没有用它完成过工作。
 - 已知问题：LiteLLM 可以访问任意外部地址。在主机防火墙上只开放身份提供方和模型提供方。
