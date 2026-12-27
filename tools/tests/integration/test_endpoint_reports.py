@@ -34,7 +34,8 @@ def test_who_has_it_and_who_had_it(fleet):
     assert impact_query.affected("npm:postmark-mcp@1.0.17")["other_versions"] == ["1.0.16"]
     assert impact_query.code(impact_query.affected("npm:nothing")) == 1, "one computer has not reported, so nobody can say no"
     fleet.send(data("M-3", []))
-    assert impact_query.code(impact_query.affected("npm:nothing")) == 0
+    q = impact_query.affected("npm:nothing")
+    assert q["unknown"] == [] and q["not_found"] == 3 and impact_query.code(q) == 1, "all have reported, and still not every place is read"
 
 
 def test_capitals_in_a_name_do_not_hide_it(fleet):

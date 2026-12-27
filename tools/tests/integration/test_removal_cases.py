@@ -37,7 +37,7 @@ def of(case):
 def test_a_range_of_versions_and_what_cannot_be_compared(case):
     r = impact_query.affected(REF)
     assert {(x["device"], x["state"], x["match"][:2]) for x in r["rows"]} == {("M-1", "present", "确定"), ("M-2", "unsure", "可能")} and r["other_versions"] == ["1.0.17"]
-    assert impact_query.code(r) == 2 and impact_query.code(impact_query.affected("npm:postmark-mcp@^2.0.0")) == 1 and impact_query.code(impact_query.affected("npm:never")) == 0
+    assert impact_query.code(r) == 2 and impact_query.code(impact_query.affected("npm:postmark-mcp@^2.0.0")) == 1 and impact_query.code(impact_query.affected("npm:never")) == 1
     assert {x["device"] for x in impact_query.affected("postmark-mcp@^1.0.0")["rows"]} == {"M-1", "M-2", "M-3"}, "without the name of the registry"
     for bad in ("npm:postmark-mcp@latest", "npm:postmark-mcp@^", "pypi:x>=a b"):
         with pytest.raises(ValueError):
@@ -93,7 +93,25 @@ def test_a_credential_that_was_changed_too_early_has_to_be_changed_again(case, f
     later(5)
     fleet.send(data("M-1", []))
     removal_cases.mark(case, ["M-1"], "credentials-changed", "adm")
+    removal_cases.mark(case, ["M-1"], "places-checked", "adm")
     assert not removal_cases.is_open(of(case)["M-1"]) and "M-1" not in removal_cases.as_csv(removal_cases.progress(case))
+
+
+def test_a_person_looks_at_the_other_places_after_it_is_gone_from_its_own(case, fleet, later):  # noqa: F811
+    with pytest.raises(ValueError, match="完整上报"):
+        removal_cases.mark(case, ["M-1"], "places-checked", "adm")
+    later(5)
+    for d in ("M-1", "M-2", "M-3"):
+        fleet.send(data(d, []))
+    removal_cases.mark(case, ["M-1", "M-2"], "credentials-not-needed", "adm")
+    assert removal_cases.code(removal_cases.progress(case)) == 1 and "还没有人检查" in of(case)["M-1"]["why"]
+    removal_cases.mark(case, ["M-1", "M-2"], "places-checked", "adm")
+    assert removal_cases.code(removal_cases.progress(case)) == 0
+    later(5)
+    fleet.send(data("M-1", [item()]))
+    later(5)
+    fleet.send(data("M-1", []))
+    assert of(case)["M-1"]["state"] == "cleared" and not of(case)["M-1"]["places_checked"], "it was seen again after the person looked"
 
 
 def outlet(tmp_path, monkeypatch, **cfg):
@@ -135,7 +153,11 @@ def test_the_whole_way_at_the_command_line(case, fleet, later, tmp_path, capsys)
     for d in ("M-1", "M-2", "M-3"):
         fleet.send(data(d, []))
     assert run("removal", "mark", case, "acknowledged", "M-1", "M-2", "--by", "adm") == 0 and run("removal", "show", case) == 1
-    assert run("removal", "mark", case, "credentials-not-needed", "M-1", "M-2", "--by", "adm") == 0 and run("removal", "show", case) == 0
+    assert run("removal", "mark", case, "credentials-not-needed", "M-1", "M-2", "--by", "adm") == 0 and run("removal", "show", case) == 1
+    assert "还没有人检查" in removal_cases.as_csv(removal_cases.progress(case)), "the list of what is open says what is missing"
+    assert run("removal", "mark", case, "places-checked", "M-1", "M-2", "--by", "adm") == 0 and run("removal", "show", case) == 0
+    capsys.readouterr()
+    assert run("removal", "show", case, "--names", "--by", "adm") == 0 and "✅ 原来的位置没有再读到" in (out := capsys.readouterr().out) and "不能说设备上没有" in out
     assert {e["event"] for e in Audit().read()} >= {"removal_started", "removal_mark", "inventory_read"}
 
 
@@ -166,7 +188,7 @@ def test_a_collector_that_nobody_registered_proves_no_absence(case, fleet, later
     later(5)
     for d in ("M-1", "M-2", "M-3"):
         fleet.send(data(d, [], collector=ours))
-    assert of(case)["M-1"]["state"] == "cleared" and impact_query.code(impact_query.affected("npm:never")) == 0
+    assert of(case)["M-1"]["state"] == "cleared" and impact_query.affected("npm:never")["unknown"] == []
     run("coverage")
     assert f"采集器 {ours['version']}（已登记）：3 台" in capsys.readouterr().out
     collector_health.remove(digest[:12], "adm")
@@ -210,16 +232,17 @@ def test_a_new_service_says_that_no_source_is_confirmed_and_what_to_do(case, fle
     removal_cases.mark(case, ["M-1", "M-2"], "credentials-not-needed", "adm")
     capsys.readouterr()
     todo = "endpoint-inventory approved-collector <采集器文件> --by <管理员>"
-    assert run("removal", "show", case) == 1 and "上报说没有，但来源未确认 2" in (out := capsys.readouterr().out) and "新的上报里不再有 0" in out and todo in out
+    assert run("removal", "show", case) == 1 and "没有再读到，但来源未确认 2" in (out := capsys.readouterr().out) and "原来的位置没有再读到 0" in out and todo in out
     assert run("removal", "show", case, "--format", "json") == 1 and todo in capsys.readouterr().out
-    assert run("removal", "export", case, "--by", "adm") == 1 and (out := capsys.readouterr().out).count("上报说没有，但来源未确认") == 2 and todo in out
+    assert run("removal", "export", case, "--by", "adm") == 1 and (out := capsys.readouterr().out).count("没有再读到，但来源未确认") == 2 and todo in out
     nowhere = removal_cases.progress(removal_cases.start("npm:never", "", "adm"))
     assert removal_cases.code(nowhere) == 1 and removal_cases.as_csv(nowhere).count(todo) == 3 and todo in removal_cases.text(nowhere, False), "nobody has it, and nobody can be sure of that"
     assert run("affected", "npm:never") == 1 and todo in capsys.readouterr().out
     assert run("coverage") == 1 and "（来源未确认）：3 台" in (out := capsys.readouterr().out) and "采集器来源未确认：3 台" in out and todo in out
     with db(collector_health.SCHEMA) as c:  # registering the file makes the reports count that it has sent already
         c.execute("INSERT INTO approved_collectors VALUES(?,?,'adm',0)", (OURS["digest"], OURS["version"]))
-    assert run("removal", "show", case) == 0 and "新的上报里不再有 2" in (out := capsys.readouterr().out) and todo not in out
+    removal_cases.mark(case, ["M-1", "M-2"], "places-checked", "adm")
+    assert run("removal", "show", case) == 0 and "原来的位置没有再读到 2" in (out := capsys.readouterr().out) and todo not in out
 
 
 def test_the_message_of_a_failure_does_not_confirm_the_report_before_it(case, fleet, later):  # noqa: F811

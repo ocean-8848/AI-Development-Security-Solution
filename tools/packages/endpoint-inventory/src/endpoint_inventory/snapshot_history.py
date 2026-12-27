@@ -1,5 +1,6 @@
 """K02 Single-scope offline snapshots and evidence-based removal tickets."""
 import json
+import sys
 from datetime import date, datetime, timezone
 
 from pydantic import TypeAdapter
@@ -184,6 +185,8 @@ def command(args):
             reviewers.login(args.reviewer)
             result = retest(args.ticket, args.reviewer)
             print(result)
+            if result == 'verified':  # what was asked is the source that saw it, and nothing else
+                print('只说明原来看到它的来源里没有再看到，不能说设备上没有', file=sys.stderr)
             return int(result != 'verified')
         else:
             print(json.dumps(dashboard(), ensure_ascii=False, indent=2))
