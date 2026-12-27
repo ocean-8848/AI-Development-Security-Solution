@@ -159,8 +159,9 @@ def _day_of(line: str) -> str:
 
 
 def _marks(raw: bytes) -> set[str]:
-    """A NUL is either half of a letter in UTF-16 or the end of a field, so both are tried."""
-    return {m for instead in (b"", b" ") for m in marks(raw.replace(b"\0", instead).decode("utf-8", "replace"))} if b"\0" in raw else marks(raw.decode("utf-8", "replace"))
+    """A NUL is half of a letter in UTF-16, the end of a field, or both: then three stand together. So each way is tried."""
+    ways = {raw.replace(b"\0", b""), raw.replace(b"\0", b" "), raw.replace(b"\0\0\0", b" ").replace(b"\0", b"")}
+    return {m for way in ways for m in marks(way.decode("utf-8", "replace"))}
 
 
 def find(log: Path, where: str) -> tuple[list[dict], str]:

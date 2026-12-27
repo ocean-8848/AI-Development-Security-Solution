@@ -178,7 +178,7 @@ def test_a_body_over_one_kilobyte_is_refused(scene):
 
 PAD = b"p" * 1100
 BODIES = {"in the header": lambda v: (b"{}", 2, v), "small": lambda v: (v, 0, b""), "then padding": lambda v: (v + b" " + PAD, 0, b""), "after padding": lambda v: (PAD + b" " + v, 0, b""),
-          "as much as the proxy lets through": lambda v: ((b"p " * 8192)[len(v):] + v, 0, b""), "never ends": lambda v: (v, 60, b""), "more than is read": lambda v: (v + b" " + b"p" * 60_000, 0, b"")}
+          "as much as the proxy lets through": lambda v: ((b"p " * 8192)[len(v):] + v, 0, b"p" * 15_000), "never ends": lambda v: (v, 60, b""), "more than is read": lambda v: (v + b" " + b"p" * 60_000, 0, b"")}
 
 
 @pytest.mark.parametrize("name", BODIES)

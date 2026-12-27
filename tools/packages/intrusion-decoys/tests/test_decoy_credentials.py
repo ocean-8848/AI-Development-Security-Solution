@@ -144,6 +144,16 @@ def test_a_credential_beside_a_nul_is_found(tmp_path, kind, line):
     assert (x["credential"], x["count"]) == (r["id"], 1) and gap
 
 
+@pytest.mark.parametrize("kind", decoy_credentials.KINDS)
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_a_credential_between_fields_in_utf16_is_found(tmp_path, kind, encoding):
+    """As in a copy of the environment of a process on Windows: NUL is half of each letter and also ends the field."""
+    r, log = issued(kind), tmp_path / "a.log"
+    log.write_bytes(f"USER=a\0KEY={r['value']}\0next=1\0".encode(encoding))
+    (x,), gap = decoy_credentials.find(log, "x")
+    assert (x["credential"], x["count"]) == (r["id"], 1) and gap
+
+
 def test_a_value_where_two_parts_meet_is_one_use(tmp_path):
     """The end of the first part is read again with the second."""
     r, log = issued(), tmp_path / "a.log"
