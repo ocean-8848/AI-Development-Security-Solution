@@ -24,10 +24,12 @@ def test_a_linear_function_passes_with_and_without_a_fixed_effort(run):
     growth.assert_linear(run, 400_000)
 
 
-@pytest.mark.parametrize("run", [lambda n: loop(5_000), lambda n: loop(n * n // 100_000 + 100_000)])
-def test_what_cannot_be_measured_is_not_proved(run):
+@pytest.mark.parametrize("steps", [lambda n: 5_000, lambda n: n * n // 100_000 + 100_000])
+def test_what_cannot_be_measured_is_not_proved(steps, monkeypatch):
+    """The times are computed, one microsecond for each step: on a busy machine the noise is larger than this growth, and the refusal then gives the other reason."""
+    monkeypatch.setattr(growth, "cpu_time", lambda run, repeats=1: run() * repeats / 1e6)
     with pytest.raises(AssertionError, match="cannot prove"):
-        growth.assert_linear(run, 10_000)
+        growth.assert_linear(lambda n: lambda: steps(n), 10_000)
 
 
 def test_the_largest_input_has_a_limit_of_its_own():

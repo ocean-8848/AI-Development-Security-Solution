@@ -152,7 +152,7 @@ async def person_who_leaves(tmp_path, monkeypatch):
     aid = asset_intake.add({**LOW, "name": "nightly", "owners": {"business": "own", "technical": "ann"}})
     assert asset_intake.approve(aid, "sec") == "approved"
     secret = agent_identities.create("nightly", aid, "ann", {"crm": ["read"]}, "service")
-    credential_vault.put("nightly/key", "value-of-the-key", ["nightly"], owner="ann")
+    credential_vault.put("nightly/key", "value-of-the-nightly-key", ["nightly"], owner="ann")  # a value of its own: that of order/key is refused once it is disabled
     offboarding.add_task("nightly-report", "nightly", "ann", "daily")
     offboarding.may_run("nightly-report")
     token = agent_identities.issue("nightly", secret, "crm", ["read"])
