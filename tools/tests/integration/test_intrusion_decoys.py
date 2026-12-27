@@ -13,6 +13,8 @@ import h11
 import pytest
 import yaml
 
+from human_approval import reviewers
+from incident_response import containment
 from inspection_runtime.state_store import db
 from tool_testing.commands import start
 from tool_testing.containers import docker
@@ -47,6 +49,50 @@ def test_contact_reaches_an_alert_with_a_playbook(scene, capsys):
     assert {a["severity"].lower() for a in found} == {"medium", "high"}
     high = next(a for a in found if a["severity"].lower() == "high")
     assert "contain-intruder" in str(high) and "10.1.2.3" in str(high)
+
+
+def test_from_a_contact_to_a_closed_alert(scene, person, monkeypatch):
+    """Each step as its own command: contact, collect, detection, plan, containment. The case is contained only after the host and the real keys nearby."""
+    monkeypatch.setattr(reviewers, "login", lambda who: reviewers.get(who))
+    sec = somebody()
+    scene.ask(pause=0), scene.ask(scene.pages.notes, pause=0), scene.collect()
+    person("incident-response", "detection", "run")
+    with db() as c:
+        found = {r["rule"]: r["id"] for r in c.execute("SELECT id, rule FROM alerts")}
+    assert set(found) == {"UC-53", "UC-54"}
+    code, plan = person("incident-response", "containment", "plan", found["UC-53"])
+    assert code == 0 and "来源 10.1.2.3" in plan and "诱饵 paper-room 附近" in plan and plan.count("【必要止损】") == 2 and "不连接、不扫描、不反击来源" in plan and "告警中没有" not in plan
+    code, out = person("incident-response", "containment", "run", found["UC-53"], "--by", sec)
+    assert code == 1 and "止损没有完成" in out
+    for step, want in ((4, 1), (5, 0)):
+        code, out = person("incident-response", "containment", "done", containment.listing()[0]["id"], step, "--by", sec, "--note", "已隔离，确认断开")
+        assert code == want, out
+
+
+def test_the_review_names_a_report_that_can_be_run(scene, person):
+    scene.ask(pause=0), scene.collect()
+    person("incident-response", "detection", "run")
+    with db() as c:
+        alert = c.execute("SELECT id FROM alerts WHERE rule='UC-54'").fetchone()["id"]
+    _, plan = person("incident-response", "containment", "plan", alert)
+    command = re.search(r"intrusion-decoys report [\w-]+", plan)
+    assert command, plan
+    code, report = person(*command[0].split())
+    assert code == 0 and "10.1.2.3" in report
+
+
+def test_a_decoy_credential_in_the_log_of_a_real_system_is_critical(tmp_path, person):
+    """The way of the quarterly test of CLD-21: use it once on an own system, look into the log of that system."""
+    _, out = person("intrusion-decoys", "credentials", "issue", "--kind", "gateway-key", "--prefix", "ppr_", "--host", "gw.firm.test", "--where", "git:repo/.env.old", "--purpose", "x", "--owner", somebody(), "--days", "30")
+    log = tmp_path / "access.log"
+    log.write_text(f"10.1.2.3 GET /v1/models 401 key={re.search(r'ppr_[A-Za-z0-9]{40}', out)[0]}\n")
+    assert person("intrusion-decoys", "credentials", "find", log, "--where", "旧网关")[0] == 1
+    person("incident-response", "detection", "run")
+    with db() as c:
+        alert, = [dict(r) for r in c.execute("SELECT id, rule, severity FROM alerts")]
+    assert (alert["rule"], alert["severity"].lower()) == ("UC-53", "critical")
+    _, plan = person("incident-response", "containment", "plan", alert["id"])
+    assert re.search(r"更换诱饵 DC-\w+ 附近的真实密钥", plan)
 
 
 def test_one_request_from_a_browser_is_no_reason_to_isolate(scene, capsys):

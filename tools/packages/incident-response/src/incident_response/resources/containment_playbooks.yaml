@@ -358,7 +358,7 @@ review-decoy:
   kind: review
   title: 诱饵被碰到，或者没有正常工作
   look:
-    - "发生了什么、来源是哪里：incident-response detection show {alert}。更多细节在 intrusion-decoys report 中"
+    - "发生了什么、来源是哪里：incident-response detection show {alert}。更多细节：intrusion-decoys report {decoy}"
     - 来源是内部主机时，是哪个程序发出的请求。它是不是扫描器、监控或链接预览，有没有登记
     - 诱饵停止或到达上限时，先恢复诱饵，再查同一时段真实系统有没有异常登录和外发
   normal: 来源是公司的扫描器或监控，或者是网页、邮件中的图片和链接预览，并且没有继续深入时，算正常。把扫描器登记到诱饵的配置中，写明到期日
