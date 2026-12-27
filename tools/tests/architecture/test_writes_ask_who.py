@@ -63,6 +63,7 @@ NO_DECISION = {
     "content_protection.retrieval_access.waiting": "moves marks of an older version",
     **{f"conversation_records.conversation_sessions.{x}": "what happened in a conversation" for x in ("follow", "record", "release")},
     "conversation_records.conversation_sessions.purge": "deletes what is past its date", "credential_management.credential_vault.grant": "the list of agents was given with put()",
+    "credential_management.credential_vault.look_external": "the fingerprint of what the external vault holds, as a lease writes it down; a value that was replaced becomes open work",
     "decision_review.decision_records.monitor": "goes to manual by itself", "decision_review.decision_records.seed": "test cases for the reviewers", "decision_review.decision_records.submit": "a result of the model",
     "coding_agent_hooks.client_events.before_stop": "what the hook saw", "development_review.code_audit.run": "a result", "development_review.coding_standard.record": "a result",
     "development_review.merge_request_audit.audit": "a result", **{f"development_review.gitlab_adapter.{x}": "the queue" for x in ("again", "claim", "enqueue", "serve", "step")},
@@ -246,7 +247,7 @@ def alone(monkeypatch):
 
 STARTS = {
     "put": lambda: credential_vault.put("k2", "x", ["bot"]), "rollback": lambda: credential_vault.rollback("k"), "enable": lambda: credential_vault.enable("k", "sec"),
-    "confirm": lambda: credential_vault.confirm_revoked("x"), "purge": lambda: credential_vault.purge_tenant("x"), "vault owner": lambda: credential_vault.change_owner("k", "ann"),
+    "confirm": lambda: credential_vault.confirm_revoked("x"), "purge": lambda: credential_vault.purge_tenant("x"), "revocation": lambda: credential_vault.begin_revocation("k"), "vault owner": lambda: credential_vault.change_owner("k", "ann"),
     "identity": lambda: agent_identities.create("a", "x", "ann", {}), "identity owner": lambda: agent_identities.change_owner("a", "ann"), "task": lambda: offboarding.add_task("t", "a", "ann", "x"),
     "source": lambda: retrieval_access.add_source("web", "main", "T1", "ann"), "more trust": lambda: retrieval_access.add_source("wiki", "main", "T1", "ann"),
     "groups": lambda: retrieval_access.set_groups("ann", "main", ["all", "board"]), "model": lambda: model_routing.enable_model("m", "sec"), "agent": lambda: StopControl().resume("bot", "sec"),

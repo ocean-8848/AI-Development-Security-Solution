@@ -138,7 +138,8 @@ IN_A_ROLE = {
 OTHERS = {
     # The function takes no name: it asks who logged in in this process, see tests/architecture/test_writes_ask_who.py
     **{x: "reviewers.here()" for x in ("content-protection sensitive-data register", "content-protection sensitive-data register-table", "content-protection retrieval load", "credential-management put",
-       "credential-management rollback", "credential-management confirm-revocation", "credential-management link-external", "credential-management purge-tenant", "decision-review define",
+       "credential-management rollback", "credential-management confirm-revocation", "credential-management link-external", "credential-management purge-tenant",
+       "credential-management revoke-at-provider", "credential-management add-place", "credential-management confirm-place", "credential-management remove-place", "decision-review define",
        "nonhuman-identity agent create", "nonhuman-identity offboarding add-task", "phishing-response drill", "tool-gateway policy verify")},
     "action-verification request": "anybody asks, somebody else approves", "action-verification budget reserve": "an agent asks, within what was granted",
     "action-verification budget submit": "with the token of the reservation", "action-verification budget report": "reads",

@@ -120,9 +120,11 @@ def audit(now: float | None = None) -> Found:
     for names in same.values():
         if len(names) > 1:
             f.add("KEY07", HIGH, "多个条目是同一个值。应用或环境没有真正分开", "、".join(names), "", "IAM-04")
+    for s in credential_vault.ended_in_use():
+        f.add("KEY08", CRIT, "还在使用已停用、泄露或吊销的密钥。写入新值", s["name"], "", "IAM-15")
     for o in credential_vault.retired():
         if o["state"] != "grace" or o["until"] < now:
-            f.add("KEY08", CRIT if o["state"] == "leaked" else HIGH, "旧值还没有确认在提供方吊销，它仍然可以使用", o["name"], f"{o['id']}  提供方编号 {o['upstream'] or '未登记'}", "IAM-10")
+            f.add("KEY08", CRIT if o["state"] == "leaked" else HIGH, "旧值还没有确认在提供方吊销，它仍然可以使用", o["name"], f"{o['id']}  提供方编号 {credential_vault.shown_number(o['upstream'])}", "IAM-10")
     return f
 
 
@@ -131,10 +133,10 @@ def reconcile(path: Path, tolerance: float = 0.1, floor: int = 1000) -> list[dic
 
     Tokens that the provider charged and the gateway did not see mean a stolen key or a way around the gateway (IAM-22).
     """
-    from . import credential_vault
+    from . import credential_vault, key_matching
     from inspection_runtime.state_store import Audit, emit
     stored = credential_vault.listing()
-    ids = {s["upstream"]: s["name"] for s in [*stored, *credential_vault.retired()] if s.get("upstream")}
+    ids = {s["upstream"].removesuffix(key_matching.UNSURE): s["name"] for s in [*stored, *credential_vault.retired()] if s.get("upstream")}
     names = {s["name"] for s in stored}
     billed, seen = defaultdict(int), defaultdict(int)
     with Path(path).open(encoding="utf-8-sig", newline="") as fh:

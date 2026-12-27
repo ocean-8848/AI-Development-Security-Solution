@@ -22,9 +22,26 @@ from inspection_runtime import config_files
 from inspection_runtime.data_types import home, printable
 from .secret_errors import BackendError
 
-MAX_ANSWER = 1_000_000
+MAX_ANSWER, MAX_NUMBER = 1_000_000, 2**53
 RELOGIN = 5.0        # seconds: a refusal within this time after a login is about the policy, not about an old token
 PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
+
+
+class NoValue(BackendError):
+    """Vault answered, and there is no value: the version was deleted, or is older than the ones that Vault keeps, or has no such field, or something that is no text.
+    `version`: which one, or 0 when Vault has nothing at this path. `blank`: the field was there and empty, so this version never held a key."""
+
+    def __init__(self, why: str, version: int = 0, blank: bool = False):
+        super().__init__(why)
+        self.version, self.blank = version, blank
+
+
+def is_text(value: object) -> bool:
+    """JSON can hold half of a character, which no other program can receive and no fingerprint can be made of."""
+    try:
+        return isinstance(value, str) and bool(value.strip().encode())
+    except UnicodeEncodeError:
+        return False
 
 
 def config_file() -> Path:
@@ -97,16 +114,18 @@ class Client:
         end, data = time.monotonic() + 2 * self.cfg.timeout, bytearray()
         try:
             with self.http.stream(method, path, headers={"X-Vault-Token": token} if token else {}, json=body) as r:
-                for part in r.iter_raw(65536):
+                for part in r.iter_raw():  # as it arrives: with a size it would wait for that many bytes, and the time limit below would not be reached
                     data += part
                     if len(data) > MAX_ANSWER or time.monotonic() > end:
                         raise BackendError("Vault 的回答过大或过慢")
         except (httpx2.HTTPError, httpx2.InvalidURL, OSError) as e:  # the type only
             raise BackendError(f"无法连接 Vault（{type(e).__name__}）") from None
         try:
-            out = json.loads(data) if r.status_code == 200 else {}
+            out = json.loads(data) if r.status_code in (200, 404) else {}  # 404: a deleted version comes with its number
         except (ValueError, RecursionError):
             out = None
+        if r.status_code == 404 and not isinstance(out, dict):
+            out = {}
         if not isinstance(out, dict):
             raise BackendError("Vault 的回答无法读取")
         return r.status_code, out
@@ -133,27 +152,43 @@ class Client:
             self.token = ""
             status, out = self._ask("POST", f"/v1/auth/{self.cfg.mount}/login", body={"role_id": self.cfg.role_id, "secret_id": self._file(self.cfg.secret_id_file)})
             auth = out.get("auth")
-            if status != 200 or not isinstance(auth, dict) or not isinstance(auth.get("client_token"), str) or not isinstance(auth.get("lease_duration"), int):
+            if status != 200 or not isinstance(auth, dict) or not isinstance(auth.get("client_token"), str) or not re.fullmatch(r"[\x21-\x7e]{1,4096}", auth["client_token"]) or type(auth.get("lease_duration")) is not int or not 0 <= auth["lease_duration"] < MAX_NUMBER:
                 raise BackendError(f"Vault 拒绝了 AppRole 登录（{status}）")
             self.token, self.since, self.until = auth["client_token"], now, now + (auth["lease_duration"] * 2 / 3 or 3600)
             return self.token
 
-    def read(self, mount: str, path: str, field: str) -> tuple[str, int, float]:
-        """(value, version, time when this version was written)."""
-        token = self._login()
-        status, out = self._ask("GET", f"/v1/{mount}/data/{path}", token)
+    def read(self, mount: str, path: str, field: str, version: int = 0) -> tuple[str, int, float]:
+        """(value, version, time when this version was written). `version`: an older one that Vault still has."""
+        token, asked, address = self._login(), version, f"/v1/{mount}/data/{path}" + (f"?version={version}" if version else "")
+        status, out = self._ask("GET", address, token)
         if status == 403 and (new := self._login(token)) != token:
-            status, out = self._ask("GET", f"/v1/{mount}/data/{path}", new)
+            status, out = self._ask("GET", address, new)
+        if status == 404:
+            try:
+                there = out["data"]["metadata"]["version"]
+            except (KeyError, TypeError):
+                there = 0
+            raise NoValue("Vault 中没有这个条目，或当前版本已删除", asked or (there if type(there) is int and 0 < there < MAX_NUMBER else 0))
         if status != 200:
-            raise BackendError({403: "Vault 的策略不允许读取，或令牌已失效", 404: "Vault 中没有这个条目，或当前版本已删除", 503: "Vault 已封存或不可用"}.get(status, f"Vault 返回 {status}"))
+            raise BackendError({403: "Vault 的策略不允许读取，或令牌已失效", 503: "Vault 已封存或不可用"}.get(status, f"Vault 返回 {status}"))
         try:
             data, meta = out["data"]["data"], out["data"]["metadata"]
             version, made = meta["version"], datetime.fromisoformat(re.sub(r"\.\d+", "", meta["created_time"])).timestamp()
+            if type(version) is not int or not 0 < version < MAX_NUMBER:
+                raise BackendError("Vault 的回答无法读取")
+            if asked not in (0, version):
+                raise BackendError("Vault 回答的不是所要的版本")
+            if meta.get("destroyed") or meta.get("deletion_time"):
+                raise NoValue("Vault 中的值已删除", version)
+            if field not in data:
+                raise NoValue("Vault 的条目中没有这个字段", version)
             value = data[field]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError) as e:
+            if isinstance(e, BackendError):  # it is a ValueError too
+                raise
             raise BackendError("Vault 的条目中没有这个字段，或挂载点不是 KV v2") from None
-        if not isinstance(value, str) or not value or not isinstance(version, int) or meta.get("destroyed") or meta.get("deletion_time"):
-            raise BackendError("Vault 中的值为空、不是文字，或已删除")
+        if not is_text(value):
+            raise NoValue("Vault 中的值为空，或不是文字", version, value is None or isinstance(value, str) and not value.strip())
         return value, version, made
 
 
