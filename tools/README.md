@@ -741,7 +741,7 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `endpoint-inventory expected-devices …` 要管理员登录 | 每天自动导入设备总表的定时任务 | 改用任务身份，见[没有人在场的定时任务](#没有人在场的定时任务)。它只更新总表，不能登记或停用设备。不更新时，新设备不在覆盖率的总数中 |
 | 人员目录不为空时要登录：`component-trust registry install …`、`content-protection retrieval load …`（登记数据源、增加成员组时）、`content-protection sensitive-data register …` 和 `content-protection sensitive-data register-table …`（替换已登记的内容时）、`credential-management put …`、`credential-management rollback …`、`credential-management confirm-revocation …`、`credential-management purge-tenant …`、`decision-review define …`、`development-review merge-request setup …` 的 `--apply` 和 `--undo`、`endpoint-inventory assign …`、`nonhuman-identity agent create …`、`nonhuman-identity offboarding add-task …`、`phishing-response drill …` | 没有写 `--by` 的脚本和定时任务 | 加 `--by <人员>`，由本人在终端输入口令。人员目录为空时不用登录，但要有人在终端前运行。这些命令不能交给任务身份 |
 | `endpoint-inventory retest …` 的复核人要在人员目录中，并登录 | 用任意名字复测的做法 | 先用 `reviewer-directory add …` 登记复核人 |
-| 新命令都要写 `--by`，由本人登录：`credential-management revoke-at-provider …`、`credential-management add-place …`、`credential-management confirm-place …`、`credential-management remove-place …`、`component-trust marketplace export …` | 想把它们放进定时任务的团队 | 由人在终端运行。这些命令不能交给任务身份 |
+| 新命令，人员目录不为空时也要登录：`credential-management revoke-at-provider …`、`credential-management add-place …`、`credential-management confirm-place …`、`credential-management remove-place …`、`component-trust marketplace export …` | 想把它们放进定时任务的团队 | 加 `--by <人员>`，由本人在终端输入口令。人员目录为空时可以不写 `--by`，但要有人在终端前运行。这些命令不能交给任务身份 |
 | `component-trust package accept …` 必须写 `--days`，最多 90 天；放行一份需要评审的内容时，还要写 `--digest` | 长期放行的包 | 按 `component-trust package check …` 给出的哈希重新放行，到期前再看一次 |
 | `component-trust registry revoke …` 只移除组件，不再装回旧版本 | 用撤销代替回滚的做法；升级前已经回滚、还没有同步的设备 | 停用用 `revoke`，装回旧版本用 `component-trust registry rollback …`。没有同步的设备重新安装一次 |
 | 直接调用批准、处置、签发等函数的 Python 代码也要登录 | 自己写的集成脚本 | 先在同一个进程中调用 `human_approval.reviewers.sign_in` |
@@ -755,17 +755,17 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | `endpoint-inventory affected …` 和 `endpoint-inventory coverage …` 默认不含人名、设备编号和位置 | 读取这些列的脚本 | 命令加 `--names --by <安全人员>`；接口的令牌加范围 `names` |
 | `/v1/telemetry` 的每一批必须写 `batch` 和 `sent`。发送时间相差 10 分钟以上时拒绝；7 天以前的事件不保存；不认识的字段丢弃并计数 | 自己写的上报程序 | 每批用一个新的 `batch`，重发时不变；校准设备的时钟 |
 | 旧的中心服务不认识新采集器的报告，会拒绝其中一部分；旧采集器没有写到的位置算"这次没有读到" | 已经下发的采集器 | 先升级中心服务，再下发新采集器。换完之前，这些设备列为"不能确定" |
-| `endpoint-inventory affected …` 在没有登记任何设备时返回 3，以前是 1；版本不能比较的设备列为"不确定"，以前列为"仍在" | 读取退出码或 `state` 的脚本 | 3 按"没有做完"处理。版本可以写范围，例如 `"npm:postmark-mcp@>=1.0.0 <1.0.17"`；`npm:x@latest` 不再接受 |
+| `endpoint-inventory affected …` 在没有登记任何设备，也没有导入过 Fleet 的结果时返回 3，以前是 1；版本不能比较的设备列为"不确定"，以前列为"仍在" | 读取退出码或 `state` 的脚本 | 3 按"没有做完"处理。版本可以写范围，例如 `"npm:postmark-mcp@>=1.0.0 <1.0.17"`；`npm:x@latest` 不再接受 |
 | 采集器 1.1.0 上报自己的版本和哈希。只有来自登记过的采集器的上报，才能证明组件已经移除。一个采集器都没有登记时，全部上报都是"来源未确认" | 已经下发的采集器；没有登记过采集器的中心服务 | 先升级中心服务，再运行 `endpoint-inventory approved-collector <文件> --by <管理员>` 登记新采集器，然后下发它。1.1.0 以前的采集器不能登记，没有升级的设备列为"来源未确认" |
 | 编码规范是不是最新，与中心登记的批准版本比较 | `endpoint-inventory coverage …` 的使用者 | 用 `endpoint-inventory approved-standard <规范目录> --by <管理员>` 登记一次 |
-| `endpoint-inventory affected …` 没有找到组件时返回 1，以前全部设备完整上报时返回 0。JSON 的结论从 `pass` 改为 `review`。返回 2 和 3 的条件不变 | 把 0 当作"没有受影响"的脚本 | 由人看回答中"没有读的位置"，再作结论 |
+| `endpoint-inventory affected …` 没有找到组件时返回 1，以前全部设备完整上报时返回 0。JSON 的结论从 `pass` 改为 `review`。Fleet 的结果也算：它确认组件仍在时返回 2；只导入过 Fleet 的结果、没有登记设备时，不返回 3 | 把 0 当作"没有受影响"的脚本 | 由人看回答中"没有读的位置"，再作结论 |
 | `endpoint-inventory removal show …` 和 `endpoint-inventory removal export …` 返回 0 之前，每台设备还要有人检查其他位置；没有找到任何设备时返回 1。以前两种情况都可能返回 0 | 等退出码变为 0 才关闭工单的脚本；升级时已经完成的处置 | 检查以后运行 `endpoint-inventory removal mark <编号> places-checked <设备> --by <安全人员>` |
 | `endpoint-inventory fleet …` 的结果有说明，或有没有读完的位置时，返回 1。以前只看不确定的设备和待核的项目 | 按退出码判断的定时任务 | 看输出中的说明 |
 | 采集器 1.2.0 多读几处位置，例如更多编辑器的插件目录。没有读完的位置写明。旧采集器的上报没有这些位置，列为"不能确定" | 已经下发的采集器 | 先升级中心服务，再生成、登记和下发新采集器 |
-| `credential-management check-external` 也报告已停用的条目，以及值已泄露或吊销的条目，返回 2。以前停用的条目只要 Vault 能回答就算正常，返回 0。`credential-management audit` 也报告还在使用的已泄露或吊销的值（KEY08，严重） | 定时检查 Vault 连接和审计密钥的任务 | 吊销旧值，再写入新值；不再使用的条目按清单处理 |
-| `credential-management put …`、`credential-management rollback …` 和 `credential-management link-external …` 拒绝已停用、泄露或吊销的值，也拒绝已经属于另一个值的提供方编号。以前接受 | 轮换时沿用旧的 `--upstream` 的脚本 | 在提供方生成新密钥，写新的编号 |
-| `credential-management disable …` 停用外部 Vault 的条目时，读取以前的版本，全部列为等待吊销。没有读到的版本要由人确认，之后才能登记新值 | 使用外部 Vault 的团队 | 用 `credential-management pending-revocations` 查看，在提供方核对，再运行 `credential-management confirm-revocation …` |
-| `component-trust registry submit …` 拒绝符号链接、不是普通文件的内容，以及含特殊符号或以点开头的文件名。以前接受 | 组件中有这类文件的发布者；以前批准的这类组件不能再安装、同步和导出 | 改名或删除后提交新版本。`component-trust registry rescan` 列出这类组件 |
+| `credential-management check-external` 也报告已停用的条目，以及值已泄露或吊销的条目，返回 2。以前停用的条目只要 Vault 能回答就算正常，返回 0。`credential-management audit` 也报告还在使用的已泄露或吊销的值（KEY08，严重） | 定时检查 Vault 连接和审计密钥的任务 | 吊销旧值，再写入新值；不再使用的条目按清单处理。已停用的外部条目一直返回 2，处理完清单也一样；登记新值，或者确认误报并恢复以后才停止 |
+| `credential-management put …`、`credential-management rollback …` 和 `credential-management link-external …` 拒绝已停用、泄露或吊销的值，也拒绝已经属于另一个值的提供方编号。换一个条目名称也拒绝。以前只在同一个条目中拒绝，也不核对提供方编号 | 轮换时沿用旧的 `--upstream` 的脚本 | 在提供方生成新密钥，写新的编号 |
+| `credential-management disable …` 停用外部 Vault 的条目时，读取现在的版本和最多 20 个以前的版本，读到的值全部列为等待吊销。没有读到的版本也列入清单，由人确认以后才能登记新值。比最近使用的版本更早的例外：没有读到时只写明，不列入清单 | 使用外部 Vault 的团队 | 用 `credential-management pending-revocations` 查看，在提供方核对，再运行 `credential-management confirm-revocation …`。Vault 没有回答时，先运行 `credential-management check-external` |
+| `component-trust registry submit …` 拒绝不是普通文件的内容，以及含特殊符号或以点开头的文件名。以前只拒绝符号链接 | 组件中有这类文件的发布者；以前批准的、文件名不合规则的组件，不能再安装、同步和导出 | 改名或删除后提交新版本。`component-trust registry rescan` 列出文件名不合规则的组件 |
 | 含符号链接的目录，指纹算法变了 | 以前登记的这类 Skill，会显示"已变更" | 检查内容后重新安装。只有普通文件的目录不受影响 |
 
 **定时任务和配置**
