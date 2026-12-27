@@ -33,6 +33,8 @@ def naming(path: object):
         raise _marked(ValueError(f"{path}:{e.lineno}:{e.colno}：不是合法的 JSON（{e.msg}）。文件可能只写了一半，请重新取得")) from e
     except UnicodeDecodeError as e:
         raise _marked(ValueError(f"{path}：不是 UTF-8 文本。另存为 UTF-8 后重新运行")) from e
+    except UnicodeEncodeError as e:  # half of a surrogate pair, from an escape such as \uD800
+        raise _marked(ValueError(f"{path}：含有不能保存的字符 U+{ord(e.object[e.start]):04X}。删除这个字符后重新运行")) from e
     except KeyError as e:
         raise _marked(ValueError(f"{path}：缺少字段 {e.args[0] if e.args else ''}。对照 tools/examples/ 中的同类文件补上")) from e
     except (TypeError, AttributeError) as e:
