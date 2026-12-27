@@ -28,6 +28,14 @@ def test_the_notes_name_the_ones_that_do_not_read_it_and_no_other():
     assert "文档没有写明" in notes
 
 
+def test_what_each_entry_point_reads_is_written_out_here():
+    """A row that is lost, or that says yes by mistake, would make its warning disappear without a failing test."""
+    assert {(r["client"], r["entry"].split("（")[0]): r["reads"] for r in policy_entry_points.table()} == {
+        ("Claude Code", "本机的终端、VS Code 和 JetBrains 插件、桌面应用的 Code 标签页、Agent SDK"): "yes", ("Claude Code", "本机的 Cowork"): "yes",
+        ("Claude Code", "完整虚拟机中的 Cowork"): "no", ("Claude Code", "远程 Cowork"): "no", ("Claude Code", "Claude Tag"): "no", ("Claude Code", "云端会话"): "no", ("Claude Code", "桌面应用的 SSH 会话"): "no",
+        ("Codex", "在本机执行的 Codex"): "yes", ("Codex", "Work Cloud 的容器和 dots 的云端电脑"): "no", ("Codex", "Codex Cloud 任务"): "unstated"}
+
+
 @pytest.mark.parametrize("change", [{"reads": "maybe"}, {"source": ""}, {"read_on": None}, {"entry": ""}, {"instead": ""}])
 def test_a_row_that_says_less_is_refused(tmp_path, change):
     rows = [dict(r) for r in policy_entry_points.table()]

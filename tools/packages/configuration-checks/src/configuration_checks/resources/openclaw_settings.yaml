@@ -1,21 +1,24 @@
-# K31: the settings of openclaw.json that `personal-agent check-config` judges, and those that change none of its four subjects
-# (who can connect, the login, how commands run, who can send messages). Every other setting goes to a person: OpenClaw has several hundred,
-# and a list of the dangerous ones is never complete. Add a name here only after reading what it does.
+# K31: the settings of openclaw.json that `personal-agent check-config` knows. OpenClaw has several hundred, and a list of the dangerous ones is never complete.
+# So the check promises only what stands here: a pass says how many settings it judged, `personal-agent list-settings` prints them, and a setting that is not here goes to a person.
+# The five subjects are: who can connect, the login, how commands run, who can send messages, and which folder the agent works in.
 # Read on 2026-12-27 in openclaw/openclaw at commit 174055317bf9, release v2026.12.21: src/config/zod-schema.*.ts, extensions/*/src/config-schema.ts and docs/gateway.
 #
-# A name has below it: `any` (also everything inside it), a list (only these values need no person), or the settings inside it.
-# `_` lists names with `any`. `*` stands for a part of a name, such as the id of an agent, and for each item of a list.
-# The names that the program judges itself are here too, under "judged".
-# A list must have the default of OpenClaw in it, or the setting must be in `write` at the end: a file that says nothing gets the default.
+# A name has below it one of these:
+#   judged   a rule in the program decides
+#   a list   only these values need no person. It has the default of OpenClaw in it, or the setting is in `write` at the end: a file that says nothing gets the default
+#   any      somebody read what it does, and it changes none of the five subjects. The check does not judge it, also nothing inside it, and the result names it
+#   a map    the settings inside it
+# `_judged` and `_` list names with `judged` and with `any`. `*` stands for a part of a name, such as the id of an agent, and for each item of a list.
+# When you are not sure that a setting is harmless, leave it out: then a person looks at it.
 
 shared:
   sandbox: &sandbox
-    _: [scope, workspaceAccess, sessionToolsVisibility, workspaceRoot, prune]
-    mode: any  # judged
+    _judged: [mode, workspaceAccess, workspaceRoot]
+    _: [scope, prune]
     backend: [docker, podman]  # with "ssh" the commands run on another computer
     dangerous_network_mode: [false]
     docker:
-      _: [image, containerPrefix, workdir, tmpfs, user, capDrop, env, pidsLimit, memory, memorySwap, cpus, ulimits, dns]
+      _: [image, containerPrefix, workdir, tmpfs, env, pidsLimit, memory, memorySwap, cpus, ulimits, dns]
       readOnlyRoot: [true]
       network: [none, bridge]
       dangerouslyAllowReservedContainerTargets: [false]
@@ -24,14 +27,13 @@ shared:
       binds: [[]]
     browser: {enabled: [false], allowHostControl: [false], binds: [[]]}
   tools: &tools
-    _: [profile, allow, alsoAllow, deny, byProvider]  # judged
+    _judged: [profile, allow, alsoAllow, deny, byProvider, codeMode]  # codeMode also when it is absent
     toolsBySender: any  # it can only take tools away. The notes of every result name it
-    elevated: {enabled: any, allowFrom: any}  # judged
+    elevated: {_judged: [enabled, allowFrom]}
     exec:
-      _: [mode, security, ask, host,  # judged
-          node, strictInlineEval, commandHighlighting, grantExpiryDays, reviewer, backgroundMs, approvalRunningNoticeMs, timeoutSeconds, cleanupMs, notifyOnExit, notifyOnExitEmptySuccess]
+      _judged: [mode, security, ask, host]
+      _: [node, strictInlineEval, commandHighlighting, grantExpiryDays, reviewer, backgroundMs, approvalRunningNoticeMs, timeoutSeconds, cleanupMs, notifyOnExit, notifyOnExitEmptySuccess]
       applyPatch: {enabled: any, allowModels: any, workspaceOnly: [true]}
-    codeMode: any  # judged, also when it is absent
     openclaw: {autoApproveChanges: [false]}
     fs: {workspaceOnly: [true]}
     swarm: [false]
@@ -42,26 +44,23 @@ shared:
       fetch: {_: [enabled, provider, maxChars, maxCharsCap, maxResponseBytes, timeoutSeconds, cacheTtlMinutes, maxRedirects, userAgent, readability]}
     toolSearch: any
     loopDetection: any
-    message: any
-    sessions: any
-    agentToAgent: any
-    sessions_spawn: any
     updatePlan: any
   agent: &agent
-    _: [id, name, description, default, recommendedPrompts, workspace, workspaceFileMode, cwd, agentDir, model, modelProfile, modelSelectionScope, modelPolicy, utilityModel, decisionModel, imageModel, mediaModels, voiceModel,
+    _judged: [workspace, cwd]
+    _: [id, name, description, default, recommendedPrompts, model, modelProfile, modelSelectionScope, modelPolicy, utilityModel, decisionModel, imageModel, mediaModels, voiceModel,
         pdfModel, pdfMaxMb, pdfMaxPages, activityRecapTimeoutSeconds, thinkingDefault, verboseDefault, toolProgressDetail, reasoningDefault, fastModeDefault, contextInjection, bootstrapMaxChars, bootstrapTotalMaxChars,
         experimental, skills, params, skipBootstrap, skipOptionalBootstrapFiles, silentReply, repoRoot, userTimezone, startupContext, contextPruning, promptCacheKeepWarm, contextHandoff, contextLimits, compaction,
         blockStreamingDefault, blockStreamingBreak, blockStreamingChunk, blockStreamingCoalesce, timeoutSeconds, mediaMaxMb, imageMaxDimensionPx, imageQuality, typingIntervalSeconds, typingMode, humanDelay,
-        maxConcurrent, memory, tts, skillsLimits, identity, publicCard, groupChat]
-    models: {"*": {_: [alias, params, codeMode, streaming]}}  # `codeMode` is judged. `agentRuntime` can choose a program with its own rules for commands
+        maxConcurrent, tts, skillsLimits, identity, publicCard, groupChat]
+    models: {"*": {_judged: [codeMode], _: [alias, params, streaming]}}  # `agentRuntime` can choose a program with its own rules for commands
     embeddedAgent: {executionContract: any, cyberFailover: any, projectSettingsPolicy: [sanitize, ignore]}
     subagents: {_: [delegationMode, allowAgents, model, thinking, requireAgentId, maxConcurrent, maxSpawnDepth, maxChildrenPerAgent, archiveAfterMinutes, runTimeoutSeconds, announceTimeoutMs]}
     runtime: {type: [embedded]}
     elevatedDefault: ["off"]
     sandbox: *sandbox
   room: &room  # a group, a guild, a channel in it, or a topic
-    _: [groupPolicy, users, roles, allowFrom, groupAllowFrom, groupSenderAllowFrom, enabled,  # judged in personal_agent_channels.py
-        requireMention, requireMentionInBotThreads, ignoreOtherMentions, ingest, disableAudioPreflight, skills, systemPrompt, agentId, errorPolicy, slug, includeThreadStarter, autoThread, autoThreadName, autoArchiveDuration,
+    _judged: [groupPolicy, users, roles, allowFrom, groupAllowFrom, groupSenderAllowFrom, enabled]  # in personal_agent_channels.py
+    _: [requireMention, requireMentionInBotThreads, ignoreOtherMentions, ingest, disableAudioPreflight, skills, systemPrompt, agentId, errorPolicy, slug, includeThreadStarter, autoThread, autoThreadName, autoArchiveDuration,
         presenceEvents, reactionNotifications, replyToMode, name,
         tools, toolsBySender]  # they can only take tools away. The notes of every result name them
     allowBots: [false]
@@ -72,12 +71,12 @@ shared:
     channels: *rooms
     topics: *rooms
   channel: &channel
-    _: [enabled, dmPolicy, allowFrom, groupPolicy, groupAllowFrom, groupSenderAllowFrom, users, roles,  # judged
-        name, defaultAccount, capabilities, markdown, defaultTo, mentionPatterns, mentionAliases, contextVisibility, historyLimit, dmHistoryLimit, dms, textChunkLimit, chunkMode, streaming, healthMonitor, responsePrefix,
+    _judged: [enabled, dmPolicy, allowFrom, groupPolicy, groupAllowFrom, groupSenderAllowFrom, users, roles]
+    _: [name, defaultAccount, capabilities, markdown, defaultTo, mentionPatterns, mentionAliases, contextVisibility, historyLimit, dmHistoryLimit, textChunkLimit, chunkMode, streaming, healthMonitor, responsePrefix,
         mediaMaxMb, replyToMode, replyToModeByChatType, joinIntro, richMessages, widgets, linkPreview, silentErrorReplies, errorPolicy, autoTopicLabel, unfurlLinks, unfurlMedia, suppressEmbeds, maxLinesPerMessage,
         requireMention, requireMentionInBotThreads, implicitMentions, thread, threadBindings, presenceEvents, typingReaction, reactionNotifications, reactionAllowlist, reactionLevel, ackReaction, sendReadReceipts, debounceMs,
-        selfChatMode, botToken, tokenFile, token, appToken, userToken, userTokenReadOnly, signingSecret, applicationId, appId, appSecret, account, homeserver, userId, accessToken, botLoopProtection, actions]
-    dm: {_: [policy, allowFrom, enabled, groupChannels], groupEnabled: [false]}  # the first two are judged
+        selfChatMode, botToken, tokenFile, token, appToken, userToken, userTokenReadOnly, signingSecret, applicationId, appId, appSecret, account, homeserver, userId, accessToken, botLoopProtection]
+    dm: {_judged: [policy, allowFrom], _: [enabled, groupChannels], groupEnabled: [false]}
     allowBots: [false]
     configWrites: [false]  # somebody in the chat can change this file
     dangerouslyAllowNameMatching: [false]
@@ -93,7 +92,9 @@ shared:
     topics: *rooms
 
 settings:
-  _: [$schema, $include, meta, wizard, telemetry, ui, auth, accessGroups, tts, attachments, messages, surfaces, storage, repositoryBranchPrefix, worktreeRoot, worktreeAcceleration, worktreeMaxCount, update, logging, diagnostics, memory]
+  _judged: [$include, accessGroups]
+  _: [$schema, meta, wizard, telemetry, ui, auth, tts, messages, repositoryBranchPrefix, worktreeAcceleration, worktreeMaxCount, update]
+  logging: {_: [level, consoleLevel, consoleStyle]}  # others can write what people said, or credentials, to a file
   env: {vars: {"*_API_KEY": any}, shellEnv: {enabled: [false], timeoutMs: any}}  # a variable can change how OpenClaw itself runs
   models:
     _: [mode, catalogRefresh, usage]
@@ -111,10 +112,10 @@ settings:
   skills: {limits: any, allowBundled: any}
   approvals: {exec: {enabled: [false]}, plugin: {enabled: [false]}}
   gateway:
-    _: [bind, customBindHost, mode,  # judged
-        port, resources, reload, remote, tls, push, github, projects, repositoryIntegration, uploads]
-    tailscale: {mode: any, preserveFunnel: [false]}  # `mode` is judged
-    auth: {_: [mode, token, password], allowTailscale: [false]}  # the first three are judged
+    _judged: [bind, customBindHost, mode]
+    _: [port, reload, remote, tls, push]
+    tailscale: {_judged: [mode], preserveFunnel: [false]}
+    auth: {_judged: [mode, token, password], allowTailscale: [false]}
     controlUi:
       _: [enabled, basePath, environment, communityInvite, newSessionModelDefaults, sessionObserver, automaticallyFetchFavicons]
       allowExternalEmbedUrls: [false]
@@ -132,14 +133,14 @@ settings:
   agents:
     ownership: any
     defaults: *agent
-    entries: &agents {"*": {<<: *agent, newSessionPermissionMode: any, tools: *tools}}  # the first is judged
+    entries: &agents {"*": {<<: *agent, newSessionPermissionMode: judged, tools: *tools}}
     list: *agents
   channels:
     modelByChannel: any
-    defaults: {_: [groupPolicy, contextVisibility, botLoopProtection, implicitMentions]}
+    defaults: {_judged: [groupPolicy], _: [contextVisibility, botLoopProtection, implicitMentions]}
     "*": *channel
 
-# Settings whose default opens something in the four subjects. When one is absent, the file does not say what the owner wants, so a person has to look.
+# Settings whose default opens something in the five subjects. When one is absent, the file does not say what the owner wants, so a person has to look.
 # The value is the one that needs no person. `tools.codeMode` and `gateway.bind` have rules of their own in the program.
 # Not here: `configWrites` (without `commands.config`, which is off, nobody in a chat can change the file), `plugins` (which plugins are installed is not in this file; the notes say so),
 # `tools.exec.applyPatch.workspaceOnly` (`tools.fs.workspaceOnly` covers it), `tools.openclaw.autoApproveChanges` (only sessions with full access do not ask then, and those are found)

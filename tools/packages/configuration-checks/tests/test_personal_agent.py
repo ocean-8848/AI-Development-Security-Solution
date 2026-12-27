@@ -5,6 +5,8 @@ import time
 import pytest
 
 from configuration_checks import personal_agent
+from configuration_checks import personal_agent_known_settings as known_settings
+from configuration_checks.personal_agent_folders import broad
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED
 from tool_testing.commands import start
 from tool_testing.places import TOOLS
@@ -26,7 +28,11 @@ def audit(tmp_path, data):
     return personal_agent.audit_result(f)[0]
 
 
-WRITE = {**personal_agent._known("write"), "tools.codeMode": False}  # what a careful file says because the default is open
+# What a careful file says because the default is open. It is written out here: a list that is read from the program would lose its test together with its entry
+WRITE = {
+    "acp.enabled": False, "browser.enabled": False, "cron.triggers.enabled": False, "gateway.cliAgents.enabled": False, "gateway.terminal.enabled": False, "gateway.nodes.allowSkills": False,
+    "gateway.nodes.browser.mode": "off", "gateway.nodes.pairing.autoApproveLocal": False, "gateway.nodes.pairing.sshVerify": False, "gateway.nodes.pluginTools.enabled": False,
+    "tools.fs.workspaceOnly": True, "tools.swarm": False, "tools.codeMode": False}
 
 
 def closed(d):
@@ -59,6 +65,110 @@ def config(tmp_path, text):
 
 
 rules = lambda found: {x.rule for x in found}
+
+
+# ---------- what a result promises ----------
+
+def lines(tmp_path, capsys, d):
+    (tmp_path / "openclaw.json").write_text(json.dumps(d))
+    return start("configuration-checks", "personal-agent", "check-config", tmp_path), capsys.readouterr().out
+
+
+def test_an_empty_result_says_what_was_judged_and_no_more(tmp_path, capsys):
+    code, out = lines(tmp_path, capsys, closed(SAFE | {"agents": {"defaults": {"model": "x/m"}, "entries": {"a": {"tools": {"loopDetection": {"enabled": True}}}}}}))
+    n = len(known_settings.listed()[0])
+    assert code == 0 and f"认识 {n} 项设置的危险值，在这个文件中一个也没有找到" in out and "其他设置没有判断" in out and "不表示这份配置是安全的" in out
+    assert "list-settings" in out and "openclaw security audit --deep --json" in out
+    assert "agents.defaults.model、agents.entries.*.tools.loopDetection" in out  # known, harmless for the five subjects, and not judged
+
+
+def test_a_setting_that_the_check_does_not_know_is_named_and_is_no_pass(tmp_path, capsys):
+    code, out = lines(tmp_path, capsys, closed(SAFE | {"logging": {"level": "info", "redactPatterns": []}, "tools": SAFE["tools"] | {"sessions": {"visibility": "all"}}}))
+    assert code == 1 and "logging.redactPatterns" in out and "tools.sessions" in out and "一个也没有找到" not in out and "其他设置没有判断" in out
+
+
+def test_the_command_lists_every_setting_that_is_judged(capsys):
+    assert start("configuration-checks", "personal-agent", "list-settings") == 0
+    out = capsys.readouterr().out
+    judged, passed_over, _ = known_settings.listed()
+    assert f"判断 {len(judged)} 项设置" in out and all(f"  {name}  " in out for name in judged) and all(f"\n  {name}\n" in out + "\n" for name in passed_over)
+    assert not judged.keys() & set(passed_over)
+
+
+# Every list of values that need no person, written out: an entry that is lost or gets another value fails here
+OFF = """
+    env.shellEnv.enabled commands.bash commands.config commands.mcp commands.plugins commands.debug cron.triggers.enabled hooks.enabled hooks.internal.enabled plugins.enabled acp.enabled
+    browser.enabled mcp.apps.enabled approvals.exec.enabled approvals.plugin.enabled gateway.tailscale.preserveFunnel gateway.auth.allowTailscale gateway.controlUi.allowExternalEmbedUrls
+    gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback gateway.controlUi.dangerouslyDisableDeviceAuth gateway.terminal.enabled gateway.cliAgents.enabled gateway.allowRealIpFallback
+    gateway.http.endpoints.chatCompletions.enabled gateway.http.endpoints.responses.enabled gateway.nodes.pairing.autoApproveLocal gateway.nodes.pairing.sshVerify gateway.nodes.pluginTools.enabled
+    gateway.nodes.allowSkills tools.openclaw.autoApproveChanges tools.swarm agents.defaults.sandbox.dangerous_network_mode agents.defaults.sandbox.docker.dangerouslyAllowReservedContainerTargets
+    agents.defaults.sandbox.docker.dangerouslyAllowExternalBindSources agents.defaults.sandbox.docker.dangerouslyAllowContainerNamespaceJoin agents.defaults.sandbox.browser.enabled
+    agents.defaults.sandbox.browser.allowHostControl channels.*.dm.groupEnabled channels.*.allowBots channels.*.configWrites channels.*.dangerouslyAllowNameMatching
+    channels.*.network.dangerouslyAllowPrivateNetwork channels.*.groups.*.allowBots""".split()
+VALUES = dict.fromkeys(OFF, [False]) | {
+    "models.providers.*.auth": ["api-key", "aws-sdk", "oauth", "token", "none"], "bindings.*.type": ["route"], "discovery.mdns.mode": ["off", "minimal"], "mcp.servers": [{}], "gateway.controlUi.embedSandbox":
+    ["strict", "scripts"], "gateway.trustedProxies": [[]], "gateway.nodes.pairing.autoApproveCidrs": [[]], "agents.defaults.sandbox.docker.binds": [[]], "agents.defaults.sandbox.browser.binds": [[]],
+    "gateway.nodes.browser.mode": ["off"], "agents.defaults.elevatedDefault": ["off"], "tools.exec.applyPatch.workspaceOnly": [True], "tools.fs.workspaceOnly": [True],
+    "agents.defaults.sandbox.docker.readOnlyRoot": [True], "agents.defaults.embeddedAgent.projectSettingsPolicy": ["sanitize", "ignore"], "agents.defaults.runtime.type": ["embedded"],
+    "agents.defaults.sandbox.backend": ["docker", "podman"], "agents.defaults.sandbox.docker.network": ["none", "bridge"], "channels.*.execApprovals.enabled": [False, "auto"], "channels.*.mode": ["socket"]}
+RULES = set("""
+    $include accessGroups gateway.bind gateway.customBindHost gateway.mode gateway.tailscale.mode gateway.auth.mode gateway.auth.token gateway.auth.password tools.profile tools.allow tools.alsoAllow
+    tools.deny tools.byProvider tools.codeMode tools.elevated.enabled tools.elevated.allowFrom tools.exec.mode tools.exec.security tools.exec.ask tools.exec.host agents.defaults.workspace
+    agents.defaults.cwd agents.defaults.models.*.codeMode agents.defaults.sandbox.mode agents.defaults.sandbox.workspaceAccess agents.defaults.sandbox.workspaceRoot
+    agents.entries.*.newSessionPermissionMode channels.defaults.groupPolicy channels.*.enabled channels.*.dmPolicy channels.*.allowFrom channels.*.groupPolicy channels.*.groupAllowFrom
+    channels.*.groupSenderAllowFrom channels.*.users channels.*.roles channels.*.dm.policy channels.*.dm.allowFrom channels.*.groups.*.groupPolicy channels.*.groups.*.users channels.*.groups.*.roles
+    channels.*.groups.*.allowFrom channels.*.groups.*.groupAllowFrom channels.*.groups.*.groupSenderAllowFrom channels.*.groups.*.enabled""".split())
+
+
+def test_the_judged_settings_are_these():
+    judged = known_settings.listed()[0]
+    assert {k: v for k, v in judged.items() if v is not None} == VALUES
+    assert {k for k, v in judged.items() if v is None} == RULES
+
+
+@pytest.mark.parametrize("name,value", VALUES.items())
+def test_another_value_of_a_judged_setting_goes_to_a_person(tmp_path, name, value):
+    """Through the check, with a value that OpenClaw could have and that is not on the list."""
+    at = wrong = {}
+    *above, last = name.replace("*", "slack" if name.startswith("channels.*") else "a").split(".")
+    for x in above:
+        at = at.setdefault(x, {})
+    at[last] = not value[0] if isinstance(value[0], bool) else "another"
+    f = as_it_is(tmp_path, {"gateway": {}, **wrong})
+    assert any(x.rule == "O001" and last in x.evidence and x.title.startswith("没有检查这些设置") for x in f)
+
+
+# ---------- the folder of the agent ----------
+
+@pytest.mark.parametrize("folder", [
+    "~", "~/", " ~ ", "\ufeff~", "~/.", "~/x/..", "$HOME", "${HOME}", "${HOME}/", "/", "//", "/Users", "/home", "/Users/kim", "/users/kim/", "/home/kim", "/home/kim/work/..", "/root", "/var/root", "/etc", "/etc/ssh", "/mnt/c/Users/kim",
+    "/System/Volumes/Data/Users/kim", "C:\\", "C:\\Users\\kim", "c:/Users/kim/", "~\\", "~/.openclaw", "~/.openclaw/", "~/.openclaw/agents", "~/.openclaw-work", "/srv/.openclaw", "/home/kim/.ssh", "~/Library", "~/.openclaw/workspace/.."])
+def test_a_folder_that_holds_more_than_the_work_of_the_agent_is_found(tmp_path, folder):
+    for d in (SAFE | {"agents": {"defaults": {"workspace": folder}}}, entry(workspace=folder), entry(cwd=folder), SAFE | {"agents": {"list": [{"id": "a", "workspace": folder}]}},
+              SAFE | {"agents": {"defaults": {"sandbox": {"mode": "all", "workspaceAccess": "rw", "workspaceRoot": folder}}}}, SAFE | {"tools": {"deny": ["exec"]}, "agents": {"defaults": {"workspace": folder}}}):
+        assert [(x.rule, x.severity) for x in config(tmp_path, d)] == [("O014", MED)]
+
+
+@pytest.mark.parametrize("folder", ["~/.openclaw/workspace", "~/.openclaw/workspace-family", "~/.openclaw-work/workspace", "~/.openclaw/sandboxes", "~/work", "/Users/kim/work", "/home/node/clawd", "/workspace", "/data/agent", "/srv/openclaw", "/rootfs/x", "C:\\work", "/mnt/c/work", "", " "])
+def test_a_folder_of_its_own_passes(tmp_path, folder):
+    assert config(tmp_path, SAFE | {"agents": {"defaults": {"workspace": folder, "cwd": folder}, "entries": {"a": {"workspace": folder, "sandbox": {"workspaceRoot": folder}}}}}) == []
+
+
+@pytest.mark.parametrize("folder", ["${WORK}", "~/${WORK}", "work", ".", "..", "~kim", "\\\\server\\share", 7, ["~"], "/" + "a" * 6000])
+def test_a_folder_that_the_file_does_not_tell_goes_to_a_person(tmp_path, folder):
+    f = config(tmp_path, SAFE | {"agents": {"defaults": {"workspace": folder}}})
+    assert [(x.rule, x.severity) for x in f] == [("O001", MED)] and "agents.defaults.workspace" in f[0].evidence
+
+
+@pytest.mark.parametrize("agents,severity", [
+    ({"defaults": {"workspace": "~", "sandbox": {"mode": "all", "workspaceAccess": "rw"}}}, HIGH), ({"defaults": {"workspace": "~", "sandbox": {"mode": "all"}}}, MED), ({"defaults": {"workspace": "~", "sandbox": {"mode": "off"}}}, HIGH),
+    ({"defaults": {"workspace": "~", "sandbox": {"mode": "all"}}, "entries": {"a": {"sandbox": {"workspaceAccess": "rw"}}, "b": {}}}, HIGH)])  # the worst agent counts, also when it is not the last
+def test_a_broad_folder_is_worse_when_commands_run_without_a_question(tmp_path, agents, severity):
+    assert [x.severity for x in config(tmp_path, FULL | {"agents": agents}) if x.rule == "O014"] == [severity]
+
+
+def test_the_folder_is_judged_as_the_operating_system_resolves_it():
+    assert broad("~") is True and broad("~/work") is False and broad("work") is None
 
 
 # ---------- the samples, through the command ----------
@@ -163,6 +273,8 @@ def test_the_safe_file_has_no_finding(tmp_path):
     (gateway(tailscale={"mode": "serve"}), "O010", MED), (SAFE | {"gateway": {"auth": AUTH, "tailscale": {"mode": "serve"}}}, "O010", MED),  # with Tailscale the default is loopback everywhere
     # No login
     (gateway(auth={"mode": "token", "token": "short"}), "O011", MED), (gateway(auth={"password": "123456"}), "O011", MED),
+    (gateway(auth={"token": "0123456789abcdefghijklm"}), "O011", MED), (gateway(auth={"token": "change-me-to-a-long-random-token"}), "O011", MED), (gateway(auth={"password": "change-me-to-a-strong-password"}), "O011", MED),
+    (gateway(auth={"token": "a" * 40}), "O011", MED), (gateway(auth={"token": "0123456789abcdefghijklm\ufeff"}), "O011", MED),
     (gateway(auth={"mode": "none"}), "O011", HIGH), (gateway(auth={}), "O011", MED), (gateway(auth={"mode": "token", "token": " "}), "O011", MED),
     (gateway(auth={"mode": "password", "token": "x" * 30}), "O011", MED), (gateway(auth={"mode": "trusted-proxy"}), "O011", MED),
     # Commands: nobody is asked and there is no sandbox
@@ -188,14 +300,16 @@ def test_the_safe_file_has_no_finding(tmp_path):
     (SAFE | {"channels": {"mattermost": {"allowFrom": ["mattermost:*"]}}}, "O013", MED),
     (SAFE | {"channels": {"telegram": {"dmPolicy": "open", "allowFrom": ["123"]}}}, "O013", MED),
     (SAFE | {"channels": {"slack": {"groupPolicy": "open"}}}, "O013", MED), (SAFE | {"channels": {"defaults": {"groupPolicy": "open"}}}, "O013", MED),
-    (SAFE | {"channels": {"telegram": {"groups": {"-1": {"groupPolicy": "open"}}}}}, "O013", MED)])
+    (SAFE | {"channels": {"telegram": {"groups": {"-1": {"groupPolicy": "open"}}}}}, "O013", MED),
+    # OpenClaw takes the name of the channel away and trims again, and its trim() takes a byte order mark away
+    *((channel(name, allowFrom=[who]), "O013", MED) for name, who in (("feishu", "feishu: *"), ("telegram", "\ufeff*"), ("telegram", "* \ufeff"), ("mattermost", "mattermost:\ufeff*")))])
 def test_one_dangerous_setting_is_found_alone(tmp_path, change, rule, severity):
     assert [(x.rule, x.severity) for x in config(tmp_path, change)] == [(rule, severity)]
 
 
 @pytest.mark.parametrize("change", [
     gateway(bind="custom", customBindHost="127.0.0.1"), gateway(tailscale={"mode": "off"}), gateway(auth={"token": {"source": "env", "provider": "default", "id": "T"}}),
-    gateway(auth={"password": "an-invented-password-0123456789"}), gateway(auth={"token": "${T}"}),
+    gateway(auth={"password": "an-invented-password-0123456789"}), gateway(auth={"token": "0123456789abcdefghijklmn"}), gateway(auth={"token": "${T}"}),
     SAFE | {"tools": {"exec": {"security": "full", "ask": "always"}}}, SAFE | {"tools": {"exec": {"mode": "deny"}}}, SAFE | {"tools": {"deny": ["exec"]}}, SAFE | {"tools": {"deny": ["group:runtime"]}},
     SAFE | {"tools": {"profile": "messaging"}}, SAFE | {"tools": {"allow": ["read"]}},
     SAFE | {"tools": {"exec": {"mode": "full"}}, "agents": {"defaults": {"sandbox": {"mode": "all"}}}},
@@ -353,10 +467,14 @@ def test_an_absent_setting_with_an_open_default_is_no_pass(tmp_path, path):
 
 @pytest.mark.parametrize("path", WRITE)
 def test_the_value_that_a_person_is_told_to_write_passes_and_no_other(tmp_path, path):
-    known = personal_agent._known()
-    for name in path.split("."):
-        known = known[name]
-    assert path == "tools.codeMode" or known == [WRITE[path]]
+    judged = known_settings.listed()[0]
+    assert judged[path] == (None if path == "tools.codeMode" else [WRITE[path]])
+
+
+def test_the_absent_settings_are_all_named_and_no_other(tmp_path):
+    f = as_it_is(tmp_path, SAFE)
+    assert {x.split("=")[0] for y in f if "没有写" in y.title for x in y.evidence.split("、")} == WRITE.keys() - {"tools.codeMode"}
+    assert known_settings.known("write").keys() == WRITE.keys() - {"tools.codeMode"} and known_settings.known("write_for_channels") == {"allowBots": {"value": False, "channels": ["discord", "mattermost", "slack"]}}
 
 
 @pytest.mark.parametrize("name", ["discord", "mattermost", "slack"])
