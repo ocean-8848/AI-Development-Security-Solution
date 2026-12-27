@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
 RUNNERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi"}
@@ -49,6 +50,17 @@ _OTHER_SOURCE = re.compile(r"npm_config_(.*:)?registry|(uv|pip)_((default|extra)
 OFFICIAL = {"registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
 # npm: x@1 and x@1.x are ranges, the newest 1.* is installed. PyPI: ==1 is one version
 _EXACT = {"npm": re.compile(r"v?\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?"), "pypi": re.compile(r"\d[A-Za-z0-9.+-]*")}
+
+# The time to compare the candidates of a start command grows with the square of their number, and somebody else can write the file. Real start commands have some dozens of arguments,
+# and a real file has some hundreds of servers. What is over a limit is not read, and a person has to look
+MAX_ARGUMENTS = 256  # of one start command, and also the packages that it names
+MAX_IN_FILE = 50_000  # arguments and packages of all start commands of one file
+Packages = tuple[list[tuple[str, str, str | None]], list[str], list[tuple[str, str, str | None]]]
+UNREAD: Packages = ([("", "", None)], [], [("", "", None)])  # there can be a package, and nobody can say which
+
+
+class _TooLong(ValueError):
+    pass
 
 
 def arguments_of(server: dict) -> list[str]:
@@ -140,6 +152,8 @@ def _named(runner: str, args: list[str]) -> tuple[list[str], list[str], list[str
             words.append((key, args[i + 1]))
             i += 1
         i += 1
+    if len(main) + len(extra) > MAX_ARGUMENTS:  # one argument of --with can name many
+        raise _TooLong
     if sure is None:
         return (main or [first or ""]) + extra, sources, []
     eco, (m, e, s) = "npm" if runner == "npx" else "pypi", sure
@@ -157,19 +171,47 @@ def _named(runner: str, args: list[str]) -> tuple[list[str], list[str], list[str
     return main[:m] + perhaps + extra[:e], sources, perhaps
 
 
-def packages_of(server: dict) -> tuple[list[tuple[str, str, str | None]], list[str], list[tuple[str, str, str | None]]]:
-    """(packages, sources, candidates): every package the start command installs, the main one first, and every registry it names. A package without a name: there is one, and nobody can say which.
-    The candidates are the packages of which nobody can say whether they are installed: a person has to look."""
+def _read(server: dict) -> tuple[Packages, int]:
+    """(what packages_of() returns, how much of MAX_IN_FILE it takes). One that is too long takes no more than one that is just short enough, so the servers after it are still read."""
+    unread = UNREAD, MAX_ARGUMENTS
+    if (size := len(arguments_of(server))) > MAX_ARGUMENTS:
+        return unread
+    launches = _launches(server)
+    if (words := sum(len(args) for _, args in launches)) > MAX_ARGUMENTS:  # a command for a shell is one argument with many words
+        return unread
     packages, sources, candidates = [], [], []
-    for runner, args in _launches(server):
+    for runner, args in launches:
         eco = "npm" if runner == "npx" else "pypi"
-        specs, more, perhaps = _named(runner, args[1:] if runner == "pipx" and args[:1] == ["run"] else args)
+        try:
+            specs, more, perhaps = _named(runner, args[1:] if runner == "pipx" and args[:1] == ["run"] else args)
+        except _TooLong:
+            return unread
         packages += [(eco, *split_spec(eco, s)) for s in specs]
         candidates += [(eco, *split_spec(eco, s)) for s in perhaps]
         sources += more
+        if len(packages) > MAX_ARGUMENTS:
+            return unread
     env = server.get("env")
     sources += [str(v) for k, v in env.items() if _OTHER_SOURCE.fullmatch(str(k))] if isinstance(env, dict) else []
-    return packages, sources, candidates
+    return (packages, sources, candidates), 1 + size + words + len(packages)
+
+
+def packages_of(server: dict) -> Packages:
+    """(packages, sources, candidates): every package the start command installs, the main one first, and every registry it names. A package without a name: there is one, and nobody can say which.
+    The candidates are the packages of which nobody can say whether they are installed: a person has to look. UNREAD when the command is too long."""
+    return _read(server)[0]
+
+
+def packages_in_file(servers: Iterable[dict]) -> Iterator[Packages]:
+    """packages_of() for each server of one file. After MAX_IN_FILE the servers that start a program are UNREAD."""
+    left = MAX_IN_FILE
+    for server in servers:
+        if left <= 0 and server.get("command"):
+            yield UNREAD
+            continue
+        found, size = _read(server)
+        left -= size
+        yield found
 
 
 def package_of(server: dict) -> tuple[str, str, str | None] | None:
