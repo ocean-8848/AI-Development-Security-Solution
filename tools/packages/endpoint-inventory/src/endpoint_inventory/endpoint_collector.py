@@ -45,6 +45,7 @@ SITES = ("site-packages", "dist-packages")  # pip and apt of Debian and Ubuntu w
 EXTENSIONS = {"VS Code": ".vscode/extensions", "Cursor": ".cursor/extensions", "Windsurf": ".windsurf/extensions"}
 OTHER_EDITORS = "other editors:extensions"  # VS Code Insiders, VSCodium, a remote server and others keep theirs in the same way, in a directory of their own
 HIDDEN = "package-not-read"  # the problem of an item that starts a package that its name does not say
+POSSIBLE = "package-not-certain"  # of an item that is one of the packages that a start command can mean
 SHELL_FILES = [*RC_FILES, ".codex/auth.json"]
 RULES_FILE = "secure_coding_standard.yaml"  # deploy/install-standard.sh puts it next to CLAUDE.md
 BLOCK = re.compile(r"<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->", re.S)
@@ -87,11 +88,14 @@ class Collection:
         self.items: list[dict] = []
         self.sources: dict[str, dict] = {}  # a place -> read, absent or failed. Only when a place was read, a missing item is a removed one
 
+    def project_of(self, path: Path) -> Path | None:
+        """A project that holds the home directory, such as /, does not rename the places in it: the service would miss them, and the new name would have the account in it."""
+        return next((d for d in self.projects if (path == d or d in path.parents) and (self.home not in path.parents or self.home in d.parents)), None)
+
     def place(self, path: Path) -> str:
         """The path without the name of the person. Of a project only a digest: its name can be confidential."""
-        for d in self.projects:
-            if path == d or d in path.parents:
-                return f"project-{sha(str(d))[:12]}/{path.relative_to(d).as_posix()}"
+        if d := self.project_of(path):
+            return f"project-{sha(str(d))[:12]}/{path.relative_to(d).as_posix()}"
         return f"~/{path.relative_to(self.home).as_posix()}" if self.home in path.parents else path.as_posix()
 
     def source(self, key: str, path: Path, read: Callable[[], None]) -> None:
@@ -181,14 +185,15 @@ def servers(c: Collection, client: str, found: list[tuple[str, dict, str]], path
         # The same identity as component_inventory.py: the package and its version, and apart from it how this computer is set up
         what = {k: x[k] for k in ("command", "args", "url", "httpUrl", "type") if k in x}
         setup = sha(canonical(what))
-        packages = packages_of(x)[0]
+        packages, _, perhaps = packages_of(x)
         package = packages[0] if packages else None
         problem = HIDDEN if any(not published(p[1]) for p in packages) else ""  # so the central service does not say "no" about a package on this computer
         for eco, more, version in packages[1:]:
             if published(more):  # it comes with the server and runs with it
-                c.add(client, "package", package_name(eco, more), path, version=version or "unpinned", scope="project" if project else scope, source=source, project=project)
+                c.add(client, "package", package_name(eco, more), path, version=version or "unpinned", scope="project" if project else scope, source=source, project=project,
+                      problem=POSSIBLE if (eco, more, version) in perhaps else "")
         if package and published(package[1]):
-            c.add(client, "mcp", package_name(package[0], package[1]), path, version=package[2] or "unpinned", config=setup, scope="project" if project else scope, source=source, project=project, problem=problem)
+            c.add(client, "mcp", package_name(package[0], package[1]), path, version=package[2] or "unpinned", config=setup, scope="project" if project else scope, source=source, project=project, problem=POSSIBLE if package in perhaps else problem)
         else:
             url = str(x.get("url") or x.get("httpUrl") or next((a for a in map(str, x.get("args") or []) if package and "://" in a), ""))
             c.add(client, "mcp", name, path, version=setup[:16], digest=setup, config=setup, scope="project" if project else scope, source=source or (f"host:{host_of(url)}" if url else "local"), project=project, problem=problem)
@@ -208,16 +213,16 @@ def claude_plugins(c: Collection) -> None:
             where = (markets.get(market) or {}).get("source") or {}
             for e in entries if isinstance(entries, list) else [entries]:
                 root = Path(str(e.get("installPath") or base / "missing"))
-                digest, problem = fingerprint(root) if root.is_dir() else ("", "directory-missing")
+                digest, problem = fingerprint(root) if is_there(root) and root.is_dir() else ("", "directory-missing")
                 where = where if isinstance(where, dict) else {}
                 repo = str(where.get("repo") or "")
                 source = repo if re.fullmatch(r"[\w.-]+/[\w./-]+", repo) else f"host:{host_of(str(where['url']))}" if where.get("url") else market
                 c.add("Claude Code", "plugin", f"{market}/{name}" if market else name, root, version=e.get("version") or "unknown", digest=digest, scope=str(e.get("scope") or "user"), source=source,
                       installed=str(e.get("installedAt") or ""), problem=problem)
-                if (root / "skills").is_dir():
+                if is_there(root / "skills") and (root / "skills").is_dir():
                     skills(c, "Claude Code", root / "skills", "plugin", f"plugin:{full}")
                 for f in (root / ".mcp.json", root / ".claude-plugin/plugin.json"):
-                    if f.is_file():
+                    if is_there(f) and f.is_file():
                         d = _json(f)
                         found = d.get("mcpServers", d if f.name == ".mcp.json" else {})
                         servers(c, "Claude Code", [(k, v, "") for k, v in found.items() if isinstance(v, dict)] if isinstance(found, dict) else [], f, "plugin", f"plugin:{full}")
@@ -301,7 +306,7 @@ def credentials(c: Collection) -> None:
                 raise ValueError("unreadable")
             for name, host in sorted(stored_credentials(kind, path.read_text("utf-8", "replace"))):
                 helper = name == "git-credential-helper"
-                c.add("files", "credential", name, path, version=(host or "other-command") if helper else "stored", source=f"host:{host}" if host and not helper else "", scope="user" if c.home in path.parents and not any(d in path.parents for d in c.projects) else "project")
+                c.add("files", "credential", name, path, version=(host or "other-command") if helper else "stored", source=f"host:{host}" if host and not helper else "", scope="user" if c.home in path.parents and not c.project_of(path) else "project")
         c.source(f"credential:{c.place(path)}", path, read)
 
 
@@ -372,7 +377,7 @@ def python_packages(c: Collection, root: Path) -> None:
 
 def brew_packages(c: Collection, root: Path) -> None:
     for area in ("Cellar", "Caskroom"):
-        if (root / area).is_dir():
+        if is_there(root / area) and (root / area).is_dir():
             for d in sorted(x for p in (root / area).iterdir() if p.is_dir() for x in p.iterdir() if x.is_dir() and not x.name.startswith(".")):
                 c.add("brew", "package", f"brew:{d.parent.name}", d, version=d.name, scope="global", source=area)
 

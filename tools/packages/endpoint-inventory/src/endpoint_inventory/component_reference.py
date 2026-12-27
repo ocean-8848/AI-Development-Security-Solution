@@ -12,7 +12,7 @@ from security_policies.client_settings import CLIENTS, PROJECTS
 from security_policies.provider_catalog import CREDENTIAL_FILES
 from . import browser_extensions, version_ranges
 from .client_catalog import LOCAL_MARKERS, MCP_FILES
-from .endpoint_collector import EXTENSIONS, HIDDEN, PLACES, SHELL_FILES, SITES, USER_NPM, USER_PYTHON
+from .endpoint_collector import EXTENSIONS, HIDDEN, PLACES, POSSIBLE, SHELL_FILES, SITES, USER_NPM, USER_PYTHON
 
 REGISTRIES = ("npm", "pypi", "brew")
 KINDS = {"mcp", "skill", "client", "endpoint", "package", "editor", "credential", "key", "plugin", "extension", "browser"}  # `extension` does not say of what: Node.js can be publisher.name in an editor, and the name that a browser shows
@@ -75,7 +75,7 @@ class Question:
         """Whether something that could not be read, see report_store.unreadable(), can be what the person asks for."""
         if self.how == "digest":
             return not item["digest"] and item["kind"] in ("skill", "plugin")
-        return item["problem"] == HIDDEN and self.kind in ("package", "plugin", "") or item["problem"] == "invalid-manifest" and item["kind"] == "extension" and self.kind in ("editor", "")
+        return item["problem"] in (HIDDEN, POSSIBLE) and self.kind in ("package", "plugin", "") or item["problem"] == "invalid-manifest" and item["kind"] == "extension" and self.kind in ("editor", "")
 
 
 def scope(kind: str) -> str:

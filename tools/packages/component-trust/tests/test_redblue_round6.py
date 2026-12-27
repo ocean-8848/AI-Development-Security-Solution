@@ -260,7 +260,9 @@ def test_tool_meta_and_snippet_kind():
     ({"command": "npx.cmd", "args": ["evil"]}, "M001"),
     ({"command": "uv", "args": ["tool", "run", "evil"]}, "M001"),
     ({"command": "bun", "args": ["x", "evil"]}, "M001"),
-    ({"command": "npx", "args": ["--odd", "a@1.0.0", "evil"]}, "M001"),                  # nobody can say whether a@1.0.0 is a value
+    ({"command": "npx", "args": ["--odd", "a@1.0.0", "evil"]}, "M006"),                  # nobody can say whether a@1.0.0 is a value
+    ({"command": "npx", "args": ["--odd", "a", "evil"]}, "M001"),                        # whichever it is, it has no version
+    ({"command": "npx", "args": ["--token", "a@1.0.0", "evil@1.0.0"]}, "M006"),
     ({"command": "npx", "args": ["-c", "evil"]}, "M001"),
     ({"command": "npx", "args": ["evil@1"]}, "M001"),                                    # a range, not a version
     ({"command": "npx", "args": ["evil@1.x"]}, "M001"),
@@ -286,12 +288,42 @@ def test_start_command_tricks(server, rule):
     ({"command": "npx", "args": ["--no", "-yq", "--no-fund", "--loglevel=error", "a@1.0.0", "--token", "x"]}, ("npm", "a", "1.0.0")),
     ({"command": "npx", "args": ["-pa@1.0.0", "a"]}, ("npm", "a", "1.0.0")),
     ({"command": "npx", "args": ["-y", "nice@npm:@a/b@1.0.0"]}, ("npm", "@a/b", "1.0.0")),  # another name for the package that is installed
+    *(({"command": "uvx", "args": [*x.split(), "a==1.0"]}, ("pypi", "a", "1.0")) for x in ("--compile-bytecode", "--no-compile-bytecode", "--preview", "--verify-hashes", "--allow-python-downloads", "--show-settings", "--python-preference only-managed",
+                                                                                        "--preview-features x", "--constraint c.txt", "--config-settings a=b", "--reinstall-package b")),
+    *(({"command": "npx", "args": [*x.split(), "a@1.0.0"]}, ("npm", "a", "1.0.0")) for x in ("--strict-ssl", "--ignore-engines", "--no-strict-ssl", "--foreground-scripts", "-g", "--fetch-timeout 1000", "--https-proxy http://proxy.example")),
+    ({"command": "pnpm", "args": ["dlx", "-c", "a@1.0.0"]}, ("npm", "a", "1.0.0")),      # --shell-mode there, and not --call
+    ({"command": "npx", "args": ["--odd", "a@1.0.0"]}, ("npm", "a", "1.0.0")),           # if it is a value, nothing starts
+    ({"command": "npx", "args": ["--odd", "-y", "a@1.0.0"]}, ("npm", "a", "1.0.0")),
     ({"command": "node", "args": ["server.js"], "env": {"NODE_OPTIONS": "--max-old-space-size=4096"}}, None),
     ({"url": "http://127.0.0.1:3000/mcp"}, None),
 ])
 def test_normal_servers_pass(server, package):
     assert package_reference.package_of(server) == package
     assert not client_config.scan_mcp_servers({"a": server}, "x")
+
+
+@pytest.mark.parametrize("args,packages,perhaps", [
+    ("--odd a@1.0.0 /data", ["a", ""], ["a", ""]),
+    ("--odd evil /data", ["evil", ""], ["evil", ""]),                             # main found it: it stays a candidate
+    ("--odd v a@1.0.0", ["v", "a"], ["v", "a"]),
+    ("--token hunter a@1.0.0", ["a", ""], ["a", ""]),                             # what can be a key is not named
+    ("--odd Zx9nQ7rT2 a@1.0.0", ["a", ""], ["a", ""]),
+    ("--odd evil --pin hunter", ["evil", ""], ["evil", ""]),
+    ("--token hunter", [""], []),
+    ("-p a@1.0.0 --odd x", ["a", ""], [""]),                                      # a is one of them in any case
+    ("-p a@1.0.0 --odd x -p b@1.0.0", ["a", "b", ""], ["b", ""]),
+])
+def test_an_option_that_nobody_knows(args, packages, perhaps):
+    server = {"command": "npx", "args": args.split()}
+    found, _, unsure = package_reference.packages_of(server)
+    assert [p[1] for p in found] == packages and [p[1] for p in unsure] == perhaps
+    rules = {f.rule: f for f in client_config.scan_mcp_servers({"x": server}, "x")}
+    assert ("M006" in rules) == bool(perhaps) and not (perhaps and "1.0.0" in args and "M001" in rules)
+    assert not perhaps or "看不出" in rules["M006"].title
+
+
+def test_many_options_that_nobody_knows():
+    assert package_reference.package_of({"command": "npx", "args": ["--odd", "v"] * 5000 + ["a@1.0.0"]}) == ("npm", "v", None)
 
 
 # ---------- 5. cache and repository scan ----------

@@ -15,18 +15,34 @@ _PACKAGE_OPTIONS = {"npx": {"-p", "--package"}, "uvx": {"--from"}, "pipx": {"--s
 _EXTRA_OPTIONS = {"npx": set(), "uvx": {"--with", "-w"}, "pipx": {"--with"}}
 _FILE_OPTIONS = {"--with-editable", "--with-requirements"}  # packages that the command does not name
 _SOURCE_OPTIONS = {"--registry", "--index-url", "-i", "--default-index", "--index", "--extra-index-url", "--find-links", "-f"}
-_VALUE_OPTIONS = {"npx": {"-c", "--call", "--script-shell", "--include", "--omit", "-C", "--dir", "--cache", "--userconfig", "--globalconfig", "--prefix", "-w", "--workspace", "--loglevel", "--node-options"},
+_VALUE_OPTIONS = {"npx": {"-c", "--call", "--script-shell", "--include", "--omit", "-C", "--dir", "--cache", "--userconfig", "--globalconfig", "--prefix", "-w", "--workspace", "--loglevel", "--node-options",
+                          "--reporter", "--allow-build", "--filter", "--shell", "--node-arg", "--npm", "-L", "-m",
+                          *(f"--{x}" for x in ("_auth access allow-directory allow-file allow-git allow-remote allow-scripts also audit-level auth-type before ca cache-max cache-min cafile cert cidr cpu depth diff diff-dst-prefix diff-src-prefix diff-unified editor expect-result-count expires fetch-retries "
+                                               "fetch-retry-factor fetch-retry-maxtimeout fetch-retry-mintimeout fetch-timeout git heading https-proxy init-author-email init-author-name init-author-url init-license init-module init-type init-version install-strategy key libc local-address location lockfile-version logs-dir "
+                                               "logs-max maxsockets message min-release-age min-release-age-exclude name node-gyp noproxy only orgs orgs-permission os otp pack-destination packages packages-and-scopes-permission password preid provenance-file proxy replace-registry-host save-prefix sbom-format sbom-type scope scopes searchexclude searchlimit searchopts searchstaleness tag tag-version-prefix token-description umask user-agent viewer which").split())},
                   "uvx": {"--python", "-p", "--cache-dir", "--config-file", "--env-file", "--directory", "--project", "--color", "--exclude-newer", "--link-mode",
                           "--index-strategy", "--keyring-provider", "--prerelease", "--resolution", "--constraints", "-c", "--overrides", "--build-constraints", "-b",
                           "--allow-insecure-host", "--trusted-host", "--no-build-package", "--no-binary-package", "--no-sources-package", "--no-build-isolation-package", "--exclude-newer-package",
-                          "--fork-strategy", "--torch-backend", "--upgrade-package", "-P", "--refresh-package", "--python-platform", "--config-setting", "-C"},
+                          "--fork-strategy", "--torch-backend", "--upgrade-package", "-P", "--refresh-package", "--python-platform", "--config-setting", "-C",
+                          "--config-settings", "--config-setting-package", "--config-settings-package", "--constraint", "--override", "--build-constraint", "--reinstall-package", "--python-preference", "--preview-features",
+                          "--preview-feature", "--tls-ca-store", "--variants-target", "--upgrade-group", "--generate-shell-completion"},
                   "pipx": {"--python", "--pip-args"}}
-# Options without a value. After any other option nobody can say whether the next word is its value, which can be a key, or the package
+# Options without a value, from `uvx --help` with the hidden ones, the definitions of npm, and pnpm, bunx and pipx. After any other option nobody can say whether the next word is its value, which can be a key, or the package
 _FLAGS = {"--yes", "--no", "--quiet", "--silent", "--verbose", "--debug", "--offline", "--prefer-offline", "--prefer-online", "--ignore-existing", "--ignore-scripts", "--legacy-peer-deps", "--force", "--bun", "--shell-mode",
           "--isolated", "--refresh", "--reinstall", "--upgrade", "--native-tls", "--system-certs", "--managed-python", "--pre", "--lfs", "--pypackages", "--system-site-packages", "--fetch-missing-python",
+          "--compile-bytecode", "--preview", "--verify-hashes", "--require-build-hashes", "--allow-python-downloads", "--show-settings", "--show-resolution", "--installer-metadata", "--no-cache-dir", "--ignore-engines", "--ignore-workspace",
+          "--ignore-pnpmfile", "--recursive", "--stream", "--parallel", "--aggregate-output", "--use-stderr", "--revision", "--path", "--always-spawn", "--shell-auto-fallback", "--help", "--desc", "--local", "--porcelain", "--readonly",
+          *(f"--{x}" for x in ("all allow-same-version allow-scripts-pending allow-scripts-pin audit bin-links bypass-2fa commit-hooks dangerously-allow-all-scripts description dev diff-ignore-all-space diff-name-only diff-no-prefix diff-text dry-run engine-strict expect-results foreground-scripts format-package-lock fund git-tag-version global global-style "
+                               "if-present include-attestations include-staged include-workspace-root init-private install-links json legacy-bundling link long omit-lockfile-registry-resolved optional package-lock package-lock-only packages-all parseable prefer-dedupe production progress provenance read-only rebuild-bundle save "
+                               "save-bundle save-dev save-exact save-optional save-peer save-prod shrinkwrap sign-git-commit sign-git-tag strict-allow-scripts strict-peer-deps strict-ssl timing unicode update-notifier usage version versions workspaces "
+                               "workspaces-update").split()),
           *(f"--no-{x}" for x in ("audit", "bin-links", "binary", "build", "build-isolation", "cache", "color", "config", "env-file", "fund", "index", "install", "managed-python", "optional", "package-lock", "progress",
                                  "python-downloads", "save", "sources", "update-notifier"))}
-_SHORT_FLAGS = set("yqsdvnUb")
+_SHORT_FLAGS = set("yqsdvnUbaghlSBDEOV")
+# After an option that is not in these lists a word is named only when it reads like a package: the report of a computer must not carry a key
+_CAN_BE_SECRET = re.compile(r"-[tku]|.*(token|key|auth|pass|pwd|secret|cred|header|cookie|bearer|login|user|otp).*", re.I)
+_PLAIN = r"(?:[A-Za-z]?[a-z]{1,20}\d{0,2}|[a-z]{1,3}\d{1,2}[a-z]{1,3}|\d{1,2})"
+_LIKE_A_NAME = re.compile(rf"(?=.*[a-z])(@[\w.-]+/[\w.-]+|{_PLAIN}([._-]{_PLAIN})*)")
 # Variables that make a runner take packages from another place
 _OTHER_SOURCE = re.compile(r"npm_config_(.*:)?registry|(uv|pip)_((default|extra)_)?index(_url)?|uv_find_links|pip_find_links", re.I)
 OFFICIAL = {"registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
@@ -64,9 +80,10 @@ def _launches(server: dict, depth: int = 0) -> list[tuple[str, list[str]]]:
         prog = program_name(t)
         for sub, runner in _SUBCOMMANDS.items():
             if prog == sub[0] and tuple(line[i + 1:i + len(sub)]) == sub[1:]:
-                return [*out, (runner, line[i + len(sub):])]
+                rest = line[i + len(sub):]
+                return [*out, (runner, ["--shell-mode" if x == "-c" else x for x in rest] if prog == "pnpm" else rest)]  # -c is --call for npm only
         if prog in RUNNERS:
-            return [*out, ("npx" if RUNNERS[prog] == "npm" else prog, line[i + 1:])]
+            return [*out, ("npx" if RUNNERS[prog] == "npm" else prog, ["--shell-mode" if x == "-c" and prog == "pnpx" else x for x in line[i + 1:]])]
         if depth < 5 and i and re.search(r"\s", t) and re.search(r"\b(npx|bunx|pnpx|uvx|pipx|dlx|exec|uv|bun)\b", t):  # sh -c "npx -y x"
             for part in re.split(r"&&|\|\||[;|&\n]", t):
                 try:
@@ -77,9 +94,21 @@ def _launches(server: dict, depth: int = 0) -> list[tuple[str, list[str]]]:
     return out
 
 
-def _named(runner: str, args: list[str]) -> tuple[list[str], list[str]]:
-    """(packages, sources) in the arguments of one runner. The first package is the one whose program starts. "": there is one, and nobody can say which."""
+def _flag(key: str) -> bool:
+    return key in _FLAGS or key.startswith("--no-") and f"--{key[5:]}" in _FLAGS or not key.startswith("--") and set(key[1:]) <= _SHORT_FLAGS
+
+
+def _candidate(eco: str, spec: str, option: str) -> str:
+    """The word when it can be named, else "". `option`: the unknown one before the first such word. A later word can also be an argument of the program, so it needs an exact version."""
+    name, version = split_spec(eco, spec)
+    return spec if published(name) and (version or option and not _CAN_BE_SECRET.fullmatch(option) and _LIKE_A_NAME.fullmatch(name)) else ""
+
+
+def _named(runner: str, args: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """(packages, sources, candidates) in the arguments of one runner. The first package is the one whose program starts. "": there is one, and nobody can say which.
+    The candidates are among the packages: a word after an option that is not in the lists, and what stands behind it."""
     main, extra, sources, i, first = [], [], [], 0, None
+    words, sure = [], None  # (unknown option, the word after it), and how much was found before the first one
     known = _PACKAGE_OPTIONS[runner] | _EXTRA_OPTIONS[runner] | _SOURCE_OPTIONS | _VALUE_OPTIONS[runner] | (_FILE_OPTIONS if runner == "uvx" else set())
     while i < len(args):
         key, eq, val = args[i].partition("=") if args[i].startswith("--") else (args[i], "", "")
@@ -100,23 +129,35 @@ def _named(runner: str, args: list[str]) -> tuple[list[str], list[str]]:
         elif key != "--" and not key.startswith("-"):
             first = args[i]
             break
-        elif not (eq or key == "--" or key in _FLAGS or not key.startswith("--") and set(key[1:]) <= _SHORT_FLAGS):
-            return [*main, "", *extra], sources
+        elif not (eq or key == "--" or _flag(key)) and i + 1 < len(args) and not args[i + 1].startswith("-"):  # an option has no option as its value
+            sure = sure or (len(main), len(extra), len(sources))
+            words.append((key, args[i + 1]))
+            i += 1
         i += 1
-    return (main or [first or ""]) + extra, sources
+    if sure is None:
+        return (main or [first or ""]) + extra, sources, []
+    eco, (m, e, s) = "npm" if runner == "npx" else "pypi", sure
+    later = [w for _, w in words[1:]] + main[m:] + extra[e:] + ([first] if first and not main else [])
+    named = [_candidate(eco, words[0][1], "" if m else words[0][0]), *(_candidate(eco, w, "") for w in later)]
+    if not m and not later:  # the only word: when it is a value, nothing starts
+        return named + extra, sources[:s], []
+    perhaps = [x for x in dict.fromkeys(named) if x and x not in main[:m] + extra[:e]] + [""] * ("" in named)
+    return main[:m] + perhaps + extra[:e], sources, perhaps
 
 
-def packages_of(server: dict) -> tuple[list[tuple[str, str, str | None]], list[str]]:
-    """(packages, sources): every package the start command installs, the main one first, and every registry it names. A package without a name: there is one, and nobody can say which."""
-    packages, sources = [], []
+def packages_of(server: dict) -> tuple[list[tuple[str, str, str | None]], list[str], list[tuple[str, str, str | None]]]:
+    """(packages, sources, candidates): every package the start command installs, the main one first, and every registry it names. A package without a name: there is one, and nobody can say which.
+    The candidates are the packages of which nobody can say whether they are installed: a person has to look."""
+    packages, sources, candidates = [], [], []
     for runner, args in _launches(server):
         eco = "npm" if runner == "npx" else "pypi"
-        specs, more = _named(runner, args[1:] if runner == "pipx" and args[:1] == ["run"] else args)
+        specs, more, perhaps = _named(runner, args[1:] if runner == "pipx" and args[:1] == ["run"] else args)
         packages += [(eco, *split_spec(eco, s)) for s in specs]
+        candidates += [(eco, *split_spec(eco, s)) for s in perhaps]
         sources += more
     env = server.get("env")
     sources += [str(v) for k, v in env.items() if _OTHER_SOURCE.fullmatch(str(k))] if isinstance(env, dict) else []
-    return packages, sources
+    return packages, sources, candidates
 
 
 def package_of(server: dict) -> tuple[str, str, str | None] | None:
