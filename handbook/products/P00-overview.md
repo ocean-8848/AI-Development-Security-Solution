@@ -221,7 +221,7 @@ flowchart TB
 
 | 场景 | 用哪些工具 | 现在的状态 | 部署 | 局限 |
 |---|---|---|---|---|
-| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`、`model-gateway`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/ai-gateway` | [模型网关](P04-runtime.md#k06)、[护栏](P04-runtime.md#k08)、[身份与短期凭证](P04-runtime.md#k12) |
+| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/ai-gateway` | [模型网关](P04-runtime.md#k06)、[护栏](P04-runtime.md#k08)、[身份与短期凭证](P04-runtime.md#k12) |
 | 管住 Agent 能用哪些工具和 API，危险操作由人批准 | `tool-gateway`、`nonhuman-identity`、`credential-proxy` | 可以试点部署 | `tools/deploy/pilot` | [策略网关](P04-runtime.md#k07)、[身份与短期凭证](P04-runtime.md#k12)、[出站控制与终端检测](P04-runtime.md#k15) |
 | 员工和 CI 只从公司的代理安装 npm 包 | `component-trust`，加上开源的 Verdaccio | 可以试点部署 | `tools/deploy/package-proxy` | [AI 组件准入扫描器](P03-supply-chain.md#k03) |
 | 盘点员工电脑上的 AI，查出受影响的人和设备 | `endpoint-inventory`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/jamf` | [影子 AI 发现](P01-governance-people.md#k02)、[AI 资产与准入平台](P01-governance-people.md#k01) |
@@ -230,6 +230,8 @@ flowchart TB
 | 用诱饵发现入侵者 | `intrusion-decoys`、`incident-response` | 可以试点部署 | `tools/deploy/intrusion-decoys` | [入侵诱饵](P06-detect-respond.md#k34) |
 | 建公司内部的 Skill、MCP 和插件市场 | `component-trust` | 只有检查或库 | 没有部署目录 | [内部制品仓库与 MCP 注册中心](P03-supply-chain.md#k04) |
 | 安装之前扫描 Skill、MCP 和插件 | `component-trust`、`coding-agent-hooks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/deploy/github-component-scan.yml`、`tools/deploy/gitlab-component-scan.yml` | [AI 组件准入扫描器](P03-supply-chain.md#k03) |
+| 只允许员工用公司账号访问 AI，阻断没有批准的 AI 服务 | `configuration-checks`、`endpoint-inventory` | 只有检查或库 | 没有部署目录。工具只生成策略和域名清单，由公司的代理和设备管理产品执行 | [AI 账号与浏览器管控](P05-posture.md#k30)、[影子 AI 发现](P01-governance-people.md#k02) |
+| 自建的应用和 Agent 经一个网关调用模型，按应用限制模型、数据和用量 | `model-gateway`、`credential-management`、`nonhuman-identity`、`ai-asset-registry` | 只有检查或库 | 没有部署目录 | [模型网关](P04-runtime.md#k06)、[密钥管理与密钥扫描](P04-runtime.md#k11)、[身份与短期凭证](P04-runtime.md#k12) |
 | 保管模型密钥，应用不直接持有它 | `credential-management`、`model-gateway` | 只有检查或库 | 没有部署目录 | [密钥管理与密钥扫描](P04-runtime.md#k11)、[模型网关](P04-runtime.md#k06) |
 | 查出哪些外部 AI 应用能读员工的邮箱和网盘 | `nonhuman-identity` | 只有检查或库 | 没有部署目录 | [身份与短期凭证](P04-runtime.md#k12) |
 | 检查仓库、部署文件和 Agent 的运行环境 | `configuration-checks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/ci/github-configuration-checks.yml`、`tools/ci/gitlab-configuration-checks.yml` | [AI 部署与行为基线检查](P05-posture.md#k26)、[云端研发环境检查](P05-posture.md#k32)、[Agent 运行环境体检](P05-posture.md#k31) |
@@ -238,6 +240,9 @@ flowchart TB
 | 限制办公软件自带的 AI 和 AI 会议机器人 | 没有 | 没有答案 | 没有 | 来源：[第 19 章](../chapters/19-scenario-tooling.md) 4.1 节的两个子场景。能用的管理办法见[第 04 章](../chapters/04-employee-ai-assistants.md) |
 | 让 AI 查询数据库时，每个人只得到自己有权看的数据 | 没有 | 没有答案 | 没有 | 来源：`docs/research/gap-analysis-2026-12-26.md` 第 4 节的"智能问数、数据 Agent" |
 
+- 表中没有列出全部场景。**没有列出，不等于"没有答案"。** 例如，下面这些也有工具：[知识库按提问者的权限回答](P04-runtime.md#k09)、[付款前用另一条渠道核实](P01-governance-people.md#k22)、[上报钓鱼邮件](P01-governance-people.md#k21)、[复核 AI 参与的决定](P01-governance-people.md#k18)、[标识 AI 生成的内容](P01-governance-people.md#k19)、[检查 Dify 和 n8n 工作流](P05-posture.md#k27)、[评估外部 Agent](P03-supply-chain.md#k28)和[红队测试](P03-supply-chain.md#k05)。全部产品见第 3 节。
+- 本仓库有两个 AI 网关，请求只经过其中一个。怎么选，见仓库的 `tools/deploy/README.md`。
+- 只想先知道公司在用哪些 AI，不需要 Jamf。用现有的代理或 DNS 日志运行 `endpoint-inventory report <代理日志>`，见[影子 AI 发现](P01-governance-people.md#k02)。
 - 想在一小时内看到结果，先用"检查仓库、部署文件和 Agent 的运行环境"。它只读，不需要部署服务。
 - 要上线一个能操作系统的 Agent，身份、裁决和隔离缺一不可。所以表中"管住 Agent"和"隔离环境"两行要一起用。
 - 诱饵只能发现入侵。防止入侵要先做六件基础工作，其中两件在本方案中没有对应的控制，见[第 19 章](../chapters/19-scenario-tooling.md) 8.1 节。

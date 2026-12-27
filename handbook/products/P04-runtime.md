@@ -90,7 +90,7 @@ MVP 能做到：
 - 检查模型写出的代码：工具调用中有反弹 Shell、下载后直接执行，或没有登记的收款地址时，写一条事件（UC-30 只看恶意代码）。OpenAI、Anthropic 和旧式 `function_call` 的回答先换成同一种形式，再检查文字、思考内容和全部工具调用。不认识的字段写进事件的 `unchecked`，表示没有检查。`generated_code: observe`（默认）只记录，`enforce` 换成一段说明。说明攻击的普通文字不拦截。
 - 停用模型不要求登录，恢复要由有权限的人登录。
 - 应用和用户两级额度：每分钟请求数和每天令牌数。前一个模型失败时使用备用模型。
-- 另一种部署：员工用公司账号登录，经 LiteLLM 使用模型（`tools/deploy/ai-gateway`）。它包含 LiteLLM、PostgreSQL、Caddy、[K08](#k08) 的护栏和 [K12](#k12) 的公司登录，不经过上面的自研网关。只适合一台主机的试点。
+- 另一种部署：员工用公司账号登录，经 LiteLLM 使用模型（`tools/deploy/ai-gateway`）。它包含 LiteLLM、PostgreSQL、Caddy、[K08](#k08) 的护栏和 [K12](#k12) 的公司登录，不经过上面的自研网关。只适合一台主机的试点。两个网关怎么选，见仓库的 `tools/deploy/README.md`。
 - 这种部署只开放 `/v1/messages`、`/v1/chat/completions` 和 `/v1/models`，其他路径返回 404。登录服务或护栏停止时，请求被拒绝。用量日志有人员、模型和 Token 数，没有提示词和回答。
 - 停用一个人，或停用他的网关密钥，下一次请求就生效，不等令牌到期。
 
