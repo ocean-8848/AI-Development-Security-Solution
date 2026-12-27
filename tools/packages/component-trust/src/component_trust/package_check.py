@@ -192,7 +192,8 @@ def own_verdicts() -> tuple[list[dict], list[str], int]:
         reasons = json.loads(r["reasons"])
         if r["verdict"] == "REJECT" or r["rules"] == revision() and (r["verdict"] == "PASS" or not all(map(unfinished, reasons))):
             ids = sorted({m[0] for x in reasons if (m := re.match(r"[A-Z]\d{3}(?= )|LLM-\w+(?= )", x))})
-            out.append({"kind": "package", "package": r["package"], "version": r["version"], "digest": r["digest"], "source": r["source"], "verdict": r["verdict"], "model_looked": r["llm"] not in ("off", "unavailable"),
+            out.append({"kind": "package", "package": r["package"], "version": r["version"], "digest": r["digest"], "source": r["source"], "verdict": r["verdict"],
+                        "model_looked": r["llm"] not in ("off", "unavailable") or any(x.startswith("LLM-") for x in ids),  # a model that refused a part and then went away did look
                         "rules": r["rules"], "at": r["at"], "found": ids})
         else:
             waits += r["verdict"] == "REVIEW"
