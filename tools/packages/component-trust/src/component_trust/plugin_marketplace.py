@@ -322,7 +322,7 @@ def _show(r: dict, checkout: Path) -> None:
     print("没有提交，也没有推送。推送以后，其他电脑才能收到。下一步，在这个目录中：")
     print("  1. claude plugin validate .\n  2. git rm -r --cached --quiet --ignore-unmatch .claude-plugin plugins（只清除 Git 的旧记录，不删除文件。留下的子模块记录会让 Git 漏掉新文件）\n"
           "  3. git add --all --force .claude-plugin plugins（--force：忽略规则不能漏掉已批准的文件）\n  4. git diff --cached，核对后提交并推送\n"
-          "  5. 推送后，在另一个新目录中重新克隆，对它运行 component-trust marketplace check。其他电脑收到的是克隆的内容，不是这个目录")
+          "  5. 推送后，在另一个新目录中重新克隆，对它运行 component-trust marketplace check …。其他电脑收到的是克隆的内容，不是这个目录")
     print("管理员的托管设置（managed settings）合并下面的内容，已撤销的组件才会在各台电脑上移除：")
     print(json.dumps(managed_settings(r["name"], r["withheld"]), ensure_ascii=False, indent=2))
     print("- 市场文件中的 forceRemoveDeletedPlugins 让 Claude Code 在下次启动会话时卸载已删除的条目。电脑先要更新市场的副本，autoUpdate 负责更新\n"

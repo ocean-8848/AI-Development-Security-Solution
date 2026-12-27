@@ -170,8 +170,11 @@ def in_words(words: list):
             yield from in_sentence(str(w))
 
 
-def in_data(x):
+def in_data(x, inside=()):
     """Lists of words in parsed YAML or JSON. An entrypoint and a command, or a command and its arguments, are one command."""
+    if id(x) in inside:  # a YAML alias to a part around it, as in openclaw_settings.yaml
+        return
+    inside = (*inside, id(x))
     if isinstance(x, dict):
         rest = dict(x)
         for first, then in (("entrypoint", "command"), ("command", "args")):
@@ -183,13 +186,13 @@ def in_data(x):
                     rest.pop(first), rest.pop(then, None)
                     break
         for v in rest.values():
-            yield from in_data(v)
+            yield from in_data(v, inside)
     elif isinstance(x, list):
         if (e := argv([w if isinstance(w, str) else None for w in x])) is not None:
             yield e
         else:
             for v in x:
-                yield from in_data(v)
+                yield from in_data(v, inside)
 
 
 class AnyTag(yaml.SafeLoader):
@@ -341,7 +344,7 @@ def test_a_wrong_command_of_an_image_fails(parser):
 @pytest.mark.parametrize("read,text", [
     (in_yaml, "command: [content-labeling, gone, --x]"), (in_yaml, "a:\n  - command:\n      - /app/bin/content-labeling\n      - gone\n      - --x\n"), (in_yaml, "entrypoint: [content-labeling]\ncommand: [gone, --x]"),
     (in_yaml, "containers: [{command: [content-labeling], args: [gone, --x]}]"), (in_yaml, "command: content-labeling\nargs: [gone, --x]"), (in_yaml, "x: !reference [a, b]\nscript:\n  - content-labeling gone --x\n"),
-    (in_yaml, "run: |\n  content-labeling gone \\\n    --x\n"), (in_yaml, "command: [uv, run, --frozen, content-labeling, gone, --x]"), (in_script, "exec content-labeling gone \\\n  --x\n"),
+    (in_yaml, "a: &a\n  again: *a\n  command: [content-labeling, gone, --x]\n"), (in_yaml, "run: |\n  content-labeling gone \\\n    --x\n"), (in_yaml, "command: [uv, run, --frozen, content-labeling, gone, --x]"), (in_script, "exec content-labeling gone \\\n  --x\n"),
     (in_json, '{"mcpServers": {"a": {"command": "content-labeling", "args": ["gone", "--x"]}}}'), (in_json, '{"hooks": [{"command": "X=\\"a\\" uv run content-labeling gone --x"}]}'), (in_json, '{"run": ["content-labeling", "gone", "--x"]}'),
     (in_python, "run(['content-labeling', 'gone', '--x'])"), (in_python, "run(('uv', 'run', 'content-labeling', 'gone', '--x'))")])
 def test_a_command_is_found_however_it_is_written(parser, read, text):

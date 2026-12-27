@@ -307,7 +307,7 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
         raise RegistryError(f"状态是 {r['state']}，不能安装")
     m = verify(r["manifest"], r["sig"], _data(r["digest"]))
     if (kind := m.get("kind", SKILL)) != SKILL:
-        raise RegistryError(f"{name} 是 {kind}，不能装进 Skill 目录。用 component-trust marketplace export 写入公司的市场")
+        raise RegistryError(f"{name} 是 {kind}，不能装进 Skill 目录。用 component-trust marketplace export … 写入公司的市场")
     aud = m.get("audience", [EVERYONE])
     if EVERYONE not in aud:
         if not user:
@@ -579,7 +579,7 @@ def arguments(p) -> None:
             reviewers.login_as(a.by)
             print("已安装：", install(a.name, a.version, a.client, Path.home() if a.scope == "user" else Path.cwd(), user=a.by))
         elif a.action == "revoke":
-            print(f"已撤销。需要清理的安装：{len(revoke(a.name, a.version, a.reason))}。用市场分发时，还要运行 component-trust marketplace export 并推送")
+            print(f"已撤销。需要清理的安装：{len(revoke(a.name, a.version, a.reason))}。用市场分发时，还要运行 component-trust marketplace export … 并推送")
         elif a.action == "rollback":
             reviewers.login(a.by)
             r = rollback(a.name, a.reason, a.by)

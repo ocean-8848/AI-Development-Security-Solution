@@ -13,7 +13,9 @@ SETTINGS = Path(__file__).parent / "resources/openclaw_settings.yaml"
 
 @cache
 def known(part: str = "settings") -> dict:
-    return config_files.mapping(SETTINGS)[part]
+    """Without the limits for files of others: this file is ours, and it says with an alias to itself that a room can hold rooms. listed() visits a repeated part once, and
+    not_judged() goes only as deep as the file that is checked."""
+    return config_files.documents(SETTINGS.read_text("utf-8"), bounded=False)[0][part]
 
 
 @cache
