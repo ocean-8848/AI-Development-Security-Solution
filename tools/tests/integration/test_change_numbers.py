@@ -61,7 +61,7 @@ def test_what_is_no_number_is_refused_before_anything_changes(wiki, monkeypatch,
 
 
 # Every command that writes an exception which the rules count. The value goes into the event through the same call
-COMMANDS = ["content-protection retrieval release", "content-protection retrieval release-batch", "component-trust package accept", "component-trust install skill", "component-trust install mcp",
+COMMANDS = ["content-protection retrieval release", "content-protection retrieval release-batch", "component-trust package accept", "component-trust verdicts forget", "component-trust install skill", "component-trust install mcp",
             "tool-gateway policy resume", "tool-gateway policy task", "tool-gateway policy store-empty", "nonhuman-identity agent restore", "nonhuman-identity offboarding exempt", "ai-asset-registry accept-risk",
             "ai-asset-registry sign-risk", "development-review code accept-gaps", "development-review merge-request accept-gaps"]
 

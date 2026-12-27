@@ -13,7 +13,7 @@ from component_trust import api, component_scan, imported_verdicts, package_chec
 from human_approval import reviewers
 from inspection_runtime import local_keys, state_files
 from inspection_runtime.data_types import Verdict
-from inspection_runtime.state_store import canonical, db, sha
+from inspection_runtime.state_store import Audit, canonical, db, sha
 from security_policies.model_review import JudgeFinding, JudgeUnavailable, Judgement
 from tool_testing.commands import start
 from tool_testing.people import signed_out, somebody
@@ -417,7 +417,8 @@ def test_the_commands(world, monkeypatch, capsys, tmp_path):
     assert start("component-trust", "verdicts", "import", f, "--public-key", key, "--from", "安全组") == 0
     assert start("component-trust", "package", "lookup", "npm:left@1.0.0") == 2 and "安全组" in capsys.readouterr().out
     assert start("component-trust", "verdicts", "list") == 0 and "npm:left@1.0.0" in capsys.readouterr().out
-    assert start("component-trust", "verdicts", "forget", "安全组", "--by", "some-security") == 0
+    assert start("component-trust", "verdicts", "forget", "安全组", "--by", "some-security", "--change", "CHG-7") == 0
+    assert [e["change"] for e in Audit().read() if e["event"] == "human_approval"][-1] == "CHG-7"
     assert start("component-trust", "package", "lookup", "npm:left@1.0.0") == 1
 
 

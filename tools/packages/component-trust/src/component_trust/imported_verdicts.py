@@ -113,7 +113,7 @@ def take(text: str, public_key: str, name: str) -> dict:
     return out
 
 
-def forget(who: str, person: str | None) -> int:
+def forget(who: str, person: str | None, change: str = "") -> int:
     """Take back everything that one key said, by its name here or by the key. The answers get milder, so a person at a terminal does it. An older file still does not come back."""
     reviewers.require(person, "撤下导入的结论", *ROLES)
     n = sum(who in (r["issuer"], r["name"]) for r in listing())
@@ -123,7 +123,7 @@ def forget(who: str, person: str | None) -> int:
         raise RuntimeError("没有确认，结论不变")
     with db(SCHEMA) as con:
         con.execute("DELETE FROM imported_verdicts WHERE issuer=? OR name=?", (who, who))
-        reviewers.record_approval("package", f"verdicts:{who}", person, "registry", count=n)
+        reviewers.record_approval("package", f"verdicts:{who}", person, "registry", change, count=n)
     return n
 
 
