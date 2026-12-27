@@ -6,12 +6,14 @@
 # A name has below it one of these:
 #   judged   a rule in the program decides
 #   a list   only these values need no person. It has the default of OpenClaw in it, or the setting is in `write` at the end: a file that says nothing gets the default
-#   any      somebody read what it does, and it changes none of the five subjects. The check does not judge it, also nothing inside it, and the result names it
+#   any      somebody read what it does, and it changes none of the five subjects or can only make them narrower. The check does not judge it, also nothing inside it, and the result names it
 #   a map    the settings inside it
 # `_judged` and `_` list names with `judged` and with `any`. `*` stands for a part of a name, such as the id of an agent, and for each item of a list.
 # When you are not sure that a setting is harmless, leave it out: then a person looks at it.
 
 shared:
+  speech: &speech  # `providers`, also inside `personas`, can name a command: the plugin tts-local-cli is on by default and runs it on this computer. So both go to a person
+    _: [auto, enabled, mode, provider, persona, summaryModel, modelOverrides, maxTextLength, timeoutMs]
   sandbox: &sandbox
     _judged: [mode, workspaceAccess, workspaceRoot]
     _: [scope, prune]
@@ -37,7 +39,7 @@ shared:
     openclaw: {autoApproveChanges: [false]}
     fs: {workspaceOnly: [true]}
     swarm: [false]
-    sandbox: any  # a second list for tools inside the sandbox. It adds nothing outside it
+    # Not here: `sandbox`. OpenClaw denies browser, computer, nodes, gateway and automations in a sandbox, and a list there takes this away (src/agents/sandbox/tool-policy.ts)
     subagents: any  # it can only take tools away
     web:
       search: {_: [enabled, provider, maxResults, timeoutSeconds, cacheTtlMinutes]}
@@ -45,13 +47,14 @@ shared:
     toolSearch: any
     loopDetection: any
     updatePlan: any
-  agent: &agent
+  agent: &agent  # `model` with an old name such as claude-cli/... also chooses another program. The check does not look at the names of models, and `list-settings` says so
     _judged: [workspace, cwd]
     _: [id, name, description, default, recommendedPrompts, model, modelProfile, modelSelectionScope, modelPolicy, utilityModel, decisionModel, imageModel, mediaModels, voiceModel,
         pdfModel, pdfMaxMb, pdfMaxPages, activityRecapTimeoutSeconds, thinkingDefault, verboseDefault, toolProgressDetail, reasoningDefault, fastModeDefault, contextInjection, bootstrapMaxChars, bootstrapTotalMaxChars,
         experimental, skills, params, skipBootstrap, skipOptionalBootstrapFiles, silentReply, repoRoot, userTimezone, startupContext, contextPruning, promptCacheKeepWarm, contextHandoff, contextLimits, compaction,
         blockStreamingDefault, blockStreamingBreak, blockStreamingChunk, blockStreamingCoalesce, timeoutSeconds, mediaMaxMb, imageMaxDimensionPx, imageQuality, typingIntervalSeconds, typingMode, humanDelay,
-        maxConcurrent, tts, skillsLimits, identity, publicCard, groupChat]
+        maxConcurrent, skillsLimits, identity, publicCard, groupChat]
+    tts: *speech
     models: {"*": {_judged: [codeMode], _: [alias, params, streaming]}}  # `agentRuntime` can choose a program with its own rules for commands
     embeddedAgent: {executionContract: any, cyberFailover: any, projectSettingsPolicy: [sanitize, ignore]}
     subagents: {_: [delegationMode, allowAgents, model, thinking, requireAgentId, maxConcurrent, maxSpawnDepth, maxChildrenPerAgent, archiveAfterMinutes, runTimeoutSeconds, announceTimeoutMs]}
@@ -72,10 +75,11 @@ shared:
     topics: *rooms
   channel: &channel
     _judged: [enabled, dmPolicy, allowFrom, groupPolicy, groupAllowFrom, groupSenderAllowFrom, users, roles]
-    _: [name, defaultAccount, capabilities, markdown, defaultTo, mentionPatterns, mentionAliases, contextVisibility, historyLimit, dmHistoryLimit, textChunkLimit, chunkMode, streaming, healthMonitor, responsePrefix,
+    _: [name, defaultAccount, markdown, defaultTo, mentionPatterns, mentionAliases, contextVisibility, historyLimit, dmHistoryLimit, textChunkLimit, chunkMode, streaming, healthMonitor, responsePrefix,
         mediaMaxMb, replyToMode, replyToModeByChatType, joinIntro, richMessages, widgets, linkPreview, silentErrorReplies, errorPolicy, autoTopicLabel, unfurlLinks, unfurlMedia, suppressEmbeds, maxLinesPerMessage,
         requireMention, requireMentionInBotThreads, implicitMentions, thread, threadBindings, presenceEvents, typingReaction, reactionNotifications, reactionAllowlist, reactionLevel, ackReaction, sendReadReceipts, debounceMs,
         selfChatMode, botToken, tokenFile, token, appToken, userToken, userTokenReadOnly, signingSecret, applicationId, appId, appSecret, account, homeserver, userId, accessToken, botLoopProtection]
+    capabilities: {inlineButtons: [allowlist, "off", dm]}  # Telegram: with "group" and "all" everybody in the group can press a button, also who is not on the list
     dm: {_judged: [policy, allowFrom], _: [enabled, groupChannels], groupEnabled: [false]}
     allowBots: [false]
     configWrites: [false]  # somebody in the chat can change this file
@@ -93,15 +97,17 @@ shared:
 
 settings:
   _judged: [$include, accessGroups]
-  _: [$schema, meta, wizard, telemetry, ui, auth, tts, messages, repositoryBranchPrefix, worktreeAcceleration, worktreeMaxCount, update]
+  _: [$schema, meta, wizard, telemetry, ui, auth, messages, repositoryBranchPrefix, worktreeAcceleration, worktreeMaxCount, update]
+  tts: *speech
   logging: {_: [level, consoleLevel, consoleStyle]}  # others can write what people said, or credentials, to a file
   env: {vars: {"*_API_KEY": any}, shellEnv: {enabled: [false], timeoutMs: any}}  # a variable can change how OpenClaw itself runs
   models:
     _: [mode, catalogRefresh, usage]
-    providers: {"*": {_: [name, icon, baseUrl, apiKey, api, maxTokens, timeoutSeconds, region, injectNumCtxForOpenAICompat, params, headers, authHeader, models], auth: [api-key, aws-sdk, oauth, token, none]}}
-  session: {_: [scope, dmScope, groupScope, notifyOnCreate, identityLinks, resetTriggers, reset, resetByType, resetByChannel, store, mainKey, sendPolicy, maintenance]}
+    providers: {"*": {_: [name, icon, baseUrl, apiKey, api, maxTokens, timeoutSeconds, region, injectNumCtxForOpenAICompat, params, headers, authHeader], auth: [api-key, aws-sdk, oauth, token, none],
+                      models: {"*": {_: [id, name, api, baseUrl, reasoning, input, cost, contextWindow, contextTokens, maxTokens, thinkingLevelMap, params, headers, compat, mediaInput, responseModelEquivalent, metadataSource]}}}}  # not `agentRuntime`
+  session: {_: [scope, dmScope, notifyOnCreate, identityLinks, resetTriggers, reset, resetByType, resetByChannel, store, mainKey, sendPolicy, maintenance], groupScope: [per-group]}  # with "main" a group is in the main session, and `sandbox.mode: non-main` does not cover that one
   commands: {_: [native, nativeSkills, text, restart], bash: [false], config: [false], mcp: [false], plugins: [false], debug: [false]}
-  bindings: {"*": {type: [route], _: [agentId, comment, match, session]}}
+  bindings: {"*": {type: [route], _: [agentId, comment, match], session: {dmScope: any, groupScope: [per-group]}}}
   cron: {_: [enabled, skipMissedJobs, labelResults, sessionRetention, delivery, failureAlert], triggers: {enabled: [false]}}
   discovery: {mdns: {mode: ["off", minimal]}}
   hooks: {enabled: [false], internal: {enabled: [false]}}

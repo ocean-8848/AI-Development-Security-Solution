@@ -6,10 +6,12 @@ from __future__ import annotations
 import posixpath
 import re
 
-# Folders of the system and the folders that hold the home directories. /private, /System/Volumes/Data (macOS) and /mnt/c (Windows below Linux) are only another way to write the root.
+# Folders of the system and the folders that hold the home directories. /private, /System/Volumes/Data, /Volumes/Macintosh HD (macOS) and /mnt/c (Windows below Linux) are only another way to write the root.
 SYSTEM = {"", "users", "home", "root", "etc", "var", "private", "system", "library", "usr", "opt", "volumes", "mnt", "media", "tmp", "proc", "sys", "dev", "boot", "run", "bin", "sbin", "lib", "applications",
-          "windows", "program files", "program files (x86)", "programdata", "var/root", "var/home", "export", "export/home", "system/volumes"}
-ROOT = re.compile(r"/(private(?=/(etc|var|tmp)(/|$))|system/volumes/data(?=/|$)|mnt/[a-z](?=/|$))")
+          "windows", "program files", "program files (x86)", "programdata", "var/root", "var/home", "export", "export/home", "var/lib"}
+# Here every folder inside counts too: programs, settings and jobs of the system lie in it, and what an agent writes there can run later. Not /opt, /srv and /var/lib/x, where services have folders of their own
+INSIDE = re.compile(r"/(etc|proc|sys|dev|run|boot|usr|bin|sbin|lib|lib64|system|library|applications|opt/homebrew|var/(run|spool)|windows|program files( \(x86\))?|programdata)(/|$)")
+ROOT = re.compile(r"(/(private(?=/(etc|var|tmp)(/|$))|volumes/macintosh hd(?=/|$)|system/volumes/data(?=/|$)|mnt/[a-z](?=/|$)))+")
 A_HOME = re.compile(r"/(?:users|home|var/home|export/home)/[^/]+|/(?:var/)?root")
 OF_OPENCLAW = re.compile(r"/\.openclaw[^/]*(?!/workspace|/sandboxes)(/|$)")  # its own folder, wherever it lies, but not the places in it where OpenClaw puts the work of an agent
 
@@ -23,9 +25,9 @@ def broad(folder: str) -> bool | None:
     p = re.sub(r"^~(?=/|$)", "/home/me", p)
     if not p.startswith("/") or "${" in p:
         return None
-    p = ROOT.sub("", posixpath.normpath(re.sub("/+", "/", p)).casefold(), count=1) or "/"  # macOS and Windows do not look at the case
-    if p.strip("/") in SYSTEM or A_HOME.fullmatch(p) or OF_OPENCLAW.search(p) or p.startswith(("/etc/", "/proc/", "/sys/", "/dev/")):
+    p = (q := posixpath.normpath(re.sub("/+", "/", p)).casefold())[m.end() if (m := ROOT.match(q)) else 0:] or "/"  # macOS and Windows do not look at the case
+    if p.strip("/") in SYSTEM or A_HOME.fullmatch(p) or OF_OPENCLAW.search(p) or INSIDE.match(p):
         return True
     home = A_HOME.match(p)
     inside = p[home.end():].lstrip("/") if home and p[home.end():].startswith("/") else ""
-    return inside.startswith(".") and not inside.startswith(".openclaw") or inside.split("/")[0] == "library"  # hidden folders hold settings and credentials
+    return inside.startswith(".") and not inside.startswith(".openclaw") or inside.split("/")[0] in ("library", "appdata")  # hidden folders hold settings and credentials

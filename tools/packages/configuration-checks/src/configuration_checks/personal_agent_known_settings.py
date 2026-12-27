@@ -90,8 +90,10 @@ def show() -> int:
     print(f"personal-agent check-config 判断 {len(judged)} 项设置。没有列在这里的设置，它没有判断。\n")
     for name, values in judged.items():
         print(f"  {name}  " + ("由规则判断" if values is None else "不需要人看的值：" + "、".join(json.dumps(v) for v in values)))
+    print("\ntools 的 profile、allow、alsoAllow 和 deny 只判断工具 exec 能不能使用。放行其他工具，例如 gateway、nodes 和 cron，不会报告。")
+    print("模型的名称没有判断。旧写法 claude-cli/… 会改用另一个程序，tools.exec 管不到它自己的命令。")
     print("\n这些位置的设置与上面相同：")
     print("\n".join(f"  {x}" for x in same))
-    print(f"\n另外 {len(passed_over)} 项读过说明，与这五类无关，不判断。出现在文件中时，检查结果会列出它们：")
+    print(f"\n另外 {len(passed_over)} 项读过说明，与这五类无关或者只会收紧，不判断。出现在文件中时，检查结果会列出它们：")
     print("\n".join(f"  {x}" for x in passed_over))
     return 0

@@ -364,7 +364,7 @@ def _folders(s: _Settings, own: dict, where: str, severity, add) -> None:
             s.unread(f"{at}{name} 不是固定的完整路径，或者来自环境变量。写成完整路径，或者以 ~/ 开头", "工作目录")
         elif wide:
             add("O014", severity, "工作目录过宽，Agent 能读写其中的凭证和 OpenClaw 自己的设置",
-                f"{at}{name} 是用户主目录、系统目录，或者保存设置和凭证的目录。改为单独的目录，例如 ~/.openclaw/workspace", "CLD-14")
+                f"{at}{name} 是用户主目录、系统目录或其中的目录，或者保存设置和凭证的目录。改为单独的目录，例如 ~/.openclaw/workspace", "CLD-14")
 
 
 def _execution(s: _Settings, d: dict, add) -> bool:

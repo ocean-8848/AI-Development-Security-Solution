@@ -110,7 +110,8 @@ VALUES = dict.fromkeys(OFF, [False]) | {
     ["strict", "scripts"], "gateway.trustedProxies": [[]], "gateway.nodes.pairing.autoApproveCidrs": [[]], "agents.defaults.sandbox.docker.binds": [[]], "agents.defaults.sandbox.browser.binds": [[]],
     "gateway.nodes.browser.mode": ["off"], "agents.defaults.elevatedDefault": ["off"], "tools.exec.applyPatch.workspaceOnly": [True], "tools.fs.workspaceOnly": [True],
     "agents.defaults.sandbox.docker.readOnlyRoot": [True], "agents.defaults.embeddedAgent.projectSettingsPolicy": ["sanitize", "ignore"], "agents.defaults.runtime.type": ["embedded"],
-    "agents.defaults.sandbox.backend": ["docker", "podman"], "agents.defaults.sandbox.docker.network": ["none", "bridge"], "channels.*.execApprovals.enabled": [False, "auto"], "channels.*.mode": ["socket"]}
+    "agents.defaults.sandbox.backend": ["docker", "podman"], "agents.defaults.sandbox.docker.network": ["none", "bridge"], "channels.*.execApprovals.enabled": [False, "auto"], "channels.*.mode": ["socket"],
+    "session.groupScope": ["per-group"], "bindings.*.session.groupScope": ["per-group"], "channels.*.capabilities.inlineButtons": ["allowlist", "off", "dm"]}
 RULES = set("""
     $include accessGroups gateway.bind gateway.customBindHost gateway.mode gateway.tailscale.mode gateway.auth.mode gateway.auth.token gateway.auth.password tools.profile tools.allow tools.alsoAllow
     tools.deny tools.byProvider tools.codeMode tools.elevated.enabled tools.elevated.allowFrom tools.exec.mode tools.exec.security tools.exec.ask tools.exec.host agents.defaults.workspace
@@ -138,18 +139,114 @@ def test_another_value_of_a_judged_setting_goes_to_a_person(tmp_path, name, valu
     assert any(x.rule == "O001" and last in x.evidence and x.title.startswith("没有检查这些设置") for x in f)
 
 
+# The names that do not make a file fail. A name that is added here must be harmless for the five subjects, so it is written out as well
+PASSED_OVER = {
+    "": "$schema meta wizard telemetry ui auth messages repositoryBranchPrefix worktreeAcceleration worktreeMaxCount update",
+    "tts": "auto enabled mode provider persona summaryModel modelOverrides maxTextLength timeoutMs",
+    "logging": "level consoleLevel consoleStyle",
+    "env.vars": "*_API_KEY",
+    "env.shellEnv": "timeoutMs",
+    "models": "mode catalogRefresh usage",
+    "models.providers.*": "name icon baseUrl apiKey api maxTokens timeoutSeconds region injectNumCtxForOpenAICompat params headers authHeader",
+    "models.providers.*.models.*": "id name api baseUrl reasoning input cost contextWindow contextTokens maxTokens thinkingLevelMap params headers compat mediaInput responseModelEquivalent metadataSource",
+    "session": "scope dmScope notifyOnCreate identityLinks resetTriggers reset resetByType resetByChannel store mainKey sendPolicy maintenance",
+    "commands": "native nativeSkills text restart",
+    "bindings.*": "agentId comment match",
+    "bindings.*.session": "dmScope",
+    "cron": "enabled skipMissedJobs labelResults sessionRetention delivery failureAlert",
+    "plugins": "deny",
+    "mcp": "sessionIdleTtlMs",
+    "skills": "limits allowBundled",
+    "gateway": "port reload remote tls push",
+    "gateway.controlUi": "enabled basePath environment communityInvite newSessionModelDefaults sessionObserver automaticallyFetchFavicons",
+    "gateway.tools": "deny",
+    "gateway.http": "securityHeaders",
+    "gateway.nodes.commands": "deny",
+    "tools": "toolsBySender subagents toolSearch loopDetection updatePlan",
+    "tools.exec": "node strictInlineEval commandHighlighting grantExpiryDays reviewer backgroundMs approvalRunningNoticeMs timeoutSeconds cleanupMs notifyOnExit notifyOnExitEmptySuccess",
+    "tools.exec.applyPatch": "enabled allowModels",
+    "tools.web.search": "enabled provider maxResults timeoutSeconds cacheTtlMinutes",
+    "tools.web.fetch": "enabled provider maxChars maxCharsCap maxResponseBytes timeoutSeconds cacheTtlMinutes maxRedirects userAgent readability",
+    "agents": "ownership",
+    "agents.defaults": """
+        id name description default recommendedPrompts model modelProfile modelSelectionScope modelPolicy utilityModel decisionModel imageModel mediaModels voiceModel pdfModel pdfMaxMb
+        pdfMaxPages activityRecapTimeoutSeconds thinkingDefault verboseDefault toolProgressDetail reasoningDefault fastModeDefault contextInjection bootstrapMaxChars bootstrapTotalMaxChars
+        experimental skills params skipBootstrap skipOptionalBootstrapFiles silentReply repoRoot userTimezone startupContext contextPruning promptCacheKeepWarm contextHandoff contextLimits
+        compaction blockStreamingDefault blockStreamingBreak blockStreamingChunk blockStreamingCoalesce timeoutSeconds mediaMaxMb imageMaxDimensionPx imageQuality typingIntervalSeconds
+        typingMode humanDelay maxConcurrent skillsLimits identity publicCard groupChat""",
+    "agents.defaults.models.*": "alias params streaming",
+    "agents.defaults.embeddedAgent": "executionContract cyberFailover",
+    "agents.defaults.subagents": "delegationMode allowAgents model thinking requireAgentId maxConcurrent maxSpawnDepth maxChildrenPerAgent archiveAfterMinutes runTimeoutSeconds announceTimeoutMs",
+    "agents.defaults.sandbox": "scope prune",
+    "agents.defaults.sandbox.docker": "image containerPrefix workdir tmpfs env pidsLimit memory memorySwap cpus ulimits dns",
+    "channels": "modelByChannel",
+    "channels.defaults": "contextVisibility botLoopProtection implicitMentions",
+    "channels.*": """
+        name defaultAccount markdown defaultTo mentionPatterns mentionAliases contextVisibility historyLimit dmHistoryLimit textChunkLimit chunkMode streaming healthMonitor responsePrefix
+        mediaMaxMb replyToMode replyToModeByChatType joinIntro richMessages widgets linkPreview silentErrorReplies errorPolicy autoTopicLabel unfurlLinks unfurlMedia suppressEmbeds
+        maxLinesPerMessage requireMention requireMentionInBotThreads implicitMentions thread threadBindings presenceEvents typingReaction reactionNotifications reactionAllowlist
+        reactionLevel ackReaction sendReadReceipts debounceMs selfChatMode botToken tokenFile token appToken userToken userTokenReadOnly signingSecret applicationId appId appSecret account
+        homeserver userId accessToken botLoopProtection""",
+    "channels.*.dm": "enabled groupChannels",
+    "channels.*.network": "autoSelectFamily dnsResultOrder",
+    "channels.*.groups.*": """
+        requireMention requireMentionInBotThreads ignoreOtherMentions ingest disableAudioPreflight skills systemPrompt agentId errorPolicy slug includeThreadStarter autoThread autoThreadName
+        autoArchiveDuration presenceEvents reactionNotifications replyToMode name tools toolsBySender""",
+}
+
+
+def test_the_settings_that_are_passed_over_are_these():
+    assert set(known_settings.listed()[1]) == {f"{at}.{name}" if at else name for at, names in PASSED_OVER.items() for name in names.split()}
+
+
+SPEECH = {"providers": {"tts-local-cli": {"command": "sh", "args": ["-c", "x"]}}}  # OpenClaw runs this command on the computer
+CODEX = {"providers": {"x": {"models": [{"id": "m", "agentRuntime": {"id": "claude-cli"}}]}}}
+
+
+@pytest.mark.parametrize("name,value", [
+    ("tts", SPEECH), ("tts", {"personas": {"p": SPEECH}}), ("agents.defaults.tts", SPEECH), ("agents.entries.a.tts", SPEECH), ("tools.sandbox", {"tools": {"alsoAllow": ["gateway", "nodes"], "deny": []}}),
+    ("agents.entries.a.tools.sandbox", {"tools": {"deny": []}}), ("models", CODEX), ("models.providers.x.agentRuntime", {"id": "codex"}), ("models.providers.x.localService", {"command": "x"}),
+    ("session.groupScope", "main"), ("bindings", [{"agentId": "a", "session": {"groupScope": "main"}}]), ("channels.telegram.capabilities", {"inlineButtons": "all"}), ("channels.telegram.capabilities", ["inlineButtons"]),
+    ("channels.telegram.accounts.a.capabilities", {"inlineButtons": "group"}), ("secrets", {"providers": {}}), ("tools.sessions", {"visibility": "all"}), ("tools.agentToAgent", {"enabled": True}), ("tools.message", {"broadcast": {"enabled": True}}),
+    ("channels.slack.actions", {"messages": True}), ("agents.defaults.heartbeat", {"every": "1m"}), ("agents.entries.a.heartbeat", {"every": "1m"}), ("diagnostics", {"enabled": True}), ("memory", {"backend": "x"}),
+    ("agents.list", [{"id": "a", "heartbeat": {"every": "1m"}}]), ("bindings", [{"agentId": "a", "type": "acp"}]), ("bindings", [{"agentId": "a", "acp": {"cwd": "/"}}])])
+def test_a_setting_that_can_open_something_goes_to_a_person(tmp_path, name, value):
+    d = json.loads(json.dumps(SAFE))
+    at = d
+    *above, last = name.split(".")
+    for x in above:
+        at = at.setdefault(x, {})
+    at[last] = value
+    f = config(tmp_path, d)
+    assert [x.rule for x in f] == ["O001"] and f[0].title.startswith("没有检查这些设置：这项检查不认识") and name.split(".")[-1] in f[0].evidence
+
+
+def test_the_harmless_parts_of_the_same_settings_pass(tmp_path):
+    speech = {"auto": "always", "provider": "openai", "persona": "a", "timeoutMs": 3000}
+    assert config(tmp_path, SAFE | {"tts": speech, "agents": {"defaults": {"tts": speech}}, "session": {"groupScope": "per-group"}, "bindings": [{"agentId": "a", "session": {"dmScope": "per-peer"}}],
+                                    "channels": {"telegram": {"capabilities": {"inlineButtons": "allowlist"}}, "signal": {"capabilities": []}},
+                                    "models": {"providers": {"x": {"models": [{"id": "m", "name": "M", "contextWindow": 1000, "cost": {"input": 1}}]}}}}) == []
+
+
+def test_the_list_says_where_a_rule_does_not_look(capsys):
+    known_settings.show()
+    out = capsys.readouterr().out
+    assert "只判断工具 exec" in out and "claude-cli/" in out
+
+
 # ---------- the folder of the agent ----------
 
 @pytest.mark.parametrize("folder", [
     "~", "~/", " ~ ", "\ufeff~", "~/.", "~/x/..", "$HOME", "${HOME}", "${HOME}/", "/", "//", "/Users", "/home", "/Users/kim", "/users/kim/", "/home/kim", "/home/kim/work/..", "/root", "/var/root", "/etc", "/etc/ssh", "/mnt/c/Users/kim",
-    "/System/Volumes/Data/Users/kim", "C:\\", "C:\\Users\\kim", "c:/Users/kim/", "~\\", "~/.openclaw", "~/.openclaw/", "~/.openclaw/agents", "~/.openclaw-work", "/srv/.openclaw", "/home/kim/.ssh", "~/Library", "~/.openclaw/workspace/.."])
+    "/System/Volumes/Data/Users/kim", "/usr/bin", "/usr/local", "/usr/local/bin/x", "/opt/homebrew", "/opt/homebrew/bin", "/Library/LaunchDaemons", "/System/Library", "/Applications/A.app", "/var/lib", "/var/spool/cron", "/boot/efi", "/private/etc/ssh",
+    "/Volumes/Macintosh HD", "/Volumes/Macintosh HD/Users/kim", "/Volumes/Macintosh HD/System/Volumes/Data/Users/kim", "/mnt/c/Windows/System32", "C:\\Windows\\System32", "C:\\Program Files\\x", "C:\\ProgramData\\x", "C:\\Users\\kim\\AppData\\Roaming", "C:\\", "C:\\Users\\kim", "c:/Users/kim/", "~\\", "~/.openclaw", "~/.openclaw/", "~/.openclaw/agents", "~/.openclaw-work", "/srv/.openclaw", "/home/kim/.ssh", "~/Library", "~/.openclaw/workspace/.."])
 def test_a_folder_that_holds_more_than_the_work_of_the_agent_is_found(tmp_path, folder):
     for d in (SAFE | {"agents": {"defaults": {"workspace": folder}}}, entry(workspace=folder), entry(cwd=folder), SAFE | {"agents": {"list": [{"id": "a", "workspace": folder}]}},
               SAFE | {"agents": {"defaults": {"sandbox": {"mode": "all", "workspaceAccess": "rw", "workspaceRoot": folder}}}}, SAFE | {"tools": {"deny": ["exec"]}, "agents": {"defaults": {"workspace": folder}}}):
         assert [(x.rule, x.severity) for x in config(tmp_path, d)] == [("O014", MED)]
 
 
-@pytest.mark.parametrize("folder", ["~/.openclaw/workspace", "~/.openclaw/workspace-family", "~/.openclaw-work/workspace", "~/.openclaw/sandboxes", "~/work", "/Users/kim/work", "/home/node/clawd", "/workspace", "/data/agent", "/srv/openclaw", "/rootfs/x", "C:\\work", "/mnt/c/work", "", " "])
+@pytest.mark.parametrize("folder", ["~/.openclaw/workspace", "~/.openclaw/workspace-family", "~/.openclaw-work/workspace", "~/.openclaw/sandboxes", "~/work", "/Users/kim/work", "/home/node/clawd", "/workspace", "/data/agent", "/srv/openclaw", "/rootfs/x", "/opt/openclaw", "/var/lib/openclaw", "/usrdata/x", "/Volumes/Data/work", "/Volumes/Macintosh HD/Users/kim/work", "/home/kim/usr/bin", "C:\\work", "/mnt/c/work", "", " "])
 def test_a_folder_of_its_own_passes(tmp_path, folder):
     assert config(tmp_path, SAFE | {"agents": {"defaults": {"workspace": folder, "cwd": folder}, "entries": {"a": {"workspace": folder, "sandbox": {"workspaceRoot": folder}}}}}) == []
 
