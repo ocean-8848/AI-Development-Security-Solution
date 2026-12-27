@@ -1170,7 +1170,8 @@
   "~/.adss"
  ],
  "first lines of generated files": [
-  "由 adss baseline 生成",
-  "由 adss code-standard 生成"
+  "由 component-trust package-proxy-rules 生成",
+  "由 configuration-checks baseline 生成",
+  "由 development-review coding-standard 生成"
  ]
 }

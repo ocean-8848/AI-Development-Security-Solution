@@ -318,7 +318,7 @@ def install(name: str, version: str | None, client: str, base: Path, device: str
         raise RegistryError(f"{name} {r['version']} 已过复审日期，停止新的安装（SCM-01）")
     dest = base / SKILL_DIRS[client] / name
     if dest.exists() and f"skill:{dest}" not in lock_load():
-        raise RegistryError(f"目标已存在且不是由 adss 安装：{dest}")
+        raise RegistryError(f"目标已存在且不是由 component-trust 安装：{dest}")
     return _place(r, dest, device, who)
 
 

@@ -1,7 +1,7 @@
 """The names that are written to disk or sent to another system, read from the source text: tables, audit events with their sources, variables of the environment, and all texts with `adss` in them.
 
-They did not change when the tools got their own names in 2026-12: a database, a log, a configuration or a token of an older version still has to fit. stored_names.json was recorded from the
-version before that. Record it again only when such a name is changed on purpose, together with a way to read the old one:
+A database, a log, a configuration or a token that is in use still has to fit after an update, so such a name does not change by accident. Record stored_names.json again only when one is changed on
+purpose, together with a way to read the data that is there. The first lines of generated files name the present command; nothing reads them back:
   uv run python tests/contracts/stored_names.py"""
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def read(files: Iterable[Path]) -> dict[str, list]:
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
                 tables |= {f"{name}({re.sub(r'\\s+', ' ', columns).strip()}" for name, columns in CREATE.findall(n.value)}
                 variables |= set(re.findall(r"\b(?:ADSS_[A-Z_]+|RESULT_OUTLET(?:_[A-Z]+)*|HOOK_ON_FAULT|TOOL_CALL_NORMS|KNOWN_ANSWER_BLOCKS|COMPANY_LOGIN|GATEWAY_GUARDRAILS_TOKEN)\b", n.value))
-                headers |= set(re.findall(r"由 adss [a-z-]+ 生成", n.value))
+                headers |= set(re.findall(r"由 [a-z-]+ [a-z-]+ 生成", n.value))
                 if "adss" in n.value and not NOT_DATA.search(n.value):
                     marks.add(n.value)
             if isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")) in ("emit", "run_in_threadpool"):

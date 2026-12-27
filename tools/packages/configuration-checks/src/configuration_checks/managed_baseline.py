@@ -145,8 +145,7 @@ def codex(d: dict) -> str:
     q, login = json.dumps, d["login"]
     methods = (["chatgpt"] if login.get("chatgpt_workspace") else []) + (["api"] if login.get("bedrock") or login.get("gateway") else [])
     rule = lambda c, dec: "{pattern = [" + ", ".join("{token = %s}" % q(t) for t in c.split()) + f'], decision = "{dec}", justification = "公司基线"}}'
-    # The first line of both files keeps the old command, so that the files that are already on a computer stay the same
-    out = ["# 由 adss baseline 生成。不要手工修改。", *(f"# {x}" for x in not_for_codex(d)), 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]',
+    out = ["# 由 configuration-checks baseline 生成。不要手工修改。", *(f"# {x}" for x in not_for_codex(d)), 'allowed_approval_policies = ["on-request"]', 'allowed_sandbox_modes = ["read-only", "workspace-write"]',
            'allowed_web_search_modes = ["cached", "disabled"]',
            f"allowed_login_methods = {q(methods or ['chatgpt'])}"]
     if login.get("chatgpt_workspace"):
@@ -266,7 +265,7 @@ def headers(d: dict) -> list[tuple[str, list[str], str]]:
 
 
 def squid(d: dict) -> str:
-    lines = ["# 由 adss baseline 生成。前提：这些域名已经启用 TLS 解密（ssl_bump），终端信任公司证书。", "# 没有 TLS 解密时，代理不能加入请求头，这个文件没有作用。"]
+    lines = ["# 由 configuration-checks baseline 生成。前提：这些域名已经启用 TLS 解密（ssl_bump），终端信任公司证书。", "# 没有 TLS 解密时，代理不能加入请求头，这个文件没有作用。"]
     for i, (h, hosts, v) in enumerate(headers(d)):
         dom = [x if x.startswith(".") else "." + x for x in hosts]
         dom = [x for x in dom if not any(x != y and x.endswith(y) for y in dom)]

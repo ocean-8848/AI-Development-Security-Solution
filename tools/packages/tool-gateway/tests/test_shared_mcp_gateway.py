@@ -22,3 +22,8 @@ def test_catalog_refuses_unsafe_designs(tmp_path, change, error):
     (tmp_path / "c.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), "utf-8")
     with pytest.raises(shared_mcp_gateway.HubError, match=error.replace("{", r"\{").replace("}", r"\}")):
         shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml")
+
+
+def test_a_catalog_can_name_hosts_whose_pictures_stay(tmp_path):
+    (tmp_path / "c.yaml").write_text("servers: {}\ntools: {}\nresource_hosts: [example.com]\n")
+    assert shared_mcp_gateway.Catalog.load(tmp_path / "c.yaml").resource_hosts == ["example.com"]

@@ -23,7 +23,7 @@ from inspection_runtime import config_files
 from inspection_runtime.data_types import Severity, printable
 from inspection_runtime.local_keys import public_key
 from inspection_runtime.state_store import db, emit, sha
-from security_policies import content_inspection, tool_call_policy
+from security_policies import tool_call_policy
 from . import call_gateway
 from .other_tools import company_login, components, identities, vault
 from .result_cleaning import clean_call
@@ -143,7 +143,7 @@ class Catalog:
         except tool_call_policy.PolicyError as e:
             raise HubError(str(e)) from e
         return cls(str(raw.get("agent", "")), servers, tools, int(limits.get("calls_per_session", 300)),
-                   content_inspection.resource_hosts(raw, "resource_hosts"), *repeats, raw.get("task_client", CLIENT_FROM[0]), trial, raw.get("require_agent", False))
+                   raw.get("resource_hosts") or [], *repeats, raw.get("task_client", CLIENT_FROM[0]), trial, raw.get("require_agent", False))
 
     def visible(self, role: str) -> list[str]:
         return sorted(n for n, t in self.tools.items() if EVERYONE in t.roles or role in t.roles)

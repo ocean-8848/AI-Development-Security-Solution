@@ -180,9 +180,9 @@ class Policy:
     @config_files.named
     def load(cls, path: Path) -> "Policy":
         raw = config_files.mapping(path)
-        unknown = set(raw) - {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "egress_allowlist", "llm_results", "drills", "trial_until"}
-        if unknown:
-            raise PolicyError(f"未知的策略字段：{', '.join(sorted(unknown))}")
+        known = {"agent", "servers", "tools", "initial_trust", "matrix", "limits", "resource_hosts", "llm_results", "drills", "trial_until"}
+        if unknown := set(raw) - known:
+            raise PolicyError(f"未知的策略字段：{', '.join(sorted(unknown))}。可以写的字段：{', '.join(sorted(known))}")
         tools = {}
         for name, t in (raw.get("tools") or {}).items():
             try:
@@ -215,7 +215,7 @@ class Policy:
                 raise PolicyError(f"limits.{k} 必须是非负数")
         minutes, uses = repeat_limits(limits)
         policy = cls(raw["agent"], raw["servers"], tools, trust, matrix,
-                     int(limits.get("calls_per_session", 300)), content_inspection.resource_hosts(raw, "egress_allowlist"), bool(raw.get("llm_results")),
+                     int(limits.get("calls_per_session", 300)), raw.get("resource_hosts") or [], bool(raw.get("llm_results")),
                      amount_per_call=number(limits.get("amount_per_call")), records_per_call=number(limits.get("records_per_call", 100)),
                      repeat_minutes=minutes, repeat_uses=uses, trial_until=trial_end(raw.get("trial_until")))
         policy.drill_rate, policy.drills = _load_drills(raw.get("drills"), policy)

@@ -108,7 +108,7 @@ def install_skill(source: str, client: str, scope: str, llm: str, accept_risk: b
         show(report)
         by = gate_verdict(report, accept_risk, name, change)
         if dest.exists() and not old:
-            raise InstallError(f"目标已存在且不是由 adss 安装：{dest}")
+            raise InstallError(f"目标已存在且不是由 component-trust 安装：{dest}")
         # Install the scanned copy, and prove that it is the scanned copy.
         dest.parent.mkdir(parents=True, exist_ok=True)
         stage = dest.with_name(f".{name}.adss-new")

@@ -53,16 +53,6 @@ def _one_host_allowed(url: str, allow: list[str]) -> bool:
     return host_matches(host, allow)
 
 
-def resource_hosts(raw: dict, old_key: str) -> list[str]:
-    """`resource_hosts` of a policy file: hosts whose images and other auto-loaded resources may stay.
-
-    Under the old key a plain name also covered its subdomains, and an entry with * matched nothing. Both stay that way.
-    """
-    if old_key in raw and "resource_hosts" in raw:
-        raise ValueError(f"{old_key} 是 resource_hosts 的旧名称，只能写一个")
-    return raw.get("resource_hosts") or [p for h in raw.get(old_key) or [] if "*" not in h for p in (h, f"*.{h}")]
-
-
 # ---------- resources that a renderer loads by itself; every scan below is linear in the length of the text ----------
 
 # Attributes that make a browser fetch a URL without a click. href only counts on the tags listed in _HREF_LOADS.

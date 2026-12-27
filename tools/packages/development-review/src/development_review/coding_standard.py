@@ -20,8 +20,7 @@ BEGIN, END = "<!-- adss:code-standard begin -->", "<!-- adss:code-standard end -
 # ---------- what the agents read ----------
 
 def block(d: dict) -> str:
-    # The second line keeps the old command: with another text, every file that is already on a computer would be reported as changed (H031)
-    return f"{BEGIN}\n<!-- 由 adss code-standard 生成，不要手工修改 -->\n{core(d)}{END}\n"
+    return f"{BEGIN}\n<!-- 由 development-review coding-standard 生成，不要手工修改 -->\n{core(d)}{END}\n"
 
 
 def repo_files(d: dict) -> dict[str, str]:

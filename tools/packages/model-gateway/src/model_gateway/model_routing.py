@@ -78,8 +78,9 @@ class Config:
     @config_files.named
     def load(cls, path: Path) -> "Config":
         raw = config_files.mapping(path)
-        if unknown := set(raw) - {"models", "callers", "resource_hosts", "allow_hosts", "require_registered", "timeout", "norms", "norms_mode", "generated_code", "trusted_proxies", "content_policy"}:
-            raise ValueError(f"未知的网关字段：{unknown}")
+        known = {"models", "callers", "resource_hosts", "require_registered", "timeout", "norms", "norms_mode", "generated_code", "trusted_proxies", "content_policy"}
+        if unknown := set(raw) - known:
+            raise ValueError(f"未知的网关字段：{', '.join(sorted(unknown))}。可以写的字段：{', '.join(sorted(known))}")
         models = {a: [Target(**t) for t in ts] for a, ts in raw["models"].items()}
         for ts in models.values():
             for t in ts:
@@ -103,7 +104,7 @@ class Config:
                 ipaddress.ip_network(x)
         for x in raw.get("trusted_proxies", []):
             ipaddress.ip_network(x)
-        return cls(models, raw["callers"], content_inspection.resource_hosts(raw, "allow_hosts"), raw.get("require_registered", True), raw.get("timeout", 120),
+        return cls(models, raw["callers"], raw.get("resource_hosts") or [], raw.get("require_registered", True), raw.get("timeout", 120),
                    tool_call_intent.Norms.load(Path(path).parent / raw["norms"]) if raw.get("norms") else None,
                    raw.get("norms_mode", "observe"), raw.get("trusted_proxies", []), raw.get("generated_code", "observe"),
                    protection().ContentPolicy.load(Path(path).parent / raw["content_policy"]) if raw.get("content_policy") else None)
