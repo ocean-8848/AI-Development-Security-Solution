@@ -10,7 +10,7 @@
 - 工具通过自己的 `other_tools.py` 使用另一个工具，而且只用对方 `api.py` 中的内容。必需的写进 `dependencies`，可选的写进 `optional-dependencies`。没有安装可选的工具时，命令说明缺少什么。
 - 常驻的、持有密钥的服务单独成包，不与运行不可信程序的工具放在一起。例子是 `credential-proxy` 和 `execution-isolation`。
 - 一个工具的测试放在它自己的 `tests/`。跨工具的测试在 `tools/tests/{integration,contracts,architecture}/`。
-- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不用作命令名，也不用 `gateplug`、`gwhooks` 这类缩写。没有总命令，也不留旧命令的转发。旧名和新名的对照在 `tools/migration.json`。
+- 工具、命令和模块按具体功能命名，例如 `model-gateway`、`component-trust`、`endpoint-inventory`。`adss` 只是项目名，不用作命令名，也不用 `gateplug`、`gwhooks` 这类缩写。没有总命令，也不留旧命令的转发。
 - `tools/tests/architecture` 检查这些规则：写接口要知道是谁在操作；一张表只有一个模块写；模块之间没有循环导入；工具之间的循环只来自 `offboarding.py`，而且要写进测试的名单。它失败时先改产品代码；确实是例外时，写进测试的清单并说明理由。
 - 没有读完或看不懂的内容转人工，不算通过。每条检测规则有处置剧本。
 - 监测只用于安全：不做处罚流程和用途审查，不保存会话原文。MDM 指 Jamf 这类产品。
