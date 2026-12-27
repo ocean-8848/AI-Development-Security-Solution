@@ -196,6 +196,40 @@ def test_an_export_of_one_application_or_without_the_empty_rows_proves_nothing_a
     assert app(CHATGPT)["state"] == {"unchecked": 2}
 
 
+def test_google_a_file_with_one_application_closes_nothing_for_anybody_in_it(day, tmp_path):
+    google("google-tokens.csv")
+    day(1), remove()
+    day(2)
+    # Several people: the rule about the last person of a file does not protect the others
+    out = google(tokens(tmp_path / "one.csv", *[[f"{p}@corp.example", MEETING, "Example Meeting Assistant", "", "", "", "openid"] for p in ("ann", "bob", "dan")]))
+    assert out["gone"] == 0 and "只有一个应用" in " ".join(out["unread"]) and app(CHATGPT)["state"] == {"unchecked": 2}
+
+
+def test_an_import_says_when_a_grant_that_shall_be_gone_is_still_there_or_was_not_checked(day, tmp_path, capsys):
+    def run(file, at):
+        code = start("nonhuman-identity", "application-grants", "import-google", file, "--tenant", "corp.example", "--by", "sec", "--exported-at", at)
+        return code, capsys.readouterr().out
+    before = list(csv.reader((S / "google-tokens.csv").read_text().splitlines()[1:]))
+    assert run(S / "google-tokens.csv", "2026-12-20T09:00")[0] == 0, "nobody has asked for a removal yet"
+    day(1), remove()
+    day(2)
+    code, out = run(tokens(tmp_path / "2.csv", *before, ["eve@corp.example"]), "2026-12-20T11:00")
+    assert code == 1 and "确认删除 0" in out and "仍在 2，没有核对 0" in out
+    day(3), remove()
+    day(4)
+    code, out = run(S / "google-tokens-partial.csv", "2026-12-20T13:00")
+    assert code == 1 and "确认删除 1" in out and "仍在 0，没有核对 1" in out
+    day(5)
+    code, out = run(tokens(tmp_path / "5.csv", *before, ["fay@corp.example"]), "2026-12-20T14:00")
+    assert code == 1 and "删除后又出现 1" in out and "仍在 1，没有核对 0" in out
+    day(6)
+    code, out = run(tokens(tmp_path / "6.csv", *before, ["gus@corp.example"]), "2026-12-20T15:00")
+    assert code == 1 and "删除后又出现 0" in out and "仍在 2，没有核对 0" in out, "what came back earlier is still there"
+    day(7)
+    code, out = run(S / "google-tokens-after.csv", "2026-12-20T16:00")
+    assert code == 0 and "确认删除 2" in out and "仍在 0，没有核对 0" in out
+
+
 def test_a_grant_that_is_still_there(day, tmp_path):
     google("google-tokens.csv")
     day(1), remove()
@@ -539,6 +573,28 @@ def test_a_list_of_app_roles_with_rows_of_another_api_is_refused(day, tmp_path, 
     assert import_lists(capsys, tmp_path, roles=api(SECOND_API, row))[0] == 3
 
 
+@pytest.mark.parametrize("kind", ["AgentIdentity", "servicePrincipal", None])
+def test_a_role_of_an_unknown_kind_of_principal_is_refused_and_not_left_out(day, tmp_path, capsys, kind):
+    row = sample("entra-app-roles.json")["value"][0]
+    code, said = import_lists(capsys, tmp_path, roles=api(GRAPH_ID, {**row, "principalType": kind}))
+    assert code == 3 and "principalType" in said and str(kind) in said
+    assert not application_grants.imports()
+
+
+@pytest.mark.parametrize("kind", ["User", "Group"])
+def test_a_user_or_a_group_that_may_log_in_to_an_application_is_no_grant(day, tmp_path, capsys, kind):
+    row = sample("entra-app-roles.json")["value"][0]
+    assert import_lists(capsys, tmp_path, roles=api(GRAPH_ID, {**row, "principalType": kind, "principalId": "somebody"}))[0] == 0
+
+
+@pytest.mark.parametrize("which,address", [("grants", "/oauth2PermissionGrants"), ("principals", "/servicePrincipals"), ("roles", "appRoleAssignedTo")])
+def test_the_answer_of_a_delta_query_has_only_changes_and_is_refused(day, tmp_path, capsys, which, address):
+    page = sample("entra-app-roles.json" if which == "roles" else f"entra-{which}.json")
+    code, said = import_lists(capsys, tmp_path, **{which: {**page, "@odata.deltaLink": "https://graph.microsoft.com/v1.0/delta"}})
+    assert code == 3 and f"{which}.json" in said and "增量" in said and address in said
+    assert not application_grants.imports()
+
+
 # Graph gives the grants of one application, and probably those of one person, the same context as the grants of everybody
 @pytest.mark.parametrize("choose", [lambda v: [], lambda v: [g for g in v if g["clientId"] == v[0]["clientId"]],
                                     lambda v: [v[0], {**v[0], "id": "x", "clientId": SECOND_API}]])
@@ -602,6 +658,15 @@ def test_an_answer_is_used_once_and_in_order(day, tmp_path):
     with pytest.raises(ValueError, match="更早"):
         check(answer(tmp_path / "2.json", 404, 404), at=T + 25 * HOUR)
     assert app(CLAUDE)["state"] == {"gone": 1, "unchecked": 1}
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 410, 500, None])
+def test_only_404_says_that_a_grant_is_gone(day, tmp_path, status):
+    entra()
+    day(1), remove(CLAUDE, "entra", "corp")
+    day(26)
+    assert check(answer(tmp_path / "1.json", status, status)) == {"gone": 0, "still": 0, "unchecked": 2}
+    assert app(CLAUDE)["state"] == {"unchecked": 2}
 
 
 def test_an_answer_from_before_a_newer_list_that_still_has_the_grant_proves_nothing(day, tmp_path):
@@ -683,7 +748,9 @@ def test_a_file_that_was_cut_off_is_named_and_a_byte_order_mark_does_no_harm(day
     assert start(*argv(cut)) == 3
     err = capsys.readouterr().err
     assert "cut.json" in err and "JSON" in err and "Traceback" not in err
-    assert start(*argv(mark)) == (0 if which == "import-entra" else 1)  # 1: one of the two answers is a 429
+    # 1: the list still has both grants that shall be gone; one of the two answers is a 429
+    assert start(*argv(mark)) == 1
+    assert ("仍在 2，没有核对 0" if which == "import-entra" else "确认删除 1，仍在 0，没有核对 1") in capsys.readouterr().out
 
 
 def test_many_rows_of_one_person_and_application_do_not_grow_into_one_long_text(day, tmp_path):

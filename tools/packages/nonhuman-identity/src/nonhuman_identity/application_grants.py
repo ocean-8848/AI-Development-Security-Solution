@@ -110,8 +110,11 @@ def _keep(digest: str, weak: str, provider: str, tenant: str, at: float, found: 
         c.execute("INSERT OR IGNORE INTO application_grant_imports VALUES(?,?,?,'list',?,?,?,?,?,?)",
                   (digest, provider, tenant, at, mark, json.dumps(gaps, ensure_ascii=False), by, json.dumps(unread, ensure_ascii=False), people))
         out = {"grants": len(found), "gone": len(gone), "returned": len(back)}
+        # Of the whole tenant, as `list` shows it: this import is the check after a removal, so it must not look clean while one is open. What came back just now is in `returned`
+        states = [_state(g) for g in rows(c.execute("SELECT * FROM application_grants WHERE provider=? AND tenant=?", (provider, tenant)))]
+        waiting = {"still": states.count("still") + states.count("returned") - len(back), "unchecked": states.count("unchecked")}
         emit("application_grants_imported", "identity", provider=provider, tenant=tenant, user=by, **out)
-    return {**out, "gaps": gaps, "unread": unread, "back": sorted({(found[i]["client"], found[i]["name"]) for i in back})}
+    return {**out, **waiting, "gaps": gaps, "unread": unread, "back": sorted({(found[i]["client"], found[i]["name"]) for i in back})}
 
 
 def import_google(path: Path, tenant: str, at: float, by: str) -> dict:
@@ -189,6 +192,8 @@ def _pages(files: list[Path], kind: str) -> list[tuple[dict, str]]:
                     json.dumps(x, ensure_ascii=False).encode()
                 except UnicodeEncodeError:
                     raise ValueError(f"value 的第 {n} 项有不能保存的字符（单独的代理字符）。请重新导出") from None
+            if any(k.lower().endswith("deltalink") for k in page):
+                raise ValueError(f"这是增量查询（delta）的回答，可能只有变化的部分。请导出 GET {address}")
             api, context = "", page.get("@odata.context")
             if context is not None:
                 said = str(context).partition("$metadata#")[2]
@@ -248,6 +253,8 @@ def import_entra(grants: list[Path], principals: list[Path], roles: list[Path], 
     with config_files.naming("Microsoft Graph 的导出"):
         apps = {x["id"]: x for x in sps}
         # A missing page of this list needs no other check: every principal that a grant names has to be here
+        if odd := [x["principalType"] for x in assigned if x["principalType"] not in ("User", "Group", "ServicePrincipal")]:
+            raise ValueError(f"不认识的 principalType：{printable(str(odd[0]), 40)}")
         assigned = [x for x in assigned if x["principalType"] == "ServicePrincipal"]  # a user or a group in such a list may only log in to the application
         if lack := {i for g in given for i in (g["clientId"], g["resourceId"])}.union(i for x in assigned for i in (x["principalId"], x["resourceId"])) - apps.keys():
             raise ValueError(f"服务主体的名单不完整，缺 {len(lack)} 个。导出 /servicePrincipals 的全部页")
@@ -467,8 +474,8 @@ def arguments(p) -> None:
         x.add_argument("--exported-at", required=True, metavar="时间", help="开始导出的时间，例如 2026-12-26T10:30+08:00。不写时区算 UTC")
         x.add_argument("--by", required=True, help="办理的安全人员或管理员")
         return x
-    importing("import-google", f"导入 GAM 的名单：{GOOGLE_EXPORT}").add_argument("file", type=Path)
-    x = importing("import-entra", "导入 Microsoft Graph 的名单。名单没有读完时返回 1")
+    importing("import-google", f"导入 GAM 的名单。没有读完，或者要求删除的授权没有确认时，返回 1。导出命令：{GOOGLE_EXPORT}").add_argument("file", type=Path)
+    x = importing("import-entra", "导入 Microsoft Graph 的名单。没有读完，或者要求删除的授权没有确认时，返回 1")
     x.add_argument("--grants", type=Path, nargs="+", required=True, help="GET /oauth2PermissionGrants。有多页时把各页的 value 合成一个文件，保留 @odata.context：分成多个文件时看不出中间有没有缺页"), x.add_argument("--principals", type=Path, nargs="+", required=True, help="GET /servicePrincipals，每页一个文件")
     x.add_argument("--app-roles", type=Path, nargs="+", default=[], help="GET /servicePrincipals/{资源的对象编号}/appRoleAssignedTo，每个 API 一个文件，至少导出 Microsoft Graph 的。不是 appRoleAssignments")
     importing("import-check", "导入 check-request 的回答：只有它能确认 Entra 的授权已经删除").add_argument("file", type=Path)
@@ -519,7 +526,8 @@ def arguments(p) -> None:
             return 0
         r = import_google(a.file, a.tenant, at, a.by) if a.action == "import-google" else import_check(a.file, a.tenant, at, a.by) if a.action == "import-check" \
             else import_entra(a.grants, a.principals, a.app_roles, a.tenant, at, a.by)
-        print(f"确认删除 {r['gone']}，仍在 {r['still']}，没有核对 {r['unchecked']}" if a.action == "import-check" else f"读到 {r['grants']} 项授权，确认删除 {r['gone']}，删除后又出现 {r['returned']}")
+        waiting = f"仍在 {r['still']}，没有核对 {r['unchecked']}"
+        print(f"确认删除 {r['gone']}，{waiting}" if a.action == "import-check" else f"读到 {r['grants']} 项授权，确认删除 {r['gone']}，删除后又出现 {r['returned']}。其他要求删除的授权：{waiting}")
         for client, name in r.get("back", []):
             print(f"   {_named(client, name)}")
         for x in _limits(r):
