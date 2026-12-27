@@ -15,7 +15,7 @@ from human_approval import result_retry, reviewers, task_identity
 from incident_response import alert_triage, containment, event_detection, violation_cases
 from inspection_runtime.state_store import Audit
 from model_gateway import gateway_keys, model_routing
-from nonhuman_identity import agent_identities, offboarding, person_rights
+from nonhuman_identity import agent_identities, application_grants, offboarding, person_rights
 from phishing_response import mail_reports
 from security_policies import generated_code_inspection, tool_call_policy
 from tool_gateway import call_gateway, shared_mcp_gateway
@@ -114,6 +114,11 @@ IN_A_ROLE = {
     "model-gateway enable": lambda who: model_routing.enable_model("x", who),
     "nonhuman-identity agent bind-workload": lambda who: agent_identities.bind_workload("x", "https://x", "a", "b", who),
     "nonhuman-identity agent unbind-workload": lambda who: agent_identities.unbind_workload("x", who),
+    "nonhuman-identity application-grants import-check": lambda who: application_grants.import_check(TOOLS / "x", "x", 1, who),
+    "nonhuman-identity application-grants import-entra": lambda who: application_grants.import_entra([], [], [], "x", 1, who),
+    "nonhuman-identity application-grants import-google": lambda who: application_grants.import_google(TOOLS / "x", "x", 1, who),
+    "nonhuman-identity application-grants list": lambda who: reviewers.require(who, "x", *application_grants.DECIDERS),  # with --names
+    "nonhuman-identity application-grants remove": lambda who: application_grants.remove("google", "x", "x", who),
     "nonhuman-identity person-rights grant": lambda who: person_rights.grant_user("x", "https://x", ["a"], who),
     "nonhuman-identity person-rights remove": lambda who: person_rights.grant_user("x", "https://x", ["a"], who, True),
     "nonhuman-identity agent restore": lambda who: agent_identities.restore("x", who),

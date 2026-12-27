@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -28,6 +29,8 @@ def naming(path: object):
         yield
     except yaml.YAMLError as e:
         raise _marked(ValueError(broken(e, path))) from e
+    except json.JSONDecodeError as e:
+        raise _marked(ValueError(f"{path}:{e.lineno}:{e.colno}：不是合法的 JSON（{e.msg}）。文件可能只写了一半，请重新取得")) from e
     except UnicodeDecodeError as e:
         raise _marked(ValueError(f"{path}：不是 UTF-8 文本。另存为 UTF-8 后重新运行")) from e
     except KeyError as e:
@@ -37,7 +40,12 @@ def naming(path: object):
     except (ValueError, RuntimeError) as e:
         if getattr(e, "names_file", False) or str(path) in str(e):
             raise
-        raise _marked(type(e)(f"{path}：{e}")) from e
+        said = f"{path}：{e}"
+        try:
+            named_error = type(e)(said)
+        except TypeError:  # a kind of error that is not made from one text
+            named_error = ValueError(said) if isinstance(e, ValueError) else RuntimeError(said)
+        raise _marked(named_error) from e
 
 
 def _marked(e: Exception) -> Exception:

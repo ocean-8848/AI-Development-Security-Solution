@@ -1,0 +1,6 @@
+user,clientId,displayText,anonymous,nativeApp,userKey,scopes
+ann@corp.example,000000000001-example.apps.googleusercontent.com,ChatGPT,False,False,116,openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly
+ann@corp.example,000000000002-example.apps.googleusercontent.com,Example Meeting Assistant,False,False,116,openid https://www.googleapis.com/auth/calendar.readonly
+bob@corp.example,000000000001-example.apps.googleusercontent.com,ChatGPT,False,False,116,openid https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly
+cat@corp.example,000000000003-example.apps.googleusercontent.com,Photo Sorter,False,False,116,https://www.googleapis.com/auth/drive
+dan@corp.example,,,,,,

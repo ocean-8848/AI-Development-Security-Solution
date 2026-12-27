@@ -1,0 +1,29 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#oauth2PermissionGrants",
+  "value": [
+    {
+      "id": "example-grant-1",
+      "clientId": "00000002-0000-4000-8000-000000000000",
+      "consentType": "Principal",
+      "principalId": "00000011-0000-4000-8000-000000000000",
+      "resourceId": "00000001-0000-4000-8000-000000000000",
+      "scope": "openid User.Read Mail.Read"
+    },
+    {
+      "id": "example-grant-2",
+      "clientId": "00000002-0000-4000-8000-000000000000",
+      "consentType": "Principal",
+      "principalId": "00000012-0000-4000-8000-000000000000",
+      "resourceId": "00000001-0000-4000-8000-000000000000",
+      "scope": "openid User.Read Files.Read.All"
+    },
+    {
+      "id": "example-grant-3",
+      "clientId": "00000004-0000-4000-8000-000000000000",
+      "consentType": "AllPrincipals",
+      "principalId": null,
+      "resourceId": "00000001-0000-4000-8000-000000000000",
+      "scope": "User.Read"
+    }
+  ]
+}

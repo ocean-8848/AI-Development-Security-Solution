@@ -1,0 +1,13 @@
+# K12 已批准的外部应用：nonhuman-identity application-grants list --approved examples/approved-applications.yaml。内容是虚构的。
+# 只按 client-id 认应用：显示名称由应用自己填写，任何人都能写成同一个名字。
+applications:
+  - name: 会议助手                    # 给人看的名称
+    provider: google                  # google 或 entra
+    client-id: 000000000002-example.apps.googleusercontent.com   # entra 写 appId
+    access: [calendar]                # 批准了哪些权限。实际超出时列出。可以写的名称见 application-grants list --help
+    until: 2027-03-31                 # 复核日期，过了就按没有批准处理（USE-14：每季度复核）
+  - name: 客户管理
+    provider: entra
+    client-id: 00000104-0000-4000-8000-000000000000
+    access: []                        # 只能登录和读基本资料
+    until: 2027-03-31
