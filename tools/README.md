@@ -792,7 +792,8 @@ ADSS_GUARD_TOKEN=<至少 16 个字符> uv run content-protection guard serve --p
 | 模型的 `derived_from` 只能写模型。写知识库、应用或 SaaS 时不能批准 | 用这些内容训练的模型，重新批准时 | 把内容登记为数据集（`type: dataset`），写进模型的 `training_data` |
 | 写了来源的资产，批准也对应上游的卡片 | 升级时只有一部分人批准过的资产 | 已经签字的人重新批准一次 |
 | 资产登记后不能改变名称和类型，名称不能写成资产编号的形式 | 用变更来改名的做法 | 登记新的资产，再停用旧的 |
-| YAML 文件的别名展开后过大、嵌套过深时报错（退出码 3），适用于全部工具 | 大量使用别名的配置 | 减少别名，或分成几个文件 |
+| 资产卡片的 `required_checks` 没有写成列表时不登记，并说明是哪个文件 | 写成一个词或键值的卡片 | 写成列表，例如 `[deployment]` |
+| 用公共的读取程序读的 YAML 配置，别名展开后过大或嵌套过深时报错（退出码 3），例如资产卡片、验收定义、外部应用的批准清单和网关策略。有的命令还没有这个限制，例如 `configuration-checks workflow`、`configuration-checks cloud-development` 和 `configuration-checks client-access` | 大量使用别名的配置 | 减少别名，或分成几个文件。不要用没有限制的命令检查来源不明的大文件 |
 | `component-trust scan` 也检查规则文件用 `../` 导入的文件，例如 `sub/CLAUDE.md` 中的 `@../CLAUDE.md`。以前漏掉 | 子目录中有规则文件的仓库 | 按报告修改；结果可能比以前严 |
 | 导入的结论中有"不通过"或"需要人看"的内容时，以前版本留下的包的"通过"都变为"没有检查过" | 使用 `component-trust verdicts import …` 的电脑 | 用 `component-trust package check …` 重新检查一次 |
 | `component-trust package lookup …` 没有写 `--digest` 时，不会回答"通过" | 自己写的安装检查 | 传入将要安装的文件的 SHA-256 |
