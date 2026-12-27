@@ -95,7 +95,9 @@ def _pending() -> int:
             continue
         print(f"{r['id']}  {r['name']}  {({'grace': '已轮换', 'leaked': '已泄露', 'moved': '已改用外部 Vault', 'failed': '不可用'})[r['state']]}  提供方编号 {credential_vault.shown_number(r['upstream'])}")
     for s in credential_vault.unrevoked():
-        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}{'。没有读完 Vault 中停用时的值，运行 check-external' if s.get('unread') else ''}")
+        print(f"{s['name']}  已停用，没有换成新值，也没有在提供方吊销  提供方编号 {credential_vault.shown_number(s.get('upstream'))}")
+    for name in credential_vault.unread():  # a line of its own: it stays when the revocation of the known value began or was confirmed
+        print(f"{name}  已停用，没有读完 Vault 中停用时的值，泄露的可能是没有列出的值。Vault 恢复后运行 check-external")
     for s in credential_vault.ended_in_use():
         print(f"{s['name']}  还在使用，但它的值或提供方编号属于已停用、泄露或吊销的密钥（可能登记在别的条目中）。写入新值；确定只是编号写错时，改正编号{'。两者都用 link-external 登记' if s['external'] else ''}")
     if n := len(credential_vault.places(waiting=True)):
@@ -109,17 +111,21 @@ def _disable(a) -> None:
     if entry.get("unread"):
         print("没有读完 Vault 中现在和以前的值，不知道泄露的是哪一个。Vault 恢复后运行 check-external")
     elif entry["external"]:
-        print("Vault 中现在和以前的值都当作已泄露，列在 pending-revocations 中，不能再次使用")
+        note = credential_vault.not_read(a.name)
+        print(f"Vault 中{'读到的' if note else '每个版本的'}值都当作已泄露，列在 pending-revocations 中，不能再次使用{'。' + note if note else ''}")
     print("还要在提供方吊销。停用保险库中的条目不会让已泄露的值失效")
 
 
 def _purge(a) -> None:
     names = {s["name"] for s in credential_vault.listing() if s["tenant"] == a.tenant}
     left = [r for r in [*credential_vault.retired(), *credential_vault.unrevoked()] if r["name"] in names]
+    unread = [n for n in credential_vault.unread() if n in names]
     lines = [f"  {r['name']}  提供方编号 {credential_vault.shown_number(r.get('upstream'))}" for r in left]  # before the fingerprints go
     print(f"已删除 {credential_vault.purge_tenant(a.tenant)} 个密钥。提醒客户在提供方吊销")
     if lines:
         print(f"其中 {len(lines)} 项还没有确认吊销。它们不再列入待办，这里也不再识别它们的值：", *lines, sep="\n")
+    if unread:
+        print(f"没有读完 {'、'.join(unread)} 在 Vault 中的值，泄露的可能是没有列出的值")
 
 
 def arguments(p) -> None:

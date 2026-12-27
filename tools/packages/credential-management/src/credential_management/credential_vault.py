@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS ended_keys(name TEXT, upstream TEXT, fp TEXT, PRIMARY
 # asset: the AI application. upstream: key id at the provider (not the value). revoke: where to revoke it. cap: monthly limit set at the provider.
 META = {"asset", "env", "owner", "provider", "upstream", "revoke", "cap"}
 REVOKERS = ("security", "admin")  # who may end a key at the provider: whatever uses it stops
-OLDER, LOOK_SECONDS = 20, 10.0  # versions and time that _look() spends on what Vault held before
+OLDER, LOOK_SECONDS = 20, 10.0  # versions that _look() reads of what Vault held before, and the time that a stop may wait for them
 BY_A_PERSON = ("值在外部 Vault 中，可以不经过这个工具改变，这个编号可能不是泄露的那个值的编号。"
                "在提供方控制台核对 Vault 中现在和以前的每个值都已吊销，再由人运行 confirm-revocation")
 REF = re.compile(r"vault://([A-Za-z0-9_./-]+)")
@@ -215,6 +215,12 @@ def retired() -> list[dict]:
 def unrevoked() -> list[dict]:
     """Disabled entries whose value may still work at the provider, and that are not among retired() yet because nobody replaced them or began to revoke them."""
     return [s for s in listing() if s["state"] == "disabled" and not s.get("retired")]
+
+
+def unread() -> list[str]:
+    """Disabled entries of the external Vault whose values from that time were not read. Also when a revocation began or was confirmed: that was about the value
+    that the tool knew, and the one that leaked may be another."""
+    return [s["name"] for s in listing() if s["external"] and s["state"] == "disabled" and s.get("unread", not s["fp"])]
 
 
 def ended_in_use() -> list[dict]:
@@ -501,32 +507,49 @@ def _unread_at(c, place: dict, name: str = "") -> str:
     return ""
 
 
+def _gaps(first: int, last: int, seen: set[int]) -> str:
+    """The versions from `first` to `last` that are not in `seen`, for example "1–9、12", or ""."""
+    out = []
+    for n in [*sorted(x for x in seen if first <= x <= last), last + 1]:
+        if n > first:
+            out.append(str(first) if n == first + 1 else f"{first}–{n - 1}")
+        first = n + 1
+    return "、".join(out)
+
+
 def _look(name: str, late: bool = False, waited: bool = True) -> str:
     """Read what Vault holds of a disabled entry, with the older versions that it still has. Nobody knows which of these values leaked, so none comes back and each is open
-    work. A version that Vault no longer has is open work for a person. `late`: not at the moment of the stop; what was written since then may be the new value.
-    `waited`: an earlier look failed, so Vault may have dropped versions since the first stop. Returns why the look is not complete, or ""."""
+    work. A version that Vault answered for without a readable value is open work for a person; one that was empty is not, because it never held a key. Versions from
+    before the last one that was in use here are not: `missed` names those that were not read. `late`: not at the moment of the stop; what was written since then may be
+    the new value. `waited`: an earlier look failed, so Vault may have dropped versions since the first stop. Returns why the look is not complete, or ""."""
     with db(SCHEMA) as c:
         r = _entry(c, name)
     if not r:
         return "登记刚刚改变"
-    found, why, newest, gone = [], "", 0, []
+    found, blank, why, newest, gone, missed = [], set(), "", 0, "", ""
 
     def read(version: int = 0) -> int:
-        value, n, made = external_vault.client().read(r["mount"], r["path"], r["field"], version)
+        try:
+            value, n, made = external_vault.client().read(r["mount"], r["path"], r["field"], version)
+        except external_vault.NoValue as e:  # an answer too: one version without a value must not hide the others
+            if e.blank:
+                blank.add(e.version)
+            return e.version
         found.append((_fingerprint(value), n, made))
         return n
     try:
         end, newest = time.monotonic() + LOOK_SECONDS, read()
+        if not newest and not late:  # perhaps only for a moment. When it is still so later, a person decides
+            raise BackendError("Vault 中没有这个条目")
         for n in range(newest - 1, max(newest - 1 - OLDER, 0), -1):
-            if time.monotonic() > end:
+            if not late and time.monotonic() > end:  # later there is no such limit, else a vault that is always slow would never be read to the end
                 raise BackendError("读取旧版本用时过长")
-            try:
-                read(n)
-            except external_vault.NoValue:
-                pass
-        gone = [str(n) for n in range(1 if waited else r["version"] + bool(r["fp"]), newest) if n not in {x[1] for x in found}]
+            read(n)
+        seen, start = blank | {x[1] for x in found}, 1 if waited else r["version"] + bool(r["fp"])
+        gone = _gaps(start, newest, seen)
+        missed = _gaps(1, min(start - 1, newest), seen | ({r["version"]} if r["fp"] else set()))
         if newest < r["version"] or late and all(made > r["stopped"] for *_, made in found):  # the entry was deleted and made again, or the value of that time is gone
-            gone = gone or ["停用时的"]
+            gone = gone or "（停用时的）"
     except BackendError as e:
         why = str(e)
     with db(SCHEMA) as c:
@@ -535,20 +558,30 @@ def _look(name: str, late: bool = False, waited: bool = True) -> str:
             return "登记刚刚改变"
         known = {x[0] for x in c.execute("SELECT fp FROM vault_old WHERE name=? UNION SELECT fp FROM ended_keys WHERE name=?", (name, name))}
         held = [x for x in found if not late or x[2] <= r["stopped"]]
-        if held and held[0][0] not in known:
+        # Not an older version in place of the one in use, which was deleted: the entry keeps the value that is known.
+        if held and held[0][0] not in known and held[0][1] >= min(newest, r["version"]):
             _now_holds(c, now, *held[0], "leaked")  # so that enable() after a false alarm gives the entry this value
             known.add(held[0][0])
         for fp in dict.fromkeys(x[0] for x in held):
             c.execute("UPDATE vault_old SET state='leaked' WHERE name=? AND fp=?", (name, fp))  # one that was only replaced until now
             if fp not in known | {now["fp"]}:
                 _retire(c, name, fp, "leaked", "")
-        label = f"Vault 版本 {'–'.join(dict.fromkeys((gone[0], gone[-1])))} 没有读到" if gone else ""
+        label = f"Vault 版本 {gone} 没有读到"
         if gone and not c.execute("SELECT 1 FROM vault_old WHERE name=? AND state='unread' AND upstream=?", (name, label)).fetchone():
             _retire(c, name, "", "unread", label)
         if not why:
-            c.execute("UPDATE vault_meta SET meta=json_set(meta, '$.unread', json('false')) WHERE name=?", (name,))
-    emit("secret_vault_looked", "secrets", name=name, read=len(found), gone=len(gone), incomplete=printable(why, 200), account=reviewers.account())
+            c.execute("UPDATE vault_meta SET meta=json_set(meta, '$.unread', json('false'), '$.missed', ?) WHERE name=?", (missed, name))
+    emit("secret_vault_looked", "secrets", name=name, read=len(found), gone=gone, missed=missed, incomplete=printable(why, 200), account=reviewers.account())
     return why
+
+
+def not_read(name: str) -> str:
+    """What the look at a disabled entry did not read, for a person, or "" when every version was read, was empty or is known from its use."""
+    with db(SCHEMA) as c:
+        missed = json.loads(_entry(c, name)["meta"]).get("missed", "")
+        item = c.execute("SELECT 1 FROM vault_old WHERE name=? AND state='unread'", (name,)).fetchone()
+    return "。".join([*(["有没有读到的版本，列在 pending-revocations 中，由人确认"] if item else []),
+                     *([f"版本 {missed} 没有读到，不在清单中。其中以前使用时也没有读到过的值，工具不认识，再出现时不会拒绝"] if missed else [])])
 
 
 def link_external(name: str, path: str, field: str, allow: list[str], mount: str = "secret", max_age_days: int = 90, tenant: str = "", **meta) -> int:
@@ -578,7 +611,7 @@ def link_external(name: str, path: str, field: str, allow: list[str], mount: str
         was = _entry(c, name)
         info, before, off = json.loads(m["meta"]) if m else {}, m["fp"] if m else "", bool(old and old["state"] == "disabled")
         begun, number, same = info.pop("retired", ""), info.get("upstream", ""), bool(old and before == fp)
-        info.pop("unread", None)
+        info.pop("unread", None), info.pop("missed", None)
         if off and (same or was and (made <= was["stopped"] or _to_read(was))):
             raise SecretError("条目已停用。先在提供方吊销，把新值写入 Vault，再登记")
         if not same and (why := _unread_at(c, place, name)):
@@ -607,10 +640,12 @@ def look_external(name: str) -> tuple[int, str]:
         x = _entry(c, name)
     if _to_read(x) and (why := _look(name, late=True)):
         return x["version"], f"已停用，没有读完 Vault 中停用时的值：{why}"
+    if x["state"] == "disabled":
+        with db(SCHEMA) as c:
+            x = _entry(c, name)
+        return x["version"], "已停用" + (f"。{note}" if (note := not_read(name)) else "")
     value, version, made = external_vault.client().read(x["mount"], x["path"], x["field"])
     fp = _fingerprint(value)
-    if x["state"] == "disabled":
-        return version, "已停用"
     if why := _seen(x, fp, version, made):
         return version, why
     with db(SCHEMA) as c:

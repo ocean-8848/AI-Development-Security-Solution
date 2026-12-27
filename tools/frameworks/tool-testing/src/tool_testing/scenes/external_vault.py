@@ -122,7 +122,9 @@ class Fake(BaseHTTPRequestHandler):
         else:
             asked = int(self.path.partition("?version=")[2] or s.version)
             data, made = (s.data, s.made) if asked == s.version else s.older.get(asked, (None, ""))
-            status, out = (404, {"errors": []}) if data is None else (200, {"data": {"data": data, "metadata": {"version": asked, "created_time": made, "deletion_time": "", "destroyed": False}}})
+            status, out = 200 if data is not None else 404, {"data": {"data": data, "metadata": {"version": asked, "created_time": made, "deletion_time": "" if data is not None else made, "destroyed": False}}}
+            if not made:  # Vault never had this version, or dropped it. A deleted one comes with its number, also as 404
+                out = {"errors": []}
         raw = out if isinstance(out, bytes) else json.dumps(out).encode()
         self.send_response(status)
         for k, v in ({"Content-Length": str(len(raw))} | head).items():
