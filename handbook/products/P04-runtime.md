@@ -27,18 +27,18 @@ flowchart TB
         a1["🪪 K12 短期令牌<br/>一个受众 · 代表一个用户"]
         a2["🔐 K11 密钥库<br/>使用时才取出"]
     end
-    subgraph B["② 网关 · 能不能做"]
+        subgraph B["② 模型与策略网关 · 能不能做"]
         direction TB
         b1["🛡️ K06 模型网关<br/>模型 · 数据等级 · 额度"]
         b2["🛡️ K07 策略网关<br/>T × R 矩阵 · ✋ 人工确认"]
     end
-    subgraph C["③ 内容 · 进出什么"]
+        subgraph C["③ 内容安全 · 进出什么"]
         direction TB
         c1["K08 护栏<br/>注入 · 外部资源"]
         c2["K09 RAG 安全层<br/>按用户过滤 · 隔离 T4"]
         c3["K10 敏感数据识别<br/>脱敏 · 代码指纹"]
     end
-    subgraph D["④ 环境 · 最后一道边界"]
+        subgraph D["④ 隔离与出站 · 最后一道边界"]
         direction TB
         d1["🧱 K14 一次性沙箱<br/>诱饵凭证"]
         d2["🧱 K15 出站代理<br/>默认拒绝"]

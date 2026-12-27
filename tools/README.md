@@ -3,7 +3,7 @@
 《AI研发安全方案与产品》全部 34 个组件的可运行版本，分成 22 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。
 
 - 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
-- 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
+- 组件扫描、模型与策略网关、内容安全的详细设计：[P07](../handbook/products/P07-core-design.md)
 - 测试结果和公共局限：[P08](../handbook/products/P08-verification.md)
 - 参考产品：[调研资料](../docs/research/README.md)
 - 每个目录放什么：[仓库地图](../README.md#目录)
