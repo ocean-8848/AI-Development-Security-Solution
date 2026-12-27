@@ -276,7 +276,7 @@ uv run component-trust check-installed-skills
 
 `--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。业务仓库可以从 `deploy/github-component-scan.yml` 或 `deploy/gitlab-component-scan.yml` 开始，它们没有在真实的平台上运行过。
 
-让员工和 CI 只从公司的代理安装 npm 包，见 [`deploy/package-proxy/README.md`](deploy/package-proxy/README.md)。这个镜像没有启动过。
+让员工和 CI 只从公司的代理安装 npm 包，见 [`deploy/package-proxy/README.md`](deploy/package-proxy/README.md)。在本机启动过，用真实的 npm 客户端试过。
 
 ## Claude Code 插件
 
@@ -482,7 +482,7 @@ uv run incident-response detection run                                          
 
 ## 员工的 AI 网关
 
-员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/ai-gateway/README.md`](deploy/ai-gateway/README.md)。只适合试点，整套容器没有启动过。
+员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/ai-gateway/README.md`](deploy/ai-gateway/README.md)。只适合试点。整套容器在 GitHub 的主机上用替代的模型和登录服务启动过。
 
 ## 网关密钥泄露
 
