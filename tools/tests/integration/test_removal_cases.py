@@ -147,6 +147,14 @@ def test_the_list_has_the_contact_of_a_computer_that_did_not_answer(case):
     assert (x["device"], x["contact"]) == ("M-3", "zhao@corp.example") and "zhao@corp.example" in removal_cases.as_csv(p) and "zhao" not in str(removal_cases.without_names(p))
 
 
+@pytest.mark.parametrize("what", ["notified", "places-checked"])
+def test_an_unknown_device_cannot_be_marked(case, what):
+    with db() as c:
+        c.execute("DELETE FROM collector_state")  # nobody can say what M-3 has
+    with pytest.raises(ValueError, match="未知.*完整上报一次：M-3"):
+        removal_cases.mark(case, ["M-3"], what, "adm")
+
+
 def test_the_notice_goes_to_the_person(case, tmp_path, monkeypatch, capsys):
     outlet(tmp_path, monkeypatch, file=str(tmp_path / "out.jsonl"))
     removal_cases.contacts("person,contact\nwang,wang@corp.example\n", "adm")

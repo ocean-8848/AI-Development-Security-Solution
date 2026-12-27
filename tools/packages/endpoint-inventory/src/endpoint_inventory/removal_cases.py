@@ -130,7 +130,10 @@ def mark(case: str, devices: list[str], what: str, by: str | None, note: str = "
     reviewers.require(by, "填写移除处置", "security", "admin")
     if what not in MARKS:
         raise ValueError(f"可以填：{'、'.join(MARKS)}。“原来的位置没有再读到”由采集器的下一次完整上报决定，不能填")
-    here = {x["device"]: x["state"] for x in progress(case)["devices"]}
+    p = progress(case)
+    here = {x["device"]: x["state"] for x in p["devices"]}
+    if silent := [x["device"] for x in p["unknown"] if x["device"] in devices]:
+        raise ValueError(f"状态是“未知”的设备还不能填写，等采集器完整上报一次：{'、'.join(silent[:5])}")
     if wrong := [d for d in devices if d not in here]:
         raise ValueError(f"不在这次处置中：{'、'.join(wrong[:5])}")
     if what == "places-checked" and (early := [d for d in devices if here[d] != "cleared"]):  # before that nobody knows what to look for
