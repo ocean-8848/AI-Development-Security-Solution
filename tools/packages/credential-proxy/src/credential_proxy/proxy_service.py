@@ -730,7 +730,8 @@ async def follow(app: App, path: Path, seen: list) -> None:
 def server(app: App):
     import uvicorn
     return uvicorn.Server(uvicorn.Config(app, http="h11", ws="none", lifespan="off", log_level="critical", access_log=False, server_header=False,
-                                         proxy_headers=False, limit_concurrency=max(256, 2 * app.max_open), timeout_graceful_shutdown=5))
+                                         proxy_headers=False, limit_concurrency=max(256, 2 * app.max_open), timeout_graceful_shutdown=5,
+                                         h11_max_incomplete_event_size=65536))  # one read of uvicorn: else the way the network cuts a long address decides the answer
 
 
 def listen(port: int = 0, path: Path | None = None) -> socket.socket:

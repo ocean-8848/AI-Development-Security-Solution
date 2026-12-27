@@ -82,6 +82,17 @@ def test_upload_per_hour(make, upstream):
     assert px("GET", "/api/api/ok?page=" + "x" * 45_000, t).status == 429     # the address carries data as well
 
 
+def test_a_long_address_gets_the_same_answer_when_it_arrives_in_parts(make, upstream):
+    """The network decides how a request is cut. With the 16 kB of h11 for an unfinished head, the first part alone was answered with 400, and the connection was reset."""
+    px = make(limits={"up_mb_hour": 0.01})
+    head = f"GET /api/api/ok?page={'x' * 45_000} HTTP/1.1\r\nHost: x\r\nX-ADSS-Token: {make.token()}\r\nConnection: close\r\n\r\n".encode()
+    with socket.create_connection(("127.0.0.1", px.port), timeout=10) as c:
+        c.sendall(head[:30_000])
+        time.sleep(0.3)
+        c.sendall(head[30_000:])
+        assert c.recv(65536).startswith(b"HTTP/1.1 429") and not upstream.seen
+
+
 # ---------- a new configuration ----------
 
 @pytest.fixture
