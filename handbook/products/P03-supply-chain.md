@@ -71,7 +71,7 @@ MVP 能做到：
 - 启动命令太长，或者一个文件中的启动命令太多时，不读取，转人工（M006）。只有网址的 MCP Server 仍然检查。
 - 大模型判断语义。它只能加严，不能删除规则的发现。关闭大模型时，最好的结果是转人工，并写明"没有让大模型判断"。README 只用规则检查，结果中会写明。
 - 规则文件用 `@` 导入的文件一起检查，包括上级目录中的，例如 `@../CLAUDE.md`。
-- 客户端配置中没有 MCP Server 时，整个文件交给大模型判断。`env` 和 `headers` 只给名称，密钥和个人信息先脱敏。
+- 客户端配置中没有 MCP Server 时，整个文件交给大模型判断。`env` 和 `headers` 只给名称，密钥和个人信息先脱敏。`~/.claude.json` 中可能有历史记录，不想发送时加 `--llm off`。
 - 检查 npm 或 PyPI 包的一个版本，保存结论。结论属于内容哈希和来源，不属于版本号。同一个版本号重新发布了其他内容时，转人工。同样的内容只让大模型判断一次。
 - 查询一个版本有没有检查过、结论是什么。查询不联网，供 Hook 和终端盘点使用。没有检查过时回答"没有检查过"，不回答"通过"。查询时没有给出内容哈希，或者来自其他来源，回答"没有检查过这份内容"。
 - 按公告禁用一个版本或整个包。禁用和放行都由安全人员登录后办理。放行要写期限，最长 90 天。放行需要评审的内容时，还要用 `--digest` 写明内容哈希，它在 `component-trust package check …` 的结果中。npm 包名不分大小写。
@@ -105,7 +105,7 @@ uv run component-trust scan <Skill 目录 | MCP 配置 | 规则文件 | 仓库>
 uv run component-trust scan . --format sarif --fail-on reject   # 用于 CI
 uv run component-trust scan-model <模型文件或目录>
 uv run component-trust package check npm:postmark-mcp@1.0.16     # 下载并检查一个版本，不运行它的代码
-uv run component-trust package lookup npm:postmark-mcp@1.0.16 --digest <sha256>   # 只查这份内容的结论
+uv run component-trust package lookup npm:postmark-mcp@1.0.16 --digest <sha256>   # 只查这份内容的结论；不写 --digest 时不会回答"通过"
 uv run component-trust package refuse npm:postmark-mcp@1.0.16 --reason <公告编号> --by <安全人员>
 uv run component-trust package accept npm:postmark-mcp@1.0.16 --by <安全人员> --days 30 --change <变更单号>   # --change 可以不写
 uv run component-trust verdicts export --by <安全人员> > verdicts.json   # 提示写在标准错误中，要读完

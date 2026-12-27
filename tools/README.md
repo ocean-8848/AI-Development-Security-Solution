@@ -80,7 +80,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 命令写了 `--by <人员>` 时，本人在终端输入口令。
 
 - 开始、放行或改变一件事的步骤要本人登录。只写人员代号不能证明是本人。
-- 多数只让一件事停下来的步骤不用登录，日志记下操作系统账号，例如 `tool-gateway policy kill …`、`component-trust registry revoke …` 和 `credential-management disable …`。例外是 `component-trust package refuse …` 和 `endpoint-inventory revoke-device …`，它们要登录。
+- 多数只让一件事停下来的步骤不用登录，日志记下操作系统账号，例如 `tool-gateway policy kill …`、`component-trust registry revoke …` 和 `credential-management disable …`。有的也要登录，例如 `component-trust package refuse …`、`endpoint-inventory revoke-device …`、`model-gateway gateway-key block …` 和 `decision-review stop …`。准备应急步骤时，先看命令的 `--help` 有没有必填的 `--by`。
 - 人员目录为空时，有的命令可以不写 `--by`，但是要有人在终端前办理。
 
 | 问题 | 回答 |
@@ -130,7 +130,8 @@ uv run reviewer-directory task-identity revoke nightly-devices --reason <原因>
 
 - 唯一的例外是 `coding-agent-hooks`：没有做完时也是 2。客户端只在 2 时阻断，返回 3 等于放行。
 - 报错写到标准错误，写明文件；YAML 语法错误还写明行和列。
-- 检查命令读到空文件或空的标准输入时返回 3。目录中没有可以检查的内容时，写"没有内容可检查"并返回 0，这个结果不能用于 `ai-asset-registry record-check …`。
+- 检查命令读到空文件或空的标准输入时，多数返回 3。`credential-management scan …` 写"没有内容可检查"并返回 0。
+- 目录中没有可以检查的内容时，多数检查命令写"没有内容可检查"并返回 0。这不表示通过，也不能用于 `ai-asset-registry record-check …`。`component-trust scan …` 返回 1，`component-trust scan-model …` 和 `configuration-checks model-gateway …` 返回 3。
 - 两个提交之间没有改动时，`development-review changes …` 和 `development-review merge-request run …` 返回 3。先取到最新的目标分支。
 
 ## 把结果送到公司的系统
