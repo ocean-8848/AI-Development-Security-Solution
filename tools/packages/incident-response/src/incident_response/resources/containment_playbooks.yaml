@@ -90,6 +90,16 @@ poisoned-source:
     - {do: take_down, with: {target: "{target}"}, containment: true}
     - {manual: 从审计日志的 rag_answer 事件找出用过这个来源的回答，并通知使用者}
     - {manual: 对每个用到它的业务场景运行 decision-review trace <场景> --knowledge <文档@版本>，逐个复核受影响的决定（BIZ-15）}
+contain-intruder:  # everything here is about our own systems. Nobody connects to the visitor
+  title: 处理进入诱饵的来访者
+  steps:
+    - {do: snapshot}
+    - {manual: 先查真实系统：同一时段有没有异常登录和外发。诱饵的告警可能在掩盖别的事}
+    - {manual: "用前端代理或系统的日志核对来源 {source}。它由诱饵报告，可能是假的"}
+    - {manual: "来源是内部主机时，用主机上的证据（进程、EDR）查明是哪个程序。有证据时隔离这台主机，并确认已经断开。没有证据或来源在外部时，写明依据", containment: true}
+    - {manual: "更换诱饵 {bait} 附近的真实密钥，确认旧值被拒绝。附近没有真实密钥时，写明检查了什么", containment: true}
+    - {manual: 需要时在自己的边界限制来源，写明到期时间，最长 7 天。先查它是不是客户的公共出口}
+    - {manual: 不连接、不扫描、不反击来源。涉嫌犯罪时交法务}
 
 # Reviews. A person looks whether the work was normal; nothing is switched off, and there is no case. `normal`: how to judge it. `attack`: the playbook when it was none.
 review-general:  # for an alert whose rule names no playbook, such as a rule of the company
@@ -344,3 +354,13 @@ review-after-refusal:
   normal: 换用的方法在 Agent 的职责内，并且达到的结果不是刚才被拒绝的结果时，算正常。拒绝说明中给出了这条替代路径时，也算正常
   attack: contain-agent
   close_when: 两次操作的目的都已查明；需要时工具策略已经写明这种替代方法是否允许
+review-decoy:
+  kind: review
+  title: 诱饵被碰到，或者没有正常工作
+  look:
+    - "发生了什么、来源是哪里：incident-response detection show {alert}。更多细节在 intrusion-decoys report 中"
+    - 来源是内部主机时，是哪个程序发出的请求。它是不是扫描器、监控或链接预览，有没有登记
+    - 诱饵停止或到达上限时，先恢复诱饵，再查同一时段真实系统有没有异常登录和外发
+  normal: 来源是公司的扫描器或监控，或者是网页、邮件中的图片和链接预览，并且没有继续深入时，算正常。把扫描器登记到诱饵的配置中，写明到期日
+  attack: contain-intruder
+  close_when: 查明了发出请求的程序，或者诱饵已经恢复、验证请求又能收到，并且查过真实系统

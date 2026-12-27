@@ -25,8 +25,8 @@ def test_exceptions_are_counted_over_weeks():
     release = {"event": "human_approval", "kind": "install", "approver": "sec"}
     receipt = {"event": "playbook_step", "by_hand": True, "status": "done", "step": "revoke_identity", "approver": "sec"}
     assert fired(often(10, **release)) == {("UC-25", "sec")}
-    both = sorted(often(5, **release) + often(5, **receipt), key=lambda e: e["time"])
-    assert fired(both) == {("UC-25", "sec")}, "one person, several ways"
+    both = sorted(often(5, **release | {"approver": "zhao"}) + often(5, **receipt | {"approver": "zhao"}), key=lambda e: e["time"])
+    assert fired(both) == {("UC-25", "zhao")}, "one person, several ways"
 
 
 @pytest.mark.parametrize("ev", [

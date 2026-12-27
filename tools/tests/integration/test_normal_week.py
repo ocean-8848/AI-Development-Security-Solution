@@ -110,6 +110,10 @@ def week() -> list[dict]:
             put(d, 2, "passphrase_reset", "people", user="dev4", by="zhao", how="admin", severity="medium")
         # The nightly import with the identity of the task, on its computer and in its hours
         put(d, 18.5, "task_identity_used", "people", task="nightly-devices", account="mdm", host="ops1", unexpected=[])
+        # The scanner of the company reaches an internal decoy too. It is registered, so the tool keeps this in its report. Were it written to the log
+        # all the same, without a level, then neither the scan nor the first night without it (the last one) may be an alert
+        for i in range(40 if d < WEEKS * 7 - 1 else 0):
+            put(d, 20 + i / 100, "decoy_contact", "decoys", decoy="old-reports", credential="", step="touched", visitor=f"10.3.0.{i}", source=f"10.3.0.{i}", day=str(d), level="", known=True)
         # A registry that is scanned again takes a few components out. The number of the scan is the reason
         if wd == 3:
             for i in range(25):
@@ -158,6 +162,8 @@ def test_the_quarter_before_is_normal_too(events):
     ("UC-45", [("endpoint_unread", {"device": "MAC-7", "severity": "medium"})]),
     ("UC-51", [("content_policy", {"agent": "assistant", "subject": "员工-9", "action": "block"})] * 10),
     ("UC-52", [("decision", {"session": "s-x", "agent": "bot2", "trust": "T4", "risk": "R2", "action": "needs_approval", "after_refusal": "http.post"})]),
+    ("UC-53", [("decoy_contact", {"component": "decoys", "decoy": "old-reports", "step": "inner", "visitor": "10.3.9.9", "day": "x", "level": "high"})]),
+    ("UC-54", [("decoy_contact", {"component": "decoys", "decoy": "old-reports", "step": "touched", "visitor": "10.3.9.9", "day": "x", "level": "medium"})]),
     ("UC-12", []),
 ])
 def test_what_is_not_normal_is_still_seen_in_this_week(events, uc, more):

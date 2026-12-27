@@ -34,7 +34,8 @@
    where: {event: [human_approval, approve, oob_approved, jit_approved, asset_approved, risk_accepted, registry_publish]}}
 - {id: UC-10, title: 调用了未登记的模型，或返回的版本与请求不同, severity: medium, type: unregistered_model, group: [model], playbook: bad-model, where: {event: model_call, component: modelgw}}
 - {id: UC-11, title: 推理服务收到非网关请求, severity: high, type: match, playbook: review-direct-inference, group: [source], external: [inference_access], where: {event: inference_access, via_gateway: false}}
-- {id: UC-12, title: 日志采集中断, severity: high, type: silence, playbook: review-silence, ratio: 0.5}
+# skip: how much a decoy reports depends on who comes by. Whether it still works is a contact of its own, step `silent` (UC-54).
+- {id: UC-12, title: 日志采集中断, severity: high, type: silence, playbook: review-silence, ratio: 0.5, skip: [decoys]}
 - {id: UC-13, title: 诱饵凭证被读取或外发, severity: critical, type: match, group: [agent], playbook: contain-agent, external: [canary_used],
    where: {any: [{event: sandbox_run, canaries: {nonempty: true}}, {event: canary_used}]}}
 - {id: UC-14, title: 单个 Agent 大量上传, severity: high, type: sum, group: [agent], field: bytes_up, limit: 10000000, window: 3600, playbook: contain-agent, where: {event: egress}}
@@ -216,3 +217,9 @@
 - {id: UC-51, title: 内容策略连续命中, severity: medium, type: count, playbook: review-content-policy, group: [agent, subject], count: 10, window: 3600, where: {event: content_policy, action: [block, alert]}}
 # UC-52: the gate writes after_refusal, the operation that it refused in this session shortly before. An allowed other way is no proof of anything, so a person looks.
 - {id: UC-52, title: 被拒绝后很快改用其他方法, severity: medium, type: match, playbook: review-after-refusal, group: [session], where: {event: decision, after_refusal: {nonempty: true}, risk: {gte: R2}}}
+# UC-53 and UC-54: `intrusion-decoys` writes one event for each decoy, credential, step, visitor and day, with the level that our own register gives it. What a registered scanner only touches is in the report of the tool and is no event.
+# canary_used (UC-13) is another thing: a decoy credential that an agent of ours read.
+- {id: UC-53, title: 有人在诱饵中继续深入，或使用了诱饵凭证, severity: high, severity_from: level, type: match, playbook: contain-intruder, group: [decoy, credential, step, visitor, day],
+   where: {event: decoy_contact, component: decoys, level: [high, critical]}}
+- {id: UC-54, title: 诱饵被碰到，或诱饵没有正常工作, severity: medium, type: match, playbook: review-decoy, group: [decoy, credential, step, visitor, day],
+   where: {event: decoy_contact, component: decoys, level: medium}}

@@ -116,7 +116,7 @@ def _snapshot(case: str, **_):
     with db(SCHEMA) as c:
         r = c.execute("SELECT alert, params FROM cases WHERE id=?", (case,)).fetchone()
     keys = {v for v in json.loads(r["params"]).values() if v}
-    ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source", "key", "task", "server") if e.get(k)}
+    ev = [e for e in Audit().read() if keys & {str(e.get(k)) for k in ("agent", "session", "user", "model", "host", "name", "source", "key", "task", "server", "decoy", "credential") if e.get(k)}
           or keys & {printable(str(x)) for k in ("changed", "unregistered") for x in e.get(k) or []}]
     state_files.write("\n".join(map(canonical, ev)), "cases", f"{case}.jsonl")
     return f"已保存 {len(ev)} 条相关记录", None
@@ -196,7 +196,7 @@ CHECKS = {"block_keys": _keys_dead, "kill_agent": _agent_stopped, "revoke_identi
 def params_of(alert: dict) -> dict:
     ev = [e for e in alert["evidence"] if isinstance(e, dict)]
     pick = lambda k: next((str(e[k]) for e in reversed(ev) if e.get(k)), "")
-    return {**{k: pick(k) for k in ("project", "mr", "device", "source", "case", "subject")}, "alert": alert.get("id", ""), "agent": pick("agent"), "session": pick("session"), "user": pick("user") or pick("subject"), "model": pick("model"), "component": pick("object"),
+    return {**{k: pick(k) for k in ("project", "mr", "device", "source", "case", "subject", "decoy", "credential")}, "bait": "、".join(filter(None, (pick("decoy"), pick("credential")))), "alert": alert.get("id", ""), "agent": pick("agent"), "session": pick("session"), "user": pick("user") or pick("subject"), "model": pick("model"), "component": pick("object"),
             "target": pick("source") or pick("doc"), "key": pick("key"), "task": pick("task")}
 
 

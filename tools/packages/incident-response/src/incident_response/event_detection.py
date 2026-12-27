@@ -42,10 +42,10 @@ def load(path: Path | None = None, limits: Path | None = None) -> list[dict]:
     for r in rs:
         if r.get("type") not in TYPES or not r.get("id"):
             raise ValueError(f"检测规则无效：{r.get('id')}")
-        for k in ("external", "relayed"):
+        for k, what in (("external", "事件名"), ("relayed", "事件名"), ("skip", "组件名")):
             ext = r.get(k, [])
             if not isinstance(ext, list) or not all(isinstance(x, str) and x for x in ext):
-                raise ValueError(f"检测规则无效：{r['id']} 的 {k} 必须是事件名列表")
+                raise ValueError(f"检测规则无效：{r['id']} 的 {k} 必须是{what}列表")
     if limits:
         own, known = config_files.mapping(limits), {r["id"]: r for r in rs}
         for uc, x in own.items():
@@ -132,6 +132,8 @@ def evaluate(rule: dict, events: list[dict], now: float) -> list[tuple[str, list
         # A source with few events a day is quiet by nature, so it needs at least ten a day to count.
         # A day that was quiet a week ago too is a weekend, not a source that stopped.
         for c, (n, past, same, old) in per.items():
+            if c in rule.get("skip", []):  # how much it writes depends on others, not on whether it works
+                continue
             low = lambda usual: n < usual * rule["ratio"]
             if (mean := past / 7) >= 10 and low(mean) and (not old or same >= mean * rule["ratio"] or same >= 10 and low(same)):
                 out.append((c, [{"last_24h": n, "daily_mean": round(mean, 1)}]))
@@ -309,12 +311,15 @@ def run(rule_file: Path | None = None, events: list[dict] | None = None, now: fl
             elif r.get("merge") and (same := _same_cause(c, a)):  # it had fewer groups when it was found
                 old, a["id"] = same, same["id"]
                 c.execute("UPDATE alerts SET grp=? WHERE id=?", (a["grp"], a["id"]))
+            elif not old and (same := _begun_before(c, a)):  # its first event is older than what the rule looks at by now
+                old, a["id"] = same, same["id"]
             if not old:
                 c.execute("INSERT INTO alerts VALUES(?,?,?,?,?,?,?,?,?,?,'open','')",
                           (*(a[k] for k in ("id", "rule", "title", "severity", "grp", "first", "last", "count")), canonical(a["evidence"]), a["playbook"]))
             else:
-                c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (a["last"], a["count"], a["id"]))
                 later = [e for e in ev if "time" in e and _ts(e) > _ts({"time": old["last"]})]
+                a["count"] = max(a["count"], old["count"] + len(later))  # those that are too old by now were counted before
+                c.execute("UPDATE alerts SET last=?, count=? WHERE id=?", (a["last"], a["count"], a["id"]))
                 if old["state"] == "open" and later and _RANK.index(a["severity"]) > _RANK.index(old["severity"]):
                     c.execute("UPDATE alerts SET severity=?, evidence=? WHERE id=?", (a["severity"], canonical(_short(later)), a["id"]))  # it got worse: say so again
                 elif old["state"] == "open" or not later:
@@ -335,6 +340,11 @@ def _same_cause(c, a: dict):
     mine = set(a["grp"].split(TOGETHER))
     return next((x for x in c.execute("SELECT * FROM alerts WHERE rule=? ORDER BY first", (a["rule"],)).fetchall()
                  if mine & set(x["grp"].split(TOGETHER)) and x["first"] <= a["last"] and x["last"] >= a["first"]), None)
+
+
+def _begun_before(c, a: dict):
+    """The stored alert of the same rule and group that these events belong to: it was still going on when the first of them happened."""
+    return c.execute("SELECT * FROM alerts WHERE rule=? AND grp=? AND first<=? AND last>=? ORDER BY last DESC", (a["rule"], a["grp"], a["first"], a["first"])).fetchone()
 
 
 def _short(ev: list[dict]) -> list[dict]:
@@ -372,8 +382,11 @@ PEOPLE = ("user", "approver", "account", "approver_team", "author", "person")
 NAMES = {"agent": "Agent", "session": "会话", "user": "用户", "approver": "批准人", "approver_team": "批准人的团队", "account": "本机账号", "device": "设备", "project": "项目", "mr": "合并请求", "model": "模型",
          "subject": "对象", "object": "对象", "source": "来源", "key": "密钥", "task": "任务", "app": "应用", "customer": "客户", "scenario": "场景", "doc": "文档", "case": "案件", "sink": "出口", "rule": "检查项",
          "team": "团队", "reason": "原因", "reason_code": "原因代码", "missing_check": "缺少的检查", "control": "控制", "cause": "原因", "changed": "被修改的组件", "unregistered": "未登记的组件", "server": "未登记的服务",
-         "asset": "资产", "day": "日期", "about": "被申诉的判定"}
+         "asset": "资产", "day": "日期", "about": "被申诉的判定", "decoy": "诱饵", "credential": "诱饵凭证", "step": "发生了什么", "visitor": "来访者"}
 CAUSES = {"model": "模型暂时不可用", "setup": "没有设置模型", "change": "改动太大或读不完"}
+STEPS = {"touched": "有请求", "followed": "打开了只有读过诱饵页面才知道的地址", "inner": "使用了诱饵页面上的凭证", "placed": "使用了放在别处的诱饵凭证", "used": "在真实系统上使用了诱饵凭证",
+         "silent": "诱饵没有正常工作", "limited": "诱饵到达上限", "unreadable": "诱饵的记录无法读取"}
+WORDS = {"cause": CAUSES, "step": STEPS}
 
 
 def _masked(name: str, value: object) -> str:
@@ -391,7 +404,7 @@ def _about(alert: dict) -> str:
         if k in ("event", "finding") or not last.get(k):
             continue
         name = str(last.get("finding") or k) if k == "object" else k
-        named.append(f"{NAMES.get(name, name)} {CAUSES.get(last[k], last[k]) if k == 'cause' else _masked(name, last[k])}")
+        named.append(f"{NAMES.get(name, name)} {WORDS.get(k, {}).get(str(last[k])) or _masked(name, last[k])}")
     if rule.get("type") == "new_value" and last.get(rule["field"]):
         named.append(f"新的{'域名' if rule['field'] == 'host' else '网络'} {printable(str(last[rule['field']]), 120)}")
     return "、".join(named) or printable(alert["grp"], 120)
