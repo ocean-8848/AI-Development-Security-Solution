@@ -1,4 +1,4 @@
-# 组件调研：K01 至 K33
+# 组件调研：K01 至 K34
 
 标记的含义见[调研资料](README.md)第 1 节。命令和测试结果见[产品总览](../../handbook/products/P00-overview.md)。"不采用"说明 MVP 主动放弃的能力，企业可以用采购产品补上。
 
@@ -68,6 +68,7 @@
 | K16 遥测与检测 | Sigma 关联规则 2.1.0；OpenTelemetry GenAI 约定（开发阶段，字段可能变化）；Elastic、Databricks、Cloudflare 公开的分诊做法 | 计数、去重计数和有序序列三种关联；导出 OTel 字段；分诊先由代码取证，每类告警一份指南，关闭条件写在代码中 | 日志平台，MVP 读取本地事件；让模型自己选择查询；只凭置信度关闭 |
 | K17 止损编排 | CACAO 2.0；Tracecat 和 Shuffle（AGPL-3.0） | 先显示计划；逐步批准；记录怎样复原 | 图形剧本编辑器；对接外部系统 |
 | K33 违规意图识别 | [Microsoft Purview Insider Risk Management](https://learn.microsoft.com/en-us/purview/insider-risk-management)（页面日期 2026 年 6 月） | 默认使用假名；按角色授权；查看留下审计记录 | 员工风险评分；读取 HR、终端和邮件数据；自动处置 |
+| K34 入侵诱饵 | [OpenCanary](https://github.com/thinkst/opencanary)（BSD 3 条款）；[Canarytokens](https://github.com/thinkst/canarytokens)（GPL-3.0，另有附加说明）；[Tracebit 的实验](https://agentic.tracebit.com/)〔自报〕（都是 2026 年 12 月查阅） | 低交互的诱饵；没有权限的诱饵凭证；用没有尽头的内容占用 Agent 的时间。设计和理由见[研究文档](ai-attack-agents-2026-12-27.md) | 打开文件就回连的信标；在来访者的机器上运行代码（ArtexPot 的做法）；SSH 诱饵；用模型生成内容；自动封锁地址 |
 
 ## 7. 许可证提醒
 

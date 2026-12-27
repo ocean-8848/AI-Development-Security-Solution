@@ -253,7 +253,7 @@ const CASES = [
 
   ['31 调研快照没有写截止日期', () => swap('docs/research/axivow.md', '> 调研快照，截至 2026-12-15，不再更新。\n', ''), /axivow\.md 是调研快照：标题下面要写/],
   ['31 调研快照的日期与目录不同', () => swap('docs/research/axivow.md', '截至 2026-12-15，', '截至 2026-12-25，'), /文件写 2026-12-25，README\.md 写 2026-12-15/],
-  ['31 持续维护的文件写成快照', () => swap('docs/research/components.md', '# 组件调研：K01 至 K33\n', '# 组件调研：K01 至 K33\n\n> 调研快照，截至 2026-12-07，不再更新。\n'), /components\.md 写了快照的截止日期，却列在/],
+  ['31 持续维护的文件写成快照', () => swap('docs/research/components.md', '# 组件调研：K01 至 K34\n', '# 组件调研：K01 至 K34\n\n> 调研快照，截至 2026-12-07，不再更新。\n'), /components\.md 写了快照的截止日期，却列在/],
   ['31 新的调研文件不说明属于哪一类', () => { put('docs/research/a.md', '# A\n'); add('docs/research/README.md', '\n[A](a.md)\n'); }, /要把 a\.md 写进"目录（持续维护）"或"调研快照"中的一个/],
 
   ['23 要求和证据中可以写规范用语', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '不得跳过检查。理由：').replace('证据：', '证据：必须附日期；')); }, null, { sync: true }],
@@ -272,7 +272,7 @@ const CASES = [
   ['04 引用已停用的控制', () => add(C15, '\n见 DEV-18。\n'), '引用已停用的 DEV-18，请改为 PDL-09', { raw: true }],
   ['04 研究动态的分类不存在', () => { const F = 'handbook/radar/items.json', items = JSON.parse(text(F)); items[0].line = '其他'; put(F, JSON.stringify(items)); }, /radar\/items\.json .*line 只能是/, { raw: true }],
   ['05 P00 的产品没有写进其他页面', () => { put(PACKAGE + 'extra.py', '\"\"\"K99 a component\"\"\"\n'); const l = line(P00, '| K32 |'); swap(P00, l, `${l}| K99 | [样例](P01-governance-people.md#k01) | 样例 | 治理 | 没有 |\n| K98 | 样例 | 样例 | 治理 | 没有 |\n`); },
-    ['产品目录与产品页: K99 只在左侧', '产品目录与第 19 章矩阵: K99 只在左侧', '产品目录与 P09: K99 只在左侧', 'P09 第 5 节没有说明 K99', '产品目录与调研报告: K99 只在左侧', '写 33 个组件，实际 35', 'P00 的产品目录有读不出命令的行', 'P00 没有写 K99 的命令'], { raw: true }],
+    ['产品目录与产品页: K99 只在左侧', '产品目录与第 19 章矩阵: K99 只在左侧', '产品目录与 P09: K99 只在左侧', 'P09 第 5 节没有说明 K99', '产品目录与调研报告: K99 只在左侧', '写 34 个组件，实际 36', 'P00 的产品目录有读不出命令的行', 'P00 没有写 K99 的命令'], { raw: true }],
   ['05 同一个产品写了两次', () => { const l = line(P00, '| K01 |'), s = text(P01), at = s.indexOf('### <a id="k01">'); swap(P00, l, l + l); add(P01, '\n' + s.slice(at, s.indexOf('\n### <a id=', at + 1) + 1)); }, ['产品目录有重复的编号', '有产品被介绍了两次'], { raw: true }],
   ['05 公共入口又写了组件的命令', () => { const l = line(P00, `| \`${PEOPLE}\` |`); swap(P00, l, `${l}${l}| \`content-labeling\` | 样例 |\n`); }, ['命令 content-labeling 既是组件的命令，又是公共入口', 'P00 的公共入口有重复的命令'], { raw: true }],
   ['05 产品页的声明没有写进章节', () => swap(P01, '| 部分做到的控制 | [GOV-', '| 部分做到的控制 | [GOV-13](../chapters/02-ai-governance.md)：样例<br>[GOV-'), /产品页与方案章节的"落实控制的产品": K\d\d GOV-13 只在左侧/, { raw: true }],

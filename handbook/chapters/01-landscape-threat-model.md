@@ -54,8 +54,8 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | **9 身份与密钥** | 以谁的名义，拿着什么钥匙？ | 7 类 | 26 条 | 26 条中 25 条有产品，1 条完全做到 | [13](13-identity-access-secrets.md) |
 | **10 供应链** | 装了谁做的东西？ | 9 类 | 26 条 | 26 条中 22 条有产品 | [11](11-ai-supply-chain.md)、[21](21-cloud-deployment-external-ai.md) |
 | **11 研发与交付** | AI 怎样写代码、上线和下线？ | 7 类 | 42 条 | 42 条中 32 条有产品，1 条完全做到 | [05](05-ai-assisted-development.md)、[20](20-product-lifecycle.md) |
-| **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 41 条 | 41 条中 28 条有产品，9 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
-| **合计** | — | **80 类** | **324 条** | **324 条中 236 条有产品，32 条完全做到** | — |
+| **12 观测与响应** | 能不能看见、停下和证明？ | 6 类 | 41 条 | 41 条中 29 条有产品，9 条完全做到 | [14](14-ai-assisted-security-audit.md)、[15](15-monitoring-detection-response.md) |
+| **合计** | — | **80 类** | **324 条** | **324 条中 237 条有产品，32 条完全做到** | — |
 
 ### 2.2 每一层的风险和方案
 
@@ -139,7 +139,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 训练数据被复述 | 训练前去重并剔除个人信息；定期做提取测试 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP LLM、OWASP 数据、NIST AI 600-1、CoSAI、CSA MAESTRO、TC260 框架、TC260 智能体">7 份</span> | DAT-09、DAT-13、DAT-16 |
 | 留存过久，删除不彻底 | 每类副本都有保留期；删除请求覆盖全部副本 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP 数据、CoSAI、微软、TC260 框架、TC260 智能体">5 份</span> | DAT-14 |
 | 日志成为新的敏感数据 | 写入前脱敏；限制访问；设保留期 | 没有产品，靠制度和流程 | <span class="tip" data-tip="OWASP 数据、CSA MAESTRO">2 份</span> | DET-06、DET-07、DET-08 |
-| 源代码外泄 | 仓库分级；用抓包验证数据流；放诱饵凭证 | 4 条中 3 条有产品：[外部 Agent 准入](../products/P03-supply-chain.md#k28)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10)、[一次性沙箱](../products/P04-runtime.md#k14) | <span class="tip" data-tip="OWASP 数据">1 份</span> | CLD-18、CLD-19、CLD-20、CLD-21 |
+| 源代码外泄 | 仓库分级；用抓包验证数据流；放诱饵凭证 | 4 条中 3 条有产品：[外部 Agent 准入](../products/P03-supply-chain.md#k28)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10)、[一次性沙箱](../products/P04-runtime.md#k14)、[入侵诱饵](../products/P06-detect-respond.md#k34) | <span class="tip" data-tip="OWASP 数据">1 份</span> | CLD-18、CLD-19、CLD-20、CLD-21 |
 
 参考：微软 [Purview 文档指纹](https://learn.microsoft.com/en-us/purview/document-fingerprinting)（用指纹识别机密文件）；Grab [大模型数据分级](https://engineering.grab.com/llm-powered-data-classification)（按列定级，由负责人确认）；Cloudflare [AI Gateway DLP](https://developers.cloudflare.com/ai-gateway/features/dlp/)（在网关检查提示和回答）；Databricks [DASF](https://www.databricks.com/resources/whitepaper/databricks-ai-security-framework-dasf)（按组件列出数据风险）。
 
@@ -217,7 +217,7 @@ AI 安全要治理十二层。**一次 AI 请求从上到下经过七层**：人
 | 风险 | 怎样治理 | MVP 支持 | 公开清单 | 控制 |
 |---|---|---|---|---|
 | 没有日志，或者无法关联 | 统一字段和会话标识；防篡改 | 4 条中 3 条有产品：[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP MCP、CoSAI、CSA MAESTRO、微软、TC260 框架、TC260 智能体">6 份</span> | DET-01、DET-04、DET-05、DET-09 |
-| 攻击没有被发现 | 部署必选检测用例；监控日志是否中断；持续做对抗测试；用隔离的诱饵发现入侵 | 7 条中 4 条有产品：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP Skill、OWASP 数据、CoSAI、CSA MAESTRO、TC260 智能体">5 份</span> | DET-03、DET-10、DET-11、DET-13、DET-14、DET-19、DET-20 |
+| 攻击没有被发现 | 部署必选检测用例；监控日志是否中断；持续做对抗测试；用隔离的诱饵发现入侵 | 7 条中 5 条有产品：[红队与评估流水线](../products/P03-supply-chain.md#k05)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16)、[入侵诱饵](../products/P06-detect-respond.md#k34) | <span class="tip" data-tip="OWASP Skill、OWASP 数据、CoSAI、CSA MAESTRO、TC260 智能体">5 份</span> | DET-03、DET-10、DET-11、DET-13、DET-14、DET-19、DET-20 |
 | 出事时停不下来 | 上线前确认止损手段；先止损再调查；复盘写回规则 | 5 条中 4 条有产品：[AI 资产与准入平台](../products/P01-governance-people.md#k01)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16)、[止损编排](../products/P06-detect-respond.md#k17) | <span class="tip" data-tip="TC260 框架">1 份</span> | DET-02、DET-15、DET-16、DET-17、DET-18 |
 | AI 审计误报、漏报和误关闭告警 | 高危发现要有证据；人签字；写明没有检查的部分；由代码决定能否关闭告警 | 12 条中 9 条有产品，7 条完全做到：[AI 审计工作台](../products/P02-development.md#k20)、[AI 遥测与 SIEM 检测](../products/P06-detect-respond.md#k16) | <span class="tip" data-tip="OWASP Skill、CoSAI、CSA MAESTRO、TC260 智能体">4 份</span> | AUD-03、AUD-04、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12、AUD-13、AUD-15、AUD-16、AUD-17、AUD-25 |
 | 安全 AI 自身泄密或被注入 | 只用批准的模型读源码；被审计材料只当数据 | 5 条中 3 条有产品，1 条完全做到：[AI 审计工作台](../products/P02-development.md#k20)、[DLP 与敏感数据识别](../products/P04-runtime.md#k10) | <span class="tip" data-tip="OWASP 数据、CSA MAESTRO">2 份</span> | AUD-01、AUD-02、AUD-05、AUD-11、AUD-14 |
@@ -362,7 +362,7 @@ flowchart TB
         direction TB
         E1["17 审计清单与成熟度<br/>324 条控制 · ML1–ML4"]
         E2["18 实施路线图<br/>90 天三阶段"]
-        E3["19 场景拆解与产品映射<br/>P00–P10 · 33 个组件"]
+        E3["19 场景拆解与产品映射<br/>P00–P10 · 34 个组件"]
         E4["20 产研全流程<br/>21 云端、部署与外部 AI"]
     end
     L1 ==>|"政策与 S 等级决定每个场景要做哪些控制"| L2

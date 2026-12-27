@@ -1,6 +1,6 @@
 # ADSS 工具 MVP
 
-《AI研发安全方案与产品》全部 33 个组件的可运行版本，分成 21 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。旧命令 `adss` 已经去掉，见[从旧命令迁移](#从旧命令迁移)。
+《AI研发安全方案与产品》全部 34 个组件的可运行版本，分成 22 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。旧命令 `adss` 已经去掉，见[从旧命令迁移](#从旧命令迁移)。
 
 - 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
 - 扫描器、策略网关和护栏的详细设计：[P07](../handbook/products/P07-core-design.md)
@@ -15,7 +15,7 @@
 <!-- five-minutes -->
 ```bash
 export ADSS_HOME=$PWD/demo-state
-uv sync                                                                                   # 装齐 21 个工具
+uv sync                                                                                   # 装齐 22 个工具
 uv run component-trust scan samples/malicious/hidden-unicode --llm off                    # 有隐藏字符的 Skill：拒绝，退出码 2
 uv run reviewer-directory add me --name 我 --role admin --phone 010-1                     # 建第一个管理员：输入两次新口令（至少 12 个字符），记下恢复码
 uv run component-trust package refuse npm:demo-bad-mcp --reason 演示 --by me              # 禁用一个包：要登录，再输入一次口令
@@ -61,6 +61,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 | `endpoint-inventory` | 盘点办公终端和日志中的 AI 服务、组件和模型入口 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝 |
 | `execution-isolation` | 在隔离环境中运行程序，并限制出站 | 检查出站策略 | — | — |
 | `incident-response` | 检测、分诊和处置安全事件 | 对审计日志运行检测规则 | — | `ai-asset-registry`：detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对；agent-risk：资产卡片<br>`component-trust`：处置步骤 revoke_component；没有它时转为人工步骤<br>`content-protection`：处置步骤 take_down<br>`credential-management`：处置步骤 disable_secret 和 disable_secrets_of<br>`model-gateway`：处置步骤 disable_model<br>`nonhuman-identity`：agent-risk；处置步骤 revoke_identity |
+| `intrusion-decoys` | 发放诱饵凭证，发现有人碰诱饵 | 发放诱饵凭证，发现有人碰诱饵 | — | — |
 | `model-gateway` | 所有模型调用的入口：认证、白名单、脱敏、额度和日志 | 检查网关配置中会一起失效的备用模型 | `ai-asset-registry`：每次调用都核对模型是否批准<br>`content-protection`：每次调用都给内容分级并检查<br>`credential-management`：提供方的密钥只在密钥库中<br>`nonhuman-identity`：每次调用都核对调用者的令牌 | — |
 | `nonhuman-identity` | Agent 的身份、短期令牌和负责人离职后的核销 | 列出 Agent 身份 | `ai-asset-registry`：每个身份属于一项已登记的资产 | `credential-management`：网页登录：公司登录的客户端密钥只在密钥库中<br>`action-verification`、`credential-management`、`decision-review`、`incident-response`：offboarding：查找离职人员名下的核验、密钥、复核和授权；没有装的工具逐项列出，并返回未完成 |
 | `phishing-response` | 分析可疑邮件、管理上报、生成钓鱼演练 | 检查一封邮件 | — | — |
@@ -93,7 +94,7 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 
 | 任务 | 要不要身份 |
 |---|---|
-| `endpoint-inventory coverage --alert`、`endpoint-inventory reconcile --gateway <地址> --alert`、`incident-response detection run`、`content-protection intent purge`、导入网关日志、`python -m inspection_runtime.result_outlet send` | 不要，它们不登录 |
+| `endpoint-inventory coverage --alert`、`endpoint-inventory reconcile --gateway <地址> --alert`、`incident-response detection run`、`intrusion-decoys probe`、`intrusion-decoys collect`、`intrusion-decoys credentials find <日志> --where <系统名>`、`content-protection intent purge`、导入网关日志、`python -m inspection_runtime.result_outlet send` | 不要，它们不登录 |
 | `endpoint-inventory expected-devices …`、`endpoint-inventory contacts …`、`endpoint-inventory enrollment-tokens …`、`python -m human_approval.result_retry` | 用任务身份 |
 | 批准、放行、恢复、签发身份和其他要登录的命令 | 必须由人办理，签发时就被拒绝 |
 
@@ -206,6 +207,7 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 | K31 | Agent 运行环境体检 | `configuration-checks runtime`、`configuration-checks personal-agent` | `configuration_checks/environment_probe.py`、`configuration_checks/personal_agent.py`、`configuration_checks/personal_agent_channels.py`、`configuration_checks/personal_agent_folders.py`、`configuration_checks/personal_agent_known_settings.py`、`configuration_checks/runtime_assessment.py` |
 | K32 | 云端研发环境检查 | `configuration-checks cloud-development` | `configuration_checks/cloud_development.py` |
 | K33 | 违规意图识别 | `incident-response violation-cases` | `incident_response/violation_cases.py` |
+| K34 | 入侵诱饵 | `intrusion-decoys credentials`、`intrusion-decoys example`、`intrusion-decoys bundle`、`intrusion-decoys serve`、`intrusion-decoys probe`、`intrusion-decoys collect`、`intrusion-decoys report` | `intrusion_decoys/__init__.py`、`intrusion_decoys/contact_alerts.py`、`intrusion_decoys/contact_events.py`、`intrusion_decoys/credential_marks.py`、`intrusion_decoys/decoy_bundle.py`、`intrusion_decoys/decoy_credentials.py`、`intrusion_decoys/decoy_pages.py`、`intrusion_decoys/decoy_probe.py`、`intrusion_decoys/decoy_service.py`、`intrusion_decoys/example_look.py`、`intrusion_decoys/session_report.py` |
 
 公共入口不属于单个组件：
 

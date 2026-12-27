@@ -5,7 +5,7 @@
 | 部分 | 内容 | 状态 |
 |---|---|---|
 | 安全方案 [`handbook/`](handbook/README.md) | 29 章。每条控制写明要求、理由和证据。附模板、路线图和交互工具 | 可以使用。分级、数值和基线是本方案的设计，没有用真实企业验证 |
-| 安全产品 [`tools/`](tools/README.md) | 33 个组件的最小版本，每个工具有自己的命令 | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
+| 安全产品 [`tools/`](tools/README.md) | 34 个组件的最小版本，每个工具有自己的命令 | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
 
 **核心想法只有一个：** 模型会被它读到的内容误导，所以关键决定由模型之外的程序做出。程序看两件事：内容从哪里来（T0–T4），动作有多危险（R0–R3）。
 
@@ -70,7 +70,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
 | `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
-| `tools/packages/` | 21 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
+| `tools/packages/` | 22 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖和对照表在 [`tools/README.md`](tools/README.md) | 源文件 |
 | `tools/frameworks/` | 各工具共用的部分，没有命令：命令行和状态库、规则和策略、停止状态、人员和批准、会话记录、测试支持 | 源文件 |
 | `tools/migration.json` | 旧命令和旧文件的对照。`tools/README.md` 的迁移表由它生成 | 源文件 |
 | `tools/bench/` | 两个基准：组件扫描和仓库检查。含清单、标注、脚本和结果，下载的缓存不提交 | 源文件 |

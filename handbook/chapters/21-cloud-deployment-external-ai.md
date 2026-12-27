@@ -225,6 +225,7 @@
 | [K15 出站控制与终端检测](../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | CLD-02、CLD-10 |
 | [K10 DLP 与敏感数据识别](../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | CLD-19 |
 | [K23 AI 变更闸门](../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | CLD-06 |
+| [K34 入侵诱饵](../products/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | — | CLD-21 |
 
 MVP 没有覆盖的控制：CLD-05、CLD-08、CLD-18、CLD-22、CLD-45、CLD-46。它们靠制度、流程、合同或其他系统落实。
 

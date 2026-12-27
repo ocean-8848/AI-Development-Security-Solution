@@ -111,8 +111,9 @@
 | [K05 红队与评估流水线](../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | DET-13、DET-19 |
 | [K01 AI 资产与准入平台](../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | DET-02 |
 | [K06 模型网关](../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | DET-12 |
+| [K34 入侵诱饵](../products/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | — | DET-20 |
 
-MVP 没有覆盖的控制：DET-01、DET-03、DET-06、DET-07、DET-08、DET-14、DET-18、DET-20。它们靠制度、流程、合同或其他系统落实。
+MVP 没有覆盖的控制：DET-01、DET-03、DET-06、DET-07、DET-08、DET-14、DET-18。它们靠制度、流程、合同或其他系统落实。
 
 ## 5. 参考架构
 

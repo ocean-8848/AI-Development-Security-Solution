@@ -9,7 +9,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| [components.md](components.md) | 33 个组件：参考产品、借鉴点、不采用的部分、来源 |
+| [components.md](components.md) | 34 个组件：参考产品、借鉴点、不采用的部分、来源 |
 
 ## 调研快照
 
