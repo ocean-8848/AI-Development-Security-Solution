@@ -206,7 +206,7 @@ def packages_in_file(servers: Iterable[dict]) -> Iterator[Packages]:
     """packages_of() for each server of one file. After MAX_IN_FILE the servers that start a program are UNREAD."""
     left = MAX_IN_FILE
     for server in servers:
-        if left <= 0 and server.get("command"):
+        if left <= 0 and (server.get("command") or server.get("args")):  # a runner can also stand first in the arguments
             yield UNREAD
             continue
         found, size = _read(server)

@@ -387,11 +387,12 @@ def test_the_longest_start_command_that_is_read():
 def test_many_servers_in_one_file():
     """Each one is short enough. After the limit of the file the others go to a person, and what starts nothing is still read."""
     full = {"command": "uvx", "args": CANDIDATES(80)}
-    servers = {"first": {"command": "npx", "args": ["a@1.0.0"]}, **{f"s{i}": full for i in range(3000)}, "last": {"command": "npx", "args": ["b@1.0.0"]}, "far": {"url": "https://mcp.example.com"}}
+    servers = {"first": {"command": "npx", "args": ["a@1.0.0"]}, **{f"s{i}": full for i in range(3000)}, "last": {"command": "npx", "args": ["b@1.0.0"]}, "far": {"url": "https://mcp.example.com"},
+               "no command": {"args": ["uvx", *CANDIDATES(80)], "url": "https://mcp.example.com"}}
     began = time.process_time()
     read = dict(zip(servers, package_reference.packages_in_file(servers.values()), strict=True))
     assert time.process_time() - began < 5
-    assert read["first"][0] == [("npm", "a", "1.0.0")] and read["s0"] != package_reference.UNREAD == read["last"] and read["far"] == ([], [], [])
+    assert read["first"][0] == [("npm", "a", "1.0.0")] and read["s0"] != package_reference.UNREAD == read["last"] == read["no command"] and read["far"] == ([], [], [])
     few = dict([*list(servers.items())[:200], ("last", servers["last"])])  # the scan of all their text takes longer than this limit is about
     rules = {n: {f.rule for f in client_config.scan_mcp_servers(few, "x") if f.evidence.startswith(n + ":")} for n in ("first", "last")}
     assert rules == {"first": set(), "last": {"M006"}}

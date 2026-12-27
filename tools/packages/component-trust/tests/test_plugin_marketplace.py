@@ -213,6 +213,7 @@ def test_a_new_scan_reads_every_kind_as_what_it_is(tmp_path, monkeypatch):
 
 
 def test_the_list_of_components_says_the_kind(tmp_path):
+    pytest.importorskip("ai_asset_registry")  # the list also has the approved models
     three(tmp_path)
     assert {c["bom-ref"].split(":")[0] for c in artifact_registry.bom()["components"]} == {"skill", "plugin", "mcp"}
 
