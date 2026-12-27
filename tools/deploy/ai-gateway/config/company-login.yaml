@@ -1,0 +1,7 @@
+login:
+  issuer: https://login.corp.example/realms/staff
+  person: {claim: sub, map: {f1c5a3e0-7a55-4d0e-9d0e-000000000001: ann}}          # 身份提供方的用户编号: 人员目录中的编号
+  roles: {claim: groups, map: {all-staff: employee, dept-security: security}}  # 组和人员目录的角色一致才能使用
+  max_lifetime: 3600                                                           # 令牌最长 1 小时，更长的令牌不接受
+  gateway:
+    client_id: ai-gateway-cli                                                  # 公开客户端，没有密钥。只给 AI 网关使用

@@ -18,7 +18,7 @@ LEVEL = {"S1": {"max_data_level": "L2", "max_operation_level": "R1", "in_busines
 # ---------- K01 ----------
 
 def test_gov01_every_kind_of_asset_is_in_the_inventory():
-    kinds = ["saas", "model", "app", "agent", "plugin", "kb", "prompt", "devtool"]
+    kinds = ["saas", "model", "app", "agent", "plugin", "kb", "prompt", "devtool", "dataset"]
     ids = [asset_intake.add({**CARD, "type": k, "name": f"one {k}"}) for k in kinds]
     got = asset_intake.listing()
     assert sorted(asset_intake.TYPES) == sorted(kinds) and sorted((a["id"], a["type"], a["name"]) for a in got) == sorted((i, k, f"one {k}") for i, k in zip(ids, kinds))

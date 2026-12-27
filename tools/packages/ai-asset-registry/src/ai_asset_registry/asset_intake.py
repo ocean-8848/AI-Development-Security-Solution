@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import getpass
 import json
+import re
 import time
+import unicodedata
 from collections import namedtuple
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -16,8 +18,10 @@ from inspection_runtime import config_files, finding_output
 from inspection_runtime.data_types import Severity, printable
 from inspection_runtime.state_store import canonical, day_ends, db, emit, rows, sha, today
 from security_policies import tool_call_policy
+from . import training_data
 
-TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV"}
+TYPES = {"saas": "SAAS", "model": "MDL", "app": "APP", "agent": "AGT", "plugin": "PLG", "kb": "KB", "prompt": "PRM", "devtool": "DEV", "dataset": "DST"}
+NUMBER = re.compile(r"\s*AI-[A-Z]+-\d+\s*", re.I)  # add() makes the numbers. A name of this form would read as another asset
 DATA, OPS = ["L1", "L2", "L3", "L4"], ["R0", "R1", "R2", "R3"]
 REVIEW_DAYS = {"S1": 365, "S2": 182, "S3": 91}          # GOV-11
 ACCEPT_DAYS = {"S1": 365, "S2": 365, "S3": 182}         # GOV-07
@@ -51,7 +55,7 @@ class AssetError(ValueError):
     pass
 
 
-Validity = namedtuple("Validity", "ok reason text")  # reason: valid | unregistered | wrong_type | not_approved | review_due | exception_ended (a risk acceptance lapsed)
+Validity = namedtuple("Validity", "ok reason text")  # reason: valid | unregistered | wrong_type | not_approved | review_due | exception_ended (a risk acceptance lapsed) | right_ended (of a data set)
 
 
 # The three facts of the level that nobody can read from a tool list or a data scan, as the page and T01 name them.
@@ -77,7 +81,7 @@ def unconfirmed(card: dict) -> list[str]:
 
 def operation_level(card: dict) -> tuple[str, str]:
     """The highest operation level and where it comes from. A tool on the card counts even when the card claims less (AGT-01)."""
-    said, tools = card.get("max_operation_level", "R3"), card.get("tools")
+    said, tools = card.get("max_operation_level", "R0" if card.get("type") == "dataset" else "R3"), card.get("tools")  # data executes nothing
     if said not in OPS:
         raise AssetError("max_operation_level 必须是 R0–R3")
     if tools is None:
@@ -92,7 +96,7 @@ def fact_lines(card: dict) -> list[str]:
     word = {"yes": "是", "no": "否", "unconfirmed": "没有确认或没有写依据，按是处理"}
     out = [f"{name}：{word[a]}{f'。依据：{printable(why, 400)}' if why else ''}" for k, name in FACTS for a, why in [answer(card, k)]]
     level, source = operation_level(card)
-    return [*out, f"最高操作等级：{level}（{printable(card.get('operation_level_from') or source, 200)}）", f"申报人：{printable(card.get('declared_by') or '没有记录', 100)}"]
+    return [*out, f"最高操作等级：{level}（{printable(card.get('operation_level_from') or source, 200)}）", *training_data.lines(card), f"申报人：{printable(card.get('declared_by') or '没有记录', 100)}"]
 
 
 def grade(card: dict) -> tuple[str, list[str]]:
@@ -121,6 +125,8 @@ def _checked(card: dict, by: str) -> dict:
         raise AssetError("需要业务责任人和技术责任人（GOV-02）")
     card = {**card, "declared_by": by or f"{getpass.getuser()}（操作系统账号，没有登录）"}
     card.pop("operation_level_from", None), card.pop("policy_digest", None)
+    if isinstance(card.get("right_until"), date):  # YAML reads a date without quotes as one, and the store keeps text
+        card["right_until"] = card["right_until"].isoformat()
     level, source = operation_level(card)
     if isinstance(card.get("policy_gateway"), str):
         path = card["policy_gateway"]
@@ -136,6 +142,10 @@ def _checked(card: dict, by: str) -> dict:
             card["local_mcp"] = True
     if level > card.get("max_operation_level", "R3"):
         card.update(max_operation_level=level, operation_level_from=source)
+    try:
+        canonical(card).encode("utf-8")
+    except (TypeError, ValueError) as e:  # half of a surrogate pair, a date without quotes, a key that is no text
+        raise AssetError("卡片中有不能保存的内容。字段名和值都写成文字、数字、是否或列表；日期加上引号；不要用 \\uD800 这类单独的代理字符") from e
     return card
 
 
@@ -279,33 +289,57 @@ def check_gaps(a: dict) -> list[str]:
     return [f"必需的检查 {n} 没有结果" for n in map(str, need) if n not in have] + [p for p, _ in _open(a, _check_gaps(found))]
 
 
+def _registry() -> training_data.Registry:
+    return training_data.Registry(listing(), validity, inherited)
+
+
+def data_gaps(a: dict, known: training_data.Registry | None = None) -> list[str]:
+    """What stands against an approval because of data: of a data set itself, or of the data behind what the card names. No risk acceptance covers it.
+    `known`: _registry(), for a caller that asks about many."""
+    out = training_data.dataset_gaps(a["card"], today())
+    return out + (known or _registry()).chain_gaps(a) if _has_sources(a["card"]) else out
+
+
+def data_notes(a: dict) -> list[str]:
+    """What an approver has to know about the sources, because the program cannot judge it."""
+    return _registry().notes(a) if _has_sources(a["card"]) else []
+
+
+def _has_sources(card: dict) -> bool:
+    return "training_data" in card or bool(training_data.sources(card))
+
+
 def _basis(a: dict) -> str:
-    """What an approval is about: the card, the latest result of every check, and the risk acceptances that cover their gaps."""
+    """What an approval is about: the card, the latest result of every check, the risk acceptances that cover their gaps, and the cards of everything that it is built on."""
     found = checks(a["id"])
     used = {_acceptance(a, p, item) for p, item in _card_gaps(a) + _check_gaps(found)} - {None}
-    return sha(canonical([a["card"], [x["n"] for x in found], sorted(used)]))
+    # Only for a card that names some: the signatures of all other cards stay as they are
+    named = _has_sources(a["card"])
+    data = [{k: v for k, v in x["card"].items() if k not in DESCRIPTIVE} for x in _registry().chain(a)[1:]] if named else []
+    return sha(canonical([a["card"], [x["n"] for x in found], sorted(used), *([data] if named else [])]))
 
 
-def inherited(card: dict) -> str | None:
+def inherited(card: dict, assets: list[dict] | None = None) -> str | None:
     """Data and models made from other assets keep the highest level of their sources (DAT-11). A summary or redaction may lower it when
     the business owner of such a source signs off with a reason; a model also needs an extraction test, because redaction does not stop a
     model from repeating rare strings. Returns the inherited level, or None when the card has no sources."""
-    src = card.get("derived_from") or []
+    src = training_data.sources(card)
     if not src:
         return None
-    found = {}
-    with db(SCHEMA) as c:
-        for r in rows(c.execute("SELECT id, name, card FROM assets")):
-            found[r["id"]] = found[r["name"]] = json.loads(r["card"])
+    if "" in src:
+        raise AssetError("derived_from 看不懂，写成来源的名称或编号的列表（DAT-11）")
+    assets = listing() if assets is None else assets
+    # A number means that asset, also when another one has it as a name. Of several with one name, the highest level counts
+    found = {r["name"]: r["card"] for r in sorted(assets, key=lambda r: r["card"].get("max_data_level", "L4"))} | {r["id"]: r["card"] for r in assets}
     if missing := [x for x in src if x not in found]:
-        raise AssetError(f"来源未登记：{'、'.join(map(str, missing))}（DAT-11）")
+        raise AssetError(f"来源未登记：{printable('、'.join(missing), 300)}（DAT-11）")
     top = max(found[x].get("max_data_level", "L4") for x in src)
     if card.get("max_data_level", "L4") >= top:
         return top
     g = card.get("regraded") if isinstance(card.get("regraded"), dict) else {}
     owners = {(found[x].get("owners") or {}).get("business") for x in src if found[x].get("max_data_level", "L4") == top}
     need = [t for ok, t in ((str(g.get("reason", "")).strip(), "reason：怎样汇总或脱敏"),
-                            (g.get("approved_by") in owners, f"approved_by：{top} 来源的业务责任人（{'、'.join(sorted(map(str, owners)))}）"),
+                            (isinstance(g.get("approved_by"), str) and g["approved_by"] in owners, f"approved_by：{top} 来源的业务责任人（{'、'.join(sorted(map(str, owners)))}）"),
                             (card.get("type") != "model" or str(g.get("extraction_test", "")).strip(), "extraction_test：训练数据提取测试的结果")) if not ok]
     if need:
         raise AssetError(f"来源中最高是 {top}，派生资产写的是 {card.get('max_data_level')}。降级需要在 regraded 写明 {'；'.join(need)}（DAT-11）")
@@ -315,8 +349,9 @@ def inherited(card: dict) -> str | None:
 def lineage(aid: str) -> dict:
     """Upstream sources and downstream users of an asset, from the cards."""
     a = get(aid)
-    down = [r["name"] for r in listing() if a["name"] in (r["card"].get("derived_from") or []) or a["id"] in (r["card"].get("derived_from") or [])]
-    return {"asset": a["name"], "level": a["card"].get("max_data_level"), "from": a["card"].get("derived_from") or [],
+    trained_on = lambda card: [n for n, _ in training_data.named(card)]
+    down = [r["name"] for r in listing() if {a["name"], a["id"]} & {*training_data.sources(r["card"]), *trained_on(r["card"])}]
+    return {"asset": a["name"], "level": a["card"].get("max_data_level"), "from": a["card"].get("derived_from") or [], "training_data": trained_on(a["card"]),
             "regraded": a["card"].get("regraded"), "used_by": down}
 
 
@@ -324,20 +359,25 @@ def add(card: dict, by: str = "") -> str:
     """`by` is a person whom the caller has authenticated. Without one, the account of the operating system is recorded."""
     if card.get("type") not in TYPES or not card.get("name"):
         raise AssetError(f"需要 name 和 type（{'、'.join(TYPES)}）")
+    if isinstance(card["name"], bool) or not isinstance(card["name"], (str, int, float)) or not str(card["name"]).strip():
+        raise AssetError("name 要写成文字")
+    name = str(card["name"])
+    if NUMBER.fullmatch(unicodedata.normalize("NFKC", name)):
+        raise AssetError("name 不能写成资产编号的形式（AI-XXX-0001），否则会与另一个资产混淆")
     card = _checked(card, by)
     inherited(card)
     level, why = grade(card)
     with db(SCHEMA) as c:
         n = c.execute("SELECT count(*) FROM assets WHERE type=?", (card["type"],)).fetchone()[0] + 1
         aid = f"AI-{TYPES[card['type']]}-{n:04d}"
-        c.execute("INSERT INTO assets VALUES(?,?,?,?,?,'review',NULL,NULL)", (aid, card["type"], card["name"], canonical(card), level))
+        c.execute("INSERT INTO assets VALUES(?,?,?,?,?,'review',NULL,NULL)", (aid, card["type"], name, canonical(card), level))
     emit("asset_added", "assets", asset=aid, level=level, reasons=why, user=card["declared_by"])
     return aid
 
 
 def get(aid: str) -> dict:
     with db(SCHEMA) as c:
-        r = c.execute("SELECT * FROM assets WHERE id=? OR name=?", (aid, aid)).fetchone()
+        r = c.execute("SELECT * FROM assets WHERE id=? OR name=? ORDER BY id<>?, rowid", (aid, aid, aid)).fetchone()
         if not r:
             raise AssetError(f"资产未登记：{aid}")
         r = dict(r)
@@ -369,6 +409,8 @@ def change(aid: str, by: str = "", **fields) -> str:
     """Any change of model, tools, data or exposure sends the asset back to review (GOV-12). A synchronisation that brings the values that are
     there already changes nothing, and new words in a DESCRIPTIVE field change only the card."""
     a = get(aid)
+    if any(k in fields and fields[k] != a["card"].get(k) for k in ("type", "name")):  # the questions follow from the type, and other cards use the name
+        raise AssetError("不能改变资产的名称和类型，请登记为新的资产")
     card = _checked({**a["card"], **fields}, by)
     inherited(card)
     level, _ = grade(card)
@@ -407,7 +449,7 @@ def _approve(a: dict, person: str, shown: str) -> str:
         raise AssetError("资产已退役")
     if person in a["card"]["owners"].values() and a["level"] != "S1":
         raise AssetError("责任人不能批准自己的 S2–S3 资产")
-    if open_gaps := gaps(a) + check_gaps(a):
+    if open_gaps := gaps(a) + check_gaps(a) + data_gaps(a):
         raise AssetError("不能批准：" + "；".join(open_gaps))
     with db(SCHEMA) as c:
         basis = _basis(a)
@@ -570,6 +612,8 @@ def validity(name_or_id: str, kind: str | None = None) -> Validity:
     # Only the checks that the approval was based on. A new failure is about a version that is not approved yet; it stops the next approval, not the service.
     if open_gaps := [p for p, _ in _open(a, _card_gaps(a) + _check_gaps(checks(a["id"], counted=True)), running=True)]:
         return Validity(False, "exception_ended", f"{a['id']} 依赖的例外已失效：{'；'.join(open_gaps)}")
+    if ended := training_data.dataset_gaps(a["card"], today()):
+        return Validity(False, "right_ended", f"{a['id']}：{'；'.join(ended)}")
     if (a["next_review"] or "") < today().isoformat():
         return Validity(False, "review_due", f"{a['id']} 的复审已到期（{a['next_review']}）")
     return Validity(True, "valid", "有效")
@@ -579,7 +623,19 @@ def approved(name_or_id: str, kind: str | None = None) -> bool:
     return validity(name_or_id, kind).ok
 
 
-def arguments(p) -> None:
+def _say(line: str) -> None:
+    """One line for the person at the terminal. Everything that the commands of this module print goes through here: a card, a report or a policy file can hold
+    a line break or an escape sequence, and would write lines of its own."""
+    print(printable(line, 4000))
+
+
+def _say_yaml(value: dict) -> None:
+    for line in yaml.safe_dump(value, allow_unicode=True, sort_keys=False).split("\n"):
+        print(printable(line, len(line) * 12))  # nothing is cut: this is the whole card
+
+
+def arguments(p):
+    """Returns the group of commands: asset_commands.py adds those of the other modules."""
     s = p.add_subparsers(dest="action", required=True)
     x = s.add_parser("add", help="从 YAML 资产卡片登记")
     x.add_argument("card", type=Path)
@@ -606,13 +662,16 @@ def arguments(p) -> None:
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
 
-    def lapsed(r: dict) -> str:
-        v = validity(r["id"])
-        return "" if v.ok or r["state"] != "approved" else f"  ⛔ {v.text}"
+    def lapsed(r: dict, known: training_data.Registry) -> str:
+        v = known.validity(r["id"])
+        if r["state"] != "approved":
+            return ""
+        # Withdrawn training data does not stop a running model, but somebody has to decide about it
+        return f"  ⛔ {v.text}" if not v.ok else "".join(f"  ⛔ {x}" for x in data_gaps(r, known)[:1])
 
     def show_checks(aid: str) -> None:
         for x in checks(aid):
-            print(f"   检查 {printable(x['name'], 60)}：{'没有通过' if x['blocking'] else '需要人工评审' if x['review'] else '通过'}（对象 {printable(x['target'], 200)}，记录人 {printable(x['by'], 60)}）")
+            _say(f"   检查 {printable(x['name'], 60)}：{'没有通过' if x['blocking'] else '需要人工评审' if x['review'] else '通过'}（对象 {printable(x['target'], 200)}，记录人 {printable(x['by'], 60)}）")
 
     def signed(missing: list[str]) -> str:
         return f"还没有生效，等待签署：{'、'.join(missing)}" if missing else "已签齐，生效"
@@ -625,23 +684,23 @@ def arguments(p) -> None:
             with config_files.naming(a.card):
                 aid = add(card, a.by)
             r = get(aid)
-            print(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
-            for x in fact_lines(r["card"]):
-                print("  ", x)
-            for x in problems(r["card"]) + check_gaps(r):
-                print("  ⛔", x)
+            _say(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
+            for x in fact_lines(r["card"]) + data_notes(r):
+                _say(f"   {x}")
+            for x in problems(r["card"]) + check_gaps(r) + data_gaps(r):
+                _say(f"  ⛔ {x}")
         elif a.action == "show":
-            print(yaml.safe_dump({**get(a.id), "facts": fact_lines(get(a.id)["card"]), "checks": checks(a.id), "validity": validity(a.id).text}, allow_unicode=True, sort_keys=False))
+            _say_yaml({**get(a.id), "facts": fact_lines(get(a.id)["card"]) + data_notes(get(a.id)), "checks": checks(a.id), "validity": validity(a.id).text})
         elif a.action == "approve":
             r, shown = get(a.id), basis(a.id)
-            print(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
-            for x in fact_lines(r["card"]):  # before the passphrase: the approver confirms these answers too
-                print("  ", x)
+            _say(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
+            for x in fact_lines(r["card"]) + data_notes(r):  # before the passphrase: the approver confirms these answers too
+                _say(f"   {x}")
             show_checks(a.id)
             if old := lapsed_approvals(a.id):
-                print(f"   资产卡片、检查结果或风险接受在签字之后有变化，这些人要重新批准：{'、'.join(old)}")
+                _say(f"   资产卡片、检查结果或风险接受在签字之后有变化，这些人要重新批准：{'、'.join(old)}")
             reviewers.login(a.by)
-            print(approve(a.id, a.by, shown))
+            _say(approve(a.id, a.by, shown))
         elif a.action in ("reject", "retire"):
             reviewers.login(a.by)
             set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
@@ -654,28 +713,30 @@ def arguments(p) -> None:
             last = {x["name"]: x["n"] for x in checks(a.id)}.get(a.name)
             blocked = record_check(a.id, a.name, str(target), found, evidence=report, build=a.build)
             if last in {x["n"] for x in checks(a.id)}:
-                print("与上一次上报的内容、运行编号和构建相同，按同一个结果处理，已有的签字不变")
-            print(f"{a.name}：{'没有通过，复测通过或签齐风险接受之前不能批准' if blocked else '已记录，不阻止批准'}")
+                _say("与上一次上报的内容、运行编号和构建相同，按同一个结果处理，已有的签字不变")
+            _say(f"{a.name}：{'没有通过，复测通过或签齐风险接受之前不能批准' if blocked else '已记录，不阻止批准'}")
             return 2 if blocked else 0
         elif a.action == "accept-risk":
             reviewers.login(a.by)
             rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days, a.change)
-            print(rid, signed(risk(rid)["missing"]), day_ends(risk(rid)["expires"]), sep="  ")
+            _say(f"{rid}  {signed(risk(rid)['missing'])}  {day_ends(risk(rid)['expires'])}")
         elif a.action == "sign-risk":
             r = risk(a.id)
             shown = basis(r["asset"])
             for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", f"{r['expires']}（{day_ends(r['expires'])}）"), ("已签", r["accepted_by"]), ("还缺（对现在的卡片和检查结果）", "、".join(r["missing"]) or "无"),
                             ("现在的缺口", "；".join(open_problems(r["asset"], r["control"])) or "没有")):
-                print(f"{name}：{printable(v, 400)}")
+                _say(f"{name}：{printable(v, 400)}")
             reviewers.login(a.by)
-            print(a.id, signed(sign_risk(a.id, a.by, shown, a.change)))
+            _say(f"{a.id} {signed(sign_risk(a.id, a.by, shown, a.change))}")
         elif a.action == "lineage":
-            print(yaml.safe_dump(lineage(a.id), allow_unicode=True, sort_keys=False))
+            _say_yaml(lineage(a.id))
         elif a.action == "due":
             for r in due():
-                print(f"{r['date']}  {r['what']}  {r['id']}  {r['name']}  {day_ends(r['date'])}")
+                _say(f"{r['date']}  {r['what']}  {r['id']}  {printable(r['name'], 100)}  {day_ends(r['date'])}")
         else:
-            for r in listing():
-                print(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{r['name']}{lapsed(r)}")
+            known = _registry()
+            for r in known.assets:
+                _say(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{printable(r['name'], 100)}{lapsed(r, known)}")
         return 0
     p.set_defaults(fn=run)
+    return s

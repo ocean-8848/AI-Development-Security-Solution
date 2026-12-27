@@ -4,7 +4,7 @@ import pytest
 
 from action_verification import budget_ledger, out_of_band
 from ai_asset_registry import asset_intake
-from component_trust import artifact_registry, package_check
+from component_trust import artifact_registry, imported_verdicts, package_check, verdict_exchange
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
@@ -15,7 +15,7 @@ from human_approval import result_retry, reviewers, task_identity
 from incident_response import alert_triage, containment, event_detection, violation_cases
 from inspection_runtime.state_store import Audit
 from model_gateway import gateway_keys, model_routing
-from nonhuman_identity import agent_identities, offboarding, person_rights
+from nonhuman_identity import agent_identities, application_grants, offboarding, person_rights
 from phishing_response import mail_reports
 from security_policies import generated_code_inspection, tool_call_policy
 from tool_gateway import call_gateway, shared_mcp_gateway
@@ -75,6 +75,8 @@ IN_A_ROLE = {
     "action-verification contact": lambda who: out_of_band.set_contact("x", "010-12345678", who),
     "component-trust package accept": lambda who: package_check.accept("npm", "x", None, who, 1),
     "component-trust package refuse": lambda who: package_check.refuse("npm", "x", None, "x", who),
+    "component-trust verdicts export": verdict_exchange.export,
+    "component-trust verdicts forget": lambda who: imported_verdicts.forget("x", who),
     "content-protection intent payment-address": lambda who: generated_code_inspection.register_address("0x52908400098527886E0F7030069857D2E4169EE7", "x", who),
     "content-protection intent timeline": lambda who: reviewers.two_people(who, "sec", "x", "x", "x", "security", "admin"),
     "content-protection retrieval release": lambda who: retrieval_access.release("x", who),
@@ -114,6 +116,11 @@ IN_A_ROLE = {
     "model-gateway enable": lambda who: model_routing.enable_model("x", who),
     "nonhuman-identity agent bind-workload": lambda who: agent_identities.bind_workload("x", "https://x", "a", "b", who),
     "nonhuman-identity agent unbind-workload": lambda who: agent_identities.unbind_workload("x", who),
+    "nonhuman-identity application-grants import-check": lambda who: application_grants.import_check(TOOLS / "x", "x", 1, who),
+    "nonhuman-identity application-grants import-entra": lambda who: application_grants.import_entra([], [], [], "x", 1, who),
+    "nonhuman-identity application-grants import-google": lambda who: application_grants.import_google(TOOLS / "x", "x", 1, who),
+    "nonhuman-identity application-grants list": lambda who: reviewers.require(who, "x", *application_grants.DECIDERS),  # with --names
+    "nonhuman-identity application-grants remove": lambda who: application_grants.remove("google", "x", "x", who),
     "nonhuman-identity person-rights grant": lambda who: person_rights.grant_user("x", "https://x", ["a"], who),
     "nonhuman-identity person-rights remove": lambda who: person_rights.grant_user("x", "https://x", ["a"], who, True),
     "nonhuman-identity agent restore": lambda who: agent_identities.restore("x", who),

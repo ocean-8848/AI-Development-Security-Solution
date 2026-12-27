@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def where(e: yaml.YAMLError) -> str:
 
 
 def broken(e: yaml.YAMLError, file: object) -> str:
-    return f"{file}{where(e)}：不是合法的 YAML（{getattr(e, 'problem', None) or type(e).__name__}）。检查这一行和上一行的缩进、引号和括号，改好后重新运行"
+    return f"{file}{where(e)}：不是合法的 YAML（{getattr(e, 'problem', None) or type(e) is yaml.YAMLError and str(e) or type(e).__name__}）。检查这一行和上一行的缩进、引号和括号，改好后重新运行"
 
 
 @contextmanager
@@ -28,8 +29,12 @@ def naming(path: object):
         yield
     except yaml.YAMLError as e:
         raise _marked(ValueError(broken(e, path))) from e
+    except json.JSONDecodeError as e:
+        raise _marked(ValueError(f"{path}:{e.lineno}:{e.colno}：不是合法的 JSON（{e.msg}）。文件可能只写了一半，请重新取得")) from e
     except UnicodeDecodeError as e:
         raise _marked(ValueError(f"{path}：不是 UTF-8 文本。另存为 UTF-8 后重新运行")) from e
+    except UnicodeEncodeError as e:  # half of a surrogate pair, from an escape such as \uD800
+        raise _marked(ValueError(f"{path}：含有不能保存的字符 U+{ord(e.object[e.start]):04X}。删除这个字符后重新运行")) from e
     except KeyError as e:
         raise _marked(ValueError(f"{path}：缺少字段 {e.args[0] if e.args else ''}。对照 tools/examples/ 中的同类文件补上")) from e
     except (TypeError, AttributeError) as e:
@@ -37,7 +42,12 @@ def naming(path: object):
     except (ValueError, RuntimeError) as e:
         if getattr(e, "names_file", False) or str(path) in str(e):
             raise
-        raise _marked(type(e)(f"{path}：{e}")) from e
+        said = f"{path}：{e}"
+        try:
+            named_error = type(e)(said)
+        except TypeError:  # a kind of error that is not made from one text
+            named_error = ValueError(said) if isinstance(e, ValueError) else RuntimeError(said)
+        raise _marked(named_error) from e
 
 
 def _marked(e: Exception) -> Exception:
@@ -78,7 +88,7 @@ def _bounded(root: yaml.Node) -> None:
             return size[id(n)]
         size[id(n)] = 0  # in progress
         parts = [x for pair in n.value for x in pair] if isinstance(n, yaml.MappingNode) else n.value if isinstance(n, yaml.SequenceNode) else ()
-        size[id(n)] = total = 1 + sum(map(count, parts))
+        size[id(n)] = total = 1 + sum(map(count, parts)) + (len(n.value) // 100 if isinstance(n, yaml.ScalarNode) else 0)  # a long text that is repeated is large as well
         if total > MAX_NODES:
             raise yaml.YAMLError("别名展开后过大")
         return total
@@ -114,6 +124,20 @@ def documents(text: str, bounded: bool = True) -> list[dict]:
     return [d for d in out if isinstance(d, dict)]
 
 
+def _one(text: str) -> object:
+    """yaml.safe_load() with the same limits: a short file whose aliases repeat each other would keep a tool busy for ever."""
+    loader = yaml.SafeLoader(text)
+    try:
+        if (node := loader.get_single_node()) is None:
+            return None
+        _bounded(node)
+        return loader.construct_document(node)
+    except RecursionError:
+        raise yaml.YAMLError("嵌套过深") from None
+    finally:
+        loader.dispose()
+
+
 def mapping(path: Path | str) -> dict:
     """A YAML file that consists of `key: value`."""
     with naming(path):
@@ -123,7 +147,7 @@ def mapping(path: Path | str) -> dict:
 def mapping_of(text: str, path: Path | str) -> dict:
     """The same for text that is a part of a file."""
     with naming(path):
-        d = yaml.safe_load(text)
+        d = _one(text)
         if not isinstance(d, dict):
             raise ValueError(f"{path}：{'是空文件' if d is None else '最外层不是“键: 值”'}。对照 tools/examples/ 中的同类文件修改")
         return d

@@ -52,6 +52,7 @@ NO_DECISION = {
     "ai_asset_registry.asset_intake.change": "a declaration; every change that matters ends the approval", "ai_asset_registry.asset_intake.record_check": "a result, the approver sees where it is from",
     "decision_review.decision_records.appeal": "a request", "nonhuman_identity.agent_identities.request_jit": "a request", "nonhuman_identity.company_login.begin": "somebody wants to log in, finish() decides", "phishing_response.mail_reports.report": "anybody reports",
     "phishing_response.mail_reports.fell": "signed mark of the drill", "tool_gateway.call_gateway.State.request": "a request", "component_trust.package_check.check": "a result of the check",
+    "component_trust.imported_verdicts.take": "signature of the key that the caller names; it only refuses more, and forget() asks a person",
     "component_trust.component_scan.scan_path": "the result of a scan, to use it again", "component_trust.quarantined_install.lock_put": "what stands where, after the scan or a person let it in",
     # does part of its work without a person, and that part only makes things stricter: the tests below
     "content_protection.retrieval_access.ingest": "new content waits in quarantine", "content_protection.retrieval_access.sync_acl": "only takes readers away",
@@ -89,7 +90,7 @@ BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verificat
 # Where a function opens a database or writes a file without state_store.db() and state_files. None of them writes into the state directory.
 ELSEWHERE = {
     # a file that the person named on the command line
-    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
+    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "component_trust.package_proxy_rules.save", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
                      "development_review.coding_standard.arguments", "development_review.coding_standard.sync", "development_review.design_review.arguments", "development_review.merge_request_audit.write",
                      "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill"), "an output that was asked for"),
     "inspection_runtime.result_outlet._to_file": "the file in the configuration of the administrator",
@@ -104,6 +105,7 @@ ELSEWHERE = {
     # no file at all, the words only look like it
     "component_trust.model_file_scan.archive": "reads a part of an archive", "content_protection.data_classification.office_text": "reads a part of an archive", "endpoint_inventory.endpoint_collector.post": "opens an address",
     "model_gateway.model_routing._inspect": "replace() of the pseudonyms",
+    "nonhuman_identity.gateway_login._open_browser": "opens the browser of the person",
 }
 # These do write state without the common way.
 OLDER = {"execution_control.agent_stop.import_old_stops", "tool_gateway.call_gateway.import_old_state"}  # gate.db, the file of an older version; its rows go into adss.db

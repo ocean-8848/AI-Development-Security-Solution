@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from inspection_runtime.data_types import printable
-from . import agent_identities, company_login
+from . import agent_identities, company_login, gateway_login
 
 
 def arguments(p) -> None:
@@ -14,8 +14,11 @@ def arguments(p) -> None:
     x = s.add_parser("check", help="检查配置，连接身份提供方，核对人员和角色")
     x.add_argument("config", type=Path, nargs="?", help="默认是 COMPANY_LOGIN 指定的文件，或状态目录中的 company-login.yaml")
     s.add_parser("whoami", help="从标准输入读一个令牌，说明它被认作谁")
+    gateway_login.add_commands(s)
 
     def run(a) -> int:
+        if a.action in ("token", "serve"):
+            return gateway_login.run(a)
         if a.action == "check":
             for problem in (found := company_login.check(a.config)):
                 print(problem)

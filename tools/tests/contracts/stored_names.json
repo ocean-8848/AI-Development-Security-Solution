@@ -6,6 +6,8 @@
   "alert_verdicts(id TEXT PRIMARY KEY, verdict TEXT, person TEXT, at REAL)",
   "alerts(id TEXT PRIMARY KEY, rule TEXT, title TEXT, severity TEXT, grp TEXT, first TEXT, last TEXT, count INTEGER, evidence TEXT, playbook TEXT, state TEXT, note TEXT)",
   "appeals(id TEXT PRIMARY KEY, decision TEXT, text TEXT, state TEXT, outcome TEXT, at REAL)",
+  "application_grant_imports(digest TEXT PRIMARY KEY, provider TEXT, tenant TEXT, kind TEXT, at REAL, mark TEXT, gaps TEXT, by TEXT, unread TEXT, people INTEGER)",
+  "application_grants(provider TEXT, tenant TEXT, item TEXT, client TEXT, name TEXT, publisher TEXT, person TEXT, scopes TEXT, path TEXT,\nseen REAL, asked REAL, gone REAL, returned INTEGER DEFAULT 0, PRIMARY KEY(provider, tenant, item))",
   "approval_basis(asset TEXT, person TEXT, basis TEXT, PRIMARY KEY(asset, person))",
   "approved_collectors(digest TEXT PRIMARY KEY, version TEXT, by TEXT, at REAL)",
   "approved_standards(hook TEXT PRIMARY KEY, claude TEXT, codex TEXT, version TEXT, owner TEXT, by TEXT, at REAL)",
@@ -62,6 +64,7 @@
   "handovers(kind TEXT, item TEXT, from_person TEXT, to_person TEXT, by TEXT, at REAL)",
   "hook_reported(session TEXT, finding TEXT, PRIMARY KEY(session, finding))",
   "hub_task_credentials(digest TEXT PRIMARY KEY, task TEXT, person TEXT, role TEXT, client TEXT, issued REAL, expires REAL,\n revoked REAL)",
+  "imported_verdicts(issuer TEXT, name TEXT, kind TEXT, package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, model_looked INTEGER, rules TEXT, found TEXT, reason TEXT, at REAL,\n PRIMARY KEY(issuer, kind, package, version, digest, source))",
   "improvements(id TEXT PRIMARY KEY, alert TEXT, rule TEXT, action TEXT, owner TEXT, due REAL, state TEXT, person TEXT, evidence TEXT, at REAL)",
   "intent_cases(id TEXT PRIMARY KEY, user TEXT, action TEXT, first REAL, last REAL, level TEXT, cues TEXT, events TEXT, opinion TEXT, judged TEXT, at REAL)",
   "intent_exceptions(user TEXT, action TEXT, target TEXT, until REAL, person TEXT, reason TEXT, PRIMARY KEY(user, action, target))",
@@ -94,6 +97,7 @@
   "package_acceptances(package TEXT, version TEXT, digest TEXT, person TEXT, until REAL, at REAL, PRIMARY KEY(package, version, digest))",
   "package_content_verdicts(package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version, digest, source))",
   "package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version))",
+  "package_unpacked_contents(digest TEXT, content TEXT, PRIMARY KEY(digest, content))",
   "package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version))",
   "payment_addresses(address TEXT PRIMARY KEY, note TEXT, by TEXT, at REAL)",
   "people(id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT, manager TEXT, salt BLOB, hash BLOB,\n active INTEGER DEFAULT 1)",
@@ -150,7 +154,8 @@
   "vault(name TEXT PRIMARY KEY, box BLOB, allow TEXT, rotated REAL, max_age_days INTEGER, state TEXT)",
   "vault_external(name TEXT PRIMARY KEY, mount TEXT, path TEXT, field TEXT, version INTEGER, stopped REAL)",
   "vault_meta(name TEXT PRIMARY KEY, fp TEXT, tenant TEXT, created REAL, meta TEXT)",
-  "vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT)"
+  "vault_old(id TEXT PRIMARY KEY, name TEXT, box BLOB, fp TEXT, retired REAL, until REAL, state TEXT, upstream TEXT)",
+  "verdict_imports(issuer TEXT PRIMARY KEY, made REAL, content TEXT, at REAL)"
  ],
  "events": [
   [
@@ -168,6 +173,22 @@
   [
    "alert_response",
    "siem"
+  ],
+  [
+   "application_grants_checked",
+   "identity"
+  ],
+  [
+   "application_grants_imported",
+   "identity"
+  ],
+  [
+   "application_grants_read",
+   "identity"
+  ],
+  [
+   "application_grants_removal",
+   "identity"
   ],
   [
    "approval_notice_failed",
@@ -976,6 +997,14 @@
   [
    "two_people_refused",
    "people"
+  ],
+  [
+   "verdicts_exported",
+   "registry"
+  ],
+  [
+   "verdicts_imported",
+   "registry"
   ],
   [
    "vulnerability_data_updated",

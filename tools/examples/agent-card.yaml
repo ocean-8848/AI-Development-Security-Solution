@@ -14,5 +14,8 @@ in_business_process: true
 local_mcp: true                 # tool-call-policy.yaml 用 command 启动两个本地 Server
 mcp_sandbox: 每个 Server 单独一个容器，只读挂载，不挂载凭证目录   # 示例的写法。演示脚本没有用容器，demo_servers.py 只返回固定的数据
 reads_t4: true
+# supplier: 供应商名称            # 供应商出事时，supplier-impact 按这两项反查。没有填写的列为“不知道”
+# sub_processors: []            # 供应商用的下级供应商；确认没有时写 []
+# endpoints: [https://refund.example.com]   # 对外提供服务的地址，public-services 用它与外部扫描结果比较
 kill_switch: true
 required_checks: [prototype, changes, deployment, workflow]   # 这些检查没有结果时不能批准

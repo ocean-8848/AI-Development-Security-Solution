@@ -1,0 +1,33 @@
+{
+  "responses": [
+    {
+      "id": "tenant",
+      "status": 200,
+      "body": {
+        "id": "00000001-0000-4000-8000-000000000000"
+      }
+    },
+    {
+      "id": "example-grant-1",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "Request_ResourceNotFound",
+          "message": "Resource does not exist.",
+          "innerError": {
+            "date": "2026-12-21T09:00:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "example-grant-2",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": "TooManyRequests"
+        }
+      }
+    }
+  ]
+}

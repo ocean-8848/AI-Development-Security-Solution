@@ -1,0 +1,49 @@
+# 示例：扫描仓库中的 Skill、MCP 配置和指令文件，GitHub Actions。复制到业务仓库的 .github/workflows/。
+#
+# 只有裁决是通过时，任务才成功。退出码：0 通过；1 需要人工评审；2 不通过；3 没有完成。后三种都使任务失败，没有让大模型判断也算需要评审。
+#   1. 在 tools/ 目录构建镜像：docker build -f deploy/Dockerfile --build-arg TOOLS=component-trust -t adss . 推送后按摘要填写 IMAGE
+#   2. 设置变量 ADSS_LLM_BASE_URL、ADSS_LLM_MODELS 和密钥 ADSS_LLM_API_KEY。来自 fork 的合并请求得不到密钥，会停在需要评审
+#   3. 在分支规则中把 component-scan 设为必需，并用 CODEOWNERS 让安全团队评审本文件，否则开发者能在自己的合并请求里改掉它
+# 加上另一个扫描器的结果（只会变严）：在两条 scan 后面加 --other-scanner-sarif <文件>，文件放在 /src 或另外挂载的目录中
+name: component-scan
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  component-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write  # 只用于上传 SARIF
+      actions: read
+    env:
+      IMAGE: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST
+      ADSS_LLM_BASE_URL: ${{ vars.ADSS_LLM_BASE_URL }}
+      ADSS_LLM_MODELS: ${{ vars.ADSS_LLM_MODELS }}
+      ADSS_LLM_API_KEY: ${{ secrets.ADSS_LLM_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan  # 代码只读挂载，不运行。第二次用第一次保存的结果，不再问模型
+        run: |
+          mkdir -p "$RUNNER_TEMP/state"
+          run() {
+            docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user "$(id -u)" \
+              -e ADSS_HOME=/state -e ADSS_LLM_BASE_URL -e ADSS_LLM_MODELS -e ADSS_LLM_API_KEY \
+              -v "$PWD:/src:ro" -v "$RUNNER_TEMP/state:/state" -w /src "$IMAGE" "$@"
+          }
+          code=0
+          run component-trust scan . --fail-on review || code=$?
+          run component-trust scan . --fail-on review --format sarif > "$RUNNER_TEMP/component-scan.sarif" || { again=$?; [ "$code" != 0 ] || code=$again; }
+          exit "$code"
+      # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable CODE_SCANNING to true after you enable it.
+      - name: Upload results
+        if: always() && github.event.pull_request.head.repo.fork != true && (!github.event.repository.private || vars.CODE_SCANNING == 'true')
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/component-scan.sarif

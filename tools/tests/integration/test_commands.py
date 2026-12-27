@@ -244,7 +244,7 @@ def reader(rel: str):
     if f.suffix == ".md":
         return in_markdown, True
     if f.suffix == ".py":
-        return (in_python, True) if rel.startswith(("tools/packages/", "tools/frameworks/", "tools/examples/", "tools/bench/")) else None
+        return (in_python, True) if rel.startswith(("tools/packages/", "tools/frameworks/", "tools/examples/", "tools/bench/", "tools/deploy/")) else None
     if f.name == "Dockerfile" or f.suffix == ".Dockerfile":
         return in_dockerfile, False
     return {".yaml": (in_yaml, False), ".yml": (in_yaml, False), ".sh": (in_script, False), ".json": (in_json, True)}.get(f.suffix)
@@ -267,7 +267,7 @@ def examples():
 
 
 # These files start a program themselves. An example that is not found there is a command that nobody checks
-STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
+STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, "tools/deploy/github-component-scan.yml": 2, "tools/deploy/gitlab-component-scan.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
 UNREAD_GAP = r"""["',\s]+"""
 
 
