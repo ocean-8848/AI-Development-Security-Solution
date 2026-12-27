@@ -98,7 +98,7 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
             bundles += any(len(t) > LONG for t in text.splitlines())
             f += found + standard(d, text, rel, found, lambda name, rel=rel, text=text: text if name == rel else "" if (root / name).is_file() else None)
     f += sql(schema)
-    if not any(p.name == ".gitignore" and ".env" in p.read_text("utf-8", "replace") for p in [root / ".gitignore"] if p.exists()) and path.is_dir():
+    if n and not any(p.name == ".gitignore" and ".env" in p.read_text("utf-8", "replace") for p in [root / ".gitignore"] if p.exists()) and path.is_dir():
         f.add("V021", LOW, ".gitignore 没有排除 .env", ".gitignore", "", "PDL-07")
     return f, [f"检查了 {n} 个文件", *(x for x in (coding_rules.label(d), coding_rules.notice(d), f"{bundles} 个文件有很长的行，例如打包后的代码。编码规范分段检查了它们，可能漏掉跨段的写法" if bundles else "") if x),
                "只看单行中已知的危险调用，不跟踪数据从哪里来：分几行拼好再执行的内容看不到，要由人看", "这个检查找常见的错误，不能代替越权测试：用两个账号互相访问对方的数据"]
