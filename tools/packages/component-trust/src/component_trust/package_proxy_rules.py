@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import tempfile
+from collections import Counter
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def rules() -> tuple[list[dict], list[str]]:
             state = lookup(eco, name, None if version == ANY else version, r["why"] if r["verdict"] == "review" else "")["state"]
         if r["verdict"] == "review":
             if state not in ("pass", "reject"):
-                open_.append(f"{label}：需要评审，还没有人决定。用 component-trust package accept 或 refuse 决定")
+                open_.append(f"{label}：需要评审，还没有人决定。用 component-trust package accept <包> --digest <SHA256> --by <人员> --days <天数> 放行，或用 component-trust package refuse <包> --reason <原因> --by <人员> 禁用")
         elif state != "reject":
             continue  # a person suspended it, until a date
         elif eco != "npm":
@@ -85,21 +86,22 @@ def _twice(text: str) -> list[str]:
         seen.add(id(n))
         if isinstance(n, yaml.MappingNode):
             keys = [k.value for k, _ in n.value if isinstance(k, yaml.ScalarNode)]
-            out += {k for k in keys if keys.count(k) > 1}
+            out += {k for k, times in Counter(keys).items() if times > 1}
         todo += [x for pair in n.value for x in pair] if isinstance(n, yaml.MappingNode) else n.value
     return sorted(out)
 
 
 def _json(c: dict) -> str:
     """The text of the new file. JSON is YAML too, and quotes every name: no name turns into a number or a date.
-    What does not come back the same, such as a date or a key that is a number, would change its meaning without a word."""
+    What does not come back the same, such as a date or a key that is a number, would change its meaning without a word.
+    It is read back as YAML, as the proxy does: JSON leaves some control characters as they are, and YAML refuses or changes them."""
     try:
         text = json.dumps(c, ensure_ascii=False, indent=2, allow_nan=False)
-        same = json.loads(text.encode()) == c
-    except (TypeError, ValueError):
+        same = documents(text) == [c]
+    except (TypeError, ValueError, yaml.YAMLError):
         same = False
     if not same:
-        raise ValueError("有不能原样写入新文件的内容，例如日期，或者不是文字的键（数字、日期、on）。给它们加引号")
+        raise ValueError("有不能原样写入新文件的内容，例如日期、控制字符，或者不是文字的键（数字、日期、on）。给日期和键加引号，删除控制字符")
     return text
 
 
@@ -139,7 +141,7 @@ def _base(path: Path) -> dict:
     if not 1 <= f["minAgeDays"] <= 3650:
         raise ValueError("minAgeDays 要写 1 到 3650 的整数天数，否则没有冷静期")  # Verdaccio makes no date of a very large number, and then holds nothing back
     if any(r.keys() != {"scope"} for r in f.get("block") or []):
-        raise ValueError("block 中只能写 scope。单个包用 component-trust package refuse 禁用，名单只有一处")  # a rule for the same name, or a pattern that fits it, would change ours
+        raise ValueError("block 中只能写 scope。单个包用 component-trust package refuse <包> --reason <原因> --by <人员> 禁用，名单只有一处")  # a rule for the same name, or a pattern that fits it, would change ours
     if not all(isinstance(r["scope"], str) and re.fullmatch(r"@[A-Za-z0-9_.*-]+", r["scope"]) for r in f.get("block") or []):
         raise ValueError("block 中的 scope 要以 @ 开头，只能有英文字母、数字和 _ . - *，例如 '@bad-*'")
     allow = f.get("allow") or []
@@ -227,6 +229,7 @@ def arguments(p) -> None:
             raise  # the command line ends with 3
         except Exception as e:  # Python would end with 1, which says here that the file was written
             raise RuntimeError(f"没有写入：{type(e).__name__}：{e}") from e
+        sys.stdout.reconfigure(errors="backslashreplace")  # the file is there: a terminal that cannot show Chinese must not turn this into 3
         print(f"已写入 {a.out}：{count} 条禁用。重新启动代理后生效")
         for x in less:
             print(f"  放宽：{x}")
