@@ -1,8 +1,11 @@
 """K03: the refused packages become rules of the package proxy, and what cannot become one is said. No network and no Verdaccio here: the shape of a rule is what its source at 6.11.5 reads."""
+import io
 import json
 import os
 import re
 import sqlite3
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -160,7 +163,7 @@ def test_a_blocked_scope_behind_an_allow_rule_is_said(base, tmp_path, monkeypatc
     assert "@Bad-*" in said and "@other" not in said
 
 
-@pytest.mark.parametrize("line", ["2026-01-01: x", "1: x", "on: x", "null: x", "[a, b]: x", "x: 2026-01-01", "x: .nan", "x: .inf", "x: !!set {a}", "x: !!binary aGk=", 'x: "\\uD800"'])
+@pytest.mark.parametrize("line", ["2026-01-01: x", "1: x", "on: x", "null: x", "[a, b]: x", "x: 2026-01-01", "x: .nan", "x: .inf", "x: !!set {a}", "x: !!binary aGk=", 'x: "\\uD800"', 'x: "\\x7f"', '"\\x7f": x', 'x: "a\\Nb"'])
 def test_what_the_new_file_cannot_say_in_the_same_way_is_refused(base, tmp_path, monkeypatch, capsys, line):
     out, text = tmp_path / "out.yaml", base.read_text("utf-8")
     base.write_text(f"{text}\n{line}\n", "utf-8")
@@ -176,6 +179,23 @@ def test_a_key_that_is_there_twice_is_refused(base, tmp_path, monkeypatch, capsy
     base.write_text(base.read_text("utf-8").replace("minAgeDays: 7", "minAgeDays: 7\n    block: [{scope: '@one'}]\n    block: [{scope: '@two'}]"), "utf-8")
     assert run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml") == 3 and not (tmp_path / "out.yaml").exists()
     assert "block" in "".join(capsys.readouterr())
+
+
+def test_many_keys_are_searched_once():
+    """A search through all keys for every key took 14 seconds for 30000 of them."""
+    word = lambda x: yaml.ScalarNode("tag:yaml.org,2002:str", x)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(yaml, "compose", lambda *a, **kw: yaml.MappingNode("tag:yaml.org,2002:map", [(word(f"k{i % 29999}"), word("x")) for i in range(30000)]))
+        start = time.process_time()
+        assert rules._twice("") == ["k0"] and time.process_time() - start < 2
+
+
+def test_an_output_that_cannot_show_chinese_does_not_change_the_code(base, tmp_path, monkeypatch):
+    """3 says that nothing was written. Here the file is there, and only the message could not be printed."""
+    monkeypatch.setattr(sys, "stdout", said := io.TextIOWrapper(io.BytesIO(), encoding="ascii"))
+    assert run(monkeypatch, "--config", base, "--out", tmp_path / "out.yaml") == 0 and (tmp_path / "out.yaml").exists()
+    said.flush()
+    assert b"out.yaml" in said.buffer.getvalue()
 
 
 @pytest.mark.parametrize("error", [TypeError, sqlite3.DatabaseError, AssertionError])
@@ -195,6 +215,7 @@ def test_the_proxy_can_read_the_file_under_another_account(base, tmp_path, monke
     finally:
         os.umask(before)
     assert (tmp_path / "conf/config.yaml").stat().st_mode & 0o777 == 0o644 and (tmp_path / "conf").stat().st_mode & 0o777 == 0o755
+    assert [x.name for x in (tmp_path / "conf").iterdir()] == ["config.yaml"], "the new file takes the place of the old one in one step, and nothing is left beside it"
 
 
 def test_the_first_file_shows_the_exceptions_of_the_administrator(base, tmp_path, monkeypatch, capsys):
@@ -308,6 +329,16 @@ def test_a_person_can_write_a_weaker_file(base, tmp_path):
     changed(base, minAgeDays=1)
     rules.save(base, tmp_path / "out.yaml", somebody())
     assert yaml.safe_load((tmp_path / "out.yaml").read_text())["filters"][rules.FILTER]["minAgeDays"] == 1
+
+
+def test_the_command_asks_this_person_to_log_in_before_a_weaker_file(base, tmp_path, monkeypatch):
+    out, who, asked = tmp_path / "out.yaml", somebody(), []
+    run(monkeypatch, "--config", base, "--out", out)
+    changed(base, minAgeDays=1)
+    signed_out(monkeypatch)
+    monkeypatch.setattr(reviewers, "login", lambda pid: (asked.append(pid), reviewers._enter_login(pid)))
+    assert run(monkeypatch, "--config", base, "--out", out, "--by", who) == 0 and asked == [who]
+    assert yaml.safe_load(out.read_text("utf-8"))["filters"][rules.FILTER]["minAgeDays"] == 1
 
 
 def test_an_old_file_that_cannot_be_read_is_not_replaced(base, tmp_path, monkeypatch):

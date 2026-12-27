@@ -1,4 +1,4 @@
-# 包代理的配置，Verdaccio 6.11.5。管理员改这个文件；容器读取的是 conf/config.yaml，由 component-trust package-proxy-rules 生成，见 README.md。
+# 包代理的配置，Verdaccio 6.11.5。管理员改这个文件；容器读取的是 conf/config.yaml，由 component-trust package-proxy-rules --config config.yaml --out conf/config.yaml 生成，见 README.md。
 storage: /verdaccio/storage/data
 
 filters:
@@ -9,7 +9,7 @@ filters:
     #   - scope: '@公司的scope'
     #   - package: '急用的包'      # 紧急修复：满 7 天后删除
     #     versions: '1.2.3'        # 键名是 versions，写一个精确版本。不写时放过整个包
-    # 单个包不写在这里：用 component-trust package refuse 禁用。这里只能写整个 scope，不分大小写，可以用 *：
+    # 单个包不写在这里：用 component-trust package refuse npm:<名称> --reason <公告编号> --by <人员> 禁用。这里只能写整个 scope，不分大小写，可以用 *：
     # block:
     #   - scope: '@bad-*'
 
