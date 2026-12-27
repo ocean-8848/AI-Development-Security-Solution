@@ -7,6 +7,8 @@ import json
 import os
 import pickle
 import struct
+import subprocess
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -320,6 +322,33 @@ def test_an_option_that_nobody_knows(args, packages, perhaps):
     rules = {f.rule: f for f in client_config.scan_mcp_servers({"x": server}, "x")}
     assert ("M006" in rules) == bool(perhaps) and not (perhaps and "1.0.0" in args and "M001" in rules)
     assert not perhaps or "看不出" in rules["M006"].title
+
+
+@pytest.mark.parametrize("args,packages", [
+    ("--odd my-mcp --password Admin@123", ["my-mcp", ""]),
+    ("--odd my-mcp --password Admin==123", ["my-mcp", ""]),
+    ("--odd my-mcp --pin Admin@123", ["my-mcp", ""]),
+    ("--odd my-mcp Admin@123", ["my-mcp", ""]),
+    ("--from a==1.0 --pin Admin@123", ["a", ""]),                                 # the package is known: this word is no package
+    ("--password Admin@123 my-mcp", [""]),
+    ("--odd my-mcp b==1.0", ["my-mcp", "b"]),
+    ("--odd x --from a@1.0 a", ["x", "a"]),                                       # the value of --from is a package, so @ counts
+    ("--odd a@1.0 /data", ["a", ""]),                                             # what was the package without --odd stays named
+    ("--keyring-new a==1.0 /data", ["a", ""]),
+    ("--keyring-new a@1.0", ["a"]),                                               # if it is a value, nothing starts
+])
+def test_an_argument_of_the_program_is_not_reported_as_a_package(args, packages):
+    server = {"command": "uvx", "args": args.split()}
+    found = package_reference.packages_of(server)[0]
+    assert sorted(p[1] for p in found) == sorted(packages)
+    findings = client_config.scan_mcp_servers({"x": server}, "x")
+    assert "Admin" not in " ".join(f.evidence for f in findings if f.rule == "M006")
+
+
+def test_a_long_name_does_not_stop_the_parser():
+    """In a process of its own: a regular expression in a loop cannot be interrupted from inside."""
+    code = "from security_policies.package_reference import packages_of as p\nfor w in ('ab-' * 5000, 'Ab1' * 5000 + '-', 'a1b.' * 5000, 'a' * 20000 + '!'): p({'command': 'npx', 'args': ['--odd', w, 'serve']})\np({'command': 'npx', 'args': ['--' + 'key' * 40000 + '\\n', 'x', 'serve']})\np({'command': 'uvx', 'args': ['a==' + '1.' * 20000 + '!']})"
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=20)
 
 
 def test_many_options_that_nobody_knows():

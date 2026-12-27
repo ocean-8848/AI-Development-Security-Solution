@@ -40,14 +40,15 @@ _FLAGS = {"--yes", "--no", "--quiet", "--silent", "--verbose", "--debug", "--off
                                  "python-downloads", "save", "sources", "update-notifier"))}
 _SHORT_FLAGS = set("yqsdvnUbaghlSBDEOV")
 # After an option that is not in these lists a word is named only when it reads like a package: the report of a computer must not carry a key
-_CAN_BE_SECRET = re.compile(r"-[tku]|.*(token|key|auth|pass|pwd|secret|cred|header|cookie|bearer|login|user|otp).*", re.I)
-_PLAIN = r"(?:[A-Za-z]?[a-z]{1,20}\d{0,2}|[a-z]{1,3}\d{1,2}[a-z]{1,3}|\d{1,2})"
+_CAN_BE_SECRET = re.compile(r"\A-[tku]\Z|token|key|auth|pass|pwd|secret|cred|header|cookie|bearer|login|user|otp", re.I)
+# Each word matches in one way only: with two, a long name from a file of somebody else takes 2^n steps
+_PLAIN = r"(?:(?:[A-Z][a-z]{1,20}|[a-z]{1,21})\d{0,2}|[a-z]{1,3}\d{1,2}[a-z]{1,3}|\d{1,2})"
 _LIKE_A_NAME = re.compile(rf"(?=.*[a-z])(@[\w.-]+/[\w.-]+|{_PLAIN}([._-]{_PLAIN})*)")
 # Variables that make a runner take packages from another place
 _OTHER_SOURCE = re.compile(r"npm_config_(.*:)?registry|(uv|pip)_((default|extra)_)?index(_url)?|uv_find_links|pip_find_links", re.I)
 OFFICIAL = {"registry.npmjs.org", "pypi.org", "files.pythonhosted.org"}
 # npm: x@1 and x@1.x are ranges, the newest 1.* is installed. PyPI: ==1 is one version
-_EXACT = {"npm": re.compile(r"v?\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?"), "pypi": re.compile(r"\d+(\.\d+)*([.+-]?[A-Za-z0-9.+-]+)?")}
+_EXACT = {"npm": re.compile(r"v?\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?"), "pypi": re.compile(r"\d[A-Za-z0-9.+-]*")}
 
 
 def arguments_of(server: dict) -> list[str]:
@@ -99,9 +100,14 @@ def _flag(key: str) -> bool:
 
 
 def _candidate(eco: str, spec: str, option: str) -> str:
-    """The word when it can be named, else "". `option`: the unknown one before the first such word. A later word can also be an argument of the program, so it needs an exact version."""
+    """The word when it can be named, else "". `option`: the unknown one before the first such word. Without it the word needs an exact version."""
     name, version = split_spec(eco, spec)
-    return spec if published(name) and (version or option and not _CAN_BE_SECRET.fullmatch(option) and _LIKE_A_NAME.fullmatch(name)) else ""
+    return spec if published(name) and (version or option and not _CAN_BE_SECRET.search(option) and _LIKE_A_NAME.fullmatch(name)) else ""
+
+
+def _argument(eco: str, spec: str, option: str) -> str:
+    """The same for a word that can be an argument of the program, such as a password after `option`. Admin@123 is a common form of a password, so for PyPI only == is a version here."""
+    return "" if _CAN_BE_SECRET.search(option) or eco == "pypi" and "==" not in spec else _candidate(eco, spec, "")
 
 
 def _named(runner: str, args: list[str]) -> tuple[list[str], list[str], list[str]]:
@@ -137,8 +143,14 @@ def _named(runner: str, args: list[str]) -> tuple[list[str], list[str], list[str
     if sure is None:
         return (main or [first or ""]) + extra, sources, []
     eco, (m, e, s) = "npm" if runner == "npx" else "pypi", sure
-    later = [w for _, w in words[1:]] + main[m:] + extra[e:] + ([first] if first and not main else [])
-    named = [_candidate(eco, words[0][1], "" if m else words[0][0]), *(_candidate(eco, w, "") for w in later)]
+    later = [_argument(eco, w, o) for o, w in words[1:]] + [_candidate(eco, w, "") for w in main[m:] + extra[e:]] + ([_argument(eco, first, "")] if first and not main else [])
+    option, word = words[0]
+    if m:  # the package is known, so this word is none
+        named = [_argument(eco, word, option), *later]
+    elif later and _CAN_BE_SECRET.search(option):  # what has the form of a password is not named, but name==1.0 is a package
+        named = [_argument(eco, word, ""), *later]
+    else:
+        named = [_candidate(eco, word, option), *later]
     if not m and not later:  # the only word: when it is a value, nothing starts
         return named + extra, sources[:s], []
     perhaps = [x for x in dict.fromkeys(named) if x and x not in main[:m] + extra[:e]] + [""] * ("" in named)
