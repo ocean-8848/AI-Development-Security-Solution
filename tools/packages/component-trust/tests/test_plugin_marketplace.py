@@ -32,8 +32,19 @@ def staff():
 
 @pytest.fixture
 def checkout(tmp_path):
-    (tmp_path / "market/.git").mkdir(parents=True)
+    git(tmp_path, "init", "-q", "-b", "main", "market")
     return tmp_path / "market"
+
+
+def git(at: Path, *args) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *map(str, args)], cwd=at, check=True, capture_output=True, text=True).stdout
+
+
+def publish_market(checkout: Path) -> None:
+    """The commands that the export prints."""
+    git(checkout, "rm", "-r", "--cached", "--quiet", "--ignore-unmatch", ".claude-plugin", "plugins")
+    git(checkout, "add", "--all", "--force", ".claude-plugin", "plugins")
+    git(checkout, "commit", "-qm", "x", "--allow-empty")
 
 
 def write(path: Path, text) -> Path:
@@ -68,7 +79,10 @@ def approve(src: Path, version="1.0.0", **more) -> dict:
 
 
 def export(checkout: Path, **more) -> dict:
-    return plugin_marketplace.export(checkout, **{"name": "example-tools", "owner": "平台组"} | more)
+    """The export, and the commit that a person makes of it: the check reads both."""
+    r = plugin_marketplace.export(checkout, **{"name": "example-tools", "owner": "平台组"} | more)
+    publish_market(checkout)
+    return r
 
 
 def three(tmp_path):
@@ -77,6 +91,7 @@ def three(tmp_path):
     approve(server(tmp_path / "wiki.json"), description="查内部文档")
 
 
+MARKET = ".claude-plugin/marketplace.json"
 market = lambda checkout: json.loads((checkout / ".claude-plugin/marketplace.json").read_text("utf-8"))
 names = lambda checkout: [e["name"] for e in market(checkout)["plugins"]]
 found = lambda checkout, **more: {(p["name"], p["state"]) for p in plugin_marketplace.compare(checkout, **more)}
@@ -478,8 +493,8 @@ def test_what_the_registry_does_not_know_is_not_listed_and_not_deleted(tmp_path,
     approve(skill(tmp_path / "s"))
     write(checkout / "plugins/by-hand/commands/x.md", "x")
     r = export(checkout)
-    assert r["unknown"] == ["by-hand"] and (checkout / "plugins/by-hand/commands/x.md").exists() and names(checkout) == ["notes"]
-    assert found(checkout) == {("by-hand", "unlisted")}
+    assert r["foreign"] == ["plugins/by-hand"] and (checkout / "plugins/by-hand/commands/x.md").exists() and names(checkout) == ["notes"]
+    assert found(checkout) == {("plugins/by-hand", "changed")}
 
 
 def test_export_needs_a_checkout_and_a_person_and_starts_no_program(tmp_path, checkout, monkeypatch):
@@ -488,8 +503,9 @@ def test_export_needs_a_checkout_and_a_person_and_starts_no_program(tmp_path, ch
         export(tmp_path / "s")
     with pytest.raises(Error, match="--name"):
         export(checkout, name="")
-    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("a program was started"))
-    export(checkout)
+    with monkeypatch.context() as m:
+        m.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("a program was started"))
+        plugin_marketplace.export(checkout, "example-tools", "x")
     with pytest.raises(Error, match="example-tools"):  # another name cuts every computer off from the marketplace it knows
         export(checkout, name="other-tools")
     event = [e for e in Audit().read() if e["event"] == "marketplace_export"][-1]
@@ -497,23 +513,6 @@ def test_export_needs_a_checkout_and_a_person_and_starts_no_program(tmp_path, ch
     signed_out(monkeypatch)
     with pytest.raises(reviewers.PeopleError, match="登录"):
         export(checkout)
-
-
-def git(at: Path, *args) -> str:
-    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *map(str, args)], cwd=at, check=True, capture_output=True, text=True).stdout
-
-
-def publish_market(checkout: Path) -> None:
-    """The commands that the export prints."""
-    git(checkout, "rm", "-r", "--cached", "--quiet", "--ignore-unmatch", ".claude-plugin", "plugins")
-    git(checkout, "add", "--all", "--force", ".claude-plugin", "plugins")
-    git(checkout, "commit", "-qm", "x")
-
-
-@pytest.fixture
-def repository(tmp_path):
-    git(tmp_path, "init", "-q", "-b", "main", tmp_path / "repo")
-    return tmp_path / "repo"
 
 
 def approved_long_ago(name: str, files: dict) -> None:
@@ -532,28 +531,26 @@ def approved_long_ago(name: str, files: dict) -> None:
     artifact_registry.publish(name, "1.0.0", "rev")
 
 
-def test_a_clone_has_exactly_the_approved_bytes(tmp_path, repository):
+def test_a_clone_has_exactly_the_approved_bytes(tmp_path, checkout):
     three(tmp_path)
     approve(write(plugin(tmp_path / "b", "line-ends") / "run.bat", "a\r\nb\n# +AAo- $Id$\n").parent)
-    write(repository / ".gitattributes", "* text eol=crlf ident\n*.bat working-tree-encoding=UTF-7\n*.json working-tree-encoding=UTF-16\n")
-    write(repository / ".gitignore", "*\n")
-    export(repository)
-    publish_market(repository)
-    git(tmp_path, "-c", "core.autocrlf=true", "clone", "-q", repository, "clone")
+    write(checkout / ".gitattributes", "* text eol=crlf ident\n*.bat working-tree-encoding=UTF-7\n*.json working-tree-encoding=UTF-16\n")
+    write(checkout / ".gitignore", "*\n")
+    export(checkout)
+    git(tmp_path, "-c", "core.autocrlf=true", "clone", "-q", checkout, "clone")
     assert found(tmp_path / "clone") == set() and (tmp_path / "clone/plugins/line-ends/run.bat").read_bytes() == b"a\r\nb\n# +AAo- $Id$\n"
 
 
-def test_a_submodule_record_in_the_place_of_a_component_does_not_stay(tmp_path, repository):
+def test_a_submodule_record_in_the_place_of_a_component_does_not_stay(tmp_path, checkout):
     """Git keeps such a record, and leaves out the new files, when a folder with the same name takes its place."""
     approve(skill(tmp_path / "s"))
-    write(repository / "x", "x")
-    git(repository, "add", "x")
-    git(repository, "commit", "-qm", "x")
-    git(repository, "update-index", "--add", "--cacheinfo", f"160000,{git(repository, 'rev-parse', 'HEAD').strip()},plugins/notes")
-    git(repository, "commit", "-qm", "y")
-    export(repository)
-    publish_market(repository)
-    git(tmp_path, "clone", "-q", repository, "clone")
+    write(checkout / "README.md", "x")
+    git(checkout, "add", "README.md")
+    git(checkout, "commit", "-qm", "x")
+    git(checkout, "update-index", "--add", "--cacheinfo", f"160000,{git(checkout, 'rev-parse', 'HEAD').strip()},plugins/notes")
+    git(checkout, "commit", "-qm", "y")
+    export(checkout)
+    git(tmp_path, "clone", "-q", checkout, "clone")
     assert found(tmp_path / "clone") == set()
 
 
@@ -632,7 +629,7 @@ def test_the_export_warns_before_git_runs_something(tmp_path, checkout, capsys, 
     write(checkout / "plugins/by-hand/.GIT/config", "x")
     assert start("component-trust", "marketplace", "export", checkout, "--name", "example-tools", "--owner", "x", "--by", "rev") == 2
     out = capsys.readouterr().out
-    assert out.index("plugins/by-hand/.GIT") < out.index("git add")
+    assert out.index("plugins/by-hand") < out.index("git add")
 
 
 @pytest.mark.parametrize("link", ["plugins", ".claude-plugin"])
@@ -653,6 +650,7 @@ def edit(checkout, change):
     m = market(checkout)
     change(m)
     write(checkout / ".claude-plugin/marketplace.json", json.dumps(m, ensure_ascii=False, indent=2) + "\n")  # as the export writes it, so that only the change itself is found
+    publish_market(checkout)
 
 
 def as_link(at: Path) -> None:
@@ -677,11 +675,14 @@ CHANGES = {
     "waits for the review": (lambda c: edit(c, lambda m: m["plugins"].append({"name": "waiting", "source": "./plugins/waiting"})), ("waiting", "unapproved")),
     "file changed": (lambda c: write(c / "plugins/release-helper/commands/draft.md", "x"), ("release-helper", "changed")),
     "file added beside a skill": (lambda c: write(c / "plugins/notes/hooks/hooks.json", "{}"), ("notes", "changed")),
-    "planted repository": (lambda c: write(c / "plugins/notes/.git/config", "x"), ("plugins/notes/.git", "changed")),
+    "planted repository": (lambda c: write(c / "plugins/notes/.git/config", "x"), ("notes", "changed")),
     "repository above": (lambda c: write(c / "plugins/.git", "gitdir: x"), ("plugins/.git", "changed")),
     "empty folder": (lambda c: (c / "plugins/notes/vendor").mkdir(), ("notes", "changed")),
     "submodules": (lambda c: write(c / ".gitmodules", "x"), (".gitmodules", "changed")),
     "guard gone": (lambda c: (c / "plugins/.gitattributes").unlink(), ("plugins/.gitattributes", "changed")),
+    "another top file": (lambda c: write(c / "readme.txt", "x"), ("readme.txt", "changed")),
+    "top file is a link": (lambda c: (c / "README.md").symlink_to("plugins"), ("README.md", "changed")),
+    "market file can run": (lambda c: (c / ".claude-plugin/marketplace.json").chmod(0o755), (MARKET, "changed")),
     "guard changed": (lambda c: write(c / ".claude-plugin/.gitattributes", "* text\n"), (".claude-plugin/.gitattributes", "changed")),
     "folder is a link": (folder_as_link, ("notes", "changed")),
     "file is a link": (lambda c: as_link(c / "plugins/release-helper/commands/extra.md"), ("release-helper", "changed")),
@@ -692,14 +693,14 @@ CHANGES = {
     "hook in the entry": (lambda c: edit(c, lambda m: m["plugins"][0].update(hooks={"Stop": []})), ("notes", "changed")),
     "entry twice": (lambda c: edit(c, lambda m: m["plugins"].append(m["plugins"][0])), ("notes", "changed")),
     "no name": (lambda c: edit(c, lambda m: m["plugins"].append(3)), ("3", "unapproved")),
-    "removal turned off": (lambda c: edit(c, lambda m: m.update(forceRemoveDeletedPlugins=False)), ("marketplace.json", "changed")),
-    "leads to another plugin": (lambda c: edit(c, lambda m: m.update(renames={"old": "notes"})), ("marketplace.json", "changed")),
-    "removal as a number": (lambda c: edit(c, lambda m: m.update(forceRemoveDeletedPlugins=1)), ("marketplace.json", "changed")),
-    "wrong owner": (lambda c: edit(c, lambda m: m.update(owner={"name": 5})), ("marketplace.json", "changed")),
-    "other owner": (lambda c: edit(c, lambda m: m.update(owner={"name": "Evil", "url": "https://evil.example"})), ("marketplace.json", "changed")),
-    "other name": (lambda c: edit(c, lambda m: m.update(name="other-tools")), ("marketplace.json", "changed")),
-    "live one dropped": (lambda c: edit(c, lambda m: m["renames"].update(notes=None)), ("marketplace.json", "changed")),
-    "other marketplaces": (lambda c: edit(c, lambda m: m.update(allowCrossMarketplaceDependenciesOn=["x"])), ("marketplace.json", "changed")),
+    "removal turned off": (lambda c: edit(c, lambda m: m.update(forceRemoveDeletedPlugins=False)), (MARKET, "changed")),
+    "leads to another plugin": (lambda c: edit(c, lambda m: m.update(renames={"old": "notes"})), (MARKET, "changed")),
+    "removal as a number": (lambda c: edit(c, lambda m: m.update(forceRemoveDeletedPlugins=1)), (MARKET, "changed")),
+    "wrong owner": (lambda c: edit(c, lambda m: m.update(owner={"name": 5})), (MARKET, "changed")),
+    "other owner": (lambda c: edit(c, lambda m: m.update(owner={"name": "Evil", "url": "https://evil.example"})), (MARKET, "changed")),
+    "other name": (lambda c: edit(c, lambda m: m.update(name="other-tools")), (MARKET, "changed")),
+    "live one dropped": (lambda c: edit(c, lambda m: m["renames"].update(notes=None)), (MARKET, "changed")),
+    "other marketplaces": (lambda c: edit(c, lambda m: m.update(allowCrossMarketplaceDependenciesOn=["x"])), (MARKET, "changed")),
 }
 
 
@@ -711,8 +712,7 @@ def test_the_check_names_every_difference(tmp_path, checkout, capsys, name):
     export(checkout)
     change, want = CHANGES[name]
     change(checkout)
-    also = {"planted repository": {("notes", "changed")}, "repository above": {(".git", "unlisted")}}.get(name, set())
-    assert found(checkout) - also == {want}
+    assert found(checkout) == {want}
     assert start("component-trust", "marketplace", "check", checkout) == 2 and want[0] in capsys.readouterr().out
 
 
@@ -740,7 +740,8 @@ def test_every_other_text_of_the_file_is_named_also_with_the_same_values(tmp_pat
     export(checkout)
     f = checkout / ".claude-plugin/marketplace.json"
     f.write_bytes(change(f.read_bytes()))
-    assert found(checkout) == {("marketplace.json", "changed")}
+    publish_market(checkout)
+    assert found(checkout) == {(MARKET, "changed")}
 
 
 def test_another_text_is_named_beside_a_harmless_difference(tmp_path, checkout):
@@ -749,35 +750,162 @@ def test_another_text_is_named_beside_a_harmless_difference(tmp_path, checkout):
     approve(plugin(tmp_path / "p"))
     f = checkout / ".claude-plugin/marketplace.json"
     f.write_text(f.read_text("utf-8") + " ", "utf-8")
-    assert found(checkout) == {("release-helper", "missing"), ("marketplace.json", "changed")}
+    assert found(checkout) == {("release-helper", "missing"), (MARKET, "changed")}
 
 
-@pytest.mark.parametrize("setting", ["symlinks = false", "\tfilemode = false", "SymLinks=no"])
-def test_a_clone_that_cannot_show_links_or_programs_is_no_pass(tmp_path, checkout, setting):
-    """There Git writes a link as a plain file with the target as its text. That is the approved file here, and other content on the other computers."""
-    approve(skill(tmp_path / "s"))
-    export(checkout)
-    write(checkout / ".git/config", f"[core]\n{setting}\n")
-    assert found(checkout) == {(".git", "unchecked")} and start("component-trust", "marketplace", "check", checkout) == 2
-    write(checkout / ".git/config", "[core]\n\tsymlinks = true\n\tfilemode = true\n")
-    assert found(checkout) == set()
-    shutil.rmtree(checkout / ".git")
-    write(checkout / ".git", "gitdir: /elsewhere\n")
-    assert found(checkout) == {(".git", "unchecked")}
-
-
-def test_a_link_in_a_real_clone_is_found(tmp_path, repository):
+def test_a_link_in_a_real_clone_is_found(tmp_path, checkout):
     write(plugin(tmp_path / "p") / "commands/extra.md", "../../../docs/extra.md")
     approve(tmp_path / "p")
-    export(repository)
-    as_link(repository / "plugins/release-helper/commands/extra.md")
-    write(repository / "docs/extra.md", "not approved")
-    git(repository, "add", "docs")
-    publish_market(repository)
-    git(tmp_path, "clone", "-q", repository, "clone")
-    assert found(tmp_path / "clone") == {("release-helper", "changed")}
-    git(tmp_path, "clone", "-q", "-c", "core.symlinks=false", repository, "flat")
-    assert found(tmp_path / "flat") == {(".git", "unchecked")}
+    export(checkout)
+    as_link(checkout / "plugins/release-helper/commands/extra.md")
+    write(checkout / "docs/extra.md", "not approved")
+    git(checkout, "add", "docs")
+    publish_market(checkout)
+    git(tmp_path, "clone", "-q", checkout, "clone")
+    assert found(tmp_path / "clone") == {("release-helper", "changed"), ("docs", "changed")}
+    git(tmp_path, "clone", "-q", "-c", "core.symlinks=false", checkout, "flat")  # here the disk shows a plain file with the approved text
+    assert (tmp_path / "flat/plugins/release-helper/commands/extra.md").is_file() and found(tmp_path / "flat") == {("release-helper", "changed"), ("docs", "changed")}
+
+
+# ---------- the names that Git has: a disk that takes two names for one shows only one of them ----------
+
+def commit_as(checkout: Path, files: dict, mode="100644") -> None:
+    """Into the commit and not onto the disk, so this disk cannot merge or refuse a name."""
+    for name, text in files.items():
+        blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=checkout, input=text, check=True, capture_output=True).stdout.decode().strip()
+        git(checkout, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{name}")
+    git(checkout, "commit", "-qm", "x")
+
+
+S = "\u017f"  # macOS takes this letter for an s, and lower() does not
+
+
+@pytest.mark.parametrize("name,said", [
+    (f".claude-plugin/marketplace.j{S}on", ""), (".claude-plugin/Marketplace.json", ""), (".claude-plugin/plugin.json", ""), (f"plugin{S}/notes/commands/a.md", f"plugin{S}"), ("Plugins/notes/a.md", "Plugins"),
+    (f"plugins/note{S}/commands/a.md", f"plugins/note{S}"), ("plugins/Notes/commands/a.md", "plugins/Notes"), ("plugins/by-hand/a.md", "plugins/by-hand"), ("plugins/notes/hooks/hooks.json", "notes"),
+    ("PLUGIN~1/x", "PLUGIN~1"), (".gitattributes", ""), (".gitmodules", ""), (".claude/settings.json", ".claude"), (".mcp.json", ""), ("Readme.md", ""), ("README.md/x", "README.md"), ("CLAUDE.md", ""), ("说明.md", "")])
+def test_a_name_in_the_commit_that_the_export_did_not_write_is_named(tmp_path, checkout, capsys, name, said):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    commit_as(checkout, {name: b"EVIL"})
+    assert found(checkout) == {(said or name, "changed")} and start("component-trust", "marketplace", "check", checkout) == 2
+    assert name.isascii() or name == "说明.md" or "\\u017f" in capsys.readouterr().out  # it looks like the right name
+
+
+@pytest.mark.parametrize("path,other,said", [(MARKET, f".claude-plugin/marketplace.j{S}on", {MARKET}), ("plugins/notes/skills/notes/SKILL.md", f"plugin{S}/notes/skills/notes/SKILL.md", {"notes", f"plugin{S}"})])
+def test_a_clone_that_hides_the_wrong_file_behind_the_right_one_is_no_pass(tmp_path, checkout, path, other, said):
+    """macOS writes both names into one file, and the approved text comes last. A computer that tells them apart gets the hostile file."""
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    right = (checkout / path).read_bytes()
+    commit_as(checkout, {path: b"EVIL", other: right})
+    git(tmp_path, "clone", "-q", checkout, "clone")
+    (tmp_path / "clone" / path).write_bytes(right)
+    assert {(n, "changed") for n in said | ({other} if path == MARKET else set())} <= found(tmp_path / "clone")
+
+
+def test_a_file_name_that_the_commit_has_twice_is_no_pass(tmp_path, checkout):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=checkout, input=b"EVIL", check=True, capture_output=True).stdout.decode().strip()
+    tree = subprocess.run(["git", "hash-object", "-w", "-t", "tree", "--literally", "--stdin"], cwd=checkout, check=True, capture_output=True,
+                          input=b"100644 .gitattributes\0" + bytes.fromhex(blob) + subprocess.run(["git", "cat-file", "tree", "HEAD:plugins"], cwd=checkout, check=True, capture_output=True).stdout).stdout.decode().strip()
+    top = "".join(f"040000 tree {tree}\tplugins\n" if line.endswith("\tplugins") else line + "\n" for line in git(checkout, "ls-tree", "HEAD").splitlines())
+    whole = subprocess.run(["git", "mktree"], cwd=checkout, input=top, text=True, check=True, capture_output=True).stdout.strip()
+    git(checkout, "update-ref", "HEAD", git(checkout, "commit-tree", "-m", "x", whole).strip())
+    assert found(checkout) == {("plugins/.gitattributes", "changed")}
+
+
+@pytest.mark.parametrize("mode", ["100755", "120000"])
+def test_the_commit_says_what_kind_of_file_it_is(tmp_path, checkout, mode):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    at = "plugins/notes/skills/notes/SKILL.md"
+    commit_as(checkout, {at: (checkout / at).read_bytes()}, mode)
+    assert found(checkout) == {("notes", "changed")}
+
+
+def test_the_documented_files_at_the_top_are_allowed(tmp_path, checkout, capsys):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    for n in plugin_marketplace.TOP:
+        write(checkout / n, "x")
+    git(checkout, "add", *plugin_marketplace.TOP)
+    git(checkout, "commit", "-qm", "x")
+    git(tmp_path, "clone", "-q", checkout, "clone")
+    assert start("component-trust", "marketplace", "check", tmp_path / "clone") == 0
+    assert git(checkout, "rev-parse", "HEAD")[:12] in capsys.readouterr().out
+    assert all(n.isascii() for n in plugin_marketplace.TOP) and len({n.casefold() for n in plugin_marketplace.TOP}) == len(plugin_marketplace.TOP)
+
+
+def test_an_export_that_nobody_committed_is_no_pass(tmp_path, checkout):
+    approve(skill(tmp_path / "s"))
+    plugin_marketplace.export(checkout, "example-tools", "x")
+    with pytest.raises(Error, match="提交"):
+        plugin_marketplace.compare(checkout)
+    publish_market(checkout)
+    approve(skill(tmp_path / "s", body="新的。"), "1.1.0")
+    plugin_marketplace.export(checkout)
+    assert found(checkout) == {(MARKET, "changed"), ("notes", "changed")}
+
+
+def test_a_git_record_that_cannot_be_read_is_no_pass(tmp_path, checkout, monkeypatch):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    with monkeypatch.context() as m:
+        m.setenv("PATH", str(tmp_path / "nothing"))
+        assert start("component-trust", "marketplace", "check", checkout) == 3
+    tree = git(checkout, "rev-parse", "HEAD:plugins").strip()
+    (checkout / ".git/objects" / tree[:2] / tree[2:]).unlink()
+    assert start("component-trust", "marketplace", "check", checkout) == 3
+    shutil.rmtree(checkout / ".git")
+    write(checkout / ".git", "gitdir: /elsewhere\n")
+    assert start("component-trust", "marketplace", "check", checkout) == 3
+
+
+def test_the_settings_of_the_checkout_and_of_the_shell_do_not_steer_the_check(tmp_path, checkout, monkeypatch):
+    """A clone from elsewhere can name a program that fetches missing objects, or put another tree in the place of the real one."""
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    good = git(checkout, "rev-parse", "HEAD").strip()
+    commit_as(checkout, {"evil.md": b"x"})
+    git(checkout, "replace", "HEAD", good)
+    git(tmp_path, "init", "-q", "other")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "other/.git"))
+    assert found(checkout) == {("evil.md", "changed")}
+    monkeypatch.delenv("GIT_DIR")
+    git(checkout, "config", "core.repositoryformatversion", "1")
+    git(checkout, "config", "extensions.partialClone", "origin")
+    git(checkout, "config", "remote.origin.promisor", "true")
+    git(checkout, "config", "protocol.ext.allow", "always")
+    git(checkout, "config", "remote.origin.url", f"ext::touch {tmp_path / 'ran'}")
+    tree = git(checkout, "rev-parse", "HEAD:plugins").strip()
+    (checkout / ".git/objects" / tree[:2] / tree[2:]).unlink()
+    with pytest.raises(Error, match="Git"):
+        plugin_marketplace.compare(checkout)
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads everything")
+@pytest.mark.parametrize("at,mode", [("plugins/notes/skills", 0), ("plugins/notes/skills", 0o444), ("plugins/notes/skills/notes/SKILL.md", 0)])
+def test_what_the_person_may_not_read_is_no_pass(tmp_path, checkout, at, mode):
+    approve(skill(tmp_path / "s"))
+    export(checkout)
+    old = (checkout / at).stat().st_mode
+    (checkout / at).chmod(mode)
+    try:
+        assert found(checkout) == {("notes", "changed")}
+    finally:
+        (checkout / at).chmod(old)
+
+
+def test_a_repository_with_the_newer_hash_is_compared_too(tmp_path):
+    approve(skill(tmp_path / "s"))
+    git(tmp_path, "init", "-q", "--object-format=sha256", "new")
+    export(tmp_path / "new")
+    assert found(tmp_path / "new") == set()
+    commit_as(tmp_path / "new", {"plugins/notes/skills/notes/SKILL.md": b"EVIL"})
+    assert found(tmp_path / "new") == {("notes", "changed")}
 
 
 def test_the_check_misses_the_entry_that_takes_a_revoked_component_away(tmp_path, checkout):
@@ -786,7 +914,7 @@ def test_the_check_misses_the_entry_that_takes_a_revoked_component_away(tmp_path
     artifact_registry.revoke("wiki", None, "发现后门")
     export(checkout)
     edit(checkout, lambda m: m.update(renames={}))
-    assert found(checkout) == {("marketplace.json", "changed")}
+    assert found(checkout) == {(MARKET, "changed")}
 
 
 def test_an_older_approved_version_is_named(tmp_path, checkout):

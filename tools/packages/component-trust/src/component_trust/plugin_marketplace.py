@@ -5,15 +5,16 @@ The format, the forced removal and the managed settings are those of the documen
   https://code.claude.com/docs/en/plugins/marketplace-reference   the fields of the file and of an entry; `metadata` is free for our hashes
   https://code.claude.com/docs/en/plugins/host-marketplace        `forceRemoveDeletedPlugins` and `renames`
   https://code.claude.com/docs/en/plugins/org                     `extraKnownMarketplaces`, `autoUpdate`, and `enabledPlugins` with false
-Nothing here starts git. A person looks at the difference and pushes it."""
+The export does not start git: a person looks at the difference and pushes it. The check asks git for the names in the commit, because a disk that takes two names for one shows only one of them."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-import re
 import stat
+import subprocess
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from human_approval import reviewers
 from inspection_runtime.data_types import printable
@@ -27,6 +28,9 @@ from .component_kinds import SKILL, RegistryError, checked_name
 FILE, PLUGINS = ".claude-plugin/marketplace.json", "plugins"
 # In each folder that we write. The nearest file wins, so no rule elsewhere in the repository, and no setting for line ends on a computer, changes the bytes of a clone
 GUARD, GUARD_TEXT = ".gitattributes", "* -text -eol -ident -filter -working-tree-encoding\n"
+# The only other names in the repository, in exactly this spelling. No client loads them, so their text is not compared
+TOP = ("README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "CODEOWNERS")
+FILE_MODE, PROGRAM_MODE = "100644", "100755"  # as Git writes them
 DOCS = "https://code.claude.com/docs/en/plugins/org 和 https://code.claude.com/docs/en/plugins/host-marketplace（2026-12-27 查阅）"
 # https://code.claude.com/docs/en/plugins/marketplace-reference#reserved-names, read on 2026-12-27
 RESERVED = set("""claude-code-marketplace claude-code-plugins claude-plugins-official anthropic-marketplace anthropic-plugins agent-skills anthropic-agent-skills life-sciences knowledge-work-plugins
@@ -97,27 +101,87 @@ def _folders(checkout: Path) -> list[str]:
     return sorted(p.name for p in (checkout / PLUGINS).iterdir() if p.name != GUARD) if (checkout / PLUGINS).is_dir() else []
 
 
-def _git_reads(checkout: Path) -> list[tuple[str, str]]:
-    """(name, why) for what makes Git run a command, bring other files, or give a clone other bytes than the ones here. The fingerprint of a folder leaves `.git` out, so it cannot see this."""
-    out = []
-    for d in (".claude-plugin", PLUGINS):
-        p = checkout / d / GUARD
-        if p.is_symlink() or not p.is_file() or p.read_bytes() != GUARD_TEXT.encode():
-            out.append((f"{d}/{GUARD}", "缺少或被修改。没有它，Git 会在其他电脑上改变文件内容"))
-        for cur, dirs, files in os.walk(checkout / d):
-            here = Path(cur)
-            out += [((here / n).relative_to(checkout).as_posix(), "Git 会读取它，它能运行命令或改变内容。先删除，再运行 git") for n in sorted(dirs + files) if n.lower().startswith(".git") and here / n != p]
-            dirs[:] = [n for n in dirs if not n.lower().startswith(".git")]
-    for p in sorted(checkout.iterdir()):
-        if p.name.lower() == ".gitmodules":
-            out.append((p.name, "其他电脑会按它下载子模块，内容没有批准。先删除"))
-        elif p.name.lower() in (PLUGINS, ".claude-plugin") and p.name not in (PLUGINS, ".claude-plugin"):
-            out.append((p.name, "大小写不对，在有些电脑上会与正确的目录混在一起。先删除"))
-    return out
+def _wanted(components: list[dict], text: bytes) -> dict[str, tuple[str, bytes | None]]:
+    """Every file that the repository may have: path, mode and bytes. None: any text, and the file may be missing."""
+    want = {FILE: (FILE_MODE, text), **{f"{d}/{GUARD}": (FILE_MODE, GUARD_TEXT.encode()) for d in (".claude-plugin", PLUGINS)}, **{n: (FILE_MODE, None) for n in TOP}}
+    with tempfile.TemporaryDirectory() as d:
+        for c in components:
+            _lay_out(c, Path(d) / c["name"])
+        for p in Path(d).rglob("*"):
+            if p.is_file():
+                want[f"{PLUGINS}/{p.relative_to(d).as_posix()}"] = (PROGRAM_MODE if p.stat().st_mode & 0o100 else FILE_MODE, p.read_bytes())
+    return want
+
+
+def _folders_of(want: dict) -> set[str]:
+    return {p.as_posix() for n in want for p in PurePosixPath(n).parents}
+
+
+def _on_disk(checkout: Path, want: dict) -> set[str]:
+    """The paths that differ from `want`. No link is followed, and nothing is read that is no file or has another size.
+    A folder that should not be here is named and not entered. An empty one too: Git keeps none, so it can be a submodule, which other computers fill."""
+    folders, have = _folders_of(want), {}
+
+    def fits(p: Path, rel: str) -> bool:
+        mode, data = want.get(rel, ("", None))
+        try:
+            st = p.lstat()
+            return stat.S_ISREG(st.st_mode) and mode == (PROGRAM_MODE if st.st_mode & 0o100 else FILE_MODE) and (data is None or st.st_size == len(data) and p.read_bytes() == data)
+        except OSError:  # what cannot be read is no pass
+            return False
+
+    def unreadable(e: OSError) -> None:
+        have[Path(e.filename).relative_to(checkout).as_posix()] = False
+
+    for cur, dirs, files in os.walk(checkout, onerror=unreadable):
+        here, inside = Path(cur), []
+        for n in dirs + files:
+            rel = (here / n).relative_to(checkout).as_posix()
+            if rel == ".git":
+                continue
+            if rel in folders and n in dirs and not os.path.islink(here / n):
+                inside.append(n)
+            else:
+                have[rel] = fits(here / n, rel)
+        dirs[:] = inside
+    return _different(have, want)
+
+
+def _different(have: dict[str, bool], want: dict) -> set[str]:
+    return {n for n, fits in have.items() if not fits} | {n for n, (_, data) in want.items() if data is not None and n not in have}
+
+
+def _git(checkout: Path, *args: str) -> bytes:
+    """Read from the repository only. Its settings come from elsewhere: nothing may be fetched, as they can name a program for that, and no replacement may hide the real objects."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
+        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        return subprocess.run(["git", "--no-pager", f"--git-dir={(checkout / '.git').absolute()}", *args], cwd=checkout, env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=120).stdout
+    except (OSError, subprocess.SubprocessError) as e:
+        raise RegistryError(f"无法从 {checkout} 读取 Git 的提交，不能核对。确认已安装 Git，并且内容已经提交。然后用 git clone 得到一个新目录，再核对") from e
+
+
+def _commit(checkout: Path) -> str:
+    return _git(checkout, "rev-parse", "--verify", "--end-of-options", "HEAD^{commit}").decode().strip()
+
+
+def _in_commit(checkout: Path, commit: str, want: dict) -> set[str]:
+    """The same for what Git gives to other computers. The hash of a file in Git says whether it has the wanted bytes, so nothing has to be written to a disk that merges names."""
+    folders, have = _folders_of(want), {}
+    for line in _git(checkout, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")[:-1]:
+        about, _, raw = line.partition(b"\t")
+        mode, _, oid = about.decode().split(" ")
+        path = os.fsdecode(raw)
+        steps = path.split("/")
+        short = next((p for i in range(1, len(steps)) if (p := "/".join(steps[:i])) not in folders), path)  # the whole folder that should not be there
+        right, data = want.get(path, ("", None))
+        fits = mode == right and (data is None or oid == hashlib.new("sha1" if len(oid) == 40 else "sha256", b"blob %d\0" % len(data) + data).hexdigest())
+        have[short] = fits and short == path and short not in have  # a damaged tree can have a name twice, and then the computers choose
+    return _different(have, want)
 
 
 def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVERYONE) -> dict:
-    """Write what is approved, and remove what the registry has withdrawn. What the registry never knew is not listed, so no client loads it; its files stay for a person to look at."""
+    """Write what is approved, and remove what the registry has withdrawn. What the registry never knew is not listed and not deleted: a person looks at it and takes it away, and until then the check does not pass."""
     who = reviewers.here("导出市场", "security", "reviewer", "admin")
     old = _read(_checked(checkout)) or {}
     there, exports = old.get("name", ""), _exports()
@@ -163,42 +227,7 @@ def export(checkout: Path, name: str = "", owner: str = "", audience: str = EVER
     listed = {str(e.get("name")) if isinstance(e, dict) else str(e) for e in old.get("plugins", [])}
     emit("marketplace_export", "registry", marketplace=name, user=who, audience=audience, components=[f"{c['name']}@{c['version']}" for c in components], withheld=[f"{w['name']}: {w['state']}" for w in withheld])
     return {"name": name, "exported": [f"{c['name']} {c['version']}" for c in components], "removed": sorted((listed | set(replaced)) - live), "withheld": withheld, "never_offered": hidden,
-            "unknown": [n for n in folders if n not in replaced], "git": _git_reads(checkout)}
-
-
-def _below(root: Path) -> set[str]:
-    return {".", *((Path(cur) / n).relative_to(root).as_posix() for cur, dirs, files in os.walk(root) for n in dirs + files)}
-
-
-def _same_thing(a: Path, b: Path) -> bool:
-    """Both are folders, or both are regular files with the same bytes that can both run or not. `a` is ours; of `b`, nothing is followed, and nothing is read that is no file or has another size."""
-    x, y = a.lstat(), b.lstat()
-    if stat.S_ISDIR(x.st_mode) and stat.S_ISDIR(y.st_mode):
-        return True
-    return stat.S_ISREG(x.st_mode) and stat.S_ISREG(y.st_mode) and x.st_size == y.st_size and x.st_mode & 0o100 == y.st_mode & 0o100 and a.read_bytes() == b.read_bytes()
-
-
-def _same_folder(c: dict, there: Path) -> bool:
-    """Exactly what the export writes, thing by thing. No fingerprint: it leaves out what some reader of it did not need.
-    The folders too: Git keeps no empty one, so an empty one can be a submodule, which the other computers fill."""
-    with tempfile.TemporaryDirectory() as d:
-        _lay_out(c, want := Path(d) / "x")
-        names = _below(want)
-        try:
-            return _same_thing(want, there) and names == _below(there) and all(_same_thing(want / n, there / n) for n in names)
-        except OSError:  # it is not there, or cannot be read
-            return False
-
-
-def _other_clone(checkout: Path) -> str:
-    """Why the files here can differ from the ones that Git gives other computers, or "". Without links, Git writes the target into a plain file, and that can be the approved text."""
-    git = checkout / ".git"
-    if not git.is_dir():
-        return ".git 不是目录，不能确认 Git 的设置。用 git clone 得到一个新目录，再核对"
-    text = (git / "config").read_bytes().decode("utf-8", "replace") if (git / "config").exists() else ""
-    if m := re.search(r"^[ \t]*(symlinks|filemode)[ \t]*=[ \t]*\"?(false|no|off|0)\b", text, re.I | re.M):
-        return f"这里的 Git 设置了 {m[1]} = {m[2]}，看不出符号链接或可执行标记，其他电脑可能收到不同的内容。在 macOS 或 Linux 上重新克隆，再核对"
-    return ""
+            "foreign": sorted(_on_disk(checkout, _wanted(components, _text(doc))))}
 
 
 def _same(a, b) -> bool:
@@ -206,8 +235,17 @@ def _same(a, b) -> bool:
     return canonical(a) == canonical(b)
 
 
-def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
-    """Every difference between the checkout and the registry: name, state and why. It looks at the files as they are here, not at what was pushed."""
+def _why(path: str, want: dict, places: list[str]) -> str:
+    spelled = "" if path.isascii() else f"（完整写法 {ascii(path)}）"  # some letters look like others
+    where = "和".join(places)
+    if path in want:
+        return f"{where}缺少它，或内容、类型、可执行标记与应有的不同。重新导出并提交"
+    return f"{where}有它{spelled}，但它不是导出命令写的，也不是 {'、'.join(TOP)}。其他电脑可能把它当作正确的文件，或按它运行命令。请人检查，用 git rm --cached 和删除命令移走"
+
+
+def compare(checkout: Path, audience: str = EVERYONE, commit: str = "") -> list[dict]:
+    """Every difference between the registry and the checkout, both its commit and its files: name, state and why. It does not see what was pushed.
+    This says what is allowed. Computers disagree about which names are the same, so no list of dangerous names is ever complete."""
     if (doc := _read(_checked(checkout))) is None:
         raise RegistryError(f"{checkout} 中没有 {FILE}，没有内容可以核对")
     components, withheld = artifact_registry.approved(audience)
@@ -217,7 +255,7 @@ def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
     add = lambda name, state, why: out.append({"name": name, "state": state, "why": why})
     export = _exports().get((doc["name"], audience), {"owner": "", "offered": set()})
     if not export["owner"]:
-        add("marketplace.json", "changed", f"登记库没有为 {audience} 导出过名称是 {printable(doc['name'])} 的市场")
+        add(FILE, "changed", f"登记库没有为 {audience} 导出过名称是 {printable(doc['name'])} 的市场")
     want = _document(doc["name"], export["owner"], components, _offered(withheld, export["offered"]))
     fields = sorted(k for k in (doc.keys() | want.keys()) - {"plugins", "renames"} if not _same(doc.get(k), want.get(k)) and (k != "owner" or export["owner"]))
     listed = {e["name"] for e in doc["plugins"] if isinstance(e, dict) and isinstance(e.get("name"), str)}
@@ -225,12 +263,8 @@ def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
     if not isinstance(moved, dict) or any(v is not None for v in moved.values()) or moved.keys() != want["renames"].keys() - listed:
         fields.append("renames")
     if fields:
-        add("marketplace.json", "changed", f"字段与导出的不同：{'、'.join(map(printable, fields))}")
-    for n, why in _git_reads(checkout):
-        add(n, "changed", why)
-    if why := _other_clone(checkout):
-        add(".git", "unchecked", why)
-    seen: set[str] = set()
+        add(FILE, "changed", f"字段与导出的不同：{'、'.join(map(printable, fields))}")
+    seen: set[str] = set()  # the names that the file lists
     for e in doc["plugins"]:
         name = e["name"] if isinstance(e, dict) and isinstance(e.get("name"), str) else ""
         if name in seen:
@@ -242,17 +276,26 @@ def compare(checkout: Path, audience: str = EVERYONE) -> list[dict]:
         elif not _same(e, _entry(c)):
             other = sorted(k for k in e.keys() | _entry(c).keys() if not _same(e.get(k), _entry(c).get(k)))
             add(name, "changed", f"当前批准的是 {c['version']}，条目不同的字段：{'、'.join(map(printable, other))}")
-        elif not _same_folder(c, checkout / PLUGINS / name):
-            add(name, "changed", f"文件与批准的 {c['version']} 不同")
         seen.add(name)
+    seen.discard("")
     for n in good.keys() - seen:
         add(n, "missing", "已批准，还没有导出")
-    for n in _folders(checkout):
-        if n not in seen:
-            add(n, "unlisted", f"在 {PLUGINS}/ 中，但市场文件没有列出它")
+    raw = (checkout / FILE).read_bytes()
+    want_files = _wanted([good[n] for n in sorted(good.keys() & seen)], raw)  # the text of the market file itself is judged here, so the commit only has to have the same
+    wrong = {"提交中": _in_commit(checkout, commit or _commit(checkout), want_files), "目录中": _on_disk(checkout, want_files)}
+    named, parts = {f["name"] for f in out}, {}
+    for path in sorted(set().union(*wrong.values())):
+        folder, _, rest = path.partition("/")
+        if folder == PLUGINS and (name := rest.split("/")[0]) in seen:
+            parts.setdefault(name, []).append(path)
+        else:
+            add(path, "changed", _why(path, want_files, [where for where, paths in wrong.items() if path in paths]))
+    for name in parts.keys() - named:
+        where = "和".join(w for w, paths in wrong.items() if paths & set(parts[name]))
+        add(name, "changed", f"{where}的文件与批准的 {good[name]['version']} 不同：{'、'.join(parts[name][:3])}{' 等' if len(parts[name]) > 3 else ''}")
     # The export is the only writer, so another text means that somebody else wrote, also when the values are the same. The order of the entries counts when nothing else explains it
-    if not fields and ((raw := (checkout / FILE).read_bytes()) != _text(doc) or not out and raw != _text(want)):
-        add("marketplace.json", "changed", "内容的写法与导出的不同，不是由导出命令写的。请人查看 Git 中的改动，再重新导出")
+    if not fields and (raw != _text(doc) or not out and raw != _text(want)):
+        add(FILE, "changed", "内容的写法与导出的不同，不是由导出命令写的。请人查看 Git 中的改动，再重新导出")
     return sorted(out, key=lambda p: (p["name"], p["state"]))
 
 
@@ -270,10 +313,12 @@ def _show(r: dict, checkout: Path) -> None:
         print(f"没有导出 {w['name']} {w['version']}：{printable(w['why'])}")
     if r["never_offered"]:
         print(f"另有 {r['never_offered']} 个已撤销或过期的组件从未进入这个市场，这里不写名称。用 component-trust registry list 查看")
-    if r["unknown"]:
-        print(f"登记库不认识的目录，没有列入市场，也没有删除，请人处理：{'、'.join(map(printable, r['unknown']))}")
-    for n, why in r["git"]:
-        print(f"⛔ {printable(n)}：{why}")
+    if r["foreign"]:
+        print("⛔ 下面的内容不应在市场仓库中，没有列入市场，也没有删除。请人检查并移走，再运行 git，因为 Git 可能按其中的文件运行命令：")
+    for n in r["foreign"]:
+        print(f"  {printable(n)}{'' if n.isascii() else f'（完整写法 {ascii(n)}）'}")
+    if r["foreign"]:
+        print(f"除了导出的文件，仓库最上层只能有：{'、'.join(TOP)}")
     print("没有提交，也没有推送。推送以后，其他电脑才能收到。下一步，在这个目录中：")
     print("  1. claude plugin validate .\n  2. git rm -r --cached --quiet --ignore-unmatch .claude-plugin plugins（只清除 Git 的旧记录，不删除文件。留下的子模块记录会让 Git 漏掉新文件）\n"
           "  3. git add --all --force .claude-plugin plugins（--force：忽略规则不能漏掉已批准的文件）\n  4. git diff --cached，核对后提交并推送\n"
@@ -304,10 +349,11 @@ def arguments(p) -> None:
             reviewers.login_as(a.by)
             r = export(a.checkout, a.name, a.owner, a.audience)
             _show(r, a.checkout)
-            return 2 if r["git"] or any(w["state"] in ("changed", "refused") for w in r["withheld"]) else 1 if r["unknown"] else 0
-        found = compare(a.checkout, a.audience)
+            return 2 if r["foreign"] or any(w["state"] in ("changed", "refused") for w in r["withheld"]) else 0
+        commit = _commit(_checked(a.checkout))
+        found = compare(a.checkout, a.audience, commit)
         for f in found:
-            print(f"{'🟡' if f['state'] in ('missing', 'unlisted') else '⛔'} {printable(f['name'])}：{printable(f['why'], 300)}")
-        print(f"有 {len(found)} 处与登记库不同" if found else "与登记库一致。只核对了这个目录中的文件，没有核对已推送的内容和各台电脑。推送后重新克隆，再核对一次")
-        return 0 if not found else 1 if all(f["state"] in ("missing", "unlisted") for f in found) else 2
+            print(f"{'🟡' if f['state'] == 'missing' else '⛔'} {printable(f['name'])}：{printable(f['why'], 300)}")
+        print(f"有 {len(found)} 处与登记库不同" if found else f"与登记库一致。核对了提交 {commit[:12]} 和这个目录中的文件，没有核对其他分支、已推送的内容和各台电脑。推送后重新克隆，再核对一次")
+        return 0 if not found else 1 if all(f["state"] == "missing" for f in found) else 2
     p.set_defaults(fn=run)
