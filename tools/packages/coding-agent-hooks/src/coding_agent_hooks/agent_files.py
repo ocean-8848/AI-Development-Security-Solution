@@ -47,7 +47,7 @@ def fold(text: str) -> str:
 
 
 def state_dirs() -> list[str]:
-    """The adss state directory as configured (ADSS_HOME) and its real path, folded."""
+    """The state directory as configured (ADSS_HOME) and its real path, folded."""
     raw = os.environ.get("ADSS_HOME") or str(Path.home() / ".adss")
     out = {os.path.normpath(raw), os.path.realpath(raw)}
     return [fold(d) for d in out]
