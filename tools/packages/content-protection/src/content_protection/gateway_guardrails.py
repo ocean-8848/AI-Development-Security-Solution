@@ -18,7 +18,7 @@ from conversation_records.gateway_log_import import from_messages
 from inspection_runtime.state_store import emit
 from security_policies import generated_code_inspection, tool_call_intent
 from security_policies.content_inspection import check, local_hosts
-from security_policies.redaction import redact_sensitive
+from security_policies.redaction import PII, redact_sensitive
 from security_policies.text_security import normalise
 
 from .content_guard import service_token
@@ -27,6 +27,7 @@ MAX_BODY = 20_000_000  # bytes. LiteLLM sends the images of a conversation too
 MAX_TEXT = 1_500_000  # characters in one call. The checks need 2 to 4 seconds for each million
 MAX_QUICK = 300_000  # characters. Higress waits 2 seconds and then lets the content pass, so a text that takes longer is refused
 MAX_PIECES = 50_000  # different texts in one whole request. Each costs a check, however short it is: 100,000 need 2.6 seconds
+MAX_USER_ID = 1_000  # characters. Claude Code sends about 200. A longer one gets no exception for its random IDs, so the work for it stays small
 MAX_PARALLEL = 8
 WAIT = 1.0  # seconds that a call waits for a free place
 
@@ -221,10 +222,23 @@ def _where(x, text: str) -> str | None:
 _MACHINE_ID = re.compile(r"(?<![0-9A-Za-z])(?:[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![0-9A-Za-z])")
 
 
-def _without_id_digits(user_id: str) -> str:
+def _only_id_digits(text: str, level: str) -> bool:
+    """Is the bank card in this text nothing but digits of such an ID? Every other pattern sees the text as it is, and a card beside an ID or an ID of digits alone still counts."""
+    masked = _MACHINE_ID.sub(lambda m: re.sub(r"\d", "a", m[0]) if re.search("[a-f]", m[0]) else m[0], text)
+    return not any(redact_sensitive(v, level)[1] for v in (masked, normalise(masked))) and not any(
+        redact_sensitive(v, "L5")[1] or any(ok is None or ok(m[0]) for name, at, p, ok in PII if name != "bank_card" and at >= level for m in p.finditer(v))
+        for v in (text, normalise(text)))  # L5: secrets only
+
+
+def _excused(body: dict, headers: list, level: str) -> set[str]:
     """Claude Code sends a random device ID and UUIDs in metadata.user_id. For 1 person in 2,000 the digits look like a bank card, and that person was refused at every request.
-    So the digits of such an ID become letters before the check, and only in this field. An ID of digits alone, or one that is an encoded secret, stays as it is."""
-    return _MACHINE_ID.sub(lambda m: re.sub(r"\d", "a", m[0]) if re.search("[a-f]", m[0]) and not redact_sensitive(m[0], "L5")[1] else m[0], user_id)  # L5: secrets only
+    These are the texts of that field where only this is wrong. A text that also stands in another field is not among them."""
+    meta = body.get("metadata")
+    user_id = meta.get("user_id") if isinstance(meta, dict) else None
+    if not isinstance(user_id, str) or len(user_id) > MAX_USER_ID:
+        return set()
+    others = _everything(body | {"metadata": {k: v for k, v in meta.items() if k != "user_id"}}) + [h[1] for h in headers]
+    return {t for t in set(_everything(user_id)).difference(others) if _only_id_digits(t, level)}
 
 
 def _taken(blocks, *kinds: str) -> list[str]:
@@ -265,14 +279,18 @@ def litellm_body(rules: Rules, b: dict) -> tuple[dict, list[str]]:
     for m in messages:
         inner = ("tool_result",) if path == "/v1/messages" and m["role"] != "system" else ()
         shown += [m.pop("content")] if isinstance(m.get("content"), str) else _taken(m.get("content"), *inner)
-    if isinstance(body.get("metadata"), dict) and isinstance(body["metadata"].get("user_id"), str):
-        body["metadata"]["user_id"] = _without_id_digits(body["metadata"]["user_id"])
     rest, shown = list(dict.fromkeys(_everything(body) + [h[1] for h in headers])), list(dict.fromkeys(shown))
     if len(rest) + len(shown) > MAX_PIECES:
         raise No(f"ADSS：请求中不同的文字太多（超过 {MAX_PIECES} 段），无法检查，所以没有发出")
     new, names = of_request(rules, rest)
-    if new != rest:
-        field = _where(body, next(a for a, b in zip(rest, new) if a != b))
+    # After the check, not before it: the size limit comes first, and the check sees every text as it was sent
+    changed = [a for a, b in zip(rest, new) if a != b]
+    if changed and (excused := _excused(body, headers, rules.min_level).intersection(changed)):
+        changed = [t for t in changed if t not in excused]
+        for h in (h for t in excused for h in check(t, "input", min_level=rules.min_level).hits if h["name"] == "bank_card"):
+            names.remove(h["name"])
+    if changed:
+        field = _where(body, changed[0])
         raise No(f"ADSS：消息文字以外的位置有敏感数据（{_hits(names)}），例如{f'字段 {field}' if field else '请求头或字段名称'}。这里不能替换，所以没有发出")
     # Checked again although LiteLLM shows them: if a later version stops doing it, an instruction is still found. It replaces the secrets.
     for t in _flat(shown):
