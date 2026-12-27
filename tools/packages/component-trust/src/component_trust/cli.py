@@ -9,7 +9,8 @@ COMMANDS = {
     "verdicts": ("verdict_exchange", "K03 把结论导出成签名文件，或导入另一台电脑的结论（只会变严）"),
     "package-proxy-rules": ("package_proxy_rules", "K03 把禁用的 npm 包写成包代理（Verdaccio）的规则"),
     "scan-model": ("model_file_scan", "K03 模型文件检查（pickle、safetensors、Keras、GGUF）"),
-    "registry": ("artifact_registry", "K04 内部组件仓库（Skill 市场）"),
+    "registry": ("artifact_registry", "K04 内部组件仓库：Skill、插件和 MCP Server"),
+    "marketplace": ("plugin_marketplace", "K04 把已批准的组件写入公司的 Git 检出目录，供 Claude Code 当作市场读取；并核对"),
 }
 
 

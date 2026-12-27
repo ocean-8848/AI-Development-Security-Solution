@@ -4,7 +4,7 @@ import pytest
 
 from action_verification import budget_ledger, out_of_band
 from ai_asset_registry import asset_intake
-from component_trust import artifact_registry, imported_verdicts, package_check, verdict_exchange
+from component_trust import artifact_registry, imported_verdicts, package_check, plugin_marketplace, verdict_exchange
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
@@ -147,7 +147,7 @@ OTHERS = {
     "tool-gateway policy reject": "without approval rules anybody refuses a call; with them see packages/tool-gateway/tests/test_approval_page.py",
     "tool-gateway platform-decisions session": "a number for a new conversation, for a user that the platform knows; it gives no right",
     # A name must be logged in; without one the function asks who is here. The tests are below
-    **{x: "reviewers.here()" for x in ("component-trust registry install", "development-review merge-request setup", "endpoint-inventory assign")},
+    **{x: "reviewers.here()" for x in ("component-trust registry install", "component-trust marketplace export", "development-review merge-request setup", "endpoint-inventory assign")},
     **{f"component-trust registry {x}": "the component must exist first, see below" for x in ("publish", "renew")},
     "content-protection content-policy check": "tries the policy as it would be for this person, and changes nothing",
     "development-review changes": "development-review has its own tests",
@@ -201,7 +201,7 @@ STARTS = {
     "registry submit": lambda: artifact_registry.submit(TOOLS / "x", "1.0.0", "sec"), "registry publish": lambda: artifact_registry.publish("x", "1.0.0", "sec"),
     "registry install": lambda: artifact_registry.install("x", None, "claude", TOOLS / "x"), "registry install by": lambda: artifact_registry.install("x", None, "claude", TOOLS / "x", user="sec"),
     "registry renew": lambda: artifact_registry.renew("x", "sec"), "registry rollback": lambda: artifact_registry.rollback("x", "x", "sec"), "registry transfer": lambda: artifact_registry.transfer("x", "ann", "sec"),
-    "package accept": lambda: package_check.accept("npm", "x", None, "sec", 1), "package refuse": lambda: package_check.refuse("npm", "x", None, "x", "sec"),
+    "marketplace export": lambda: plugin_marketplace.export(TOOLS / "x", "x", "x"), "package accept": lambda: package_check.accept("npm", "x", None, "sec", 1), "package refuse": lambda: package_check.refuse("npm", "x", None, "x", "sec"),
     "code judge": lambda: code_audit.judge("x", "sec", True, "x"), "code accept-gaps": lambda: code_audit.accept_gaps("x", "sec", "x"), "code sign": lambda: code_audit.sign("x", "sec"),
     "merge-request setup": lambda: gitlab_adapter.setup(None, ["1"], HOOK, SECRET, apply=True), "merge-request undo": lambda: gitlab_adapter.undo(None, ["1"], HOOK),
     "enroll": lambda: device_registry.enroll("x", "x", "https://x", TOOLS / "x", "adm"), "expected-devices": lambda: device_registry.replace({"x": "x"}, "adm"),

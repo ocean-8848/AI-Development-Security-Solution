@@ -99,7 +99,8 @@ ELSEWHERE = {
                      "configuration_checks.runtime_assessment.in_sandbox", "execution_isolation.disposable_sandbox._canaries", "execution_isolation.disposable_sandbox._delete", "execution_isolation.disposable_sandbox._run"), "a temporary folder"),
     "execution_isolation.disposable_sandbox._read": "reads a file, and does not follow a link", "execution_isolation.disposable_sandbox._wait": "asks how much room the disk has",
     "credential_proxy.proxy_service.listen": "removes the old socket at the place that the person named",
-    "component_trust.artifact_registry.pack": "an archive in memory", "component_trust.artifact_registry.unpack": "a temporary folder beside the place of the component",
+    "component_trust.artifact_registry.pack": "an archive in memory", "component_trust.artifact_registry._add": "the same archive", "component_trust.artifact_registry.unpack": "a temporary folder beside the place of the component",
+    "component_trust.plugin_marketplace.export": "the checkout that the person named, and a temporary folder in it",
     "component_trust.artifact_registry._place": "the folder of the client", "component_trust.quarantined_install.install_skill": "the folder of the client",
     **{f"endpoint_inventory.endpoint_collector.{x}": "the folder of the collector: it runs alone on a device, without this product" for x in ("enroll", "note")},
     # no file at all, the words only look like it
