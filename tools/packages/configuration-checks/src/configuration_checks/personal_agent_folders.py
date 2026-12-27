@@ -9,8 +9,9 @@ import re
 # Folders of the system and the folders that hold the home directories. /private, /System/Volumes/Data, /Volumes/Macintosh HD (macOS) and /mnt/c (Windows below Linux) are only another way to write the root.
 SYSTEM = {"", "users", "home", "root", "etc", "var", "private", "system", "library", "usr", "opt", "volumes", "mnt", "media", "tmp", "proc", "sys", "dev", "boot", "run", "bin", "sbin", "lib", "applications",
           "windows", "program files", "program files (x86)", "programdata", "var/root", "var/home", "export", "export/home", "var/lib"}
-# Here every folder inside counts too: programs, settings and jobs of the system lie in it, and what an agent writes there can run later. Not /opt, /srv and /var/lib/x, where services have folders of their own
-INSIDE = re.compile(r"/(etc|proc|sys|dev|run|boot|usr|bin|sbin|lib|lib64|system|library|applications|opt/homebrew|var/(run|spool)|windows|program files( \(x86\))?|programdata)(/|$)")
+# Here every folder inside counts too: programs, settings and jobs of the system lie in it, and what an agent writes there can run later. Below /var these are the jobs (at, cron, spool), the databases, logs and mail of the system.
+# Not /opt, /srv and /var/lib/x, where services have folders of their own
+INSIDE = re.compile(r"/(etc|proc|sys|dev|run|boot|usr|bin|sbin|lib|lib32|libx32|lib64|snap|system|library|applications|opt/homebrew|var/(run|spool|at|cron|db|log|mail)|windows|program files( \(x86\))?|programdata)(/|$)")
 ROOT = re.compile(r"(/(private(?=/(etc|var|tmp)(/|$))|volumes/macintosh hd(?=/|$)|system/volumes/data(?=/|$)|mnt/[a-z](?=/|$)))+")
 A_HOME = re.compile(r"/(?:users|home|var/home|export/home)/[^/]+|/(?:var/)?root")
 OF_OPENCLAW = re.compile(r"/\.openclaw[^/]*(?!/workspace|/sandboxes)(/|$)")  # its own folder, wherever it lies, but not the places in it where OpenClaw puts the work of an agent

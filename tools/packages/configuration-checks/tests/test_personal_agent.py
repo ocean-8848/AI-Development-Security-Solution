@@ -141,7 +141,8 @@ def test_another_value_of_a_judged_setting_goes_to_a_person(tmp_path, name, valu
 
 # The names that do not make a file fail. A name that is added here must be harmless for the five subjects, so it is written out as well
 PASSED_OVER = {
-    "": "$schema meta wizard telemetry ui auth messages repositoryBranchPrefix worktreeAcceleration worktreeMaxCount update",
+    "": "$schema meta wizard telemetry ui auth repositoryBranchPrefix worktreeAcceleration worktreeMaxCount update",
+    "messages": "modelFallbackNotices visibleReplies providerErrorDetails responsePrefix usageTemplate responseUsage groupChat queue inbound ackReaction ackReactionScope statusReactions",
     "tts": "auto enabled mode provider persona summaryModel modelOverrides maxTextLength timeoutMs",
     "logging": "level consoleLevel consoleStyle",
     "env.vars": "*_API_KEY",
@@ -204,6 +205,7 @@ CODEX = {"providers": {"x": {"models": [{"id": "m", "agentRuntime": {"id": "clau
 
 
 @pytest.mark.parametrize("name,value", [
+    ("messages.tts", SPEECH), ("messages.tts", {"auto": "always"}),  # the old place of `tts`: OpenClaw moves it to the new one
     ("tts", SPEECH), ("tts", {"personas": {"p": SPEECH}}), ("agents.defaults.tts", SPEECH), ("agents.entries.a.tts", SPEECH), ("tools.sandbox", {"tools": {"alsoAllow": ["gateway", "nodes"], "deny": []}}),
     ("agents.entries.a.tools.sandbox", {"tools": {"deny": []}}), ("models", CODEX), ("models.providers.x.agentRuntime", {"id": "codex"}), ("models.providers.x.localService", {"command": "x"}),
     ("session.groupScope", "main"), ("bindings", [{"agentId": "a", "session": {"groupScope": "main"}}]), ("channels.telegram.capabilities", {"inlineButtons": "all"}), ("channels.telegram.capabilities", ["inlineButtons"]),
@@ -223,7 +225,7 @@ def test_a_setting_that_can_open_something_goes_to_a_person(tmp_path, name, valu
 
 def test_the_harmless_parts_of_the_same_settings_pass(tmp_path):
     speech = {"auto": "always", "provider": "openai", "persona": "a", "timeoutMs": 3000}
-    assert config(tmp_path, SAFE | {"tts": speech, "agents": {"defaults": {"tts": speech}}, "session": {"groupScope": "per-group"}, "bindings": [{"agentId": "a", "session": {"dmScope": "per-peer"}}],
+    assert config(tmp_path, SAFE | {"tts": speech, "messages": {"ackReaction": "x", "queue": {"mode": "steer"}}, "agents": {"defaults": {"tts": speech}}, "session": {"groupScope": "per-group"}, "bindings": [{"agentId": "a", "session": {"dmScope": "per-peer"}}],
                                     "channels": {"telegram": {"capabilities": {"inlineButtons": "allowlist"}}, "signal": {"capabilities": []}},
                                     "models": {"providers": {"x": {"models": [{"id": "m", "name": "M", "contextWindow": 1000, "cost": {"input": 1}}]}}}}) == []
 
@@ -239,14 +241,18 @@ def test_the_list_says_where_a_rule_does_not_look(capsys):
 @pytest.mark.parametrize("folder", [
     "~", "~/", " ~ ", "\ufeff~", "~/.", "~/x/..", "$HOME", "${HOME}", "${HOME}/", "/", "//", "/Users", "/home", "/Users/kim", "/users/kim/", "/home/kim", "/home/kim/work/..", "/root", "/var/root", "/etc", "/etc/ssh", "/mnt/c/Users/kim",
     "/System/Volumes/Data/Users/kim", "/usr/bin", "/usr/local", "/usr/local/bin/x", "/opt/homebrew", "/opt/homebrew/bin", "/Library/LaunchDaemons", "/System/Library", "/Applications/A.app", "/var/lib", "/var/spool/cron", "/boot/efi", "/private/etc/ssh",
-    "/Volumes/Macintosh HD", "/Volumes/Macintosh HD/Users/kim", "/Volumes/Macintosh HD/System/Volumes/Data/Users/kim", "/mnt/c/Windows/System32", "C:\\Windows\\System32", "C:\\Program Files\\x", "C:\\ProgramData\\x", "C:\\Users\\kim\\AppData\\Roaming", "C:\\", "C:\\Users\\kim", "c:/Users/kim/", "~\\", "~/.openclaw", "~/.openclaw/", "~/.openclaw/agents", "~/.openclaw-work", "/srv/.openclaw", "/home/kim/.ssh", "~/Library", "~/.openclaw/workspace/.."])
+    "/Volumes/Macintosh HD", "/Volumes/Macintosh HD/Users/kim", "/Volumes/Macintosh HD/System/Volumes/Data/Users/kim", "/mnt/c/Windows/System32", "C:\\Windows\\System32", "C:\\Program Files\\x", "C:\\ProgramData\\x", "C:\\Users\\kim\\AppData\\Roaming", "C:\\", "C:\\Users\\kim", "c:/Users/kim/", "~\\", "~/.openclaw", "~/.openclaw/", "~/.openclaw/agents", "~/.openclaw-work", "/srv/.openclaw", "/home/kim/.ssh", "~/Library", "~/.openclaw/workspace/..",
+    # one path for each name in INSIDE, below the folder itself, because SYSTEM finds some of the folders themselves
+    "/etc/x", "/proc/1", "/sys/x", "/dev/shm", "/run/x", "/boot/x", "/usr/x", "/bin/x", "/sbin/x", "/lib/x", "/lib32", "/lib32/x", "/libx32/x", "/lib64/x", "/snap", "/snap/x", "/System/x", "/Library/x", "/Applications/x", "/opt/homebrew/x",
+    "/var/run/x", "/var/spool/x", "/var/at/tabs", "/private/var/at/tabs", "/var/cron/tabs", "/var/db", "/var/db/x", "/var/log", "/var/log/x", "/var/mail", "/var/mail/kim",
+    "/mnt/c/Windows/x", "/mnt/c/Program Files/x", "C:\\Program Files (x86)\\x", "/mnt/c/ProgramData/x"])
 def test_a_folder_that_holds_more_than_the_work_of_the_agent_is_found(tmp_path, folder):
     for d in (SAFE | {"agents": {"defaults": {"workspace": folder}}}, entry(workspace=folder), entry(cwd=folder), SAFE | {"agents": {"list": [{"id": "a", "workspace": folder}]}},
               SAFE | {"agents": {"defaults": {"sandbox": {"mode": "all", "workspaceAccess": "rw", "workspaceRoot": folder}}}}, SAFE | {"tools": {"deny": ["exec"]}, "agents": {"defaults": {"workspace": folder}}}):
         assert [(x.rule, x.severity) for x in config(tmp_path, d)] == [("O014", MED)]
 
 
-@pytest.mark.parametrize("folder", ["~/.openclaw/workspace", "~/.openclaw/workspace-family", "~/.openclaw-work/workspace", "~/.openclaw/sandboxes", "~/work", "/Users/kim/work", "/home/node/clawd", "/workspace", "/data/agent", "/srv/openclaw", "/rootfs/x", "/opt/openclaw", "/var/lib/openclaw", "/usrdata/x", "/Volumes/Data/work", "/Volumes/Macintosh HD/Users/kim/work", "/home/kim/usr/bin", "C:\\work", "/mnt/c/work", "", " "])
+@pytest.mark.parametrize("folder", ["~/.openclaw/workspace", "~/.openclaw/workspace-family", "~/.openclaw-work/workspace", "~/.openclaw/sandboxes", "~/work", "/Users/kim/work", "/home/node/clawd", "/workspace", "/data/agent", "/srv/openclaw", "/rootfs/x", "/opt/openclaw", "/var/lib/openclaw", "/usrdata/x", "/var/www/agent", "/var/logs/x", "/var/database/x", "/snapshots/x", "/Volumes/Data/work", "/Volumes/Macintosh HD/Users/kim/work", "/home/kim/usr/bin", "C:\\work", "/mnt/c/work", "", " "])
 def test_a_folder_of_its_own_passes(tmp_path, folder):
     assert config(tmp_path, SAFE | {"agents": {"defaults": {"workspace": folder, "cwd": folder}, "entries": {"a": {"workspace": folder, "sandbox": {"workspaceRoot": folder}}}}}) == []
 

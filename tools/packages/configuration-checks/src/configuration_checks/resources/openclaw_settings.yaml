@@ -97,8 +97,10 @@ shared:
 
 settings:
   _judged: [$include, accessGroups]
-  _: [$schema, meta, wizard, telemetry, ui, auth, messages, repositoryBranchPrefix, worktreeAcceleration, worktreeMaxCount, update]
+  _: [$schema, meta, wizard, telemetry, ui, auth, repositoryBranchPrefix, worktreeAcceleration, worktreeMaxCount, update]
   tts: *speech
+  # Not here: `tts`. It is the old place of the speech settings, `openclaw doctor --fix` moves them to `tts` above, and they can name a command
+  messages: {_: [modelFallbackNotices, visibleReplies, providerErrorDetails, responsePrefix, usageTemplate, responseUsage, groupChat, queue, inbound, ackReaction, ackReactionScope, statusReactions]}
   logging: {_: [level, consoleLevel, consoleStyle]}  # others can write what people said, or credentials, to a file
   env: {vars: {"*_API_KEY": any}, shellEnv: {enabled: [false], timeoutMs: any}}  # a variable can change how OpenClaw itself runs
   models:
