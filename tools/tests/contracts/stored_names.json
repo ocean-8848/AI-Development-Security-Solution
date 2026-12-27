@@ -31,6 +31,11 @@
   "decision_basis(decision TEXT PRIMARY KEY, provider TEXT, thresholds TEXT, effective REAL)",
   "decision_knowledge(decision TEXT, doc TEXT, version TEXT, PRIMARY KEY(decision, doc, version))",
   "decisions(id TEXT PRIMARY KEY, scenario TEXT, at REAL, subject TEXT, input TEXT, input_sha TEXT, evidence TEXT, model TEXT, prompt TEXT, ai_result TEXT, confidence REAL, route TEXT, reasons TEXT,\n final TEXT, state TEXT, seeded TEXT, seen REAL)",
+  "decoy_contacts(event_id TEXT PRIMARY KEY, decoy TEXT, credential TEXT, step TEXT, visitor TEXT, day TEXT, level TEXT, at REAL)",
+  "decoy_counts(decoy TEXT, hour TEXT, step TEXT, count INTEGER, others INTEGER, sources TEXT, PRIMARY KEY(decoy, hour, step))",
+  "decoy_credentials(id TEXT PRIMARY KEY, kind TEXT, hash TEXT, fingerprint TEXT, place TEXT, purpose TEXT, owner TEXT, decoy TEXT, until TEXT,\n state TEXT, person TEXT, at REAL)",
+  "decoy_sessions(decoy TEXT, id TEXT, source TEXT, first REAL, last REAL, requests INTEGER, bytes_sent INTEGER, steps TEXT, list_pages INTEGER, moves INTEGER,\n level INTEGER, known_client TEXT, PRIMARY KEY(decoy, id))",
+  "decoy_sites(name TEXT PRIMARY KEY, probe_path TEXT, person TEXT, at REAL)",
   "drill_people(drill TEXT, person TEXT, reported REAL, fell REAL, PRIMARY KEY(drill, person))",
   "drills(id TEXT PRIMARY KEY, template TEXT, at REAL)",
   "edm(hash BLOB, dataset TEXT, field TEXT, row INTEGER, level TEXT, PRIMARY KEY(hash, dataset, field, row)) WITHOUT ROWID",
@@ -321,6 +326,22 @@
   [
    "decision_reviewed",
    "decision"
+  ],
+  [
+   "decoy_bundled",
+   "decoys"
+  ],
+  [
+   "decoy_contact",
+   "decoys"
+  ],
+  [
+   "decoy_credential_issued",
+   "decoys"
+  ],
+  [
+   "decoy_credential_withdrawn",
+   "decoys"
   ],
   [
    "dlp_registered",
@@ -1145,7 +1166,8 @@
   "x-adss-device",
   "x-adss-session",
   "x-adss-task",
-  "x-adss-trust"
+  "x-adss-trust",
+  "~/.adss"
  ],
  "first lines of generated files": [
   "由 adss baseline 生成",

@@ -1,0 +1,4 @@
+*
+!packages/intrusion-decoys/src/intrusion_decoys/decoy_service.py
+!packages/intrusion-decoys/src/intrusion_decoys/decoy_pages.py
+!packages/intrusion-decoys/src/intrusion_decoys/credential_marks.py

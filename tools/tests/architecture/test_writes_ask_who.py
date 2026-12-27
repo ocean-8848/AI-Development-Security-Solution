@@ -75,6 +75,7 @@ NO_DECISION = {
     **{f"incident_response.{x}": "an alert or a suggestion" for x in ("alert_triage.replay", "alert_triage.run", "alert_triage.sample", "event_detection.run", "event_detection.reopen", "violation_cases.run")},
     "incident_response.containment._snapshot": "a copy of the entries of the log for a case that a person opened",
     "incident_response.event_detection.auto_close": "only for rules that set_level() allowed", "inspection_runtime.result_outlet.keep": "a result", "inspection_runtime.result_outlet.send": "a result",
+    "intrusion_decoys.contact_alerts.collect": "what a decoy counted; the login was asked for when the decoy was made", "intrusion_decoys.contact_events.record": "what a decoy counted, or a use of a decoy credential in a log",
     "inspection_runtime.state_store.Audit.verify": "how far the audit log went at a good verification",
     "inspection_runtime.state_store.db": "the transaction itself", "inspection_runtime.state_files.update": "the way for files itself",
     "tool_gateway.call_gateway.import_old_state": "an older version", "model_gateway.model_routing.handle": "a call",
@@ -93,7 +94,8 @@ ELSEWHERE = {
     # a file that the person named on the command line
     **dict.fromkeys(("agent_assessment.safety_regression.arguments", "component_trust.package_proxy_rules.save", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
                      "development_review.coding_standard.arguments", "development_review.coding_standard.sync", "development_review.design_review.arguments", "development_review.merge_request_audit.write",
-                     "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill"), "an output that was asked for"),
+                     "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill",
+                     "intrusion_decoys.decoy_bundle._write_private", "intrusion_decoys.decoy_credentials.run"), "an output that was asked for"),
     "inspection_runtime.result_outlet._to_file": "the file in the configuration of the administrator",
     # a folder that is thrown away afterwards
     **dict.fromkeys(("agent_assessment.external_agent_review.decoy", "agent_assessment.external_agent_review.trial", "component_trust.package_fetch._unpack", "component_trust.quarantined_install._checkout",
@@ -104,8 +106,10 @@ ELSEWHERE = {
     "component_trust.plugin_marketplace.export": "the checkout that the person named, and a temporary folder in it",
     "component_trust.artifact_registry._place": "the folder of the client", "component_trust.quarantined_install.install_skill": "the folder of the client",
     **{f"endpoint_inventory.endpoint_collector.{x}": "the folder of the collector: it runs alone on a device, without this product" for x in ("enroll", "note")},
+    **{f"intrusion_decoys.decoy_service.{x}": "the event folder of the decoy: it runs alone, without this product" for x in ("Counts.write", "Decoy._end", "Decoy.tick")},
     # no file at all, the words only look like it
     "component_trust.model_file_scan.archive": "reads a part of an archive", "content_protection.data_classification.office_text": "reads a part of an archive", "endpoint_inventory.endpoint_collector.post": "opens an address",
+    "intrusion_decoys.decoy_probe.probe": "opens an address",
     "model_gateway.model_routing._inspect": "replace() of the pseudonyms",
     "nonhuman_identity.gateway_login._open_browser": "opens the browser of the person",
 }

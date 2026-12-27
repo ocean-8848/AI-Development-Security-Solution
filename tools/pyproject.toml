@@ -20,6 +20,7 @@ dependencies = [
     "endpoint-inventory",
     "execution-isolation",
     "incident-response",
+    "intrusion-decoys",
     "model-gateway",
     "nonhuman-identity",
     "phishing-response",
@@ -59,6 +60,7 @@ development-review = { workspace = true }
 endpoint-inventory = { workspace = true }
 execution-isolation = { workspace = true }
 incident-response = { workspace = true }
+intrusion-decoys = { workspace = true }
 model-gateway = { workspace = true }
 nonhuman-identity = { workspace = true }
 phishing-response = { workspace = true }

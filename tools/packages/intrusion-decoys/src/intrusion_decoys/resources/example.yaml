@@ -1,0 +1,18 @@
+# 诱饵的配置。全部值都要改。bundle 拒绝仍等于示例的 look 值
+name: old-reports
+view: internal              # public：公网；internal：内网
+url: https://old-reports.corp.example
+known:                      # 已登记的扫描器和授权测试，until 最长 90 天
+  - {source: 10.20.3.0/28, who: 季度渗透测试, until: 2027-01-15}
+look:                       # 只用英文字母、数字和常用符号
+  title: Report Archive
+  server: Apache            # 响应头 Server
+  paths: {notes: notes, config: report.conf.old, inner: console, list: jobs, maze: recovery}
+  fields: [job, owner, state, amount]        # 列表的列，4 至 8 个
+  words: [north, ledger, spring, delta]      # 生成记录和房间名，至少 30 个，这里只列 4 个
+  key_header: X-Report-Key
+  key_prefix: rpt_          # 企业自己的前缀，不用别人的
+  gateway_host: gw-old.corp.example
+  database_host: db-old.corp.example
+  not_found: "404 Not Found"
+  delay_seconds: [1, 5]     # 0 至 8

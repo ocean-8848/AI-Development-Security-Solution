@@ -32,6 +32,7 @@ members = [
     "human-approval",
     "incident-response",
     "inspection-runtime",
+    "intrusion-decoys",
     "model-gateway",
     "nonhuman-identity",
     "phishing-response",
@@ -120,6 +121,7 @@ dependencies = [
     { name = "endpoint-inventory" },
     { name = "execution-isolation" },
     { name = "incident-response" },
+    { name = "intrusion-decoys" },
     { name = "model-gateway" },
     { name = "nonhuman-identity" },
     { name = "phishing-response" },
@@ -152,6 +154,7 @@ requires-dist = [
     { name = "endpoint-inventory", editable = "packages/endpoint-inventory" },
     { name = "execution-isolation", editable = "packages/execution-isolation" },
     { name = "incident-response", editable = "packages/incident-response" },
+    { name = "intrusion-decoys", editable = "packages/intrusion-decoys" },
     { name = "model-gateway", editable = "packages/model-gateway" },
     { name = "nonhuman-identity", editable = "packages/nonhuman-identity" },
     { name = "phishing-response", editable = "packages/phishing-response" },
@@ -1167,6 +1170,27 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["kafka"]
+
+[[package]]
+name = "intrusion-decoys"
+version = "0.2.0"
+source = { editable = "packages/intrusion-decoys" }
+dependencies = [
+    { name = "h11" },
+    { name = "human-approval" },
+    { name = "inspection-runtime" },
+    { name = "pyyaml" },
+    { name = "security-policies" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "h11", specifier = ">=0.16" },
+    { name = "human-approval", editable = "frameworks/human-approval" },
+    { name = "inspection-runtime", editable = "frameworks/inspection-runtime" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "security-policies", editable = "frameworks/security-policies" },
+]
 
 [[package]]
 name = "jinja2"
