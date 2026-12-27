@@ -138,6 +138,15 @@ def test_without_an_outlet_nothing_is_sent_and_it_says_so(case, capsys):
     assert "没有送出任何通知" in r.err and "M-1" in r.out and not of(case)["M-1"]["notified"]
 
 
+def test_the_list_has_the_contact_of_a_computer_that_did_not_answer(case):
+    with db() as c:
+        c.execute("DELETE FROM collector_state")  # nobody can say what M-3 has
+    removal_cases.contacts("person,contact\nzhao,zhao@corp.example\n", "adm")
+    p = removal_cases.progress(case)
+    (x,) = p["unknown"]
+    assert (x["device"], x["contact"]) == ("M-3", "zhao@corp.example") and "zhao@corp.example" in removal_cases.as_csv(p) and "zhao" not in str(removal_cases.without_names(p))
+
+
 def test_the_notice_goes_to_the_person(case, tmp_path, monkeypatch, capsys):
     outlet(tmp_path, monkeypatch, file=str(tmp_path / "out.jsonl"))
     removal_cases.contacts("person,contact\nwang,wang@corp.example\n", "adm")

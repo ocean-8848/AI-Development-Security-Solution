@@ -111,7 +111,7 @@ def progress(case: str) -> dict:
                     "component": "、".join(sorted({f"{x['name']}@{x['version']}" for x in (here or found)})), "state": state, "why": note,
                     "notified": now_iso(told["at"])[:16] if told else "", "acknowledged": now_iso(at("acknowledged")["at"])[:16] if at("acknowledged") else "",
                     "credentials": "" if not changed else "更换以后又发现了这个组件，要再换一次" if early else MARKS[changed["mark"]], "credentials_done": bool(changed) and not early, "places_checked": checked, "todo": k["todo"]})
-    unknown = [x for x in r["unknown"] if x["device"] not in by_device]
+    unknown = [x | {"contact": reach.get(x["person"], "")} for x in r["unknown"] if x["device"] not in by_device]
     return {**k, "devices": out, "unknown": unknown, "next": r["next"], "note": r["note"]}
 
 
@@ -184,12 +184,12 @@ def notify(case: str, by: str | None) -> dict:
 def as_csv(p: dict) -> str:
     """What is still open, one line for each computer, with the ones that nobody knows about."""
     lines = [[p["id"], x["person"], x["contact"], x["device"], x["component"], STATE[x["state"]], x["why"], x["notified"], x["acknowledged"], x["credentials"] or "没有填写", x["todo"]] for x in p["devices"] if is_open(x)]
-    lines += [[p["id"], x["person"], "", x["device"], "", "未知", x["reason"], "", "", "", p["next"] if x["reason"] == collector_health.KINDS["unconfirmed"] else "打开电脑并连接公司网络，等采集器完整上报一次"] for x in p["unknown"]]
+    lines += [[p["id"], x["person"], x["contact"], x["device"], "", "未知", x["reason"], "", "", "", p["next"] if x["reason"] == collector_health.KINDS["unconfirmed"] else "打开电脑并连接公司网络，等采集器完整上报一次"] for x in p["unknown"]]
     return impact_query.table(list(FIELDS.values()), lines)
 
 
 def without_names(p: dict) -> dict:
-    return p | {"devices": [x | {"person": "", "contact": "", "device": f"设备-{i}", "why": x["why"] if x["state"] == "unconfirmed" else x["why"].partition("：")[0]} for i, x in enumerate(p["devices"], 1)], "unknown": [x | {"person": "", "device": "", "reason": ""} for x in p["unknown"]]}
+    return p | {"devices": [x | {"person": "", "contact": "", "device": f"设备-{i}", "why": x["why"] if x["state"] == "unconfirmed" else x["why"].partition("：")[0]} for i, x in enumerate(p["devices"], 1)], "unknown": [x | {"person": "", "contact": "", "device": "", "reason": ""} for x in p["unknown"]]}
 
 
 def text(p: dict, names: bool) -> str:
