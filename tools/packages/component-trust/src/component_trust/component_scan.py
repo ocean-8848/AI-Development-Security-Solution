@@ -479,9 +479,12 @@ def _parts(r: Report, path: Path, digests: dict[str, str]) -> dict:
             parts[name] = {"digest": digest, **_said(Report("", r.kind, "", here))}
     refused = {name for name, x in parts.items() if x["verdict"] == "REJECT"}
     # `@AGENTS.md` and nothing else is the whole file in many good repositories. It says nothing itself, so nobody has to look at it
-    if path.name not in refused and re.search(r"\w", re.sub(r"@\S+", "", text_of(path.read_bytes())[0])):
+    speaks = re.search(r"\w", re.sub(r"@\S+", "", text_of(path.read_bytes())[0]))
+    if path.name not in refused and speaks:
         parts[path.name] = {"digest": digests[path.name], "verdict": "REVIEW", "found": _said(r)["found"]}
-    return {"parts": list(parts.values()), "alone": said == "REJECT" and all(Path(name).is_absolute() for name in refused)}
+    # Nothing here says whether an imported file is the same one for everybody: CLAUDE.local.md lies in the repository too. So a file that says nothing itself, and is not refused itself, is always named
+    alone = path.name not in refused and (not speaks or all(Path(name).is_absolute() for name in refused))
+    return {"parts": list(parts.values()), "alone": said == "REJECT" and alone}
 
 
 def _stored(p: Path) -> dict | None:
@@ -531,7 +534,7 @@ def own_verdicts() -> tuple[list[dict], list[str], int, int]:
                 missing[x["target"], x["digest"]] = "以前的版本检查的，没有记下能在其他电脑上比较的指纹。重新扫描后再导出"
             continue
         if x["alone"]:
-            missing[x["target"], x["digest"]] = "原因没有定位到仓库自己的文件，可能在它导入的文件中。那些文件不同时，这条不通过在其他电脑上不生效，最多要求人工评审。由人把它告诉对方"
+            missing[x["target"], x["digest"]] = "没有在这个规则文件自己的文字中找到原因，原因可能在它导入的文件中。那些文件不同时，这条不通过在其他电脑上不生效，最多要求人工评审。由人把它告诉对方"
         for y in [x, *(x | part for part in x["parts"] if x["now"] or part["verdict"] == "REJECT")]:
             if y["digest"] not in best or rank(y) > rank(best[y["digest"]]):
                 best[y["digest"]] = y
