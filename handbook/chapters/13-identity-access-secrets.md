@@ -427,10 +427,10 @@ MVP 的命令（组件 K11）：
 ```bash
 credential-management app-check ./my-app                               # 客户端密钥、开放代理、日志、提示和子进程
 credential-management put llm/prod --agent adss-model-gateway --asset qa --env prod --owner ann \
-  --provider openai --upstream key_123 --revoke https://… --cap 2000   # 保存或轮换，值从终端输入
+  --provider openai --upstream proj_123/key_123 --revoke https://… --cap 2000   # 保存或轮换，值从终端输入
 credential-management pending-revocations                                          # 等待在提供商吊销的旧值
 credential-management revoke-at-provider <编号> --by <安全人员>          # 在 OpenAI 或 Anthropic 吊销，并读回状态
-credential-management places --open                                     # 密钥已停用、还没有更换的使用位置
+credential-management places --open                                     # 开始吊销或确认吊销以后，还没有确认更换的使用位置
 credential-management audit                                            # 共用、超期、负责人离职、没有吊销
 credential-management reconcile usage.csv                              # 用量对账
 ```
