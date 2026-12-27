@@ -78,3 +78,14 @@ def test_a_file_that_cannot_be_stored_is_named_in_the_answer(capsys, tmp_path, t
     assert start("ai-asset-registry", "update", aid, f, "--by", "sec") == 3
     assert re.search("card.yaml|卡片没有这个字段", capsys.readouterr().err)
     assert len(asset_intake.listing()) == 2 and asset_intake.get(aid)["card"]["name"] == "x"
+
+
+@pytest.mark.parametrize("value", ["x", {"ci": True}, 7, True])
+def test_required_checks_that_are_no_list_are_refused_before_anything_is_stored(value):
+    with pytest.raises(asset_intake.AssetError, match="required_checks"):
+        asset_intake.add({**CARD, "required_checks": value})
+    assert not asset_intake.listing()
+    aid = asset_intake.add({**CARD, "required_checks": ["ci"]})
+    with pytest.raises(asset_intake.AssetError, match="required_checks"):
+        asset_intake.change(aid, required_checks=value)
+    assert asset_intake.get(aid)["card"]["required_checks"] == ["ci"]

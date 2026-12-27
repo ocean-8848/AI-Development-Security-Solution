@@ -151,3 +151,27 @@ def test_a_field_name_that_is_none_is_refused_in_our_words(tmp_path, field):
     f.write_text(field + "\n")
     with pytest.raises(asset_intake.AssetError, match="没有这个字段"):
         asset_commands._update(Namespace(id=card("a"), fields=f, by="dev"))
+
+
+def test_a_service_bought_from_a_reseller_is_found_by_its_own_name(person):
+    card("OpenAI API", type="saas", supplier="Contoso Reseller", sub_processors=[])
+    card("bot", supplier="自研团队", sub_processors=[], derived_from=["OpenAI API"])
+    card("chats", type="dataset", source="从 OpenAI 导出", supplier="Contoso Reseller", sub_processors=[])
+    card("clear", supplier="自研团队", sub_processors=[])
+    got = impact("OpenAI")
+    assert {k: v[0] for k, v in got.items()} == {"OpenAI API": "similar", "bot": "similar", "chats": "similar", "clear": "not_named"}
+    assert "资产名称 OpenAI API" in got["OpenAI API"][1] and "来源 从 OpenAI 导出" in got["chats"][1]
+    assert ask(person, "OpenAI")[0] == 1
+    # The name of an asset is no statement about who supplies it, so also the same name is a question
+    assert impact("OpenAI API")["OpenAI API"][0] == "similar"
+
+
+def test_a_list_too_long_to_compare_goes_to_a_person_and_is_no_pass():
+    import time
+    many = [f"{i} " + "Lavson Data " * 15 for i in range(20000)]
+    card("a", supplier="Own team", sub_processors=many), card("b", supplier="Own team", sub_processors=["Example Cloud", *many])
+    card("c", supplier="Own team", sub_processors=[f"Lavson {i}" for i in range(1000)])
+    start = time.process_time()
+    got = impact("Example Cloud")
+    assert [got[n][0] for n in "abc"] == ["unknown", "affected", "not_named"] and "1000" in got["a"][1]
+    assert time.process_time() - start < 15
