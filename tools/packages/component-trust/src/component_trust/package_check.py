@@ -19,17 +19,19 @@ from inspection_runtime.cli_support import llm_option
 from inspection_runtime.data_types import Report, printable
 from inspection_runtime.state_store import canonical, db, emit, now_iso, rows
 from security_policies.package_reference import exact, package_name, split_spec
-from . import package_fetch
-from .component_scan import revision, scan_path
+from . import imported_verdicts, package_fetch
+from .component_scan import revision, scan_path, shared_digest, unfinished
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS package_verdicts(package TEXT, version TEXT, digest TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version));
 CREATE TABLE IF NOT EXISTS package_refusals(package TEXT, version TEXT, reason TEXT, person TEXT, at REAL, PRIMARY KEY(package, version));
 CREATE TABLE IF NOT EXISTS package_content_verdicts(package TEXT, version TEXT, digest TEXT, source TEXT, verdict TEXT, reasons TEXT, llm TEXT, rules TEXT, at REAL, PRIMARY KEY(package, version, digest, source));
+CREATE TABLE IF NOT EXISTS package_unpacked_contents(digest TEXT, content TEXT, PRIMARY KEY(digest, content));
 CREATE TABLE IF NOT EXISTS package_acceptances(package TEXT, version TEXT, digest TEXT, person TEXT, until REAL, at REAL, PRIMARY KEY(package, version, digest));
 INSERT OR IGNORE INTO package_content_verdicts SELECT CASE WHEN package LIKE 'npm:%' THEN lower(package) ELSE package END, version, digest,
  CASE WHEN package LIKE 'npm:%' THEN 'https://registry.npmjs.org' ELSE 'https://pypi.org' END,
  CASE WHEN verdict='PASS' AND reasons<>'[]' THEN 'REVIEW' ELSE verdict END, reasons, llm, rules, at FROM package_verdicts;
 UPDATE OR REPLACE package_refusals SET package=lower(package) WHERE package LIKE 'npm:%' AND package<>lower(package)"""  # package_verdicts: written by the version before, one result for each name and version. A PASS with reasons was a person's yes without an end
+# package_unpacked_contents: the digest of a package file, and that of the files in it. PyPI has several files for one version, and more can come later, so one digest can have several contents
 ECOSYSTEMS = ("npm", "pypi")
 ANY = "*"
 ROLES = ("security", "admin")
@@ -46,7 +48,26 @@ def _reference(eco: str, name: str) -> str:
 def lookup(eco: str, name: str, version: str | None, digest: str = "", source: str = "") -> dict:
     """{"state": "unchecked" | "pass" | "review" | "reject", …}. Reads only the local database, so a Hook can wait for it.
     `digest`: SHA-256 of the file that is about to be installed. Without it the answer is never "pass". `source`: the registry that it comes from, when the caller knows it.
-    A result of older rules is unchecked again when it was good; a bad one stays bad until somebody checks it again."""
+    A result of older rules is unchecked again when it was good; a bad one stays bad until somebody checks it again.
+    A verdict of another computer (imported_verdicts.py) can only make the answer stricter, and the first reason names whose it is."""
+    out = _own(eco, name, version, digest, source)
+    contents = _contents(digest)
+    others = imported_verdicts.about_package(out["package"], out["version"], [digest, *contents])
+    if out["state"] == "pass" and not contents and imported_verdicts.warn_of_contents():
+        # a result of the version before: whether it is one of the contents that others warn of, nobody can say
+        out |= {"state": "unchecked", "reasons": ["以前的检查没有记下解包后的内容，不能和导入的结论比较。用 package check 重新检查", *out["reasons"]]}
+    if not others:
+        return out
+    worst, text = others[0]["verdict"], imported_verdicts.says(others[0])
+    if worst == "REJECT":
+        return out | {"state": "reject", "reasons": [text, *out["reasons"]]}
+    if worst == "REVIEW" and out["state"] in ("pass", "unchecked") and not _accepted(out["package"], version, digest):
+        return out | {"state": "review", "reasons": [text, *out["reasons"]]}
+    return out | {"reasons": [*out["reasons"], f"{text}。本机没有检查过，不算通过"]} if out["state"] == "unchecked" else out
+
+
+def _own(eco: str, name: str, version: str | None, digest: str = "", source: str = "") -> dict:
+    """The answer from the results and the refusals of this computer."""
     if digest and not DIGEST.fullmatch(digest):
         raise ValueError("摘要是 64 位小写十六进制的 SHA-256")
     package = _reference(eco, name)
@@ -73,6 +94,14 @@ def lookup(eco: str, name: str, version: str | None, digest: str = "", source: s
     return out
 
 
+def _contents(digest: str) -> list[str]:
+    """What was in this package file when it was checked here."""
+    if not digest:
+        return []
+    with db(SCHEMA) as con:
+        return [r["content"] for r in con.execute("SELECT content FROM package_unpacked_contents WHERE digest=?", (digest,))]
+
+
 def _accepted(package: str, version: str | None, digest: str) -> dict | None:
     """The acceptance that counts now: its time is not over, and who gave it is still here and may still give it."""
     with db(SCHEMA) as con:
@@ -91,10 +120,13 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
         return known  # refused by a person, there is nothing to look at
     with tempfile.TemporaryDirectory(prefix="adss-") as tmp:
         _, digest, findings = package_fetch.fetch(eco, name, version, Path(tmp))
-        if digest and (known := lookup(eco, name, version, digest, source))["state"] != "unchecked":
-            return known
+        if digest:  # before the early answer: others may have refused the same files in another archive, or as a folder
+            with db(SCHEMA) as con:
+                con.execute("INSERT OR IGNORE INTO package_unpacked_contents VALUES(?,?)", (digest, shared_digest(Path(tmp))))
+        if digest and _own(eco, name, version, digest, source)["state"] != "unchecked":  # a review of another computer does not replace the scan here
+            return lookup(eco, name, version, digest, source)
         r = scan_path(Path(tmp), "package", llm) if digest else Report(package, "package", "")
-    r.findings += findings
+    r.findings = [f for f in r.findings if f.engine != "imported"] + findings  # kept in the table, a verdict of somebody else would become a result of this computer. lookup() adds it
     with db(SCHEMA) as con:
         if digest and con.execute("SELECT 1 FROM package_content_verdicts WHERE package=? AND version=? AND source=? AND digest NOT IN (?,'')", (package, version, source, digest)).fetchone():
             r.gaps.append("同一来源的同一版本以前是另一份内容。由人核对为什么变了")
@@ -103,8 +135,9 @@ def check(eco: str, name: str, version: str, llm: str = "on") -> dict:
         con.execute("INSERT OR REPLACE INTO package_content_verdicts VALUES(?,?,?,?,?,?,?,?,?)", (package, version, digest, source, r.verdict.name, canonical(reasons), r.llm, revision(), time.time()))
         emit("package_checked", "registry", package=package, version=version, digest=digest, source=source, verdict=r.verdict.name, llm=r.llm)
     out = lookup(eco, name, version, digest, source)
-    # The model did not answer: the next question starts again, and until then a person decides
-    return out if out["state"] != "unchecked" else out | {"state": "review", "reasons": reasons}
+    if out["state"] == "unchecked":  # The model did not answer: the next question starts again, and until then a person decides
+        out |= {"state": "review", "reasons": reasons}
+    return out
 
 
 def refuse(eco: str, name: str, version: str | None, reason: str, person: str | None) -> None:
@@ -144,6 +177,26 @@ def known() -> list[dict]:
     with db(SCHEMA) as con:
         return rows(con.execute("SELECT package, version, 'reject' AS verdict, reason AS why, at FROM package_refusals UNION ALL SELECT package, version, lower(verdict), digest, at FROM package_content_verdicts "
                                 "UNION ALL SELECT package, version, 'accepted', '到 ' || date(until, 'unixepoch') || '，' || person, at FROM package_acceptances ORDER BY package, version, at"))
+
+
+def own_verdicts() -> tuple[list[dict], list[str], int]:
+    """The results and refusals of this computer, to give them to others. Without who refused, and without a refusal that a person suspended.
+    A result of older rules counts only when it was a refusal. What waits only for the model or for more time is no result.
+    Then the names of the suspended refusals, and how many reviews are not in it."""
+    with db(SCHEMA) as con:
+        found = rows(con.execute("SELECT * FROM package_content_verdicts ORDER BY package, version, at"))
+        no = rows(con.execute("SELECT * FROM package_refusals ORDER BY package, version"))
+    out = [{"kind": "refusal", "package": r["package"], "version": r["version"], "verdict": "REJECT", "reason": r["reason"], "at": r["at"]} for r in no if not _accepted(r["package"], r["version"], ANY)]
+    waits = 0
+    for r in found:
+        reasons = json.loads(r["reasons"])
+        if r["verdict"] == "REJECT" or r["rules"] == revision() and (r["verdict"] == "PASS" or not all(map(unfinished, reasons))):
+            ids = sorted({m[0] for x in reasons if (m := re.match(r"[A-Z]\d{3}(?= )|LLM-\w+(?= )", x))})
+            out.append({"kind": "package", "package": r["package"], "version": r["version"], "digest": r["digest"], "source": r["source"], "verdict": r["verdict"], "model_looked": r["llm"] not in ("off", "unavailable"),
+                        "rules": r["rules"], "at": r["at"], "found": ids})
+        else:
+            waits += r["verdict"] == "REVIEW"
+    return out, [f"{r['package']}@{r['version']}" for r in no if _accepted(r["package"], r["version"], ANY)], waits
 
 
 def reference(text: str) -> tuple[str, str, str | None]:

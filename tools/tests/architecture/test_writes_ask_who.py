@@ -52,6 +52,7 @@ NO_DECISION = {
     "ai_asset_registry.asset_intake.change": "a declaration; every change that matters ends the approval", "ai_asset_registry.asset_intake.record_check": "a result, the approver sees where it is from",
     "decision_review.decision_records.appeal": "a request", "nonhuman_identity.agent_identities.request_jit": "a request", "nonhuman_identity.company_login.begin": "somebody wants to log in, finish() decides", "phishing_response.mail_reports.report": "anybody reports",
     "phishing_response.mail_reports.fell": "signed mark of the drill", "tool_gateway.call_gateway.State.request": "a request", "component_trust.package_check.check": "a result of the check",
+    "component_trust.imported_verdicts.take": "signature of the key that the caller names; it only refuses more, and forget() asks a person",
     "component_trust.component_scan.scan_path": "the result of a scan, to use it again", "component_trust.quarantined_install.lock_put": "what stands where, after the scan or a person let it in",
     # does part of its work without a person, and that part only makes things stricter: the tests below
     "content_protection.retrieval_access.ingest": "new content waits in quarantine", "content_protection.retrieval_access.sync_acl": "only takes readers away",

@@ -1,0 +1,30 @@
+# 示例：扫描仓库中的 Skill、MCP 配置和指令文件，GitLab CI。
+#
+# 只有裁决是通过时，任务才成功。退出码：0 通过；1 需要人工评审；2 不通过；3 没有完成。后三种都使任务失败，没有让大模型判断也算需要评审。
+#   1. 在 tools/ 目录构建镜像：docker build -f deploy/Dockerfile --build-arg TOOLS=component-trust -t adss . 推送后按摘要填写 image
+#   2. 设置 CI/CD 变量 ADSS_LLM_BASE_URL、ADSS_LLM_MODELS 和 ADSS_LLM_API_KEY（masked）
+#   3. Settings > Merge requests 中打开 Pipelines must succeed
+#   4. 本文件放在安全团队的项目中，由业务项目引用，做法与 ci/gitlab-mr-audit.yml 相同，否则开发者能在自己的合并请求里改掉它
+# 加上另一个扫描器的结果（只会变严）：在两条 scan 后面加 --other-scanner-sarif <文件>
+
+component-scan:
+  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST
+  stage: test
+  timeout: 30 minutes
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    ADSS_HOME: /tmp/state
+  script:  # 不运行仓库中的代码。第二次用第一次保存的结果，不再问模型。报告先写在仓库外面，第二次扫描不会读到它
+    - code=0
+    - component-trust scan . --fail-on review || code=$?
+    - component-trust scan . --fail-on review --format sarif > /tmp/component-scan.sarif || { again=$?; [ "$code" != 0 ] || code=$again; }
+    - cp /tmp/component-scan.sarif component-scan.sarif
+    - exit "$code"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    access: developer
+    paths: [component-scan.sarif]

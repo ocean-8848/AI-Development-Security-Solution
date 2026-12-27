@@ -4,7 +4,7 @@ import pytest
 
 from action_verification import budget_ledger, out_of_band
 from ai_asset_registry import asset_intake
-from component_trust import artifact_registry, package_check
+from component_trust import artifact_registry, imported_verdicts, package_check, verdict_exchange
 from content_protection import retrieval_access
 from credential_management import credential_vault
 from decision_review import decision_records
@@ -75,6 +75,8 @@ IN_A_ROLE = {
     "action-verification contact": lambda who: out_of_band.set_contact("x", "010-12345678", who),
     "component-trust package accept": lambda who: package_check.accept("npm", "x", None, who, 1),
     "component-trust package refuse": lambda who: package_check.refuse("npm", "x", None, "x", who),
+    "component-trust verdicts export": verdict_exchange.export,
+    "component-trust verdicts forget": lambda who: imported_verdicts.forget("x", who),
     "content-protection intent payment-address": lambda who: generated_code_inspection.register_address("0x52908400098527886E0F7030069857D2E4169EE7", "x", who),
     "content-protection intent timeline": lambda who: reviewers.two_people(who, "sec", "x", "x", "x", "security", "admin"),
     "content-protection retrieval release": lambda who: retrieval_access.release("x", who),
