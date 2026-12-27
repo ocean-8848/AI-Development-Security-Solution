@@ -15,7 +15,8 @@ def test_sync_keeps_the_text_of_the_project(tmp_path, person):
     assert a.read_text().startswith("# My project\n\nrun make\n") and "CS03" in a.read_text()
     assert coding_standard.check_repo(STD, tmp_path) == [] and coding_standard.sync(STD, tmp_path) == []
     a.write_text(a.read_text().replace("CS03", "CS99") + "\nmore of ours\n")
-    assert [x.rule for x in coding_standard.check_repo(STD, tmp_path)] == ["H031"]
+    (found,) = coding_standard.check_repo(STD, tmp_path)
+    assert found.rule == "H031" and "coding-standard sync" in found.evidence
     assert person("development-review", "coding-standard", "check", str(tmp_path))[0] == 2
     coding_standard.sync(STD, tmp_path)
     assert a.read_text().count(coding_standard.BEGIN) == 1 and "more of ours" in a.read_text() and coding_standard.check_repo(STD, tmp_path) == []

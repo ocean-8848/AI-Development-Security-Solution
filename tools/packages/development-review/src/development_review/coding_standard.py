@@ -76,19 +76,23 @@ def sync(d: dict, root: Path) -> list[str]:
 
 # ---------- is it still there ----------
 
-def _state(f: Found, name: str, have: str | None, want: str, sev: Severity = HIGH) -> None:
+IN_REPOSITORY = "下一步：运行 development-review coding-standard sync <仓库>，看过改动再提交"
+ON_COMPUTER = "下一步：由管理员运行 development-review coding-standard compile --out <目录>，再重新下发，例如用 tools/deploy/install-standard.sh"
+
+
+def _state(f: Found, name: str, have: str | None, want: str, todo: str, sev: Severity = HIGH) -> None:
     if have is None:
-        f.add("H030", sev, "没有公司安全编码规范", name, "", "DEV-02")
+        f.add("H030", sev, "没有公司安全编码规范", name, todo, "DEV-02")
     elif want.strip() not in have:
-        f.add("H031", sev, "规范被改动，或者不是当前版本", name, "", "DEV-02")
+        f.add("H031", sev, "规范被改动，或者不是当前版本", name, todo, "DEV-02")
 
 
 def check_repo(d: dict, root: Path) -> Found:
     f = Found()
     text = lambda n: read(_safe(root, n)) if _safe(root, n).is_file() else None
-    _state(f, "AGENTS.md", text("AGENTS.md"), block(d))
+    _state(f, "AGENTS.md", text("AGENTS.md"), block(d), IN_REPOSITORY)
     for name, want in repo_files(d).items():
-        _state(f, name, text(name), want, MED)
+        _state(f, name, text(name), want, IN_REPOSITORY, MED)
     return f
 
 
@@ -121,7 +125,7 @@ def _repositories_report(known: list[dict]) -> tuple[Found, list[str]]:
     f, says = Found(), {"missing": ("H030", "没有公司安全编码规范"), "changed": ("H031", "规范被改动"), "outdated": ("H031", "规范不是当前版本")}
     for r in known:
         if r["state"] in says:
-            f.add(says[r["state"]][0], MED, says[r["state"]][1], r["project"], f"仓库中 {r['version'] or '没有'}，应为 {r['wanted']}", "DEV-02")
+            f.add(says[r["state"]][0], MED, says[r["state"]][1], r["project"], f"仓库中 {r['version'] or '没有'}，应为 {r['wanted']}。{IN_REPOSITORY}", "DEV-02")
     return f, [f"{r['project']}\t{r['version'] or '-'}\t{r['state']}\t{r['at'][:10]}" for r in known] + ["只包括做过合并请求审计的仓库，状态是最近一次审计时目标分支的内容"]
 
 
@@ -148,13 +152,13 @@ def check_host(d: dict, home: Path | None = None, managed: Path | None = None) -
         have.append(client_settings.parse(client_settings.claude_managed(managed)).get("claudeMd") or "")
     except (OSError, ValueError, AttributeError):
         pass
-    _state(f, str(managed / "CLAUDE.md"), "\n".join(have) if any(have) else None, core(d))
+    _state(f, str(managed / "CLAUDE.md"), "\n".join(have) if any(have) else None, core(d), ON_COMPUTER)
     file = managed / coding_rules.FILE
-    _state(f, str(file), file.read_text("utf-8", "replace") if file.is_file() else None, Path(d["source"]["path"]).read_text("utf-8"))
+    _state(f, str(file), file.read_text("utf-8", "replace") if file.is_file() else None, Path(d["source"]["path"]).read_text("utf-8"), ON_COMPUTER)
     over, agents = home / ".codex/AGENTS.override.md", home / ".codex/AGENTS.md"
     if over.is_file():
         f.add("H032", HIGH, "AGENTS.override.md 使 Codex 不读取公司规范", str(over), "", "DEV-02")
-    _state(f, str(agents), agents.read_text("utf-8", "replace") if agents.is_file() else None, block(d))
+    _state(f, str(agents), agents.read_text("utf-8", "replace") if agents.is_file() else None, block(d), ON_COMPUTER)
     return f, ["Codex 的用户级文件可以被员工修改，所以要定期检查；Cursor 和 Copilot 的团队规则在各自的管理后台，这里看不到"]
 
 

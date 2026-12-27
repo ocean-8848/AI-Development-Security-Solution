@@ -18,6 +18,7 @@ def test_host_check(tmp_path):
     managed, home = tmp_path / "m", tmp_path / "h"
     managed.mkdir(), (home / ".codex").mkdir(parents=True)
     assert [x.rule for x in coding_standard.check_host(STD, home, managed)[0]] == ["H030", "H030", "H030"]
+    assert all("coding-standard compile" in x.evidence for x in coding_standard.check_host(STD, home, managed)[0]), "it says what to do"
     d = managed_baseline.load(ROOT / "examples/baseline.yaml")
     (managed / "managed-settings.json").write_text(json.dumps(managed_baseline.claude(d)))
     (managed / coding_rules.FILE).write_bytes(coding_rules.STANDARD.read_bytes())
