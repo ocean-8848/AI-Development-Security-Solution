@@ -13,7 +13,7 @@
 
 有具体的场景时，从这张表开始：
 
-| 场景 | 工具 | 部署位置 | 说明 |
+| 场景 | 主要工具 | 部署位置 | 说明 |
 |---|---|---|---|
 | 建公司内部的 Skill、MCP 和插件市场 | `component-trust` | 没有部署目录 | [内部制品仓库](handbook/products/P03-supply-chain.md#k04) |
 | 安装之前扫描 Skill、MCP 和插件 | `component-trust` | 没有部署目录。有[流水线模板](tools/deploy/README.md#流水线模板和脚本) | [组件扫描器](handbook/products/P03-supply-chain.md#k03) |
@@ -26,7 +26,7 @@
 | 用诱饵发现入侵者 | `intrusion-decoys` | [`tools/deploy/intrusion-decoys`](tools/deploy/intrusion-decoys/README.md) | [入侵诱饵](handbook/products/P06-detect-respond.md#k34) |
 | 停下出事的 Agent | `incident-response` | 没有部署目录 | [止损编排](handbook/products/P06-detect-respond.md#k17) |
 
-这里只列常见的场景。全部场景、现在的状态和局限见[产品总览](handbook/products/P00-overview.md)第 4 节。各部署目录要准备什么，见 [`tools/deploy/README.md`](tools/deploy/README.md)。
+这里只列常见的场景和主要的工具。更多场景、每个场景用到的工具、现在的状态和局限，见[产品总览](handbook/products/P00-overview.md)第 4 节。各部署目录要准备什么，见 [`tools/deploy/README.md`](tools/deploy/README.md)。自建的应用也要经网关使用模型时，先看其中的[用哪一个 AI 网关](tools/deploy/README.md#用哪一个-ai-网关)。
 
 没有具体的场景时：
 
