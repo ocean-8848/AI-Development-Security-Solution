@@ -202,7 +202,7 @@ const advice = read(products.find(p => p.includes('/P09-'))).match(/^## 5\. [\s\
 for (const k of K) expect(advice.includes(k), `P09 第 5 节没有说明 ${k} 采购还是自研`, () => near(pageOf('P09'), '## 5. '));
 same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录与调研报告', v => near(join(ROOT, 'docs/research/components.md'), `| ${v} `, '| K01 '));
 {
-  const counts = [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md')].flatMap(p => [...read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)].map(m => [p, m]));
+  const counts = [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md'), join(HB, 'tools/shell-head.html')].flatMap(p => [...read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)].map(m => [p, m]));
   for (const [p, m] of need(counts, 1, '写"NN 个组件"或"NN 个产品"的位置', 'README.md')) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`, () => at(p, m.index), '改成 P00 产品目录的行数');
 }
 about('命令写在 P00 第 3 节和各工具的 cli.py 中，两边要相同，写成"程序 子命令"。改完运行 node sync.mjs，tools/README.md 由它更新');
