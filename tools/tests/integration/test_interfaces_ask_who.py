@@ -143,6 +143,8 @@ OTHERS = {
        "nonhuman-identity agent create", "nonhuman-identity offboarding add-task", "phishing-response drill", "tool-gateway policy verify")},
     "action-verification request": "anybody asks, somebody else approves", "action-verification budget reserve": "an agent asks, within what was granted",
     "action-verification budget submit": "with the token of the reservation", "action-verification budget report": "reads",
+    "ai-asset-registry update": "a declaration of a person who logs in, and what matters goes back to review; see packages/ai-asset-registry/tests/test_supplier_impact.py",
+    "component-trust package-proxy-rules": "only a file that blocks less needs a person of security, see packages/component-trust/tests/test_package_proxy_rules.py",
     "ai-asset-registry add": "a declaration, a person approves it", "content-protection retrieval search": "reads with the rights of this person",
     "content-protection retrieval ask": "reads with the rights of this person", "phishing-response report": "anybody reports",
     "tool-gateway policy reject": "without approval rules anybody refuses a call; with them see packages/tool-gateway/tests/test_approval_page.py",
