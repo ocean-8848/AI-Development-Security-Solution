@@ -12,7 +12,7 @@
 | `pilot/` | 给一个团队用 4 周：多人 MCP 网关、审批网页、公司登录和凭证代理 | 一台装有 Docker 的内网 Linux 主机；三个内网域名和证书；身份提供方中的一个应用；至少 2 名安全审批人 | [pilot/README.md](pilot/README.md) |
 | `package-proxy/` | npm 包代理。发布不满 7 天的版本和禁用的包装不到 | Docker；能运行 `component-trust` 的环境，用它生成配置；公司的 HTTPS 反向代理；出口防火墙禁止直接访问公共仓库 | [package-proxy/README.md](package-proxy/README.md) |
 | `intrusion-decoys/` | 一个只有假内容的网页系统，和没有权限的诱饵凭证。有人碰它就告警 | 一台单独隔离的虚拟机，装有 Docker；带 sha256 摘要的 nginx 镜像；一台保存审计日志的登记机器；证书；法务的书面确认 | [intrusion-decoys/README.md](intrusion-decoys/README.md) |
-| `jamf/` | 用 Jamf Pro 下发三样东西：Agent 的托管设置、编码规范、终端盘点的采集器 | Jamf Pro 或同类的设备管理产品；一台运行盘点中心服务的主机和证书；员工电脑上的 Python 3.11 或更新版本 | [jamf/README.md](jamf/README.md) |
+| `jamf/` | 用 Jamf Pro 下发三样东西：Agent 和浏览器（Chrome、Edge）的托管设置、编码规范、终端盘点的采集器 | Jamf Pro 或同类的设备管理产品；一台运行盘点中心服务的主机和证书；员工电脑上的 Python 3.11 或更新版本 | [jamf/README.md](jamf/README.md) |
 | 本目录的 `compose.yaml` | 集中的合并请求审计服务，把结果写回 GitLab | Docker；GitLab 的群组访问令牌；模型端点，建议两个模型；公司的 HTTPS 反向代理 | 启动步骤：[tools/README.md 的"合并请求审计"](../README.md#合并请求审计)。没有验证的部分：[P02 的审计工作台](../../handbook/products/P02-development.md#k20)，"局限"一行 |
 | `standard/` | 不单独部署。公司的编码规范放在这里，构建镜像时放进合并请求审计服务 | 公司的 `secure_coding_standard.yaml` | [standard/README.md](standard/README.md) |
 
