@@ -1,0 +1,33 @@
+# 自研 model-gateway 的单主机部署。先复制 .env.example 为 .env 并填写。
+services:
+  model-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+      args:
+        TOOLS: model-gateway,credential-management,nonhuman-identity,reviewer-directory
+    image: ${MODEL_GATEWAY_IMAGE:-adss-model-gateway}
+    restart: unless-stopped
+    command: [model-gateway, serve, /config/model-gateway.yaml, --port, "8790"]
+    ports: ["${MODEL_GATEWAY_BIND:-127.0.0.1}:8790:8790"]
+    environment:
+      ADSS_HOME: /data
+      ADSS_LLM_BASE_URL: ${ADSS_LLM_BASE_URL:?写入 .env}
+      ADSS_LLM_MODELS: ${ADSS_LLM_MODELS:?写入 .env}
+    volumes:
+      - data:/data
+      - ./config/model-gateway.yaml:/config/model-gateway.yaml:ro
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 256
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8790/healthz', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+volumes:
+  data:
