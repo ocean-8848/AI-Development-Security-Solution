@@ -28,7 +28,7 @@ const add = (f, s) => appendFileSync(at(f), s);
 const swap = (f, a, b) => { const s = text(f), n = s.split(a).length - 1; if (n !== 1) throw new Error(`${f} 中应该有一处，实际有 ${n} 处：${a}`); writeFileSync(at(f), s.replace(a, () => b)); };
 const drop = f => rmSync(at(f));
 const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsWith(start)); if (l.length !== 1) throw new Error(`${f} 中应该有一行以 ${start} 开头，实际有 ${l.length} 行`); return l[0] + '\n'; };
-const build = () => run(process.execPath, ['handbook/tools/build.mjs']);
+const build = () => { rmSync(join(REPO, 'handbook/dist'), { recursive: true, force: true }); return run(process.execPath, ['handbook/tools/build.mjs']); };
 
 const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/products/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', TR = 'tools/README.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
 const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
@@ -55,12 +55,6 @@ const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/g
 // [name, mistake, text that check.mjs must print, or a list of texts; null = it must pass, options]. The pages are built again after the mistake, unless raw is set. New files are added to Git, unless untracked is set.
 const CASES = [
   ['没有错误时通过', () => {}, null],
-
-  ['01 发布目录少一个页面', () => drop(DIST + 'financial-review.html'), /缺少 interactive\/financial-review\.html/, { raw: true }],
-  ['01 重建后没有把页面加入 Git', () => { git('rm', '-q', '--cached', DIST + 'financial-review.html'); git('commit', '-qm', 'x'); }, /financial-review\.html 还没有加入 Git/, { untracked: true }],
-  ['01 发布目录留着旧页面', () => put(DIST + 'old.html', 'old'), /多出 interactive\/old\.html/, { raw: true }],
-  ['01 重新构建会删除旧页面', () => put(DIST + 'old.html', 'old'), null],
-  ['01 页面内容被改动', () => add(DIST + 'financial-review.html', '<p>x</p>'), /financial-review\.html 与构建的结果不同/, { raw: true }],
 
   ['02 <服务名>.env', () => put('tools/deploy/review.env', ''), /review\.env 属于指定的敏感文件类型/],
   ['02 <服务名>.env.local', () => put('tools/deploy/review.env.local', ''), /review\.env\.local 属于/],
@@ -249,7 +243,6 @@ const CASES = [
   ['23 要求和证据中可以写规范用语', () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', '不得跳过检查。理由：').replace('证据：', '证据：必须附日期；')); }, null, { sync: true }],
 
   // One mistake may break several rules. Every text in the list is a rule that this case needs
-  ['01 源文件改了，没有重新构建', () => add(C15, '\n改一个字。\n'), /dist 不是由当前源文件构建的/, { raw: true }],
   ['01 同一条控制定义两次', () => add(C06, DEFINE('DEV-01')), 'DEV-01 重复定义：handbook/chapters/06-ai-applications-rag.md', { raw: true }],
   ['01 停用的编号重新使用', () => add(C05, DEFINE('DEV-18')), 'DEV-18 已经停用，不能再定义', { raw: true }],
   ['01 停用的编号由不存在的控制代替', () => swap(C08, '（由 PDL-22 代替）', '（由 PDL-99 代替）'), 'BIZ-16 由不存在的 PDL-99 代替', { raw: true }],
@@ -470,7 +463,8 @@ const checklist17 = () => {
 /** Ticks stay with their control when the list changes. The texts come from pages that are really built. */
 function ticks() {
   const F = 'handbook/chapters/17-audit-checklist-maturity.md', row = id => line(F, `- [ ] **${id}**`), at = (items, k) => items.findIndex(i => i.key === k);
-  must(build());
+  rmSync(join(REPO, 'handbook/dist'), { recursive: true, force: true });
+  must(run(process.execPath, ['handbook/tools/build.mjs', '--out', join(REPO, 'handbook/dist')], REPO));
   const before = checkItems(checklist17()), n = text(F).match(/^- \[ \] \*\*[A-Z]{3}-\d\d\*\*/gm).length;
   if (before.length !== n || !before.every(i => /^[A-Z]{3}-\d\d$/.test(i.key))) return `第 17 章有 ${n} 条控制，网页中读到 ${before.length} 条，其中有编号的 ${before.filter(i => /^[A-Z]{3}-\d\d$/.test(i.key)).length} 条`;
   const stored = saveChecks(Object.fromEntries(before.filter(i => ['SCM-11', 'SCM-12', 'DEV-02'].includes(i.key)).map(i => [i.key, i.print])));
@@ -649,7 +643,7 @@ const rules = () => {
 };
 
 // Copy the working tree: tracked files and new files that the repository does not ignore
-const real = (...a) => must(run('git', ['ls-files', '-z', ...a], ROOT)).split('\0').filter(f => f && existsSync(join(ROOT, f)));
+const real = (...a) => must(run('git', ['ls-files', '-z', ...a], ROOT)).split('\0').filter(f => f && !f.startsWith('.claude/') && existsSync(join(ROOT, f)));
 // .gitignore names the folder node_modules/. When it is a link, Git lists it as a file. Other links stay links
 for (const f of [...real(), ...real('-o', '--exclude-per-directory=.gitignore')]) {
   if (/(^|\/)node_modules$/.test(f)) continue;
@@ -657,6 +651,7 @@ for (const f of [...real(), ...real('-o', '--exclude-per-directory=.gitignore')]
   if (lstatSync(join(ROOT, f)).isSymbolicLink()) symlinkSync(readlinkSync(join(ROOT, f)), at(f)); else copyFileSync(join(ROOT, f), at(f));
 }
 cpSync(realpathSync(join(TOOLS, 'node_modules')), join(TOP, 'node_modules'), { recursive: true });  // above the copy, so that Git does not see it. Not a link: a case that changes a package would change the real one
+must(run(process.execPath, ['handbook/tools/build.mjs'], REPO));
 must(run('git', ['init', '-q', '--template=']));
 git('add', '-A', '-f'); git('commit', '-qm', 'base'); git('tag', 'base');
 

@@ -51,7 +51,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 
 这是唯一的仓库地图，其他页面不重复。`check.mjs` 双向比较：一级和二级目录都在表中，表中的位置都在仓库中。
 
-生成物都要提交，CI 和网页发布会用到它们。不手工修改生成物：改来源，再运行脚本。"有生成的部分"指文件由人写，其中的派生表格、统计文字或内嵌数据由 `handbook/tools/sync.mjs` 填写。
+网页由 CI 从 `handbook/` 源文件构建并发布，不提交 `handbook/dist/`。不手工修改其他生成物：改来源，再运行脚本。"有生成的部分"指文件由人写，其中的派生表格、统计文字或内嵌数据由 `handbook/tools/sync.mjs` 填写。
 
 | 位置 | 放什么 | 源文件还是生成物 |
 |---|---|---|
@@ -63,6 +63,7 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | [`docs/GOAL-violation-intent.md`](docs/GOAL-violation-intent.md) | 识别和拦截员工 AI 违规行为（K08 的意图识别、K33）的需求、验收标准、进度和结果 | 源文件 |
 | [`docs/agent-security.md`](docs/agent-security.md) | 企业 AI 终端盘点（`endpoint-inventory`）的需求、步骤和验收，当前使用。"目标架构"一节只实现了一部分 | 源文件 |
 | [`docs/research/`](docs/research/README.md) | 组件调研（持续维护）和调研快照（写明截止日期，不再更新），用来追溯来源 | 源文件 |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | 集中的建设待办和历史文档处置清单 | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
 | `handbook/chapters/` | 方案正文。控制要求只在这里定义 | 源文件，有生成的部分 |
 | `handbook/products/` | 产品说明：解决什么、做到什么、局限 | 源文件，有生成的部分 |
@@ -73,7 +74,6 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/docs/` | 只放 `handbook/` 的编写规范：怎样写作和画图。需求和调研放 `docs/` | 源文件 |
 | `handbook/tools/` | 画图、同步、构建和检查的脚本，以及检查规则的自测。不是安全产品 | 源文件，有生成的部分 |
 | `handbook/figures/` | 正文用的图 | **生成物**，来自 `handbook/tools/figures.mjs` |
-| `handbook/dist/` | 发布的网页 | **生成物**，来自 `handbook/tools/build.mjs` |
 | `tools/` | 安全产品的最小版本 | 见下面各行 |
 | `tools/packages/` | 22 个工具，每个目录是一个，可以单独安装。目录名就是命令名，里面有自己的 `pyproject.toml`、源码、资源和测试。一个组件由一个或几个模块实现，少数模块服务两个组件。工具表、依赖，以及组件、命令和模块的对照表在 [`tools/README.md`](tools/README.md)。`endpoint-inventory` 另有[自己的说明](tools/packages/endpoint-inventory/README.md) | 源文件 |
 | `tools/frameworks/` | 各工具共用的部分，没有命令：命令行和状态库、规则和策略、停止状态、人员和批准、会话记录、测试支持 | 源文件 |

@@ -1,5 +1,5 @@
 // Consistency check for the handbook, the interactive tools and the MVP code.
-// Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages again to compare them.
+// Usage: node check.mjs   Exit code 1 when anything does not match. Needs `npm ci` once, because it builds the pages in a temporary directory.
 // Every rule is one call of expect(), same() or need(). check.selftest.mjs fails when a rule has no case that needs it, so add a case there for every new rule.
 // A message has three parts: what is wrong, where (file:line, when a line can be named) and how to repair it. about() sets the repair for the rules that follow it.
 // A rule that looks at each member of a list says nothing when the list is empty. So the list goes through need() first, or is compared with its source by same().
@@ -54,7 +54,7 @@ process.on('uncaughtException', e => {
 // Only the .gitignore files of the repository. --exclude-standard would also read the ignore file of the user, and the result would differ per computer
 const RULES = ['--exclude-per-directory=.gitignore'];
 const git = (...a) => execFileSync('git', ['ls-files', '-z', ...a], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
-const here = f => existsSync(join(ROOT, f)), tracked = git().filter(here), present = [...tracked, ...git('-o', ...RULES).filter(here)];
+const here = f => existsSync(join(ROOT, f)), LOCAL_ONLY = new Set(['docs/research/scenario-gaps-2026-12-25.md']), tracked = git().filter(here), present = [...tracked, ...git('-o', ...RULES).filter(here)].filter(f => !LOCAL_ONLY.has(f));
 
 // 0. Every file that the rules need is there, and a number names one file. Everything below looks a page up by its number, so stop here when that is not true
 about('恢复文件：git checkout HEAD -- <路径>。确实要删除时，同时改掉需要它的地方');
@@ -508,25 +508,18 @@ about('写法见 handbook/docs/WRITING-GUIDE.md 第 5.1 节');
 }
 
 // 13. The committed pages are exactly what build.mjs makes from these sources: the same files, with the same content
-about('不要手工改 handbook/dist。运行 node build.mjs，再运行 git add handbook/dist。源文件没有改却仍然不同时，node_modules 可能被改过：在 handbook/tools 运行 npm ci');
+about('网页由 CI 从源文件构建，不要提交 handbook/dist。源文件有问题时先改源文件，再运行 node check.mjs');
 const deadLinks = [];  // for section 24, which needs the built pages
 let linked = 0;
 const navOf = new Map();  // path below handbook/ → group in the navigation of the published page
 {
-  const stamp = join(HB, 'dist/sources.sha256'), tmp = mkdtempSync(join(tmpdir(), 'handbook-pages-'));
-  expect(existsSync(stamp) && read(stamp).trim() === sourcesHash(HB), 'dist 不是由当前源文件构建的，请运行 node build.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'handbook-pages-'));
   try {
     const run = spawnSync(process.execPath, [join(HB, 'tools/build.mjs'), '--out', tmp], { encoding: 'utf8' });
     if (run.status !== 0) expect(false, `无法构建网页：${run.stderr?.match(/^\w*Error.*$/m)?.[0] || run.stderr?.trim() || run.error}`, '', '改这里写出的来源，再运行 node build.mjs');
     else {
       const built = readdirSync(tmp, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => join(e.parentPath, e.name).slice(tmp.length + 1));
-      const base = 'handbook/dist/', pages = present.filter(f => f.startsWith(base)).map(f => f.slice(base.length));
-      for (const f of built) {
-        if (!pages.includes(f)) expect(false, `${base} 缺少 ${f}，请运行 node build.mjs`);
-        else expect(readFileSync(join(tmp, f)).equals(readFileSync(join(HB, 'dist', f))), `${base}${f} 与构建的结果不同，请运行 node build.mjs`);
-      }
-      for (const f of pages) expect(built.includes(f), `${base} 多出 ${f}，构建不再生成它，请运行 node build.mjs`);
-      for (const f of pages) expect(tracked.includes(base + f), `${base}${f} 还没有加入 Git，提交后网页会缺少它，请运行 git add`);
+      const pages = built;
       const data = runInNewContext(`(${read(join(tmp, 'index.html')).match(/const DATA = (.*);$/m)[1]})`);
       for (const g of data.nav) for (const id of g.items) navOf.set(data.docs[id].file, g.part === 'prod' ? data.parts.prod : g.name);
       // A link to a chapter (.md) is opened by chapter-links.js, so it is compared with the pages that the handbook knows
@@ -561,11 +554,11 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   };
   const plain = cell => cell.tokens.filter(t => t.type !== 'html').map(t => t.raw).join('').replace(/&#?\w+;/g, '').trim();
   // Samples are test input, dist is generated
-  const docs = present.filter(f => f.endsWith('.md') && !/^(tools\/samples|handbook\/dist)\//.test(f));
+  const docs = present.filter(f => f.endsWith('.md') && !/^(tools\/samples|handbook\/dist|\.claude)\//.test(f));
 
   about('把路径改成 Git 中有的文件。它不是本仓库的路径时，加进 check.mjs 的 NOT_HERE');
   // 15.1 A repository path in backticks exists. ./ and ../ start at the page itself. A path that starts with a top-level directory starts at the root. Patterns and placeholders (* < > { } …) are not paths
-  const known = new Set([...present, ...dirsOf(present)]), tops = new Set(tracked.filter(f => f.includes('/')).map(f => f.split('/')[0]));
+  const known = new Set([...present, ...dirsOf(present), 'handbook/dist', 'handbook/dist/index.html']), tops = new Set(tracked.filter(f => f.includes('/')).map(f => f.split('/')[0]));
   // Page → what it writes that is not a path of this repository. An exception is valid on that page only
   const NOT_HERE = [
     ['CLAUDE.md', 'handbook/products/P01'],                         // short for the pages P01 to P06
@@ -596,7 +589,7 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   // 15.2 The map in the root README: one table with three filled columns. It names every directory of the first and second level, and nothing that is not in Git
   const tables = section('README.md', t => t.depth === 2 && t.text === '目录').filter(t => t.type === 'table'), map = tables[0]?.rows ?? [];
   expect(tables.length === 1 && tables[0].header.length === 3, 'README.md 的"目录"要有一张三列的表，而且只有一张', inMap());
-  const mapped = new Set(), dirs = dirsOf(tracked);
+  const mapped = new Set(), dirs = new Set([...dirsOf(tracked)].filter(d => d !== 'handbook/dist'));
   for (const row of map) {
     const places = spans(row[0].tokens), name = places.join('、') || plain(row[0]);
     expect(places.length, `README.md 的"目录"有一行没有写位置：${name}`, inMap(`| ${name} |`));

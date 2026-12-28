@@ -9,6 +9,7 @@
 | 目录 | 得到什么 | 先准备什么 | 读哪一份 |
 |---|---|---|---|
 | `ai-gateway/` | 员工用公司账号登录，经一个入口使用模型。包含 LiteLLM、数据库、反向代理和护栏 | 一台装有 Docker 的内网 Linux 主机；内网域名和证书；身份提供方中的一个公开客户端；模型提供方的一个密钥 | [ai-gateway/README.md](ai-gateway/README.md) |
+| `model-gateway/` | 自研模型网关：按资产批准、调用方和数据等级放行模型请求 | Docker；已登记并批准的模型和调用方；企业内部模型提供方地址 | [model-gateway/README.md](model-gateway/README.md) |
 | `pilot/` | 给一个团队用 4 周：多人 MCP 网关、审批网页、公司登录和凭证代理 | 一台装有 Docker 的内网 Linux 主机；三个内网域名和证书；身份提供方中的一个应用；至少 2 名安全审批人 | [pilot/README.md](pilot/README.md) |
 | `package-proxy/` | npm 包代理。发布不满 7 天的版本和禁用的包装不到 | Docker；能运行 `component-trust` 的环境，用它生成配置；公司的 HTTPS 反向代理；出口防火墙禁止直接访问公共仓库 | [package-proxy/README.md](package-proxy/README.md) |
 | `intrusion-decoys/` | 一个只有假内容的网页系统，和没有权限的诱饵凭证。有人碰它就告警 | 一台单独隔离的虚拟机，装有 Docker；带 sha256 摘要的 nginx 镜像；一台保存审计日志的登记机器；证书；法务的书面确认 | [intrusion-decoys/README.md](intrusion-decoys/README.md) |
@@ -27,7 +28,7 @@
 | 什么时候用 | 员工用公司账号登录后使用模型，需要一套能直接启动的部署 | 自建的应用和 Agent 调用模型，需要按应用、数据等级和模型的批准来控制 |
 | 谁能调用 | 员工，用公司登录换来的 1 小时以内的令牌 | 已登记的调用方，用 `nonhuman-identity` 签发的短期令牌 |
 | 提供方的密钥放在哪里 | 这套部署的 `.env` | 密钥库 `credential-management` |
-| 怎样启动 | Docker Compose，步骤在它的说明中 | 没有部署目录。在 `tools/` 运行 `uv run model-gateway serve examples/model-gateway.yaml`。先登记并批准模型。调用方的令牌只能用 Python 接口取得，步骤见 `examples/model-gateway.yaml` 的开头 |
+| 怎样启动 | Docker Compose，步骤在它的说明中 | Docker Compose，步骤在 [`model-gateway/README.md`](model-gateway/README.md)。先登记并批准模型。调用方的令牌只能用 Python 接口取得，步骤见 `examples/model-gateway.yaml` 的开头 |
 | 能力和局限 | [ai-gateway/README.md](ai-gateway/README.md) 第 4 节和第 7 节 | [P04 的模型网关](../../handbook/products/P04-runtime.md#k06) |
 
 ## 流水线模板和脚本
