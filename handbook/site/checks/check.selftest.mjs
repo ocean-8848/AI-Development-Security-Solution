@@ -620,8 +620,8 @@ function unclear(said) {
   for (const [s, msg] of said) {
     const [first, ...more] = msg.split('\n'), place = more.find(l => l.startsWith('    位置：'));
     if (!/\n    怎么改：\S/.test(msg)) return `没有写怎么改：${first}`;
-    if (!place && !WHOLE_FILE.test(first) && /(?:handbook|tools|docs)\/[\w./-]+\.(?:md|html|py|ya?ml|json|mjs)|README\.md/.test(first)) return `没有写位置：${first}`;
-    if (place && !/^    位置：(?:handbook|tools|docs|README\.md)\S*/.test(place)) return `位置不是仓库中的路径：${place}`;
+    if (!place && !WHOLE_FILE.test(first) && /(?:handbook|products|docs)\/[\w./-]+\.(?:md|html|py|ya?ml|json|mjs)|README\.md/.test(first)) return `没有写位置：${first}`;
+    if (place && !/^    位置：(?:handbook|products|docs|README\.md)\S*/.test(place)) return `位置不是仓库中的路径：${place}`;
     if (/^    位置：\S+:\d+/.test(place ?? '')) located.add(s);
   }
   return '';
