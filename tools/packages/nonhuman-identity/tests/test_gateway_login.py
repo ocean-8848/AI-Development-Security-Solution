@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import threading
@@ -218,6 +219,15 @@ while time.time() < end and not pathlib.Path({str(stop)!r}).exists():
         said = err.read()
     assert p.returncode == 0, said
     assert out.count("\n") == 1 and gateway_login.gateway_user(out.strip())["id"] == "dev" and "BROWSER NOISE" in said
+
+
+def test_the_login_and_the_service_do_not_look_up_the_name_of_this_computer(idp, monkeypatch):
+    """`HTTPServer` asks for the name of 127.0.0.1. On a computer where nobody answers that takes 35 seconds, before the person sees anything."""
+    asked, port = [], free()
+    monkeypatch.setattr(socket, "getfqdn", lambda *a: asked.append(a) or "localhost")
+    gateway_login.obtain(idp.url, CLIENT, port=port, show=browser)
+    gateway_login.service(0).server_close()
+    assert asked == []
 
 
 @pytest.mark.parametrize("claims,why", [({"nonce": "of-another-login"}, "nonce"), ({"nonce": None}, "nonce"), ({"aud": "company-web"}, "签发给"), ({"exp": int(time.time()) + 86400}, "max_lifetime")])

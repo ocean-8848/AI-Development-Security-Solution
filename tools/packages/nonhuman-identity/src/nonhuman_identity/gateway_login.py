@@ -16,6 +16,7 @@ import time
 import webbrowser
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from execution_control import stop_reasons
@@ -62,6 +63,11 @@ class _Quiet(BaseHTTPRequestHandler):
 class _Local(ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
+
+    def server_bind(self) -> None:
+        """Without the step of `HTTPServer` that looks up the name of the address: it can wait half a minute for a name server, and nothing here uses the name."""
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def _callback(state: str, got: dict, done: threading.Event):
