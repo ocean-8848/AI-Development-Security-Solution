@@ -1,6 +1,6 @@
 """K03 the refused packages as rules of the package proxy (Verdaccio 6). A server applies them and the waiting period, so nobody can change them on their own computer.
 
-The list of refusals has one place, package_check.py. This module writes it into a copy of the configuration of the administrator, see tools/deploy/package-proxy.
+The list of refusals has one place, package_check.py. This module writes it into a copy of the configuration of the administrator, see tools/deploy/services/package-proxy.
 What Verdaccio does with a rule was read in its source at 6.11.5 (@verdaccio/package-filter 13.3.2, src/config/parser.ts and src/filtering/matcher.ts):
 a range that is not valid semver, or a rule for one version of a package that has a rule for all versions, stops it at the start; an `allow` rule wins over every `block`
 rule; a name is compared with its capitals. So a refusal that cannot be a safe rule is not written, and is named instead."""
@@ -213,8 +213,8 @@ def save(config: Path, out: Path, by: str) -> tuple[int, list[str], list[str]]:
 
 
 def arguments(p) -> None:
-    p.add_argument("--config", type=Path, required=True, help="管理员维护的 Verdaccio 配置，例如 deploy/package-proxy/config.yaml。不会修改它")
-    p.add_argument("--out", type=Path, required=True, help="写到这个文件，由 Verdaccio 读取，例如 deploy/package-proxy/conf/config.yaml")
+    p.add_argument("--config", type=Path, required=True, help="管理员维护的 Verdaccio 配置，例如 deploy/services/package-proxy/config.yaml。不会修改它")
+    p.add_argument("--out", type=Path, required=True, help="写到这个文件，由 Verdaccio 读取，例如 deploy/services/package-proxy/conf/config.yaml")
     p.add_argument("--by", default="", metavar="PERSON", help="新文件比原来阻断得更少时，由安全人员在终端登录确认")
 
     def run(a) -> int:

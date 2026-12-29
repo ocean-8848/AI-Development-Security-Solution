@@ -16,7 +16,7 @@ from human_approval import reviewers
 from inspection_runtime.state_store import db
 from tool_testing.people import signed_out, somebody
 
-DEPLOY = Path(__file__).parents[3] / "deploy/package-proxy"
+DEPLOY = Path(__file__).parents[3] / "deploy/services/package-proxy"
 
 
 @pytest.fixture

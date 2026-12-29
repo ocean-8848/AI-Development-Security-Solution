@@ -13,7 +13,7 @@ dependencies = [
 [project.scripts]
 content-labeling = "content_labeling.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "为文件加 AI 生成标识，再检查它"
 steps = [
   { run = ["mark", "{tools}/README.md", "out.md", "--producer", "demo"] },

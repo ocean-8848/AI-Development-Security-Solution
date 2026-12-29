@@ -38,7 +38,8 @@ REGISTERED: dict[str, Start] = {
     "security_policies.repository_files.Repository.git": Start(1, GIT, ""),
     # the support for tests, never part of a product
     **{f"tool_testing.scenes.plain.{x}": Start(1, "git, on a repository that the test makes", "", "a temporary folder") for x in ("repo", "Fake.__init__", "Fake.push")},
-    "tool_testing.containers._answers": Start(1, "docker info", ""),
+    "tool_testing.containers._daemon_answers": Start(1, "docker info", ""),
+    "tool_testing.containers._unix_socket_mounts_work": Start(1, "docker run of the AF_UNIX capability probe", "", "a temporary folder"),
     "tool_testing.https_service": Start(1, "git --exec-path", ""),
     "tool_testing.https_service.Upstream._git": Start(1, "git http-backend", "the repository that the test makes", "a temporary folder, and only the test calls it"),
     "tool_testing.scenes.external_vault.RealVault.__init__": Start(1, "the vault program that TEST_VAULT_BINARY names, in dev mode", "", "dev mode keeps everything in memory, and only the test calls it"),

@@ -18,7 +18,7 @@ scanner = ["component-trust"]
 [project.scripts]
 configuration-checks = "configuration_checks.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "检查部署文件，生成编码 Agent 的托管基线"
 steps = [
   { run = ["deployment", "{tools}/samples/deploy/bad"], exit = 2, says = "B014" },

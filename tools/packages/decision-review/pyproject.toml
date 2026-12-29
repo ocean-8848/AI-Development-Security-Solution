@@ -13,7 +13,7 @@ dependencies = [
 [project.scripts]
 decision-review = "decision_review.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "定义一类需要人工复核的决定"
 people = true  # the check registers the people of the examples first
 steps = [

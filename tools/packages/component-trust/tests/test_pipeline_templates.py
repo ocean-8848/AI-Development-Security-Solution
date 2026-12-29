@@ -7,7 +7,7 @@ import yaml
 
 from tool_testing.places import TOOLS
 
-GITHUB, GITLAB = TOOLS / "deploy/github-component-scan.yml", TOOLS / "deploy/gitlab-component-scan.yml"
+GITHUB, GITLAB = TOOLS / "deploy/integrations/github/github-component-scan.yml", TOOLS / "deploy/integrations/gitlab/gitlab-component-scan.yml"
 
 
 def script(file) -> str:

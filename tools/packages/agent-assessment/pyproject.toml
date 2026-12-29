@@ -19,7 +19,7 @@ gateway = ["tool-gateway"]
 [project.scripts]
 agent-assessment = "agent_assessment.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "按卡片检查外部 AI Agent，给出准入结论"
 steps = [
   { run = ["admission", "{tools}/examples/external-agent.yaml"], exit = 2, says = "建议：拒绝" },

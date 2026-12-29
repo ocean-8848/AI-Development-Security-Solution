@@ -1,4 +1,4 @@
-"""deploy/ai-gateway: what can be read from its files, and the whole of it with the real LiteLLM and PostgreSQL.
+"""deploy/services/ai-gateway: what can be read from its files, and the whole of it with the real LiteLLM and PostgreSQL.
 
 The second part needs Docker, the network and port 443 of 127.0.0.1. It is skipped unless TEST_AI_GATEWAY is 1. .github/workflows/test-ai-gateway-weekly.yml sets it every week
 and fails when a test of this file was skipped (ci/fail_when_skipped.py)."""
@@ -32,7 +32,7 @@ from security_policies import tool_call_intent
 from tool_testing.people import seed
 from tool_testing.places import TOOLS
 
-HERE = TOOLS / "deploy/ai-gateway"
+HERE = TOOLS / "deploy/services/ai-gateway"
 SECRETS = ["LITELLM_MASTER_KEY", "LITELLM_SALT_KEY", "POSTGRES_PASSWORD", "GATEWAY_GUARDRAILS_TOKEN", "ANTHROPIC_API_KEY"]
 load = lambda name: yaml.safe_load((HERE / name).read_text("utf-8"))
 
@@ -369,7 +369,7 @@ offboarding.deactivate('ann', 'root')
 def gateway(tmp_path_factory):
     """The real compose.yaml, Caddyfile and settings. Only the provider of the company and the model are stand-ins, on the inside of the network space of Caddy."""
     top = tmp_path_factory.mktemp("gateway")
-    d, tools = top / "deploy/ai-gateway", TOOLS
+    d, tools = top / "deploy/services/ai-gateway", TOOLS
     shutil.copytree(HERE, d, ignore=shutil.ignore_patterns(".env", "certs"))
     (d / "certs").mkdir()
     for f in (top, *top.rglob("*")):
@@ -400,7 +400,7 @@ def gateway(tmp_path_factory):
         assert not check or r.returncode == 0, r.stderr[-1500:] + compose("logs", "--no-log-prefix", "--tail", "40", check=False)
         return r.stdout
     compose.folder = d
-    subprocess.run(["docker", "build", "-q", "-f", "deploy/Dockerfile", "--build-arg", f"TOOLS={load('compose.yaml')['services']['login']['build']['args']['TOOLS']}", "-t", image, "."],
+    subprocess.run(["docker", "build", "-q", "-f", "deploy/operations/compose/Dockerfile", "--build-arg", f"TOOLS={load('compose.yaml')['services']['login']['build']['args']['TOOLS']}", "-t", image, "."],
                    cwd=tools, env=env, check=True, capture_output=True, timeout=900)
     try:
         compose("pull", "caddy", "db", "litellm", timeout=900)

@@ -22,7 +22,7 @@ content = ["content-protection"]
 [project.scripts]
 development-review = "development_review.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "不使用模型，检查原型和 AI 生成的应用"
 steps = [
   { run = ["prototype", "{tools}/samples/proto/bad"], exit = 2, says = "V010" },

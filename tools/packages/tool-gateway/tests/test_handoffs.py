@@ -12,7 +12,7 @@ HANDBOOK = TOOLS.parent / "handbook"
 # ---------- chapter 07 → K07: trust, base risk, tainted session, amount over the limit ----------
 
 def test_the_gateway_follows_chapter_07_for_every_combination():
-    text = next((HANDBOOK / "chapters").glob("07-*.md")).read_text("utf-8")
+    text = (HANDBOOK / "content/solution/scenarios/07-agent-automation.md").read_text("utf-8")
     word = {"放行": "allow", "记录后放行": "allow_log", "人工确认": "needs_approval", "拒绝": "deny"}
     want = [[word[c.replace("*", "").strip()] for c in m.split("|")] for m in re.findall(r"^\| \*\*T\d\*\* [^|]+\|(.+)\|$", text, re.M)]
     assert len(want) == 5

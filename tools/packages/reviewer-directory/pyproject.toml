@@ -15,7 +15,7 @@ offboarding = ["nonhuman-identity"]
 [project.scripts]
 reviewer-directory = "reviewer_directory.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "登记可以批准的人员"
 steps = [
   { run = ["add", "boss", "--name", "管理员", "--role", "admin", "--phone", "010-1"], passphrase = 2 },

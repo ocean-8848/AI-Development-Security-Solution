@@ -20,7 +20,7 @@ registry = ["ai-asset-registry"]
 [project.scripts]
 credential-management = "credential_management.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "扫描代码中的密钥"
 steps = [
   { run = ["scan", "{tools}/samples/benign/changelog"], says = "发现 0 处" },

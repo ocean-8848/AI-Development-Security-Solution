@@ -20,7 +20,7 @@ vault = ["credential-management"]
 [project.scripts]
 credential-proxy = "credential_proxy.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "检查每个 Agent 能用哪些凭证做什么"
 steps = [
   { run = ["check", "{tools}/examples/credential-proxy.yaml"], exit = 3, says = "2 个服务的规则有效" },

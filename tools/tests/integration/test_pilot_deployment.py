@@ -1,4 +1,4 @@
-"""deploy/pilot as a whole, in Docker: Caddy with TLS, Dex as the company provider, the three services, an internal MCP server and an API.
+"""deploy/pilots/shared-gateway as a whole, in Docker: Caddy with TLS, Dex as the company provider, the three services, an internal MCP server and an API.
 Skipped unless TEST_PILOT_WHEELS names a folder with wheels of all dependencies
 (pip download). The wheels of this project are built here, with uv. Port 443 of 127.0.0.1 must be free.
 
@@ -36,7 +36,7 @@ def pilot(tmp_path):
     subprocess.run(["uv", "build", "--all-packages", "--wheel", "-q", "-o", str(img / "wheels")], cwd=TOOLS, check=True, capture_output=True, timeout=120)
     shutil.copy(TOOLS / "tests/integration/pilot.Dockerfile", img / "Dockerfile")
     subprocess.run(["docker", "build", "-q", "-t", "security-tools-pilot-test", str(img)], check=True, capture_output=True, timeout=300)
-    shutil.copytree(TOOLS / "deploy/pilot", d)
+    shutil.copytree(TOOLS / "deploy/pilots/shared-gateway", d)
     os.chmod(tmp_path, 0o755)
     (d / "certs").mkdir(exist_ok=True), (d / "secrets").mkdir(exist_ok=True)
     (d / "secrets/mcp-hub").write_text("later")

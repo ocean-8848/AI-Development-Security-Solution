@@ -14,7 +14,7 @@ all = ["ai-asset-registry", "component-trust", "credential-management", "decisio
 [project.scripts]
 security-dashboard = "security_dashboard.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "把已安装工具的状态放在一个本地页面上"
 steps = [
   { run = ["--help"], says = "--port" },

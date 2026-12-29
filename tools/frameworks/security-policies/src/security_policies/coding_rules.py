@@ -25,7 +25,7 @@ from .trusted_calls import MISSING as ABSENT, PERSON, RESULTS, SEEN, grade
 
 STANDARD = Path(__file__).parent / "resources/secure_coding_standard.yaml"  # the example that comes with the tool
 FILE = "secure_coding_standard.yaml"  # its name in every folder that a tool writes or reads
-# The folder of the managed settings, which only an administrator can write. deploy/install-standard.sh and deploy/Dockerfile put the file there
+# The folder of the managed settings, which only an administrator can write. deploy/services/standard/install-standard.sh and deploy/operations/compose/Dockerfile put the file there
 MANAGED = {"darwin": "/Library/Application Support/ClaudeCode", "linux": "/etc/claude-code"}
 CORE_BYTES = 12_000  # Codex stops reading instruction files at 32 KiB in total, and a long file is followed less well
 

@@ -34,7 +34,7 @@ def host(tmp_path):
     (tmp_path / "baseline.yaml").write_text(yaml.safe_dump(d, allow_unicode=True), "utf-8")
     assert start("development-review", "coding-standard", "compile", "--out", tmp_path / "std") == 0
     assert start("configuration-checks", "baseline", "compile", tmp_path / "baseline.yaml", "--out", tmp_path / "base") == 0
-    return root, tmp_path / "base", lambda: subprocess.run(["sh", str(TOOLS / "deploy/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
+    return root, tmp_path / "base", lambda: subprocess.run(["sh", str(TOOLS / "deploy/services/standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
 
 
 def test_an_upload_to_a_sharing_site_is_written_down_on_an_installed_computer(monkeypatch, capsys, tmp_path, host):

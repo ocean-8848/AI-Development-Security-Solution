@@ -1,6 +1,6 @@
 """From the first deep contact with an internal K34 decoy to the alert, with jobs on the real clock: `python tests/integration/benchmark_decoy_alert_time.py [contacts]`. Not a test, pytest does not collect it.
 
-The jobs are those of deploy/intrusion-decoys/README.md at the same minutes: probe every 5, fetch, collect and detection every 2. Each is a new process. This program starts them in place of cron,
+The jobs are those of deploy/services/intrusion-decoys/README.md at the same minutes: probe every 5, fetch, collect and detection every 2. Each is a new process. This program starts them in place of cron,
 and rsync copies from a folder of this machine instead of another host. The contacts come at random moments, so the pauses between the jobs are part of the result.
 """
 import json

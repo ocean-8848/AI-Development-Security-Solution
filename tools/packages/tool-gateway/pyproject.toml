@@ -24,7 +24,7 @@ identity = ["nonhuman-identity"]
 [project.scripts]
 tool-gateway = "tool_gateway.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "核对调用日志的完整性，查看等待批准的调用"
 steps = [
   { run = ["policy", "verify"], says = "链条完整" },

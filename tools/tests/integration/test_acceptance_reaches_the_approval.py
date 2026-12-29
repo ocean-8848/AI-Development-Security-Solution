@@ -26,6 +26,6 @@ def test_the_report_is_recorded_as_it_is(world, person, behaviour, blocked, revi
 
 
 def test_the_controls_of_the_cases_are_in_the_handbook():
-    text = "".join(f.read_text("utf-8") for f in (TOOLS.parent / "handbook/chapters").glob("*.md"))
+    text = "\n".join(f.read_text("utf-8") for f in (TOOLS.parent / "handbook/content/solution").rglob("*.md"))
     named = {c for _, controls, main, _ in agent_acceptance.KINDS.values() for c in (*controls, main)}
     assert len(named) == 5 and all(re.search(rf"(?m)^\*\*{c}\*\*", text) for c in named)

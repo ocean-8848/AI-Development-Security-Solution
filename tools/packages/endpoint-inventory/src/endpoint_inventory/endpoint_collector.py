@@ -47,7 +47,7 @@ OTHER_EDITORS = "other editors:extensions"  # VS Code Insiders, VSCodium, a remo
 HIDDEN = "package-not-read"  # the problem of an item that starts a package that its name does not say
 POSSIBLE = "package-not-certain"  # of an item that is one of the packages that a start command can mean
 SHELL_FILES = [*RC_FILES, ".codex/auth.json"]
-RULES_FILE = "secure_coding_standard.yaml"  # deploy/install-standard.sh puts it next to CLAUDE.md
+RULES_FILE = "secure_coding_standard.yaml"  # deploy/services/standard/install-standard.sh puts it next to CLAUDE.md
 BLOCK = re.compile(r"<!-- adss:code-standard begin -->.*?<!-- adss:code-standard end -->", re.S)
 
 

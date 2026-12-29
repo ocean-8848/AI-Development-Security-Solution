@@ -370,9 +370,9 @@ def hook(service, guardrail, monkeypatch):
                     "litellm.proxy.common_utils": types.ModuleType("litellm.proxy.common_utils"), parsing.__name__: parsing, "httpx": client}.items():
         monkeypatch.setitem(sys.modules, name, m)
     monkeypatch.setenv("GATEWAY_LOGIN_URL", f"{service}/check")
-    settings = yaml.safe_load((TOOLS / "deploy/ai-gateway/config/litellm.yaml").read_text("utf-8"))["general_settings"]
+    settings = yaml.safe_load((TOOLS / "deploy/services/ai-gateway/config/litellm.yaml").read_text("utf-8"))["general_settings"]
     module, _, name = settings["custom_auth"].partition(".")  # LiteLLM looks for the module beside its configuration
-    spec = importlib.util.spec_from_file_location(module, TOOLS / "deploy/ai-gateway/config" / f"{module}.py")
+    spec = importlib.util.spec_from_file_location(module, TOOLS / "deploy/services/ai-gateway/config" / f"{module}.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     at = lambda path, body, headers: types.SimpleNamespace(scope={"type": "http", "path": path}, body=body, headers=types.SimpleNamespace(items=lambda: headers))

@@ -15,7 +15,7 @@ from endpoint_inventory import collector_health, collector_package, device_regis
 from tool_testing.people import somebody
 from tool_testing.places import TOOLS
 
-TOOL = TOOLS / "deploy/install-collector.sh"
+TOOL = TOOLS / "deploy/operations/collectors/install-collector.sh"
 
 
 @pytest.fixture
@@ -72,12 +72,12 @@ def policy(tmp_path, center):
     folder.mkdir(parents=True)
     collector_package.build(folder / "endpoint-collector.pyz")
     for x in ("install-collector.sh", "endpoint-collector.plist"):
-        shutil.copy(TOOLS / "deploy" / x, folder)
+        shutil.copy(TOOL.parent / x, folder)
     device_registry.expect("device,person\nSER1,wang\n", somebody("admin"))
     env = {**os.environ, "ADSS_ROOT": str(root), "INVENTORY_TEST_ROOT": str(root), "INVENTORY_TEST_SERIAL": "SER1"}
 
     def run(token, mode="", **more):
-        return subprocess.run(["sh", str(TOOLS / "deploy/jamf/install-collector-policy.sh"), "/", "mac", "wang", center, token, sys.executable, mode], env=env | more, capture_output=True, text=True)
+        return subprocess.run(["sh", str(TOOLS / "deploy/workstation/jamf/install-collector-policy.sh"), "/", "mac", "wang", center, token, sys.executable, mode], env=env | more, capture_output=True, text=True)
     return root, run
 
 
@@ -136,7 +136,7 @@ def test_nothing_that_another_user_can_change_is_run(policy):
 def test_uninstall_leaves_nothing(policy):
     root, run = policy
     assert run(device_registry.issue_batch("first", 10, 1, somebody("admin"))).returncode == 0
-    go = lambda: subprocess.run(["sh", str(TOOLS / "deploy/uninstall-collector.sh")], env={**os.environ, "INVENTORY_TEST_ROOT": str(root)}, capture_output=True, text=True)
+    go = lambda: subprocess.run(["sh", str(TOOLS / "deploy/operations/collectors/uninstall-collector.sh")], env={**os.environ, "INVENTORY_TEST_ROOT": str(root)}, capture_output=True, text=True)
     assert go().returncode == 0 == go().returncode and not [p for p in root.rglob("*") if p.is_file()]
 
 

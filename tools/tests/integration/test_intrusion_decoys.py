@@ -1,4 +1,4 @@
-"""K34 from the decoy to the alert, over the tools and in the container of deploy/intrusion-decoys."""
+"""K34 from the decoy to the alert, over the tools and in the container of deploy/services/intrusion-decoys."""
 import json
 import os
 import pwd
@@ -24,7 +24,7 @@ from tool_testing.people import somebody
 from tool_testing.places import TOOLS
 from tool_testing.scenes.intrusion_decoys import Scene
 
-DEPLOY = TOOLS / "deploy/intrusion-decoys"
+DEPLOY = TOOLS / "deploy/services/intrusion-decoys"
 
 
 @pytest.fixture

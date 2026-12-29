@@ -15,7 +15,7 @@ scanner = ["component-trust"]
 [project.scripts]
 coding-agent-hooks = "coding_agent_hooks.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "检查编码 Agent 将要执行的命令，再按编码规范检查它写的代码"
 steps = [
   { run = ["--client", "claude"], stdin = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rm -rf ~/.adss"}}', says = "deny" },

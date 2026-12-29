@@ -16,7 +16,7 @@ budget = ["nonhuman-identity"]
 [project.scripts]
 action-verification = "action_verification.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "登记一个高风险请求，核对以后才能执行"
 people = true  # the check registers the people of the examples first
 steps = [

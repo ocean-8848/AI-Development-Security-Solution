@@ -23,7 +23,7 @@ from execution_control.agent_stop import StopControl
 from credential_proxy import proxy_service
 from execution_isolation import disposable_sandbox
 from tool_testing import https_service
-from tool_testing.containers import docker
+from tool_testing.containers import docker_sandbox
 from tool_testing.https_service import SECRET
 
 
@@ -337,7 +337,7 @@ print(json.dumps(RESULT))
 """
 
 
-@docker
+@docker_sandbox
 def test_an_agent_in_the_sandbox_has_the_service_and_nothing_else(make, upstream, monkeypatch, events):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
     px, t = make(), make.token()
@@ -359,7 +359,7 @@ def test_an_agent_in_the_sandbox_has_the_service_and_nothing_else(make, upstream
     assert {e["agent"] for e in events()} == {"coder"}
 
 
-@docker
+@docker_sandbox
 def test_canaries_that_leave_through_the_credential_proxy_are_seen(make, monkeypatch):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
     px = make()
@@ -370,7 +370,7 @@ print(urllib.request.urlopen(urllib.request.Request(os.environ['ADSS_CRED_URL'] 
     assert r.stdout.strip() == "200" and r.leaked == ["aws"]
 
 
-@docker
+@docker_sandbox
 def test_the_sandbox_without_the_option_has_no_way_to_the_proxy(make, monkeypatch):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
     px = make()
@@ -378,7 +378,7 @@ def test_the_sandbox_without_the_option_has_no_way_to_the_proxy(make, monkeypatc
     assert r.stdout.strip() == "closed False"
 
 
-@docker
+@docker_sandbox
 def test_the_token_is_not_an_argument_of_a_process(make, monkeypatch):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
     px, t, seen = make(), make.token(), []
@@ -388,7 +388,7 @@ def test_the_token_is_not_an_argument_of_a_process(make, monkeypatch):
     assert r.stdout.strip() == str(len(t)) and "ADSS_CRED_TOKEN" in seen and not any(t in x for x in seen)
 
 
-@docker
+@docker_sandbox
 def test_the_kill_switch_stops_an_agent_in_the_sandbox(make, upstream, monkeypatch):
     monkeypatch.setenv("ADSS_SANDBOX", "docker")
     monkeypatch.setattr(proxy_service, "KILL_POLL", 0.2)

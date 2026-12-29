@@ -21,7 +21,7 @@ offboarding = ["action-verification", "credential-management", "decision-review"
 [project.scripts]
 nonhuman-identity = "nonhuman_identity.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "列出 Agent 身份"
 steps = [
   { run = ["agent", "list"] },

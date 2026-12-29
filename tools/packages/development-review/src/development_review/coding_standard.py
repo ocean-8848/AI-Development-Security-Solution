@@ -77,7 +77,7 @@ def sync(d: dict, root: Path) -> list[str]:
 # ---------- is it still there ----------
 
 IN_REPOSITORY = "下一步：运行 development-review coding-standard sync <仓库>，看过改动再提交"
-ON_COMPUTER = "下一步：由管理员运行 development-review coding-standard compile --out <目录>，再重新下发，例如用 tools/deploy/install-standard.sh"
+ON_COMPUTER = "下一步：由管理员运行 development-review coding-standard compile --out <目录>，再重新下发，例如用 tools/deploy/services/standard/install-standard.sh"
 
 
 def _state(f: Found, name: str, have: str | None, want: str, todo: str, sev: Severity = HIGH) -> None:

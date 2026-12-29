@@ -1,6 +1,6 @@
 """Guards for controls that a product page lists under 完全做到的控制. Each test breaks when one requirement of the control is taken out of the code.
 
-tests/claims.json says which tests guard which control. handbook/tools/check.mjs compares it with the product pages."""
+tests/claims.json says which tests guard which control. handbook/site/checks/check.mjs compares it with the product pages."""
 from datetime import date, timedelta
 
 import pytest

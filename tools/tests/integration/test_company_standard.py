@@ -48,7 +48,7 @@ def machine(company, tmp_path, monkeypatch, capsys):
     assert start("configuration-checks", "baseline", "compile", baseline, "--out", tmp_path / "base") == 0
     root = tmp_path / "root"
     (root / ("Users" if MAC else "home") / "ann").mkdir(parents=True)
-    r = subprocess.run(["sh", str(TOOLS / "deploy/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
+    r = subprocess.run(["sh", str(TOOLS / "deploy/services/standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     capsys.readouterr()
     managed = root / ("Library/Application Support/ClaudeCode" if MAC else "etc/claude-code")
@@ -150,7 +150,7 @@ def test_the_check_on_the_computer_says_when_it_has_nothing_to_compare_with(mach
 
 def image_folder(company, tmp_path):
     """What the image has in the managed folder: the line of the Dockerfile, done by hand."""
-    source, target = re.search(r"^COPY (deploy/\S+/) (/etc/claude-code/)$", (TOOLS / "deploy/Dockerfile").read_text("utf-8"), re.M).groups()
+    source, target = re.search(r"^COPY (deploy/\S+/) (/etc/claude-code/)$", (TOOLS / "deploy/operations/compose/Dockerfile").read_text("utf-8"), re.M).groups()
     etc = tmp_path / "image" / target.strip("/")
     shutil.copytree(TOOLS / source, etc)
     if company:
@@ -173,7 +173,7 @@ def test_the_review_of_a_merge_request_in_the_image_uses_the_company_rule(compan
 
 def test_the_installer_refuses_two_versions_of_the_standard(company, machine, tmp_path):
     (tmp_path / "base" / coding_rules.FILE).write_text("other", "utf-8")
-    r = subprocess.run(["sh", str(TOOLS / "deploy/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(tmp_path / "root2")}, capture_output=True, text=True)
+    r = subprocess.run(["sh", str(TOOLS / "deploy/services/standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(tmp_path / "root2")}, capture_output=True, text=True)
     assert r.returncode == 1 and "不是同一版本" in r.stderr and not (tmp_path / "root2").exists()
 
 
@@ -183,11 +183,11 @@ def test_the_installer_refuses_two_versions_of_the_standard(company, machine, tm
 def test_the_jamf_example_installs_the_standard_and_reports_its_version(company, tmp_path, person):
     place, root = tmp_path / "Security Standard", tmp_path / "root"
     env = {**os.environ, "ADSS_ROOT": str(root)}
-    go = lambda name, *args: subprocess.run(["sh", str(TOOLS / "deploy/jamf" / name), *args], env=env, capture_output=True, text=True)
+    go = lambda name, *args: subprocess.run(["sh", str(TOOLS / "deploy/workstation/jamf" / name), *args], env=env, capture_output=True, text=True)
     policy = lambda: go("install-standard-policy.sh", "/", "mac", "ann", str(place))
     assert go("extension-attribute-standard-version.sh").stdout == "<result>missing</result>\n" and policy().returncode == 1, "nothing is there before the package"
     person("development-review", "coding-standard", "compile", "--standard", str(company), "--out", str(place / "standard"))
-    shutil.copy(TOOLS / "deploy/install-standard.sh", place)
+    shutil.copy(TOOLS / "deploy/services/standard/install-standard.sh", place)
     done = policy()
     folder = root / "Library/Application Support/ClaudeCode"
     assert done.returncode == 0 and (folder / coding_rules.FILE).read_bytes() == company.read_bytes(), done.stderr
@@ -204,7 +204,7 @@ def test_the_jamf_example_runs_nothing_that_another_user_can_change(company, tmp
     script = place / "install-standard.sh"
     script.write_text(f"echo x > '{ran}'\n")
     (place / "standard/deep/f").write_text("x")
-    policy = lambda extra=env: subprocess.run(["sh", str(TOOLS / "deploy/jamf/install-standard-policy.sh"), "/", "mac", "ann", str(place)], env=extra, capture_output=True, text=True)
+    policy = lambda extra=env: subprocess.run(["sh", str(TOOLS / "deploy/workstation/jamf/install-standard-policy.sh"), "/", "mac", "ann", str(place)], env=extra, capture_output=True, text=True)
     for path, mode in ((script, 0o666), (script, 0o664), (place, 0o777), (place, 0o775), (place / "standard/deep", 0o777), (place / "standard/deep/f", 0o666), (place.parent, 0o777), (place.parent, 0o1777)):
         before = path.stat().st_mode & 0o7777
         path.chmod(mode)
@@ -225,13 +225,13 @@ def test_the_jamf_example_runs_nothing_that_another_user_can_change(company, tmp
 
 @pytest.mark.skipif(not MAC, reason="plutil belongs to macOS")
 def test_the_property_lists_of_the_jamf_example_hold_the_same_settings(tmp_path, person):
-    """The commands of deploy/jamf/README.md, run as they are written."""
+    """The commands of deploy/workstation/jamf/README.md, run as they are written."""
     import base64
     import plistlib
     mine = tmp_path / "baseline.yaml"  # with a gateway: without one there are no Codex defaults, as the guide says
     mine.write_text((TOOLS / "examples/baseline.yaml").read_text("utf-8").replace("\nlogin:\n", "\nlogin:\n  gateway: https://ai-gw.corp.example\n"), "utf-8")
     person("configuration-checks", "baseline", "compile", str(mine), "--out", str(tmp_path / "out/baseline"))
-    lines = [x for x in (TOOLS / "deploy/jamf/README.md").read_text("utf-8").splitlines() if x.startswith("plutil ")]
+    lines = [x for x in (TOOLS / "deploy/workstation/jamf/README.md").read_text("utf-8").splitlines() if x.startswith("plutil ")]
     assert len(lines) == 3
     subprocess.run(["sh", "-ec", "\n".join(lines)], cwd=tmp_path, check=True)
     read = lambda name: plistlib.loads((tmp_path / "out" / name).read_bytes())

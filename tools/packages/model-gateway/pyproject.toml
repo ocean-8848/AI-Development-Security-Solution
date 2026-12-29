@@ -22,7 +22,7 @@ dependencies = [
 [project.scripts]
 model-gateway = "model_gateway.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "检查网关配置中会一起失效的备用模型"
 steps = [
   { run = ["check", "{tools}/examples/model-gateway.yaml"], exit = 1, says = "主备模型都连接同一个地址" },

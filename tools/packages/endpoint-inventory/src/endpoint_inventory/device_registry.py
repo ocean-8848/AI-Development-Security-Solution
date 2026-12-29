@@ -130,7 +130,7 @@ def batches() -> list[dict]:
 
 def join(device: str, token: str) -> dict:
     """A computer changes a token for its own credential. It has to be in the list of the company and, except with a token that an admin made for it again, never enrolled before.
-    The serial number is only what the caller says: a batch passphrase can be used by one listed computer for another one, see deploy/jamf/README.md."""
+    The serial number is only what the caller says: a batch passphrase can be used by one listed computer for another one, see deploy/workstation/jamf/README.md."""
     with db(SCHEMA) as con:
         t = con.execute("SELECT * FROM enrollment_tokens WHERE token=? AND revoked IS NULL AND expires>? AND left_uses>0 AND device IN ('',?)", (sha(token), time.time(), device)).fetchone()
         listed = con.execute("SELECT person FROM inventory_expected WHERE device=?", (device,)).fetchone()

@@ -1,4 +1,4 @@
-"""The commands that people read are the commands that the code has. This uses the parsers that the installed programs really start; handbook/tools/check.mjs only reads the source text.
+"""The commands that people read are the commands that the code has. This uses the parsers that the installed programs really start; handbook/site/checks/check.mjs only reads the source text.
 
 1. P00 and the code name the same commands.
 2. Every example in the handbook, the other Markdown pages, the YAML and JSON files, the shell scripts, the image and the messages of the code can be parsed.
@@ -35,7 +35,7 @@ from tool_testing.commands import PROGRAMS, full_names, parser as parser_of, sub
 from tool_testing.places import TOOLS
 
 ROOT = TOOLS.parent
-P00 = ROOT / "handbook/products/P00-overview.md"
+P00 = ROOT / "handbook/content/capabilities/overview/P00-overview.md"
 VALUE = "1"  # stands for <…>, and is a valid text, path and number
 
 
@@ -275,7 +275,7 @@ def examples():
 
 
 # These files start a program themselves. An example that is not found there is a command that nobody checks
-STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, "tools/deploy/github-component-scan.yml": 2, "tools/deploy/gitlab-component-scan.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
+STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/integrations/merge-request-audit/compose.yaml": 1, "tools/deploy/operations/compose/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, "tools/deploy/integrations/github/github-component-scan.yml": 2, "tools/deploy/integrations/gitlab/gitlab-component-scan.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
 UNREAD_GAP = r"""["',\s]+"""
 
 
@@ -319,7 +319,7 @@ def test_every_example_can_be_parsed(parser):
     assert not bad, "\n" + "\n".join(bad)
     assert {Path(f).suffix for f, *_ in found} >= {".md", ".py", ".yaml", ".yml", ".json"} and len(found) > 200, "the examples are not found any more"
     assert {f: n for f, least in STARTS.items() if (n := sum(f == g for g, *_ in found)) < least} == {}, "a file that starts a program is not checked"
-    assert [e for f, e, _ in found if f == "tools/deploy/Dockerfile"] == ["development-review merge-request serve --help"], "the command of the image is not checked"
+    assert [e for f, e, _ in found if f == "tools/deploy/operations/compose/Dockerfile"] == ["development-review merge-request serve --help"], "the command of the image is not checked"
 
 
 def test_no_command_in_a_file_that_is_not_read():

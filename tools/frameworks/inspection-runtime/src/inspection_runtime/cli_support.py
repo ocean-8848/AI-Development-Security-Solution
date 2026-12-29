@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
+import re
 import sys
 from collections.abc import Collection
+from pathlib import Path
 
 import yaml
 
@@ -16,6 +19,32 @@ from .data_types import printable
 
 # The exit codes of every command, see tools/README.md. A finding is 1 (a person has to look) or 2 (refused)
 NOT_DONE = 3  # wrong arguments, a file that cannot be read, a missing tool: the command did not do its work
+
+
+def _catalog() -> dict:
+    try:
+        return json.loads((Path(__file__).with_name("cli_catalog.json")).read_text())
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return {}
+
+
+def _catalog_about(package: str, about: str) -> str:
+    catalog = _catalog()
+    program_name = program(package)
+    purpose = catalog.get("tools", {}).get(program_name)
+    components = [
+        name for component_id, name in catalog.get("components", {}).items()
+        if catalog.get("component_tools", {}).get(component_id) == program_name
+    ]
+    parts = [x for x in [purpose, about] if x]
+    if components:
+        parts.append(f"组件：{'、'.join(components)}")
+    return "。".join(dict.fromkeys(parts))
+
+
+def _component_help(text: str) -> str:
+    components = _catalog().get("components", {})
+    return re.sub(r"\bK\d\d\b", lambda m: f"{components.get(m.group(), m.group())}（{m.group()}）", text)
 
 
 class Parser(argparse.ArgumentParser):
@@ -37,13 +66,13 @@ def program(package: str) -> str:
 def parser(package: str, about: str, commands: dict[str, tuple[str, str]], load: Collection[str]) -> argparse.ArgumentParser:
     """All commands by name; the ones in `load` with their arguments, which imports their modules."""
     name = program(package)
-    p = Parser(prog=name, description=about)
+    p = Parser(prog=name, description=_catalog_about(package, about))
     if "" in commands:
         importlib.import_module(f"{package}.{commands[''][0]}").arguments(p)
     else:
         sub = p.add_subparsers(dest="cmd", required=True)
         for c, (module, text) in commands.items():
-            x = sub.add_parser(c, help=text)
+            x = sub.add_parser(c, help=_component_help(text))
             if c in load:
                 importlib.import_module(f"{package}.{module}").arguments(x)
     more = f"{name} <子命令> --help 查看参数；" if any(isinstance(a, argparse._SubParsersAction) for a in p._actions) else ""

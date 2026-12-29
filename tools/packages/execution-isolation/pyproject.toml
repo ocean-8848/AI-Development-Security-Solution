@@ -13,7 +13,7 @@ dependencies = [
 [project.scripts]
 execution-isolation = "execution_isolation.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "检查出站策略"
 steps = [
   { run = ["egress", "--help"], says = "egress" },

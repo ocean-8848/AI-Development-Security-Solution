@@ -2,7 +2,7 @@
 
 盘点员工电脑和日志中的 AI 服务、组件和模型入口。出现投毒通报时，列出受影响的设备和不能确定的设备。
 
-演示级别，不用于生产。没有在真实的 MDM 和 Fleet 上验证。它是[产品 K02](../../../handbook/products/P01-governance-people.md#k02)的实现。
+演示级别，不用于生产。没有在真实的 MDM 和 Fleet 上验证。它是[产品 K02](../../../handbook/content/capabilities/governance/P01-governance-people.md#k02)的实现。
 
 ## 单独安装
 
@@ -39,14 +39,14 @@ endpoint-inventory fleet examples/fleet.json
 
 ### 收集设备的情况
 
-步骤见[全公司盘点和受影响范围](../../../docs/agent-security.md#全公司盘点和受影响范围)。用 Jamf Pro 下发时，步骤和脚本见 [`deploy/jamf/README.md`](../../deploy/jamf/README.md)。
+步骤见[全公司盘点和受影响范围](../../../docs/agent-security.md#全公司盘点和受影响范围)。用 Jamf Pro 下发时，步骤和脚本见 [`deploy/workstation/jamf/README.md`](../../deploy/workstation/jamf/README.md)。
 
 ```bash
 endpoint-inventory serve                                                              # 中心服务，默认只监听本机
 endpoint-inventory collector-package --out endpoint-collector.pyz                     # 采集器，一个文件
 endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>            # 下发之前登记采集器
 endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
-sudo deploy/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>      # 在员工的 Mac 上，由 MDM 运行
+sudo deploy/operations/collectors/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>      # 在员工的 Mac 上，由 MDM 运行
 endpoint-inventory expected-devices <CSV> --by <管理员>                               # 导入设备总表，作为覆盖率的总数
 endpoint-inventory approved-standard <规范目录> --by <管理员>                         # 批准一个版本的编码规范，用来判断设备上的是不是最新
 endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果；查询在 examples/fleetdm-queries.sql
@@ -61,7 +61,7 @@ endpoint-inventory report <代理日志>      # 访问了哪些 AI 服务，几�
 endpoint-inventory blocklist              # 未批准服务的域名清单，供代理阻断
 ```
 
-能读哪些日志，见[产品 K02](../../../handbook/products/P01-governance-people.md#k02)。
+能读哪些日志，见[产品 K02](../../../handbook/content/capabilities/governance/P01-governance-people.md#k02)。
 
 ### 每天检查
 
@@ -102,11 +102,11 @@ ADSS_HOME="$HOME/.adss-mac" endpoint-inventory local --console
 
 ## 不能做什么
 
-见产品说明 [K02 的"局限"](../../../handbook/products/P01-governance-people.md#k02)。
+见产品说明 [K02 的"局限"](../../../handbook/content/capabilities/governance/P01-governance-people.md#k02)。
 
 ## 继续阅读
 
 - 需求、步骤和验收：[`docs/agent-security.md`](../../../docs/agent-security.md)
-- 用 Jamf Pro 下发：[`deploy/jamf/README.md`](../../deploy/jamf/README.md)
+- 用 Jamf Pro 下发：[`deploy/workstation/jamf/README.md`](../../deploy/workstation/jamf/README.md)
 - 退出码：[退出码和报错](../../README.md#退出码和报错)
 - 其他工具：[`tools/README.md`](../../README.md)

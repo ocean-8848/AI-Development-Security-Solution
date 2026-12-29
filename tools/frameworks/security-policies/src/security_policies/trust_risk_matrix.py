@@ -1,4 +1,4 @@
-"""K07 the decision matrix: source level T x operation level R. The source is handbook chapter 07; handbook/tools/check.mjs compares."""
+"""K07 the decision matrix: source level T x operation level R. The source is handbook chapter 07; handbook/site/checks/check.mjs compares."""
 
 ACTIONS = ["allow", "allow_log", "needs_approval", "deny"]  # ordered by strictness. Old policy files write "approve"
 MATRIX = {  # handbook chapter 07, section 4.0.2

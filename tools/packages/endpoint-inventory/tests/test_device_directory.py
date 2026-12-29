@@ -126,7 +126,7 @@ def test_the_extension_attributes(tmp_path):
     f = tmp_path / "status.json"
 
     def ask(name, **env):
-        r = subprocess.run([str(TOOLS / f"deploy/jamf/extension-attribute-{name}.sh")], capture_output=True, text=True, env={"INVENTORY_STATUS": str(f), "LC_ALL": "en_US.UTF-8", **env})
+        r = subprocess.run([str(TOOLS / f"deploy/workstation/jamf/extension-attribute-{name}.sh")], capture_output=True, text=True, env={"INVENTORY_STATUS": str(f), "LC_ALL": "en_US.UTF-8", **env})
         assert r.returncode == 0 and r.stdout.startswith("<result>") and r.stdout.endswith("</result>\n"), r
         return r.stdout[8:-10]
     assert (ask("report-age"), ask("model-address")) == ("-1", "未知")
@@ -143,7 +143,7 @@ def test_the_extension_attributes(tmp_path):
 
 
 def test_the_policy_script_needs_the_python_of_the_company(tmp_path):
-    script = str(TOOLS / "deploy/jamf/run-collector.sh")
+    script = str(TOOLS / "deploy/workstation/jamf/run-collector.sh")
     assert subprocess.run([script, "/", "mac", "wang"], capture_output=True).returncode == 1
     (tmp_path / "endpoint-collector.pyz").write_text("import sys; print(sys.argv[1:])")
     r = subprocess.run([script, "/", "mac", "wang", sys.executable], capture_output=True, text=True, env={"INVENTORY_TEST_DIR": str(tmp_path)})

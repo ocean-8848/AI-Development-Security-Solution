@@ -25,7 +25,7 @@ identity = ["nonhuman-identity"]
 [project.scripts]
 incident-response = "incident_response.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "对审计日志运行检测规则"
 steps = [
   { run = ["detection", "run"], says = "0 条新告警" },

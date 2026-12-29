@@ -14,7 +14,7 @@ dependencies = [
 [project.scripts]
 ai-asset-registry = "ai_asset_registry.cli:main"
 
-[tool.tool-map]  # read by tests/architecture and handbook/tools/sync.mjs
+[tool.tool-map]  # read by tests/architecture and handbook/site/build/sync.mjs
 core-task = "登记资产并定级"
 steps = [
   { run = ["add", "{tools}/examples/agent-card.yaml"], says = "S3" },
