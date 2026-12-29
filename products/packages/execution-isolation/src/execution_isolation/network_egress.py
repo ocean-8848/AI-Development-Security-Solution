@@ -73,6 +73,31 @@ HOUR_FLUSH = 262_144  # bytes one proxy process may send before it adds them to 
 AUTH_WINDOW, AUTH_LIMIT = 60.0, 20  # failed logins from one address in a minute before it is refused outright
 
 
+@dataclass(repr=False)  # the headers hold the proxy password
+class _Request:
+    """The request line and the headers of a client, as they came."""
+    method: str
+    target: str
+    headers: dict[str, str]                            # names in lower case
+    lines: list[str]
+
+
+@dataclass
+class _Connection:
+    """What is known about one connection so far. However it ends, the log gets what stands here at that moment."""
+    start: float
+    agent: str = ""
+    host: str = ""
+    port: int = 0
+    reason: str | None = None                          # why it is refused
+    note: str = ""                                     # what else the log says: audit, upload_limit, idle_timeout, kill_switch
+    up: int = 0
+    down: int = 0
+    logged: bool = False                               # the agent is known, so an event is written
+    counted: bool = False                              # it counts as an open connection
+    running: str = ""                                  # its entry for the stop switch
+
+
 class Proxy:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -173,150 +198,180 @@ class Proxy:
         await self._client(r, w, rec)
 
     async def _client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, rec: dict | None = None) -> None:
-        up = down = 0
-        agent, host, port, reason, start, note = "", "", 0, None, time.time(), ""
-        logged, counted, running = False, False, ""
+        conn = _Connection(time.time())
         peer = str((w.get_extra_info("peername") or ("?",))[0])
         try:
-            head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 15)
-            if re.search(rb"[\r\n\0]", head.replace(b"\r\n", b"")):
-                raise ValueError("head")  # a lone CR or LF ends a line for some servers: it would carry a second Host header past the check
-            first, *lines = head.decode("latin-1").split("\r\n")
-            method, target, _ = first.split(" ", 2)
-            headers = {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in lines if x)}
-            agent = self._agent(headers) or ""
-            if not agent or agent not in self.cfg.agents:
-                over = self._auth_failed(peer)
-                if not over or len(self.failures[peer]) == AUTH_LIMIT + 1:  # log each failure, and the first refusal of a flood once
-                    emit("egress_auth_failed", "egress", peer=peer, target=target[:200], over_limit=over,
-                         has_credentials="proxy-authorization" in headers)
-                w.write(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" if over else
-                        b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="adss"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+            request = await self._read_request(r)
+            conn.agent = self._agent(request.headers) or ""
+            if not conn.agent or conn.agent not in self.cfg.agents:
+                self._refuse_login(w, peer, request)
                 return
-            logged, rule = True, self.cfg.agents[agent]
-            if self.total >= self.cfg.max_connections or self.open.get(agent, 0) >= rule.max_connections:
-                reason = "并发连接超过上限"
+            conn.logged, rule = True, self.cfg.agents[conn.agent]
+            if self.total >= self.cfg.max_connections or self.open.get(conn.agent, 0) >= rule.max_connections:
+                conn.reason = "并发连接超过上限"
                 w.write(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 return
-            counted = True
+            conn.counted = True
             self.total += 1
-            self.open[agent] = self.open.get(agent, 0) + 1
-            if method == "CONNECT":
-                host, _, p = target.rpartition(":")
-                port = int(p)
-            else:
-                u = urlsplit(target)
-                if u.scheme != "http" or not u.hostname:
-                    raise ValueError("target")
-                host, port = u.hostname, u.port or 80
-            host = host.lower().rstrip(".")
-            running = self._begin(agent)  # before the kill switch is read (AGT-23)
-            reason = STOPPED if not running or self.killed(agent, fresh=True) else decide(rule, host, port)
-            if reason and rule.mode == "audit" and reason == "域名不在白名单中":
-                note, reason = "audit", None
-            if not reason:
-                try:
-                    ip = await resolve(rule, host, port)
-                    if self.killed(agent, fresh=True):  # the name server may have taken its time
-                        raise PermissionError(STOPPED)
-                    ur, uw = await asyncio.wait_for(asyncio.open_connection(ip, port), 15)
-                    if self.killed(agent, fresh=True):  # and so may the other side; nothing was sent yet
-                        uw.transport.abort()
-                        raise PermissionError(STOPPED)
-                except PermissionError as e:
-                    reason = str(e)
-                except (OSError, asyncio.TimeoutError):
-                    reason = "无法连接"
-            if reason:
-                body = f"ADSS 出站代理：{reason}。{self.cfg.help_text}\n".encode()
+            self.open[conn.agent] = self.open.get(conn.agent, 0) + 1
+            self._read_target(conn, request)
+            there = await self._connect(conn, rule)
+            if conn.reason:
+                body = f"ADSS 出站代理：{conn.reason}。{self.cfg.help_text}\n".encode()
                 w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
                 return
-            if method == "CONNECT":
+            ur, uw = there
+            if request.method == "CONNECT":
                 w.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-            else:  # one request per connection; the Host header always names the host that was checked
-                u = urlsplit(target)
-                keep = [x for x in lines if x and x.partition(":")[0].strip().lower() not in ("proxy-authorization", "proxy-connection", "connection", "host")]
-                out = "\r\n".join([f"{method} {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1",
-                                   f"Host: {host}{'' if port == 80 else f':{port}'}", "Connection: close", *keep]) + "\r\n\r\n"
-            cap = rule.max_up_mb * 1_000_000
-            if method != "CONNECT":
-                # The request line and headers leave the machine too, so they count against both limits before they are sent.
-                sent = out.encode("latin-1")
-                up += len(sent)
-                if up > cap or not self._sent(agent, len(sent), rule.max_up_mb_hour):
-                    note, reason = "upload_limit", "上传超过上限"
-                    uw.close()
-                    w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                    return
-                uw.write(sent)
+            elif not self._send_request(conn, rule, request, uw, w):
+                return
+            await self._pass_on(conn, rule, (r, w), (ur, uw))
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError, ConnectionError):
+            conn.reason = conn.reason or "请求无效"
+        finally:
+            self._finish(conn, rec)
+            w.close()
 
-            active = time.monotonic()
+    @staticmethod
+    async def _read_request(r: asyncio.StreamReader) -> _Request:
+        head = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 15)
+        if re.search(rb"[\r\n\0]", head.replace(b"\r\n", b"")):
+            raise ValueError("head")  # a lone CR or LF ends a line for some servers: it would carry a second Host header past the check
+        first, *lines = head.decode("latin-1").split("\r\n")
+        method, target, _ = first.split(" ", 2)
+        return _Request(method, target, {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in lines if x)}, lines)
 
-            async def pump(src, dst, sending: bool):
-                nonlocal up, down, note, active
-                try:
-                    while True:
-                        try:
-                            data = await asyncio.wait_for(src.read(65536), max(0.01, active + self.cfg.idle_timeout - time.monotonic()))
-                            active = time.monotonic()
-                        except asyncio.TimeoutError:
-                            if time.monotonic() - active < self.cfg.idle_timeout:
-                                continue  # this direction is silent, the other is not: a long download is not idle
-                            note = note or "idle_timeout"
-                            uw.transport.abort()
-                            w.transport.abort()
-                            break
-                        if not data:
-                            break
-                        if sending:
-                            up += len(data)
-                            if up > cap or not self._sent(agent, len(data), rule.max_up_mb_hour):
-                                note = "upload_limit"
-                                break
-                        else:
-                            down += len(data)
-                        dst.write(data)
-                        await dst.drain()
-                except (OSError, asyncio.IncompleteReadError):
-                    pass
-                finally:
-                    if note in ("upload_limit", "kill_switch"):
+    def _refuse_login(self, w: asyncio.StreamWriter, peer: str, request: _Request) -> None:
+        over = self._auth_failed(peer)
+        if not over or len(self.failures[peer]) == AUTH_LIMIT + 1:  # log each failure, and the first refusal of a flood once
+            emit("egress_auth_failed", "egress", peer=peer, target=request.target[:200], over_limit=over,
+                 has_credentials="proxy-authorization" in request.headers)
+        w.write(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" if over else
+                b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="adss"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+
+    @staticmethod
+    def _read_target(conn: _Connection, request: _Request) -> None:
+        """Host and port. The host is set before the port is read, so that the log names it also when the port is no number."""
+        if request.method == "CONNECT":
+            conn.host, _, p = request.target.rpartition(":")
+            conn.port = int(p)
+        else:
+            u = urlsplit(request.target)
+            if u.scheme != "http" or not u.hostname:
+                raise ValueError("target")
+            conn.host, conn.port = u.hostname, u.port or 80
+        conn.host = conn.host.lower().rstrip(".")
+
+    async def _connect(self, conn: _Connection, rule: Rule) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
+        """Decide on the host, then connect to it. When that is refused or fails, `conn.reason` says why and nothing was sent."""
+        conn.running = self._begin(conn.agent)  # before the kill switch is read (AGT-23)
+        conn.reason = STOPPED if not conn.running or self.killed(conn.agent, fresh=True) else decide(rule, conn.host, conn.port)
+        if conn.reason and rule.mode == "audit" and conn.reason == "域名不在白名单中":
+            conn.note, conn.reason = "audit", None
+        if conn.reason:
+            return None
+        try:
+            ip = await resolve(rule, conn.host, conn.port)
+            if self.killed(conn.agent, fresh=True):  # the name server may have taken its time
+                raise PermissionError(STOPPED)
+            ur, uw = await asyncio.wait_for(asyncio.open_connection(ip, conn.port), 15)
+            if self.killed(conn.agent, fresh=True):  # and so may the other side; nothing was sent yet
+                uw.transport.abort()
+                raise PermissionError(STOPPED)
+            return ur, uw
+        except PermissionError as e:
+            conn.reason = str(e)
+        except (OSError, asyncio.TimeoutError):
+            conn.reason = "无法连接"
+        return None
+
+    def _send_request(self, conn: _Connection, rule: Rule, request: _Request, uw: asyncio.StreamWriter, w: asyncio.StreamWriter) -> bool:
+        """Plain HTTP: one request per connection; the Host header always names the host that was checked. False: over a limit, and nothing was sent."""
+        u = urlsplit(request.target)
+        keep = [x for x in request.lines if x and x.partition(":")[0].strip().lower() not in ("proxy-authorization", "proxy-connection", "connection", "host")]
+        out = "\r\n".join([f"{request.method} {u.path or '/'}{'?' + u.query if u.query else ''} HTTP/1.1",
+                           f"Host: {conn.host}{'' if conn.port == 80 else f':{conn.port}'}", "Connection: close", *keep]) + "\r\n\r\n"
+        # The request line and headers leave the machine too, so they count against both limits before they are sent.
+        sent = out.encode("latin-1")
+        conn.up += len(sent)
+        if conn.up > rule.max_up_mb * 1_000_000 or not self._sent(conn.agent, len(sent), rule.max_up_mb_hour):
+            conn.note, conn.reason = "upload_limit", "上传超过上限"
+            uw.close()
+            w.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return False
+        uw.write(sent)
+        return True
+
+    async def _pass_on(self, conn: _Connection, rule: Rule, client: tuple[asyncio.StreamReader, asyncio.StreamWriter],
+                       there: tuple[asyncio.StreamReader, asyncio.StreamWriter]) -> None:
+        """Pass the bytes on in both directions until both sides are done, a limit is reached, nothing moves any more, or the agent is stopped."""
+        (r, w), (ur, uw) = client, there
+        cap = rule.max_up_mb * 1_000_000
+        active = time.monotonic()
+
+        async def pump(src, dst, sending: bool):
+            nonlocal active
+            try:
+                while True:
+                    try:
+                        data = await asyncio.wait_for(src.read(65536), max(0.01, active + self.cfg.idle_timeout - time.monotonic()))
+                        active = time.monotonic()
+                    except asyncio.TimeoutError:
+                        if time.monotonic() - active < self.cfg.idle_timeout:
+                            continue  # this direction is silent, the other is not: a long download is not idle
+                        conn.note = conn.note or "idle_timeout"
                         uw.transport.abort()
                         w.transport.abort()
-                    elif dst.can_write_eof():
-                        try:
-                            dst.write_eof()
-                        except OSError:
-                            pass
-
-            async def watch():
-                nonlocal note
-                while not self.killed(agent):  # a database error counts as killed
-                    await asyncio.sleep(KILL_POLL)
-                note = "kill_switch"
-                uw.transport.abort()
-                w.transport.abort()
-            guard = asyncio.create_task(watch())
-            try:
-                await asyncio.gather(pump(r, uw, True), pump(ur, w, False))
+                        break
+                    if not data:
+                        break
+                    if sending:
+                        conn.up += len(data)
+                        if conn.up > cap or not self._sent(conn.agent, len(data), rule.max_up_mb_hour):
+                            conn.note = "upload_limit"
+                            break
+                    else:
+                        conn.down += len(data)
+                    dst.write(data)
+                    await dst.drain()
+            except (OSError, asyncio.IncompleteReadError):
+                pass
             finally:
-                guard.cancel()
-            uw.close()
-        except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError, ConnectionError):
-            reason = reason or "请求无效"
+                if conn.note in ("upload_limit", "kill_switch"):
+                    uw.transport.abort()
+                    w.transport.abort()
+                elif dst.can_write_eof():
+                    try:
+                        dst.write_eof()
+                    except OSError:
+                        pass
+
+        async def watch():
+            while not self.killed(conn.agent):  # a database error counts as killed
+                await asyncio.sleep(KILL_POLL)
+            conn.note = "kill_switch"
+            uw.transport.abort()
+            w.transport.abort()
+        guard = asyncio.create_task(watch())
+        try:
+            await asyncio.gather(pump(r, uw, True), pump(ur, w, False))
         finally:
-            if running:
-                self._end(running)
-            if counted:
-                self.total -= 1
-                self.open[agent] -= 1
-            if logged:
-                e = {"agent": agent, "host": host, "port": port, "decision": "deny" if reason else "allow", "reason": reason or note, "bytes_up": up,
-                     "bytes_down": down}
-                emit("egress", "egress", **e, latency_ms=round((time.time() - start) * 1000))
-                if rec is not None:
-                    rec.update(e)
-            w.close()
+            guard.cancel()
+        uw.close()
+
+    def _finish(self, conn: _Connection, rec: dict | None) -> None:
+        """Give back what the connection held, and write its event."""
+        if conn.running:
+            self._end(conn.running)
+        if conn.counted:
+            self.total -= 1
+            self.open[conn.agent] -= 1
+        if conn.logged:
+            e = {"agent": conn.agent, "host": conn.host, "port": conn.port, "decision": "deny" if conn.reason else "allow", "reason": conn.reason or conn.note, "bytes_up": conn.up,
+                 "bytes_down": conn.down}
+            emit("egress", "egress", **e, latency_ms=round((time.time() - conn.start) * 1000))
+            if rec is not None:
+                rec.update(e)
 
 
 def baseline(events: list[dict], agent: str) -> list[str]:
