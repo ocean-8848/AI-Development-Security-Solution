@@ -135,8 +135,8 @@ export default [
     () =>
       swap(
         H + 'build/build.mjs',
-        'const inline = html => html.',
-        "const inline = html => html.replaceAll('href=', 'data-href=').",
+        'const inline = html =>\n  html\n',
+        "const inline = html =>\n  html\n    .replaceAll('href=', 'data-href=')\n",
       ),
     '在发布的交互工具中没有读到任何链接',
   ],

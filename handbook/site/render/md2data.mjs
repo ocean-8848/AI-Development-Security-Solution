@@ -2,7 +2,8 @@
 import { Marked } from 'marked';
 import path from 'node:path';
 
-const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const esc = s =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 export function convert(md, mdPath, mdMap, { pictures = {} } = {}) {
   const base = path.posix.dirname(mdPath);
@@ -22,18 +23,35 @@ export function convert(md, mdPath, mdMap, { pictures = {} } = {}) {
       },
     },
   });
-  // cjkBold: CommonMark does not close **…** when it ends in punctuation and touches CJK text; use <strong> outside code.
-  md = md.split(/(```[\s\S]*?```)/).map((blk, i) => {
-    if (i % 2) return blk;
-    const codes = []; const held = blk.replace(/`[^`\n]*`/g, c => `\u0000${codes.push(c) - 1}\u0000`);
-    return held.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>').replace(/\u0000(\d+)\u0000/g, (_, k) => codes[k]);
-  }).join('');
+  // cjkBold: CommonMark does not close **…** when it ends in punctuation and touches CJK text; use <strong> outside
+  // code.
+  md = md
+    .split(/(```[\s\S]*?```)/)
+    .map((blk, i) => {
+      if (i % 2) return blk;
+      const codes = [];
+      const held = blk.replace(/`[^`\n]*`/g, c => `\u0000${codes.push(c) - 1}\u0000`);
+      return held
+        .replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\u0000(\d+)\u0000/g, (_, k) => codes[k]);
+    })
+    .join('');
   let out = marked.parse(md).replace(/<p>(<div class="fig mmd-wrap ready pic"[\s\S]*?<\/svg><\/div>)<\/p>/g, '$1');
   out = out.replace(/<table>([\s\S]*?)<\/table>/g, '<div class="table-wrap"><table>$1</table></div>');
   out = out.replace(/<blockquote>([\s\S]*?)<\/blockquote>/g, (m, body) => {
     const first = body.replace(/<[^>]+>/g, '').trim();
-    const cls = first.startsWith('⚠️') ? 'warn' : first.startsWith('💡') ? 'info' : first.startsWith('🎯') ? 'analogy' : first.startsWith('🪞') ? 'reflect' : first.startsWith('🧪') ? 'labcall' : '';
-    return `<blockquote class="${cls}">${body.replace(/^\n/, "")}</blockquote>`;
+    const cls = first.startsWith('⚠️')
+      ? 'warn'
+      : first.startsWith('💡')
+        ? 'info'
+        : first.startsWith('🎯')
+          ? 'analogy'
+          : first.startsWith('🪞')
+            ? 'reflect'
+            : first.startsWith('🧪')
+              ? 'labcall'
+              : '';
+    return `<blockquote class="${cls}">${body.replace(/^\n/, '')}</blockquote>`;
   });
   out = out.replace(/<a href="([^"]*)"([^>]*)>/g, (m, href, rest) => {
     const raw = href.replace(/&amp;/g, '&');
