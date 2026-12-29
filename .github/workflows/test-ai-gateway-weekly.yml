@@ -1,4 +1,4 @@
-# Every week: tools/deploy/services/litellm-gateway with the real LiteLLM, PostgreSQL and Caddy images of its compose.yaml. The normal tests read only the files.
+# Every week: products/deploy/services/litellm-gateway with the real LiteLLM, PostgreSQL and Caddy images of its compose.yaml. The normal tests read only the files.
 # A skipped test fails the job, because then nobody knows whether the gateway still works. It needs no secret: the model and the company provider are stand-ins.
 name: test-ai-gateway-weekly
 on:
@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Test
-        working-directory: tools
+        working-directory: products
         run: |
           uv run --frozen pytest -q -rs --junitxml="$RUNNER_TEMP/report.xml" tests/integration/test_ai_gateway_deployment.py
           python3 ci/fail_when_skipped.py "$RUNNER_TEMP/report.xml"

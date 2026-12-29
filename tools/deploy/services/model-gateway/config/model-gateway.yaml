@@ -1,7 +1,0 @@
-# 从 tools/examples/model-gateway.yaml 复制后，按企业资产和提供方修改。
-models:
-  general:
-    - {id: example-model-2026-01-01, base_url: "http://model-provider.internal/v1", max_data_level: L2}
-callers:
-  example-app: {models: [general], rpm: 30, daily_tokens: 500000, max_output: 2048, max_data_level: L2}
-resource_hosts: [example.com]

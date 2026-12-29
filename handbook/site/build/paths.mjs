@@ -39,7 +39,7 @@ export function auditPaths(paths, level, exists) {
     if (!VERDICTS.includes(p.verdict)) say(`结论"${p.verdict}"不是${VERDICTS.join('、')}之一`);
     if (!p.controls.length || !p.premises.length || !p.normal || !p.cases) say('缺少控制、部署前提、正常业务或依据');
     for (const c of p.controls) if (level(c) === undefined) say(`引用不存在的控制 ${c}`);
-    for (const t of [...p.tested.map(x => x[1]), ...p.premises.map(x => x.proof)].filter(Boolean)) if (!exists(`tools/${t}`)) say(`引用的测试不存在：${t}`);
+    for (const t of [...p.tested.map(x => x[1]), ...p.premises.map(x => x.proof)].filter(Boolean)) if (!exists(`products/${t}`)) say(`引用的测试不存在：${t}`);
     const open = p.premises.filter(x => !x.proof);
     if (p.verdict === '已验证' && open.length) say(`部署前提"${open[0].text}"没有验证，结论不能写"已验证"`);
     if (p.verdict === '已验证' && (p.untested.length || p.controls.some(c => level(c) !== 0))) say('还有没有验证的部分，或者必要控制没有完全做到，结论不能写"已验证"');

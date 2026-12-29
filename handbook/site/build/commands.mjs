@@ -1,7 +1,7 @@
-// The commands of the products: what P00 declares and what the code offers. sync.mjs writes the tables in tools/README.md and in the page of each tool, check.mjs compares the two.
+// The commands of the products: what P00 declares and what the code offers. sync.mjs writes the tables in products/README.md and in the page of each tool, check.mjs compares the two.
 // A command is written as a person types it: the program and, when the program has several tasks, the task, such as `program task`.
 // The code is read as text, not run, because this folder needs no Python. An entry that cannot be read is reported, not skipped.
-// tools/tests/integration/test_commands.py compares P00 with the parsers that really start, so this reading does not have to be trusted alone.
+// products/tests/integration/test_commands.py compares P00 with the parsers that really start, so this reading does not have to be trusted alone.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,12 +18,12 @@ export function declared(p00) {
 }
 
 const below = (dir, inside = '') => existsSync(dir) ? readdirSync(dir, { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => f.startsWith(inside)).sort() : [];
-/** Where a file of a package stands: component_trust/cli.py → packages/component-trust/src/component_trust/cli.py, from the folder tools/. */
+/** Where a file of a package stands: component_trust/cli.py → packages/component-trust/src/component_trust/cli.py, from the folder products/. */
 export const place = (tools, f) => { const d = f.split('/')[0].replaceAll('_', '-'); return `${existsSync(join(tools, 'frameworks', d)) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
 /** Every Python module of the tools and the shared parts: path such as component_trust/cli.py → text without comment lines. */
 export const modules = tools => new Map(['frameworks', 'packages'].flatMap(k => readdirSync(join(tools, k)).filter(d => existsSync(join(tools, k, d, 'pyproject.toml'))).flatMap(d => below(join(tools, k, d, 'src')).filter(f => f.endsWith('.py'))
   .map(f => [f, readFileSync(join(tools, k, d, 'src', f), 'utf8').replace(/^[ \t]*#.*$/gm, '')]))).sort((a, b) => a[0] < b[0] ? -1 : 1));
-/** What each tool declares in its pyproject.toml: { name, about, task, required: [tool, why], optional: [tools, why, name of the set] }. tools/tests/architecture compares it with the imports. */
+/** What each tool declares in its pyproject.toml: { name, about, task, required: [tool, why], optional: [tools, why, name of the set] }. products/tests/architecture compares it with the imports. */
 export const tools = root => readdirSync(join(root, 'packages')).filter(d => existsSync(join(root, 'packages', d, 'pyproject.toml'))).sort().map(d => {
   const text = readFileSync(join(root, 'packages', d, 'pyproject.toml'), 'utf8'), part = n => text.match(new RegExp(`^\\[${n.replaceAll('.', '\\.')}\\][^\\n]*\\n([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, 'm'))?.[1] ?? '';
   const pairs = n => [...part(n).matchAll(/^"?([\w-]+)"? = "(.*)"$/gm)].map(m => [m[1], m[2]]), one = (n, k) => pairs(n).find(x => x[0] === k)?.[1];
@@ -34,7 +34,7 @@ export const tools = root => readdirSync(join(root, 'packages')).filter(d => exi
 /** The component numbers in the first line of a module. */
 export const componentsOf = text => (text.match(/^"""(K\d\d(?: and K\d\d)?)/)?.[1] ?? '').match(/K\d\d/g) ?? [];
 
-/** From the code: command → { file, components, about } for every entry of a table COMMANDS in tools/packages/<tool>/src/<package>/cli.py. The program has the name of the package, with hyphens.
+/** From the code: command → { file, components, about } for every entry of a table COMMANDS in products/packages/<tool>/src/<package>/cli.py. The program has the name of the package, with hyphens.
  *  `differing`: what the tables, the modules and the pyproject.toml of each package do not say in the same way. A tool loads a module only because its table names it. */
 export function registered(root) {
   const commands = new Map(), unreadable = [], differing = [], code = modules(root), loaded = new Set(), all = readFileSync(join(root, 'pyproject.toml'), 'utf8').match(/^dependencies = \[([\s\S]*?)\]/m)?.[1] ?? '';
@@ -46,7 +46,7 @@ export function registered(root) {
     const scripts = [...(toml.match(/^\[project\.scripts\]\n((?:[^[\n].*\n|\n)*)/m)?.[1] ?? '').matchAll(/^([\w-]+) = "([\w.]+):main"$/gm)];
     for (const [, name, target] of scripts) if (!code.has(`${target.replaceAll('.', '/')}.py`)) differing.push(`${own} 的入口 ${name} 指向不存在的 ${target}`);
     if (own.startsWith('packages/') && !code.has(`${pkg}/cli.py`)) differing.push(`${program} 没有 ${pkg}/cli.py，它没有命令`);
-    if (own.startsWith('packages/') && !all.includes(`"${program}"`)) differing.push(`${program} 没有写进 tools/pyproject.toml 的 dependencies，uv sync 不会安装它`);
+    if (own.startsWith('packages/') && !all.includes(`"${program}"`)) differing.push(`${program} 没有写进 products/pyproject.toml 的 dependencies，uv sync 不会安装它`);
   }
   for (const [file, text] of code) {
     const pkg = file.match(/^(\w+)\/cli\.py$/)?.[1];

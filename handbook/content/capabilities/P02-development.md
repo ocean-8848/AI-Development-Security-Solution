@@ -50,7 +50,7 @@ flowchart TB
 
 ## 3. 产品介绍
 
-命令在仓库的 `tools/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
+命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
 
 ### <a id="k24"></a>K24 需求与设计安全评审
 
@@ -132,7 +132,7 @@ MVP 能做到：
 - 测试文件也检查危险代码（如反弹 Shell），因为 CI 会运行它们。`adss:allow-secret` 等关闭检查的注释本身会被标出，也不能让密钥逃过本闸门。
 - 列出新增依赖。加上 `--online` 时，查询包是否存在和首次发布时间。
 - 标出对 CI 配置、Agent 规则文件和配置等控制文件的修改。识别清单与 K03 共用，不含 README。超过 1,000 行的变更一律标出，不依赖 AI 标注。
-- 接入受保护分支：流水线模板 `tools/deploy/pipelines/gitlab/gitlab-change-checks.yml` 在合并请求的目标是受保护分支时运行本闸门，不通过时任务失败。
+- 接入受保护分支：流水线模板 `products/deploy/pipelines/gitlab/gitlab-change-checks.yml` 在合并请求的目标是受保护分支时运行本闸门，不通过时任务失败。
 
 ```bash
 uv run development-review changes main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
@@ -206,7 +206,7 @@ uv run development-review merge-request accept-gaps <审计编号> --gitlab <地
 uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply --by <人员> 才修改
 ```
 
-三种方式怎样选、GitLab 怎样设置，见 [25 章](../solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/packages/development-review/README.md`。
+三种方式怎样选、GitLab 怎样设置，见 [25 章](../solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `products/packages/development-review/README.md`。
 
 | 项目 | 内容 |
 |---|---|

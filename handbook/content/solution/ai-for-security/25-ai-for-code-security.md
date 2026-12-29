@@ -78,14 +78,14 @@
 | Agent | 模型自己选择下一步和工具 | 跨文件推理、复现漏洞、写修复 | 门禁和批量判断 | Google Chrome：查找 Agent 加独立上下文的批评 Agent [来源 9](https://blog.google/security/chrome-stronger-with-every-update/) |
 | Skill | 一个目录：`SKILL.md` 写步骤，附带脚本和参考资料 | 把专家的方法交给任何编码 Agent；按需加载 | 强制执行。Agent 可以不用它 | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill)（MIT）、[trailofbits/skills](https://github.com/trailofbits/skills)（CC BY-SA 4.0） |
 | 规则文件 | `CLAUDE.md`、`AGENTS.md` 中的长期说明 | 几条本仓库特有的约定 | 长清单。内容越多，每条的作用越小 | [project-codeguard](https://github.com/cosai-oasis/project-codeguard)（CC BY 4.0） |
-| Hook | 编辑、提交或调用工具时，客户端自动运行的程序 | 必须每次执行的检查 | 需要理解业务的判断 | 本仓库 `tools/hooks/`：安装 Skill 和 MCP 前扫描 |
+| Hook | 编辑、提交或调用工具时，客户端自动运行的程序 | 必须每次执行的检查 | 需要理解业务的判断 | 本仓库 `products/hooks/`：安装 Skill 和 MCP 前扫描 |
 | MCP 服务和 CI 动作 | 把扫描器接给 Agent，或者把 Agent 接进 CI | 共用工具；统一版本 | 读取外部 PR 又持有密钥的场景 | [claude-code-security-review](https://github.com/anthropics/claude-code-security-review)（MIT），说明中写明没有针对提示注入加固 |
 
 **选择的顺序：** 能用规则写清的用规则；步骤固定的用流水线；需要专家方法但由人发起的用 Skill；需要探索的才用 Agent。必须执行的放进 Hook 或 CI，不放进 Skill。
 
 ### 3.3 一个可以运行的 Skill
 
-本仓库的 `tools/skills/secure-review/` 是一个代码变更评审 Skill。它按 [22 章](22-ai-for-security.md) 3.1 的结构编写：
+本仓库的 `products/skills/secure-review/` 是一个代码变更评审 Skill。它按 [22 章](22-ai-for-security.md) 3.1 的结构编写：
 
 | 步骤 | 谁做 | 为什么 |
 |---|---|---|
@@ -108,7 +108,7 @@ if len(q) < 4 or not any(q in t for t in lines[max(0, n - 4):n + 3]):
 安装后，在编码 Agent 中要求"对这个分支做安全评审"。在仓库根目录运行：
 
 ```bash
-claude --plugin-dir ./tools
+claude --plugin-dir ./products
 ```
 
 **怎样知道一个 Skill 有用。** 一项研究用 37 个安全 Skill 运行了 14,800 次。只有 15.7% 正确识别了漏洞类别。按失败案例修改 Skill 后，在没见过的漏洞上，完全正确的比例从 6.05% 升到 11.20%。[来源 10](https://arxiv.org/abs/2610.25705) 所以：
@@ -283,7 +283,7 @@ flowchart TB
 | 模型暂时不可用，或没有设置模型 | 不能合并。模型恢复后自动重跑 | 普通风险的项目可以在规则检查通过后先合并，同时登记待补审并告警 |
 | 改动本身读不完：太大、含有 L4 内容、反复让模型出错 | 不能合并。按高风险处理，拆小改动或由人补审 | 不能改。否则提交者能用改动的写法绕过审计 |
 
-- 默认阻断，因为没有审计的漏洞一旦合并，就已经在目标分支中。管理员把能承受这个风险的项目逐个写进策略。策略文件放在仓库之外，示例是 `tools/examples/merge-request-policy.yaml`。
+- 默认阻断，因为没有审计的漏洞一旦合并，就已经在目标分支中。管理员把能承受这个风险的项目逐个写进策略。策略文件放在仓库之外，示例是 `products/examples/merge-request-policy.yaml`。
 - 先合并的改动，补审可能在发布之后才完成。补审发现问题时，开保密工单并告警（UC-47），用新的合并请求修复。
 - 高风险的项目不能使用先合并的策略，例如收款、登录和处理个人信息的项目。
 
@@ -321,7 +321,7 @@ flowchart TB
 
 **看哪些数字：** 带着高危问题合并的请求数；没有审计结果就合并的请求数（目标 0）；等待补审的请求数和最长的等待时间；超时的异议数；从提交到出报告的时间；AI 高危发现的成立比例；同类漏洞的复发率；例外的数量和到期情况。
 
-产品实现见 [K20](../../capabilities/P02-development.md#k20)，命令是 `development-review merge-request`。部署文件在仓库的 `tools/deploy/`，流水线模板是 `tools/deploy/pipelines/gitlab/gitlab-mr-audit.yml`。受保护分支另外使用 `tools/deploy/pipelines/gitlab/gitlab-change-checks.yml`，它只运行 [K23](../../capabilities/P02-development.md#k23) 的固定规则。
+产品实现见 [K20](../../capabilities/P02-development.md#k20)，命令是 `development-review merge-request`。部署文件在仓库的 `products/deploy/`，流水线模板是 `products/deploy/pipelines/gitlab/gitlab-mr-audit.yml`。受保护分支另外使用 `products/deploy/pipelines/gitlab/gitlab-change-checks.yml`，它只运行 [K23](../../capabilities/P02-development.md#k23) 的固定规则。
 
 ## 4. 典型产品拆解
 

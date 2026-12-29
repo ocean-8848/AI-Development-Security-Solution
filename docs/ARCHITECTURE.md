@@ -11,9 +11,9 @@
    ↓ 由组件落实
 组件（K07）     产品目录中的一项能力              handbook/content/capabilities/ 的 P01–P06
    ↓ 由工具实现
-工具            可以单独安装和运行的命令行程序    tools/packages/
+工具            可以单独安装和运行的命令行程序    products/packages/
    ↓ 共用
-公共库          没有自己命令的包                  tools/frameworks/
+公共库          没有自己命令的包                  products/frameworks/
 ```
 
 - **组件和工具不是一一对应。** 一个工具可以实现几个组件，例如 `configuration-checks` 实现 7 个。一个组件也可以分在几个包中。对应关系在 [`catalog/components.yaml`](../catalog/components.yaml)，每个模块属于哪个组件写在它的第一行。
@@ -25,12 +25,12 @@
 
 | 名称 | 管什么 | 谁用 | 在哪里 |
 |---|---|---|---|
-| `tool-gateway` | Agent 调用**工具** | 一个 Agent，本机运行 | `tools/packages/tool-gateway` |
-| 团队共用的 MCP 网关 | 同上，多人共用，公司统一登录 | 一个团队 | 命令是 `tool-gateway shared-mcp`，部署在 `tools/deploy/services/shared-mcp-gateway` |
-| `model-gateway` | 应用调用**模型** | 自建的应用和 Agent | `tools/packages/model-gateway`，部署在 `tools/deploy/services/model-gateway` |
-| LiteLLM 网关 | 员工使用**模型** | 员工 | 只有部署，没有同名的工具：开源的 LiteLLM 加本项目的护栏和登录，在 `tools/deploy/services/litellm-gateway` |
+| `tool-gateway` | Agent 调用**工具** | 一个 Agent，本机运行 | `products/packages/tool-gateway` |
+| 团队共用的 MCP 网关 | 同上，多人共用，公司统一登录 | 一个团队 | 命令是 `tool-gateway shared-mcp`，部署在 `products/deploy/services/shared-mcp-gateway` |
+| `model-gateway` | 应用调用**模型** | 自建的应用和 Agent | `products/packages/model-gateway`，部署在 `products/deploy/services/model-gateway` |
+| LiteLLM 网关 | 员工使用**模型** | 员工 | 只有部署，没有同名的工具：开源的 LiteLLM 加本项目的护栏和登录，在 `products/deploy/services/litellm-gateway` |
 
-两个模型网关怎样选，见[部署目录](../tools/deploy/README.md#用哪一个-ai-网关)。
+两个模型网关怎样选，见[部署目录](../products/deploy/README.md#用哪一个-ai-网关)。
 
 ## 3. 运行时怎样协作
 
@@ -43,11 +43,11 @@ $ADSS_HOME（默认 ~/.adss）
   keys/         本机的签名密钥和加密密钥
 ```
 
-- 数据库和审计日志的入口是 `tools/frameworks/inspection-runtime/src/inspection_runtime/state_store.py` 的 `db()` 和 `emit()`。
+- 数据库和审计日志的入口是 `products/frameworks/inspection-runtime/src/inspection_runtime/state_store.py` 的 `db()` 和 `emit()`。
 - 只有使用**同一个** `ADSS_HOME` 的工具才能看到彼此的状态，所以全部服务要在一台主机上，不支持多副本。
 - 能写状态目录的进程可以改掉批准和停止的记录。被保护的 Agent 必须在沙箱中，或用另一个系统用户运行。
 
-**工具怎样调用另一个工具。** 只经过自己的 `other_tools.py`，只用对方 `api.py` 中的内容。可选的工具没有安装时，命令说明缺少什么。`tools/tests/architecture` 检查这些规则。
+**工具怎样调用另一个工具。** 只经过自己的 `other_tools.py`，只用对方 `api.py` 中的内容。可选的工具没有安装时，命令说明缺少什么。`products/tests/architecture` 检查这些规则。
 
 **一次工具调用怎样裁决。** `tool-gateway` 的 `call_gateway.py` 中，`Engine.decide()` 写审计，`Engine._decide()` 做决定，顺序是：
 
@@ -66,21 +66,21 @@ $ADSS_HOME（默认 ~/.adss）
 
 | 要改 | 去这里 | 容易误改的地方 |
 |---|---|---|
-| 能识别的 AI 客户端 | `tools/frameworks/security-policies/src/security_policies/client_settings.py` 的 `CLIENTS` | `endpoint_inventory/client_catalog.py` 由它派生 |
-| 多个工具共用的规则 | `tools/frameworks/security-policies/` | 单个工具自己的包 |
+| 能识别的 AI 客户端 | `products/frameworks/security-policies/src/security_policies/client_settings.py` 的 `CLIENTS` | `endpoint_inventory/client_catalog.py` 由它派生 |
+| 多个工具共用的规则 | `products/frameworks/security-policies/` | 单个工具自己的包 |
 | 一条控制的文字 | 主责章节的定义行 | 第 17 章和第 18 章的表 |
-| 组件或工具的名称 | `catalog/` | 产品页的标题、`tools/README.md` 的表 |
-| 命令的参数 | 模块的 `arguments()`，再更新 `tools/tests/contracts/commands.json` | 直接改契约文件 |
+| 组件或工具的名称 | `catalog/` | 产品页的标题、`products/README.md` 的表 |
+| 命令的参数 | 模块的 `arguments()`，再更新 `products/tests/contracts/commands.json` | 直接改契约文件 |
 
 ## 5. 测试在哪里
 
 | 位置 | 测什么 |
 |---|---|
-| `tools/packages/<工具>/tests/` | 单个工具 |
-| `tools/tests/integration/` | 几个工具一起工作，以及部署文件和文档中的命令 |
-| `tools/tests/contracts/` | 命令的参数和存储的名称没有意外改变 |
-| `tools/tests/architecture/` | 包之间的边界、谁能写哪张表 |
+| `products/packages/<工具>/tests/` | 单个工具 |
+| `products/tests/integration/` | 几个工具一起工作，以及部署文件和文档中的命令 |
+| `products/tests/contracts/` | 命令的参数和存储的名称没有意外改变 |
+| `products/tests/architecture/` | 包之间的边界、谁能写哪张表 |
 
 测试文件按测的内容命名。攻防演练留下的回归测试也放在对应的文件中：重现一次攻击，再检查修复没有挡住正常使用。
 
-样本在 `tools/samples/`，可以运行的演示和可以复制的配置在 `tools/examples/`，两处各有一页索引。
+样本在 `products/samples/`，可以运行的演示和可以复制的配置在 `products/examples/`，两处各有一页索引。

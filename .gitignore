@@ -4,7 +4,7 @@
 # Editors
 .idea/
 .vscode/
-!tools/samples/**/.vscode/
+!products/samples/**/.vscode/
 *.swp
 
 # Files that usually hold secrets. The same types as in section 15.4 of handbook/site/checks/check.mjs
@@ -27,7 +27,7 @@ id_ed25519*
 # Public templates without values
 !*.env.example
 # Scanner input with made-up values. This exception is only for the samples
-!tools/samples/**/.env
+!products/samples/**/.env
 
 # Claude local settings
 .claude/settings.local.json
@@ -37,7 +37,7 @@ handbook/site/node_modules/
 handbook/dist/
 
 # ADSS tools
-tools/.venv/
+products/.venv/
 __pycache__/
 .pytest_cache/
-tools/bench/.cache/
+products/bench/.cache/

@@ -1,10 +1,10 @@
 # ADSS Agent Security · 企业 AI 终端治理需求与实施计划
 
-目标用户是终端管理员、安全运营和审计人员。第一项任务：收到某版本停用通知后，列出已观察到该版本的设备和仍需补查的设备。先验证证据是否足够，再决定是否引入常驻服务。[源码对照](research/axivow.md)记录取舍。怎样安装和常用命令，见[工具的说明](../tools/packages/endpoint-inventory/README.md)。
+目标用户是终端管理员、安全运营和审计人员。第一项任务：收到某版本停用通知后，列出已观察到该版本的设备和仍需补查的设备。先验证证据是否足够，再决定是否引入常驻服务。[源码对照](research/axivow.md)记录取舍。怎样安装和常用命令，见[工具的说明](../products/packages/endpoint-inventory/README.md)。
 
 ## macOS 本机盘点
 
-在 tools 运行 `ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console`，按终端给出的地址查看本批。每次运行保存一个批次。单机固定代号 Mac-local，每台设备用独立目录。不加 --console 只保存并打印，部分覆盖退出 1，输入错误退出 3。
+在 `products/` 运行 `ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console`，按终端给出的地址查看本批。每次运行保存一个批次。单机固定代号 Mac-local，每台设备用独立目录。不加 --console 只保存并打印，部分覆盖退出 1，输入错误退出 3。
 
 桌面应用取两个 Applications 目录中的已知包和版本元数据；命令行取 PATH 首个匹配，只有相邻包名符合预期才采用版本。两者分开计数。不运行客户端。没有安装证据时合并同产品配置痕迹。不代表正在使用。无账号、会话、Skill、MCP 或实际网络流向采集，始终标部分覆盖。
 
@@ -12,7 +12,7 @@
 
 ### 可选：Skill 与 MCP 本地静态检查
 
-在 tools 中指定获授权的路径。参数可重复，不加则不读取组件。每次比较使用相同范围。
+在 `products/` 中指定获授权的路径。参数可重复，不加则不读取组件。每次比较使用相同范围。
 
 
 ```bash
@@ -27,7 +27,7 @@ ADSS_HOME="$HOME/.adss-mac" uv run endpoint-inventory local --console \
 
 ### 可选：模型服务配置核对
 
-在 tools 目录使用演示文件。此命令也盘点本机客户端，建议使用独立目录。
+在 `products/` 目录使用演示文件。此命令也盘点本机客户端，建议使用独立目录。
 
 
 ```bash
@@ -84,7 +84,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 1. 导入对照表：`endpoint-inventory contacts <CSV> --by <管理员>`。列是 `person` 和 `contact`，后者写邮箱或工单受理人。
 2. `endpoint-inventory removal start <条件> --by <安全人员>`，得到处置编号。要每个人做什么，用 `--todo` 写。
-3. `endpoint-inventory removal notify <编号> --by <安全人员>`。它经结果出口送出，每台设备一条：谁、哪台设备、装了什么、要做什么。出口的配置见 [`tools/README.md`](../tools/README.md) 的"把结果送到公司的系统"。没有配置出口时，它输出清单，并写明没有送出。
+3. `endpoint-inventory removal notify <编号> --by <安全人员>`。它经结果出口送出，每台设备一条：谁、哪台设备、装了什么、要做什么。出口的配置见 [`products/README.md`](../products/README.md) 的"把结果送到公司的系统"。没有配置出口时，它输出清单，并写明没有送出。
 
 第 3 步，跟踪到全部完成。`endpoint-inventory removal show <编号>` 看进度，`endpoint-inventory removal export <编号> --by <安全人员>` 导出还没有完成的设备。
 
@@ -129,7 +129,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 ### 用 Jamf Pro 下发
 
-步骤、脚本和需要核实的地方只写在一处：[`tools/deploy/workstation/jamf/README.md`](../tools/deploy/workstation/jamf/README.md)。其他 MDM 用同类做法。没有在真实的 Jamf 上验证。
+步骤、脚本和需要核实的地方只写在一处：[`products/deploy/workstation/jamf/README.md`](../products/deploy/workstation/jamf/README.md)。其他 MDM 用同类做法。没有在真实的 Jamf 上验证。
 
 上报中的 `standard` 写明编码规范的状态，字段与 `development-review coding-standard check --host --format json` 相同：
 
@@ -143,7 +143,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 ## 可运行范围：K02 离线批次
 
-在 tools 目录运行 `uv run endpoint-inventory fleet examples/fleet.json`。输入为[合成样本](../tools/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。样本中有待复核的项目，所以预期退出 1。不是安全认证或实际阻断。
+在 `products/` 目录运行 `uv run endpoint-inventory fleet examples/fleet.json`。输入为[合成样本](../products/examples/fleet.json)，最大 8 MiB。只读本地指定文件，结果写到标准输出。退出 0 表示声明覆盖完整且无待处理观察，1 表示需复核，3 表示批次无效。样本中有待复核的项目，所以预期退出 1。不是安全认证或实际阻断。
 
 | 对象 | 字段与约束 |
 |---|---|
@@ -159,8 +159,8 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 企业已有 Fleet 时，可以用它查 Windows 电脑和浏览器扩展。工具只读文件，不连接 Fleet。没有用真实的 Fleet 服务器验证。
 
-1. 在 Fleet 中运行 [`fleetdm-queries.sql`](../tools/examples/fleetdm-queries.sql) 中的查询，把结果导出为 JSON。`ai_tools` 表需要 Fleet 自己的代理 fleetd。
-2. 写范围文件，列出应该有结果的全部设备。例子是 [`fleetdm-scope.json`](../tools/examples/fleetdm-scope.json)。
+1. 在 Fleet 中运行 [`fleetdm-queries.sql`](../products/examples/fleetdm-queries.sql) 中的查询，把结果导出为 JSON。`ai_tools` 表需要 Fleet 自己的代理 fleetd。
+2. 写范围文件，列出应该有结果的全部设备。例子是 [`fleetdm-scope.json`](../products/examples/fleetdm-scope.json)。
 3. 运行 `endpoint-inventory fleet <范围文件> --fleetdm <导出的文件> --observed <导出时间>`。有多个文件时，`--fleetdm` 写多次。
 4. 删除导出的文件。其中的启动参数可能含有密钥。工具保存设备序列号、客户端、组件的名称或编号、版本和时间，不保存启动参数。
 
@@ -180,7 +180,7 @@ K03 使用组件检查结论。K13 的 `configuration-checks baseline check … 
 
 ## 两批次移除复测（本地演示）
 
-在 tools 目录用新状态目录运行。两次导入有待核项，预期返回 1。控制台只读，工单在命令行操作。分派工单由安全人员或管理员登录后办理；人员目录为空时，由终端前的人办理。复测人要在人员目录中，并输入口令。
+在 `products/` 目录用新状态目录运行。两次导入有待核项，预期返回 1。控制台只读，工单在命令行操作。分派工单由安全人员或管理员登录后办理；人员目录为空时，由终端前的人办理。复测人要在人员目录中，并输入口令。
 
 
 ```bash

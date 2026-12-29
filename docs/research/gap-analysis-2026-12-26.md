@@ -45,7 +45,7 @@
 - PDL-08、PDL-21 写成"不实现"，但 K07 的策略已支持来源等级。补样例和测试后，可改为部分做到。
 - P01 写采集器只支持 macOS，代码已有 Linux 目录表。
 - P09 的 Envoy AI Gateway 已改名 Agent Router。
-- `tools/deploy/services/shared-mcp-gateway` 使用 Caddy 2.10，官方在 12 月 24 日公布了影响它的高危漏洞。这份配置看来不直接触发，仍应升级。
+- `products/deploy/services/shared-mcp-gateway` 使用 Caddy 2.10，官方在 12 月 24 日公布了影响它的高危漏洞。这份配置看来不直接触发，仍应升级。
 
 ## 3. 四项平台服务
 
@@ -54,7 +54,7 @@
 | **插件、MCP、Skill 市场** | 提交、扫描、两人评审、签名、按角色安装、回滚 | 登记库在一台电脑上，其他电脑收不到撤销（实测）；只收 Skill，标准插件和 MCP 被拒绝（实测） | 用公司 Git 作市场：批准后由程序写入 `marketplace.json`；撤销时删除条目并强制移除；登记库增加插件和 MCP 两类；用 `endpoint-inventory` 核对是否真的消失 | 自己写网站。SkillHub 只看到管理 Skill，也没有看到移除已安装副本的说明 | 中 |
 | **扫描服务** | 规则加大模型扫描，结论按内容哈希保存 | 结论只在本机：A 电脑禁用的包，B 电脑回答"没有检查过"（实测）；没有流水线模板；不能读外部扫描器的结果（实测） | 结论导出成签名文件，由 Git 或 MDM 下发；增加 GitHub 和 GitLab 模板；增加 SARIF 导入，先接 Cisco skill-scanner，它只能加严 | 先不建队列和数据库。要求分钟级生效时再建 | 中 |
 | **模型密钥托管** | 授权、租约、停用、待吊销清单、凭证代理、Vault KV v2 | 不能在提供方吊销；不能按平台列出密钥；没有测过 OpenBao | 先做两家的吊销和读回；密钥登记"放在哪些平台"；用 LiteLLM 的自定义密钥管理器读取密钥库；测试再对 OpenBao 运行一遍 | Anthropic 的自动轮换：管理接口不能新建密钥，改用工作负载身份联合 | 中 |
-| **AI 网关** | 流式工具拦截、护栏、按人停用 key，用真实的 LiteLLM 测过 | 没有一套能直接启动的部署；员工没有命令能用公司登录换短期令牌；CI 跳过真实网关的测试 | 在 `tools/deploy/` 新增一份 AI 网关部署：LiteLLM、PostgreSQL、反向代理和护栏；增加 `company-login token`，接 LiteLLM 的自定义认证；每周用真实容器测试，跳过算失败 | 第一版不加 Redis、Helm 和 OpenBao | 中 |
+| **AI 网关** | 流式工具拦截、护栏、按人停用 key，用真实的 LiteLLM 测过 | 没有一套能直接启动的部署；员工没有命令能用公司登录换短期令牌；CI 跳过真实网关的测试 | 在 `products/deploy/` 新增一份 AI 网关部署：LiteLLM、PostgreSQL、反向代理和护栏；增加 `company-login token`，接 LiteLLM 的自定义认证；每周用真实容器测试，跳过算失败 | 第一版不加 Redis、Helm 和 OpenBao | 中 |
 
 再加一项同类的服务，**包代理**：Verdaccio 6 自带的过滤器已有冷静期和阻断。只要部署配置，再把 `component-trust package` 的禁用名单导出成它的规则。现在的冷静期写在员工电脑上，员工能改。先锁定 6.x：7.x 对已缓存的包处理不同。
 

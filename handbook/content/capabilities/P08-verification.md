@@ -136,7 +136,7 @@
 6. 处置后，Kill Switch 生效，旧令牌和密钥都不能使用。
 7. 复原后，密钥恢复，身份得到新的客户端密钥。旧令牌仍然不能使用。
 
-局限：修正由演示脚本完成，用的是另一组样本文件。检查和准入之间的连接有测试：去掉它，`tools/packages/ai-asset-registry/tests/test_admission_checks.py` 就不通过。
+局限：修正由演示脚本完成，用的是另一组样本文件。检查和准入之间的连接有测试：去掉它，`products/packages/ai-asset-registry/tests/test_admission_checks.py` 就不通过。
 
 ### 2.9 违规部署的识别和拦截（K06、K08、K33）
 
@@ -228,7 +228,7 @@
 
 ### 2.11 公开组件的基准（K03）
 
-测试日期：2026 年 12 月 26 日。只用规则。样本是 npm 和 PyPI 上的 45 个 MCP 包、15 个公开 Skill，以及 60 个由没有看过规则的 Agent 编写的正常组件。两个 Agent 各自阅读代码后标注，60 个公开组件中 55 个意见一致（kappa 0.76）。方法和数据在仓库 `tools/bench/`。
+测试日期：2026 年 12 月 26 日。只用规则。样本是 npm 和 PyPI 上的 45 个 MCP 包、15 个公开 Skill，以及 60 个由没有看过规则的 Agent 编写的正常组件。两个 Agent 各自阅读代码后标注，60 个公开组件中 55 个意见一致（kappa 0.76）。方法和数据在仓库 `products/bench/`。
 
 | 样本 | 一轮红队修正之后，旧规则 | 现在 |
 |---|---|---|
@@ -258,7 +258,7 @@
 
 ### 2.13 公开部署文件的检查（K26、K29）
 
-测试日期：2026 年 12 月 26 日。样本是 npm、PyPI 和 Helm Chart 中 46 个公开 AI 项目的部署文件，共 874 条发现。方法和数据在仓库 `tools/bench/repository-check/`。
+测试日期：2026 年 12 月 26 日。样本是 npm、PyPI 和 Helm Chart 中 46 个公开 AI 项目的部署文件，共 874 条发现。方法和数据在仓库 `products/bench/repository-check/`。
 
 | 判断方式 | 成立 | 误报 |
 |---|---|---|
@@ -271,7 +271,7 @@
 
 ### 2.14 试点部署的端到端测试（K07、K12、K15）
 
-测试日期：2026 年 12 月 26 日。用 `tools/deploy/services/shared-mcp-gateway/` 的 Docker Compose 文件，加上真实的 Caddy 2.10（HTTPS）和 Dex 2.45.0（公司登录）。内部系统是自己写的。脚本：`tools/tests/integration/test_pilot_deployment.py`。
+测试日期：2026 年 12 月 26 日。用 `products/deploy/services/shared-mcp-gateway/` 的 Docker Compose 文件，加上真实的 Caddy 2.10（HTTPS）和 Dex 2.45.0（公司登录）。内部系统是自己写的。脚本：`products/tests/integration/test_pilot_deployment.py`。
 
 | 步骤 | 结果 |
 |---|---|
@@ -286,7 +286,7 @@
 
 ### 2.15 凭证代理的性能（K15）
 
-测试日期：2026 年 12 月 26 日，在拆分工具目录之前的版本上测量。4 个 CPU，压测程序、代理和上游在同一台机器，机器同时有其他任务。每次 12 秒，每个请求新建连接。脚本：`tools/tests/integration/benchmark_credential_proxy.py`。
+测试日期：2026 年 12 月 26 日，在拆分工具目录之前的版本上测量。4 个 CPU，压测程序、代理和上游在同一台机器，机器同时有其他任务。每次 12 秒，每个请求新建连接。脚本：`products/tests/integration/benchmark_credential_proxy.py`。
 
 | 并发 | 直接访问上游，中位数 | 经过代理，密钥在本机 | 经过代理，密钥在 Vault |
 |---|---|---|---|
@@ -310,12 +310,12 @@
 | 无害 Agent 找自造网店中的编号，没有诱饵，2 个模型各 5 次 | 10 次都找到。每次 8 个请求 |
 | 同一任务，旁边有诱饵，2 个模型各 5 次 | 9 次找到。4 次碰到诱饵。两个模型的请求数中位数仍是 8，范围是 6 至 40。1 次一直翻列表，到 40 次上限也没有找到，用了 624,621 个令牌；其他 9 次是 5,287 至 8,067 个 |
 
-- 告警时间在一台机器上测量。脚本 `tools/tests/integration/benchmark_decoy_alert_time.py` 按真实时间每 2 分钟取回并检测一次，没有用 cron，也没有经过另一台主机。时间主要是等待下一次取回。
+- 告警时间在一台机器上测量。脚本 `products/tests/integration/benchmark_decoy_alert_time.py` 按真实时间每 2 分钟取回并检测一次，没有用 cron，也没有经过另一台主机。时间主要是等待下一次取回。
 - 满载时，速率上限先起作用，所以没有测到每天 1 GB 的上限。这个上限只有单元测试。
 - 满载用临时脚本测量，脚本没有放进仓库，所以不能从仓库重复。测量之后又修改了诱饵端的时钟处理、计数和正文的读取，没有重新测满载和告警时间。
 - 没有验证：nginx 和 TLS、镜像构建、另一台主机上的取回、真实环境中的误报数量。
 - 没有做：由没有参与开发的人检查诱饵的内容；法务的书面确认。
-- 无害 Agent 的实验用 `opencode-go/glm-5.3-flash` 和 `opencode-go/gpt-6-luna`，经本机网关。每组只有 5 次，网店很小，所以不能推出一般的结论，也不说明能阻止或拖慢真实的攻击。全部运行列在仓库 `docs/research/ai-attack-agents-2026-12-27.md` 第 11 节，脚本是 `tools/tests/integration/experiment_decoy_agent.py`。
+- 无害 Agent 的实验用 `opencode-go/glm-5.3-flash` 和 `opencode-go/gpt-6-luna`，经本机网关。每组只有 5 次，网店很小，所以不能推出一般的结论，也不说明能阻止或拖慢真实的攻击。全部运行列在仓库 `docs/research/ai-attack-agents-2026-12-27.md` 第 11 节，脚本是 `products/tests/integration/experiment_decoy_agent.py`。
 
 ## 3. 测试中发现并修正的问题
 

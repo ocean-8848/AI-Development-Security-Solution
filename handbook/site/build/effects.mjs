@@ -1,9 +1,9 @@
 // What a control in ROOTS (layers.mjs) really changes. One control may have several effects, each with its object and its condition.
-//   消除条件  the consequence cannot happen while the premise holds. Needs the consequence, the premise and a counterexample test in tools/.
+//   消除条件  the consequence cannot happen while the premise holds. Needs the consequence, the premise and a counterexample test in products/.
 //   限制影响  it still happens, but the damage is bounded.   降低概率  it happens less often; nothing is guaranteed.   发现与恢复  somebody sees it, or it can be undone.
 // layers.mjs decides which list a control is in: a control that only lowers a probability is never 根本的办法, and one that removes a condition is never 只能减轻.
 export const KINDS = ['消除条件', '限制影响', '降低概率', '发现与恢复'];
-const T = 'tools/';
+const T = 'products/';
 const gone = (consequence, premise, test) => ['消除条件', { consequence, premise, test: T + test }];
 const cap = what => ['限制影响', what], less = what => ['降低概率', what], see = what => ['发现与恢复', what];
 

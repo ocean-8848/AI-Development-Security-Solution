@@ -26,11 +26,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # First into a variable: a failure inside the arguments of pytest would not stop the step
       - name: Test
-        working-directory: tools
+        working-directory: products
         run: |
           FILES=$(uv run --frozen python ci/test_shares.py ${{ matrix.share }}/4)
           uv run --frozen pytest -q $FILES
-  # Each of the 21 tools in an environment that has only this tool and what it requires
+  # Each of the tools in an environment that has only this tool and what it requires
   tools-alone:
     runs-on: ubuntu-latest
     steps:
@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install, run and test every tool alone
-        working-directory: tools
+        working-directory: products
         run: uv run --frozen python ci/check_isolation.py
   scan:
     runs-on: ubuntu-latest
@@ -59,7 +59,7 @@ jobs:
         run: |
           LLM=$([ -n "$ANTHROPIC_API_KEY" ] && echo on || echo off)
           export ADSS_LLM_BACKEND=api
-          uv run --frozen --project tools component-trust scan . --llm "$LLM" --format sarif --fail-on reject > component-scan.sarif
+          uv run --frozen --project products component-trust scan . --llm "$LLM" --format sarif --fail-on reject > component-scan.sarif
       - name: Check handbook consistency
         run: |
           npm ci --ignore-scripts --prefix handbook/site
@@ -70,7 +70,7 @@ jobs:
           node handbook/site/render/figures.mjs
           node handbook/site/build/sync.mjs
           node handbook/site/build/build.mjs
-          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md 'tools/packages/*/README.md' tools/frameworks/inspection-runtime/src/inspection_runtime/cli_catalog.json)
+          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md products/README.md 'products/packages/*/README.md' products/frameworks/inspection-runtime/src/inspection_runtime/cli_catalog.json)
           if [ -n "$CHANGED" ]; then echo "$CHANGED"; exit 1; fi
       # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable ADSS_CODE_SCANNING to true after you enable it.
       - name: Upload results

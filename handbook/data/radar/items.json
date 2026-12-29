@@ -31,7 +31,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/packages/configuration-checks/src/configuration_checks/cloud_development.py 规则 I018、I019；P05 的 K32 小节",
+        "ref": "products/packages/configuration-checks/src/configuration_checks/cloud_development.py 规则 I018、I019；P05 的 K32 小节",
         "text": "K32 增加两项检查：仓库中 Claude Code 和 Gemini CLI 配置的钩子，以及 Cursor 常驻规则中的命令。附应该通过和应该失败的样本。"
       },
       {
@@ -737,7 +737,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/packages/configuration-checks/src/configuration_checks/cloud_development.py 规则 I020；tools/samples/cloud；第 05 章第 7 节；P05 的 K32 小节\"局限\"一格",
+        "ref": "products/packages/configuration-checks/src/configuration_checks/cloud_development.py 规则 I020；products/samples/cloud；第 05 章第 7 节；P05 的 K32 小节\"局限\"一格",
         "text": "K32 增加规则 I020：仓库的 .env 中改变下载源、代理、证书或加载器的变量。附应该通过和应该失败的样本。"
       },
       {
@@ -859,7 +859,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tool-gateway 的 after_refusal 字段；检测规则 UC-52；tools/tests/integration/test_operations.py；第 15 章 5.3 节",
+        "ref": "tool-gateway 的 after_refusal 字段；检测规则 UC-52；products/tests/integration/test_operations.py；第 15 章 5.3 节",
         "text": "给 K07 增加检测：同一会话中一次拒绝之后出现的外发动作，附样本和测试。"
       }
     ]
@@ -1014,7 +1014,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/packages/component-trust/src/component_trust/model_file_scan.py 规则 L011；tools/packages/component-trust/tests/test_model_files.py；P03 的 K03 小节\"局限\"一格",
+        "ref": "products/packages/component-trust/src/component_trust/model_file_scan.py 规则 L011；products/packages/component-trust/tests/test_model_files.py；P03 的 K03 小节\"局限\"一格",
         "text": "K03 增加规则 L011：聊天模板中写有下载命令、Shell 调用或网址。附应该通过和应该失败的样本（GGUF 和 tokenizer_config.json 两种）。"
       },
       {
@@ -1335,7 +1335,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/packages/execution-isolation/src/execution_isolation/disposable_sandbox.py；同目录工具的测试；P04 的 K14 小节",
+        "ref": "products/packages/execution-isolation/src/execution_isolation/disposable_sandbox.py；同目录工具的测试；P04 的 K14 小节",
         "text": "在 K14 的动态测试中加一项：运行结束后列出沙箱目录中新出现的 .git 目录和其中的 fsmonitor、hooksPath、filter 等配置。"
       },
       {

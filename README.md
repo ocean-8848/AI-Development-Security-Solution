@@ -5,7 +5,7 @@
 | 部分 | 内容 | 状态 |
 |---|---|---|
 | 安全方案 [`handbook/`](handbook/README.md) | 29 章。每条控制写明要求、理由和证据。附模板、路线图和交互工具 | 可以使用。分级、数值和基线是本方案的设计，没有用真实企业验证 |
-| 安全产品 [`tools/`](tools/README.md) | 34 个组件的最小版本，每个工具有自己的命令 | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
+| 安全产品 [`products/`](products/README.md) | 34 个组件的最小版本，每个工具有自己的命令 | **演示级别，不用于生产**。有自动化测试，没有真实用户 |
 
 **核心想法只有一个：** 模型会被它读到的内容误导，所以关键决定由模型之外的程序做出。程序看两件事：内容从哪里来（T0–T4），动作有多危险（R0–R3）。
 
@@ -16,14 +16,14 @@
 | 解决一个具体的问题，例如限制 Agent、管住密钥、盘点电脑上的 AI | [按场景选工具](handbook/content/capabilities/P00-overview.md#4-按场景选工具)：用哪些工具、到什么状态、部署在哪里 |
 | 读安全方案，或者审批投入 | [方案总览](handbook/README.md)第 1 节按任务、第 5 节按角色列出要读的章节 |
 | 接手代码 | [架构说明](docs/ARCHITECTURE.md)：概念、运行时怎样协作、改什么去哪里 |
-| 安装和运行工具 | [工具说明](tools/README.md)；要部署服务时看[部署目录](tools/deploy/README.md) |
+| 安装和运行工具 | [工具说明](products/README.md)；要部署服务时看[部署目录](products/deploy/README.md) |
 | 修改方案或代码 | [CLAUDE.md](CLAUDE.md)：每个事实在哪里改、怎样检查 |
 | 知道下一步做什么 | [待办](docs/ROADMAP.md) |
 
 看产品运行，大约 5 分钟：
 
 ```bash
-cd tools && uv sync && uv run python examples/lifecycle.py --llm off
+cd products && uv sync && uv run python examples/lifecycle.py --llm off
 ```
 
 ## 目录
@@ -50,17 +50,17 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `handbook/docs/` | 编写规范：怎样写作和画图 | 源文件 |
 | `handbook/site/` | `build/` 同步数据并构建网页，`render/` 负责页面和插图，`checks/` 校验内容并自测 | 源文件，有生成的部分 |
 | `handbook/generated/` | 正文用的图 | **生成物**，来自 `handbook/site/render/figures.mjs` |
-| `tools/` | 安全产品的最小版本 | 见下面各行 |
-| `tools/packages/` | 22 个工具，每个目录可以单独安装，目录名就是命令名 | 源文件 |
-| `tools/frameworks/` | 各工具共用的公共库，没有自己的命令 | 源文件 |
-| `tools/tests/` | 跨工具的测试：集成、契约和架构。单个工具的测试在它自己的目录中 | 源文件 |
-| `tools/deploy/` | 部署文件、流水线模板和步骤，索引见 [`tools/deploy/README.md`](tools/deploy/README.md) | 源文件 |
-| `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置，索引见 [`tools/examples/README.md`](tools/examples/README.md) | 源文件 |
-| `tools/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动。索引见 [`tools/samples/README.md`](tools/samples/README.md) | 源文件 |
-| `tools/bench/` | 两个基准：组件扫描和仓库检查 | 源文件 |
-| `tools/ci/` | 本仓库 CI 用的检查脚本 | 源文件 |
-| `tools/skills/`、`tools/hooks/` | 给 Agent 加载的 Skill；Claude Code 和 Codex 的 Hook 配置 | 源文件 |
-| `tools/.claude-plugin/`、`tools/.codex-plugin/` | 两种客户端的插件声明 | 源文件 |
+| `products/` | 安全产品的最小版本 | 见下面各行 |
+| `products/packages/` | 22 个工具，每个目录可以单独安装，目录名就是命令名 | 源文件 |
+| `products/frameworks/` | 各工具共用的公共库，没有自己的命令 | 源文件 |
+| `products/tests/` | 跨工具的测试：集成、契约和架构。单个工具的测试在它自己的目录中 | 源文件 |
+| `products/deploy/` | 部署文件、流水线模板和步骤，索引见 [`products/deploy/README.md`](products/deploy/README.md) | 源文件 |
+| `products/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置，索引见 [`products/examples/README.md`](products/examples/README.md) | 源文件 |
+| `products/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动。索引见 [`products/samples/README.md`](products/samples/README.md) | 源文件 |
+| `products/bench/` | 两个基准：组件扫描和仓库检查 | 源文件 |
+| `products/ci/` | 本仓库 CI 用的检查脚本 | 源文件 |
+| `products/skills/`、`products/hooks/` | 给 Agent 加载的 Skill；Claude Code 和 Codex 的 Hook 配置 | 源文件 |
+| `products/.claude-plugin/`、`products/.codex-plugin/` | 两种客户端的插件声明 | 源文件 |
 
 修改后运行 [CLAUDE.md](CLAUDE.md) 第 3 节的命令。
 
@@ -68,4 +68,4 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 
 方案和代码都采用 [MIT 许可证](LICENSE)。
 
-一个文件例外：`tools/packages/configuration-checks/src/configuration_checks/resources/ai_vulns.json` 是从 [OSV](https://osv.dev) 精简的漏洞数据，按原来的许可证使用。其中 OpenSSF Malicious Packages 的记录是 Apache-2.0，其余是 CC-BY 4.0。来源和改动写在文件开头的 `licence` 字段。
+一个文件例外：`products/packages/configuration-checks/src/configuration_checks/resources/ai_vulns.json` 是从 [OSV](https://osv.dev) 精简的漏洞数据，按原来的许可证使用。其中 OpenSSF Malicious Packages 的记录是 Apache-2.0，其余是 CC-BY 4.0。来源和改动写在文件开头的 `licence` 字段。

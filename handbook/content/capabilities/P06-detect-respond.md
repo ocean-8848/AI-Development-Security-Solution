@@ -52,7 +52,7 @@ flowchart TB
 
 ## 3. 产品介绍
 
-命令在仓库的 `tools/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
+命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
 
 ### <a id="k16"></a>K16 AI 遥测与 SIEM 检测
 
@@ -208,7 +208,7 @@ uv run intrusion-decoys report old-reports                                      
 
 设置了 `ADSS_HOME`，或者存在 `~/.adss` 时，`serve` 拒绝启动并返回 3，因为诱饵不能与登记端放在一起。上面的写法只用于在同一台机器上做实验。
 
-部署步骤、定时任务和上线前的人工清单在仓库 `tools/deploy/services/intrusion-decoys/README.md`。
+部署步骤、定时任务和上线前的人工清单在仓库 `products/deploy/services/intrusion-decoys/README.md`。
 
 | 项目 | 内容 |
 |---|---|

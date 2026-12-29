@@ -9,9 +9,9 @@ import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
-const HB = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), ROOT = resolve(HB, '..'), TOOLS = join(ROOT, 'tools'), src = f => join(TOOLS, place(TOOLS, f));
+const HB = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), ROOT = resolve(HB, '..'), TOOLS = join(ROOT, 'products'), src = f => join(TOOLS, place(TOOLS, f));
 // The three modules that share the list of instruction files
-const LIST_USERS = ['component-trust/src/component_trust/component_scan', 'development-review/src/development_review/change_checks', 'coding-agent-hooks/src/coding_agent_hooks/client_events'].map(m => `tools/packages/${m}.py`);
+const LIST_USERS = ['component-trust/src/component_trust/component_scan', 'development-review/src/development_review/change_checks', 'coding-agent-hooks/src/coding_agent_hooks/client_events'].map(m => `products/packages/${m}.py`);
 const read = p => readFileSync(p, 'utf8');
 const walk = (d, ext) => readdirSync(d, { withFileTypes: true }).flatMap(e =>
   /^(node_modules|dist|\.venv|__pycache__|\.git|\.claude|\.pytest_cache)$/.test(e.name) ? [] :
@@ -65,11 +65,11 @@ about('恢复文件：git checkout HEAD -- <路径>。确实要删除时，同�
     if (file.endsWith('/check.selftest.mjs')) continue;
     for (const match of read(file).matchAll(/\b(?:from|import|load)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) lost(rel(resolve(dirname(file), match[1])), rel(file));
   }
-  for (const [f, who] of [['README.md', '目录和组件数量的检查'], ['handbook/README.md', '章节目录、结构图和网页首页'], ['handbook/docs/WRITING-GUIDE.md', '网页的写作指南'], ['tools/README.md', '命令表'], ['docs/research/README.md', '调研目录'], ['docs/research/components.md', '产品目录与调研报告的比较'],
+  for (const [f, who] of [['README.md', '目录和组件数量的检查'], ['handbook/README.md', '章节目录、结构图和网页首页'], ['handbook/docs/WRITING-GUIDE.md', '网页的写作指南'], ['products/README.md', '命令表'], ['docs/research/README.md', '调研目录'], ['docs/research/components.md', '产品目录与调研报告的比较'],
     ['handbook/data/radar/items.json', '研究动态页和各章的"最新动态"'], ['handbook/site/build/build.mjs', '构建网页'], ['handbook/site/render/shell-head.html', '构建网页'], ['handbook/site/render/shell-tail.html', '构建网页'], ['handbook/site/package.json', '网页指纹'], ['handbook/site/package-lock.json', '网页指纹和 npm ci'],
     ['handbook/interactive/index.html', '交互工具的卡片'], ['handbook/interactive/assets/common.css', '构建交互工具'], ['handbook/interactive/assets/chapter-links.js', '交互工具的章节链接'],
-    ['tools/tests/claims.json', '"完全做到的控制"的守卫测试'], ['tools/tests/scoping_samples.json', '定级工具、K24 和 K01 的比较'], ['tools/pyproject.toml', '命令的比较'], ['tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py', '决策矩阵的比较'], ['tools/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml', '检测用例的比较'],
-    ['tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json', '第 05 章识别清单的比较'], ...LIST_USERS.map(f => [f, '共用识别清单的检查'])]) lost(f, who);
+    ['products/tests/claims.json', '"完全做到的控制"的守卫测试'], ['products/tests/scoping_samples.json', '定级工具、K24 和 K01 的比较'], ['products/pyproject.toml', '命令的比较'], ['products/frameworks/security-policies/src/security_policies/trust_risk_matrix.py', '决策矩阵的比较'], ['products/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml', '检测用例的比较'],
+    ['products/frameworks/security-policies/src/security_policies/resources/instruction_files.json', '第 05 章识别清单的比较'], ...LIST_USERS.map(f => [f, '共用识别清单的检查'])]) lost(f, who);
   // Pages with a number. The rules name them by number; the table of contents gives the full name of a page that is gone
   const index = here('handbook/README.md') ? read(join(HB, 'README.md')) : '', titled = new Map([...index.matchAll(/^\| ([PTI]?\d\d) \| \[[^\]]*\]\(([^)#]+\.md)\)/gm)].map(m => [m[1], m[2]]));
   const WHO = { '01': '分层表、信任等级和控制总数', '02': '度量指标的定义', '03': '五个合规触发条件', '05': '指令文件的识别清单', '07': '决策矩阵和最小配置', 15: '检测用例和事件等级', 17: '审计清单、统计和关键项', 18: '基线、三阶段计划和里程碑', 19: '组件矩阵和三个样板', 22: 'AI 赋能安全的产品目录',
@@ -168,7 +168,7 @@ expect(new Set(K).size === K.length, '产品目录有重复的编号', () => nea
 const UC = [...ch('15').matchAll(/^\| (UC-\d{2}) \|/gm)].map(m => m[1]);
 const industries = pagesIn('industries');
 const sources = [...industries, ...chapters, ...products, ...templates, join(HB, 'docs/WRITING-GUIDE.md'), ...walk(join(HB, 'interactive'), /\.html$/), ...walk(join(ROOT, 'docs'), /\.md$/), join(HB, 'README.md'),
-  ...walk(join(ROOT, 'tools'), /\.(py|ya?ml|md)$/)];
+  ...walk(join(ROOT, 'products'), /\.(py|ya?ml|md)$/)];
 const prefixes = Object.keys(byPrefix).join('|');
 // The numbers of each system in codes.mjs, read from its source. A set that is empty would make every number of that system wrong, or hide that the source cannot be read
 const first = (s, re) => new Set([...s.matchAll(re)].map(m => m[1]));
@@ -207,10 +207,10 @@ const advice = read(products.find(p => p.includes('/P09-'))).match(/^## 5\. [\s\
 for (const k of K) expect(advice.includes(k), `P09 第 5 节没有说明 ${k} 采购还是自研`, () => near(pageOf('P09'), '## 5. '));
 same(K, rowsOf(read(join(ROOT, 'docs/research/components.md'))), '产品目录与调研报告', v => near(join(ROOT, 'docs/research/components.md'), `| ${v} `, '| K01 '));
 {
-  const counts = [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'tools/README.md'), join(HB, 'site/render/shell-head.html')].flatMap(p => [...read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)].map(m => [p, m]));
+  const counts = [...chapters, ...products, join(ROOT, 'README.md'), join(HB, 'README.md'), join(ROOT, 'products/README.md'), join(HB, 'site/render/shell-head.html')].flatMap(p => [...read(p).matchAll(/(?<!前 ?|第 ?|其中 ?)(\d\d) 个(?:组件|产品)/g)].map(m => [p, m]));
   for (const [p, m] of need(counts, 1, '写"NN 个组件"或"NN 个产品"的位置', 'README.md')) expect(+m[1] === K.length, `${rel(p)} 写 ${m[1]} 个组件，实际 ${K.length}`, () => at(p, m.index), '改成 P00 产品目录的行数');
 }
-about('命令写在 P00 第 3 节和各工具的 cli.py 中，两边要相同，写成"程序 子命令"。改完运行 node handbook/site/build/sync.mjs，tools/README.md 由它更新');
+about('命令写在 P00 第 3 节和各工具的 cli.py 中，两边要相同，写成"程序 子命令"。改完运行 node handbook/site/build/sync.mjs，products/README.md 由它更新');
 // Every command that the code registers is in P00, and the other way round
 const { components, shared } = declared(overview), entries = shared.map(([c]) => c), cli = new Set([...components.flatMap(([, , cs]) => cs), ...entries]);
 const { commands: inCli, unreadable, differing } = registered(TOOLS), tableAt = c => near(src(inCli.get(c).table), `"${c.split(' ')[1] ?? ''}": (`);
@@ -235,22 +235,22 @@ const fromPages = sections.flatMap(([k, s]) => idsIn((s.match(/^\| (?:完全|部
 const fromChapters = chapters.flatMap(p => [...(read(p).match(/^### 4\.\d+ 落实控制的产品\n[\s\S]*?(?=^## )/m)?.[0] ?? '').matchAll(/^\| \[(K\d\d) .*$/gm)]
   .flatMap(m => idsIn(m[0]).map(c => `${m[1]} ${c}`)));
 same(fromPages, fromChapters, '产品页与方案章节的"落实控制的产品"', sectionAt);
-// Every control under 完全做到的控制 names the tests that fail when the function is taken out: tools/tests/claims.json, component → control → ["packages/<tool>/tests/file.py::test_name", …]
-about('在 tools/tests/claims.json 的这个组件和控制下写"从 tools/ 算起的路径::测试名"。没有去掉功能就会失败的测试时，把控制移到"部分做到的控制"');
-const GUARDS = join(ROOT, 'tools/tests/claims.json'), guards = JSON.parse(read(GUARDS)), guardAt = (k, c) => { const s = read(GUARDS); return at(GUARDS, Math.max(s.indexOf(`"${c}"`, s.indexOf(`"${k}"`)), 0)); };
+// Every control under 完全做到的控制 names the tests that fail when the function is taken out: products/tests/claims.json, component → control → ["packages/<tool>/tests/file.py::test_name", …]
+about('在 products/tests/claims.json 的这个组件和控制下写"从 products/ 算起的路径::测试名"。没有去掉功能就会失败的测试时，把控制移到"部分做到的控制"');
+const GUARDS = join(ROOT, 'products/tests/claims.json'), guards = JSON.parse(read(GUARDS)), guardAt = (k, c) => { const s = read(GUARDS); return at(GUARDS, Math.max(s.indexOf(`"${c}"`, s.indexOf(`"${k}"`)), 0)); };
 same(sections.flatMap(([k, s]) => idsIn((s.match(/^\| 完全做到的控制 \|.*$/m)?.[0] ?? '').replace(/\]\([^)]+\)/g, '')).map(c => `${k} ${c}`)),
-  Object.entries(guards).flatMap(([k, cs]) => Object.keys(cs).map(c => `${k} ${c}`)), '产品页的"完全做到的控制"与守卫测试的登记（tools/tests/claims.json）', sectionAt);
+  Object.entries(guards).flatMap(([k, cs]) => Object.keys(cs).map(c => `${k} ${c}`)), '产品页的"完全做到的控制"与守卫测试的登记（products/tests/claims.json）', sectionAt);
 for (const [k, cs] of Object.entries(guards)) for (const [c, tests] of Object.entries(cs)) {
-  expect(tests.length, `${k} ${c} 没有点名守卫测试（tools/tests/claims.json）`, () => guardAt(k, c));
+  expect(tests.length, `${k} ${c} 没有点名守卫测试（products/tests/claims.json）`, () => guardAt(k, c));
   for (const t of tests) {
     const [file, name] = t.split('::'), p = join(TOOLS, file);
-    expect(existsSync(p) && new RegExp(`^(?:async )?def ${name}\\(`, 'm').test(read(p)), `${k} ${c} 的守卫测试不存在：${t}`, () => near(join(ROOT, 'tools/tests/claims.json'), t));
+    expect(existsSync(p) && new RegExp(`^(?:async )?def ${name}\\(`, 'm').test(read(p)), `${k} ${c} 的守卫测试不存在：${t}`, () => near(join(ROOT, 'products/tests/claims.json'), t));
   }
 }
 
 // 6. Use cases: chapter 15 and the detection rules
-about('检测用例成对添加：第 15 章 5.3 节的表和 tools/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml 各一处');
-same(UC, [...read(join(ROOT, 'tools/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml')).matchAll(/\bid: (UC-\d{2})/g)].map(m => m[1]), '第 15 章与检测规则', v => UC.includes(v) ? near(pageOf('15'), `| ${v} |`) : near(join(ROOT, 'tools/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml'), `id: ${v}`));
+about('检测用例成对添加：第 15 章 5.3 节的表和 products/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml 各一处');
+same(UC, [...read(join(ROOT, 'products/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml')).matchAll(/\bid: (UC-\d{2})/g)].map(m => m[1]), '第 15 章与检测规则', v => UC.includes(v) ? near(pageOf('15'), `| ${v} |`) : near(join(ROOT, 'products/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml'), `id: ${v}`));
 
 // 7. Maturity tool. The page's own list is read, so that a check item which this pattern misses is found
 const MATURITY = join(HB, 'interactive/maturity-assessment.html'), mat = read(MATURITY);
@@ -341,7 +341,7 @@ const tool = read(join(HB, 'interactive/trust-risk-matrix.html'));
 const inTool = [...(tool.match(/var MATRIX = \[[\s\S]*?\];/)?.[0] ?? '').matchAll(/'([^']+)'/g)].map(m => word[m[1]]);
 expect(inTool.join() === matrix.flat().join(), `决策矩阵工具与第 07 章不同：${inTool}`, () => near(PAGE, 'var MATRIX'));
 // The page decides as chapter 07 says for every trust level, base risk, tainted session and amount over the limit: first raise R, then read the matrix.
-// tools/packages/tool-gateway/tests/test_handoffs.py runs call_gateway.py over the same combinations
+// products/packages/tool-gateway/tests/test_handoffs.py runs call_gateway.py over the same combinations
 {
   const js = [/^  var DEC = .*$/m, /^  var MATRIX = \[[\s\S]*?\];/m, /^  function decide\([\s\S]*?^  \}/m].map(r => tool.match(r)?.[0]), name = a => Object.keys(word).find(k => word[k] === a);
   expect(js.every(Boolean), '决策矩阵工具的 decide() 无法读取', () => near(PAGE, 'function decide(', 'DEC ='));
@@ -406,15 +406,15 @@ expect(probes.length === baseline.length && baseline.every(id => probes.includes
 const select = runInNewContext(scoping.slice(scoping.indexOf('var CH ='), scoping.indexOf('var form =')) +
   scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function steps(')) + `
   f => { const {lv} = classify(f); return listControls(f, lv, pickControls(f, lv)).map(c => c.id); }`);
-// The same facts give the same level here, in K24 and in K01 (tools/tests/integration/test_handoffs.py reads the same samples)
+// The same facts give the same level here, in K24 and in K01 (products/tests/integration/test_handoffs.py reads the same samples)
 {
   const classify = runInNewContext(scoping.slice(scoping.indexOf('function classify('), scoping.indexOf('function pickControls(')) + '\nclassify');
-  const samples = JSON.parse(read(join(ROOT, 'tools/tests/scoping_samples.json')));
-  same(['S1', 'S2', 'S3'], samples.map(s => s.level), '定级样本的等级', () => near(join(ROOT, 'tools/tests/scoping_samples.json'), '"level"'));
+  const samples = JSON.parse(read(join(ROOT, 'products/tests/scoping_samples.json')));
+  same(['S1', 'S2', 'S3'], samples.map(s => s.level), '定级样本的等级', () => near(join(ROOT, 'products/tests/scoping_samples.json'), '"level"'));
   // The page has no "unknown": the reader is told to take the riskier answer. `reasons` names the facts whose no has a reason
   for (const { name, level, facts: x, reasons } of samples) {
     const lv = 'S' + classify({ data: [+x.max_data_level[1]], risk: +x.risk[1], exp: { internal: 'emp', partner: 'partner' }[x.exposure] ?? 'public', use: x.affects_people_or_money ? 'impact' : x.in_business_process === 'no' ? 'personal' : 'flow', why: Object.fromEntries(reasons.map(k => [k, 'q'])) }).lv;
-    expect(lv === level, `定级工具把样本"${name}"定为 ${lv}，K24 和 K01 是 ${level}`, () => near(join(ROOT, 'tools/tests/scoping_samples.json'), `"${name}"`));
+    expect(lv === level, `定级工具把样本"${name}"定为 ${lv}，K24 和 K01 是 ${level}`, () => near(join(ROOT, 'products/tests/scoping_samples.json'), `"${name}"`));
   }
 }
 const why = { exposure: 'q', affects_people_or_money: 'q', in_business_process: 'q' };
@@ -560,7 +560,7 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   };
   const plain = cell => cell.tokens.filter(t => t.type !== 'html').map(t => t.raw).join('').replace(/&#?\w+;/g, '').trim();
   // Samples are test input, dist is generated
-  const docs = present.filter(f => f.endsWith('.md') && !/^(tools\/samples|handbook\/dist|\.claude)\//.test(f));
+  const docs = present.filter(f => f.endsWith('.md') && !/^(products\/samples|handbook\/dist|\.claude)\//.test(f));
 
   about('把路径改成 Git 中有的文件。它不是本仓库的路径时，加进 check.mjs 的 NOT_HERE');
   // 15.1 A repository path in backticks exists. ./ and ../ start at the page itself. A path that starts with a top-level directory starts at the root. Patterns and placeholders (* < > { } …) are not paths
@@ -648,7 +648,7 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   // 15.4 No tracked file is ignored, and the listed types of sensitive files are only in the samples. This looks at names only. It does not find a secret in another file
   const SENSITIVE = /\.env(\.[^/]*)?$|\.(pem|key|p12|pfx|jks|keystore|ppk)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$/i, PUBLIC = /\.env\.example$|(^|\/)id_[^/]*\.pub$/i;
   for (const f of git('-ci', ...RULES)) expect(false, `${f} 已提交，但被 .gitignore 忽略`);
-  for (const f of tracked) if (!f.startsWith('tools/samples/')) expect(!SENSITIVE.test(f) || PUBLIC.test(f), `${f} 属于指定的敏感文件类型，只能放在 tools/samples/`);
+  for (const f of tracked) if (!f.startsWith('products/samples/')) expect(!SENSITIVE.test(f) || PUBLIC.test(f), `${f} 属于指定的敏感文件类型，只能放在 products/samples/`);
 
   about('在这一层的 README.md 中加一个指向这个文件的链接');
   // 15.5 A reader who starts at the map finds every page in docs/: the map names the pages directly in docs/, and the README of a subdirectory links every page in it
@@ -752,7 +752,7 @@ about('每个工具在 handbook/site/render/labs.mjs 中有一行，在 handbook
 
 // 18. The code names a chapter and a section that exist. Only text on one line is read. "handbook 4.5" does not say which chapter, so it is refused
 about('改成现在的章号和节号，写成 handbook chapter NN, section N.N 或 第 NN 章 N.N 节');
-for (const f of present.filter(f => /^(tools\/(?!samples\/)|handbook\/site\/|handbook\/interactive\/).*\.(py|ya?ml|sh|mjs|js|html)$/.test(f) && f !== 'handbook/site/checks/check.selftest.mjs')) {
+for (const f of present.filter(f => /^(products\/(?!samples\/)|handbook\/site\/|handbook\/interactive\/).*\.(py|ya?ml|sh|mjs|js|html)$/.test(f) && f !== 'handbook/site/checks/check.selftest.mjs')) {
   const s = read(join(ROOT, f)), refs = [];  // [text, chapter, section, position]
   for (const m of s.matchAll(/\bhandbook \d+(?:\.\d+)+/gi)) if (f !== 'handbook/site/checks/check.mjs') expect(false, `${f} 写了"${m[0]}"，没有说明是哪一章。写成 handbook chapter NN, section N.N`, () => at(join(ROOT, f), m.index));
   for (const m of s.matchAll(/第 ?(\d\d) ?章(?: ?(?:第 ?)?(\d+(?:\.\d+)*) ?节)?/g)) refs.push([m[0], m[1], m[2], m.index]);
@@ -784,10 +784,10 @@ about('名单以第 15 章 5.3 节的"必选"为准。补上缺少的编号，�
 }
 
 // 20. The table of instruction files in chapter 05 is the source. The scan, the merge check and the hook read the same list from one data file
-about('第 05 章 1.2 节的表是来源，tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json 要与它相同');
+about('第 05 章 1.2 节的表是来源，products/frameworks/security-policies/src/security_policies/resources/instruction_files.json 要与它相同');
 {
   const ch05 = read(chapters.find(p => p.includes('/05-'))), table = (ch05.split('\n### 1.2 ')[1] ?? '').split(/\n##+ /)[0];
-  const LISTED = join(ROOT, 'tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json'), list = JSON.parse(read(LISTED)), kinds = { rule: '规则文件', config: 'Agent 配置', context: '说明文件' };
+  const LISTED = join(ROOT, 'products/frameworks/security-policies/src/security_policies/resources/instruction_files.json'), list = JSON.parse(read(LISTED)), kinds = { rule: '规则文件', config: 'Agent 配置', context: '说明文件' };
   same(new Set(Object.keys(kinds)), new Set(Object.keys(list)), 'check.mjs 与 instruction_files.json 的类别', v => near(LISTED, `"${v}"`), '同时更新 instruction_files.json、第 05 章的表和 check.mjs 中的 kinds');
   for (const [k, name] of Object.entries(kinds)) {
     const cell = table.match(new RegExp(`^\\| ${name} \\|([^|]*)\\|`, 'm'))?.[1];
@@ -830,7 +830,7 @@ about('写成"R3 按矩阵人工确认或拒绝"，或者写明是 T0–T2 触�
 {
   const ACT = '人工(?:确认|批准)(?!率|或(?:被|直接)?拒绝)', R3 = 'R3 ?(?:操作|调用|工具|动作)?';
   const every = new RegExp(`${R3}[^。；，|\\n]{0,8}(?:一律|全部|强制|都|均|必须|始终|仍然|总是)[^。；|\\n]{0,10}${ACT}|(?:所有|全部|任何|每个|凡是)(?:的)? ?R3[^。；|\\n]{0,12}${ACT}|R3 ?(?:操作|调用)${ACT}`, 'g');
-  for (const f of present.filter(f => /^(README\.md|tools\/(?:packages\/[\w-]+\/)?README\.md|docs\/.*\.md|handbook\/(?!dist\/|site\/).*\.(md|html))$/.test(f)))
+  for (const f of present.filter(f => /^(README\.md|products\/(?:packages\/[\w-]+\/)?README\.md|docs\/.*\.md|handbook\/(?!dist\/|site\/).*\.(md|html))$/.test(f)))
     for (const l of read(join(ROOT, f)).split('\n')) for (const m of l.matchAll(every))
       expect(/T0[^。；|]{0,12}$/.test(l.slice(0, m.index)), `${f} 写了"${m[0]}"。矩阵拒绝 T3、T4 触发的 R3，写成"R3 按矩阵人工确认或拒绝"`, () => near(join(ROOT, f), l));
 }

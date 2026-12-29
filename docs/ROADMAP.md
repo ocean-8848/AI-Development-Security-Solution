@@ -14,7 +14,7 @@
 | P0 | Windows 电脑和浏览器扩展的盘点 | 导入 Fleet 的结果（`endpoint-inventory`） | 用真实的 Fleet 和 Windows 电脑验证 |
 | P1 | 组件市场 | 把批准的组件写成 Claude Code 的市场（`component-trust marketplace`） | 撤销后核对员工电脑；覆盖其他客户端 |
 | P1 | 在提供方吊销模型密钥 | OpenAI 和 Anthropic 的吊销和读回，登记使用位置（`credential-management`） | 用真实的接口验证 |
-| P1 | 自研模型网关的部署 | 部署文件和启动步骤（`tools/deploy/services/model-gateway`） | 在 Docker 中完整启动并验证；命令行取得调用方令牌 |
+| P1 | 自研模型网关的部署 | 部署文件和启动步骤（`products/deploy/services/model-gateway`） | 在 Docker 中完整启动并验证；命令行取得调用方令牌 |
 | P1 | 公网 AI 服务的盘点 | 把 nuclei 和 httpx 的结果与资产登记比较（`ai-asset-registry public-services <结果文件>`） | 限定扫描范围的说明；用真实结果验证 |
 | P1 | 平台上的 AI 资产 | — | Microsoft 365 Copilot、低代码 Agent 和自建 MCP Server 的导入与验收样板 |
 | P1 | 智能问数 | — | 数据库行级权限和 SQL 检查的样板 |

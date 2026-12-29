@@ -6,7 +6,7 @@
 
 ## 1. 概述
 
-[P00](P00-overview.md) 列出了全部 34 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。其他产品见 [P01](P01-governance-people.md) 至 [P06](P06-detect-respond.md)，测试结果见 [P08](P08-verification.md)。
+[P00](P00-overview.md) 列出了全部 34 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `products/` 目录。其他产品见 [P01](P01-governance-people.md) 至 [P06](P06-detect-respond.md)，测试结果见 [P08](P08-verification.md)。
 
 | 工具 | 组件 | 回答的问题 | 命令 |
 |---|---|---|---|
@@ -126,7 +126,7 @@ Cisco skill-scanner 的 README 公布了一组数据：只用规则时，HIGH �
 
 | 位置 | 触发时机 | 说明 |
 |---|---|---|
-| Claude Code 插件 | Agent 执行安装命令、写入 Skill 或配置、加载 Skill 之前 | `claude --plugin-dir ./tools` |
+| Claude Code 插件 | Agent 执行安装命令、写入 Skill 或配置、加载 Skill 之前 | `claude --plugin-dir ./products` |
 | Codex 插件 | Agent 执行命令或 `apply_patch` 之前 | 用户必须先在 Codex 中审阅并信任 Hook |
 | 会话启动检查 | 打开或恢复会话时 | 只用规则，发现未登记或被改动的 Skill 时提醒 |
 | CI | 合并请求 | 输出 SARIF；示例为 `.github/workflows/scan-and-publish-handbook.yml` |
@@ -206,7 +206,7 @@ limits: {calls_per_session: 100, amount_per_call: 200}   # 示例值
 resource_hosts: [example.com]
 ```
 
-完整示例见 `tools/examples/tool-call-policy.yaml`。没有写 `result_trust` 或 `store` 的工具，返回内容按 T4 处理。`store` 写工具使用的记忆或其他存储的名称，`none` 表示不使用 Agent 能写入的存储。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 CLD-10 的白名单控制。
+完整示例见 `products/examples/tool-call-policy.yaml`。没有写 `result_trust` 或 `store` 的工具，返回内容按 T4 处理。`store` 写工具使用的记忆或其他存储的名称，`none` 表示不使用 Agent 能写入的存储。`resource_hosts` 只过滤返回内容中的外部资源，不控制网络出站；网络出站仍由 CLD-10 的白名单控制。
 
 ## 6. 护栏
 

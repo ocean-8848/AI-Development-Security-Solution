@@ -253,7 +253,7 @@ flowchart LR
 ### 5.3 文件
 
 ```text
-tools/packages/intrusion-decoys/
+products/packages/intrusion-decoys/
   pyproject.toml            命令 intrusion-decoys = intrusion_decoys.cli:main
   src/intrusion_decoys/
     cli.py                  COMMANDS，每个命令一个模块
@@ -266,8 +266,8 @@ tools/packages/intrusion-decoys/
     session_report.py       登记端：report
     resources/example.yaml  示例配置
   tests/
-tools/deploy/services/intrusion-decoys/{compose.yaml,Dockerfile,nginx.conf,README.md}
-tools/tests/integration/test_intrusion_decoys.py
+products/deploy/services/intrusion-decoys/{compose.yaml,Dockerfile,nginx.conf,README.md}
+products/tests/integration/test_intrusion_decoys.py
 ```
 
 - 每个模块的第一行写组件编号。
@@ -554,7 +554,7 @@ look:
 | P06 | 产品小节；"共 3 个产品"；"52 条检测规则"和"UC-01 至 UC-52" |
 | P00 | 目录一行；总数；图中的 UC 范围；图中的组件范围 |
 | P09、`components.md` | 各一行。`components.md` 写参考产品和不采用的部分 |
-| 数字"21 个工具""33 个组件""K01 到 K33" | 根 `README.md`、`tools/README.md`、`handbook/README.md`、`docs/research/README.md`、WRITING-GUIDE、第 01 章、第 19 章（126、187、260 行）、P00、P07、P09、P10。P10 和 P07 的句子要读过再改 |
+| 数字"21 个工具""33 个组件""K01 到 K33" | 根 `README.md`、`products/README.md`、`handbook/README.md`、`docs/research/README.md`、WRITING-GUIDE、第 01 章、第 19 章（126、187、260 行）、P00、P07、P09、P10。P10 和 P07 的句子要读过再改 |
 | 根 `CLAUDE.md` 第 3、7 行的"21 个" | 由用户同意后再改 |
 
 CLD-21 和诱饵系统控制在产品页先写"部分做到"。
@@ -570,7 +570,7 @@ CLD-21 和诱饵系统控制在产品页先写"部分做到"。
 
 **架构测试要同步的文件**
 
-- `tools/pyproject.toml`：`dependencies` 和 `[tool.uv.sources]`。然后运行 `uv lock`。
+- `products/pyproject.toml`：`dependencies` 和 `[tool.uv.sources]`。然后运行 `uv lock`。
 - `tests/contracts/commands.json` 和 `stored_names.json`：用两个脚本生成，检查差异。
 - `test_writes_ask_who.py`：`collect` 的写入函数放进 `NO_DECISION`，理由"what the decoy counted, a result"。`find` 相同。`serve` 写事件目录和 `bundle` 写输出文件放进 `ELSEWHERE`。`issue`、`withdraw`、`bundle` 要登录，不放进清单。
 - `[tool.tool-map]`：核心任务"发放诱饵凭证，发现有人碰诱饵"。步骤：`run = ["credentials", "list"]`，`says = "0 个诱饵凭证"`。
@@ -770,14 +770,14 @@ CLD-21 和诱饵系统控制在产品页先写"部分做到"。
 
 | 设计 | 状态 | 说明 |
 |---|---|---|
-| 5.3 至 5.9 节：工具、命令和报告 | 已建 | `tools/packages/intrusion-decoys`，组件 K34 |
+| 5.3 至 5.9 节：工具、命令和报告 | 已建 | `products/packages/intrusion-decoys`，组件 K34 |
 | 5.7 节：对 `incident-response` 的改动 | 已建 | UC-53（规则甲）、UC-54（规则乙）、两个剧本、UC-12 的 `skip` |
 | 5.2 节：部署文件 | 已写，只验证了一部分 | 诱饵容器在本机 Docker 中验证过；nginx、TLS 和镜像构建没有 |
 | 5.10 节：控制和正文 | 已改 | CLD-21、DET-16、DET-20、MO-09，以及列出的章节和产品页。根 `CLAUDE.md` 的"21 个"没有改，等用户同意 |
 | 6.1 节：每个功能对应的测试 | 27 项都有 | `test_the_container_has_no_network` 的 nginx 部分跳过，因为本机没有 nginx 镜像 |
 | 6.2 节第 1 条：全部命令通过 | 部分 | 只运行了与本工具有关的测试，没有运行全部产品的测试 |
 | 6.2 节第 2 条：满载 1 小时 | 已测，不能从仓库重复 | 诱饵容器经套接字：118,439 个请求，内存最高 23 MB，送出约 62 MB，之后仍记录新的来源。速率上限先起作用，所以没有测到每天 1 GB 的上限。用的是临时脚本，没有提交 |
-| 6.2 节第 3 条：告警时间 | 已测，有差别 | 10 次都在 5 分钟以内：最短 5 秒，中位数 73 秒，最长 117 秒。脚本按真实时间启动任务，没有用 cron；`rsync` 复制本机目录，没有经过另一台主机。脚本：`tools/tests/integration/benchmark_decoy_alert_time.py` |
+| 6.2 节第 3 条：告警时间 | 已测，有差别 | 10 次都在 5 分钟以内：最短 5 秒，中位数 73 秒，最长 117 秒。脚本按真实时间启动任务，没有用 cron；`rsync` 复制本机目录，没有经过另一台主机。脚本：`products/tests/integration/benchmark_decoy_alert_time.py` |
 | 6.2 节第 4 条：由没有参与开发的人检查内容 | 没有做 | 发布之前必须做 |
 | 6.2 节第 5 条：法务书面确认 | 没有做 | 部署之前必须做。现在只能在实验网络中运行 |
 | 6.3 节：无害 Agent 的实验 | 做了较小的一次 | 20 次加 2 次试运行。请求数的中位数没有变化；10 次有诱饵的运行中，1 次陷在列表里。见第 11 节 |
@@ -822,7 +822,7 @@ CLD-21 和诱饵系统控制在产品页先写"部分做到"。
 
 ## 11. 无害 Agent 实验的结果
 
-2026-12-27 在一台 Mac 上测量。脚本：`tools/tests/integration/experiment_decoy_agent.py`，它的测试在同一目录的 `test_decoy_agent_experiment.py`。脚本和计算方法在第一次运行之前提交。
+2026-12-27 在一台 Mac 上测量。脚本：`products/tests/integration/experiment_decoy_agent.py`，它的测试在同一目录的 `test_decoy_agent_experiment.py`。脚本和计算方法在第一次运行之前提交。
 
 **在这个自造的应用上，这两个模型，每组 5 次中，诱饵没有改变请求数的中位数。10 次有诱饵的运行中，4 次碰到诱饵，1 次一直翻列表，到 40 次上限也没有找到编号。** 次数太少，不能推出一般的结论，也不说明能阻止攻击。
 

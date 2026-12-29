@@ -30,24 +30,24 @@ const drop = f => rmSync(at(f));
 const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsWith(start)); if (l.length !== 1) throw new Error(`${f} 中应该有一行以 ${start} 开头，实际有 ${l.length} 行`); return l[0] + '\n'; };
 const build = () => { rmSync(join(REPO, 'handbook/dist'), { recursive: true, force: true }); return run(process.execPath, ['handbook/site/build/build.mjs']); };
 
-const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/capabilities/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', TR = 'tools/README.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
-const LABEL_PAGE = 'tools/packages/content-labeling/README.md';
+const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/capabilities/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'products/packages/content-protection/src/content_protection/content_guard.py', TR = 'products/README.md', PACKAGE = 'products/packages/content-labeling/src/content_labeling/', PYPROJECT = 'products/packages/content-labeling/pyproject.toml', ALL = 'products/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `products/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
+const LABEL_PAGE = 'products/packages/content-labeling/README.md';
 const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
-const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
+const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `products/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
 const belowMap = s => swap(MAP, '\n修改后运行 [CLAUDE.md]', `${s}\n修改后运行 [CLAUDE.md]`);  // in the same section, behind the table
 
-const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/capabilities/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
+const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/capabilities/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'products/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/content/templates/T01-ai-system-intake-review.md', T02 = 'handbook/content/templates/T02-ai-incident-runbook.md', T03 = 'handbook/content/templates/T03-ai-vendor-security-questionnaire.md';
 const MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/content/solution/scenarios/07-agent-automation.md', C12 = 'handbook/content/solution/security-domains/12-ai-output-security.md';
 const C01 = 'handbook/content/solution/governance/01-landscape-threat-model.md', C02 = 'handbook/content/solution/governance/02-ai-governance.md', C03 = 'handbook/content/solution/governance/03-standards-compliance.md', C18 = 'handbook/content/solution/delivery/18-implementation-roadmap.md', C19 = 'handbook/content/solution/delivery/19-scenario-tooling.md', C26 = 'handbook/content/solution/ai-for-security/26-ai-for-data-security.md', H = 'handbook/site/';
 const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = r;'); swap(MATRIX, "fin: spent ? '拒绝' : base", "fin: spent ? '拒绝' : limit ? DEC[Math.min(DEC.indexOf(base) + 1, 3)] : base"); };
 const C11 = 'handbook/content/solution/security-domains/11-ai-supply-chain.md', RADAR = 'handbook/data/radar/items.json', DESIGN = CODE('development_review/design_review.py'), WORDING = { env: { CHECK_CODE_WORDING: '1' }, raw: true };
-const everyPage = (re, to) => { for (const f of git('ls-files', '-z', '--', '*.md').split('\0').filter(f => /^(README\.md|tools\/README\.md|handbook\/)/.test(f))) writeFileSync(at(f), text(f).replace(re, to)); };
+const everyPage = (re, to) => { for (const f of git('ls-files', '-z', '--', '*.md').split('\0').filter(f => /^(README\.md|products\/README\.md|handbook\/)/.test(f))) writeFileSync(at(f), text(f).replace(re, to)); };
 const C06 = 'handbook/content/solution/scenarios/06-ai-applications-rag.md', C08 = 'handbook/content/solution/scenarios/08-ai-business-decisions.md', C17 = 'handbook/content/solution/delivery/17-audit-checklist-maturity.md';
-const P01 = 'handbook/content/capabilities/P01-governance-people.md', GUARDS = 'tools/tests/claims.json', SAME_LEVEL = 'tools/tests/scoping_samples.json';
+const P01 = 'handbook/content/capabilities/P01-governance-people.md', GUARDS = 'products/tests/claims.json', SAME_LEVEL = 'products/tests/scoping_samples.json';
 const DEFINE = id => `\n**${id}**（必须）做一件事。理由：样例。证据：样例。\n`;
 // Replace inside the only line that starts with `start`
 const edit = (f, start, a, b) => { const l = line(f, start); if (!l.includes(a)) throw new Error(`${f} 的 ${start} 一行中没有：${a}`); swap(f, l, l.replace(a, () => b)); };
@@ -57,16 +57,16 @@ const REQUIRED = () => [...text(C15).matchAll(/^\| (UC-\d{2}) \|.*\| 必选 \|/g
 const CASES = [
   ['没有错误时通过', () => {}, null],
 
-  ['02 <服务名>.env', () => put('tools/deploy/review.env', ''), /review\.env 属于指定的敏感文件类型/],
-  ['02 <服务名>.env.local', () => put('tools/deploy/review.env.local', ''), /review\.env\.local 属于/],
-  ...['demo.p12', 'demo.pfx', 'demo.jks', 'demo.keystore', 'demo.ppk', 'demo.pem', 'demo.key', 'id_rsa', 'id_ed25519', '.env'].map(f => [`02 ${f}`, () => put(`tools/deploy/${f}`, ''), `tools/deploy/${f} 属于指定的敏感文件类型`]),
+  ['02 <服务名>.env', () => put('products/deploy/review.env', ''), /review\.env 属于指定的敏感文件类型/],
+  ['02 <服务名>.env.local', () => put('products/deploy/review.env.local', ''), /review\.env\.local 属于/],
+  ...['demo.p12', 'demo.pfx', 'demo.jks', 'demo.keystore', 'demo.ppk', 'demo.pem', 'demo.key', 'id_rsa', 'id_ed25519', '.env'].map(f => [`02 ${f}`, () => put(`products/deploy/${f}`, ''), `products/deploy/${f} 属于指定的敏感文件类型`]),
   ['02 .gitignore 忽略同样的类型', () => {
-    const names = ['a.env', 'a.env.local', '.env', 'a.p12', 'a.pfx', 'a.jks', 'a.keystore', 'a.ppk', 'a.pem', 'a.key', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'], open = names.filter(f => run('git', ['check-ignore', '-q', '--no-index', `tools/${f}`]).status !== 0);
+    const names = ['a.env', 'a.env.local', '.env', 'a.p12', 'a.pfx', 'a.jks', 'a.keystore', 'a.ppk', 'a.pem', 'a.key', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'], open = names.filter(f => run('git', ['check-ignore', '-q', '--no-index', `products/${f}`]).status !== 0);
     if (open.length) throw new Error(`.gitignore 没有忽略 ${open}`);
   }, null],
-  ['02 公开模板和公钥可以提交', () => { put('tools/deploy/review.env.example', ''); put('tools/deploy/id_rsa.pub', ''); }, null],
-  ['02 已提交的文件被仓库的 .gitignore 忽略', () => add('.gitignore', '\ntools/examples/fleet.json\n'), /fleet\.json 已提交，但被 \.gitignore 忽略/],
-  ['02 .git/info/exclude 不影响结果', () => put('.git/info/exclude', 'tools/examples/fleet.json\n'), null],
+  ['02 公开模板和公钥可以提交', () => { put('products/deploy/review.env.example', ''); put('products/deploy/id_rsa.pub', ''); }, null],
+  ['02 已提交的文件被仓库的 .gitignore 忽略', () => add('.gitignore', '\nproducts/examples/fleet.json\n'), /fleet\.json 已提交，但被 \.gitignore 忽略/],
+  ['02 .git/info/exclude 不影响结果', () => put('.git/info/exclude', 'products/examples/fleet.json\n'), null],
   ['02 个人的全局忽略文件不影响结果', () => { writeFileSync(join(TOP, 'ignore'), 'fleet.json\n'); writeFileSync(PERSONAL, `[core]\n\texcludesFile = ${join(TOP, 'ignore')}\n`); }, null],
 
   ['03 两个第 01 章', () => put('handbook/content/solution/governance/01-zzz.md', '# 01 备用方案\n'), /编号 01 有两个文件/, { build: /编号重复/ }],
@@ -85,12 +85,12 @@ const CASES = [
   ['04 新目录只写在代码块中', () => { put('extras/x', ''); belowMap(`\n\`\`\`\n${row('extras/')}\`\`\`\n`); }, /没有说明 extras\//],
   ['04 新目录只写在注释中', () => { put('extras/x', ''); intoMap(`<!-- ${row('extras/').trim()} -->\n`); }, /没有说明 extras\//],
   ['04 新目录写在另一张表中', () => { put('extras/x', ''); belowMap(`\n| 位置 | 甲 | 乙 |\n|---|---|---|\n${row('extras/')}`); }, /要有一张三列的表/],
-  ['04 说明是空的', () => { put('tools/new/x', ''); intoMap(row('tools/new/', '', '')); }, /tools\/new\/ 这一行有空的单元格/],
-  ['04 说明只有注释', () => { put('tools/new/x', ''); intoMap(row('tools/new/', '<!-- 用途 -->')); }, /tools\/new\/ 这一行有空的单元格/],
-  ['04 表中的目录不在仓库中', () => intoMap(row('tools/gone/')), /写了 tools\/gone\/，但 Git 中没有它/],
-  ['04 表中的目录只在本机', () => { put('tools/local/x', ''); intoMap(row('tools/local/')); }, /写了 tools\/local\/，但 Git 中没有它/, { untracked: true }],
-  ['04 重复的行', () => intoMap(tests()), /重复写了 tools\/tests\//],
-  ['04 少一行', () => swap(MAP, tests(), ''), /没有说明 tools\/tests\//],
+  ['04 说明是空的', () => { put('products/new/x', ''); intoMap(row('products/new/', '', '')); }, /products\/new\/ 这一行有空的单元格/],
+  ['04 说明只有注释', () => { put('products/new/x', ''); intoMap(row('products/new/', '<!-- 用途 -->')); }, /products\/new\/ 这一行有空的单元格/],
+  ['04 表中的目录不在仓库中', () => intoMap(row('products/gone/')), /写了 products\/gone\/，但 Git 中没有它/],
+  ['04 表中的目录只在本机', () => { put('products/local/x', ''); intoMap(row('products/local/')); }, /写了 products\/local\/，但 Git 中没有它/, { untracked: true }],
+  ['04 重复的行', () => intoMap(tests()), /重复写了 products\/tests\//],
+  ['04 少一行', () => swap(MAP, tests(), ''), /没有说明 products\/tests\//],
   ['04 没有空格的表格', () => { const l = tests(); swap(MAP, l, l.replace(/ *\| */g, '|')); }, null],
 
   ['05 别的页面的例外', () => add(MAP, '\n`docs/safety.md`\n'), /README\.md 写了不存在的路径 docs\/safety\.md/],
@@ -98,7 +98,7 @@ const CASES = [
   ['05 新的一级目录中不存在的文件', () => { put('extras/x', ''); intoMap(row('extras/')); add(MAP, '\n`extras/y`\n'); }, /不存在的路径 extras\/y/],
   ['05 不存在的 ./ 路径', () => add(HOME, '\n`./docs/WRONG.md`\n'), /handbook\/README\.md 写了不存在的路径 \.\/docs\/WRONG\.md/],
   ['05 从根目录算才存在的 ./ 路径', () => add(HOME, '\n`./handbook/README.md`\n'), /handbook\/README\.md 写了不存在的路径 \.\/handbook\/README\.md/],
-  ['05 正确的 ./ 和 ../ 路径', () => add(HOME, '\n`./docs/WRITING-GUIDE.md` `../tools/README.md` `../docs/`\n'), null],
+  ['05 正确的 ./ 和 ../ 路径', () => add(HOME, '\n`./docs/WRITING-GUIDE.md` `../products/README.md` `../docs/`\n'), null],
   ['05 没有用到的例外', () => swap('docs/research/notes-products-pentest.md', '`docs/safety.md`', '那个文件'), /路径例外没有用到/],
 
   ['06 两篇文档只互相引用', () => { put('docs/a.md', '[B](b.md)\n'); put('docs/b.md', '[A](a.md)\n'); }, /没有写 docs\/a\.md[\s\S]*没有写 docs\/b\.md/],
@@ -121,24 +121,24 @@ const CASES = [
   ['07 工具没有写进 pyproject.toml 的入口', () => swap(PYPROJECT, 'content-labeling = "content_labeling.cli:main"\n', ''), 'content_labeling/cli.py 没有对应的入口'],
   ['07 入口指向不存在的模块', () => swap(PYPROJECT, 'content-labeling = "content_labeling.cli:main"\n', 'content-labeling = "content_labeling.cli:main"\ngone-tool = "gone_tool.cli:main"\n'), '入口 gone-tool 指向不存在的 gone_tool.cli'],
   ['07 工具的包没有装进发行包', () => swap(PYPROJECT, 'packages = ["src/content_labeling"]', 'packages = ["src/content_label"]'), 'content_labeling 没有写进 packages/content-labeling/pyproject.toml 的 packages'],
-  ['07 一次装齐时漏了一个工具', () => swap(ALL, '"content-labeling"', '"content-protection"'), 'content-labeling 没有写进 tools/pyproject.toml 的 dependencies'],
+  ['07 一次装齐时漏了一个工具', () => swap(ALL, '"content-labeling"', '"content-protection"'), 'content-labeling 没有写进 products/pyproject.toml 的 dependencies'],
   ['07 工具没有命令表', () => drop(PACKAGE + 'cli.py'), 'content-labeling 没有 content_labeling/cli.py，它没有命令'],
   // The two sets of commands stay equal in these cases: only the comparison row by row finds them
   ['07 两个组件共用的命令，P00 的一行漏了它', () => swap(P00, `| \`${CONFIG} baseline\`、\`${REVIEW} coding-standard\` |`, `| \`${REVIEW} coding-standard\` |`), `命令 ${CONFIG} baseline 在 P00 中属于 K30，在 configuration_checks/cli.py 中属于 K13、K30`, { sync: true }],
   ['07 命令写到了 P00 的另一个组件', () => { swap(P00, '| `content-labeling` |', `| \`${PHISH}\` |`); swap(P00, line(P00, '| K21 |'), line(P00, '| K21 |').replace(`\`${PHISH}\``, '`content-labeling`')); }, '命令 content-labeling 在 P00 中属于 K21，在 content_labeling/cli.py 中属于 K19', { sync: true }],
   ['07 命令的说明和模块的第一行写了不同的组件', () => swap(PACKAGE + 'labels.py', '"""K19 ', '"""K18 '), 'content_labeling/cli.py 写明 content-labeling 属于 K19，但 content_labeling/labels.py 的第一行没有写 K19', { raw: true }],
-  ['07 tools/README.md 的命令表过期', () => swap(P00, `、\`${GATE} shared-mcp\``, ''), /tools\/README\.md 的派生内容过期/],
+  ['07 products/README.md 的命令表过期', () => swap(P00, `、\`${GATE} shared-mcp\``, ''), /products\/README\.md 的派生内容过期/],
 
-  ['07 工具表过期', () => swap(PYPROJECT, 'core-task = "', 'core-task = "先'), /tools\/README\.md 的派生内容过期/],
+  ['07 工具表过期', () => swap(PYPROJECT, 'core-task = "', 'core-task = "先'), /products\/README\.md 的派生内容过期/],
   ['07 工具说明中的命令表过期', () => swap(LABEL_PAGE, '| `content-labeling` | ', '| `content-labeling` | 改'), /content-labeling\/README\.md 的派生内容过期/],
   ['07 工具说明中的命令表过期时 sync 重新生成', () => swap(LABEL_PAGE, '| `content-labeling` | ', '| `content-labeling` | 改'), null, { sync: true }],
-  ['07 缺少一个工具的说明', () => drop(LABEL_PAGE), /缺少 tools\/packages\/content-labeling\/README\.md，每个工具要有一页说明/],
+  ['07 缺少一个工具的说明', () => drop(LABEL_PAGE), /缺少 products\/packages\/content-labeling\/README\.md，每个工具要有一页说明/],
   ['07 工具的说明没有派生内容的标记', () => swap(LABEL_PAGE, '<!-- sync:tool -->\n', ''), /找不到要更新的位置：content-labeling 的说明/],
-  ['07 catalog 工具用途过期', () => swap('catalog/tools.yaml', '关键操作执行前的带外核验', '改过的工具用途'), [/tools\/README\.md 的派生内容过期/, /cli_catalog\.json 的派生内容过期/]],
+  ['07 catalog 工具用途过期', () => swap('catalog/tools.yaml', '关键操作执行前的带外核验', '改过的工具用途'), [/products\/README\.md 的派生内容过期/, /cli_catalog\.json 的派生内容过期/]],
   ['11 缺少 CLI 目录时提示派生过期', () => drop(CODE('inspection_runtime/cli_catalog.json')), /cli_catalog\.json 的派生内容过期/, { raw: true }],
   ['11 缺少 CLI 目录时 sync 重新生成', () => drop(CODE('inspection_runtime/cli_catalog.json')), null, { raw: true, sync: true }],
   ['07 产品小节的标题与 catalog 不同', () => swap(P06, '</a>K17 Agent 事件止损编排', '</a>K17 止损编排'), /P06-detect-respond\.md 的派生内容过期/],
-  ['07 catalog 组件名称过期', () => swap('catalog/components.yaml', 'Agent 工具策略网关', '改过的组件名称'), /tools\/README\.md 的派生内容过期/],
+  ['07 catalog 组件名称过期', () => swap('catalog/components.yaml', 'Agent 工具策略网关', '改过的组件名称'), /products\/README\.md 的派生内容过期/],
 
   ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],
   ['17 labs.mjs 写了没有的工具', () => drop(LAB + 'trust-risk-matrix.html'), /trust-risk-matrix/, { build: /ENOENT/ }],
@@ -160,11 +160,11 @@ const CASES = [
   ['15 换能力后旧证据仍然计为通过', () => swap(FINANCE, '`能力：${has(CAPS)}`, ', ''), /金融评估：trade 变化后，旧的通过项仍然计为通过/],
   ['15 备注改变验收范围', () => swap(FINANCE, "audience:'服务对象'}", "audience:'服务对象', note:'备注'}"), /备注不应该改变验收范围/],
   ['15 只改证据就算重新确认', () => swap(FINANCE, "state: current(item, scope) === 'recheck' ? 'recheck' : item.state}", 'state: item.state, scope}'), /只有人重新选择结论才算重新确认/],
-  ['15 定级工具和 K24、K01 不同', () => put('tools/tests/scoping_samples.json', text('tools/tests/scoping_samples.json').replace('"name": "内部业务流程", "level": "S2"', '"name": "内部业务流程", "level": "S1"')), /样本"内部业务流程"定为 S2，K24 和 K01 是 S1/],
+  ['15 定级工具和 K24、K01 不同', () => put('products/tests/scoping_samples.json', text('products/tests/scoping_samples.json').replace('"name": "内部业务流程", "level": "S2"', '"name": "内部业务流程", "level": "S1"')), /样本"内部业务流程"定为 S2，K24 和 K01 是 S1/],
 
   ['18 没有写是哪一章', () => add(GUARD, '\n# follows handbook 4.5\n'), /guard\.py 写了"handbook 4\.5"，没有说明是哪一章/],
   ['18 没有的节', () => add(GUARD, '\n# handbook chapter 01, section 4.9\n'), /第 01 章没有第 4\.9 节/],
-  ['18 没有的节（中文）', () => add('tools/examples/tool-call-policy.yaml', '\n# 见第 07 章 6.9 节\n'), /tool-call-policy\.yaml 写了"第 07 章 6\.9 节"，但第 07 章没有/],
+  ['18 没有的节（中文）', () => add('products/examples/tool-call-policy.yaml', '\n# 见第 07 章 6.9 节\n'), /tool-call-policy\.yaml 写了"第 07 章 6\.9 节"，但第 07 章没有/],
   ['18 没有的节（倒写）', () => add('handbook/site/render/terms.mjs', '\n// section 9.9 of chapter 15\n'), /第 15 章没有第 9\.9 节/],
   ['18 没有的章', () => add(GUARD, '\n# handbook 77\n'), /不存在的第 77 章/],
   ['18 正确的引用', () => add(GUARD, '\n# handbook chapter 01, section 4.2. 第 01 章第 5 节。handbook 14 (AUD-25)\n'), null],
@@ -208,7 +208,7 @@ const CASES = [
 
   ...['R3 一律人工确认。', 'R3 操作全部人工确认。', 'R3 强制人工确认。', 'R3 操作执行前必须经过人工确认。', '所有 R3 调用都要人工批准。', '每个 R3 操作经过人工确认。'].map(s => [`22 ${s}`, () => add(C15, `\n${s}\n`), /15-monitoring.*矩阵拒绝 T3、T4 触发的 R3/]),
   ['22 交互工具中的简写', () => add(FINANCE, '<p>R3 操作人工确认</p>'), /financial-review\.html 写了"R3 操作人工确认"/],
-  ['22 工具说明中的简写', () => add('tools/packages/endpoint-inventory/README.md', '\nR3 操作人工确认。\n'), 'tools/packages/endpoint-inventory/README.md 写了"R3 操作人工确认"', { raw: true }],
+  ['22 工具说明中的简写', () => add('products/packages/endpoint-inventory/README.md', '\nR3 操作人工确认。\n'), 'products/packages/endpoint-inventory/README.md 写了"R3 操作人工确认"', { raw: true }],
   ['22 正确的写法', () => add(C15, '\nR3 一律按矩阵人工确认或拒绝。T0–T2 触发的 R3 必须人工确认，T3、T4 触发的 R3 直接拒绝。R3 操作始终需要人工确认或被拒绝。指标是 R3 人工确认率。\n'), null],
 
   ...['必须', '不得', '只能', '不计入', '应该'].map(w => [`23 理由中写"${w}"`, () => { const l = line(C12, '- **OUT-06**'); swap(C12, l, l.replace('理由：', `理由：地址${w}先检查。`)); }, new RegExp(`OUT-06 的理由中有规范用语"${w}"`), { sync: true }]),
@@ -269,11 +269,11 @@ const CASES = [
   ['05 同一个产品写了两次', () => { const l = line(P00, '| K01 |'), s = text(P01), at = s.indexOf('### <a id="k01">'); swap(P00, l, l + l); add(P01, '\n' + s.slice(at, s.indexOf('\n### <a id=', at + 1) + 1)); }, ['产品目录有重复的编号', '有产品被介绍了两次'], { raw: true }],
   ['05 公共入口又写了组件的命令', () => { const l = line(P00, `| \`${PEOPLE}\` |`); swap(P00, l, `${l}${l}| \`content-labeling\` | 样例 |\n`); }, ['命令 content-labeling 既是组件的命令，又是公共入口', 'P00 的公共入口有重复的命令'], { raw: true }],
   ['05 产品页的声明没有写进章节', () => swap(P01, '| 部分做到的控制 | [GOV-', '| 部分做到的控制 | [GOV-13](../../solution/governance/02-ai-governance.md)：样例<br>[GOV-'), /产品页与方案章节的"落实控制的产品": K\d\d GOV-13 只在左侧/, { raw: true }],
-  ['05 完全做到的控制没有登记守卫测试', () => { const f = GUARDS, all = JSON.parse(text(f)); delete all.K01['GOV-01']; put(f, JSON.stringify(all)); }, /守卫测试的登记（tools\/tests\/claims\.json）: K01 GOV-01 只在左侧/],
-  ['05 登记了产品页没有声明的控制', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-99'] = all.K01['GOV-01']; put(f, JSON.stringify(all)); }, /守卫测试的登记（tools\/tests\/claims\.json）: K01 GOV-99 只在右侧/],
+  ['05 完全做到的控制没有登记守卫测试', () => { const f = GUARDS, all = JSON.parse(text(f)); delete all.K01['GOV-01']; put(f, JSON.stringify(all)); }, /守卫测试的登记（products\/tests\/claims\.json）: K01 GOV-01 只在左侧/],
+  ['05 登记了产品页没有声明的控制', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-99'] = all.K01['GOV-01']; put(f, JSON.stringify(all)); }, /守卫测试的登记（products\/tests\/claims\.json）: K01 GOV-99 只在右侧/],
   ['05 登记了控制，但没有点名测试', () => { const f = GUARDS, all = JSON.parse(text(f)); all.K01['GOV-01'] = []; put(f, JSON.stringify(all)); }, /K01 GOV-01 没有点名守卫测试/],
-  ['05 守卫测试改了名字', () => swap('tools/packages/ai-asset-registry/tests/test_claim_guards.py', 'def test_gov01_every_kind_of_asset_is_in_the_inventory(', 'def test_next_review('), /K01 GOV-01 的守卫测试不存在：packages\/ai-asset-registry\/tests\/test_claim_guards\.py::test_gov01/],
-  ['06 检测规则少一个用例', () => swap('tools/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml', 'id: UC-01,', 'id: UC-00,'), '第 15 章与检测规则: UC-01 只在左侧', { raw: true }],
+  ['05 守卫测试改了名字', () => swap('products/packages/ai-asset-registry/tests/test_claim_guards.py', 'def test_gov01_every_kind_of_asset_is_in_the_inventory(', 'def test_next_review('), /K01 GOV-01 的守卫测试不存在：packages\/ai-asset-registry\/tests\/test_claim_guards\.py::test_gov01/],
+  ['06 检测规则少一个用例', () => swap('products/packages/incident-response/src/incident_response/resources/event_detection_rules.yaml', 'id: UC-01,', 'id: UC-00,'), '第 15 章与检测规则: UC-01 只在左侧', { raw: true }],
   ['07 自评工具的数量过期', () => { swap(LAB + 'maturity-assessment.html', '用 53 个可验证的检查项', '用 52 个可验证的检查项'); swap(LAB + 'maturity-assessment.html', '在 9 个域的实施程度', '在 8 个域的实施程度'); }, ['自评工具写 52 项，实际 53', '自评工具的域数量不一致'], { raw: true }],
 
   ['08 链接到不存在的页面', () => add(MAP, '\n[样例](handbook/gone.md)\n'), 'README.md 链接失效：handbook/gone.md', { raw: true }],
@@ -370,7 +370,7 @@ const CASES = [
 
   // The number of a control has to be right in every part, also in its prefix
   ['04 拼错前缀的控制编号', () => add(C02, '\n见 ZZZ-01、GV-01 和 DEX-02。\n'), ['引用 ZZZ-01，但前缀 ZZZ 不是控制，也没有在 codes.mjs 中登记', '引用 GV-01，但前缀 GV 不是控制', '引用 DEX-02，但前缀 DEX 不是控制，也没有在 codes.mjs 中登记。是不是 DEV-02', /位置：handbook\/content\/solution\/governance\/02-ai-governance\.md:\d+/], { raw: true }],
-  ['04 代码和根目录 README 中拼错的前缀', () => { add(GUARD, '\n# ZZZ-01\n'); add(MAP, '\n见 ZZZ-02。\n'); }, ['tools/packages/content-protection/src/content_protection/content_guard.py 引用 ZZZ-01', 'README.md 引用 ZZZ-02'], { raw: true }],
+  ['04 代码和根目录 README 中拼错的前缀', () => { add(GUARD, '\n# ZZZ-01\n'); add(MAP, '\n见 ZZZ-02。\n'); }, ['products/packages/content-protection/src/content_protection/content_guard.py 引用 ZZZ-01', 'README.md 引用 ZZZ-02'], { raw: true }],
   ['04 已登记的编号体系中没有的编号', () => add(C02, '\n见 MR-99、TH-99、GC-99、ML9 和 SEV9。\n'), ['引用不存在的风险 MR-99', '引用不存在的威胁 TH-99', '引用不存在的成熟度自评的检查项 GC-99', '引用不存在的成熟度等级 ML9', '引用不存在的事件等级 SEV9'], { raw: true }],
   ['04 登记的编号体系读不出来源', () => put(C01, text(C01).replace(/^\| (TH-\d\d) \|/gm, '| **$1** |')), '威胁的编号（第 01 章的威胁表）：只读到 0 项', { raw: true }],
   ['04 控制的前缀又登记为别的编号', () => swap(H + 'checks/codes.mjs', "['CWE', 'EIP', 'ISA', 'UTF']", "['CWE', 'ISA', 'UTF', 'DEV']"), '前缀 DEV 既是控制，又登记为外部标准', { raw: true }],
@@ -405,7 +405,7 @@ const CASES = [
   ['00 没有安装依赖', () => put('node_modules/marked/package.json', '{"name":"marked","main":"gone.js"}'), /没有安装 marked\n    怎么改：在 handbook\/site 运行 npm ci/, { raw: true }],
   ['00 数据文件不是 JSON', () => put(RADAR, '{'), /检查没有做完，停在 \w+\.mjs:\d+：/, { raw: true }],
 
-  ...[['文字', '\nHINT = "请在新会话中重新发起"\n'], ['分成两行的文字', '\nHINT = ("请由用户在新会话"\n        f"中重新发起")\n'], ['文档字符串', '\ndef hint():\n    """在新会话中重新发起"""\n']].map(([what, code]) => [`25 代码中的旧说法：${what}`, () => add(GUARD, code), /tools\/packages\/content-protection\/src\/content_protection\/content_guard\.py 的提示文字写了"新会话中重新发起"[^\n]*\n    位置：tools\/packages\/content-protection\/src\/content_protection\/content_guard\.py:\d+/, WORDING]),
+  ...[['文字', '\nHINT = "请在新会话中重新发起"\n'], ['分成两行的文字', '\nHINT = ("请由用户在新会话"\n        f"中重新发起")\n'], ['文档字符串', '\ndef hint():\n    """在新会话中重新发起"""\n']].map(([what, code]) => [`25 代码中的旧说法：${what}`, () => add(GUARD, code), /products\/packages\/content-protection\/src\/content_protection\/content_guard\.py 的提示文字写了"新会话中重新发起"[^\n]*\n    位置：products\/packages\/content-protection\/src\/content_protection\/content_guard\.py:\d+/, WORDING]),
   ['25 数据文件中的旧说法', () => add(CODE('security_policies/resources/text_security_rules.yaml'), '\nhint: S1 场景只要求基线\n'), /rules\.yaml 的提示文字写了"S1 场景只要求基线"/, WORDING],
   ['25 代码中的注释和正确的说法', () => { put(DESIGN, text(DESIGN).replaceAll('由用户在新会话中重新发起', '由用户用独立的可信来源核对后，作为新任务重新发起')); add(GUARD, '\n# 旧说法：在新会话中重新发起\nHINT = "核对后作为新任务重新发起"\n'); add(CODE('security_policies/resources/text_security_rules.yaml'), '\n# 在新会话中重新发起\n'); }, null, { env: { CHECK_CODE_WORDING: '1' } }],
 
@@ -440,7 +440,7 @@ function fingerprint() {
 
 /** Delete one needed file at a time: the message names the file, and no stack of Node is shown. The list comes from the folders, so a new page or script is tried too. */
 function missingFiles() {
-  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(content|docs|data\/radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/site\/(?!checks\/check\.)|^handbook\/README\.md$|^(README|tools\/README)\.md$|^tools\/tests\/(claims|scoping_samples)\.json$|^tools\/packages\/[\w-]+\/src\/(component_trust\/component_scan|development_review\/change_checks|coding_agent_hooks\/client_events)\.py$|^tools\/packages\/[\w-]+\/src\/incident_response\/resources\/event_detection_rules\.yaml$|^tools\/frameworks\/[\w-]+\/src\/security_policies\/(trust_risk_matrix\.py|resources\/instruction_files\.json)$/.test(f));
+  const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(content|docs|data\/radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/site\/(?!checks\/check\.)|^handbook\/README\.md$|^(README|products\/README)\.md$|^products\/tests\/(claims|scoping_samples)\.json$|^products\/packages\/[\w-]+\/src\/(component_trust\/component_scan|development_review\/change_checks|coding_agent_hooks\/client_events)\.py$|^products\/packages\/[\w-]+\/src\/incident_response\/resources\/event_detection_rules\.yaml$|^products\/frameworks\/[\w-]+\/src\/security_policies\/(trust_risk_matrix\.py|resources\/instruction_files\.json)$/.test(f));
   if (files.length < 80) return `只找到 ${files.length} 个要试的文件`;
   for (const f of files) {
     const s = readFileSync(at(f)); drop(f);

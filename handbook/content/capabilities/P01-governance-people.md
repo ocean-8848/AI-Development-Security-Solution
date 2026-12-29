@@ -50,7 +50,7 @@ flowchart TB
 
 ## 3. 产品介绍
 
-命令在仓库的 `tools/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
+命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
 
 ### <a id="k01"></a>K01 AI 资产与准入平台
 
@@ -133,7 +133,7 @@ MVP 能做到：
 - 输出未批准服务的域名清单，供网关阻断。
 - 把目录不认识的域名单独列出，按上传量排序。公司自己的域名用 `--known` 排除。
 - 在员工电脑上定时采集：插件、Skill、MCP、npm 全局包、Homebrew 包，以及 VS Code、Cursor 和 Windsurf 的插件。每项写明名称、版本、安装时间和依据。目录类组件另有内容指纹。
-- 企业已有 Fleet 时，导入它导出的 JSON 文件，查 AI 工具、Chrome 类浏览器扩展和编辑器插件，包括 Windows 电脑。查询语句在 `tools/examples/fleetdm-queries.sql`。工具不连接 Fleet。被截断或不完整的文件不接受。
+- 企业已有 Fleet 时，导入它导出的 JSON 文件，查 AI 工具、Chrome 类浏览器扩展和编辑器插件，包括 Windows 电脑。查询语句在 `products/examples/fleetdm-queries.sql`。工具不连接 Fleet。被截断或不完整的文件不接受。
 - 同时采集模型请求地址、有没有提供商密钥、公司编码规范有没有安装。密钥只记变量名，项目目录只记哈希。
 - 报告 `.npmrc`、`.pypirc`、`.netrc`、Git 和 Docker 等位置有没有保存明文凭证。只写类型、位置和主机名，不写值。
 - 中心服务接收上报并保存历史，已经卸载的也能查到。每台设备用自己的凭证签名，重放和过期的报告被拒绝。
@@ -148,7 +148,7 @@ MVP 能做到：
 - 登记设备、停用设备凭证、导入设备总数和生成读取令牌，都要管理员登录。每天更新设备总数可以用任务身份：管理员签发，只能运行这一条命令，有期限。
 - 编码规范是不是最新，由中心服务与批准的哈希比较，不看电脑自己的说法。
 - 从 Jamf Pro 的 API 或 CSV 读取设备总数，计算覆盖率，列出多久没有上报。
-- 给出 Jamf Pro 的下发示例：定时策略、扩展属性和 LaunchDaemon，见仓库的 `tools/deploy/workstation/jamf/README.md`。
+- 给出 Jamf Pro 的下发示例：定时策略、扩展属性和 LaunchDaemon，见仓库的 `products/deploy/workstation/jamf/README.md`。
 - 把设备上的配置与网关的使用记录对账。读取自研网关的记录和导入的 LiteLLM 记录。记录中有对不上人员的假名时，写"不能确定"，不写"没有使用"。结果进入检测规则 UC-33 至 UC-35。
 - 预留 `/v1/telemetry` 接口，接收编码 Agent 的遥测和 Hook 事件。只保存固定的几个字段，会话文字、提示词和工具输出一律丢弃并计数。每一批要写编号（`batch`）和发送时间（`sent`）：发送时间相差 10 分钟以上时拒绝，编号重复时只存一次。7 天以前的事件不保存，只计数。现在只存储，没有查询。
 - 检查本机是否有 AI 工具的配置目录。它只看目录是否存在，不打开文件。
@@ -168,7 +168,7 @@ uv run endpoint-inventory removal start "npm:postmark-mcp@>=1.0.0 <1.0.17" --by 
 uv run endpoint-inventory removal notify <处置编号> --by <安全人员>            # 通知每个人
 uv run endpoint-inventory removal show <处置编号>                           # 看进度
 uv run endpoint-inventory removal mark <处置编号> places-checked <设备编号> --by <安全人员>   # 已由人检查这台设备的其他位置
-uv run endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果，例子见 tools/examples/fleetdm-scope.json
+uv run endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果，例子见 products/examples/fleetdm-scope.json
 uv run endpoint-inventory enrollment-batch issue <名称> --uses 500 --by <管理员>   # 批量登记口令，由 MDM 下发
 uv run endpoint-inventory reader <名称> --scope coverage --by <管理员>       # 给仪表盘的读取令牌
 uv run endpoint-inventory coverage --alert                              # 多久没有上报、覆盖率

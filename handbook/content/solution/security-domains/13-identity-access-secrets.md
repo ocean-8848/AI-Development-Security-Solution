@@ -310,7 +310,7 @@ flowchart LR
 | 发版平台 | 发布到生产环境 | R3 | 员工本人确认这一次调用；另一个人批准临时权限（IAM-07、IAM-08） |
 | 数据分析平台 | 查询报表 | R1 | 只对业务和财务角色可见；按员工本人的数据权限查询；结果中的 L3、L4 数据脱敏，见 [10 数据安全与隐私](10-data-security-privacy.md) |
 
-落实的产品：[K07 Agent 工具策略网关](../../capabilities/P04-runtime.md#k07) 的多人网关（`tool-gateway shared-mcp`）和 [K12 非人类身份与短期凭证](../../capabilities/P04-runtime.md#k12)。示例目录见 `tools/examples/shared-mcp-gateway.yaml`。
+落实的产品：[K07 Agent 工具策略网关](../../capabilities/P04-runtime.md#k07) 的多人网关（`tool-gateway shared-mcp`）和 [K12 非人类身份与短期凭证](../../capabilities/P04-runtime.md#k12)。示例目录见 `products/examples/shared-mcp-gateway.yaml`。
 
 ## 6. 实施要点
 
