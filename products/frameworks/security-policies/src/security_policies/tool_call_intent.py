@@ -689,8 +689,47 @@ def _one(seg: list[str]) -> list[Intent]:
         _LEVEL.reset(before)
 
 
+_CONTAINER_TOOLS = ("docker", "podman", "nerdctl")
+_DOCKER_HERE = ("default", "desktop-linux", "orbstack", "colima")  # contexts of this computer
+
+
 def _meaning(seg: list[str]) -> list[Intent]:
+    """The steps stand in their order, and the first one that knows the program answers. A step that returns None does not know it; [] means that nothing here goes out."""
     exe, args = _exe(seg[0]), seg[1:]
+    if (found := _in_shell(exe, args)) is not None:
+        return found
+    if (inner := _starts(exe, args)) is not None:
+        return inner
+    context = ""
+    if exe in _CONTAINER_TOOLS:
+        context, args = _docker_context(args)
+    if (found := _in_docker(exe, args, context)) is not None:
+        return found
+    if (found := _runs_code(exe, args)) is not None:
+        return found
+    if (found := _in_cluster_or_ssh(exe, args)) is not None:
+        return found
+    if i := _destroy(exe, args):  # before the look for --help: -h is the host here
+        return [i]
+    if (i := _upload(exe, args)) and not (exe == "aws" and "public-read" in " ".join(args)):  # a public copy is a deployment, see below
+        return [i]
+    if _asks_for_help(exe, args):
+        return []
+    words = _words(args)
+    if i := _share(exe, args, words):
+        return [i]
+    if exe in ("npm", "pnpm", "yarn", "bun") and words[:1] and words[0] in _CLI and words[0] not in ("s", "lt"):
+        return _one(args[args.index(words[0]):])  # yarn wrangler deploy
+    if exe == "firebase" and words[:1] and words[0].endswith(":deploy"):
+        words = ["deploy", *words[1:]]
+    for step in (_with_platform_tool, _made_public, _pushed, _told_to_deploy):
+        if (found := step(exe, args, words)) is not None:
+            return found
+    return _own_script(seg[0], exe, args, words)
+
+
+def _in_shell(exe: str, args: list[str]) -> list[Intent] | None:
+    """The code that a shell or PowerShell gets on its command line."""
     if exe in SHELLS and (code := inline_code(args)) is not None:
         return of_command(code, 3)
     if exe in ("powershell", "pwsh"):
@@ -703,26 +742,37 @@ def _meaning(seg: list[str]) -> list[Intent]:
             if re.fullmatch(r"-c\w*", a, re.I) or not a.startswith("-") and not a.lower().endswith(".ps1") and " " in a:
                 return _in_powershell(" ".join(args[n + 1:] if a.startswith("-") else args[n:]))
         return [Intent("run", "", "execute", clean(Path(p).name), "script") for p in args if p.lower().endswith(".ps1")][:1]
-    if (found := _powershell(exe, args)) is not None:
-        return found
-    if (inner := _starts(exe, args)) is not None:
-        return inner
-    if exe in ("docker", "podman", "nerdctl"):
-        ctx = ""
-        while args and args[0].startswith("-"):  # only what stands before the sub-command: `sh -c` comes later
-            ctx = args[1] if args[0] in ("--context", "-c", "-H", "--host") and args[1:] else ctx
-            args = args[2:] if args[0] in ("--context", "-c", "-H", "--host", "--config", "-l", "--log-level") else args[1:]
-        far = ctx and ctx not in ("default", "desktop-linux", "orbstack", "colima") and not re.match(r"unix:|npipe:|tcp://(?:localhost|127\.0\.0\.1)\b", ctx)
+    return _powershell(exe, args)
+
+
+def _docker_context(args: list[str]) -> tuple[str, list[str]]:
+    """(the machine that `docker` talks to, or "" when it is not named; the arguments from the sub-command on)."""
+    context = ""
+    while args and args[0].startswith("-"):  # only what stands before the sub-command: `sh -c` comes later
+        context = args[1] if args[0] in ("--context", "-c", "-H", "--host") and args[1:] else context
+        args = args[2:] if args[0] in ("--context", "-c", "-H", "--host", "--config", "-l", "--log-level") else args[1:]
+    return context, args
+
+
+def _in_docker(exe: str, args: list[str], context: str) -> list[Intent] | None:
+    """The command that runs in a container. On the Docker of another machine, to start containers is a deployment."""
+    if exe in _CONTAINER_TOOLS:
+        far = context and context not in _DOCKER_HERE and not re.match(r"unix:|npipe:|tcp://(?:localhost|127\.0\.0\.1)\b", context)
         if far and args[:1] == ["exec"] and (inner := _in_container(args)):
             return _elsewhere(shlex.join(inner), "", "remote docker")
-        if ctx and ctx not in ("default", "desktop-linux", "orbstack", "colima") and re.search(r"\bcompose\b.*\bup\b|\bstack deploy\b|^run\b", " ".join(args)):
+        if context and context not in _DOCKER_HERE and re.search(r"\bcompose\b.*\bup\b|\bstack deploy\b|^run\b", " ".join(args)):
             return [Intent("deploy", "", "execute", how="remote docker")]
-    if exe in ("docker", "podman", "nerdctl") and args[:1] and args[0] in ("run", "exec"):
-        inner = _in_container(args)
-        return of_command(shlex.join(inner), 3) if inner else []
-    if exe in ("docker", "podman", "nerdctl") and args[:1] == ["compose"] or exe == "docker-compose":  # the service stands where the name of a container does
+        if args[:1] and args[0] in ("run", "exec"):
+            inner = _in_container(args)
+            return of_command(shlex.join(inner), 3) if inner else []
+    if exe in _CONTAINER_TOOLS and args[:1] == ["compose"] or exe == "docker-compose":  # the service stands where the name of a container does
         rest = after_options(args[exe != "docker-compose":], {"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory"})
         return _one(unwrap(after_options(rest[1:], _CONTAINER_VALUES, 1))) if rest[:1] and rest[0] in ("run", "exec") else []
+    return None
+
+
+def _runs_code(exe: str, args: list[str]) -> list[Intent] | None:
+    """A program that is written out in the command, a module of Python, or a package that a runner such as npx starts."""
     if exe in ("python", "python3", "py") and "-m" in args[:-1]:
         return _one(args[args.index("-m") + 1:])
     if exe in ("python", "python3", "py", "node", "deno", "bun", "ruby", "php", "perl", "rails", "manage.py") and (code := one_line_program(exe, args)) is not None:
@@ -736,6 +786,11 @@ def _meaning(seg: list[str]) -> list[Intent]:
                 return of_command(rest[0].partition("=")[2] or " ".join(rest[1:2]), 3)
             rest = rest[2:] if rest[0] in ("-p", "--package") else rest[1:]
         return _one([_real(re.sub(r"(?<=.)@[^/]*$", "", rest[0])), *rest[1:]]) if rest else []
+    return None
+
+
+def _in_cluster_or_ssh(exe: str, args: list[str]) -> list[Intent] | None:
+    """The command that runs in a container of a cluster or on another machine, and files that are copied into such a container."""
     if exe in ("kubectl", "oc", "k3s", "microk8s", "minikube", "crictl", "k") and "exec" in args[:12]:
         at = args.index("exec")
         inner = args[args.index("--", at) + 1:] if "--" in args[at:] else _in_container(args[at:])  # the old form without --
@@ -746,19 +801,17 @@ def _meaning(seg: list[str]) -> list[Intent]:
     if exe == "ssh" and not ("-R" in args) and (inner := _ssh(args))[1]:
         h = _machine(inner[0])
         return of_command(inner[1], 3) if h is None else _elsewhere(inner[1], h, "ssh")
-    if i := _destroy(exe, args):  # before the look for --help: -h is the host here
-        return [i]
-    if (i := _upload(exe, args)) and not (exe == "aws" and "public-read" in " ".join(args)):  # a public copy is a deployment, see below
-        return [i]
-    words = _words(args)
-    if any(a in _HARMLESS and not (n and args[n - 1] in _TEXT_OPTIONS) and not (a == "-h" and exe in ("rsync", "curl")) for n, a in enumerate(args)) or args[:1] in (["-v"], ["help"]) and exe != "curl":
-        return []  # -v alone asks for the version; after a sub-command it mostly means "verbose"
-    if i := _share(exe, args, words):
-        return [i]
-    if exe in ("npm", "pnpm", "yarn", "bun") and words[:1] and words[0] in _CLI and words[0] not in ("s", "lt"):
-        return _one(args[args.index(words[0]):])  # yarn wrangler deploy
-    if exe == "firebase" and words[:1] and words[0].endswith(":deploy"):
-        words = ["deploy", *words[1:]]
+    return None
+
+
+def _asks_for_help(exe: str, args: list[str]) -> bool:
+    """The command only shows a help text or a version, or says what it would do."""
+    return any(a in _HARMLESS and not (n and args[n - 1] in _TEXT_OPTIONS) and not (a == "-h" and exe in ("rsync", "curl")) for n, a in enumerate(args)) \
+        or args[:1] in (["-v"], ["help"]) and exe != "curl"  # -v alone asks for the version; after a sub-command it mostly means "verbose"
+
+
+def _with_platform_tool(exe: str, args: list[str], words: list[str]) -> list[Intent] | None:
+    """The tool of a platform or of a cloud, a workflow that `gh` starts, or an address that is called."""
     if exe == "gh" and words[:2] == ["workflow", "run"] and words[2:]:  # the name is all that shows here
         to = sorted(named(re.sub(r"[-_.]", " ", words[2])))
         return [Intent("deploy", t, "execute", clean(Path(words[2]).name), "workflow") for t in to or [""]] if to or _DEPLOY_NAME.search(words[2]) else []
@@ -781,6 +834,11 @@ def _meaning(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "aws.amazon.com", "execute", how=exe)]
     if exe in ("curl", "wget", "http", "https", "xh", "xhs"):
         return _curl(exe, args)
+    return None
+
+
+def _made_public(exe: str, args: list[str], words: list[str]) -> list[Intent] | None:
+    """Files that go to a place where others can read them: GitHub Pages, a public bucket, a folder of a web server. Then every other copy to another machine."""
     if exe == "mkdocs" and words[:1] == ["gh-deploy"] or exe == "git" and "push" in words[:2] and any(re.search(r"(?:^|[:/])gh-pages$", w) for w in words) \
             and not {"--delete", "-d"} & set(args) and not any(w.startswith(":") for w in words):
         return [Intent("deploy", "pages.github.com", "execute", how="gh-pages")]
@@ -794,6 +852,11 @@ def _meaning(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "", "execute", how="copy to a server")]  # nobody can tell from here whose server it is
     if i := _copy_out(exe, args):
         return [i]
+    return None
+
+
+def _pushed(exe: str, args: list[str], words: list[str]) -> list[Intent] | None:
+    """A tunnel that ssh opens to this computer, and code that goes to a platform or to another repository."""
     if exe == "ssh" and "-R" in args and any(_under(h, "localhost.run") or _under(h, "serveo.net") for a in args for h in [a.rpartition("@")[2]]):
         return [Intent("deploy", "localhost.run", "execute", how="tunnel")]
     if exe == "git" and "push" in words[:2]:
@@ -802,8 +865,11 @@ def _meaning(seg: list[str]) -> list[Intent]:
                 return [Intent("deploy", "heroku.com", "execute", how="git push")]
             if _under(host(w), "huggingface.co") and re.search(r"[:/]spaces/", w):
                 return [Intent("deploy", "huggingface.co", "execute", how="git push")]
-    if found := _push(exe, args, words):
-        return found
+    return _push(exe, args, words) or None
+
+
+def _told_to_deploy(exe: str, args: list[str], words: list[str]) -> list[Intent] | None:
+    """A release, a build server, a cluster, or a tool without a rule that gets the word `deploy`. Also a script that npm writes into package.json."""
     if exe == "heroku" and any(w.startswith(("container:release", "builds:create")) for w in words):
         return [Intent("deploy", "heroku.com", "execute", how="heroku")]
     if exe == "java" and any("jenkins-cli" in a for a in args) and "build" in words:
@@ -815,7 +881,12 @@ def _meaning(seg: list[str]) -> list[Intent]:
         return [Intent("deploy", "", "execute", how="unknown tool")]  # a tool without a rule that is told to deploy
     if exe == "npm" and words[:2] == ["pkg", "set"]:
         return [i for w in words[2:] if (m := re.fullmatch(r"scripts\.([\w:.-]+)=(.*)", w, re.S)) for i in of_file("package.json", f'"{m[1]}": "{m[2]}"', 1)]
-    # A task or a script. Where it goes is not visible here: the session knows, when the script was written there. A name that says "deploy" counts even alone.
+    return None
+
+
+def _own_script(started: str, exe: str, args: list[str], words: list[str]) -> list[Intent]:
+    """A task or a script. Where it goes is not visible here: the session knows, when the script was written there. A name that says "deploy" counts even alone.
+    `started` is the first word of the command as it was written."""
     script = ""
     if exe in _MAKE:
         return [Intent("deploy" if _DEPLOY_NAME.search(w) else "run", "", "execute", clean(f"make:{w}"), "script") for w in words if "=" not in w] or [Intent("run", "", "execute", "make:", "script")]
@@ -834,8 +905,8 @@ def _meaning(seg: list[str]) -> list[Intent]:
         if m := re.search(r"node_modules/(?:\.bin/([\w.-]+)|((?:@[\w.-]+/)?[\w.-]+)/)", script):  # the program of a package, started by its file
             return _one([_real(m[1] or m[2]), *args[args.index(script) + 1:]])
         asset = Path(script).name
-    elif seg[0].startswith((".", "/", "~", "$")) and "/" in seg[0]:
-        script, asset = seg[0], Path(seg[0]).name
+    elif started.startswith((".", "/", "~", "$")) and "/" in started:
+        script, asset = started, Path(started).name
     if not script:
         return []
     return [Intent("deploy" if _DEPLOY_NAME.search(Path(script).name) else "run", "", "execute", clean(asset), "script")]
