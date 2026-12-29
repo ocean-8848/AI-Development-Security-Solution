@@ -10,20 +10,21 @@ import yaml
 
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, files, line_of, read, service_line, yaml_docs
 from security_policies import model_pinning
-from . import component_vulnerabilities, relay_content, vulnerability_records
+from configuration_checks.compose_environment import environment, words
+from configuration_checks.deployment.deployment_boundary import ODD, kube_env, manifests
+from configuration_checks.deployment.kubernetes_pods import pods_of
+from configuration_checks.model_upstreams import FAKE, bare, upstream
+from configuration_checks.untrusted_files import YAML
+from configuration_checks.version_order import key as version_key, tag_version
+from configuration_checks.vulnerabilities import component_vulnerabilities, vulnerability_records
+from configuration_checks.vulnerabilities.component_versions import Use, dotenv, expand, read_yaml
+from configuration_checks.vulnerabilities.vulnerability_records import GATEWAYS as VERSIONS, gateway_table as load_versions, with_company_table
+from . import relay_content
 from .agentgateway_configuration import agentgateway, is_agentgateway
-from .component_versions import Use, dotenv, expand, read_yaml
-from .compose_environment import environment, words
-from .deployment_boundary import ODD, kube_env, manifests
 from .gateway_files import Place, compose_variables, included, kube_variables, merged
 from .gateway_mcp_servers import mcp_servers
 from .guardrail_settings import guardrails
 from .higress_configuration import higress
-from .kubernetes_pods import pods_of
-from .model_upstreams import FAKE, bare, upstream
-from .untrusted_files import YAML
-from .version_order import key as version_key, tag_version
-from .vulnerability_records import GATEWAYS as VERSIONS, gateway_table as load_versions, with_company_table
 
 WEAK = re.compile(r"^(sk-1234|sk-test|123456|password|admin|root|changeme|random_string|secret|test)\w{0,4}$", re.I)
 # From 4.6 on, a Claude ID without a date is one fixed snapshot (platform.claude.com/docs/en/about-claude/models/model-ids-and-versions, 2026-12).

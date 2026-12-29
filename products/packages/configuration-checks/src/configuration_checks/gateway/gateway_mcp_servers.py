@@ -7,9 +7,9 @@ import shlex
 from inspection_runtime.finding_output import HIGH, MED, Found, line_of
 from inspection_runtime.tool_links import MissingTool
 from security_policies.redaction import redact_sensitive
-from .deployment_boundary import ODD
-from .model_upstreams import FAKE
-from .other_tools import components
+from configuration_checks.deployment.deployment_boundary import ODD
+from configuration_checks.model_upstreams import FAKE
+from configuration_checks.other_tools import components
 
 # The names were read in litellm 1.113.0 (proxy/mcp_server/mcp_server_manager.py, load_servers_from_config).
 KEYS = ("auth_value", "authentication_token", "client_secret", "aws_secret_access_key", "aws_session_token", "client_private_key", "id_jag_resource_client_secret")

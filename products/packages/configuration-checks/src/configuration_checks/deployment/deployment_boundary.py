@@ -8,9 +8,9 @@ import yaml
 
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, files, line_of, path_check, read, service_line, yaml_docs
 from security_policies.secret_detection import PLACEHOLDER, scan_lines
-from .component_versions import expand, joined_lines
-from .component_vulnerabilities import brief
-from .compose_environment import environment, words
+from configuration_checks.compose_environment import environment, words
+from configuration_checks.vulnerabilities.component_versions import expand, joined_lines
+from configuration_checks.vulnerabilities.component_vulnerabilities import brief
 from .kubernetes_pods import HOST, KUSTOMIZE, NO_POD, RUNTIMES, Pod, library, name_label, pods_of
 from .service_authentication import JUPYTER_OPEN, JUPYTER_PASSWORD, authentication
 

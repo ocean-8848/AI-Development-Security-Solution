@@ -5,7 +5,8 @@ import copy
 import pytest
 import yaml
 
-from configuration_checks import cloud_development, gateway_configuration
+from configuration_checks import cloud_development
+from configuration_checks.gateway import gateway_configuration
 from tool_testing.places import TOOLS
 
 SAMPLES = TOOLS / "samples"

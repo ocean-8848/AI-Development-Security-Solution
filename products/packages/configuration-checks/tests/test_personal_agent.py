@@ -4,9 +4,9 @@ import time
 
 import pytest
 
-from configuration_checks import personal_agent
-from configuration_checks import personal_agent_known_settings as known_settings
-from configuration_checks.personal_agent_folders import broad
+from configuration_checks.agent_runtime import personal_agent
+from configuration_checks.agent_runtime import personal_agent_known_settings as known_settings
+from configuration_checks.agent_runtime.personal_agent_folders import broad
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED
 from tool_testing.commands import start
 from tool_testing.places import TOOLS

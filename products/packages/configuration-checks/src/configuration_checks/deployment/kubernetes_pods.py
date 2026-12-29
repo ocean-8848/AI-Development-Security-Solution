@@ -14,7 +14,7 @@ from typing import NamedTuple
 import yaml
 
 from inspection_runtime.finding_output import yaml_docs
-from .model_upstreams import bare
+from configuration_checks.model_upstreams import bare
 
 
 class Pod(NamedTuple):

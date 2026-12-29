@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from configuration_checks import behaviour_drift, cloud_development, deployment_boundary, environment_probe, gateway_configuration, managed_baseline, runtime_assessment, workflow_review
+from configuration_checks import behaviour_drift, cloud_development, workflow_review
+from configuration_checks.agent_runtime import environment_probe, runtime_assessment
+from configuration_checks.deployment import deployment_boundary
+from configuration_checks.gateway import gateway_configuration
+from configuration_checks.workstation import managed_baseline
 from inspection_runtime.data_types import Severity
 from inspection_runtime.finding_output import HIGH, MED
 from inspection_runtime.state_store import emit
@@ -270,7 +274,7 @@ FAKE_ANT, FAKE_OAI = "sk-ant-" + "a1" * 15, "sk-proj-" + "b2" * 20
 
 
 def _home(tmp_path, claude_env=None, managed=None, rc="", codex=None, cont=None):
-    from configuration_checks import client_access  # noqa: F401
+    from configuration_checks.workstation import client_access  # noqa: F401
     h = tmp_path / "home"
     (h / ".claude").mkdir(parents=True)
     (h / ".claude/settings.json").write_text(json.dumps({"env": claude_env or {}}))
@@ -289,7 +293,7 @@ def _home(tmp_path, claude_env=None, managed=None, rc="", codex=None, cont=None)
 # ---------- K30 only the company AI gateway ----------
 
 def test_aiclient_clean_computer_passes(tmp_path):
-    from configuration_checks import client_access
+    from configuration_checks.workstation import client_access
     h, man = _home(tmp_path, managed={"env": {"ANTHROPIC_BASE_URL": GW + "/anthropic"}, "allowedProviders": ["customEndpoint"]},
                    rc=f"export OPENAI_BASE_URL={GW}/v1\nexport OPENAI_API_KEY=gw_personal_token_123\n",
                    codex=f'model_provider = "corp"\n[model_providers.corp]\nbase_url = "{GW}/v1"\n',
@@ -300,7 +304,7 @@ def test_aiclient_clean_computer_passes(tmp_path):
 
 
 def test_aiclient_finds_ways_around_the_gateway(tmp_path):
-    from configuration_checks import client_access
+    from configuration_checks.workstation import client_access
     h, man = _home(tmp_path, claude_env={"ANTHROPIC_API_KEY": FAKE_ANT},
                    rc=f"export OPENAI_API_KEY={FAKE_OAI}\nexport OPENAI_BASE_URL=https://relay.cheap-api.example/v1\n"
                       f"export MY_LLM_TOKEN={FAKE_ANT}\nexport ANTHROPIC_BASE_URL=https://ai-gw.corp.example.evil.example\n",
@@ -319,7 +323,7 @@ def test_aiclient_finds_ways_around_the_gateway(tmp_path):
 
 
 def test_aiclient_user_setting_alone_is_not_enough(tmp_path):
-    from configuration_checks import client_access
+    from configuration_checks.workstation import client_access
     h, man = _home(tmp_path, claude_env={"ANTHROPIC_BASE_URL": GW})
     assert rules(client_access.check(h, GW, {}, man)) == {"E004"}
     # The managed file names the gateway but forbids the custom endpoint.
@@ -331,7 +335,7 @@ def test_aiclient_user_setting_alone_is_not_enough(tmp_path):
 
 
 def test_aiclient_probe():
-    from configuration_checks import client_access
+    from configuration_checks.workstation import client_access
 
     def connect(h):
         if h != "api.deepseek.com":
@@ -343,7 +347,7 @@ def test_aiclient_probe():
 
 def test_what_the_hook_does_when_it_fails_is_part_of_the_managed_settings(tmp_path):
     import yaml
-    from configuration_checks import managed_baseline
+    from configuration_checks.workstation import managed_baseline
     from tool_testing.places import TOOLS
     d = yaml.safe_load((TOOLS / "examples/baseline.yaml").read_text("utf-8"))
     f = tmp_path / "b.yaml"
@@ -357,7 +361,7 @@ def test_what_the_hook_does_when_it_fails_is_part_of_the_managed_settings(tmp_pa
 
 def test_the_managed_settings_say_where_the_events_of_the_hook_go(tmp_path):
     import yaml
-    from configuration_checks import managed_baseline
+    from configuration_checks.workstation import managed_baseline
     from tool_testing.places import TOOLS
     d, f = yaml.safe_load((TOOLS / "examples/baseline.yaml").read_text("utf-8")), tmp_path / "b.yaml"
     assert "RESULT_OUTLET" not in managed_baseline.claude(managed_baseline.load(TOOLS / "examples/baseline.yaml"))["env"]

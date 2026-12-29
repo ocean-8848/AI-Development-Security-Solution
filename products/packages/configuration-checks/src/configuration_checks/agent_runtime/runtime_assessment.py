@@ -8,8 +8,8 @@ import tempfile
 from pathlib import Path
 
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude
+from configuration_checks.other_tools import isolation
 from . import environment_probe
-from .other_tools import isolation
 
 SCRIPT = Path(environment_probe.__file__)
 

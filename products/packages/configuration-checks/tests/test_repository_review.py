@@ -9,7 +9,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from configuration_checks import agentgateway_configuration, component_versions, deployment_boundary, gateway_configuration, repair_advice, repository_review
+from configuration_checks.deployment import deployment_boundary
+from configuration_checks.gateway import agentgateway_configuration, gateway_configuration
+from configuration_checks.repository import repair_advice, repository_review
+from configuration_checks.vulnerabilities import component_versions
 from inspection_runtime.data_types import Severity
 from inspection_runtime.state_store import Audit, today
 from tool_testing.commands import start
@@ -260,9 +263,9 @@ def test_what_counts_as_a_secret(line, hit):
 
 
 def test_every_rule_has_a_fix():
-    folder = Path(deployment_boundary.__file__).parent
+    folder = Path(deployment_boundary.__file__).parents[1]
     names = ("deployment_boundary", "service_authentication", "gateway_configuration", "guardrail_settings", "higress_configuration", "agentgateway_configuration", "gateway_mcp_servers", "model_upstreams", "component_vulnerabilities")
-    used = {r for m in names for r in re.findall(r'"([BGV]\d{3})"', (folder / f"{m}.py").read_text())}
+    used = {r for m in names for r in re.findall(r'"([BGV]\d{3})"', next(folder.rglob(f"{m}.py")).read_text())}
     elsewhere = {"G030", "G031", "G032", "G036", "V002", "V003", "V004"}  # only in the check of one gateway and of the component versions
     assert len(used) > 50 and not used - repair_advice.FIX.keys() - elsewhere
 

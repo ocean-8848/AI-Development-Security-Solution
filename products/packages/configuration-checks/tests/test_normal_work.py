@@ -22,7 +22,7 @@ def test_the_example_baseline_can_be_copied(person, tmp_path, monkeypatch):
 
 
 def test_a_standard_of_the_company_is_found_next_to_the_baseline(tmp_path):
-    from configuration_checks import managed_baseline
+    from configuration_checks.workstation import managed_baseline
     mine = tmp_path / "baseline.yaml"
     mine.write_text((ROOT / "examples/baseline.yaml").read_text("utf-8").replace("coding_standard: default", "coding_standard: ours.yaml"), "utf-8")
     with pytest.raises(ValueError, match="从基线文件所在的目录算起"):

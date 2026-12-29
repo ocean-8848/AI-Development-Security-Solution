@@ -6,7 +6,7 @@ from pathlib import Path
 
 from inspection_runtime import config_files
 
-FILE = Path(__file__).parent / "resources/policy_entry_points.yaml"
+FILE = Path(__file__).parents[1] / "resources/policy_entry_points.yaml"
 SAYS = {"no": "不读这台电脑上的托管策略", "unstated": "读不读这台电脑上的托管策略，文档没有写明"}
 
 

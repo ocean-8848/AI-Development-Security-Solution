@@ -210,7 +210,7 @@ def main() -> int:
         render(a.cache)
         return 0
     if a.step == "run":
-        from configuration_checks import repository_reports, repository_review
+        from configuration_checks.repository import repository_reports, repository_review
         out = {}
         for c in json.loads(listed.read_text()):
             for d in (folder(a.cache, c), a.cache / f"{folder(a.cache, c).name}.rendered"):

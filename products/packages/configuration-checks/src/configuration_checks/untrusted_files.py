@@ -12,7 +12,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from inspection_runtime.finding_output import SKIP
-from .component_versions import LOCKS
+from .vulnerabilities.component_versions import LOCKS
 
 MAX_BYTES, MAX_FILES = 2_000_000, 5000
 YAML, LOCK = (".yml", ".yaml"), (*LOCKS, "package.json", "pyproject.toml")

@@ -6,7 +6,7 @@ import tomllib
 
 import pytest
 
-from configuration_checks import client_access, managed_baseline
+from configuration_checks.workstation import client_access, managed_baseline
 from security_policies.service_catalog import catalogue, service
 from tool_testing.places import TOOLS
 

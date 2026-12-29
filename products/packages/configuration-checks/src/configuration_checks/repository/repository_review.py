@@ -19,14 +19,17 @@ from inspection_runtime.finding_output import CRIT, HIGH, MED, RESULTS, Found, l
 from inspection_runtime.state_store import emit, new_id, sha, today
 from security_policies.redaction import SECRETS
 from security_policies.secret_detection import scan_lines
-from . import component_versions, component_vulnerabilities, deployment_boundary, gateway_configuration, repository_baseline, vulnerability_records
-from .agentgateway_configuration import agentgateway, is_agentgateway, walk
-from .gateway_files import Place
-from .higress_configuration import higress
-from .model_upstreams import FAKE
+from configuration_checks.deployment import deployment_boundary
+from configuration_checks.gateway import gateway_configuration
+from configuration_checks.gateway.agentgateway_configuration import agentgateway, is_agentgateway, walk
+from configuration_checks.gateway.gateway_files import Place
+from configuration_checks.gateway.higress_configuration import higress
+from configuration_checks.model_upstreams import FAKE
+from configuration_checks.untrusted_files import LOCK, LOOKS, YAML, Other, Slow, deadline, docker_name, read_text, walk_files
+from configuration_checks.vulnerabilities import component_versions, component_vulnerabilities, vulnerability_records
+from . import repository_baseline
 from .repair_advice import fix
 from .repository_reports import FORMATS, live, verdict, write
-from .untrusted_files import LOCK, LOOKS, YAML, Other, Slow, deadline, docker_name, read_text, walk_files
 
 SECONDS = 10  # for one file
 TEMPLATE = re.compile(r"(?m)^\s*(\{[%{]|FROM\b.*\{\{)")

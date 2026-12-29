@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 import yaml
 
-from configuration_checks import policy_entry_points
+from configuration_checks.workstation import policy_entry_points
 from tool_testing.commands import start
 from tool_testing.places import TOOLS
 

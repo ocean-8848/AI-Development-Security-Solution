@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from configuration_checks import managed_baseline
+from configuration_checks.workstation import managed_baseline
 from development_review import coding_standard
 from security_policies import coding_rules
 from tool_testing.places import TOOLS

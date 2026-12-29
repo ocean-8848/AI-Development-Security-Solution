@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from inspection_runtime.finding_output import LOW, MED, Found, line_of
-from .model_upstreams import bare
+from configuration_checks.model_upstreams import bare
 
 # Names and defaults were read in litellm 1.115.1 (litellm/types/guardrails.py, litellm/proxy/guardrails/guardrail_hooks/).
 # A detector that reports but does not stop anything is easily taken for a protection. Some teams choose this, so a person decides (MEDIUM).

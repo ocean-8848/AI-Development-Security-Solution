@@ -2,7 +2,7 @@
 import pytest
 import yaml
 
-from configuration_checks import gateway_configuration, guardrail_settings, higress_configuration
+from configuration_checks.gateway import gateway_configuration, guardrail_settings, higress_configuration
 from inspection_runtime.finding_output import HIGH, LOW, MED
 from tool_testing.places import TOOLS
 

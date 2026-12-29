@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from inspection_runtime.finding_output import HIGH, MED
-from .component_versions import expand
+from configuration_checks.vulnerabilities.component_versions import expand
 
 # Settings that switch authentication off: (image, name for people, variable, True when the value means "off").
 # Each was read in the software or its documents, 2026-12.

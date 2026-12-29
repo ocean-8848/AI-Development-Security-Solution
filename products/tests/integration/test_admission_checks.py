@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from ai_asset_registry import asset_intake
-from configuration_checks import deployment_boundary
+from configuration_checks.deployment import deployment_boundary
 from human_approval import reviewers
 from tool_testing.answers import REASONS
 from tool_testing.places import TOOLS
