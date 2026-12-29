@@ -33,6 +33,25 @@ def _jsonc(text: str) -> dict:
 OWN_SECRETS = {"GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}
 
 
+# A dev container installs the extensions in its list without a question, each time it is built. Nobody checks the names, and a free publisher name goes to the
+# first account that asks (Bloom Security, 2026-12: 1,357 repositories with such names). An offline check cannot ask the marketplace. It knows these extensions,
+# so it can say that the name is right and the publisher is not.
+PUBLISHERS = {"claude-code": {"anthropic"}, "chatgpt": {"openai"}, "copilot": {"github"}, "copilot-chat": {"github"}, "claude-dev": {"saoudrizwan"}, "geminicodeassist": {"google"},
+              "vscode-eslint": {"dbaeumer"}, "prettier-vscode": {"esbenp"}, "ruff": {"charliermarsh"}, "rust-analyzer": {"rust-lang"}, "gitlens": {"eamodio"}, "vscode-gitlens": {"eamodio"},
+              "vscode-tailwindcss": {"bradlc"}, "vscode-docker": {"ms-azuretools"}, "vsliveshare": {"ms-vsliveshare"}, "remote-containers": {"ms-vscode-remote", "anysphere"}}
+
+
+def extensions(ids: object, text: str, file: str, severity: Severity) -> Found:
+    """Well-known extensions under a publisher that is not theirs: a typing error that somebody else can register, or already has."""
+    f = Found()
+    for x in ids if isinstance(ids, list) else []:
+        publisher, _, name = str(x).split("@")[0].lower().partition(".")
+        if not publisher.startswith("-") and publisher not in PUBLISHERS.get(name, {publisher}):  # "-id" switches an extension off
+            f.add("I023", severity, "扩展的发布者与同名的常用扩展不同：可能写错，也可能被人抢注", file, f"{x}；常用的是 {'、'.join(f'{p}.{name}' for p in sorted(PUBLISHERS[name]))}",
+                  "CLD-08", line_of(text, str(x)))
+    return f
+
+
 def devcontainer(d: dict, text: str, file: str) -> Found:
     f = Found()
     for k in ("initializeCommand", "onCreateCommand", "updateContentCommand", "postCreateCommand", "postStartCommand", "postAttachCommand"):
@@ -55,6 +74,9 @@ def devcontainer(d: dict, text: str, file: str) -> Found:
     for k, v in {**(d.get("containerEnv") or {}), **(d.get("remoteEnv") or {})}.items():
         if re.search(r"(?i)secret|token|password|api_?key", k) and v:
             f.add("I005", HIGH if "${" not in str(v) else MED, "把凭证放进开发容器的环境变量", file, k, "CLD-02", line_of(text, k))
+    custom = d.get("customizations") if isinstance(d.get("customizations"), dict) else {}
+    for editor in (d, custom.get("vscode"), custom.get("cursor")):  # the list at the top level is the older form
+        f += extensions(editor.get("extensions") if isinstance(editor, dict) else None, text, file, HIGH)
     return f
 
 
@@ -323,6 +345,14 @@ def check(path: Path, a=None) -> tuple[Found, list[str]]:
         except (ValueError, yaml.YAMLError):
             f.add("I000", MED, "无法解析，不能确认是否安全", rel, "", "CLD-06")
             n += 1
+    for p in files(path, "extensions.json"):  # only a suggestion: the editor asks before it installs
+        if p.name == "extensions.json" and p.parent.name == ".vscode":
+            rel, text = str(p.relative_to(root)), read(p)
+            n += path.is_dir()  # a file that was named by itself is counted above
+            try:
+                f += extensions(_jsonc(text).get("recommendations"), text, rel, MED)
+            except ValueError:
+                f.add("I000", MED, "无法解析，不能确认是否安全", rel, "", "CLD-06")
     return f, [f"检查了 {n} 个文件"] + (["GitLab 流水线只看文件中写出的内容：include 引入的文件和项目设置中的变量没有读"] if pipelines else [])
 
 

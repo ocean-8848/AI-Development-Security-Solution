@@ -346,7 +346,7 @@ OWASP GenAI 安全项目于 2025-12 发布该清单，版本标注为 2026。
 
 ### 5.8 MITRE ATLAS
 
-MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT&CK 相同。下表按 v2026.11（2026-11 发布）的 16 个战术对应。ATLAS 从 2026 年 5 月起每月更新，技术编号以官网当前版本为准。来源：[发布记录](https://github.com/mitre-atlas/atlas-data/releases)。
+MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT&CK 相同。下表按 v2026.12（2026-12-23 发布）的 17 个战术对应。这一版新增"削弱防御"（Defense Impairment），把"防御规避"改名为"隐匿"（Stealth），越狱归入"削弱防御"。ATLAS 从 2026 年 5 月起每月更新，技术编号以官网当前版本为准。来源：[发布记录](https://github.com/mitre-atlas/atlas-data/releases)。
 
 | ATLAS 战术 | 典型技术（示例） | 本方案对应 |
 |---|---|---|
@@ -354,7 +354,8 @@ MITRE ATLAS 是针对 AI 系统的对抗战术与技术知识库，结构与 ATT
 | 初始访问 | 供应链入侵、提示注入、钓鱼 | SCM；APP；PPL |
 | AI 模型访问 | 通过推理 API 访问模型 | MDL；IAM |
 | 执行、持久化 | 通过插件或 Agent 执行命令、投毒持久化 | AGT；SCM；DAT |
-| 权限提升、防御规避 | 越狱、规避检测 | MDL；AGT；DET |
+| 权限提升、隐匿（2026-12 前叫防御规避） | 从 Agent 进入宿主机、混淆内容以规避检测 | AGT；DEV；DET |
+| 削弱防御（2026-12 新增） | 越狱、篡改对 Agent 的监控、修改 Agent 配置 | MDL；AGT；DEV；DET |
 | 凭证访问、发现、收集 | 窃取 Agent 凭证、枚举工具和数据 | IAM；AGT |
 | AI 攻击适配（2026-08 前叫 AI 攻击准备） | 构造对抗样本、制作投毒数据 | MDL；DAT |
 | 横向移动、命令与控制 | 从被控制的 Agent 进入其他系统；用 AI 服务传递指令 | AGT；IAM；EDG；DET |

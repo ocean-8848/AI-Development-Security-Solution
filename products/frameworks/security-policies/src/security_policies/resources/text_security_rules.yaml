@@ -122,6 +122,8 @@
     - '\b(ba|z)?sh\s+(-c\s+)?["'']?(<\(|\$\()\s*(curl|wget)\b'
     - '\b(iex|invoke-expression)\b[^\n]{0,80}\b(iwr|irm|invoke-webrequest|downloadstring)\b'
     - '\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{0,200}\|\s*(iex|invoke-expression)\b'
+    # iex in pieces: irm ... | &('i'+'e'+'x'). Seen in Skills on skills.sh in 2026-12
+    - '\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]{0,200}\|\s*[&.]\s*\(\s*["''][^"''\n]{0,8}["'']\s*\+'
 
 - id: C002
   title: 代码访问凭证文件

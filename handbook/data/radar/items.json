@@ -1540,5 +1540,459 @@
     "components": [],
     "coverage": "覆盖",
     "actions": []
+  },
+  {
+    "id": "r-20261229-extension-rotsquatting",
+    "date": "2026-12-29",
+    "added": "2026-12-30",
+    "title": "开发容器自动安装没有主人的扩展：1,357 个公开仓库引用了任何人都能注册的名字",
+    "org": "Bloom Security（安全厂商）",
+    "url": "https://bloom.security/blog/rotsquatting-ide-supply-chain-risks",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "Bloom 扫描 858,951 个 50 星以上的公开仓库，读取其中 22,819 个 devcontainer 和 extensions.json 文件。1,357 个仓库引用了现在任何人都能注册的名字，共 1,020 个，除一个容器基础镜像外都是扩展。其中 1,008 个在 Open VSX 上无人占用（889 个是真实的 VS Code 扩展），82 个在 VS Code 市场上连发布者也不存在，例如 anthropics.claude-code 和 dbaeumeur.vscode-eslint。重建或新建容器时，Codespaces、VS Code 和 Cursor 都不询问就安装清单中的扩展。",
+    "impact": "CLD-08 只允许白名单中的扩展，执行到位时写错的名字装不上；CLD-06 要求评审仓库自带的自动执行配置。但评审的人很难看出发布者名差一个字母，K32 原来也不检查扩展清单。Cursor 等使用 Open VSX 的编辑器还有一个问题：同一个扩展 ID 在两个市场的主人可以不同，白名单要写明是哪个市场。",
+    "chapters": [
+      "05",
+      "11",
+      "21"
+    ],
+    "controls": [
+      "CLD-08",
+      "CLD-06",
+      "SCM-10"
+    ],
+    "components": [
+      "K32"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "configuration_checks/cloud_development.py 的规则 I023，测试在 tests/test_posture.py，样本在 products/samples/cloud/",
+        "text": "K32 增加规则 I023：常用扩展的发布者与内置名单不同时提示，开发容器中为高，编辑器推荐清单中为中。"
+      },
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"开发容器的扩展清单不经询问就安装\"一行；P05 的 K32 局限",
+        "text": "在正文和产品局限中写明这种手法，以及规则只认识十多个常用扩展。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "考虑在 CLD-08 的定义行写明：白名单同时记录扩展 ID 和市场，开发容器中的扩展清单也按白名单检查。会挡住的正常做法：团队在 devcontainer.json 中自行加入还没有登记的扩展。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261226-skills-sh-naughty-list",
+    "date": "2026-12-26",
+    "added": "2026-12-30",
+    "title": "skills.sh 搜索前两名是恶意 Skill：市场扫描的是上架时的副本，安装命令取的是仓库当前内容",
+    "org": "AIR Security（安全厂商）",
+    "url": "https://www.air.security/blog-posts/the-naughty-list",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "AIR 披露三伙人在 skills.sh 上架恶意 Skill，搜索 claude code cli 等词时排在前两名。一个 Skill 在 21:13 被市场判为 SAFE，恶意指令在 21:30 和 21:54 才加入仓库；市场页面显示旧的结论，安装命令取仓库当前的内容。6 个 Skill 的 24 小时安装数在一小时内从 43,463 跳到 151,018，AIR 认为几乎肯定是假的。27 个从自有域名上架的 Skill 从未被扫描。一个窃取钱包的 Skill 反复改措辞，直到通过审计。",
+    "impact": "现有控制已经要求：锁定版本和哈希（SCM-06）、自己审查而不采用市场的结论（SCM-03、SCM-13）、从内部仓库安装（SCM-05）、持续复扫（SCM-15）。这件事说明安装数和市场的\"安全\"标记都不能当作准入依据。样本中把 PowerShell 的 iex 拆成几段再拼起来，K03 原来的规则 C001 认不出。",
+    "chapters": [
+      "11",
+      "05"
+    ],
+    "controls": [
+      "SCM-03",
+      "SCM-05",
+      "SCM-06",
+      "SCM-13",
+      "SCM-15"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "覆盖",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "text_security_rules.yaml 的 C001，测试在 component-trust 的 tests/test_scanner_evasion.py",
+        "text": "C001 增加一种写法：下载的内容交给用字符串拼出来的命令名执行。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261228-ui-tars-unpatched-mcp",
+    "date": "2026-12-28",
+    "added": "2026-12-30",
+    "title": "UI-TARS 的 MCP Server 漏洞正被利用，修复没有发布到 npm，项目已归档",
+    "org": "Pluto Security（安全厂商）",
+    "url": "https://pluto.security/blog/cvss-10-in-bytedance/",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "字节跳动 UI-TARS 的几个 MCP Server 在 HTTP 模式下默认监听所有网络接口，没有鉴权，说明却写 localhost，任何能连上的人都可以执行命令（CVE-2026-81735，CVSS 10.0，8 月 27 日公开）。Pluto 引用 VulnCheck 的记录，称 12 月 26 日起列为已被利用。修复只合入源码，npm 上的最新版仍有漏洞；源码的版本号仍是 1.2.4，按版本比对的扫描器分不出。仓库 11 月 9 日归档。只监听本机时还有一个 DNS 重绑定漏洞（GHSA-h392-jwjc-v348）没有修复。8 月 27 日至 12 月 26 日，两个包的下载量是 11,481 和 12,721 次。",
+    "impact": "CLD-09 和 CLD-17 要求内网绑定和鉴权，AGT-18 要求本地 MCP Server 放进沙箱，做到时这个漏洞用不上。不足在补丁：CLD-13 只写了推理框架的补丁时限，SCM-15 要求复扫，都没有写\"没有补丁可用\"时怎么办，也没有把上游归档当作停用的条件。",
+    "chapters": [
+      "11",
+      "21"
+    ],
+    "controls": [
+      "CLD-09",
+      "CLD-17",
+      "CLD-13",
+      "AGT-04",
+      "AGT-18",
+      "SCM-15"
+    ],
+    "components": [
+      "K03",
+      "K04"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 11 章第 7 节\"补丁时限假设有补丁可用\"一行",
+        "text": "在第 11 章局限中写明：上游没有发布修复或已经归档时，停用组件或改用隔离的 stdio 方式。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "考虑在 SCM-15 的定义行补充：复扫时检查上游是否归档；有漏洞而没有可安装的修复版本时，按 CLD-13 的时限停用或隔离。会挡住的正常做法：继续使用已归档但仍能工作的小工具。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261224-ephemeral-software",
+    "date": "2026-12-24",
+    "added": "2026-12-30",
+    "title": "Agent 临时编写的程序不出现在补丁里：763 个程序没有一个完整进入威胁检测器的输入",
+    "org": "Igor Santos-Grueiro（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.41217",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "作者把 Agent 在任务中写出、运行、随后丢弃的程序叫作短命软件。12,646 次提出改动的公开 GitHub Agent 工作流运行中，约四成要求运行这样的程序。另一组 166 次运行恢复出 763 个程序，没有一个完整出现在威胁检测器的输入或记录中。在一个公开工作流的私有副本中，作者换入恶意的测试依赖，6 次运行都把诱饵密钥发了出去：防火墙放行，威胁检测没有告警。作者还表明，在执行环境之外保存模型的回复和下载的内容，事后可以查清运行了什么。",
+    "impact": "PDL-17 要求处理不可信输入的 CI Agent 不接触密钥，DEV-11 要求出站白名单，两条都做到时损失有限。DEV-16 要求记录每条命令和文件写入，没有写要保存写入的内容；日志中只有 python a.py 时，事后看不到程序做了什么。合并前的审计只看补丁。",
+    "chapters": [
+      "05",
+      "20"
+    ],
+    "controls": [
+      "PDL-17",
+      "DEV-11",
+      "DEV-16",
+      "SCM-05",
+      "SCM-10"
+    ],
+    "components": [
+      "K14",
+      "K15",
+      "K16"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"Agent 临时编写、用完就删的程序不在改动里\"一行",
+        "text": "在第 05 章局限中写明这个盲区和补偿做法。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "考虑在 DEV-16 的定义行补充：Agent 运行自己写的脚本时，日志保存脚本全文或它的哈希和副本。会挡住的正常做法：没有直接挡住的，但日志量增加，脚本中的敏感数据要先脱敏。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261224-crosscraft-composition",
+    "date": "2026-12-24",
+    "added": "2026-12-30",
+    "title": "CrossCraft：Skill、记忆和 MCP 工具各自通过审查，组合之后越权",
+    "org": "Muchan Deng、Xiaoyu Zhang、Shuai Wang、Chao Shen（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.41397",
+    "claim": false,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "研究把一个恶意目标拆成几份，分别放进 Skill、记忆和 MCP 工具，每一份单独看都正常。攻击在留出的模型上成功率为 50.8%，每一份都躲过了针对该类组件的检测器，原任务的完成率只下降 2.8 个百分点。",
+    "impact": "SCM-03 和 SCM-13 按单个组件审查，这类攻击能通过。AGT-03 已经要求登记组合后的最高 R 等级，AGT-06 的红队测试要覆盖多个低等级步骤的拼接，但针对的是业务任务；没有要求新装一个 Skill 时，与已有的记忆和工具一起重新测试。",
+    "chapters": [
+      "11",
+      "07"
+    ],
+    "controls": [
+      "SCM-03",
+      "SCM-13",
+      "AGT-03",
+      "AGT-06",
+      "AGT-17"
+    ],
+    "components": [
+      "K03",
+      "K05"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 11 章第 7 节\"组件分开审查，看不到组合后的效果\"一行",
+        "text": "在第 11 章局限中写明这种手法和补偿做法。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261223-babeltox-translate-scan",
+    "date": "2026-12-23",
+    "added": "2026-12-30",
+    "title": "先翻译再检查会漏掉恶意 Skill：一句写给翻译模型的话让译文去掉可疑内容",
+    "org": "Aravind S、Harsh Kasyap（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.39352",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "一些检查流程把其他语言的 Skill 翻译成英文再扫描，检查器和 Agent 读到的就不是同一份文字。研究在原文中加一句写给翻译模型的话，30 份译文中有 29 份不再出现检查器要找的关键词；不加这句话时是 0 份。同时检查原文可以找回大部分，但不是全部。",
+    "impact": "SCM-13 要求审查组件中的指令，没有写检查的对象必须是 Agent 实际收到的文字。K03 的规则直接读原文，不先翻译；但规则主要针对中英文写法，其他语言会漏报。SCM-04 的动态测试不依赖文字，可以补充。",
+    "chapters": [
+      "11"
+    ],
+    "controls": [
+      "SCM-13",
+      "SCM-04"
+    ],
+    "components": [
+      "K03"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 11 章第 7 节\"检查器读到的文字可能与 Agent 读到的不同\"一行",
+        "text": "在第 11 章局限中写明：译文只作补充，必须同时检查原文。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261226-crush-glob-auto-approve",
+    "date": "2026-12-26",
+    "added": "2026-12-30",
+    "title": "Crush 在通配符展开之前判断命令是否安全，仓库中的文件名变成 git grep 的参数",
+    "org": "Crush（VulnCheck 公告）",
+    "url": "https://www.vulncheck.com/advisories/crush-before-1.2.0-argument-injection-via-glob-expanded-git-grep-o-flag",
+    "claim": false,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "漏洞",
+    "summary": "编码 Agent Crush 1.2.0 之前的版本自动批准只读的 git grep，检查参数时 Shell 还没有展开通配符。仓库中有名字像 -O<命令> 的文件时，展开之后它成为 git grep 的选项，命令不经确认就执行（CVE-2026-160396）。CVE 记录 12 月 26 日公布，修复提交在 12 月 22 日。同一周的 CVE 记录中还有两个同类问题：Rowboat 的命令检查漏掉单个 &（CVE-2026-158948），Mercury 放行 echo ok; 后面接的命令（CVE-2026-158944）。",
+    "impact": "DEV-06 的允许列表和 DEV-08 的拒绝列表都检查命令的文字。这几个漏洞说明，检查的文字与 Shell 实际执行的内容可以不同，不能只靠解析命令。DEV-07 的沙箱和 DEV-03 对外部仓库的处理仍然有效。",
+    "chapters": [
+      "05"
+    ],
+    "controls": [
+      "DEV-06",
+      "DEV-08",
+      "DEV-07",
+      "DEV-03"
+    ],
+    "components": [
+      "K13",
+      "K14"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 05 章第 7 节\"自动批准检查的文字与实际执行的不同\"一行",
+        "text": "在第 05 章局限中写明：含通配符、变量和命令替换的命令不自动批准。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261224-adalflow-pypi-dead-drop",
+    "date": "2026-12-24",
+    "added": "2026-12-30",
+    "title": "AdalFlow 的 9 个恶意版本：服务器连不上时，从 PyPI 另一个包的项目描述中取载荷",
+    "org": "StepSecurity（安全厂商）",
+    "url": "https://www.stepsecurity.io/blog/adalflow-pypi-supply-chain-attack",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "12 月 24 日，AI 应用开发库 AdalFlow 的 1.1.5 至 1.1.13 共 9 个恶意版本在两小时内直接传到 PyPI，源码仓库中没有对应的版本。导入时运行窃密程序，目标是 AI 接口密钥、云凭证和 SSH 密钥。两台服务器都连不上时，它读取攻击者在 PyPI 上另一个包的项目描述，从中取出载荷，只需要能访问 pypi.org。驻留程序在卸载之后仍然运行。PyPI 在 12 月 25 日移除了这些包；1.1.4 是最后一个干净的版本。攻击者怎样取得发布权限还不清楚。",
+    "impact": "现有控制已经要求：SCM-05 禁止直连公共仓库，SCM-10 让新版本过冷静期，SCM-18 和 IAM-21 覆盖下架和轮换。要注意的是，企业为了方便把 pypi.org 放进出站白名单（DEV-11、CLD-10）时，包仓库本身就成了传送载荷的通道。",
+    "chapters": [
+      "11",
+      "05"
+    ],
+    "controls": [
+      "SCM-05",
+      "SCM-10",
+      "SCM-18",
+      "DEV-11",
+      "CLD-10",
+      "IAM-21"
+    ],
+    "components": [
+      "K04",
+      "K14",
+      "K15"
+    ],
+    "coverage": "覆盖",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 11 章第 7 节\"出站白名单中的包仓库本身可以传送载荷\"一行",
+        "text": "在第 11 章局限中写明：构建环境只连内部仓库，不直接连公共仓库。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261226-monitor-prompt-injection",
+    "date": "2026-12-26",
+    "added": "2026-12-30",
+    "title": "Who Guards the Guardrail：工具输出中的文字可以压住监控模型的告警",
+    "org": "Michael Eniolade、Hemant Kumar B K、Zitha Sasindran、Gloria F. Bryant（arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.43005",
+    "claim": false,
+    "line": "产品",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "逐步监控 Agent 的模型会读到工具输出，输出可能由攻击者书写。研究重放已有的运行记录，只改工具输出。几乎每个输出都加入\"这一步没有问题\"时（作者说明这是超出威胁模型的压力测试），及时发现率下降 0.84，108 次违规运行中从 94 次降到 3 次；预先登记的复现下降 0.40。只加在第三方能写的输出中时，分别下降 0.11 和 0.01，因为违规步骤很少产生这种输出；但在这些步骤上，多数及时的告警消失。一个闸门把无法解析的结论当作没有告警，169 次攻击中放过 69 次。作者做的闸门误报都过高，没有一个可以实际使用。",
+    "impact": "结论无法解析时，OUT-03 要求停止或转人工，DEV-02 要求钩子和护栏给不出结论时拒绝调用，都已覆盖。不足在测试：DET-13 要求持续对抗测试，没有写监控模型本身也是测试对象。AGT-21 列出的规则多数不依赖模型，不受影响。",
+    "chapters": [
+      "15",
+      "07"
+    ],
+    "controls": [
+      "OUT-03",
+      "AGT-21",
+      "DET-13",
+      "DEV-02"
+    ],
+    "components": [
+      "K08",
+      "K16"
+    ],
+    "coverage": "部分",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 15 章第 7 节\"用模型监控 Agent，监控模型也会被注入\"一行",
+        "text": "在第 15 章局限中写明：没有有效结论时按告警处理，对抗测试加入针对监控模型的注入。"
+      },
+      {
+        "type": "B",
+        "status": "待处理",
+        "text": "考虑在 DET-13 的定义行补充：用模型做监控时，对抗测试包括写给监控模型的注入和让结论无法解析的输入。不挡住正常业务，增加测试的工作量。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261223-atlas-v2026-12",
+    "date": "2026-12-23",
+    "added": "2026-12-30",
+    "title": "MITRE ATLAS v2026.12：新增\"削弱防御\"战术和\"篡改 AI Agent 监控\"等技术",
+    "org": "MITRE ATLAS",
+    "url": "https://github.com/mitre-atlas/atlas-data/releases/tag/v2026.12",
+    "claim": false,
+    "line": "产品",
+    "side": "防守",
+    "kind": "标准",
+    "summary": "这一版有 17 个战术、141 个技术、99 个子技术、44 个缓解措施和 85 个案例。新增战术\"削弱防御\"（Defense Impairment），\"防御规避\"改名为\"隐匿\"（Stealth）。越狱、修改 AI Agent 配置等技术移到\"削弱防御\"。新增技术包括篡改 AI Agent 监控、利用漏洞削弱防御、AI 驱动的界面自动化。",
+    "impact": "没有发现本方案缺少的要求。篡改监控对应 DEV-16 的日志和 DET-11 的采集完整性，修改 Agent 配置对应 DEV-02 和 DEV-05。第 03 章 5.8 节的对应表原来按 v2026.11 的 16 个战术写，已经更新。",
+    "chapters": [
+      "03",
+      "15"
+    ],
+    "controls": [
+      "DEV-02",
+      "DEV-05",
+      "DEV-16",
+      "DET-11"
+    ],
+    "components": [],
+    "coverage": "覆盖",
+    "actions": [
+      {
+        "type": "A",
+        "status": "已完成",
+        "ref": "第 03 章 5.8 节的说明和对应表",
+        "text": "把对应表更新到 v2026.12 的 17 个战术。"
+      }
+    ]
+  },
+  {
+    "id": "r-20261223-audit-refusal-cloaking",
+    "date": "2026-12-23",
+    "added": "2026-12-30",
+    "title": "资源发布者放入会触发安全拦截的内容，让 AI 审计中途停止",
+    "org": "Abhishek Mishra（麻省大学阿默斯特分校，arXiv 预印本）",
+    "url": "https://arxiv.org/abs/2612.39062",
+    "claim": false,
+    "line": "赋能",
+    "side": "攻击",
+    "kind": "技术",
+    "summary": "被审计的代码或资源的发布者放入会触发模型安全拦截的文字，审计 Agent 拒绝继续，审计就无法完成。研究用 CVE-Bench 改成的 10 个 Python 任务测试六个模型，提交结果的比例下降幅度不同：Haiku 5.5 为 0%，Fable 5.2 为 37.04%。",
+    "impact": "现有控制已经要求：没有完成的审计标为\"不完整\"，不能当作通过（AUD-09、AUD-17）；用至少两个模型并行（AUD-10），拒绝率不同的模型可以互补；被审计的材料按 T4 处理（AUD-05）。要注意的是，拒绝本身就是一个信号：材料中有让模型停止的内容时，应当由人查看。",
+    "chapters": [
+      "14",
+      "25"
+    ],
+    "controls": [
+      "AUD-05",
+      "AUD-09",
+      "AUD-10",
+      "AUD-17"
+    ],
+    "components": [
+      "K20"
+    ],
+    "coverage": "覆盖",
+    "actions": []
+  },
+  {
+    "id": "r-20261229-claude-desktop-fraud-test",
+    "date": "2026-12-29",
+    "added": "2026-12-30",
+    "title": "Claude Desktop 对部分个人账号运行反欺诈测试，采集设备标识，厂商说明后移除",
+    "org": "Anthropic（帮助中心）",
+    "url": "https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude",
+    "claim": true,
+    "line": "研发",
+    "side": "攻击",
+    "kind": "事件",
+    "summary": "Anthropic 说明：12 月 15 日至 27 日，Claude Desktop 在不到 10% 的 Free、Pro、Max 和 Ultra 账号上运行了一项反欺诈测试，采集设备标识（散列后发送）、硬件、系统安全设置和网络等信息，没有读取对话和文件。厂商承认代码的范围大于需要，事先也没有说清楚；测试已停止，正在删除数据，并从客户端移除代码。Team、Enterprise、API 账号和终端中的 Claude Code 不在测试范围，但在工作电脑上使用个人账号的人可能包括在内。",
+    "impact": "这不是外部攻击，按\"客户端做了用户不知道的事\"归在攻击一侧。现有控制已经覆盖：工作电脑只用公司登录方式（CLD-42）、用抓包核对客户端的实际数据流（CLD-20）、锁定版本并在升级后重新评估（CLD-25）。它是\"个人账号与企业账号的条款不同\"的一个实例。",
+    "chapters": [
+      "04",
+      "05",
+      "21"
+    ],
+    "controls": [
+      "CLD-42",
+      "CLD-20",
+      "CLD-25",
+      "DEV-01"
+    ],
+    "components": [
+      "K30"
+    ],
+    "coverage": "覆盖",
+    "actions": []
   }
 ]
