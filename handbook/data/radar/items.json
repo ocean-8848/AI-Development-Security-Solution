@@ -1014,7 +1014,7 @@
       {
         "type": "A",
         "status": "已完成",
-        "ref": "tools/packages/component-trust/src/component_trust/model_file_scan.py 规则 L011；tools/packages/component-trust/tests/test_redblue_round2.py；P03 的 K03 小节\"局限\"一格",
+        "ref": "tools/packages/component-trust/src/component_trust/model_file_scan.py 规则 L011；tools/packages/component-trust/tests/test_model_files.py；P03 的 K03 小节\"局限\"一格",
         "text": "K03 增加规则 L011：聊天模板中写有下载命令、Shell 调用或网址。附应该通过和应该失败的样本（GGUF 和 tokenizer_config.json 两种）。"
       },
       {

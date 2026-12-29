@@ -50,3 +50,12 @@ def test_a_wrong_path_is_found(bad):
 def test_a_wrong_path_is_found_in_the_guide_of_a_tool():
     page = "tools/packages/endpoint-inventory/README.md"
     assert missing(page, "```bash\nx fleet examples/gone.json\n```\n[x](../../GONE.md)\n", PAGES[page]) == ["examples/gone.json", "../../GONE.md"]
+
+
+@pytest.mark.parametrize("folder", ["samples", "examples"])
+def test_the_index_of_a_folder_lists_what_is_there(folder):
+    """The first column of the tables: each folder of samples, and each file or folder of examples, exactly once."""
+    text = (TOOLS / folder / "README.md").read_text("utf-8")
+    listed = [x.strip("/") for row in re.findall(r"^\| (`[^|]+) \|", text, re.M) for x in re.findall(r"`([^`]+)`", row)]
+    there = {p.split("/")[2] for p in TRACKED if p.startswith(f"tools/{folder}/") and (ROOT / p).exists()} - {"README.md"}
+    assert sorted(listed) == sorted(there)

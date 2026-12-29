@@ -14,7 +14,7 @@ export const PATHS = [
     untested: ['真实源系统的同步延迟', '应用自己的缓存'], normal: '有权限的人能查到；没有测量回答质量', verdict: '只验证了机制' },
   { name: '没有独立评审的 AI 代码进入主干', cases: '样板 A', controls: ['DEV-01', 'PDL-10', 'DEV-14'],
     premises: [{ text: '代码平台把检查设为合并的必要条件' }, { text: '追加提交后，旧批准自动失效' }, { text: '一个人的多个账号已登记' }],
-    tested: [['作者换一种写法也不能批准自己的变更', 'packages/development-review/tests/test_redblue_round2.py::test_author_cannot_approve_under_another_spelling'], ['检查没有通过时，资产不能批准', 'tests/integration/test_admission_checks.py::test_a_failed_check_stops_the_approval_until_the_retest_passes']],
+    tested: [['作者换一种写法也不能批准自己的变更', 'packages/development-review/tests/test_change_checks.py::test_author_cannot_approve_under_another_spelling'], ['检查没有通过时，资产不能批准', 'tests/integration/test_admission_checks.py::test_a_failed_check_stops_the_approval_until_the_retest_passes']],
     untested: ['真实代码平台上的合并规则', '评审人是否真的看完变更'], normal: '普通变更能通过检查；没有测量评审增加的时间', verdict: '只验证了机制' },
   { name: '不需要的个人信息进入模型', cases: '样板 C', controls: ['DAT-06'],
     premises: [{ text: '全部模型调用经过网关' }, { text: '业务系统先删除不需要的字段' }],

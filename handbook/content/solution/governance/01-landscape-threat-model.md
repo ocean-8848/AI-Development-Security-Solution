@@ -477,7 +477,7 @@ flowchart TB
 - BIZ-06：不会发生"S3 且不可逆的决定没有人看过就生效"。前提：决定都提交到决策平台；等级和是否可逆填写属实。反例测试：`tools/packages/decision-review/tests/test_operations.py::test_decision_routing`。
 - GOV-03：不会发生"没有批准的资产取得运行身份"。前提：身份只由登记平台签发，没有别的凭证。反例测试：`tools/packages/nonhuman-identity/tests/test_governance.py::test_wildcard_and_unapproved`。
 - IAM-06：不会发生"签发给一个资源的令牌被另一个资源接受"。前提：每个资源都校验受众；网关不透传令牌。反例测试：`tools/packages/nonhuman-identity/tests/test_governance.py::test_token_exchange`。
-- PDL-10：不会发生"发起人一个人批准并合并自己的 AI 变更"。前提：代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记。反例测试：`tools/packages/development-review/tests/test_redblue_round2.py::test_author_cannot_approve_under_another_spelling`。
+- PDL-10：不会发生"发起人一个人批准并合并自己的 AI 变更"。前提：代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记。反例测试：`tools/packages/development-review/tests/test_change_checks.py::test_author_cannot_approve_under_another_spelling`。
 - PPL-04：不会发生"只凭一条来信，就完成付款、改账户或重置凭证"。前提：执行系统只接受核验过的请求；登记的号码正确。反例测试：`tools/packages/action-verification/tests/test_out_of_band_verification.py::test_callback_rules`。
 - PPL-05：不会发生"一个人就完成付款或收款账户变更"。前提：付款系统强制核对两个批准人；两人不共用账号。反例测试：`tools/packages/action-verification/tests/test_out_of_band_verification.py::test_approvals`。
 - SCM-06：不会发生"批准之后被替换的内容仍能安装"。前提：只用校验哈希和签名的安装入口；签名密钥没有泄露。反例测试：`tools/packages/component-trust/tests/test_posture.py::test_registry_rejects_and_detects_tampering`。

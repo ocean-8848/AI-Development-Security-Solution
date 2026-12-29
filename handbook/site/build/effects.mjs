@@ -26,7 +26,7 @@ export const EFFECTS = {
   'OUT-04': [cap('模型的文字不成为 SQL、命令或代码。条件：每个使用输出的位置都参数化')],
   'OUT-08': [see('编译、类型检查和测试发现编造的函数和接口')],
   'SCM-10': [less('安装编造或仿冒的包的机会')],
-  'PDL-10': [gone('发起人一个人批准并合并自己的 AI 变更', '代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记', 'packages/development-review/tests/test_redblue_round2.py::test_author_cannot_approve_under_another_spelling'), less('评审人因变更太大而看漏')],
+  'PDL-10': [gone('发起人一个人批准并合并自己的 AI 变更', '代码平台把这项检查设为合并的必要条件；一个人的多个账号已登记', 'packages/development-review/tests/test_change_checks.py::test_author_cannot_approve_under_another_spelling'), less('评审人因变更太大而看漏')],
   'AUD-07': [cap('没有人工验证的发现不进入报告。条件：验证人自己复现，不照抄 AI 的结论')],
   'AUD-25': [cap('AI 自己不能关闭告警，由代码按条件决定'), see('每周抽查发现错误的关闭')],
   'BIZ-04': [less('准确率不够的系统上线的机会')],

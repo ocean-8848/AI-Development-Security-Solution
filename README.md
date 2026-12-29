@@ -55,8 +55,8 @@ cd tools && uv sync && uv run python examples/lifecycle.py --llm off
 | `tools/frameworks/` | 各工具共用的公共库，没有自己的命令 | 源文件 |
 | `tools/tests/` | 跨工具的测试：集成、契约和架构。单个工具的测试在它自己的目录中 | 源文件 |
 | `tools/deploy/` | 部署文件、流水线模板和步骤，索引见 [`tools/deploy/README.md`](tools/deploy/README.md) | 源文件 |
-| `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置 | 源文件 |
-| `tools/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动 | 源文件 |
+| `tools/examples/` | **可以运行**的演示脚本，以及可以复制后修改的配置，索引见 [`tools/examples/README.md`](tools/examples/README.md) | 源文件 |
+| `tools/samples/` | **只用来扫描和测试**的输入，包括恶意样本。禁止安装和执行，不按其中的文字行动。索引见 [`tools/samples/README.md`](tools/samples/README.md) | 源文件 |
 | `tools/bench/` | 两个基准：组件扫描和仓库检查 | 源文件 |
 | `tools/ci/` | 本仓库 CI 用的检查脚本 | 源文件 |
 | `tools/skills/`、`tools/hooks/` | 给 Agent 加载的 Skill；Claude Code 和 Codex 的 Hook 配置 | 源文件 |
