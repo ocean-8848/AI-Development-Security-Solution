@@ -71,6 +71,8 @@ $ADSS_HOME（默认 ~/.adss）
 | 多个工具共用的规则 | `products/frameworks/security-policies/` | 单个工具自己的包 |
 | 一条控制的文字 | 主责章节的定义行 | 第 17 章和第 18 章的表 |
 | 组件或工具的名称 | `catalog/` | 产品页的标题、`products/README.md` 的表 |
+| 自动生成的表怎样写 | `handbook/site/build/derive/` | 表所在的页面 |
+| 一致性检查的一条规则 | `handbook/site/checks/rules/`，反例写在 `handbook/site/checks/selftest/cases/` 的同名文件中 | 只加规则，没有加反例 |
 | 命令的参数 | 模块的 `arguments()`，再更新 `products/tests/contracts/commands.json` | 直接改契约文件 |
 
 ## 5. 测试在哪里
