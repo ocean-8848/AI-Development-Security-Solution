@@ -12,14 +12,14 @@ from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
-from configuration_checks import personal_agent_known_settings as known_settings
-from configuration_checks.personal_agent_channels import channels, shown
-from configuration_checks.personal_agent_folders import broad
+from . import personal_agent_known_settings as known_settings
+from .personal_agent_channels import channels, shown
+from .personal_agent_folders import broad
 from inspection_runtime import config_files
 from inspection_runtime.data_types import existing
 from inspection_runtime.finding_output import CRIT, HIGH, LOW, MED, Found, conclude, read
 
-CHECKS = Path(__file__).parent / "resources/openclaw_audit_checks.yaml"
+CHECKS = Path(__file__).parents[1] / "resources/openclaw_audit_checks.yaml"
 SEVERITY = {"critical": CRIT, "warn": MED, "info": LOW}  # the three that src/security/audit.types.ts knows
 OFFICE = "办公电脑默认不允许自托管个人 Agent。检查通过不等于批准：例外要有负责人、数据等级和到期日"
 

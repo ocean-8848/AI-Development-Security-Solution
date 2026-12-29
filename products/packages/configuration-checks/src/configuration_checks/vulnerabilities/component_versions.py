@@ -12,7 +12,7 @@ import yaml
 
 from inspection_runtime import config_files
 from inspection_runtime.finding_output import files, line_of, read
-from .version_order import key, tag_version
+from configuration_checks.version_order import key, tag_version
 from .vulnerability_records import Component, by_image, by_package
 
 

@@ -1,7 +1,7 @@
 """K13 secure coding standard: what agents read, whether it is still there, and the same rules on code."""
 import json
 
-from configuration_checks import managed_baseline
+from configuration_checks.workstation import managed_baseline
 from tool_testing.places import TOOLS
 
 ROOT = TOOLS

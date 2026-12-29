@@ -115,7 +115,7 @@ def test_the_code_uses_what_the_tool_declares_and_nothing_else():
     ("tool_gateway.other_tools", "def f():\n    from component_trust.api import scan"), ("tool_gateway.cli", "from component_trust import cli"),
     ("tool_gateway.other_tools", 'def f():\n    with optional("content-protection"):\n        from component_trust import api\n    return api'),
     ("tool_gateway.other_tools", 'def f():\n    try:\n        from component_trust import api\n    except ImportError:\n        api = None\n    return api'),
-    ("tool_gateway.a", "from .. import component_trust"), ("security_policies.other_tools", "def f():\n    from component_trust import api\n    return api")])
+    ("tool_gateway.a", "from .. import component_trust"), ("tool_gateway.x.a", "from component_trust import api"), ("tool_gateway.x.other_tools", "def f():\n    from component_trust import api\n    return api"), ("security_policies.other_tools", "def f():\n    from component_trust import api\n    return api")])
 def test_a_way_around_the_interface_is_found(module, text):
     assert used({module.split(".")[0]: "", module: text})[module.split(".")[0]]["other"]
 

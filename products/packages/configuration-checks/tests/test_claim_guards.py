@@ -3,7 +3,7 @@
 tests/claims.json says which tests guard which control. handbook/site/checks/check.mjs compares it with the product pages."""
 import pytest
 
-from configuration_checks import environment_probe, runtime_assessment
+from configuration_checks.agent_runtime import environment_probe, runtime_assessment
 
 
 def _reach(tmp_path, monkeypatch, open_hosts, network=True):

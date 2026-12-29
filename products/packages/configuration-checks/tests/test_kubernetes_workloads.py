@@ -5,7 +5,8 @@ import time
 import pytest
 import yaml
 
-from configuration_checks import deployment_boundary, kubernetes_pods, repository_review
+from configuration_checks.deployment import deployment_boundary, kubernetes_pods
+from configuration_checks.repository import repository_review
 from inspection_runtime.finding_output import MED
 
 SAFE = {"securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "runAsNonRoot": True, "capabilities": {"drop": ["ALL"]}}, "resources": {"limits": {"cpu": "1"}}}

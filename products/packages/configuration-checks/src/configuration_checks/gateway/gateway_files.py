@@ -10,10 +10,10 @@ from typing import NamedTuple
 import yaml
 
 from inspection_runtime.finding_output import yaml_docs
-from .component_versions import dotenv, expand
-from .compose_environment import environment
-from .deployment_boundary import ODD, kube_env, manifests
-from .untrusted_files import YAML, Other, read_text
+from configuration_checks.compose_environment import environment
+from configuration_checks.deployment.deployment_boundary import ODD, kube_env, manifests
+from configuration_checks.untrusted_files import YAML, Other, read_text
+from configuration_checks.vulnerabilities.component_versions import dotenv, expand
 
 NAMES = ("STORE_MODEL_IN_DB", "DATABASE_URL", "DATABASE_HOST")  # the variables that decide whether a part of the settings is in a database
 

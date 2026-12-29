@@ -45,7 +45,7 @@ def test_every_file_of_the_source_is_in_its_package(installed):
     for name, folder in folders.items():
         source = {p.relative_to(folder.parent).as_posix() for p in folder.rglob("*") if p.is_file() and p.suffix != ".pyc"}
         assert {f for f in installed[1][name] if ".dist-info/" not in f} == source, name
-    assert "security_policies/resources/instruction_files.json" in installed[1]["security_policies"] and "configuration_checks/environment_probe.py" in installed[1]["configuration_checks"]
+    assert "security_policies/resources/instruction_files.json" in installed[1]["security_policies"] and "configuration_checks/agent_runtime/environment_probe.py" in installed[1]["configuration_checks"]
 
 
 def test_every_program_starts_from_another_folder(installed, tmp_path, env):

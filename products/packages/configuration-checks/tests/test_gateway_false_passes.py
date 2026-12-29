@@ -6,7 +6,9 @@ from datetime import date, timedelta
 import pytest
 import yaml
 
-from configuration_checks import component_vulnerabilities, gateway_configuration, repository_review, vulnerability_records
+from configuration_checks.gateway import gateway_configuration
+from configuration_checks.repository import repository_review
+from configuration_checks.vulnerabilities import component_vulnerabilities, vulnerability_records
 from inspection_runtime import state_files
 from inspection_runtime.finding_output import HIGH, MED
 from tool_testing.places import TOOLS

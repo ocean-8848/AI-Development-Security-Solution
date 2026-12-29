@@ -8,7 +8,7 @@ import yaml
 
 from inspection_runtime.finding_output import yaml_docs
 from inspection_runtime.state_store import today
-from .untrusted_files import read_text
+from configuration_checks.untrusted_files import read_text
 
 MAX_DAYS = 366
 

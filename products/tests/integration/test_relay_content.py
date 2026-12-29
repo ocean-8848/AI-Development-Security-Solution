@@ -9,7 +9,7 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
-from configuration_checks import relay_content
+from configuration_checks.gateway import relay_content
 from inspection_runtime.finding_output import HIGH, MED
 from tool_testing.places import TOOLS
 

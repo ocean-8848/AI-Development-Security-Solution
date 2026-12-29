@@ -58,6 +58,26 @@ configuration-checks component-vulnerabilities check <目录>     # AI 组件有
 configuration-checks client-access check --gateway https://ai-gw.example.com --probe     # 这台电脑能不能绕过公司网关
 ```
 
+### 代码在哪里
+
+模块在 `src/configuration_checks/` 中，按检查的对象分目录：
+
+| 目录或文件 | 检查什么 | 命令 |
+|---|---|---|
+| `deployment/` | Dockerfile、Compose 和 Kubernetes 文件 | `deployment` |
+| `vulnerabilities/` | AI 组件的版本和公开漏洞 | `component-vulnerabilities` |
+| `gateway/` | 自建模型网关的配置，以及网关和中转服务的在线测试 | `model-gateway` |
+| `repository/` | 整个仓库：调用上面三个目录的检查，再处理已接受的问题、报告和修复建议 | `repository` |
+| `workstation/` | 员工电脑：编码 Agent 和浏览器的托管基线，能不能绕过公司网关 | `baseline`、`client-access` |
+| `agent_runtime/` | Agent 运行的环境能接触到什么，自托管个人 Agent 的设置 | `runtime`、`personal-agent` |
+| `workflow_review.py` | Dify 和 n8n 的工作流 | `workflow` |
+| `behaviour_drift.py` | 声明的行为和审计日志是否一致 | `behaviour-drift` |
+| `cloud_development.py` | 云 IDE 的自动执行配置，CI 中的 AI Agent | `cloud-development` |
+
+- 最上层的其他文件由几个目录共用，例如 `untrusted_files.py` 读取不可信的文件，`model_upstreams.py` 检查上游地址。
+- 数据文件都在 `resources/`。
+- 引用同一个目录的模块写 `from .模块 import`，引用其他目录的模块写完整名称 `from configuration_checks.目录.模块 import`。
+
 ### 托管基线的文件放在哪里
 
 `configuration-checks baseline compile <基线> --out <目录>` 另外生成 `npmrc`、`pip.conf`、`brew.env`、`codex-managed_config.toml`、`squid-egress.conf` 和三个 `.plist`：

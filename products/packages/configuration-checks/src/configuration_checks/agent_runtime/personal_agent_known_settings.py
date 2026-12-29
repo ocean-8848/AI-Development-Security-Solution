@@ -8,7 +8,7 @@ from pathlib import Path
 
 from inspection_runtime import config_files
 
-SETTINGS = Path(__file__).parent / "resources/openclaw_settings.yaml"
+SETTINGS = Path(__file__).parents[1] / "resources/openclaw_settings.yaml"
 
 
 @cache

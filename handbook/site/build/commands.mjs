@@ -54,9 +54,9 @@ export function registered(root) {
     const program = pkg.replaceAll('_', '-'), table = new Set(), own = place(root, file).split('/').slice(0, 2).join('/') + '/pyproject.toml';
     if (!readFileSync(join(root, own), 'utf8').includes(`\n${program} = "${pkg}.cli:main"\n`)) differing.push(`${file} 没有对应的入口：在 ${own} 的 [project.scripts] 写 ${program} = "${pkg}.cli:main"`);
     for (const l of (text.match(/^COMMANDS = \{\n([\s\S]*?)^\}/m)?.[1] ?? '').split('\n').filter(l => l.trim())) {
-      const m = l.match(/^\s*"([a-z][a-z-]*|)": \("(\w+)", "(.*)"\),$/);
+      const m = l.match(/^\s*"([a-z][a-z-]*|)": \("(\w+(?:\.\w+)*)", "(.*)"\),$/);
       if (!m) { unreadable.push(`${file} 的 COMMANDS：${l.trim()}`); continue; }
-      const c = [program, m[1]].filter(Boolean).join(' '), module = `${pkg}/${m[2]}.py`;
+      const c = [program, m[1]].filter(Boolean).join(' '), module = `${pkg}/${m[2].replaceAll('.', '/')}.py`;  // a dot leads into a folder of the package
       if (table.has(c)) differing.push(`${file} 的 COMMANDS 把 ${c} 写了两次：${commands.get(c).file} 和 ${module}，只有后一次起作用`);
       table.add(c); loaded.add(module);
       if (!/^def arguments\(/m.test(code.get(module) ?? '')) differing.push(`${file} 的 COMMANDS 写明 ${c} 在 ${module} 中，但那里没有 arguments()`);

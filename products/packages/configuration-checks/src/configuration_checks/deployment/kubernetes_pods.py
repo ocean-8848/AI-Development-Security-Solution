@@ -14,7 +14,7 @@ from typing import NamedTuple
 import yaml
 
 from inspection_runtime.finding_output import yaml_docs
-from .model_upstreams import bare
+from configuration_checks.model_upstreams import bare
 
 
 class Pod(NamedTuple):
@@ -152,120 +152,131 @@ def _kustomization(d: dict) -> tuple[list[Pod], list[tuple[str, str]]]:
     return pods, gaps
 
 
-def pods_of(d: dict, libraries: frozenset | set = frozenset()) -> tuple[list[Pod], list[tuple[str, str]], list[tuple]]:
-    """(every pod in this manifest, (place, reason) for what a person has to look at, the libraries that it takes containers from).
-    It looks for the shape of a pod and not for a list of kinds: a new kind must not pass because nobody has added it."""
-    kind, api = str(d.get("kind")), group(d)
-    if RULES.fullmatch(api):
-        return [], [], []
-    if api == KUSTOMIZE:
-        return *_kustomization(d), []
-    pods: list[Pod] = []
-    gaps: list[tuple[str, str]] = []
-    uses: list[tuple] = []
-    whole, over = 0, False  # how many pods are not a part. Counted, because a sum at every place takes quadratic time
-    meta = d.get("metadata") or {}
-    # A template for the whole cluster has no namespace: what it takes from a namespace depends on who runs it
-    ns, own = None if kind.startswith("Cluster") else meta.get("namespace", "default"), name_label(d)
-    calm = False  # the manifest was understood, and its containers are in another one
+def _place(path: tuple) -> str:
+    return ".".join(p for p in path if p not in ("spec", "template", "jobTemplate"))
 
-    def add(where: str, spec: dict, labels: dict, part: bool = False) -> None:
-        nonlocal whole
-        whole += not part
-        pods.append(Pod(where, spec, labels, part))
 
-    def place(path: tuple) -> str:
-        return ".".join(p for p in path if p not in ("spec", "template", "jobTemplate"))
+class _Search:
+    """One manifest, and what the walk through it has found so far."""
 
-    def component(n: dict, path: tuple) -> None:
+    def __init__(self, d: dict, libraries: frozenset | set):
+        self.kind, self.api, self.libraries, self.library = str(d.get("kind")), group(d), libraries, library(d)
+        self.pods: list[Pod] = []
+        self.gaps: list[tuple[str, str]] = []
+        self.uses: list[tuple] = []
+        self.whole, self.over = 0, False  # how many pods are not a part. Counted, because a sum at every place takes quadratic time
+        self.meta = d.get("metadata") or {}
+        # A template for the whole cluster has no namespace: what it takes from a namespace depends on who runs it
+        self.ns, self.own = None if self.kind.startswith("Cluster") else self.meta.get("namespace", "default"), name_label(d)
+        self.calm = False  # the manifest was understood, and its containers are in another one
+
+    def add(self, where: str, spec: dict, labels: dict, part: bool = False) -> None:
+        self.whole += not part
+        self.pods.append(Pod(where, spec, labels, part))
+
+    def component(self, n: dict, path: tuple) -> None:
         """KServe: a predictor is a pod. `model` and the older `sklearn` and others are a container without that word."""
         short = {k: v for k, v in n.items() if isinstance(v, dict) and k != "logger" and (k == "model" or v.keys() & {"storageUri", "storage", "modelFormat", "runtime", "runtimeVersion", "protocolVersion"})}
         boxes = [*(n.get("containers") or []), *({"name": k, **v} for k, v in short.items())]
-        labels = (meta.get("labels") or {}) | (n.get("labels") or {}) | own
+        labels = (self.meta.get("labels") or {}) | (n.get("labels") or {}) | self.own
         for k, v in short.items():
-            if not {("ServingRuntime", ns, str(v.get("runtime"))), ("ClusterServingRuntime", None, str(v.get("runtime")))} & libraries:
-                gaps.append((f"{place(path)}.{k}", f"容器由 ServingRuntime {v.get('runtime') or '（自动选择）'} 决定，检查的文件中没有它"))
+            if not {("ServingRuntime", self.ns, str(v.get("runtime"))), ("ClusterServingRuntime", None, str(v.get("runtime")))} & self.libraries:
+                self.gaps.append((f"{_place(path)}.{k}", f"容器由 ServingRuntime {v.get('runtime') or '（自动选择）'} 决定，检查的文件中没有它"))
         if boxes:
-            add(place(path), {**n, "containers": boxes}, labels)
+            self.add(_place(path), {**n, "containers": boxes}, labels)
         else:
-            add(place(path), n, labels, True)
-            gaps.append((place(path), NO_POD))
+            self.add(_place(path), n, labels, True)
+            self.gaps.append((_place(path), NO_POD))
         if isinstance(n.get("workerSpec"), dict):  # without containers it changes the workers of the runtime
-            add(place((*path, "workerSpec")), n["workerSpec"], labels, not n["workerSpec"].get("containers"))
+            self.add(_place((*path, "workerSpec")), n["workerSpec"], labels, not n["workerSpec"].get("containers"))
 
-    def other(ref: dict, key: str, path: tuple, around: dict) -> None:
+    def other(self, ref: dict, key: str, path: tuple, around: dict) -> None:
         """Argo: a template from another manifest. `around`: the workflow that uses it and can change its pods."""
-        lib = ("ClusterWorkflowTemplate", None, str(ref.get("name"))) if ref.get("clusterScope") is True else ("WorkflowTemplate", ns, str(ref.get("name")))
-        if lib == library(d):  # a step of its own: nothing comes from another manifest
+        lib = ("ClusterWorkflowTemplate", None, str(ref.get("name"))) if ref.get("clusterScope") is True else ("WorkflowTemplate", self.ns, str(ref.get("name")))
+        if lib == self.library:  # a step of its own: nothing comes from another manifest
             return
-        uses.append(lib)
-        if lib not in libraries:
-            gaps.append((place((*path, key)), f"引用的 {lib[0]} {lib[2]} 不在检查的文件中"))
+        self.uses.append(lib)
+        if lib not in self.libraries:
+            self.gaps.append((_place((*path, key)), f"引用的 {lib[0]} {lib[2]} 不在检查的文件中"))
             return
         sets = [k for k in ARGO_CHANGES if around.get(k) and not (k == "securityContext" and isinstance(around[k], dict) and around[k].get("runAsNonRoot") is True)]
         if key == "templateRef" and _on_host(around):  # with workflowTemplateRef these are found as settings of their own
             sets.append("主机命名空间或主机路径")
         if sets:
-            gaps.append((place((*path, key)), f"这里的 {'、'.join(sets)} 会改变 {lib[0]} {lib[2]} 的 Pod，合起来的结果没有检查"))
+            self.gaps.append((_place((*path, key)), f"这里的 {'、'.join(sets)} 会改变 {lib[0]} {lib[2]} 的 Pod，合起来的结果没有检查"))
 
-    def walk(n, path: tuple = (), labels: dict | None = None, flow: dict | None = None, expects: bool = False) -> None:
+    def templates(self, found: list, path: tuple) -> None:
+        """Argo: the templates of a workflow that start no container here. The walk finds the pods of the others."""
+        for i, t in enumerate(found):
+            keys = t.keys() if isinstance(t, dict) else set()
+            self.calm |= bool(keys & ARGO_ELSEWHERE)
+            if what := [k for k in ("resource", "plugin") if k in keys]:
+                self.gaps.append((_place((*path, f"templates[{t.get('name', i)}]")), f"{what[0]} 模板创建的内容"))
+            elif not keys & ({"container", "script", "containerSet"} | ARGO_ELSEWHERE):
+                self.gaps.append((_place((*path, f"templates[{t.get('name', i) if keys else i}]")), NO_POD))
+
+    def walk(self, n, path: tuple = (), labels: dict | None = None, flow: dict | None = None, expects: bool = False) -> None:
         """`flow`: the Argo workflow around this place. `expects`: the name of this place says that a pod is here."""
-        nonlocal calm, over
-        if over := over or len(pods) + len(gaps) > MOST:
+        kind, api, own = self.kind, self.api, self.own
+        if self.over or len(self.pods) + len(self.gaps) > MOST:
+            self.over = True
             return
         if isinstance(n, list):
             for i, x in enumerate(n):
                 name = (x.get("name") or x.get("groupName") or (x.get("metadata") or {}).get("name")) if isinstance(x, dict) else None
-                walk(x, (*path[:-1], f"{path[-1]}[{i if name is None else name}]"), None, flow, expects)
+                self.walk(x, (*path[:-1], f"{path[-1]}[{i if name is None else name}]"), None, flow, expects)
             return
         if not isinstance(n, dict):
             return
         if path and "spec" not in n and TEMPLATE.search(path[-1]) and n.get("metadata"):  # only the labels of the pod
             n = {**n, "spec": {}}
         in_pod = path[-1:] == ("spec",) and (TEMPLATE.search(path[-2]) if len(path) > 1 else kind == "Pod")
-        before, skip = len(gaps) + whole, ("status", "metadata", "templateDefaults") if not path or flow else ()
+        before, skip = len(self.gaps) + self.whole, ("status", "metadata", "templateDefaults") if not path or flow else ()
         if api == "argoproj.io" and isinstance(n.get("templates"), list):
             flow, skip = n, ("templateDefaults", "volumes", "metadata")
-            for i, t in enumerate(n["templates"]):
-                keys = t.keys() if isinstance(t, dict) else set()
-                calm |= bool(keys & ARGO_ELSEWHERE)
-                if what := [k for k in ("resource", "plugin") if k in keys]:
-                    gaps.append((place((*path, f"templates[{t.get('name', i)}]")), f"{what[0]} 模板创建的内容"))
-                elif not keys & ({"container", "script", "containerSet"} | ARGO_ELSEWHERE):
-                    gaps.append((place((*path, f"templates[{t.get('name', i) if keys else i}]")), NO_POD))
+            self.templates(n["templates"], path)
         elif flow and any(isinstance(n.get(k), dict) for k in ("container", "script", "containerSet")):
             pod, tags, more = _argo(flow, n)
-            add(place(path), pod, tags | own)
-            gaps.extend((place(path), why) for why in more)
+            self.add(_place(path), pod, tags | own)
+            self.gaps.extend((_place(path), why) for why in more)
             skip = IN_ARGO
         elif kind == "InferenceService" and len(path) == 2 and path[1] in ("predictor", "transformer", "explainer"):
-            return component(n, path)
+            return self.component(n, path)
         elif isinstance(n.get("containers"), list) and n["containers"]:
-            add(place(path), n, {**(labels or {}), **own})
+            self.add(_place(path), n, {**(labels or {}), **own})
             skip = IN_POD
         elif _on_host(n) or isinstance(n.get("initContainers"), list) or in_pod and (labels or n.keys() & POD_SETTINGS):
-            add(place(path), n, {**(labels or {}), **own}, True)
+            self.add(_place(path), n, {**(labels or {}), **own}, True)
             skip = IN_POD
         elif isinstance(n.get("image"), str) or isinstance(n.get("securityContext"), dict) and n["securityContext"].get("privileged"):  # a container that a controller adds, for example the autoscaler of Ray
-            add(place(path), {"containers": [{"name": path[-1] if path else kind, **n}]}, {}, True)
+            self.add(_place(path), {"containers": [{"name": path[-1] if path else kind, **n}]}, {}, True)
         for key, v in n.items():
             if key in skip:
                 continue
             key = str(key)
             if api == "argoproj.io" and key in ("templateRef", "workflowTemplateRef") and isinstance(v, dict):
-                calm = True
-                other(v, key, path, n if key == "workflowTemplateRef" else flow or {})
+                self.calm = True
+                self.other(v, key, path, n if key == "workflowTemplateRef" else flow or {})
                 continue
             sibling = (n.get("metadata") or {}).get("labels") if key == "spec" and (path or kind == "Pod") and isinstance(n.get("metadata") or {}, dict) else None
-            walk(v, (*path, key), sibling, flow, bool(re.search(r"^template$|(pod|job|leader|worker)Template$|GroupSpecs?$", key, re.I)) or bool(path) and path[-1].endswith("ReplicaSpecs"))
-        if expects and before == len(gaps) + whole:
-            gaps.append((place(path), NO_POD))
+            self.walk(v, (*path, key), sibling, flow, bool(re.search(r"^template$|(pod|job|leader|worker)Template$|GroupSpecs?$", key, re.I)) or bool(path) and path[-1].endswith("ReplicaSpecs"))
+        if expects and before == len(self.gaps) + self.whole:
+            self.gaps.append((_place(path), NO_POD))
 
-    walk(d)
-    if over:
-        return pods[:MOST], [("", f"Pod 超过 {MOST} 个，没有全部检查")], uses
-    if NO_PODS.fullmatch(f"{api}/{kind}"):
-        return [p for p in pods if not p.part], [], []
-    if not gaps and not calm and not whole:
-        gaps.append(("", NO_POD))
-    return pods, gaps, uses
+
+def pods_of(d: dict, libraries: frozenset | set = frozenset()) -> tuple[list[Pod], list[tuple[str, str]], list[tuple]]:
+    """(every pod in this manifest, (place, reason) for what a person has to look at, the libraries that it takes containers from).
+    It looks for the shape of a pod and not for a list of kinds: a new kind must not pass because nobody has added it."""
+    if RULES.fullmatch(group(d)):
+        return [], [], []
+    if group(d) == KUSTOMIZE:
+        return *_kustomization(d), []
+    s = _Search(d, libraries)
+    s.walk(d)
+    if s.over:
+        return s.pods[:MOST], [("", f"Pod 超过 {MOST} 个，没有全部检查")], s.uses
+    if NO_PODS.fullmatch(f"{s.api}/{s.kind}"):
+        return [p for p in s.pods if not p.part], [], []
+    if not s.gaps and not s.calm and not s.whole:
+        s.gaps.append(("", NO_POD))
+    return s.pods, s.gaps, s.uses

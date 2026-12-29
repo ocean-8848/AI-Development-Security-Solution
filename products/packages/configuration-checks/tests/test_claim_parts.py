@@ -2,7 +2,7 @@
 a field that is asked for and not stored, a rule that holds in one of two places. Every test here failed when one such part was taken out."""
 import pytest
 
-from configuration_checks import runtime_assessment
+from configuration_checks.agent_runtime import runtime_assessment
 
 QUIET = {"sockets": [], "credential_files": [], "env_secrets": [], "ssh_agent": False, "k8s_token": False, "caps": [], "uid": 1000, "container": False, "seccomp": "2",
          "home_writable_startup": [], "listeners": [], "network": {"metadata": False, "internet": False}}
@@ -19,7 +19,7 @@ def test_cld15_every_fact_of_the_probe_has_its_finding(fact, rule):
 
 
 def test_cld15_the_probe_measures_the_facts_itself(tmp_path):
-    from configuration_checks import environment_probe
+    from configuration_checks.agent_runtime import environment_probe
     root, home = tmp_path / "r", tmp_path / "h"
     (root / "proc/self").mkdir(parents=True), (root / "proc/net").mkdir()
     (root / "proc/self/status").write_text("CapEff:\t0000000000200000\nSeccomp:\t0\n")

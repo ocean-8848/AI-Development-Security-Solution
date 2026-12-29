@@ -9,7 +9,7 @@ SRC = c.sources()
 ARGS, FIELDS = "the names are keys of a table in the same module, the object holds the arguments of the command line", "the names are declared fields, the object is a record and not a module"
 UNREADABLE = {
     "inspection_runtime.cli_support importlib": "it loads the one module that the table of a tool names for the command; code_map counts every name in such a table as an import of the cli.py",
-    "configuration_checks.client_access.run getattr(a, k)": ARGS, "configuration_checks.managed_baseline.run getattr(a, c)": ARGS, "credential_management.credential_command.run getattr(a, k)": ARGS,
+    "configuration_checks.workstation.client_access.run getattr(a, k)": ARGS, "configuration_checks.workstation.managed_baseline.run getattr(a, c)": ARGS, "credential_management.credential_command.run getattr(a, k)": ARGS,
     "development_review.design_review.extract getattr(facts, f'{k}_quote')": FIELDS, "development_review.design_review.extract setattr(facts, f'{k}_quote')": FIELDS, "development_review.design_review.grading getattr(x, f'{k}_quote')": FIELDS,
     "security_policies.tool_call_policy._rules getattr(tp, k)": FIELDS, "security_policies.tool_call_policy.check_facts getattr(tp, k)": FIELDS, "incident_response.violation_cases.judge getattr(op, k)": FIELDS, "tool_gateway.shared_mcp_gateway.policy getattr(self, k)": FIELDS,
     "tool_gateway.call_gateway.import_old_state SQL": "the tables are in gate.db, the file of an older version; the names come from OLD_TABLES in the same module"}
@@ -84,7 +84,9 @@ def two(a: str, b: str = "", **more) -> dict:
     two("from . import b", "import builtins\nbuiltins.__import__('p.a')"),
     two("from . import b", "import sys\nsys.modules['p.a']"),
     two("from . import b", "from sys import modules\nmodules['p.a']"),
-    {"p": "", "p.a": "from q import b", "q": "", "q.b": "from p.a import x"}])
+    {"p": "", "p.a": "from q import b", "q": "", "q.b": "from p.a import x"},
+    {"p": "", "p.x": "", "p.x.a": "from ..y.b import f", "p.y": "", "p.y.b": "from p.x import a"},  # modules in folders of a package
+    {"p": "", "p.x": "", "p.x.a": "from p import cli", "p.cli": 'COMMANDS = {"c": ("x.a", "help")}'}])
 def test_a_cycle_is_found(src):
     assert len(c.cycles(c.imports(src))) == 1
 
@@ -165,6 +167,13 @@ def test_own_sql_and_plain_words_pass():
 @pytest.mark.parametrize("a", ["from .b import SCHEMA", "from .b import SCHEMA as S", "from . import b\nS = b.SCHEMA + 'x'", "from . import b\ndb(b.ALL)", "import p.b\np.b.SCHEMA"])
 def test_a_foreign_table_definition_is_found(a):
     assert len(c.foreign_schemas(two(a, TABLE + "\nALL = SCHEMA + ';'"))) == 1
+
+
+def test_a_module_in_a_folder_of_a_package_is_seen():
+    """configuration-checks keeps its modules in folders. Every rule has to look there too."""
+    assert "configuration_checks.deployment.deployment_boundary" in SRC and "configuration_checks.deployment.deployment_boundary" in c.imports(SRC)["configuration_checks.cli"]
+    src = {"p": "", "p.x": "", "p.y": "", "p.y.b": TABLE + "\ndef _f(): pass", "p.x.a": "from p.y.b import _f, SCHEMA\nfrom p.y import b\nc.execute('SELECT * FROM things')\ngetattr(b, name)"}
+    assert [len(find(src)) for find in (c.private_uses, c.foreign_sql, c.foreign_schemas, c.unreadable)] == [1, 1, 1, 1]
 
 
 def test_other_constants_pass():

@@ -5,7 +5,8 @@ import pytest
 
 from agent_assessment import external_agent_review
 from component_trust import artifact_registry
-from configuration_checks import gateway_configuration, runtime_assessment
+from configuration_checks.agent_runtime import runtime_assessment
+from configuration_checks.gateway import gateway_configuration
 from human_approval import reviewers
 from nonhuman_identity import offboarding
 from tool_testing.answers import approvals

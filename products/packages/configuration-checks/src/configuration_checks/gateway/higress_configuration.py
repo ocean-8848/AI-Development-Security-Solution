@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from inspection_runtime.finding_output import HIGH, LOW, MED, Found, line_of
-from .model_upstreams import upstream
+from configuration_checks.model_upstreams import upstream
 
 # Each trap was read in the Higress source (main, 2026-12): plugins/wasm-go/extensions/{ai-security-guard,ai-statistics,ext-auth,mcp-server},
 # plugins/wasm-go/pkg/mcp/server, plugins/wasm-cpp/common/route_rule_matcher.h and api/extensions/v1alpha1/wasmplugin.proto.

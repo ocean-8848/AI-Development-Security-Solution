@@ -23,7 +23,7 @@ import pytest
 import yaml
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from configuration_checks import gateway_configuration
+from configuration_checks.gateway import gateway_configuration
 from content_protection import gateway_guardrails
 from human_approval import reviewers
 from model_gateway import gateway_keys

@@ -103,17 +103,8 @@ def _files(c: Check, home: Path, project_dirs: list[Path]) -> None:
                 c.f.add("E003", HIGH, f"{client.name} 使用提供方的默认地址，没有指向网关", where, "", "CLD-42")
 
 
-def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, Path] | None = None, project_dirs: list[Path] = ()) -> Found:
-    c = Check(gateway)
-    c.pairs({k: v for k, v in (env or {}).items() if k in KEY_VARS | BASE_VARS}, "环境变量")
-    for rc in RC_FILES:
-        if (p := home / rc).is_file():
-            c.pairs(assignments(p.read_text("utf-8", "replace")), str(p))
-    plat = "darwin" if sys.platform == "darwin" else "linux"
-    managed = managed or {**{k: live_path(k, plat) for k in LIVE}, "codex_defaults": Path(CODEX_DEFAULTS)}
-    _files(c, home, project_dirs)
-
-    # Claude Code: the managed file wins over the user's. The user's file alone can be changed by the user.
+def _claude_code(c: Check, home: Path, managed: dict[str, Path]) -> None:
+    """Claude Code: the managed file wins over the user's. The user's file alone can be changed by the user."""
     if (home / ".claude").is_dir() or (home / ".claude.json").is_file():
         user = _json(home / ".claude" / "settings.json")
         c.pairs(user.get("env") or {}, str(home / ".claude/settings.json"))
@@ -134,7 +125,9 @@ def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, 
         elif not m.get("forceLoginOrgUUID"):
             c.f.add("E003", HIGH, "Claude Code 既没有指向网关，也没有锁定公司组织", str(managed["claude"]), "", "CLD-42")
 
-    # Codex: the provider in use and its base_url; a key saved by `codex login --api-key`.
+
+def _codex(c: Check, home: Path, managed: dict[str, Path]) -> None:
+    """Codex: the provider in use and its base_url; a key saved by `codex login --api-key`."""
     if (d := home / ".codex").is_dir():
         try:
             cfg = tomllib.loads((d / "config.toml").read_text("utf-8")) if (d / "config.toml").is_file() else {}
@@ -173,7 +166,9 @@ def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, 
         elif not fixed:
             c.f.add("E004", LOW, "Codex 的网关地址只写在用户配置中", str(d / "config.toml"), "", "CLD-42")
 
-    # Continue and aider: user configuration only.
+
+def _continue(c: Check, home: Path) -> None:
+    """Continue: user configuration only."""
     for p in (home / ".continue/config.json", home / ".continue/config.yaml"):
         if p.is_file():
             try:
@@ -192,6 +187,10 @@ def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, 
                     elif m.get("provider") not in (None, "ollama", "lmstudio"):
                         c.f.add("E003", HIGH, "Continue 的模型使用提供方的默认地址，没有指向网关", str(p), f"provider={m.get('provider')}", "CLD-42")
                     c.key("apiKey", str(m.get("apiKey") or ""), str(p))
+
+
+def _aider(c: Check, home: Path) -> None:
+    """aider: user configuration only."""
     if (p := home / ".aider.conf.yml").is_file():
         try:
             d = yaml.safe_load(p.read_text("utf-8")) or {}
@@ -206,6 +205,21 @@ def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, 
                 elif "key" in k:
                     for x in v if isinstance(v, list) else [v]:
                         c.key(k, str(x), str(p))
+
+
+def check(home: Path, gateway: str, env: dict | None = None, managed: dict[str, Path] | None = None, project_dirs: list[Path] = ()) -> Found:
+    c = Check(gateway)
+    c.pairs({k: v for k, v in (env or {}).items() if k in KEY_VARS | BASE_VARS}, "环境变量")
+    for rc in RC_FILES:
+        if (p := home / rc).is_file():
+            c.pairs(assignments(p.read_text("utf-8", "replace")), str(p))
+    plat = "darwin" if sys.platform == "darwin" else "linux"
+    managed = managed or {**{k: live_path(k, plat) for k in LIVE}, "codex_defaults": Path(CODEX_DEFAULTS)}
+    _files(c, home, project_dirs)
+    _claude_code(c, home, managed)
+    _codex(c, home, managed)
+    _continue(c, home)
+    _aider(c, home)
     return c.f
 
 
