@@ -1,33 +1,43 @@
 # 自研 model-gateway 的单主机部署。先复制 .env.example 为 .env 并填写。
+x-tools: &tools
+  build:
+    context: ../../..
+    dockerfile: deploy/operations/compose/Dockerfile
+    args:
+      TOOLS: model-gateway,credential-management,nonhuman-identity,reviewer-directory
+  image: ${MODEL_GATEWAY_IMAGE:-adss-model-gateway}
+  environment:
+    ADSS_HOME: /data
+    ADSS_LLM_BASE_URL: ${ADSS_LLM_BASE_URL:?写入 .env}
+    ADSS_LLM_MODELS: ${ADSS_LLM_MODELS:?写入 .env}
+  volumes:
+    - data:/data
+    - ./config:/config:ro
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1g
+  pids_limit: 256
 services:
   model-gateway:
-    build:
-      context: ../../..
-      dockerfile: deploy/operations/compose/Dockerfile
-      args:
-        TOOLS: model-gateway,credential-management,nonhuman-identity,reviewer-directory
-    image: ${MODEL_GATEWAY_IMAGE:-adss-model-gateway}
+    <<: *tools
     restart: unless-stopped
-    command: [model-gateway, serve, /config/model-gateway.yaml, --port, "8790"]
+    # 0.0.0.0 是容器内的地址，端口映射才能到达它。谁能访问由下面的 ports 决定
+    command: [model-gateway, serve, /config/model-gateway.yaml, --host, 0.0.0.0, --port, "8790"]
     ports: ["${MODEL_GATEWAY_BIND:-127.0.0.1}:8790:8790"]
-    environment:
-      ADSS_HOME: /data
-      ADSS_LLM_BASE_URL: ${ADSS_LLM_BASE_URL:?写入 .env}
-      ADSS_LLM_MODELS: ${ADSS_LLM_MODELS:?写入 .env}
-    volumes:
-      - data:/data
-      - ./config/model-gateway.yaml:/config/model-gateway.yaml:ro
-    read_only: true
-    tmpfs: ["/tmp:size=64m,mode=1777"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 1g
-    pids_limit: 256
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8790/healthz', timeout=5)"]
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8790), 5)"]
       interval: 15s
       timeout: 5s
       retries: 8
       start_period: 20s
+  admin:                       # 管理命令：docker compose run --rm admin <命令>
+    <<: *tools
+    restart: "no"
+    profiles: [admin]
+    stdin_open: true
+    tty: true
+    command: [model-gateway, --help]
 volumes:
   data:

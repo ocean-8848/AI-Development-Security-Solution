@@ -799,6 +799,7 @@ def arguments(p) -> None:
     s = p.add_subparsers(dest="action", required=True)
     x = s.add_parser("serve")
     x.add_argument("config", type=Path)
+    x.add_argument("--host", default="127.0.0.1", help="监听的地址。只在容器中写 0.0.0.0，再由容器的端口映射决定谁能访问")
     x.add_argument("--port", type=int, default=8791)
     s.add_parser("check", help="列出主备模型会一起失效的别名（MDL-14）").add_argument("config", type=Path)
     gateway_keys.arguments(s.add_parser("gateway-key", help="停用一个人的全部网关密钥，并核实"))
@@ -818,7 +819,7 @@ def arguments(p) -> None:
                 print(f"内容策略：{problem}", file=sys.stderr)
             served = app(cfg, a.port)
             conversation_sessions.keep_purging()
-            uvicorn.run(served, host="127.0.0.1", port=a.port, log_level="warning")
+            uvicorn.run(served, host=a.host, port=a.port, log_level="warning")
         elif a.action == "gateway-key":
             return gateway_keys.run(a)
         elif a.action == "check":
