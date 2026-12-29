@@ -191,6 +191,77 @@ def _safe_name(v) -> bool:
     return isinstance(v, str) and not v.startswith("_") and "__" not in v and not set(v.split(".")) & _BAD_ATTRS
 
 
+def _builds_string(n, tainted: set[str]) -> bool:
+    """True when an expression makes a string from pieces: a constant, joining, formatting, or a name set to one."""
+    from jinja2 import nodes
+    for x in [n, *n.find_all(nodes.Node)]:
+        if isinstance(x, nodes.Const) and isinstance(x.value, str) or isinstance(x, (nodes.Concat, nodes.Mod, nodes.Call)):
+            return True
+        if isinstance(x, nodes.Filter) and x.name in _STRING_FILTERS or isinstance(x, nodes.Name) and x.name in tainted:
+            return True
+        if isinstance(x, nodes.Getattr) and isinstance(x.node, nodes.Name) and f"{x.node.name}.{x.attr}" in tainted:
+            return True
+    return False
+
+
+def _set_names(target) -> list[str]:
+    """The names that an assignment or a loop sets."""
+    from jinja2 import nodes
+    if isinstance(target, nodes.Name):
+        return [target.name]
+    if isinstance(target, nodes.NSRef):
+        return [f"{target.name}.{target.attr}"]
+    return [x for t in getattr(target, "items", []) for x in _set_names(t)]
+
+
+def _built_names(tree) -> set[str]:
+    """Names set to built strings, to a fixed point: {% set u = '_' %}{% set k = u ~ u %}"""
+    from jinja2 import nodes
+    tainted: set[str] = set()
+    for _ in range(10):
+        before = len(tainted)
+        for n in tree.find_all((nodes.Assign, nodes.For, nodes.AssignBlock)):
+            value = n.iter if isinstance(n, nodes.For) else getattr(n, "node", None)
+            if isinstance(n, nodes.AssignBlock) or (value is not None and _builds_string(value, tainted)):
+                tainted.update(_set_names(n.target))
+        if len(tainted) == before:
+            break
+    return tainted
+
+
+def _filter_or_test_issue(n) -> str | None:
+    """A filter or a test that is not on the list, or a filter whose arguments lead to an attribute, a filter or a test that is not."""
+    from jinja2 import nodes
+    if n.dyn_args is not None or n.dyn_kwargs is not None:
+        return f"{n.name} 使用了 *args 或 **kwargs"
+    if isinstance(n, nodes.Test):
+        return f"测试 {n.name} 不在允许列表中" if n.name not in _SAFE_TESTS else None
+    if n.name not in _SAFE_FILTERS:
+        return f"|{n.name}"
+    if n.name in _ATTRIBUTE_FILTERS or n.name in ("select", "reject"):
+        # Every argument names an attribute, a filter or a test: only constants, checked one by one.
+        args = list(n.args) + [kw.value for kw in n.kwargs]
+        if any(not isinstance(a, nodes.Const) for a in args):
+            return f"|{n.name} 的参数不是常量"
+        if n.name == "map" and n.args:  # map('filter', ...): the first argument names a filter, whatever the keywords
+            first = n.args[0].value
+            if first not in _SAFE_FILTERS - _ATTRIBUTE_FILTERS or any(not _safe_name(a.value) for a in n.args[1:] if isinstance(a.value, str)):
+                return f"|map 调用了 {first!r}"
+        elif n.name in ("select", "reject") or (n.name in ("selectattr", "rejectattr") and len(n.args) > 1):
+            tests = n.args if n.name in ("select", "reject") else n.args[1:2]
+            if any(isinstance(t.value, str) and t.value not in _SAFE_TESTS for t in tests[:1]):
+                return f"|{n.name} 调用了不允许的测试"
+            if n.name in ("selectattr", "rejectattr") and not _safe_name(n.args[0].value):
+                return f"|{n.name} 的属性名不安全"
+        else:
+            if any(isinstance(a.value, str) and not _safe_name(a.value) for a in n.args[:1]):
+                return f"|{n.name} 的属性名不安全"
+        for kw in n.kwargs:
+            if kw.key == "attribute" and not _safe_name(kw.value.value):
+                return "attribute 参数不安全"
+    return None
+
+
 def _jinja_issue(text: str) -> str | None:
     """Walk the Jinja syntax tree. Subscripts and attribute names must be plain: no leading _, no key built from strings."""
     from jinja2 import Environment, TemplateSyntaxError, nodes
@@ -198,35 +269,7 @@ def _jinja_issue(text: str) -> str | None:
         tree = Environment(extensions=["jinja2.ext.loopcontrols"]).parse(_GENERATION_TAG.sub("", text))
     except (TemplateSyntaxError, RecursionError, MemoryError) as e:
         return f"模板无法解析：{type(e).__name__}"
-    tainted: set[str] = set()
-
-    def builds_string(n) -> bool:
-        """True when an expression makes a string from pieces: a constant, joining, formatting, or a name set to one."""
-        for x in [n, *n.find_all(nodes.Node)]:
-            if isinstance(x, nodes.Const) and isinstance(x.value, str) or isinstance(x, (nodes.Concat, nodes.Mod, nodes.Call)):
-                return True
-            if isinstance(x, nodes.Filter) and x.name in _STRING_FILTERS or isinstance(x, nodes.Name) and x.name in tainted:
-                return True
-            if isinstance(x, nodes.Getattr) and isinstance(x.node, nodes.Name) and f"{x.node.name}.{x.attr}" in tainted:
-                return True
-        return False
-
-    def names(target) -> list[str]:
-        if isinstance(target, nodes.Name):
-            return [target.name]
-        if isinstance(target, nodes.NSRef):
-            return [f"{target.name}.{target.attr}"]
-        return [x for t in getattr(target, "items", []) for x in names(t)]
-
-    # Names set to built strings, to a fixed point: {% set u = '_' %}{% set k = u ~ u %}
-    for _ in range(10):
-        before = len(tainted)
-        for n in tree.find_all((nodes.Assign, nodes.For, nodes.AssignBlock)):
-            value = n.iter if isinstance(n, nodes.For) else getattr(n, "node", None)
-            if isinstance(n, nodes.AssignBlock) or (value is not None and builds_string(value)):
-                tainted.update(names(n.target))
-        if len(tainted) == before:
-            break
+    tainted = _built_names(tree)
     for n in tree.find_all(nodes.Node):
         if isinstance(n, (nodes.Include, nodes.Import, nodes.FromImport, nodes.Extends)):
             return "模板加载其他模板"
@@ -237,7 +280,7 @@ def _jinja_issue(text: str) -> str | None:
             if isinstance(key, nodes.Const):
                 if isinstance(key.value, str) and (key.value.startswith("_") or key.value in _BAD_ATTRS):
                     return f"[{key.value!r}]"
-            elif builds_string(key):
+            elif _builds_string(key, tainted):
                 return "用拼出的字符串作下标"
         if isinstance(n, nodes.Const) and isinstance(n.value, str) and "__" in n.value:
             return "字符串含 __"
@@ -251,36 +294,8 @@ def _jinja_issue(text: str) -> str | None:
                     return f"调用了不允许的方法 .{n.node.attr}()"
             elif not isinstance(n.node, nodes.Name):
                 return "调用了表达式的结果"
-        if isinstance(n, (nodes.Filter, nodes.Test)):
-            if n.dyn_args is not None or n.dyn_kwargs is not None:
-                return f"{n.name} 使用了 *args 或 **kwargs"
-            if isinstance(n, nodes.Test):
-                if n.name not in _SAFE_TESTS:
-                    return f"测试 {n.name} 不在允许列表中"
-                continue
-            if n.name not in _SAFE_FILTERS:
-                return f"|{n.name}"
-            if n.name in _ATTRIBUTE_FILTERS or n.name in ("select", "reject"):
-                # Every argument names an attribute, a filter or a test: only constants, checked one by one.
-                args = list(n.args) + [kw.value for kw in n.kwargs]
-                if any(not isinstance(a, nodes.Const) for a in args):
-                    return f"|{n.name} 的参数不是常量"
-                if n.name == "map" and n.args:  # map('filter', ...): the first argument names a filter, whatever the keywords
-                    first = n.args[0].value
-                    if first not in _SAFE_FILTERS - _ATTRIBUTE_FILTERS or any(not _safe_name(a.value) for a in n.args[1:] if isinstance(a.value, str)):
-                        return f"|map 调用了 {first!r}"
-                elif n.name in ("select", "reject") or (n.name in ("selectattr", "rejectattr") and len(n.args) > 1):
-                    tests = n.args if n.name in ("select", "reject") else n.args[1:2]
-                    if any(isinstance(t.value, str) and t.value not in _SAFE_TESTS for t in tests[:1]):
-                        return f"|{n.name} 调用了不允许的测试"
-                    if n.name in ("selectattr", "rejectattr") and not _safe_name(n.args[0].value):
-                        return f"|{n.name} 的属性名不安全"
-                else:
-                    if any(isinstance(a.value, str) and not _safe_name(a.value) for a in n.args[:1]):
-                        return f"|{n.name} 的属性名不安全"
-                for kw in n.kwargs:
-                    if kw.key == "attribute" and not _safe_name(kw.value.value):
-                        return "attribute 参数不安全"
+        if isinstance(n, (nodes.Filter, nodes.Test)) and (issue := _filter_or_test_issue(n)):
+            return issue
     return None
 
 
