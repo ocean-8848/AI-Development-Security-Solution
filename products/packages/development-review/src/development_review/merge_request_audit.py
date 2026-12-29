@@ -9,6 +9,7 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -219,6 +220,38 @@ def _by_skill(skill: audit_skills.AuditSkill, std: dict, change: dict, hunks: di
     return _place(raw, hunks, source, left_out)
 
 
+@dataclass
+class _Audit:
+    """One audit on its way through the steps of audit(). Each step adds what it found, and _result() makes the report from it."""
+    repo: Path
+    std: dict
+    project: str
+    about: dict                      # what GitLab says about the merge request
+    skills: list[audit_skills.AuditSkill]
+    ai: bool
+    base: str                        # commits
+    head: str
+    use: list[str] = field(default_factory=list)         # models that were chosen
+    rows: list[dict] = field(default_factory=list)       # findings, from rules and from models
+    waived: list[dict] = field(default_factory=list)     # findings with a registered exception
+    refuted: list[dict] = field(default_factory=list)    # findings of a model that another one refuted
+    unsure: set[tuple] = field(default_factory=set)      # (rule, file, line) of a rule that cannot be sure, so a person decides
+    gaps: list[str] = field(default_factory=list)        # what was not done
+    left_out: list[str] = field(default_factory=list)    # notes of the report
+    cover: dict[str, str] = field(default_factory=dict)  # file -> how far the models read it, or why not
+    hunks: dict = field(default_factory=dict)            # file -> changes that a model may read
+    requirement: list[dict] = field(default_factory=list)
+    compared: bool = False                               # a model compared the change with the requirement
+    answered: list[str] = field(default_factory=list)    # models that read the change
+    state: str = "off"                                   # off, none, done, partial or failed
+    cause: str = "off"                                   # a key of CAUSES, or empty
+
+    @property
+    def sent(self) -> bool:
+        """Whether text of this change goes to a model at all."""
+        return bool(self.ai and self.use)
+
+
 def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, use: list[str] | None = None, llm=ask, ai: bool = True,
           online: bool = False, project: str = "", registered_only: bool = False, skills: list[audit_skills.AuditSkill] | None = None, about: dict | None = None) -> dict:
     """Works on a normal or a bare repository. The result is data for the report; it holds no secret.
@@ -226,130 +259,180 @@ def audit(repo: Path, base: str, head: str = "HEAD", std: dict | None = None, us
     if any(not r or r.startswith("-") for r in (base, head)):
         raise ValueError("提交范围无效")
     std, start = std or coding_rules.load(), time.time()
-    about, skills = about or {}, skills or []
     sha_of = lambda r: run_git(repo, "rev-parse", "--verify", f"{r}^{{commit}}").strip()
-    base_sha, head_sha = sha_of(base), sha_of(head)
-    diff = lambda n: run_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", f"--unified={n}", f"{base_sha}...{head_sha}")
+    x = _Audit(repo, std, project, about or {}, skills or [], ai, sha_of(base), sha_of(head))
+    diff = lambda n: run_git(repo, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", f"--unified={n}", f"{x.base}...{x.head}")
     zero = changed_lines.parse_diff(diff(0))
-    gaps, left_out, cover = [x for x in [coding_rules.notice(std)] if x], [], {}
+    x.gaps += [n for n in [coding_rules.notice(std)] if n]
 
     # 1. Rules: the same answer every time
-    fixed, _ = change_checks.check(repo, base_sha, head_sha, online=online)
+    _apply_rules(x, zero, online)
+    x.gaps += x.about.get("gaps", [])
+    if not online:
+        x.gaps.append("没有查询新增依赖是否真实存在")
+
+    # 2. Models: only what a person then decides
+    x.use = list(use or models()[:2])
+    if registered_only and (bad := [m for m in x.use if not assets().approved(m, "model") or assets().data_limit(assets().get(m)["card"]) < "L3"]):
+        raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}（AUD-01）")
+    _take_requirement(x)
+    _choose_files(x, _hunks(diff(30)), zero)
+    _run_models(x, llm)
+    _note_what_is_missing(x, empty=not zero)
+
+    finding_owners.assign(repo, x.base, project, str(x.about.get("author", "")), x.rows)
+    _decide_handling(x)
+    out = _result(x, start)
+    _keep(x, out)
+    if project:
+        coding_standard.record(std, project, x.base, _shown(repo, x.base, "AGENTS.md"))
+    result_outlet.publish(lambda: to_envelope(out), out["basis"])
+    return out
+
+
+def _apply_rules(x: _Audit, zero: dict, online: bool) -> None:
+    """The fixed checks and the rules of the company standard on the changed lines `zero`."""
+    std = x.std
+    fixed, _ = change_checks.check(x.repo, x.base, x.head, online=online)
     fixed = [f for f in fixed if f.rule != "R004"]  # who approves is a rule of the platform; it is not known here
     own = [f for path, d in zero.items() for f in coding_rules.check_lines(std, path, d["added"])]
     if any(r.get("needs") for r in std["rules"]):
-        there = set(run_git(repo, "ls-tree", "-r", "-z", "--name-only", head_sha).split("\0"))
+        there = set(run_git(x.repo, "ls-tree", "-r", "-z", "--name-only", x.head).split("\0"))
         own += [f for path, d in zero.items() if d["added"] and coding_rules.language(std, path)
-                for f in coding_rules.missing_calls(std, path, run_git(repo, "show", f"{head_sha}:{path}"), {n for n, _ in d["added"]}, lambda name: "" if name in there else None)]
-    unsure = {(f.rule, f.file, f.line) for f in own if f.engine == coding_rules.MISSING}  # the call can be in another file, so a person decides
+                for f in coding_rules.missing_calls(std, path, run_git(x.repo, "show", f"{x.head}:{path}"), {n for n, _ in d["added"]}, lambda name: "" if name in there else None)]
+    x.unsure = {(f.rule, f.file, f.line) for f in own if f.engine == coding_rules.MISSING}  # the call can be in another file, so a person decides
     at = {(f.file, f.line) for f in own if f.rule == "CS07"}
-    fixed = [f for f in fixed if not (f.rule == "R007" and (f.file, f.line) in at)] + own
-    rows, waived = [], []
-    for f in fixed:
-        x = {"source": "rule", "rule": f.rule, "severity": f.severity, "title": f.title, "file": f.file, "line": f.line,
-             "evidence": printable(redact_sensitive(f.evidence)[0], 200), "advice": coding_rules.fix(std, f.rule), "models": [], "review": ""}
-        (waived if coding_rules.excepted(std, f.rule, f.file, project) else rows).append(x)
-    gaps += about.get("gaps", [])
-    if not online:
-        gaps.append("没有查询新增依赖是否真实存在")
+    for f in [f for f in fixed if not (f.rule == "R007" and (f.file, f.line) in at)] + own:
+        row = {"source": "rule", "rule": f.rule, "severity": f.severity, "title": f.title, "file": f.file, "line": f.line,
+               "evidence": printable(redact_sensitive(f.evidence)[0], 200), "advice": coding_rules.fix(std, f.rule), "models": [], "review": ""}
+        (x.waived if coding_rules.excepted(std, f.rule, f.file, x.project) else x.rows).append(row)
 
-    # 2. Models: only what a person then decides
-    refuted, answered, use = [], [], list(use or models()[:2])
-    if registered_only and (bad := [m for m in use if not assets().approved(m, "model") or assets().data_limit(assets().get(m)["card"]) < "L3"]):
-        raise ValueError(f"模型没有获准处理源代码：{'、'.join(bad)}（AUD-01）")
-    requirement, compared = requirement_check.usable(about.get("requirement", [])), False
-    rows += requirement_check.steering(requirement)
-    if requirement and _restricted("\n".join(r["text"] for r in requirement), sent=bool(ai and use)):
-        requirement = []
-        gaps.append("需求含有 L4 内容，没有送给模型")
-    hunks = {}
-    for name, h in _hunks(diff(30)).items():
+
+def _take_requirement(x: _Audit) -> None:
+    """The text that the change was asked for with. It is a finding when it tries to steer the audit, and L4 content does not go to a model."""
+    x.requirement = requirement_check.usable(x.about.get("requirement", []))
+    x.rows += requirement_check.steering(x.requirement)
+    if x.requirement and _restricted("\n".join(r["text"] for r in x.requirement), sent=x.sent):
+        x.requirement = []
+        x.gaps.append("需求含有 L4 内容，没有送给模型")
+
+
+def _choose_files(x: _Audit, found: dict, zero: dict) -> None:
+    """Which changed files a model may read. For every other one, `cover` says why not."""
+    for name, h in found.items():
         if zero[name]["status"] == "D":
-            cover[name] = "已删除的文件，只用规则检查"
+            x.cover[name] = "已删除的文件，只用规则检查"
         elif not name.lower().endswith(CODE):
-            cover[name] = "不是支持的代码类型，只用规则检查"
+            x.cover[name] = "不是支持的代码类型，只用规则检查"
         elif not h:
-            cover[name] = "二进制或没有文字改动"
-        elif _restricted("\n".join(t for _, _, t in h), sent=bool(ai and use)):
-            cover[name] = f"{NOT_SENT}：含有 L4 内容"
+            x.cover[name] = "二进制或没有文字改动"
+        elif _restricted("\n".join(t for _, _, t in h), sent=x.sent):
+            x.cover[name] = f"{NOT_SENT}：含有 L4 内容"
         else:
-            hunks[name] = h
-    ai_state, cause = "off", "off"
-    if ai and hunks:
-        cause = ""
-        if not use:
-            gaps.append("没有设置模型（ADSS_LLM_BASE_URL 和 ADSS_LLM_MODELS），没有做模型审计")
-            ai_state, cause = "failed", "setup"
+            x.hunks[name] = h
+
+
+def _run_models(x: _Audit, llm) -> None:
+    """Let the models read, when there is something to read, and say how far they came: `state` and `cause`."""
+    if x.ai and x.hunks:
+        x.cause = ""
+        if not x.use:
+            x.gaps.append("没有设置模型（ADSS_LLM_BASE_URL 和 ADSS_LLM_MODELS），没有做模型审计")
+            x.state, x.cause = "failed", "setup"
         else:
-            before, llm = len(gaps), Patient(llm)
-            batches = _to_read(hunks, cover)
-            raw, models_in = _ask_all(task(std), batches, Vulns, use, llm, gaps, cover=cover)
-            found, refuted = _second_look(_place(_vulns(raw), hunks, "ai", left_out), hunks, models_in, llm)
-            answered = sorted(models_in)
-            cwe = {r["id"]: r.get("cwe") for r in std["rules"]}
-            known = {(x["file"], x["line"], cwe.get(x["rule"])) for x in rows}
-            rows += [x for x in found if (x["file"], x["line"], x["rule"]) not in known]  # the rule already reports it
-            for skill in skills:
-                more, no = _second_look(_by_skill(skill, std, {"project": project, "base": base_sha, "head": head_sha}, hunks, batches, use, llm, requirement, gaps, left_out), hunks, models_in, llm)
-                known = {(x["file"], x["line"], cwe.get(x["rule"], x["rule"])) for x in rows}
-                rows, refuted = rows + [x for x in more if (x["file"], x["line"], x["rule"]) not in known], refuted + no
-            if requirement:
-                raw, _ = _ask_all(requirement_check.DEVIATE, [requirement_check.question(requirement, b) for b in batches], requirement_check.Deviations, use, llm, gaps, "偏离分析 ")
-                more, dropped = requirement_check.place([(m, v) for m, r in raw for v in r.deviations], requirement, lambda file, quote: _locate(hunks.get(file, []), quote))
-                rows, compared = rows + more, bool(raw)
-                if dropped:
-                    left_out.append(f"{dropped} 条偏离分析的引文不在需求或改动中，已丢弃")
-            ai_state = "partial" if len(gaps) > before else "done"
-            if not answered:
-                ai_state = "failed"
-            if ai_state != "done":
-                # Only a model that does not answer a fixed question either is down. When it answers that one, the change made it fail
-                cause = "model" if llm.gave_up and not llm.late and not any(answers(llm.llm, m) for m in llm.gave_up) else "change"
-            if len(answered) < 2:
-                gaps.append("完成的模型少于两个，没有交叉验证")
-    elif ai:
-        ai_state, cause = "none", ""  # no code to read
-    if ai and (skipped := [n for n, why in cover.items() if why.startswith(NOT_SENT)]):  # else a very large change would be a way around the models
-        gaps.append(f"{len(skipped)} 个文件没有全部送给模型：{'、'.join(skipped[:20])}{'等，全部列在 report.json 的 files 中' if len(skipped) > 20 else ''}")
-        ai_state, cause = "failed" if ai_state == "failed" else "partial", "setup" if cause == "setup" else "change"
-    if ai_state in ("off", "failed"):
-        cover.update({n: "模型没有读，只用规则检查" for n in hunks if not cover.get(n, "").startswith((NOT_SENT, NOT_READ))})
+            _ask_models(x, Patient(llm))
+    elif x.ai:
+        x.state, x.cause = "none", ""  # no code to read
+    if x.ai and (skipped := [n for n, why in x.cover.items() if why.startswith(NOT_SENT)]):  # else a very large change would be a way around the models
+        x.gaps.append(f"{len(skipped)} 个文件没有全部送给模型：{'、'.join(skipped[:20])}{'等，全部列在 report.json 的 files 中' if len(skipped) > 20 else ''}")
+        x.state, x.cause = "failed" if x.state == "failed" else "partial", "setup" if x.cause == "setup" else "change"
+    if x.state in ("off", "failed"):
+        x.cover.update({n: "模型没有读，只用规则检查" for n in x.hunks if not x.cover.get(n, "").startswith((NOT_SENT, NOT_READ))})
 
-    if not zero:  # a merge request can be empty, for example after a revert. The service answers it, and says that it read nothing
-        left_out.append(NOTHING)
 
-    if skills and ai_state in ("off", "failed"):
-        gaps.append(f"审计 Skill 没有运行：{'、'.join(s.name for s in skills)}")
-    if not compared:  # before the conclusion is read, a person must know that nobody compared the change with what was asked for
-        left_out.append(requirement_check.NONE if not requirement else "未做偏离分析：没有用模型" if not ai else "未做偏离分析：没有要核对的代码" if not hunks else "未做偏离分析：模型没有回答")
-    finding_owners.assign(repo, base_sha, project, str(about.get("author", "")), rows)
+def _ask_models(x: _Audit, llm: Patient) -> None:
+    """The questions to the models: vulnerabilities, then each Skill, then what differs from the requirement."""
+    before = len(x.gaps)
+    batches = _to_read(x.hunks, x.cover)
+    raw, models_in = _ask_all(task(x.std), batches, Vulns, x.use, llm, x.gaps, cover=x.cover)
+    found, x.refuted = _second_look(_place(_vulns(raw), x.hunks, "ai", x.left_out), x.hunks, models_in, llm)
+    x.answered = sorted(models_in)
+    cwe = {r["id"]: r.get("cwe") for r in x.std["rules"]}
+    known = {(r["file"], r["line"], cwe.get(r["rule"])) for r in x.rows}
+    x.rows += [r for r in found if (r["file"], r["line"], r["rule"]) not in known]  # the rule already reports it
+    for skill in x.skills:
+        change = {"project": x.project, "base": x.base, "head": x.head}
+        more, no = _second_look(_by_skill(skill, x.std, change, x.hunks, batches, x.use, llm, x.requirement, x.gaps, x.left_out), x.hunks, models_in, llm)
+        known = {(r["file"], r["line"], cwe.get(r["rule"], r["rule"])) for r in x.rows}
+        x.rows, x.refuted = x.rows + [r for r in more if (r["file"], r["line"], r["rule"]) not in known], x.refuted + no
+    if x.requirement:
+        _compare_with_requirement(x, batches, llm)
+    x.state = "partial" if len(x.gaps) > before else "done"
+    if not x.answered:
+        x.state = "failed"
+    if x.state != "done":
+        # Only a model that does not answer a fixed question either is down. When it answers that one, the change made it fail
+        x.cause = "model" if llm.gave_up and not llm.late and not any(answers(llm.llm, m) for m in llm.gave_up) else "change"
+    if len(x.answered) < 2:
+        x.gaps.append("完成的模型少于两个，没有交叉验证")
+
+
+def _compare_with_requirement(x: _Audit, batches: list[str], llm: Patient) -> None:
+    raw, _ = _ask_all(requirement_check.DEVIATE, [requirement_check.question(x.requirement, b) for b in batches], requirement_check.Deviations, x.use, llm, x.gaps, "偏离分析 ")
+    more, dropped = requirement_check.place([(m, v) for m, r in raw for v in r.deviations], x.requirement, lambda file, quote: _locate(x.hunks.get(file, []), quote))
+    x.rows, x.compared = x.rows + more, bool(raw)
+    if dropped:
+        x.left_out.append(f"{dropped} 条偏离分析的引文不在需求或改动中，已丢弃")
+
+
+def _note_what_is_missing(x: _Audit, empty: bool) -> None:
+    """What the reader of the report must know before the conclusion: what nobody read, ran or compared."""
+    if empty:  # a merge request can be empty, for example after a revert. The service answers it, and says that it read nothing
+        x.left_out.append(NOTHING)
+    if x.skills and x.state in ("off", "failed"):
+        x.gaps.append(f"审计 Skill 没有运行：{'、'.join(s.name for s in x.skills)}")
+    if not x.compared:  # before the conclusion is read, a person must know that nobody compared the change with what was asked for
+        x.left_out.append(requirement_check.NONE if not x.requirement else "未做偏离分析：没有用模型" if not x.ai else "未做偏离分析：没有要核对的代码" if not x.hunks else "未做偏离分析：模型没有回答")
+
+
+def _decide_handling(x: _Audit) -> None:
+    """Number each finding and say what it does to the merge request: block, person or note. The worst come first."""
     seen: dict[str, int] = {}
-    for x in rows:
-        key = f"{x['rule']}|{x['file']}|{re.sub(r'[ \t]+', ' ', x['evidence'])}"
+    for r in x.rows:
+        key = f"{r['rule']}|{r['file']}|{re.sub(r'[ \t]+', ' ', r['evidence'])}"
         seen[key] = seen.get(key, 0) + 1
-        x["id"] = sha(f"{key}|{seen[key]}")[:20]  # no line number: the finding keeps its number when lines above it change
-        x["handling"] = ("block" if x["source"] == "rule" and x["severity"] >= HIGH and (x["rule"] not in PERSON) and (x["rule"], x["file"], x["line"]) not in unsure and (x["rule"] != "R008" or x["severity"] == CRIT)
-                         else "person" if x["severity"] >= HIGH else "note")
-    rows.sort(key=lambda x: (["block", "person", "note"].index(x["handling"]), -x["severity"], x["file"], x["line"]))
-    dropped = finding_objections.accepted(project, int(about.get("mr") or 0))
-    for x in rows:
-        if x["id"] in dropped and x["handling"] != "note":
-            x["handling"], x["advice"] = "note", f"安全团队接受了异议 {dropped[x['id']]}。{x['advice']}"
-    has = {x["handling"] for x in rows}
-    conclusion = "blocked" if "block" in has else "needs_person" if "person" in has else "rules_only" if ai_state == "off" else "incomplete" if ai_state in ("failed", "partial") else "no_finding"
+        r["id"] = sha(f"{key}|{seen[key]}")[:20]  # no line number: the finding keeps its number when lines above it change
+        r["handling"] = ("block" if r["source"] == "rule" and r["severity"] >= HIGH and (r["rule"] not in PERSON) and (r["rule"], r["file"], r["line"]) not in x.unsure and (r["rule"] != "R008" or r["severity"] == CRIT)
+                         else "person" if r["severity"] >= HIGH else "note")
+    x.rows.sort(key=lambda r: (["block", "person", "note"].index(r["handling"]), -r["severity"], r["file"], r["line"]))
+    dropped = finding_objections.accepted(x.project, int(x.about.get("mr") or 0))
+    for r in x.rows:
+        if r["id"] in dropped and r["handling"] != "note":
+            r["handling"], r["advice"] = "note", f"安全团队接受了异议 {dropped[r['id']]}。{r['advice']}"
+
+
+def _conclusion(x: _Audit) -> str:
+    has = {r["handling"] for r in x.rows}
+    return "blocked" if "block" in has else "needs_person" if "person" in has else "rules_only" if x.state == "off" else "incomplete" if x.state in ("failed", "partial") else "no_finding"
+
+
+def _result(x: _Audit, start: float) -> dict:
+    """The data of the report."""
+    std, about, requirement = x.std, x.about, x.requirement
     look = lambda h: sha(canonical([[m, t] for m, _, t in h if m != "@"]))[:20]
-    out = {"id": new_id("MRA"), "project": project, "mr": int(about.get("mr") or 0), "link": str(about.get("link", "")), "author": str(about.get("author", "")), "base": base_sha, "head": head_sha, "conclusion": conclusion, "standard": str(std["version"]), "standard_source": {k: std["source"][k] for k in ("origin", "version", "owner", "sha256")}, "prompt": PROMPT_VERSION,
-           "models": answered, "ai": ai_state, "cause": cause, "skills": [{"name": s.name, "sha256": s.sha256, "kind": "program" if s.program else "text"} for s in skills], "requirement": [r["source"] for r in requirement] if compared else [],
-           "basis": {n: look(h) for n, h in hunks.items()} | ({requirement_check.PLACE: sha(canonical(requirement))[:20]} if requirement else {}), "files": cover, "gaps": list(dict.fromkeys(gaps)), "notes": left_out, "waived": len(waived), "seconds": round(time.time() - start, 1),
-           "findings": [{**x, "severity": x["severity"].name} for x in rows], "refuted": [{**x, "severity": x["severity"].name} for x in refuted]}
+    return {"id": new_id("MRA"), "project": x.project, "mr": int(about.get("mr") or 0), "link": str(about.get("link", "")), "author": str(about.get("author", "")), "base": x.base, "head": x.head, "conclusion": _conclusion(x), "standard": str(std["version"]), "standard_source": {k: std["source"][k] for k in ("origin", "version", "owner", "sha256")}, "prompt": PROMPT_VERSION,
+            "models": x.answered, "ai": x.state, "cause": x.cause, "skills": [{"name": s.name, "sha256": s.sha256, "kind": "program" if s.program else "text"} for s in x.skills], "requirement": [r["source"] for r in requirement] if x.compared else [],
+            "basis": {n: look(h) for n, h in x.hunks.items()} | ({requirement_check.PLACE: sha(canonical(requirement))[:20]} if requirement else {}), "files": x.cover, "gaps": list(dict.fromkeys(x.gaps)), "notes": x.left_out, "waived": len(x.waived), "seconds": round(time.time() - start, 1),
+            "findings": [{**r, "severity": r["severity"].name} for r in x.rows], "refuted": [{**r, "severity": r["severity"].name} for r in x.refuted]}
+
+
+def _keep(x: _Audit, out: dict) -> None:
+    """Store the report, and write the audit into the log."""
+    source = x.std["source"]
     with db(SCHEMA) as c:
-        c.execute("INSERT INTO mr_audits VALUES(?,?,?,?,?,?,?)", (out["id"], project, base_sha, head_sha, conclusion, canonical(out), time.time()))
-    emit("mr_audit", "mraudit", id=out["id"], project=project, mr=out["mr"], head=head_sha, conclusion=conclusion, standard=std["source"]["version"], origin=std["source"]["origin"], models=answered, prompt=PROMPT_VERSION, files=len(cover),
-         findings=len(rows), refuted=len(refuted), rules=sorted({x["rule"] for x in rows}), gaps=len(gaps), unfinished=ai and unfinished(out), cause=cause)  # a check with rules only on the computer of a developer is no alert
-    if project:
-        coding_standard.record(std, project, base_sha, _shown(repo, base_sha, "AGENTS.md"))
-    result_outlet.publish(lambda: to_envelope(out), out["basis"])
-    return out
+        c.execute("INSERT INTO mr_audits VALUES(?,?,?,?,?,?,?)", (out["id"], x.project, x.base, x.head, out["conclusion"], canonical(out), time.time()))
+    emit("mr_audit", "mraudit", id=out["id"], project=x.project, mr=out["mr"], head=x.head, conclusion=out["conclusion"], standard=source["version"], origin=source["origin"], models=x.answered, prompt=PROMPT_VERSION, files=len(x.cover),
+         findings=len(x.rows), refuted=len(x.refuted), rules=sorted({r["rule"] for r in x.rows}), gaps=len(x.gaps), unfinished=x.ai and unfinished(out), cause=x.cause)  # a check with rules only on the computer of a developer is no alert
 
 
 def _shown(repo: Path, commit: str, name: str) -> str | None:

@@ -128,8 +128,8 @@ def _purge(a) -> None:
         print(f"没有读完 {'、'.join(unread)} 在 Vault 中的值，泄露的可能是没有列出的值")
 
 
-def arguments(p) -> None:
-    s = p.add_subparsers(dest="action", required=True)
+def _entry_arguments(s) -> None:
+    """The value of a credential: write it, stop it, take the old one back."""
     x = s.add_parser("put", help="保存或轮换。值从终端或标准输入读取，不作为参数")
     x.add_argument("name")
     x.add_argument("--agent", action="append", required=True)
@@ -145,77 +145,97 @@ def arguments(p) -> None:
     x.add_argument("--reason", required=True)
     x = s.add_parser("rollback", help="新值不可用时恢复旧值")
     x.add_argument("name"), reviewers.by_option(x)
+
+
+def _end_arguments(s) -> None:
+    """Old values that the provider still accepts, and the end of a customer."""
     s.add_parser("pending-revocations", help="等待在提供方吊销的旧值")
     x = s.add_parser("confirm-revocation", help="确认旧值已在提供方吊销")
     x.add_argument("id", help="pending-revocations 中的编号，或已停用条目的名称"), reviewers.by_option(x)
     x = s.add_parser("purge-tenant", help="删除一个客户的全部密钥")
     x.add_argument("tenant"), reviewers.by_option(x)
+
+
+def _scan_arguments(s) -> None:
+    """What is overdue, and secrets in files."""
     s.add_parser("overdue")
     x = s.add_parser("scan")
     x.add_argument("path", type=Path)
     x.add_argument("--history", action="store_true", help="同时扫描 Git 历史")
     x.add_argument("--baseline", type=Path, help="已处理发现的指纹文件")
     x.add_argument("--write-baseline", action="store_true")
+
+
+def _scan(a) -> int:
+    skipped = []
+    found = credential_vault.scan_tree(existing(a.path), skipped) + (credential_vault.scan_history(a.path) if a.history else [])
+    known = set(json.loads(a.baseline.read_text())) if a.baseline and a.baseline.exists() else set()
+    if a.write_baseline and a.baseline:
+        a.baseline.write_text(json.dumps(sorted(known | {fp for _, fp in found}), indent=1))
+        print(f"基线已写入 {len(found)} 条")
+        return 0
+    new = [(f, fp) for f, fp in found if fp not in known]
+    for f, fp in new:
+        print(f"[{f.severity.name}] {f.rule}  {f.file}:{f.line}  {f.evidence}  指纹 {fp}")
+    if not found and not a.history and not credential_vault.anything_in(a.path):
+        print("没有内容可检查，不表示没有密钥：这个路径下没有文件，或文件都是空的。核对路径")
+        return 0
+    print(f"发现 {len(new)} 处" + (f"，基线忽略 {len(found) - len(new)} 处" if known else ""))
+    if skipped:
+        print(f"没有扫描 {len(skipped)} 个文件（大于 2 MB、二进制或无法读取），例如 {'、'.join(map(printable, skipped[:3]))}")
+    emit("secret_scan", "secrets", found=len(new), skipped=len(skipped), history=a.history)
+    return 2 if new else 0
+
+
+def arguments(p) -> None:
+    s = p.add_subparsers(dest="action", required=True)
+    _entry_arguments(s)
+    _end_arguments(s)
+    _scan_arguments(s)
     application_key_audit.add_actions(s)
     _link_arguments(s)
     _place_arguments(s)
-
-    def run(a) -> int:
-        if a.action in application_key_audit.ACTIONS:
-            return application_key_audit.ACTIONS[a.action](a)
-        if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant", "link-external", "revoke-at-provider", "add-place", "confirm-place", "remove-place"):
-            reviewers.login_as(a.by)
-        if a.action == "put":
-            credential_vault.put(a.name, getpass.getpass("密钥的值：") if sys.stdin.isatty() else sys.stdin.read().strip(), a.agent, a.max_age, a.tenant, a.grace * 3600,
-                **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})
-        elif a.action == "link-external":
-            v = credential_vault.link_external(a.name, a.path, a.field, a.agent, a.mount, a.max_age, a.tenant, **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})
-            print(f"已登记 {a.name}，外部 Vault 中的版本 {v}")
-        elif a.action == "check-external":
-            return _check_external()
-        elif a.action == "disable":
-            _disable(a)
-        elif a.action == "rollback":
-            credential_vault.rollback(a.name)
-            print("已恢复旧值。失败的新值仍要在提供方吊销")
-        elif a.action == "pending-revocations":
-            return _pending()
-        elif a.action == "revoke-at-provider":
-            return _revoke(a)
-        elif a.action == "places":
-            return _places(a)
-        elif a.action == "add-place":
-            return _add_place(a)
-        elif a.action == "confirm-place":
-            credential_vault.confirm_place(a.id)
-        elif a.action == "remove-place":
-            credential_vault.remove_place(a.id)
-        elif a.action == "confirm-revocation":
-            credential_vault.confirm_revoked(a.id)
-            print("已按你的确认记为吊销。工具没有核对。值在外部 Vault 中时，Vault 中现在和以前的每个值都要在提供方吊销")
-        elif a.action == "purge-tenant":
-            _purge(a)
-        elif a.action == "overdue":
-            for r in credential_vault.overdue():
-                print(f"{r['name']}  {(time.time() - r['rotated']) / 86400:.0f} 天未轮换")
-        else:
-            skipped = []
-            found = credential_vault.scan_tree(existing(a.path), skipped) + (credential_vault.scan_history(a.path) if a.history else [])
-            known = set(json.loads(a.baseline.read_text())) if a.baseline and a.baseline.exists() else set()
-            if a.write_baseline and a.baseline:
-                a.baseline.write_text(json.dumps(sorted(known | {fp for _, fp in found}), indent=1))
-                print(f"基线已写入 {len(found)} 条")
-                return 0
-            new = [(f, fp) for f, fp in found if fp not in known]
-            for f, fp in new:
-                print(f"[{f.severity.name}] {f.rule}  {f.file}:{f.line}  {f.evidence}  指纹 {fp}")
-            if not found and not a.history and not credential_vault.anything_in(a.path):
-                print("没有内容可检查，不表示没有密钥：这个路径下没有文件，或文件都是空的。核对路径")
-                return 0
-            print(f"发现 {len(new)} 处" + (f"，基线忽略 {len(found) - len(new)} 处" if known else ""))
-            if skipped:
-                print(f"没有扫描 {len(skipped)} 个文件（大于 2 MB、二进制或无法读取），例如 {'、'.join(map(printable, skipped[:3]))}")
-            emit("secret_scan", "secrets", found=len(new), skipped=len(skipped), history=a.history)
-            return 2 if new else 0
-        return 0
     p.set_defaults(fn=run)
+
+
+def run(a) -> int:
+    if a.action in application_key_audit.ACTIONS:
+        return application_key_audit.ACTIONS[a.action](a)
+    if a.action in ("put", "rollback", "confirm-revocation", "purge-tenant", "link-external", "revoke-at-provider", "add-place", "confirm-place", "remove-place"):
+        reviewers.login_as(a.by)
+    if a.action == "put":
+        credential_vault.put(a.name, getpass.getpass("密钥的值：") if sys.stdin.isatty() else sys.stdin.read().strip(), a.agent, a.max_age, a.tenant, a.grace * 3600,
+            **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})
+    elif a.action == "link-external":
+        v = credential_vault.link_external(a.name, a.path, a.field, a.agent, a.mount, a.max_age, a.tenant, **{k: getattr(a, k) for k in credential_vault.META if getattr(a, k)})
+        print(f"已登记 {a.name}，外部 Vault 中的版本 {v}")
+    elif a.action == "check-external":
+        return _check_external()
+    elif a.action == "disable":
+        _disable(a)
+    elif a.action == "rollback":
+        credential_vault.rollback(a.name)
+        print("已恢复旧值。失败的新值仍要在提供方吊销")
+    elif a.action == "pending-revocations":
+        return _pending()
+    elif a.action == "revoke-at-provider":
+        return _revoke(a)
+    elif a.action == "places":
+        return _places(a)
+    elif a.action == "add-place":
+        return _add_place(a)
+    elif a.action == "confirm-place":
+        credential_vault.confirm_place(a.id)
+    elif a.action == "remove-place":
+        credential_vault.remove_place(a.id)
+    elif a.action == "confirm-revocation":
+        credential_vault.confirm_revoked(a.id)
+        print("已按你的确认记为吊销。工具没有核对。值在外部 Vault 中时，Vault 中现在和以前的每个值都要在提供方吊销")
+    elif a.action == "purge-tenant":
+        _purge(a)
+    elif a.action == "overdue":
+        for r in credential_vault.overdue():
+            print(f"{r['name']}  {(time.time() - r['rotated']) / 86400:.0f} 天未轮换")
+    else:
+        return _scan(a)
+    return 0

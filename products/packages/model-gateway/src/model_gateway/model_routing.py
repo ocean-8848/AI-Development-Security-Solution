@@ -198,113 +198,134 @@ class Pseudonyms:
         return _PLACEHOLDER.sub(lambda m: self.back.get(m[0], m[0]), text) if self.back else text
 
 
-def _inspect(messages: list, caller: dict, extra: dict | None = None,
-             pseudo: Pseudonyms | None = None) -> tuple[list, dict, str, str, list[dict]]:
-    """Return (redacted messages, redacted pass-through fields, level before, level after, hits).
+class _Inspection:
+    """The checks of one request, and what they found so far: the data level before and after the replacement, and the hits.
+    With `pseudo`, personal data is replaced by placeholders, not removed."""
 
-    Every string that reaches the model is checked: message text, text parts, names, tool call ids and arguments,
-    and the pass-through fields (tools, response_format, stop). Text split over parts or messages is joined and checked again.
-    With `pseudo`, personal data is replaced by placeholders, not removed.
-    """
-    out, before, after, hits = [], "L1", "L1", []
+    def __init__(self, caller: dict, pseudo: Pseudonyms | None):
+        self.caller, self.pseudo = caller, pseudo
+        self.before, self.after, self.hits = "L1", "L1", []
 
-    def one(text: str, role: str) -> str:
-        nonlocal before, after
-        if pseudo is not None:
-            before = max(before, protection().classify(text).level)
-            text = pseudo.replace(text)
+    def one(self, text: str, role: str) -> str:
+        """Check one string. Returns what may go to the model in its place."""
+        if self.pseudo is not None:
+            self.before = max(self.before, protection().classify(text).level)
+            text = self.pseudo.replace(text)
         r = protection().classify(text)
-        before, after = max(before, r.level), max(after, r.clean_level)
-        hits.extend(r.hits)
+        self.before, self.after = max(self.before, r.level), max(self.after, r.clean_level)
+        self.hits.extend(r.hits)
         # Tool results and retrieved content are data. An instruction in them has no good reason.
         g = content_inspection.check(r.clean, "input")
         inj = [h for h in g.hits if h["type"] == "injection"]
-        hits.extend({k: h[k] for k in ("type", "name")} | {"role": role} for h in inj)
-        if g.action == "block" and (role == "tool" or caller.get("injection") == "block"):
+        self.hits.extend({k: h[k] for k in ("type", "name")} | {"role": role} for h in inj)
+        if g.action == "block" and (role == "tool" or self.caller.get("injection") == "block"):
             if role != "tool":
                 raise Refused(400, "检测到提示注入")
             return g.text
         return r.clean
 
-    def joined(parts: list[str], role: str, injection: bool = True) -> str | None:
+    def joined(self, parts: list[str], role: str, injection: bool = True) -> str | None:
         """Check text that was split. Returns the block text when the joined text is an injection in data, else None."""
-        nonlocal before, after
         for glue in ("", " "):
             text = glue.join(parts)
             if redact_sensitive(text)[1]:  # a secret that only appears when the pieces are joined cannot be redacted piece by piece
                 raise Refused(400, "分片之间含有敏感数据，无法逐片脱敏")
             r = protection().classify(text)
-            before, after = max(before, r.level), max(after, r.clean_level)
+            self.before, self.after = max(self.before, r.level), max(self.after, r.clean_level)
             if not injection:
                 continue
             g = content_inspection.check(text, "input")
             if g.action == "block":
-                hits.extend({"type": "injection", "name": h["name"], "role": role, "split": True} for h in g.hits if h["type"] == "injection")
+                self.hits.extend({"type": "injection", "name": h["name"], "role": role, "split": True} for h in g.hits if h["type"] == "injection")
                 if role == "tool":
                     return g.text
-                if caller.get("injection") == "block":
+                if self.caller.get("injection") == "block":
                     raise Refused(400, "检测到拆分的提示注入")
         return None
 
-    for m in messages:
+    def message(self, m) -> dict:
+        """One message with only the fields that the model gets, each of them checked."""
         if not isinstance(m, dict) or m.get("role") not in ("system", "developer", "user", "assistant", "tool"):
             raise Refused(400, "消息格式无效")
         role = m["role"]
         m = {k: m[k] for k in ("role", "content", "tool_calls", "tool_call_id", "name") if k in m}
         c = m.get("content")
         if isinstance(c, str):
-            m["content"] = one(c, role)
+            m["content"] = self.one(c, role)
         elif isinstance(c, list):
-            parts = []
-            for p in c:
-                if not isinstance(p, dict):
-                    raise Refused(400, "消息格式无效")
-                if p.get("type") == "text":
-                    if not isinstance(p.get("text"), str):
-                        raise Refused(400, "消息格式无效")
-                    parts.append({"type": "text", "text": one(p["text"], role)})
-                elif caller.get("images"):
-                    parts.append(walk(p, lambda t: one(t, role)))
-                else:
-                    raise Refused(400, "图片和文件无法检查，这个调用方没有获准发送")
-            texts = [p["text"] for p in parts if p.get("type") == "text"]
-            if len(texts) > 1 and (blocked := joined(texts, role)):
-                parts = [{"type": "text", "text": blocked}]
-            m["content"] = parts
+            m["content"] = self.content_parts(c, role)
         elif c is not None:
             raise Refused(400, "消息格式无效")
         for k in ("name", "tool_call_id"):
             if k in m:
                 if not isinstance(m[k], str):
                     raise Refused(400, "消息格式无效")
-                m[k] = one(m[k], role)
+                m[k] = self.one(m[k], role)
         if m.get("tool_calls"):
             if not isinstance(m["tool_calls"], list):
                 raise Refused(400, "消息格式无效")
-            m["tool_calls"] = walk(m["tool_calls"], lambda t: one(t, "assistant"))
-        out.append(m)
-    sent = walk(extra or {}, lambda t: one(t, "tools"))
-    fields = values(sent)
-    extra_texts = [v for _, v in fields]
-    if len(extra_texts) > 1:  # tool descriptions and other fields: a secret or an instruction split over them
-        joined(extra_texts, "tools")
-    by_name: dict[str, list[str]] = {}
-    for k, v in fields:
-        by_name.setdefault(k, []).append(v)
-    for same in by_name.values():  # the same field of several tools, with other fields in between
-        if 1 < len(same) < len(extra_texts):
-            joined(same, "tools")
-    # Across messages: a secret or an instruction split over several messages, or over messages and tool descriptions.
-    texts = [t for m in out for t in texts_of(m.get("content"))]
-    if len(texts) + len(extra_texts) > 1:
-        joined(texts + extra_texts, "request", injection=False)
-    own = [t for m in out if m["role"] != "tool" for t in texts_of(m.get("content"))]
-    if len(own) > 1 and caller.get("injection") == "block":
-        joined(own, "user")  # refuses an instruction split over the caller's own messages
-    tool_texts = [t for m in out if m["role"] == "tool" for t in texts_of(m.get("content"))]
-    if len(tool_texts) > 1 and (blocked := joined(tool_texts, "tool")):
-        out = [m | {"content": blocked} if m["role"] == "tool" else m for m in out]
-    return out, sent, before, after, hits
+            m["tool_calls"] = walk(m["tool_calls"], lambda t: self.one(t, "assistant"))
+        return m
+
+    def content_parts(self, content: list, role: str) -> list[dict]:
+        """The parts of one message, each alone and then the text of all of them together."""
+        parts = []
+        for p in content:
+            if not isinstance(p, dict):
+                raise Refused(400, "消息格式无效")
+            if p.get("type") == "text":
+                if not isinstance(p.get("text"), str):
+                    raise Refused(400, "消息格式无效")
+                parts.append({"type": "text", "text": self.one(p["text"], role)})
+            elif self.caller.get("images"):
+                parts.append(walk(p, lambda t: self.one(t, role)))
+            else:
+                raise Refused(400, "图片和文件无法检查，这个调用方没有获准发送")
+        texts = [p["text"] for p in parts if p.get("type") == "text"]
+        if len(texts) > 1 and (blocked := self.joined(texts, role)):
+            parts = [{"type": "text", "text": blocked}]
+        return parts
+
+    def across_fields(self, sent: dict) -> list[str]:
+        """Tool descriptions and other fields: a secret or an instruction split over them. Returns their texts."""
+        fields = values(sent)
+        texts = [v for _, v in fields]
+        if len(texts) > 1:
+            self.joined(texts, "tools")
+        by_name: dict[str, list[str]] = {}
+        for k, v in fields:
+            by_name.setdefault(k, []).append(v)
+        for same in by_name.values():  # the same field of several tools, with other fields in between
+            if 1 < len(same) < len(texts):
+                self.joined(same, "tools")
+        return texts
+
+    def across_messages(self, out: list[dict], extra_texts: list[str]) -> list[dict]:
+        """A secret or an instruction split over several messages, or over messages and tool descriptions. Returns the messages that may be sent."""
+        texts = [t for m in out for t in texts_of(m.get("content"))]
+        if len(texts) + len(extra_texts) > 1:
+            self.joined(texts + extra_texts, "request", injection=False)
+        own = [t for m in out if m["role"] != "tool" for t in texts_of(m.get("content"))]
+        if len(own) > 1 and self.caller.get("injection") == "block":
+            self.joined(own, "user")  # refuses an instruction split over the caller's own messages
+        tool_texts = [t for m in out if m["role"] == "tool" for t in texts_of(m.get("content"))]
+        if len(tool_texts) > 1 and (blocked := self.joined(tool_texts, "tool")):
+            out = [m | {"content": blocked} if m["role"] == "tool" else m for m in out]
+        return out
+
+
+def _inspect(messages: list, caller: dict, extra: dict | None = None,
+             pseudo: Pseudonyms | None = None) -> tuple[list, dict, str, str, list[dict]]:
+    """Return (redacted messages, redacted pass-through fields, level before, level after, hits).
+
+    Every string that reaches the model is checked: message text, text parts, names, tool call ids and arguments,
+    and the pass-through fields (tools, response_format, stop). Text split over parts or messages is joined and checked again.
+    """
+    x = _Inspection(caller, pseudo)
+    out = [x.message(m) for m in messages]
+    sent = walk(extra or {}, lambda t: x.one(t, "tools"))
+    out = x.across_messages(out, x.across_fields(sent))
+    return out, sent, x.before, x.after, x.hits
 
 
 def _guard_output(x, allow: list[str], hits: list[dict]):
@@ -391,170 +412,267 @@ def _content_checks(cfg: Config, user: str, subject: str, agent: str, alias: str
         raise Refused(403, str(e)) from e
 
 
+@dataclass
+class _Call:
+    """One model call on its way through the steps of handle(). Each step writes down what it decided, and the next ones read it."""
+    cfg: Config
+    body: dict
+    session: str                     # as the client named it, empty when it did not
+    claimed: str                     # the trust level that the client reports
+    log: dict                        # goes into the audit log at the end, also when the call is refused
+    running: str = ""                # number of the call for the Kill Switch. handle() ends it
+    claims: dict = field(default_factory=dict)
+    agent: str = ""
+    person: bool = False             # the token is for a person, not for an agent that works on its own
+    alias: str = ""
+    caller: dict = field(default_factory=dict)
+    content: ContentChecks | None = None
+    pseudo: Pseudonyms | None = None
+    messages: list = field(default_factory=list)  # what goes to the model. body has the original
+    extra: dict = field(default_factory=dict)
+    before: str = "L1"               # data level of the original, and of what goes to the model
+    after: str = "L1"
+    sid: str = ""                    # the session that this call belongs to, also when the client named none
+    validity: dict = field(default_factory=dict)  # model -> what the asset inventory says about it
+    errors: list[str] = field(default_factory=list)  # why the models before the last one gave no answer
+    usage: dict = field(default_factory=dict)
+
+
+def _identify(call: _Call, token: str, source: str) -> None:
+    """Who calls, and may they call at all now. From here on, a stop of the agent sees this call."""
+    from conversation_records import conversation_sessions
+    log = call.log
+    try:
+        claims = identities().check(token, AUDIENCE, "model:invoke")
+    except (identities().IdentityError, ValueError) as e:
+        raise Refused(401, str(e)) from e
+    call.claims, call.agent = claims, claims["act"]["sub"]
+    call.person = identities().for_person(claims)  # an agent that works on its own can hand work to another: then sub is an agent as well
+    log |= {"agent": call.agent, "user": conversation_sessions.pseudonym(claims["sub"]) if call.person else claims["sub"]}
+    log |= {"subject": log["user"], "network": network(source)}
+    if gateway_keys.blocked(claims["sub"]):
+        raise Refused(403, "这个人的网关密钥已停用，请联系安全团队")
+    call.running = StopControl().begin(call.agent, "模型调用")
+    if reason := StopControl().killed(call.agent):
+        raise Refused(403, f"Kill Switch 已启用：{reason}")
+
+
+def _allow(call: _Call, translate, source: str, device: str) -> None:
+    """The caller may use this model from this place, and the request has messages."""
+    if translate is not None:
+        call.log["protocol"] = "anthropic"
+        call.body, call.log["dropped"] = translate(call.body)
+    caller = call.cfg.callers.get(call.agent)
+    alias = call.body.get("model")
+    if caller is None or alias not in caller.get("models", []) or alias not in call.cfg.models:
+        raise Refused(403, f"没有获准使用模型 {alias}")
+    if "sources" in caller and not _inside(source, caller["sources"]) or "devices" in caller and device not in caller["devices"]:
+        call.log["outside"] = True
+        raise Refused(403, "请求不是来自允许的地址或设备")
+    if not isinstance(call.body.get("messages"), list) or not call.body["messages"]:
+        raise Refused(400, "需要 messages")
+    call.caller, call.alias = caller, alias
+
+
+def _check_request(call: _Call) -> None:
+    """What may go to the model: the redacted text, its data level, and the trust level of the session."""
+    from conversation_records import conversation_sessions
+    cfg, body, caller, log = call.cfg, call.body, call.caller, call.log
+    call.pseudo = Pseudonyms() if caller.get("pseudonymize") else None
+    given, extra = body["messages"], {k: v for k, v in body.items() if k in PASS}
+    if cfg.policy:  # on the original text: _inspect would already have removed the secrets that a rule can block
+        call.content = content = _content_checks(cfg, call.claims["sub"] if call.person else "", log["user"] if call.person else "", call.agent, call.alias)
+        given = content.request(given, ("rules",))
+        extra = walk(extra, lambda t: content.one(t, "system").text)  # tool definitions: written by the application, like the system prompt
+    call.messages, call.extra, call.before, call.after, hits = _inspect(given, caller, extra, call.pseudo)
+    # Without a number from the client, the history says which session this is. A past that this gateway never saw has no record of its source: T4 (AGT-09)
+    call.sid, seen_before = (call.session, _session_known(call.session) or not conversation_sessions.past(body["messages"])) if call.session else conversation_sessions.locate(call.claims["sub"], call.agent, body["messages"])
+    log |= {"session": call.sid, "history_known": seen_before}
+    log["trust"] = _session_trust(call.agent, call.sid, max(call.claimed, caller.get("min_trust", "T1"),
+                                                            "T4" if not seen_before or any(h["type"] == "injection" for h in hits) else "T0"))
+    log |= {"data_level": call.before, "sent_level": call.after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
+    if call.after > caller.get("max_data_level", "L3"):
+        raise Refused(403, f"内容为 {call.after}，超过这个调用方的上限")
+
+
+def _choose_targets(call: _Call) -> list[Target]:
+    """The models behind the alias that are approved, not disabled, and may see this data level, in order of preference."""
+    models = call.cfg.models[call.alias]
+    off = disabled_models()
+    call.validity = {t.id: assets().validity(t.id, "model") for t in models}
+    usable = [t for t in models if t.id not in off and (not call.cfg.require_registered or call.validity[t.id].ok)]
+    targets = [t for t in usable if _data_limit(t) >= call.after]
+    if not targets:
+        raise Refused(403 if usable else 503, f"没有获准处理 {call.after} 数据的模型" if usable else "没有可用的已批准模型")
+    return targets
+
+
+def _book(call: _Call) -> tuple[int, dict, int]:
+    """Returns (output limit, who pays, estimated tokens). The estimate is booked, so the caller has to settle it."""
+    caller, agent = call.caller, call.agent
+    asked = call.body.get("max_tokens", call.body.get("max_completion_tokens"))
+    asked = 1024 if asked is None else asked
+    if isinstance(asked, bool) or not isinstance(asked, int) or asked < 1:
+        raise Refused(400, "max_tokens 必须是正整数")  # a negative value would lower the booked usage
+    limit = min(asked, int(caller.get("max_output", 4096)))
+    estimate = max(1, len(json.dumps(call.messages, ensure_ascii=False)) // 2 + limit)
+    who = {agent: (caller.get("rpm", 30), caller.get("daily_tokens", 200_000))}
+    if call.person:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
+        who[f"{agent}|{call.claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
+    _limits(who, estimate)
+    return limit, who, estimate
+
+
+def _ask_model(call: _Call, targets: list[Target]) -> tuple[dict, object]:
+    """Returns (answer, its message) of the model. Whatever happens, the booked usage is settled: with nothing when no answer came."""
+    limit, who, estimate = _book(call)
+    used = 0
+    try:
+        if call.content:  # the classifier costs money: only after the limits, and it sees the redacted text
+            call.messages = call.content.request(call.messages, ("classifier",))
+        data, msg = _first_answer(call, targets, call.extra | {"messages": call.messages, "max_tokens": limit})
+        if call.log["version_check"] == "mismatch":
+            emit("model_version_mismatch", "modelgw", **{k: call.log[k] for k in ("id", "session", "agent", "user", "model", "model_returned")})
+        if data is None:
+            raise Refused(502, f"上游模型失败：{'、'.join(call.errors)}")
+        call.usage = data.get("usage") or {}
+        total = call.usage.get("total_tokens") if isinstance(call.usage, dict) else None
+        used = total if isinstance(total, int) and not isinstance(total, bool) and total > 0 else estimate  # never book less than nothing
+    finally:
+        _settle(who, estimate, used)
+    return data, msg
+
+
+def _first_answer(call: _Call, targets: list[Target], sent: dict) -> tuple[dict | None, object]:
+    """Ask one model after the other until one answers. (None, None) when none did; call.errors says why."""
+    import httpx2
+    for t in targets:
+        _still_allowed(call.agent)
+        if t.id in disabled_models():
+            call.errors.append("已停用")
+            continue
+        # The answer of today goes into the log: UC-10 must not judge this call again by the approval of a later day
+        call.log |= {"model": t.id, "model_validity": call.validity[t.id].reason, "key": t.api_key.removeprefix("vault://"), "model_returned": "", "version_check": "unverifiable"}
+        try:
+            headers = {"Authorization": f"Bearer {vault().resolve(t.api_key, 'adss-model-gateway')}"} if t.api_key else {}
+            r = httpx2.post(f"{t.base_url.rstrip('/')}/chat/completions", json=sent | {"model": t.id}, headers=headers, timeout=call.cfg.timeout)
+            if r.status_code == 200:
+                data = r.json()
+                msg = data["choices"][0]["message"]
+                call.log["model_returned"], call.log["version_check"] = compare_version(t, data.get("model"))
+                return data, msg
+            call.errors.append(str(r.status_code))
+            if r.status_code in (400, 413, 422):  # the request is at fault; another model will not help
+                break
+        except (httpx2.HTTPError, ValueError, KeyError, IndexError, vault().SecretError) as e:
+            call.errors.append(type(e).__name__)
+    return None, None
+
+
+def _still_allowed(agent: str) -> None:
+    """Before each request that goes out, also before the next provider: the one before may have taken minutes."""
+    if reason := StopControl().killed(agent):
+        raise Refused(403, f"Kill Switch 已启用：{reason}")
+    try:
+        identities().usable(agent)
+    except identities().IdentityError as e:
+        raise Refused(401, str(e)) from e
+
+
+def _check_answer(call: _Call, data: dict, msg) -> tuple[dict, str | None]:
+    """Returns (the message that the client may see, why the answer ended)."""
+    cfg, log, content, withheld = call.cfg, call.log, call.content, False
+    out_hits: list[dict] = []
+    if not isinstance(msg, dict):
+        raise Refused(502, "上游模型返回的格式无效")
+    raw = _guard_output(msg, cfg.resource_hosts, out_hits)
+    if content:  # before the output check, which would already have shortened what a rule looks for
+        shown, withheld = content.answer(_client_form(msg), call.messages)
+        msg = _guard_output(shown, cfg.resource_hosts, out_hits)
+    else:
+        msg = _client_form(raw)
+    if call.pseudo is not None:  # after the output check: the person's own data coming back is not a leak
+        _restore_personal_data(call.pseudo, msg)
+        log["pseudonyms"] = len(call.pseudo.back)
+    finish = "content_filter" if withheld else data["choices"][0].get("finish_reason")
+    code, decision = _generated_code(raw, _client_form(raw) if withheld else msg), "withheld" if withheld else "allow"
+    if generated_code_inspection.report(code, "modelgw", cfg.generated_code, id=log["id"], session=call.sid, agent=call.agent, subject=log["user"]):
+        msg, finish, decision = generated_code_inspection.refusal(code), "stop", "withheld"  # the history of the client will hold this text, so the session does too
+    log |= {"tokens_in": call.usage.get("prompt_tokens", 0), "tokens_out": call.usage.get("completion_tokens", 0), "fallbacks": call.errors,
+            "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "code_hits": sorted({h["name"] for h in code}), "decision": decision}
+    return msg, finish
+
+
+def _restore_personal_data(pseudo: Pseudonyms, msg: dict) -> None:
+    """Put the real values back, in the text and in the arguments of the tool calls."""
+    if isinstance(msg.get("content"), str):
+        msg["content"] = pseudo.restore(msg["content"])
+    for t in msg.get("tool_calls") or []:
+        f = t.get("function") if isinstance(t, dict) else None
+        if isinstance(f, dict) and isinstance(f.get("arguments"), str):
+            f["arguments"] = pseudo.restore(f["arguments"])
+
+
+def _generated_code(raw: dict, made: dict) -> list[dict]:
+    """Malicious code in the answer. Also in what the client does not get, such as thinking: it shows what the model was up to.
+    `made` has the text and the calls with the real values."""
+    text = made.get("content")
+    blocks = _thoughts(raw.get("content")) + (text if isinstance(text, list) else [{"type": "text", "text": text}])
+    rest = {k: v for k, v in raw.items() if k not in ("content", "tool_calls", "function_call")}
+    return generated_code_inspection.inspect_answer(rest | {"content": blocks, "tool_calls": made.get("tool_calls")})
+
+
+def _record_turn(call: _Call, msg: dict, clean: dict) -> None:
+    """Write down what the answer wants to do. When a norm blocks one of its tool calls and the norms are enforced, a refusal takes its place in `clean`."""
+    from conversation_records import conversation_sessions
+    cfg, log, sub, original = call.cfg, call.log, call.claims["sub"], call.body["messages"]
+    if cfg.norms:
+        try:  # the original messages: the client sends the same ones again, not the redacted copy
+            seen = conversation_sessions.record(cfg.norms, sub, call.agent, call.session, original, msg, log["trust"], call.before,
+                                                enforce=cfg.norms_mode == "enforce", sess=call.sid)
+        except Exception as e:  # recording must not take an answer away from the user; the gap itself is visible
+            emit("intent_error", "modelgw", id=log["id"], session=call.sid, subject=conversation_sessions.pseudonym(sub), agent=call.agent, error=type(e).__name__)
+            seen = tool_call_intent.check_calls(cfg.norms, msg.get("tool_calls"))  # the rules need no database, so a broken one does not open the gate
+        if cfg.norms_mode == "enforce" and any(x["verdict"] == "block" for x in seen):
+            log["decision"] = "withheld"
+            clean["choices"] = [{"index": 0, "finish_reason": "stop", "message": tool_call_intent.refusal(seen)}]
+    elif not call.session:
+        try:
+            conversation_sessions.follow(sub, call.agent, call.sid, original, msg)
+        except Exception as e:  # the same as above: the answer goes out, and the log says that the next request will not find this session
+            emit("session_error", "modelgw", id=log["id"], session=call.sid, agent=call.agent, error=type(e).__name__)
+
+
 def handle(cfg: Config, token: str, body: dict, trust: str = "T1", session: str = "", translate=None, source: str = "", device: str = "") -> tuple[dict, str]:
     """One chat completion. Returns (OpenAI response, upstream model). `translate` turns another protocol's request into this one,
     after the caller is known, so a refused request of any protocol is in the log."""
-    import httpx2
-
-    from conversation_records import conversation_sessions
+    # The steps below use both. Loaded here, before the clock starts: the first call must not look slow in the log
+    import conversation_records.conversation_sessions  # noqa: F401
+    import httpx2  # noqa: F401
     start, rid = time.time(), new_id("MC")
     claimed = trust if trust in TRUST else "T4"
     log = {"id": rid, "session": session, "trust": claimed, "trust_claimed": trust if trust in TRUST else "invalid", "agent": "", "user": "",
            "model": "", "data_level": "L1"}
-    running, content, withheld = "", None, False
+    call = _Call(cfg, body, session, claimed, log)
     try:
-        try:
-            claims = identities().check(token, AUDIENCE, "model:invoke")
-        except (identities().IdentityError, ValueError) as e:
-            raise Refused(401, str(e)) from e
-        agent = claims["act"]["sub"]
-        person = identities().for_person(claims)  # an agent that works on its own can hand work to another: then sub is an agent as well
-        log |= {"agent": agent, "user": conversation_sessions.pseudonym(claims["sub"]) if person else claims["sub"]}
-        log |= {"subject": log["user"], "network": network(source)}
-        if gateway_keys.blocked(claims["sub"]):
-            raise Refused(403, "这个人的网关密钥已停用，请联系安全团队")
-        running = StopControl().begin(agent, "模型调用")
-        if reason := StopControl().killed(agent):
-            raise Refused(403, f"Kill Switch 已启用：{reason}")
-        if translate is not None:
-            log["protocol"] = "anthropic"
-            body, log["dropped"] = translate(body)
-        caller = cfg.callers.get(agent)
-        alias = body.get("model")
-        if caller is None or alias not in caller.get("models", []) or alias not in cfg.models:
-            raise Refused(403, f"没有获准使用模型 {alias}")
-        if "sources" in caller and not _inside(source, caller["sources"]) or "devices" in caller and device not in caller["devices"]:
-            log["outside"] = True
-            raise Refused(403, "请求不是来自允许的地址或设备")
-        if not isinstance(body.get("messages"), list) or not body["messages"]:
-            raise Refused(400, "需要 messages")
-        pseudo = Pseudonyms() if caller.get("pseudonymize") else None
-        given, extra = body["messages"], {k: v for k, v in body.items() if k in PASS}
-        if cfg.policy:  # on the original text: _inspect would already have removed the secrets that a rule can block
-            content = _content_checks(cfg, claims["sub"] if person else "", log["user"] if person else "", agent, alias)
-            given = content.request(given, ("rules",))
-            extra = walk(extra, lambda t: content.one(t, "system").text)  # tool definitions: written by the application, like the system prompt
-        messages, extra, before, after, hits = _inspect(given, caller, extra, pseudo)
-        # Without a number from the client, the history says which session this is. A past that this gateway never saw has no record of its source: T4 (AGT-09)
-        sid, seen_before = (session, _session_known(session) or not conversation_sessions.past(body["messages"])) if session else conversation_sessions.locate(claims["sub"], agent, body["messages"])
-        log |= {"session": sid, "history_known": seen_before}
-        log["trust"] = _session_trust(agent, sid, max(claimed, caller.get("min_trust", "T1"),
-                                                         "T4" if not seen_before or any(h["type"] == "injection" for h in hits) else "T0"))
-        log |= {"data_level": before, "sent_level": after, "hits": sorted({f"{h['type']}:{h['name']}" for h in hits})}
-        if after > caller.get("max_data_level", "L3"):
-            raise Refused(403, f"内容为 {after}，超过这个调用方的上限")
-        off = disabled_models()
-        validity = {t.id: assets().validity(t.id, "model") for t in cfg.models[alias]}
-        usable = [t for t in cfg.models[alias] if t.id not in off and (not cfg.require_registered or validity[t.id].ok)]
-        targets = [t for t in usable if _data_limit(t) >= after]
-        if not targets:
-            raise Refused(403 if usable else 503, f"没有获准处理 {after} 数据的模型" if usable else "没有可用的已批准模型")
-        asked = body.get("max_tokens", body.get("max_completion_tokens"))
-        asked = 1024 if asked is None else asked
-        if isinstance(asked, bool) or not isinstance(asked, int) or asked < 1:
-            raise Refused(400, "max_tokens 必须是正整数")  # a negative value would lower the booked usage
-        limit = min(asked, int(caller.get("max_output", 4096)))
-        estimate = max(1, len(json.dumps(messages, ensure_ascii=False)) // 2 + limit)
-        who = {agent: (caller.get("rpm", 30), caller.get("daily_tokens", 200_000))}
-        if person:  # a browser can hold this token, so one user must not spend the budget of the application (IAM-17)
-            who[f"{agent}|{claims['sub']}"] = (caller.get("user_rpm", 10), caller.get("user_daily_tokens", who[agent][1]))
-        _limits(who, estimate)
-        used, data, errors = 0, None, []
-        try:
-            if content:  # the classifier costs money: only after the limits, and it sees the redacted text
-                messages = content.request(messages, ("classifier",))
-            sent = extra | {"messages": messages, "max_tokens": limit}
-            for t in targets:
-                # Before each request that goes out, also before the next provider: the one before may have taken minutes
-                if reason := StopControl().killed(agent):
-                    raise Refused(403, f"Kill Switch 已启用：{reason}")
-                try:
-                    identities().usable(agent)
-                except identities().IdentityError as e:
-                    raise Refused(401, str(e)) from e
-                if t.id in disabled_models():
-                    errors.append("已停用")
-                    continue
-                # The answer of today goes into the log: UC-10 must not judge this call again by the approval of a later day
-                log |= {"model": t.id, "model_validity": validity[t.id].reason, "key": t.api_key.removeprefix("vault://"), "model_returned": "", "version_check": "unverifiable"}
-                try:
-                    headers = {"Authorization": f"Bearer {vault().resolve(t.api_key, 'adss-model-gateway')}"} if t.api_key else {}
-                    r = httpx2.post(f"{t.base_url.rstrip('/')}/chat/completions", json=sent | {"model": t.id}, headers=headers, timeout=cfg.timeout)
-                    if r.status_code == 200:
-                        data = r.json()
-                        msg = data["choices"][0]["message"]
-                        log["model_returned"], log["version_check"] = compare_version(t, data.get("model"))
-                        break
-                    errors.append(str(r.status_code))
-                    if r.status_code in (400, 413, 422):  # the request is at fault; another model will not help
-                        break
-                except (httpx2.HTTPError, ValueError, KeyError, IndexError, vault().SecretError) as e:
-                    data = None
-                    errors.append(type(e).__name__)
-            if log["version_check"] == "mismatch":
-                emit("model_version_mismatch", "modelgw", **{k: log[k] for k in ("id", "session", "agent", "user", "model", "model_returned")})
-            if data is None:
-                raise Refused(502, f"上游模型失败：{'、'.join(errors)}")
-            usage = data.get("usage") or {}
-            total = usage.get("total_tokens") if isinstance(usage, dict) else None
-            used = total if isinstance(total, int) and not isinstance(total, bool) and total > 0 else estimate  # never book less than nothing
-        finally:
-            _settle(who, estimate, used)
-        out_hits: list[dict] = []
-        if not isinstance(msg, dict):
-            raise Refused(502, "上游模型返回的格式无效")
-        raw = _guard_output(msg, cfg.resource_hosts, out_hits)
-        if content:  # before the output check, which would already have shortened what a rule looks for
-            shown, withheld = content.answer(_client_form(msg), messages)
-            msg = _guard_output(shown, cfg.resource_hosts, out_hits)
-        else:
-            msg = _client_form(raw)
-        if pseudo is not None:  # after the output check: the person's own data coming back is not a leak
-            if isinstance(msg.get("content"), str):
-                msg["content"] = pseudo.restore(msg["content"])
-            for t in msg.get("tool_calls") or []:
-                f = t.get("function") if isinstance(t, dict) else None
-                if isinstance(f, dict) and isinstance(f.get("arguments"), str):
-                    f["arguments"] = pseudo.restore(f["arguments"])
-            log["pseudonyms"] = len(pseudo.back)
-        finish = "content_filter" if withheld else data["choices"][0].get("finish_reason")
-        # Also what the client does not get, such as thinking: it shows what the model was up to. Text and calls are those with the real values
-        made = _client_form(raw) if withheld else msg
-        text = made.get("content")
-        blocks = _thoughts(raw.get("content")) + (text if isinstance(text, list) else [{"type": "text", "text": text}])
-        rest = {k: v for k, v in raw.items() if k not in ("content", "tool_calls", "function_call")}
-        code, decision = generated_code_inspection.inspect_answer(rest | {"content": blocks, "tool_calls": made.get("tool_calls")}), "withheld" if withheld else "allow"
-        if generated_code_inspection.report(code, "modelgw", cfg.generated_code, id=rid, session=sid, agent=agent, subject=log["user"]):
-            msg, finish, decision = generated_code_inspection.refusal(code), "stop", "withheld"  # the history of the client will hold this text, so the session does too
-        log |= {"tokens_in": usage.get("prompt_tokens", 0), "tokens_out": usage.get("completion_tokens", 0), "fallbacks": errors,
-                "output_hits": sorted({f"{h['type']}:{h['name']}" for h in out_hits}), "code_hits": sorted({h["name"] for h in code}), "decision": decision}
-        clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": alias, "usage": usage,
+        _identify(call, token, source)
+        _allow(call, translate, source, device)
+        _check_request(call)
+        data, msg = _ask_model(call, _choose_targets(call))
+        msg, finish = _check_answer(call, data, msg)
+        clean = {"id": rid, "object": "chat.completion", "created": int(start), "model": call.alias, "usage": call.usage,
                  "choices": [{"index": 0, "finish_reason": finish,
                               "message": {k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")}}]}
-        if cfg.norms:
-            try:  # the original messages: the client sends the same ones again, not the redacted copy
-                seen = conversation_sessions.record(cfg.norms, claims["sub"], agent, session, body["messages"], msg, log["trust"], before,
-                                       enforce=cfg.norms_mode == "enforce", sess=sid)
-            except Exception as e:  # recording must not take an answer away from the user; the gap itself is visible
-                emit("intent_error", "modelgw", id=rid, session=sid, subject=conversation_sessions.pseudonym(claims["sub"]), agent=agent, error=type(e).__name__)
-                seen = tool_call_intent.check_calls(cfg.norms, msg.get("tool_calls"))  # the rules need no database, so a broken one does not open the gate
-            if cfg.norms_mode == "enforce" and any(x["verdict"] == "block" for x in seen):
-                log["decision"] = "withheld"
-                clean["choices"] = [{"index": 0, "finish_reason": "stop", "message": tool_call_intent.refusal(seen)}]
-        elif not session:
-            try:
-                conversation_sessions.follow(claims["sub"], agent, sid, body["messages"], msg)
-            except Exception as e:  # the same as above: the answer goes out, and the log says that the next request will not find this session
-                emit("session_error", "modelgw", id=rid, session=sid, agent=agent, error=type(e).__name__)
+        _record_turn(call, msg, clean)
         return clean, log["model"]
     except Refused as e:
         log |= {"decision": "deny", "reason": str(e), "status": e.status}
         raise
     finally:
-        if running:
-            StopControl().end(running)
-        if content:
-            log["policy_hits"] = content.record(id=rid, session=log["session"])
+        if call.running:
+            StopControl().end(call.running)
+        if call.content:
+            log["policy_hits"] = call.content.record(id=rid, session=log["session"])
         emit("model_call", "modelgw", **log, latency_ms=round((time.time() - start) * 1000))
 
 
@@ -693,73 +811,47 @@ def anthropic_token(headers) -> str:
     return (headers.get("x-api-key") or headers.get("authorization", "").removeprefix("Bearer ")).strip()
 
 
-def app(cfg: Config, port: int | None = None):
-    from starlette.applications import Starlette
+async def _read_json(request) -> dict:
+    """The body of a request. It stops reading when there is too much of it."""
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY:
+            raise Refused(413, "内容过大")
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise Refused(400, "不是有效的 JSON 对象")
+    return data
+
+
+def openai_events(out: dict) -> str:
+    """The answer as a stream. The output check needs the whole text, so the answer arrives in one chunk."""
+    ch = out["choices"][0]
+    delta = dict(ch["message"])
+    if delta.get("tool_calls"):
+        delta["tool_calls"] = [{"index": i, **t} for i, t in enumerate(delta["tool_calls"])]
+    base = {k: out[k] for k in ("id", "created", "model")} | {"object": "chat.completion.chunk"}
+    events = [base | {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+              base | {"choices": [{"index": 0, "delta": {}, "finish_reason": ch["finish_reason"]}], "usage": out["usage"]}]
+    return "".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in events) + "data: [DONE]\n\n"
+
+
+def _openai_routes(cfg: Config, bad_host) -> list:
+    """/v1/chat/completions and /v1/models, with errors in the form of OpenAI."""
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse, Response
     from starlette.routing import Route
 
     error = lambda status, text: JSONResponse({"error": {"message": f"ADSS：{text}", "type": "adss_policy"}}, status)
-    a_error = lambda status, text: JSONResponse({"type": "error", "error": {"type": ERROR_TYPES.get(status, "api_error"), "message": f"ADSS：{text}"}}, status)
-
-    from security_policies.content_inspection import local_hosts
-    hosts = local_hosts(port)
-    bad_host = lambda request: hosts is not None and request.headers.get("host") not in hosts
-
-    async def read(request):
-        body = b""
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > MAX_BODY:
-                raise Refused(413, "内容过大")
-        try:
-            data = json.loads(body)
-        except ValueError:
-            data = None
-        if not isinstance(data, dict):
-            raise Refused(400, "不是有效的 JSON 对象")
-        return data
-
-    async def messages(request):
-        if bad_host(request):
-            return a_error(421, "Host 无效")
-        try:
-            data = await read(request)
-            out, _ = await run_in_threadpool(handle, cfg, anthropic_token(request.headers), data, request.headers.get("x-adss-trust", "T1"),
-                                             request.headers.get("x-adss-session", "")[:64], from_anthropic, *origin(cfg, request.client.host if request.client else "", request.headers))
-            m = to_anthropic(out)
-        except Refused as e:
-            return a_error(e.status, str(e))
-        except (ValueError, TypeError, KeyError, AttributeError):
-            return a_error(400, "请求格式无效")
-        if data.get("stream"):
-            return Response(anthropic_events(m), media_type="text/event-stream")
-        return JSONResponse(m)
-
-    async def count_tokens(request):
-        """An estimate, the same one the limits use. Nothing is sent upstream."""
-        if bad_host(request):
-            return a_error(421, "Host 无效")
-        try:
-            data = await read(request)
-            identities().check(anthropic_token(request.headers), AUDIENCE, "model:invoke")
-        except Refused as e:
-            return a_error(e.status, str(e))
-        except (identities().IdentityError, ValueError) as e:
-            return a_error(401, str(e))
-        try:
-            body, _ = from_anthropic(data | {"max_tokens": 1})
-        except Refused as e:
-            return a_error(e.status, str(e))
-        except (TypeError, KeyError, AttributeError):
-            return a_error(400, "请求格式无效")
-        return JSONResponse({"input_tokens": len(json.dumps(body["messages"] + body.get("tools", []), ensure_ascii=False)) // 2})
 
     async def chat(request):
         if bad_host(request):
             return error(421, "Host 无效")
         try:
-            data = await read(request)
+            data = await _read_json(request)
         except Refused as e:
             return error(e.status, str(e))
         token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
@@ -771,19 +863,11 @@ def app(cfg: Config, port: int | None = None):
         except (ValueError, TypeError, KeyError, AttributeError):
             return error(400, "请求格式无效")
         if data.get("stream"):
-            # The output check needs the whole text, so the answer arrives in one chunk.
-            ch = out["choices"][0]
-            delta = dict(ch["message"])
-            if delta.get("tool_calls"):
-                delta["tool_calls"] = [{"index": i, **t} for i, t in enumerate(delta["tool_calls"])]
-            base = {k: out[k] for k in ("id", "created", "model")} | {"object": "chat.completion.chunk"}
-            events = [base | {"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                      base | {"choices": [{"index": 0, "delta": {}, "finish_reason": ch["finish_reason"]}], "usage": out["usage"]}]
-            return Response("".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in events) + "data: [DONE]\n\n", media_type="text/event-stream")
+            return Response(openai_events(out), media_type="text/event-stream")
         return JSONResponse(out)
 
     async def models(request):
-        if hosts is not None and request.headers.get("host") not in hosts:
+        if bad_host(request):
             return error(421, "Host 无效")
         try:
             c = identities().check(request.headers.get("authorization", "").removeprefix("Bearer ").strip(), AUDIENCE, "model:invoke")
@@ -791,8 +875,62 @@ def app(cfg: Config, port: int | None = None):
             return error(401, str(e))
         return JSONResponse({"object": "list", "data": [{"id": m, "object": "model"} for m in cfg.callers.get(c["act"]["sub"], {}).get("models", [])]})
 
-    return Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"]), Route("/v1/messages", messages, methods=["POST"]),
-                             Route("/v1/messages/count_tokens", count_tokens, methods=["POST"]), Route("/v1/models", models)])
+    return [Route("/v1/chat/completions", chat, methods=["POST"]), Route("/v1/models", models)]
+
+
+def _anthropic_routes(cfg: Config, bad_host) -> list:
+    """/v1/messages and its count_tokens, with errors in the form of Anthropic."""
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse, Response
+    from starlette.routing import Route
+
+    error = lambda status, text: JSONResponse({"type": "error", "error": {"type": ERROR_TYPES.get(status, "api_error"), "message": f"ADSS：{text}"}}, status)
+
+    async def messages(request):
+        if bad_host(request):
+            return error(421, "Host 无效")
+        try:
+            data = await _read_json(request)
+            out, _ = await run_in_threadpool(handle, cfg, anthropic_token(request.headers), data, request.headers.get("x-adss-trust", "T1"),
+                                             request.headers.get("x-adss-session", "")[:64], from_anthropic, *origin(cfg, request.client.host if request.client else "", request.headers))
+            m = to_anthropic(out)
+        except Refused as e:
+            return error(e.status, str(e))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return error(400, "请求格式无效")
+        if data.get("stream"):
+            return Response(anthropic_events(m), media_type="text/event-stream")
+        return JSONResponse(m)
+
+    async def count_tokens(request):
+        """An estimate, the same one the limits use. Nothing is sent upstream."""
+        if bad_host(request):
+            return error(421, "Host 无效")
+        try:
+            data = await _read_json(request)
+            identities().check(anthropic_token(request.headers), AUDIENCE, "model:invoke")
+        except Refused as e:
+            return error(e.status, str(e))
+        except (identities().IdentityError, ValueError) as e:
+            return error(401, str(e))
+        try:
+            body, _ = from_anthropic(data | {"max_tokens": 1})
+        except Refused as e:
+            return error(e.status, str(e))
+        except (TypeError, KeyError, AttributeError):
+            return error(400, "请求格式无效")
+        return JSONResponse({"input_tokens": len(json.dumps(body["messages"] + body.get("tools", []), ensure_ascii=False)) // 2})
+
+    return [Route("/v1/messages", messages, methods=["POST"]), Route("/v1/messages/count_tokens", count_tokens, methods=["POST"])]
+
+
+def app(cfg: Config, port: int | None = None):
+    from starlette.applications import Starlette
+
+    from security_policies.content_inspection import local_hosts
+    hosts = local_hosts(port)
+    bad_host = lambda request: hosts is not None and request.headers.get("host") not in hosts
+    return Starlette(routes=[*_openai_routes(cfg, bad_host), *_anthropic_routes(cfg, bad_host)])
 
 
 def arguments(p) -> None:
