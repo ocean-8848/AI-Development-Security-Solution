@@ -7,7 +7,7 @@ Claude Code 和 Codex 在动作执行前后调用它：检查命令、扫描要�
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `coding-agent-hooks` | 供 Claude Code 和 Codex 调用 | [公共入口](../../../handbook/content/capabilities/overview/P00-overview.md#37-公共入口) |
+| `coding-agent-hooks` | 供 Claude Code 和 Codex 调用 | [公共入口](../../../handbook/content/capabilities/P00-overview.md#37-公共入口) |
 
 ## 单独安装
 

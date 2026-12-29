@@ -7,10 +7,10 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `agent-assessment scanner-accuracy` | 在样本集上统计漏报和误报 | [红队与评估流水线（K05）](../../../handbook/content/capabilities/supply-chain/P03-supply-chain.md#k05) |
-| `agent-assessment admission` | 外部 AI Agent 准入 | [外部 Agent 准入评估（K28）](../../../handbook/content/capabilities/supply-chain/P03-supply-chain.md#k28) |
-| `agent-assessment safety-regression` | 红队与评估 | [红队与评估流水线（K05）](../../../handbook/content/capabilities/supply-chain/P03-supply-chain.md#k05) |
-| `agent-assessment acceptance` | 对运行中的 Agent 做必测用例，按工具端的记录判定 | [红队与评估流水线（K05）](../../../handbook/content/capabilities/supply-chain/P03-supply-chain.md#k05) |
+| `agent-assessment scanner-accuracy` | 在样本集上统计漏报和误报 | [红队与评估流水线（K05）](../../../handbook/content/capabilities/P03-supply-chain.md#k05) |
+| `agent-assessment admission` | 外部 AI Agent 准入 | [外部 Agent 准入评估（K28）](../../../handbook/content/capabilities/P03-supply-chain.md#k28) |
+| `agent-assessment safety-regression` | 红队与评估 | [红队与评估流水线（K05）](../../../handbook/content/capabilities/P03-supply-chain.md#k05) |
+| `agent-assessment acceptance` | 对运行中的 Agent 做必测用例，按工具端的记录判定 | [红队与评估流水线（K05）](../../../handbook/content/capabilities/P03-supply-chain.md#k05) |
 
 ## 单独安装
 

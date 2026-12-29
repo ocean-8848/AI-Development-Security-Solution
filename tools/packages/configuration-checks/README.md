@@ -7,17 +7,17 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `configuration-checks deployment` | AI 应用部署边界检查（Dockerfile、Compose、Kubernetes） | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/posture/P05-posture.md#k26) |
-| `configuration-checks component-vulnerabilities` | AI 组件的公开漏洞：按版本匹配本地的 OSV 数据 | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/posture/P05-posture.md#k26) |
-| `configuration-checks repository` | 一次检查一个仓库的全部部署文件和网关配置：只读，默认只报告 | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/posture/P05-posture.md#k26) |
-| `configuration-checks behaviour-drift` | 对比声明的行为基线与审计日志 | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/posture/P05-posture.md#k26) |
-| `configuration-checks workflow` | 工作流审计（Dify DSL、n8n 导出文件） | [AI 工作流编排审计（K27）](../../../handbook/content/capabilities/posture/P05-posture.md#k27) |
-| `configuration-checks runtime` | Agent 运行环境体检 | [Agent 运行环境体检（K31）](../../../handbook/content/capabilities/posture/P05-posture.md#k31) |
-| `configuration-checks personal-agent` | 自托管个人 Agent（OpenClaw 类）：读入它自己的安全审计，检查配置文件中的危险设置 | [Agent 运行环境体检（K31）](../../../handbook/content/capabilities/posture/P05-posture.md#k31) |
-| `configuration-checks cloud-development` | 云端研发环境检查（云 IDE 自动执行配置、CI 中的 AI Agent） | [云端研发环境检查（K32）](../../../handbook/content/capabilities/posture/P05-posture.md#k32) |
-| `configuration-checks model-gateway` | 自建模型网关检查（LiteLLM、One API、New API、Higress、Portkey、agentgateway 和在线测试） | [AI 网关配置审计（K29）](../../../handbook/content/capabilities/posture/P05-posture.md#k29) |
-| `configuration-checks baseline` | 编码 Agent 安全基线；公司账号、浏览器和云模型平台策略 | [研发 Agent 基线管理（K13）](../../../handbook/content/capabilities/posture/P05-posture.md#k13)、[AI 账号与浏览器管控（K30）](../../../handbook/content/capabilities/posture/P05-posture.md#k30) |
-| `configuration-checks client-access` | 检查这台电脑能不能绕过公司 AI 网关 | [AI 账号与浏览器管控（K30）](../../../handbook/content/capabilities/posture/P05-posture.md#k30) |
+| `configuration-checks deployment` | AI 应用部署边界检查（Dockerfile、Compose、Kubernetes） | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/P05-posture.md#k26) |
+| `configuration-checks component-vulnerabilities` | AI 组件的公开漏洞：按版本匹配本地的 OSV 数据 | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/P05-posture.md#k26) |
+| `configuration-checks repository` | 一次检查一个仓库的全部部署文件和网关配置：只读，默认只报告 | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/P05-posture.md#k26) |
+| `configuration-checks behaviour-drift` | 对比声明的行为基线与审计日志 | [AI 部署与行为基线检查（K26）](../../../handbook/content/capabilities/P05-posture.md#k26) |
+| `configuration-checks workflow` | 工作流审计（Dify DSL、n8n 导出文件） | [AI 工作流编排审计（K27）](../../../handbook/content/capabilities/P05-posture.md#k27) |
+| `configuration-checks runtime` | Agent 运行环境体检 | [Agent 运行环境体检（K31）](../../../handbook/content/capabilities/P05-posture.md#k31) |
+| `configuration-checks personal-agent` | 自托管个人 Agent（OpenClaw 类）：读入它自己的安全审计，检查配置文件中的危险设置 | [Agent 运行环境体检（K31）](../../../handbook/content/capabilities/P05-posture.md#k31) |
+| `configuration-checks cloud-development` | 云端研发环境检查（云 IDE 自动执行配置、CI 中的 AI Agent） | [云端研发环境检查（K32）](../../../handbook/content/capabilities/P05-posture.md#k32) |
+| `configuration-checks model-gateway` | 自建模型网关检查（LiteLLM、One API、New API、Higress、Portkey、agentgateway 和在线测试） | [AI 网关配置审计（K29）](../../../handbook/content/capabilities/P05-posture.md#k29) |
+| `configuration-checks baseline` | 编码 Agent 安全基线；公司账号、浏览器和云模型平台策略 | [研发 Agent 基线管理（K13）](../../../handbook/content/capabilities/P05-posture.md#k13)、[AI 账号与浏览器管控（K30）](../../../handbook/content/capabilities/P05-posture.md#k30) |
+| `configuration-checks client-access` | 检查这台电脑能不能绕过公司 AI 网关 | [AI 账号与浏览器管控（K30）](../../../handbook/content/capabilities/P05-posture.md#k30) |
 
 ## 单独安装
 

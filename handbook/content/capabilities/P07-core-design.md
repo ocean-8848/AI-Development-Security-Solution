@@ -2,11 +2,11 @@
 
 > 适用范围：本章适用于组件准入扫描器（K03）、MCP 策略网关（K07）和护栏（K08、K10）的设计、验证和二次开发。
 > 责任角色：安全架构师（主责）；AI 平台团队、研发效能团队（协同）
-> 关联章节：[05 AI 辅助研发](../../solution/scenarios/05-ai-assisted-development.md)、[07 Agent 与自动化](../../solution/scenarios/07-agent-automation.md)、[11 AI 供应链](../../solution/security-domains/11-ai-supply-chain.md)、[12 AI 输出安全](../../solution/security-domains/12-ai-output-security.md)、[19 场景拆解与产品映射](../../solution/delivery/19-scenario-tooling.md)
+> 关联章节：[05 AI 辅助研发](../solution/scenarios/05-ai-assisted-development.md)、[07 Agent 与自动化](../solution/scenarios/07-agent-automation.md)、[11 AI 供应链](../solution/security-domains/11-ai-supply-chain.md)、[12 AI 输出安全](../solution/security-domains/12-ai-output-security.md)、[19 场景拆解与产品映射](../solution/delivery/19-scenario-tooling.md)
 
 ## 1. 概述
 
-[P00](../overview/P00-overview.md) 列出了全部 34 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。其他产品见 [P01](../governance/P01-governance-people.md) 至 [P06](../detection-response/P06-detect-respond.md)，测试结果见 [P08](../verification/P08-verification.md)。
+[P00](P00-overview.md) 列出了全部 34 个组件。本章细化其中三个，并给出可运行的最小版本（MVP）。代码在仓库的 `tools/` 目录。其他产品见 [P01](P01-governance-people.md) 至 [P06](P06-detect-respond.md)，测试结果见 [P08](P08-verification.md)。
 
 | 工具 | 组件 | 回答的问题 | 命令 |
 |---|---|---|---|
@@ -14,7 +14,7 @@
 | MCP 策略网关 | K07 最小版 | 这次工具调用能不能执行？ | `tool-gateway mcp`、`tool-gateway policy` |
 | 护栏 | K08、K10 最小版 | 这段文本能不能进入模型，或交给用户？ | `content-protection guard` |
 
-> ⚠️ 警告：MVP 是演示级别，不能直接用于生产。第 7 节列出它不能检测和不能阻断的内容。测试结果见 [P08 测试结果与生产化](../verification/P08-verification.md)。
+> ⚠️ 警告：MVP 是演示级别，不能直接用于生产。第 7 节列出它不能检测和不能阻断的内容。测试结果见 [P08 测试结果与生产化](P08-verification.md)。
 
 > 🎯 打个比方：扫描器是入职背景调查，网关是门禁和审批，护栏是进出口的安检机。类比的局限：背景调查的对象不会在入职后自动换人，插件会，所以网关还要核对工具清单。
 
@@ -212,7 +212,7 @@ resource_hosts: [example.com]
 
 | 方向 | 检测 | 动作 | 控制编号 |
 |---|---|---|---|
-| 输入 | 提示注入（规则；可选大模型） | 拦截 | 见第 [06](../../solution/scenarios/06-ai-applications-rag.md) 章 |
+| 输入 | 提示注入（规则；可选大模型） | 拦截 | 见第 [06](../solution/scenarios/06-ai-applications-rag.md) 章 |
 | 输入、输出 | 密钥、身份证号、银行卡号（L4）；手机号、邮箱（L3） | 脱敏 | DAT-06、OUT-09 |
 | 输出 | 自动加载的图片、脚本和外部资源 | 移除不在允许列表中的资源 | OUT-05 |
 

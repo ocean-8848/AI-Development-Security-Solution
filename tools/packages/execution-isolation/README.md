@@ -7,8 +7,8 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `execution-isolation sandbox` | 一次性沙箱与动态测试 | [一次性执行沙箱（K14）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k14) |
-| `execution-isolation egress` | 出站代理 | [出站控制与终端检测（K15）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k15) |
+| `execution-isolation sandbox` | 一次性沙箱与动态测试 | [一次性执行沙箱（K14）](../../../handbook/content/capabilities/P04-runtime.md#k14) |
+| `execution-isolation egress` | 出站代理 | [出站控制与终端检测（K15）](../../../handbook/content/capabilities/P04-runtime.md#k15) |
 
 ## 单独安装
 

@@ -10,10 +10,11 @@ def test_handbook_uses_semantic_content_directories():
     expected = (
         ROOT / "handbook/content/solution/governance",
         ROOT / "handbook/content/solution/scenarios",
-        ROOT / "handbook/content/capabilities/governance",
         ROOT / "handbook/content/templates",
     )
     assert all(path.is_dir() for path in expected)
+    products = ROOT / "handbook/content/capabilities"
+    assert sorted(p.name[:4] for p in products.iterdir() if not p.name.startswith(".")) == [f"P{n:02}-" for n in range(11)], "eleven product pages, all in one folder"
     assert not (ROOT / "handbook/chapters").exists()
     assert not (ROOT / "handbook/products").exists()
 

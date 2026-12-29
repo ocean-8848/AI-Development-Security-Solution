@@ -13,7 +13,7 @@
 
 | 你想 | 先看 |
 |---|---|
-| 解决一个具体的问题，例如限制 Agent、管住密钥、盘点电脑上的 AI | [按场景选工具](handbook/content/capabilities/overview/P00-overview.md#4-按场景选工具)：用哪些工具、到什么状态、部署在哪里 |
+| 解决一个具体的问题，例如限制 Agent、管住密钥、盘点电脑上的 AI | [按场景选工具](handbook/content/capabilities/P00-overview.md#4-按场景选工具)：用哪些工具、到什么状态、部署在哪里 |
 | 读安全方案，或者审批投入 | [方案总览](handbook/README.md)第 1 节按任务、第 5 节按角色列出要读的章节 |
 | 接手代码 | [架构说明](docs/ARCHITECTURE.md)：概念、运行时怎样协作、改什么去哪里 |
 | 安装和运行工具 | [工具说明](tools/README.md)；要部署服务时看[部署目录](tools/deploy/README.md) |

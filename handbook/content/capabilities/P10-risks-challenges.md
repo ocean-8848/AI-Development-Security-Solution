@@ -2,7 +2,7 @@
 
 > 适用范围：本章适用于决定是否引入一个 AI 安全产品、怎样验收它，以及怎样向管理层说明它做不到什么。
 > 责任角色：安全架构师（主责）；安全运营团队、采购、法务、数据保护官（协同）
-> 关联章节：[P00 产品总览](../overview/P00-overview.md)、[P08 测试结果与生产化](../verification/P08-verification.md)、[P09 业界产品对照与选型](../market/P09-market.md)、[13 身份、权限与密钥](../../solution/security-domains/13-identity-access-secrets.md)、[14 AI 辅助安全审计](../../solution/security-domains/14-ai-assisted-security-audit.md)、[21 云端研发、部署与外部 AI](../../solution/lifecycle/21-cloud-deployment-external-ai.md)
+> 关联章节：[P00 产品总览](P00-overview.md)、[P08 测试结果与生产化](P08-verification.md)、[P09 业界产品对照与选型](P09-market.md)、[13 身份、权限与密钥](../solution/security-domains/13-identity-access-secrets.md)、[14 AI 辅助安全审计](../solution/security-domains/14-ai-assisted-security-audit.md)、[21 云端研发、部署与外部 AI](../solution/lifecycle/21-cloud-deployment-external-ai.md)
 
 ## 1. 概述
 
@@ -211,11 +211,11 @@ flowchart TB
 | 不会主动清理 | 留下账号、文件和后门式载荷 | 记录全部产物，负责人确认清理（AUD-24） |
 | 不知道何时停止 | 反复尝试同一条无效路径 | 时间、次数和费用上限 |
 
-**按环境决定允许做什么。** 副本上放开，预发布环境限速和确认，生产环境只做只读探测，写操作由人发起。完整的表在 [14 AI 辅助安全审计](../../solution/security-domains/14-ai-assisted-security-audit.md) 的 AUD-21。
+**按环境决定允许做什么。** 副本上放开，预发布环境限速和确认，生产环境只做只读探测，写操作由人发起。完整的表在 [14 AI 辅助安全审计](../solution/security-domains/14-ai-assisted-security-audit.md) 的 AUD-21。
 
 > 💡 注意：共享数据库、共享登录服务和第三方接口使"副本"不再隔离。开始前列出副本的全部外部依赖，逐个换成模拟服务。
 
-**难点：** 限制越多，测试越不像真实攻击。禁止写入时，存储型漏洞和业务逻辑漏洞难以证明。可行的分工是：副本上放开测深度，生产上只验证配置差异和暴露面。业务逻辑仍由人测试。把代码审计的发现写成测试任务，可以减少盲目尝试，做法见 [23 章](../../solution/ai-for-security/23-ai-for-security-testing.md) 3.2。
+**难点：** 限制越多，测试越不像真实攻击。禁止写入时，存储型漏洞和业务逻辑漏洞难以证明。可行的分工是：副本上放开测深度，生产上只验证配置差异和暴露面。业务逻辑仍由人测试。把代码审计的发现写成测试任务，可以减少盲目尝试，做法见 [23 章](../solution/ai-for-security/23-ai-for-security-testing.md) 3.2。
 
 ### 3.4 AI 网关本身的风险
 
@@ -238,7 +238,7 @@ flowchart TB
 **实现难点**
 
 - **流式输出与检查矛盾。** 先检查再返回，用户等待变长。边返回边检查，违规内容已经发出。K06 选择先检查，代价是首字延迟高。
-- **旁路。** 员工和应用可以直接访问提供商。网关只有在提供商密钥不外发、出站受控时才有意义。分层做法见 [04 员工使用 AI](../../solution/scenarios/04-employee-ai-assistants.md) 第 5.3 节；K30 的 `configuration-checks client-access check …` 在员工电脑上找出提供商密钥和指向别处的请求地址。
+- **旁路。** 员工和应用可以直接访问提供商。网关只有在提供商密钥不外发、出站受控时才有意义。分层做法见 [04 员工使用 AI](../solution/scenarios/04-employee-ai-assistants.md) 第 5.3 节；K30 的 `configuration-checks client-access check …` 在员工电脑上找出提供商密钥和指向别处的请求地址。
 - **协议跟不上客户端。** 编码 Agent 使用提供商自己的接口。网关不支持时，团队只能申请例外，例外越多，网关越像摆设。K06 同时提供 OpenAI 兼容接口和 Anthropic 的 Messages 接口，但上游只能是 OpenAI 兼容接口：思考、提示缓存和服务端工具在转换中丢失。
 - **故障时开放还是关闭。** 开放会绕过控制，关闭会停止业务。内容检查停止时，网关不能再判断内容的等级。所以按应用登记的最高数据等级决定：L3 以上和没有登记的应用关闭，其余可以走有记录的应急通路（CLD-46）。
 - **看不见 Agent 的动作。** 模型网关（K06）只看到对话。真正的副作用发生在工具调用中，由策略网关（K07）管理。
@@ -287,7 +287,7 @@ flowchart TB
 
 - **痛点：** Anthropic 的数据显示，用户同意了 93% 的权限请求。[来源 17](https://www.anthropic.com/engineering/claude-code-auto-mode) 请求越多，每次看得越少。人工确认在形式上存在，实际上失效。
 - **用模型代替人也有漏报：** 同一来源的自动审批分类器，误拦 0.4%，但是漏过 52 个真实越权动作中的 17%〔自报〕。
-- **人也会漏：** 同一公司后来在测试会话中放入危险命令，1,053 位测试者只拦住 13.6%〔自报〕。证据和测量方法见 [07 Agent 与自动化](../../solution/scenarios/07-agent-automation.md) 5.3。
+- **人也会漏：** 同一公司后来在测试会话中放入危险命令，1,053 位测试者只拦住 13.6%〔自报〕。证据和测量方法见 [07 Agent 与自动化](../solution/scenarios/07-agent-automation.md) 5.3。
 - **难点：** 批准人看到的是技术参数，不是业务后果。Agent 也可能把危险动作描述得很普通。
 - **做法：** 减少确认的数量，不要求人更认真。T0 和 T1 触发的可撤销动作记录后放行，不确认。其余按 T × R 矩阵执行。确认界面由网关根据真实参数生成，不使用 Agent 写的说明（AGT-12、AGT-14）。混入已知应该拒绝的请求，测量批准人是否在看。这些请求即使被批准，也不会执行。K07 已经实现这一步。
 

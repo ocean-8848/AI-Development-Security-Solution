@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `reviewer-directory` | 人员与审批身份 | [公共入口](../../../handbook/content/capabilities/overview/P00-overview.md#37-公共入口) |
+| `reviewer-directory` | 人员与审批身份 | [公共入口](../../../handbook/content/capabilities/P00-overview.md#37-公共入口) |
 
 ## 单独安装
 

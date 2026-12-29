@@ -2,7 +2,7 @@
 
 > 适用范围：本章介绍 K16、K33、K34、K17，共 4 个产品。
 > 责任角色：安全运营（主责）；AI 平台团队、值班工程师（协同）
-> 关联章节：[13 身份、权限与密钥](../../solution/security-domains/13-identity-access-secrets.md)、[15 监控与响应](../../solution/security-domains/15-monitoring-detection-response.md)、[P00 产品总览](../overview/P00-overview.md)
+> 关联章节：[13 身份、权限与密钥](../solution/security-domains/13-identity-access-secrets.md)、[15 监控与响应](../solution/security-domains/15-monitoring-detection-response.md)、[P00 产品总览](P00-overview.md)
 
 ## 1. 什么时候使用
 
@@ -62,7 +62,7 @@ flowchart TB
 
 MVP 能做到：
 
-- 54 条检测规则，对应 [15 章](../../solution/security-domains/15-monitoring-detection-response.md)的 UC-01 至 UC-54。
+- 54 条检测规则，对应 [15 章](../solution/security-domains/15-monitoring-detection-response.md)的 UC-01 至 UC-54。
 - 告警写明发生了什么、涉及哪个化名、几次，以及下一步运行的命令。控制台显示同样的内容。
 - 同一原因合并为一条告警并写次数。模型服务停止时，全部合并请求只有一条告警（UC-46）。
 - 用 `--limits` 文件换成公司自己的阈值。默认阈值在一份编写的"正常一周"样本上试过：没有误判为攻击，只剩六类要人看一次的告警（UC-06、UC-26、UC-36、UC-41、UC-42、UC-43）。
@@ -118,10 +118,10 @@ uv run incident-response triage sample                                          
 |---|---|
 | 完整产品的能力 | 统一遥测字段；会话与输入来源关联；必选检测用例；采集完整性监控；用量突增告警 |
 | 怎样起作用 | 检查、记录。前提：定时运行；由人或 K17 处置告警 |
-| 完全做到的控制 | [AUD-25](../../solution/security-domains/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [APP-16](../../solution/scenarios/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../../solution/scenarios/07-agent-automation.md)：检测工具变化、拒绝突增、读后外发和被拒绝后改用其他方法；不检测预算接近上限<br>[OUT-15](../../solution/security-domains/12-ai-output-security.md)：检测输出中的密钥，以及系统提示片段、可疑链接和违规内容的连续命中；不检测外链比例突增和长编码串<br>[IAM-22](../../solution/security-domains/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../../solution/security-domains/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户；没有任务编号和委托关系<br>[DET-05](../../solution/security-domains/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../../solution/security-domains/15-monitoring-detection-response.md)：能发现中间的修改，以及上次校验以后末尾被删掉；两次校验之间写入又删掉的记录发现不了，能同时改日志和状态库的账号可以重算整条链<br>[DET-10](../../solution/security-domains/15-monitoring-detection-response.md)：每条必选用例都有规则，自动测试用模拟事件逐条触发；不检查企业环境中每条用例的数据源是否有效，也不生成逐项对照表<br>[DET-11](../../solution/security-domains/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../../solution/security-domains/15-monitoring-detection-response.md)：按 Agent 和按用户检测令牌突增；不计算费用<br>[DET-17](../../solution/security-domains/15-monitoring-detection-response.md)：登记的受影响资产全部重新准入或停用后，告警才能关闭；受影响的资产由人登记，漏掉的不知道，不核实整改和验证的内容，没有复盘<br>[GOV-11](../../solution/governance/02-ai-governance.md)：同一团队、同一原因或同一项缺少的检查在 90 天内紧急上线 3 次时告警；事件由发布平台导出，不计算比例，不改变下一次的批准人 |
-| 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[24 章](../../solution/ai-for-security/24-ai-for-soc.md)第 2 节） |
-| 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](../verification/P08-verification.md) |
+| 完全做到的控制 | [AUD-25](../solution/security-domains/14-ai-assisted-security-audit.md) |
+| 部分做到的控制 | [APP-16](../solution/scenarios/06-ai-applications-rag.md)：检测拒绝突增和 Agent 用量突增；缺外链、系统提示等信号<br>[AGT-21](../solution/scenarios/07-agent-automation.md)：检测工具变化、拒绝突增、读后外发和被拒绝后改用其他方法；不检测预算接近上限<br>[OUT-15](../solution/security-domains/12-ai-output-security.md)：检测输出中的密钥，以及系统提示片段、可疑链接和违规内容的连续命中；不检测外链比例突增和长编码串<br>[IAM-22](../solution/security-domains/13-identity-access-secrets.md)：把对账差异变成告警；对账由 K11 完成<br>[DET-04](../solution/security-domains/15-monitoring-detection-response.md)：统一导出模型和工具调用；不导出人工确认，它也缺会话和用户；没有任务编号和委托关系<br>[DET-05](../solution/security-domains/15-monitoring-detection-response.md)：网关的模型和工具调用带这三个字段；确认、出站和导入事件可以缺<br>[DET-09](../solution/security-domains/15-monitoring-detection-response.md)：能发现中间的修改，以及上次校验以后末尾被删掉；两次校验之间写入又删掉的记录发现不了，能同时改日志和状态库的账号可以重算整条链<br>[DET-10](../solution/security-domains/15-monitoring-detection-response.md)：每条必选用例都有规则，自动测试用模拟事件逐条触发；不检查企业环境中每条用例的数据源是否有效，也不生成逐项对照表<br>[DET-11](../solution/security-domains/15-monitoring-detection-response.md)：按产品组件比较日志量；不按单个 AI 系统，日均不足 10 条不查<br>[DET-12](../solution/security-domains/15-monitoring-detection-response.md)：按 Agent 和按用户检测令牌突增；不计算费用<br>[DET-17](../solution/security-domains/15-monitoring-detection-response.md)：登记的受影响资产全部重新准入或停用后，告警才能关闭；受影响的资产由人登记，漏掉的不知道，不核实整改和验证的内容，没有复盘<br>[GOV-11](../solution/governance/02-ai-governance.md)：同一团队、同一原因或同一项缺少的检查在 90 天内紧急上线 3 次时告警；事件由发布平台导出，不计算比例，不改变下一次的批准人 |
+| 设计参考 | Sigma 关联规则；Elastic 和 Databricks 公开的分诊做法（[24 章](../solution/ai-for-security/24-ai-for-soc.md)第 2 节） |
+| 验证 | 自动化测试；分诊用真实模型回放 35 个自编案例，结果见 [P08](P08-verification.md) |
 | 局限 | 默认阈值没有用真实公司的数据测量；上周同一天的日志也很少时（例如周末），UC-12 不告警，所以周末关闭日志要到工作日才能发现；放行命令的变更单号（`--change`）由放行人填写，不与工单系统核对：不写时，同一变更分几次放行各计一次；几件不同的事写同一单号时，只计一次，UC-25、UC-31、UC-32 和 UC-50 会少报；接受对审计发现的异议时不能写单号；批处理，不是实时；没有登记受影响的资产时，告警仍可以直接关闭；升级之前的调用没有记录当时的批准结论，UC-10 只在模型从未登记时告警；审计日志在本机，只靠哈希链和上次校验的位置，能同时改日志和状态库的人可以截断尾部或重算整条链，生产环境要实时送到只追加的远端存储；突增和新值规则需要历史数据；UC-18 至 UC-20 的事件，以及 UC-21 的 `automation_run`，要由编排平台、调度平台和业务系统提供，本产品的组件不产生它们，也不能核实其中的等级和所有者写得对不对；`siem ingest` 只接受规则在 `external` 中列出的事件名（目前是 UC-11 的 `inference_access`、UC-13 的 `canary_used`、UC-18 至 UC-20 的三个事件、UC-21 的 `automation_run`、UC-26 的 `emergency_release` 和 UC-36 的 `pipeline_audit`），其他事件名整个文件拒绝；从 Hook 送来的申诉和动作只能放在结果出口的格式中导入，中心不核对签名，由接收端核对；开发者能读到自己电脑上的签名密钥，所以能伪造这两类事件；导入的时间是导入时刻；导入的事件只参与列出它的规则和日志中断检测，不进入其他规则和它们的基线；生产环境把规则和字段迁移到 SIEM。没有正常上线的数据，不计算紧急上线的占比，GOV-11 的 20% 要在发布平台统计；没有导出紧急上线时，UC-26 看不到它们；原因换一种说法时算成两个原因，要由发布平台填写 `reason_code`；UC-31 依赖人员目录中登记的上级，没有登记时只按来源合计；UC-27 至 UC-29 的来源由网关或它前面的代理给出，代理没有登记时，全部调用看起来来自同一个地址。分诊只看本产品的日志，没有威胁情报、终端数据和工单系统；随附的案例太少，不能解锁自动关闭 |
 | 引入的风险 | **日志成为最敏感的数据集。** 提示、回答和工具参数集中保存，其中有密钥和个人信息。攻击者能把指令写进日志，诱导负责分析的 AI。告警过多时，没有人看。**分诊会错误地关闭真实攻击**，两个模型也会犯同样的错误。分析员看到建议后，会跟随建议。 |
 | 实现难点 | **没有"正常的 AI 行为"可以对照。** 各产品的字段不同，缺少统一的会话编号就不能关联。AI 攻击由许多正常动作组成，单条看不出问题。SaaS AI 常常不提供详细日志。分诊缺少有标签的真实攻击：0 次漏报也需要 73 个攻击案例，才能说明漏报率低于 5%。 |
@@ -164,7 +164,7 @@ uv run incident-response violation-cases reveal <案件> --by <人员> --approve
 | 完全做到的控制 | 没有 |
 | 部分做到的控制 | 没有 |
 | 设计参考 | Microsoft Purview Insider Risk Management 的假名和审计做法 |
-| 验证 | 自动化测试：20 组违规和 20 组正常的多会话样本；真实模型研判 12 组，各 3 次，结果见 [P08](../verification/P08-verification.md) 第 2.9 节 |
+| 验证 | 自动化测试：20 组违规和 20 组正常的多会话样本；真实模型研判 12 组，各 3 次，结果见 [P08](P08-verification.md) 第 2.9 节 |
 | 局限 | 假名不能防止读取整份审计日志的人识别员工；升级之前写入的意图事件和模型调用日志仍有员工编号，哈希链不允许修改；只识别五种动作，不看依赖和工单；目标靠命令中的文字识别，拼接的地址、`~/.ssh/config` 中的别名和没有登记的分享网站看不出来；样本由开发者编写，没有用真实会话测量；批处理，不是实时；看不到网关之外的行为；没有登记例外的外部部署，即使口头批准过也会告警；例外由一名安全人员登记，程序不核对工单；工具结果由客户端发来，员工可以改写；"目标不明"的部署和无法判断目标的动作单独出现时不会成为案件；意图事件 90 天后删除，更早的行为不能关联 |
 | 引入的风险 | **误判会伤害员工。** 保存的片段包含员工的话，会变成监控材料。员工可能因此改用网关之外的 AI。会话中的文字可以误导研判模型。 |
 | 实现难点 | **行为相同，原因不同。** 验收拦截功能的人和绕过拦截的人，留下的事件几乎一样。没有带标签的真实案例，就测不出真实的误报率。 |
@@ -175,7 +175,7 @@ uv run incident-response violation-cases reveal <案件> --by <人员> --approve
 
 **发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者。**
 
-一个 Agent 加一句话，就能同时试很多目标。正常业务不使用诱饵，所以碰到诱饵就值得查。诱饵不阻止入侵。先完成[第 19 章](../../solution/delivery/19-scenario-tooling.md) 8.1 节的前提表，再部署它。
+一个 Agent 加一句话，就能同时试很多目标。正常业务不使用诱饵，所以碰到诱饵就值得查。诱饵不阻止入侵。先完成[第 19 章](../solution/delivery/19-scenario-tooling.md) 8.1 节的前提表，再部署它。
 
 > ⚠️ 警告：这是演示级别的 MVP，**没有遇到过真实的攻击者，也没有在任何企业部署过**。没有数据说明它能发现多少入侵，或者能拖慢攻击多少。用自己写的无害 Agent 做过一次小实验：诱饵没有改变请求数的中位数。没有法务的书面确认时，只在实验网络中运行。
 
@@ -215,9 +215,9 @@ uv run intrusion-decoys report old-reports                                      
 | 完整产品的能力 | 多种诱饵（网页、SSH、数据库、模型接口、MCP）；自动放置和更换；集中管理很多诱饵；与身份平台、云审计日志和 EDR 连接 |
 | 怎样起作用 | 检查、记录。前提：诱饵单独隔离；`probe`、`collect` 和检测定时运行；各系统的日志能导出；由人处理告警 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [CLD-21](../../solution/lifecycle/21-cloud-deployment-external-ai.md)：登记负责人、位置和到期日，识别使用并告警，90 天没有触发时提醒；由人放置凭证和做触发测试，没有接上日志的系统看不到使用<br>[DET-20](../../solution/security-domains/15-monitoring-detection-response.md)：一个网页诱饵，容器没有网络，不含真实数据，不提供可执行内容，有成本上限；没有在对外系统或内网部署过，前端代理没有验证，它的出站由企业的防火墙限制 |
+| 部分做到的控制 | [CLD-21](../solution/lifecycle/21-cloud-deployment-external-ai.md)：登记负责人、位置和到期日，识别使用并告警，90 天没有触发时提醒；由人放置凭证和做触发测试，没有接上日志的系统看不到使用<br>[DET-20](../solution/security-domains/15-monitoring-detection-response.md)：一个网页诱饵，容器没有网络，不含真实数据，不提供可执行内容，有成本上限；没有在对外系统或内网部署过，前端代理没有验证，它的出站由企业的防火墙限制 |
 | 设计参考 | OpenCanary 和 Canarytokens；Tracebit 公开的实验；没有复制代码。理由见仓库 `docs/research/ai-attack-agents-2026-12-27.md` |
-| 验证 | 自动化测试，从接触到告警和剧本；本机容器测试；1 小时满载和告警时间的测量；无害 Agent 的实验（2026 年 12 月 27 日，`glm-5.3-flash` 和 `gpt-6-luna`，每组 5 次）：有诱饵的 10 次中，4 次碰到诱饵，1 次到 40 次请求的上限仍没有找到目标；没有诱饵的 10 次都找到。见 [P08](../verification/P08-verification.md) 第 2.16 节。没有真实的攻击者或攻击工具试过 |
+| 验证 | 自动化测试，从接触到告警和剧本；本机容器测试；1 小时满载和告警时间的测量；无害 Agent 的实验（2026 年 12 月 27 日，`glm-5.3-flash` 和 `gpt-6-luna`，每组 5 次）：有诱饵的 10 次中，4 次碰到诱饵，1 次到 40 次请求的上限仍没有找到目标；没有诱饵的 10 次都找到。见 [P08](P08-verification.md) 第 2.16 节。没有真实的攻击者或攻击工具试过 |
 | 局限 | 没有遇到过真实的攻击者；只能发现碰到诱饵的人，直接攻击真实系统时没有告警；Agent 可能不打开它：小实验中，有诱饵的 10 次运行有 6 次没有打开，请求数的中位数也没有变化；报告中的令牌估计只算读一次，实际可能高很多倍；有耐心的人能认出它，代码是公开的；不判断来访者是不是 Agent；只有一种网页诱饵；nginx、TLS 和镜像构建没有验证；没有接上日志的系统，诱饵凭证被使用时没有告警；拆开、加密、压缩或编码两层的凭证找不到；来源地址由诱饵报告，诱饵被攻破时可能是假的；诱饵被完全攻破时能假装正常；前端代理被大量地址占满，或者诱饵同时有 64 个连接时，新的来访者没有记录，后一种情况只有到达上限的告警；同一个地址同时超过 4 个连接，或每秒超过 50 个请求时，前端代理丢掉多出的请求，其中的诱饵凭证没有告警；上限只管诱饵自己的回答，不含 TLS 握手和前端代理的回答；每天送出的字节数在重新启动后从 0 计算；接触的登记、告警、案件和审计日志中的来源地址没有自动删除；基线文件只有 `credential-management scan <目录> --baseline <基线文件>` 读取，其他扫描仍会报告数据库和对象存储的诱饵凭证；`issue` 显示的网关密钥写法是 `GATEWAY_KEY=…`，没有引号，现有扫描都不报告它；诱饵的全部内容还没有由没有参与开发的人检查；批处理，不是实时 |
 | 引入的风险 | **诱饵本身会被攻击。** 隔离做错时，它成为进入内网的跳板。大量接触能分散值班人员，掩盖别处的攻击。来源地址可能是个人信息。 |
 | 实现难点 | **放在哪里比怎样写更难。** 放得太明显会被认出，放得太深没有人碰到。内部的扫描器、监控和链接预览会产生误报，要先逐个登记。 |
@@ -263,7 +263,7 @@ uv run incident-response containment undo <处置编号> --by <安全人员>    
 | 完整产品的能力 | 一键执行：吊销令牌、禁用插件、下架组件、Kill Switch、下线索引、回滚模型 |
 | 怎样起作用 | 拦截、记录。前提：K06、K07 和 K15 在路径上；由人在提供方吊销密钥 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [DET-16](../../solution/security-domains/15-monitoring-detection-response.md)：自动停止 Agent、吊销令牌、撤销仓库中的组件、停用模型和知识源，分别记录下达和确认生效的时间，必要步骤没有确认生效就不算止损；用户会话、设备上的组件、调度任务和提供方的密钥由人处理并填写回执，程序看不到这些对象，不核实，也不强制先止损再调查<br>[APP-17](../../solution/scenarios/06-ai-applications-rag.md)：由安全人员启动下线剧本；没有告警自动触发<br>[MDL-18](../../solution/security-domains/09-model-security.md)：停用模型并可撤销停用；回滚到旧版本是人工步骤<br>[DAT-15](../../solution/security-domains/10-data-security-privacy.md)：由安全人员启动下线剧本；不评估影响，不跟踪通知时限<br>[SCM-18](../../solution/security-domains/11-ai-supply-chain.md)：从内部仓库撤销并统计安装数；设备清理和凭证轮换由人工完成<br>[IAM-14](../../solution/security-domains/13-identity-access-secrets.md)：一次吊销令牌并停用密钥库条目；不在提供方吊销 API Key<br>[IAM-15](../../solution/security-domains/13-identity-access-secrets.md)：先停用库中的密钥并列出调查步骤；不在提供方吊销<br>[AUD-24](../../solution/security-domains/14-ai-assisted-security-audit.md)：停止 Agent、断开代理连接并吊销令牌；没有测试后的清理步骤<br>[DET-02](../../solution/security-domains/15-monitoring-detection-response.md)：提供吊销、停用和停止动作；没有上线前的可用性检查，不记录备份人员有没有实际操作过<br>[DET-15](../../solution/security-domains/15-monitoring-detection-response.md)：停止 Agent 并保存相关日志；不保存会话上下文，不撤销操作和恢复数据 |
+| 部分做到的控制 | [DET-16](../solution/security-domains/15-monitoring-detection-response.md)：自动停止 Agent、吊销令牌、撤销仓库中的组件、停用模型和知识源，分别记录下达和确认生效的时间，必要步骤没有确认生效就不算止损；用户会话、设备上的组件、调度任务和提供方的密钥由人处理并填写回执，程序看不到这些对象，不核实，也不强制先止损再调查<br>[APP-17](../solution/scenarios/06-ai-applications-rag.md)：由安全人员启动下线剧本；没有告警自动触发<br>[MDL-18](../solution/security-domains/09-model-security.md)：停用模型并可撤销停用；回滚到旧版本是人工步骤<br>[DAT-15](../solution/security-domains/10-data-security-privacy.md)：由安全人员启动下线剧本；不评估影响，不跟踪通知时限<br>[SCM-18](../solution/security-domains/11-ai-supply-chain.md)：从内部仓库撤销并统计安装数；设备清理和凭证轮换由人工完成<br>[IAM-14](../solution/security-domains/13-identity-access-secrets.md)：一次吊销令牌并停用密钥库条目；不在提供方吊销 API Key<br>[IAM-15](../solution/security-domains/13-identity-access-secrets.md)：先停用库中的密钥并列出调查步骤；不在提供方吊销<br>[AUD-24](../solution/security-domains/14-ai-assisted-security-audit.md)：停止 Agent、断开代理连接并吊销令牌；没有测试后的清理步骤<br>[DET-02](../solution/security-domains/15-monitoring-detection-response.md)：提供吊销、停用和停止动作；没有上线前的可用性检查，不记录备份人员有没有实际操作过<br>[DET-15](../solution/security-domains/15-monitoring-detection-response.md)：停止 Agent 并保存相关日志；不保存会话上下文，不撤销操作和恢复数据 |
 | 设计参考 | CACAO；SOAR 的逐步审批 |
 | 验证 | 自动化测试 |
 | 局限 | 需要先由人判断的告警只有复核步骤，程序不能核实复核做得对不对；只能停用 ADSS 管理的对象；自动步骤的核实只读 ADSS 自己的状态，看不到绕过它的调用；程序看不到的人工步骤是否真的生效由人确认，程序只记录说明；一台失联的主机上还有没有结束的调用时，处置一直停在"部分完成"，要先在那台主机上清理登记；不会吊销外部平台的密钥；生产环境用 SOAR 对接各平台接口 |

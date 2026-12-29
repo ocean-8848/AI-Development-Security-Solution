@@ -2,7 +2,7 @@
 
 > 适用范围：本章适用于准备用 AI 做渗透测试、漏洞验证和复测的团队，也适用于准备采购这类产品的团队。
 > 责任角色：安全负责人（主责）；应用安全、研发、安全运营（协同）
-> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[14 AI 辅助安全审计](../security-domains/14-ai-assisted-security-audit.md)、[25 AI 赋能代码安全](25-ai-for-code-security.md)、[24 AI 赋能安全运营](24-ai-for-soc.md)、[P10 产品自身的风险与落地难点](../../capabilities/risks/P10-risks-challenges.md)
+> 关联章节：[22 AI 赋能安全](22-ai-for-security.md)、[14 AI 辅助安全审计](../security-domains/14-ai-assisted-security-audit.md)、[25 AI 赋能代码安全](25-ai-for-code-security.md)、[24 AI 赋能安全运营](24-ai-for-soc.md)、[P10 产品自身的风险与落地难点](../../capabilities/P10-risks-challenges.md)
 
 ## 1. 概述
 
@@ -338,7 +338,7 @@ Strix 的两行结果相差很大：96% 和 5%。模型、题目和版本都不�
 | 候选发现太多 | 测试队列变长，人草率确认 | 每轮限制数量；先测对外接口和 L3 以上数据 |
 | 代码版本和测试环境不一致 | 审计说有漏洞，测试说没有 | 任务中写提交编号；测试前核对部署版本 |
 | 源代码和漏洞集中在一个 Agent 手中 | Agent 失守等于交出攻击手册 | 测试 Agent 只得到任务，不得到整个仓库；记录按 L3 保存（AUD-11、AUD-22） |
-| 目标反过来攻击 Agent | 页面中的文字改变测试范围 | 响应按 T4 处理；范围由网络强制（AUD-20）。更多案例见 [P10](../../capabilities/risks/P10-risks-challenges.md) 3.3 |
+| 目标反过来攻击 Agent | 页面中的文字改变测试范围 | 响应按 T4 处理；范围由网络强制（AUD-20）。更多案例见 [P10](../../capabilities/P10-risks-challenges.md) 3.3 |
 | 团队的目标不同 | 审计按发现数考核，研发按上线考核 | 共用一个数字：已证实的漏洞从发现到复测通过的天数 |
 
 ## 7. 从哪里开始

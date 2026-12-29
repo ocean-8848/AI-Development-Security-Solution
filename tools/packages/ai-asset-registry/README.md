@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `ai-asset-registry` | 资产清单与准入 | [AI 资产与准入平台（K01）](../../../handbook/content/capabilities/governance/P01-governance-people.md#k01) |
+| `ai-asset-registry` | 资产清单与准入 | [AI 资产与准入平台（K01）](../../../handbook/content/capabilities/P01-governance-people.md#k01) |
 
 ## 单独安装
 

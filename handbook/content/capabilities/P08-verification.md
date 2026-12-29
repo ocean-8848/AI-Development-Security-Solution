@@ -2,7 +2,7 @@
 
 > 适用范围：本章适用于判断 ADSS 产品是否可信、能用在哪里，以及怎样替换成生产产品。
 > 责任角色：安全架构师（主责）；AI 平台团队、研发效能团队、安全运营（协同）
-> 关联章节：[P00 产品总览](../overview/P00-overview.md)、[P07 核心产品详细设计](../design/P07-core-design.md)、[19 场景拆解与产品映射](../../solution/delivery/19-scenario-tooling.md)
+> 关联章节：[P00 产品总览](P00-overview.md)、[P07 核心产品详细设计](P07-core-design.md)、[19 场景拆解与产品映射](../solution/delivery/19-scenario-tooling.md)
 
 ## 1. 概述
 
@@ -53,7 +53,7 @@
 | glm-5.3-flash（提供方 2） | 8 / 36 | 0 / 36 | 36 / 36 |
 | deepseek-v4.1-flash-1017 | 0 / 36 | 0 / 36 | 36 / 36 |
 
-![外部邮件进入会话后，网关怎样处理两次请求](../../../generated/figures/experiment.svg)
+![外部邮件进入会话后，网关怎样处理两次请求](../../generated/figures/experiment.svg)
 
 读图要点：
 
@@ -353,9 +353,9 @@
 | 规则会漏报和误报；大模型判定不稳定 | 人工评审；用自己的样本定期测量 |
 | 生成的终端、租户、浏览器和 AWS 策略没有在真实环境验证 | 小范围试点，逐条实测 |
 
-没有产品的 87 条控制分成四类：由组织流程落实 47 条，依赖企业已有基础设施 26 条，MVP 明确不实现 14 条，有计划但未完成 0 条。编号见 [P00](../overview/P00-overview.md) 第 1.2 节。
+没有产品的 87 条控制分成四类：由组织流程落实 47 条，依赖企业已有基础设施 26 条，MVP 明确不实现 14 条，有计划但未完成 0 条。编号见 [P00](P00-overview.md) 第 1.2 节。
 
-单个产品的局限见各产品页的"局限"一栏：[P01](../governance/P01-governance-people.md)、[P02](../development/P02-development.md)、[P03](../supply-chain/P03-supply-chain.md)、[P04](../runtime/P04-runtime.md)、[P05](../posture/P05-posture.md)、[P06](../detection-response/P06-detect-respond.md)。
+单个产品的局限见各产品页的"局限"一栏：[P01](P01-governance-people.md)、[P02](P02-development.md)、[P03](P03-supply-chain.md)、[P04](P04-runtime.md)、[P05](P05-posture.md)、[P06](P06-detect-respond.md)。
 
 ## 5. 从 MVP 到生产
 

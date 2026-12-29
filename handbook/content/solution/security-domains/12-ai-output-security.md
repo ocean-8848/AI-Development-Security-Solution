@@ -102,15 +102,15 @@ AI 输出（AI Output）：模型生成的全部内容，包括自然语言文�
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K08 内容护栏与违规意图识别](../../capabilities/runtime/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | OUT-05、OUT-09、OUT-10、OUT-14 |
-| [K18 AI 决策记录与质检](../../capabilities/governance/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | OUT-13 | OUT-03 |
-| [K05 红队与评估流水线](../../capabilities/supply-chain/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | OUT-17 |
-| [K06 模型调用网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | OUT-12 |
-| [K11 密钥管理与密钥扫描](../../capabilities/runtime/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | OUT-07 |
-| [K16 AI 遥测与 SIEM 检测](../../capabilities/detection-response/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | OUT-15 |
-| [K20 AI 代码审计工作台](../../capabilities/development/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | OUT-07 |
-| [K23 AI 变更安全闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | OUT-08 |
-| [K25 原型与生成应用检查](../../capabilities/development/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | OUT-03 |
+| [K08 内容护栏与违规意图识别](../../capabilities/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | — | OUT-05、OUT-09、OUT-10、OUT-14 |
+| [K18 AI 决策记录与质检](../../capabilities/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | OUT-13 | OUT-03 |
+| [K05 红队与评估流水线](../../capabilities/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | OUT-17 |
+| [K06 模型调用网关](../../capabilities/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | OUT-12 |
+| [K11 密钥管理与密钥扫描](../../capabilities/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | OUT-07 |
+| [K16 AI 遥测与 SIEM 检测](../../capabilities/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | OUT-15 |
+| [K20 AI 代码审计工作台](../../capabilities/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | OUT-07 |
+| [K23 AI 变更安全闸门](../../capabilities/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | OUT-08 |
+| [K25 原型与生成应用检查](../../capabilities/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | OUT-03 |
 
 MVP 没有覆盖的控制：OUT-01、OUT-02、OUT-04、OUT-06、OUT-16。它们靠制度、流程、合同或其他系统落实。
 

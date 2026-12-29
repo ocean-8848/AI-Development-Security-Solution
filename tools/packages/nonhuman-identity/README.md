@@ -7,11 +7,11 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `nonhuman-identity agent` | Agent 身份与短期令牌 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k12) |
-| `nonhuman-identity person-rights` | 人员的权限：与 Agent 的授权取交集 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k12) |
-| `nonhuman-identity company-login` | 接入公司的身份提供方（OIDC）：员工登录和工作负载身份 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k12) |
-| `nonhuman-identity offboarding` | 离职核销：某人名下的身份、密钥和定时任务，以及依赖此人批准的记录 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k12) |
-| `nonhuman-identity application-grants` | 员工授权给外部应用的权限：没有批准的 AI 应用、删除命令和删除后的核对 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k12) |
+| `nonhuman-identity agent` | Agent 身份与短期令牌 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/P04-runtime.md#k12) |
+| `nonhuman-identity person-rights` | 人员的权限：与 Agent 的授权取交集 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/P04-runtime.md#k12) |
+| `nonhuman-identity company-login` | 接入公司的身份提供方（OIDC）：员工登录和工作负载身份 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/P04-runtime.md#k12) |
+| `nonhuman-identity offboarding` | 离职核销：某人名下的身份、密钥和定时任务，以及依赖此人批准的记录 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/P04-runtime.md#k12) |
+| `nonhuman-identity application-grants` | 员工授权给外部应用的权限：没有批准的 AI 应用、删除命令和删除后的核对 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/P04-runtime.md#k12) |
 
 ## 单独安装
 

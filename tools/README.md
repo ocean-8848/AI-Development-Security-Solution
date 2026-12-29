@@ -4,9 +4,9 @@
 
 本页只写全部工具共同的内容。一个工具怎样用，看[下面的表](#工具和它们的关系)中它自己的说明。
 
-- 产品目录和分类介绍：[P00 产品总览](../handbook/content/capabilities/overview/P00-overview.md)
-- 组件扫描、模型与策略网关、内容安全的详细设计：[P07](../handbook/content/capabilities/design/P07-core-design.md)
-- 测试结果和公共局限：[P08](../handbook/content/capabilities/verification/P08-verification.md)
+- 产品目录和分类介绍：[P00 产品总览](../handbook/content/capabilities/P00-overview.md)
+- 组件扫描、模型与策略网关、内容安全的详细设计：[P07](../handbook/content/capabilities/P07-core-design.md)
+- 测试结果和公共局限：[P08](../handbook/content/capabilities/P08-verification.md)
 - 参考产品：[调研资料](../docs/research/README.md)
 - 每个目录放什么：[目录](../README.md#目录)
 - 工具在运行时怎样协作：[架构说明](../docs/ARCHITECTURE.md)

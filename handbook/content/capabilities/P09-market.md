@@ -2,7 +2,7 @@
 
 > 适用范围：本章适用于采购产品、引入开源项目和决定自研范围。
 > 责任角色：安全架构师（主责）；采购、法务、AI 平台团队（协同）
-> 关联章节：[P00 产品总览](../overview/P00-overview.md)、[11 AI 供应链](../../solution/security-domains/11-ai-supply-chain.md)、[T03 供应商安全问卷](../../templates/T03-ai-vendor-security-questionnaire.md)
+> 关联章节：[P00 产品总览](P00-overview.md)、[11 AI 供应链](../solution/security-domains/11-ai-supply-chain.md)、[T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)
 
 ## 1. 概述
 
@@ -42,7 +42,7 @@ flowchart TB
 
 ## 3. 按组件对照
 
-下表按 [P00](../overview/P00-overview.md) 的组件编号，列出公开可得的商业产品和开源项目。"市场成熟度"表示能否直接采购满足本方案产品页"完整产品的能力"一栏的产品。
+下表按 [P00](P00-overview.md) 的组件编号，列出公开可得的商业产品和开源项目。"市场成熟度"表示能否直接采购满足本方案产品页"完整产品的能力"一栏的产品。
 
 | 组件 | 海外商业产品 | 国内商业产品 | 开源项目 | 市场成熟度 |
 |---|---|---|---|---|
@@ -113,7 +113,7 @@ flowchart TB
 
 ## 6. 选型检查项
 
-对任何候选产品，按下列问题核实，并把答案记入 [T03 供应商安全问卷](../../templates/T03-ai-vendor-security-questionnaire.md)：
+对任何候选产品，按下列问题核实，并把答案记入 [T03 供应商安全问卷](../templates/T03-ai-vendor-security-questionnaire.md)：
 
 | 检查项 | 要求 |
 |---|---|

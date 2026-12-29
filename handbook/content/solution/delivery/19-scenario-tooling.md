@@ -104,7 +104,7 @@
 
 **变更 C-02，D5**。改为员工内网草稿助手。公众仍向原工单系统提交，无法直接使用 AI。移除 Agent、发信工具和发送凭证。客服在独立系统核对原文后另行撰写。重新选择 06、内部员工、L3、R1、进入业务流程，保留 T4 和个人信息条件。若不涉及其他高风险条件，复评为 S2。外部输入隔离仍适用。重新验收身份、无发送权限、内容隔离和人工队列回退。安全团队未签署前保持纯人工。每周核对发送主体，恢复任何写能力前重新申请。
 
-第 02–16、20 和 21 章规定了"必须做到什么"。本章回答"谁负责、用哪些产品"。每条控制的文字和证据不在本章，见各章第 4 节。采购还是自研，见 [P09 业界产品对照与选型](../../capabilities/market/P09-market.md)第 5 节。本章用两条轴拆解企业 AI 安全：
+第 02–16、20 和 21 章规定了"必须做到什么"。本章回答"谁负责、用哪些产品"。每条控制的文字和证据不在本章，见各章第 4 节。采购还是自研，见 [P09 业界产品对照与选型](../../capabilities/P09-market.md)第 5 节。本章用两条轴拆解企业 AI 安全：
 
 1. **场景维度**（纵轴）：AI 在企业中被谁、为了什么使用。每个场景有明确的责任团队。共 5 个：员工使用、研发、自建应用与 Agent、业务决策、AI 化威胁。
 2. **横切层**（横轴）：全部场景共用的安全能力。每个横切层由一组共用组件实现。共 6 个：模型、AI 供应链、数据与隐私、身份与密钥、输出、观测与响应。
@@ -251,14 +251,14 @@ flowchart TB
 
 | 类别 | 组件 | 介绍 |
 |---|---|---|
-| 治理、人员与业务 | K01、K02、K18、K19、K21、K22 | [P01](../../capabilities/governance/P01-governance-people.md) |
-| 产研流程 | K20、K23、K24、K25 | [P02](../../capabilities/development/P02-development.md) |
-| 供应链 | K03、K04、K05、K28 | [P03](../../capabilities/supply-chain/P03-supply-chain.md) |
-| 运行时 | K06–K12、K14、K15 | [P04](../../capabilities/runtime/P04-runtime.md) |
-| 基线、部署与配置检查 | K13、K26、K27、K29–K32 | [P05](../../capabilities/posture/P05-posture.md) |
-| 观测与响应 | K16、K17、K33、K34 | [P06](../../capabilities/detection-response/P06-detect-respond.md) |
+| 治理、人员与业务 | K01、K02、K18、K19、K21、K22 | [P01](../../capabilities/P01-governance-people.md) |
+| 产研流程 | K20、K23、K24、K25 | [P02](../../capabilities/P02-development.md) |
+| 供应链 | K03、K04、K05、K28 | [P03](../../capabilities/P03-supply-chain.md) |
+| 运行时 | K06–K12、K14、K15 | [P04](../../capabilities/P04-runtime.md) |
+| 基线、部署与配置检查 | K13、K26、K27、K29–K32 | [P05](../../capabilities/P05-posture.md) |
+| 观测与响应 | K16、K17、K33、K34 | [P06](../../capabilities/P06-detect-respond.md) |
 
-全部 34 个组件的目录见 [P00 产品总览](../../capabilities/overview/P00-overview.md)第 3 节。
+全部 34 个组件的目录见 [P00 产品总览](../../capabilities/P00-overview.md)第 3 节。
 
 ## 4. 员工使用
 
@@ -580,7 +580,7 @@ flowchart TB
 - 第一步：K22 付款与收款账户变更双人复核 + 回拨核验规则。这两条控制成本最低、拦截价值最高。
 - 第二步：K21 一键上报 + 快速冻结流程。
 - 第三步：含 AI 生成内容的钓鱼模拟 + 角色专项培训。
-- 第四步：填完 8.1 节的前提表，再放置诱饵凭证，并在重要内网部署一个诱饵系统。[K34](../../capabilities/detection-response/P06-detect-respond.md#k34) 的 MVP 没有遇到过真实的攻击者，先在实验网络中运行；生产中可以采购，见 [P09](../../capabilities/market/P09-market.md)。每季度触发一次，确认能告警。
+- 第四步：填完 8.1 节的前提表，再放置诱饵凭证，并在重要内网部署一个诱饵系统。[K34](../../capabilities/P06-detect-respond.md#k34) 的 MVP 没有遇到过真实的攻击者，先在实验网络中运行；生产中可以采购，见 [P09](../../capabilities/P09-market.md)。每季度触发一次，确认能告警。
 
 ## 9. 组件准入流水线
 
@@ -713,7 +713,7 @@ flowchart TB
 - 同一列的子场景差别很大。样板 B 只读、没有 Agent、没有工作流平台，所以不需要 K07 和 K27。它接入工具或工作流平台以后才需要。
 - K23–K32 大多是检查工具，接入流水线即可使用，不需要常驻服务。
 - K33 依赖 K06 或其他 AI 网关的记录，所以在网关上线之后建设。启用前先告知员工（USE-17）。
-- [K34](../../capabilities/detection-response/P06-detect-respond.md#k34) 只告警，不阻止入侵。先完成 8.1 节的前提表，再部署它。它的 MVP 没有遇到过真实的攻击者。
+- [K34](../../capabilities/P06-detect-respond.md#k34) 只告警，不阻止入侵。先完成 8.1 节的前提表，再部署它。它的 MVP 没有遇到过真实的攻击者。
 - K13、K18、K20、K21、K22、K34 只服务一个场景，可以按对应场景的上线计划建设。K21、K22 以配置和流程为主，成本低，可以提前。
 
 ## 11. 建设顺序

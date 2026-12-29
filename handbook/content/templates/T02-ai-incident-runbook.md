@@ -380,7 +380,7 @@ flowchart TB
 
 "已销账"要三项齐全：整改项、验证结果、重新准入的变更编号（[T01](T01-ai-system-intake-review.md) 第 18 部分的"变更编号"）。不再使用的资产写"已停用"，附停用记录。有一行"未销账"时，事件不能关闭（DET-17）。业务需要先恢复时，资产可以按有条件批准运行，但它仍是"未销账"，事件保持打开。示例中的事件因此不能关闭。
 
-使用 [K16](../capabilities/detection-response/P06-detect-respond.md#k16) 时，同时用 `incident-response detection affected <告警编号> <资产> --by <人员>` 登记资产，用 `incident-response detection settle <告警编号> <资产> --by <人员> --fix <整改项> --evidence <验证结果>` 逐个销账，程序会阻止关闭还有未销账资产的告警。按有条件批准运行的资产不要在程序中销账。
+使用 [K16](../capabilities/P06-detect-respond.md#k16) 时，同时用 `incident-response detection affected <告警编号> <资产> --by <人员>` 登记资产，用 `incident-response detection settle <告警编号> <资产> --by <人员> --fix <整改项> --evidence <验证结果>` 逐个销账，程序会阻止关闭还有未销账资产的告警。按有条件批准运行的资产不要在程序中销账。
 
 ### 9.7 复盘签字
 

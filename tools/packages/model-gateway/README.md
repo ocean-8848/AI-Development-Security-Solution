@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `model-gateway` | 模型网关 | [模型调用网关（K06）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k06) |
+| `model-gateway` | 模型网关 | [模型调用网关（K06）](../../../handbook/content/capabilities/P04-runtime.md#k06) |
 
 ## 单独安装
 

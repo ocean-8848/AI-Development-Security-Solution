@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `action-verification` | 关键操作带外核验 | [高风险操作带外核验（K22）](../../../handbook/content/capabilities/governance/P01-governance-people.md#k22) |
+| `action-verification` | 关键操作带外核验 | [高风险操作带外核验（K22）](../../../handbook/content/capabilities/P01-governance-people.md#k22) |
 
 ## 单独安装
 

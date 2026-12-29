@@ -7,11 +7,11 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `incident-response violation-cases` | 违规意图识别（只告警） | [员工 AI 违规意图识别（K33）](../../../handbook/content/capabilities/detection-response/P06-detect-respond.md#k33) |
-| `incident-response detection` | 检测与告警 | [AI 遥测与 SIEM 检测（K16）](../../../handbook/content/capabilities/detection-response/P06-detect-respond.md#k16) |
-| `incident-response triage` | 告警分诊：取证、判断、反驳，由代码决定能不能关闭 | [AI 遥测与 SIEM 检测（K16）](../../../handbook/content/capabilities/detection-response/P06-detect-respond.md#k16) |
-| `incident-response agent-risk` | 每个 Agent 的风险和原因：暴露面、影响范围、告警。只报告，不拦截 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/runtime/P04-runtime.md#k12) |
-| `incident-response containment` | 止损剧本 | [Agent 事件止损编排（K17）](../../../handbook/content/capabilities/detection-response/P06-detect-respond.md#k17) |
+| `incident-response violation-cases` | 违规意图识别（只告警） | [员工 AI 违规意图识别（K33）](../../../handbook/content/capabilities/P06-detect-respond.md#k33) |
+| `incident-response detection` | 检测与告警 | [AI 遥测与 SIEM 检测（K16）](../../../handbook/content/capabilities/P06-detect-respond.md#k16) |
+| `incident-response triage` | 告警分诊：取证、判断、反驳，由代码决定能不能关闭 | [AI 遥测与 SIEM 检测（K16）](../../../handbook/content/capabilities/P06-detect-respond.md#k16) |
+| `incident-response agent-risk` | 每个 Agent 的风险和原因：暴露面、影响范围、告警。只报告，不拦截 | [非人类身份与短期凭证（K12）](../../../handbook/content/capabilities/P04-runtime.md#k12) |
+| `incident-response containment` | 止损剧本 | [Agent 事件止损编排（K17）](../../../handbook/content/capabilities/P06-detect-respond.md#k17) |
 
 ## 单独安装
 

@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `content-labeling` | AI 生成内容标识 | [AI 内容标识（K19）](../../../handbook/content/capabilities/governance/P01-governance-people.md#k19) |
+| `content-labeling` | AI 生成内容标识 | [AI 内容标识（K19）](../../../handbook/content/capabilities/P01-governance-people.md#k19) |
 
 ## 单独安装
 

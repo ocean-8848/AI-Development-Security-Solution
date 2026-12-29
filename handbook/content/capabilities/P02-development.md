@@ -2,7 +2,7 @@
 
 > 适用范围：本章介绍 K24、K25、K23、K20，共 4 个产品。
 > 责任角色：研发效能团队（主责）；产品经理、应用安全、测试（协同）
-> 关联章节：[05 AI 辅助研发](../../solution/scenarios/05-ai-assisted-development.md)、[12 AI 输出安全](../../solution/security-domains/12-ai-output-security.md)、[14 AI 辅助安全审计](../../solution/security-domains/14-ai-assisted-security-audit.md)、[20 产研全流程安全](../../solution/lifecycle/20-product-lifecycle.md)、[P00 产品总览](../overview/P00-overview.md)
+> 关联章节：[05 AI 辅助研发](../solution/scenarios/05-ai-assisted-development.md)、[12 AI 输出安全](../solution/security-domains/12-ai-output-security.md)、[14 AI 辅助安全审计](../solution/security-domains/14-ai-assisted-security-audit.md)、[20 产研全流程安全](../solution/lifecycle/20-product-lifecycle.md)、[P00 产品总览](P00-overview.md)
 
 ## 1. 什么时候使用
 
@@ -76,7 +76,7 @@ uv run development-review design samples/docs/prd-risky.md --facts --card 资产
 | 完整产品的能力 | 从需求文档提取输入、操作和数据；计算 S 等级；列出缺少的安全设计；生成资产卡片 |
 | 怎样起作用 | 检查、生成。前提：由评审人核对事实，由发布流程按结果放行 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [GOV-03](../../solution/governance/02-ai-governance.md)：建议等级并生成资产卡片草稿；不登记，不阻止上线<br>[PDL-02](../../solution/lifecycle/20-product-lifecycle.md)：分析前脱敏号码，S2 以上检查保留时间；不脱敏姓名，L3 内容仍会发送<br>[PDL-04](../../solution/lifecycle/20-product-lifecycle.md)：S2 以上检查滥用、失败处理和人工兜底；不检查数据清单<br>[PDL-05](../../solution/lifecycle/20-product-lifecycle.md)：按矩阵标出高风险组合；不生成威胁模型 |
+| 部分做到的控制 | [GOV-03](../solution/governance/02-ai-governance.md)：建议等级并生成资产卡片草稿；不登记，不阻止上线<br>[PDL-02](../solution/lifecycle/20-product-lifecycle.md)：分析前脱敏号码，S2 以上检查保留时间；不脱敏姓名，L3 内容仍会发送<br>[PDL-04](../solution/lifecycle/20-product-lifecycle.md)：S2 以上检查滥用、失败处理和人工兜底；不检查数据清单<br>[PDL-05](../solution/lifecycle/20-product-lifecycle.md)：按矩阵标出高风险组合；不生成威胁模型 |
 | 设计参考 | STRIDE 类威胁建模工具 |
 | 验证 | 自动化测试；真实模型：有缺口的需求判为 S3，完整的需求没有缺口 |
 | 局限 | 没有写进文档的功能看不到；上线前要比对实际权限 |
@@ -108,8 +108,8 @@ uv run development-review prototype samples/proto/good   # 应该通过
 |---|---|
 | 完整产品的能力 | 检查行级权限、前端密钥、服务端鉴权、公开存储和生产连接 |
 | 怎样起作用 | 检查。前提：由发布流程按退出码阻止上线 |
-| 完全做到的控制 | [PDL-07](../../solution/lifecycle/20-product-lifecycle.md) |
-| 部分做到的控制 | [OUT-03](../../solution/security-domains/12-ai-output-security.md)：找出直接输出 HTML 和拼接 SQL 的代码；不校验模型输出<br>[IAM-17](../../solution/security-domains/13-identity-access-secrets.md)：查浏览器中的密钥和无登录检查的接口；不查用户限额和临时令牌<br>[PDL-06](../../solution/lifecycle/20-product-lifecycle.md)：找出直连生产库的连接串；不设到期日 |
+| 完全做到的控制 | [PDL-07](../solution/lifecycle/20-product-lifecycle.md) |
+| 部分做到的控制 | [OUT-03](../solution/security-domains/12-ai-output-security.md)：找出直接输出 HTML 和拼接 SQL 的代码；不校验模型输出<br>[IAM-17](../solution/security-domains/13-identity-access-secrets.md)：查浏览器中的密钥和无登录检查的接口；不查用户限额和临时令牌<br>[PDL-06](../solution/lifecycle/20-product-lifecycle.md)：找出直连生产库的连接串；不设到期日 |
 | 设计参考 | 生成式应用的公开事件 |
 | 验证 | 自动化测试 |
 | 局限 | 静态检查；线上配置可能与文件不同。只认识单行中已知的危险调用，不跟踪数据从哪里来：分几行拼好再执行的内容看不到 |
@@ -138,14 +138,14 @@ MVP 能做到：
 uv run development-review changes main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online
 ```
 
-在编码 Agent 中评审漏洞时，使用 `secure-review` Skill。它先运行本闸门，再由 Agent 查找和反驳，最后由程序核对引文和覆盖。见 [25 章](../../solution/ai-for-security/25-ai-for-code-security.md) 3.3。
+在编码 Agent 中评审漏洞时，使用 `secure-review` Skill。它先运行本闸门，再由 Agent 查找和反驳，最后由程序核对引文和覆盖。见 [25 章](../solution/ai-for-security/25-ai-for-code-security.md) 3.3。
 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 检查 AI 参与标注、独立批准、测试弱化、新增依赖、控制文件修改和变更大小 |
 | 怎样起作用 | 检查。前提：由 CI 按退出码阻止合并，由平台提供批准人 |
 | 完全做到的控制 | 没有 |
-| 部分做到的控制 | [PDL-10](../../solution/lifecycle/20-product-lifecycle.md)：所有变更都检查批准人是否是作者、提交者或发起人（按邮箱本地部分和别名归一），并标出超过 1,000 行的变更；身份来自 Git 记录和调用参数，不核对代码平台的账号，换一个邮箱本地部分就认不出是同一人；是否有 AI 参与只能从可以省略的标注得知<br>[DEV-14](../../solution/scenarios/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../../solution/security-domains/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../../solution/security-domains/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../../solution/lifecycle/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../../solution/lifecycle/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../../solution/lifecycle/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../../solution/lifecycle/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
+| 部分做到的控制 | [PDL-10](../solution/lifecycle/20-product-lifecycle.md)：所有变更都检查批准人是否是作者、提交者或发起人（按邮箱本地部分和别名归一），并标出超过 1,000 行的变更；身份来自 Git 记录和调用参数，不核对代码平台的账号，换一个邮箱本地部分就认不出是同一人；是否有 AI 参与只能从可以省略的标注得知<br>[DEV-14](../solution/scenarios/05-ai-assisted-development.md)：要求另一个批准人，拒绝机器人账号；只认有标注的变更<br>[SCM-10](../solution/security-domains/11-ai-supply-chain.md)：联网时查包是否存在和首发满 30 天；不查版本满 7 天<br>[OUT-08](../solution/security-domains/12-ai-output-security.md)：联网查新增依赖包是否存在；不验证函数和接口<br>[PDL-09](../solution/lifecycle/20-product-lifecycle.md)：识别标注，拒绝 Agent 作者；不要求标注，也不检查模型名<br>[PDL-11](../solution/lifecycle/20-product-lifecycle.md)：找出删除、跳过和弱化的测试；没有单独审批的步骤<br>[PDL-13](../solution/lifecycle/20-product-lifecycle.md)：标出三类控制文件的修改；不执行 R3 审批<br>[CLD-06](../solution/lifecycle/21-cloud-deployment-external-ai.md)：标出自动执行配置的修改；不让未评审的仓库用受限模式打开 |
 | 设计参考 | 代码平台对 Agent PR 的限制；Linux 内核的标注格式 |
 | 验证 | 自动化测试 |
 | 局限 | 不检查依赖的版本年龄；发起人和批准人要由代码平台提供，不能由提交者自己填写；同一人用两个不相关的邮箱提交和批准时认不出来；恒真断言只识别单行的 Python 和 `expect(x).toBe(x)` 形式，多行断言和其他语言的写法认不出 |
@@ -206,18 +206,18 @@ uv run development-review merge-request accept-gaps <审计编号> --gitlab <地
 uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply --by <人员> 才修改
 ```
 
-三种方式怎样选、GitLab 怎样设置，见 [25 章](../../solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/packages/development-review/README.md`。
+三种方式怎样选、GitLab 怎样设置，见 [25 章](../solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/packages/development-review/README.md`。
 
 | 项目 | 内容 |
 |---|---|
 | 完整产品的能力 | 审计任务编排；多模型交叉分析；结构化发现；人工验证与签字；精确率与召回率度量 |
 | 怎样起作用 | 检查、记录。前提：由人验证和签字，发布流程读取结论 |
-| 完全做到的控制 | [AUD-04](../../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-05](../../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-06](../../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-07](../../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-09](../../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-10](../../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-12](../../solution/security-domains/14-ai-assisted-security-audit.md) |
-| 部分做到的控制 | [AUD-01](../../solution/security-domains/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../../solution/security-domains/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../../solution/security-domains/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../../solution/security-domains/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件，有审计项没有完成时标为不完整并逐条列出；没有覆盖率、运行次数和停止理由<br>[OUT-07](../../solution/security-domains/12-ai-output-security.md)：每个合并请求触发规则和密钥扫描，报告写回 GitLab；默认只提醒，门禁模式才阻断；规则少，不能代替专业的静态扫描工具，Webhook 丢失时有缺口<br>[PDL-14](../../solution/lifecycle/20-product-lifecycle.md)：不运行合并请求中的代码，模型没有工具和令牌；集中服务的进程自己持有写权限的令牌；不检查代码平台是否把 AI 评审计入批准数 |
+| 完全做到的控制 | [AUD-04](../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-05](../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-06](../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-07](../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-09](../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-10](../solution/security-domains/14-ai-assisted-security-audit.md)、[AUD-12](../solution/security-domains/14-ai-assisted-security-audit.md) |
+| 部分做到的控制 | [AUD-01](../solution/security-domains/14-ai-assisted-security-audit.md)：加参数后只用获准处理 L3 的模型；默认不检查<br>[AUD-02](../solution/security-domains/14-ai-assisted-security-audit.md)：代码外发前脱敏密钥和号码；不去除没有登记的个人信息和用自己的话复述的内容<br>[AUD-13](../solution/security-domains/14-ai-assisted-security-audit.md)：基准给出精确率和召回率；不按任务类型，不统计节省时间<br>[AUD-17](../solution/security-domains/14-ai-assisted-security-audit.md)：列出已查、跳过和不支持的文件，有审计项没有完成时标为不完整并逐条列出；没有覆盖率、运行次数和停止理由<br>[OUT-07](../solution/security-domains/12-ai-output-security.md)：每个合并请求触发规则和密钥扫描，报告写回 GitLab；默认只提醒，门禁模式才阻断；规则少，不能代替专业的静态扫描工具，Webhook 丢失时有缺口<br>[PDL-14](../solution/lifecycle/20-product-lifecycle.md)：不运行合并请求中的代码，模型没有工具和令牌；集中服务的进程自己持有写权限的令牌；不检查代码平台是否把 AI 评审计入批准数 |
 | 设计参考 | AIxCC 的"发现 + 证明" |
 | 验证 | 自动化测试；真实模型：单个模型精确率 88.9%，两个模型都发现时 100%（8 个植入缺陷）。合并请求审计用模拟的 GitLab 接口和真实的 Git 传输测试，**没有连接真实的 GitLab** |
 | 局限 | "必须接却没有接"的检查中，Python 只看一个文件，证明有调用，不证明用了返回值，也不证明每条路径都经过它；其他语言只匹配文字，同名的函数也会算数。门禁模式下没有配置模型时，全部合并请求都是"没有完成"。待补审、策略和异议只有集中服务支持；流水线方式总是用默认策略，也不会自动重跑。补审晚于合并，中间的时间里漏洞可能已经发布。自动重试和补审用本机的模拟模型和模拟 GitLab 测试，评论事件、解决讨论和保密工单**没有在真实的 GitLab 上验证**。旁路提醒模式不写状态，只在报告中写明没有完成。`accept-gaps` 只在审计服务所在的机器上运行，按代码平台的用户名判断是不是作者，用户名和人员代号不同时看不出来。偏离分析和审计 Skill 用模拟的模型测试，**检出率没有用真实模型测量**。没有代码级的威胁建模，留到以后；设计阶段的威胁建模见 [K24](#k24)。没有连接真实的工单系统和 Kafka。复查只在文件改动后关闭 AI 的发现。建单的应答丢失时，可能有两张相同的工单。合并请求审计只看改动和前后 30 行，每次取回完整的仓库历史，没有测试来自派生仓库的合并请求。工作台只把模型失败、限流和 L4 文件算作没有完成；不支持的文件类型和跳过的目录只列出，不阻止签字，由签字人判断。旧版本运行的审计没有完成记录，要重新运行才能签字。工作台按文件分批送审，找不到跨批次和跨服务的缺陷；基准代码很短，真实代码库的结果会低得多 |
 | 引入的风险 | **幻觉发现消耗人力；无发现被当作安全。** 工具集中了源代码和未修复漏洞，是 L3 数据。代码注释能诱导模型跳过漏洞。确认速度跟不上时，人会草率签字。 |
 | 实现难点 | **召回率在真实代码上测不出来。** 同一份代码，每次运行的结果不同。跨文件、跨服务和业务逻辑的漏洞难以发现。多模型取交集会丢掉真漏洞，取并集会增加误报。 |
-| 降低方法 | 先用程序核对引文，再由人复现。报告写明没有检查的部分（AUD-17）。用植入漏洞测召回率。方法见 [P10](../risks/P10-risks-challenges.md) 第 3 节 |
+| 降低方法 | 先用程序核对引文，再由人复现。报告写明没有检查的部分（AUD-17）。用植入漏洞测召回率。方法见 [P10](P10-risks-challenges.md) 第 3 节 |
 | 生产选择 | 自研 + 采购 SAST。示例：Semgrep、CodeQL + K06 + K14 |

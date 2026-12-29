@@ -30,7 +30,7 @@ const drop = f => rmSync(at(f));
 const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsWith(start)); if (l.length !== 1) throw new Error(`${f} 中应该有一行以 ${start} 开头，实际有 ${l.length} 行`); return l[0] + '\n'; };
 const build = () => { rmSync(join(REPO, 'handbook/dist'), { recursive: true, force: true }); return run(process.execPath, ['handbook/site/build/build.mjs']); };
 
-const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/capabilities/overview/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', TR = 'tools/README.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
+const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/capabilities/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', TR = 'tools/README.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
 const LABEL_PAGE = 'tools/packages/content-labeling/README.md';
 const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
@@ -38,7 +38,7 @@ const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests
 const intoMap = s => swap(MAP, tests(), tests() + s);
 const belowMap = s => swap(MAP, '\n修改后运行 [CLAUDE.md]', `${s}\n修改后运行 [CLAUDE.md]`);  // in the same section, behind the table
 
-const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/capabilities/detection-response/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
+const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/capabilities/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/content/templates/T01-ai-system-intake-review.md', T02 = 'handbook/content/templates/T02-ai-incident-runbook.md', T03 = 'handbook/content/templates/T03-ai-vendor-security-questionnaire.md';
 const MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/content/solution/scenarios/07-agent-automation.md', C12 = 'handbook/content/solution/security-domains/12-ai-output-security.md';
@@ -47,7 +47,7 @@ const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = 
 const C11 = 'handbook/content/solution/security-domains/11-ai-supply-chain.md', RADAR = 'handbook/data/radar/items.json', DESIGN = CODE('development_review/design_review.py'), WORDING = { env: { CHECK_CODE_WORDING: '1' }, raw: true };
 const everyPage = (re, to) => { for (const f of git('ls-files', '-z', '--', '*.md').split('\0').filter(f => /^(README\.md|tools\/README\.md|handbook\/)/.test(f))) writeFileSync(at(f), text(f).replace(re, to)); };
 const C06 = 'handbook/content/solution/scenarios/06-ai-applications-rag.md', C08 = 'handbook/content/solution/scenarios/08-ai-business-decisions.md', C17 = 'handbook/content/solution/delivery/17-audit-checklist-maturity.md';
-const P01 = 'handbook/content/capabilities/governance/P01-governance-people.md', GUARDS = 'tools/tests/claims.json', SAME_LEVEL = 'tools/tests/scoping_samples.json';
+const P01 = 'handbook/content/capabilities/P01-governance-people.md', GUARDS = 'tools/tests/claims.json', SAME_LEVEL = 'tools/tests/scoping_samples.json';
 const DEFINE = id => `\n**${id}**（必须）做一件事。理由：样例。证据：样例。\n`;
 // Replace inside the only line that starts with `start`
 const edit = (f, start, a, b) => { const l = line(f, start); if (!l.includes(a)) throw new Error(`${f} 的 ${start} 一行中没有：${a}`); swap(f, l, l.replace(a, () => b)); };
@@ -70,7 +70,7 @@ const CASES = [
   ['02 个人的全局忽略文件不影响结果', () => { writeFileSync(join(TOP, 'ignore'), 'fleet.json\n'); writeFileSync(PERSONAL, `[core]\n\texcludesFile = ${join(TOP, 'ignore')}\n`); }, null],
 
   ['03 两个第 01 章', () => put('handbook/content/solution/governance/01-zzz.md', '# 01 备用方案\n'), /编号 01 有两个文件/, { build: /编号重复/ }],
-  ['03 两个 P03', () => put('handbook/content/capabilities/supply-chain/P03-zzz.md', '# P03 备用\n'), /编号 P03 有两个文件/, { build: /编号重复/ }],
+  ['03 两个 P03', () => put('handbook/content/capabilities/P03-zzz.md', '# P03 备用\n'), /编号 P03 有两个文件/, { build: /编号重复/ }],
   ['03 两个 T04', () => put('handbook/content/templates/T04-zzz.md', '# T04 备用\n'), /编号 T04 有两个文件/, { build: /编号重复/ }],
   ['03 两个 I01', () => put('handbook/content/industries/I01-zzz.md', '# I01 备用\n'), /编号 I01 有两个文件/, { build: /编号重复/ }],
   ['03 没有编号的章节', () => put('handbook/content/solution/extra.md', '# 备用\n'), /没有以章节的编号开头/],
@@ -278,7 +278,7 @@ const CASES = [
 
   ['08 链接到不存在的页面', () => add(MAP, '\n[样例](handbook/gone.md)\n'), 'README.md 链接失效：handbook/gone.md', { raw: true }],
   ['08 同名文件不能掩盖错误目录', () => add(C15, '\n[样例](missing/02-ai-governance.md)\n'), /链接失效：missing\/02-ai-governance\.md/, { raw: true }],
-  ['08 链接到不存在的产品', () => add(C15, '\n[样例](../../capabilities/governance/P01-governance-people.md#k99)\n'), /15-monitoring.* 的产品链接失效/, { raw: true }],
+  ['08 链接到不存在的产品', () => add(C15, '\n[样例](../../capabilities/P01-governance-people.md#k99)\n'), /15-monitoring.* 的产品链接失效/, { raw: true }],
   ['09 引用不存在的章和节', () => add(C15, '\n见第 99 章。见第 07 章第 9.9 节。\n\n见第 9.8 节。\n'), ['引用不存在的第 99 章', '第 07 章没有第 9.9 节', '没有第 9.8 节'], { raw: true }],
   ['14 写法要看图例才懂', () => add(C15, '\n| 甲 | 乙 |\n|---|---|\n| 样例 | 3 / 2 / 1 |\n\n见 DEV-02、03。见 LLM-R99。\n'), ['的表格写了"3 / 2 / 1"', '写了"DEV-02、03"：编号要写全', '引用的风险 LLM-R99 没有出现在任何风险表中'], { raw: true }],
   ['12 图片和 Mermaid 颜色', () => { put('handbook/generated/figures/old.svg', '<svg/>'); add('handbook/generated/figures/ambush.svg', '<!-- x -->'); put(C06, text(C06).replaceAll('figures/ambush.svg)', 'figures/gone.svg)')); add(C15, '\n```mermaid\ngraph TD\n  A --> B\n  style A fill:#123456\n```\n'); },
@@ -400,7 +400,7 @@ const CASES = [
   ['32 第 19 章少一个样板', () => swap(C19, '\n#### C · ', '\n#### 丙 · '), '定级工具的样板与第 19 章的样板: C 只在左侧', { raw: true }],
   ['38 一眼对比没有一行产品', () => put(C26, text(C26).replace(/(^### 4\.\d+ 一眼对比\n[\s\S]*?^\|.*\n\|[-| :]+\|\n)(?:\|.*\n)+/m, '$1')), '第 26 章："一眼对比"表没有一行产品', { raw: true }],
 
-  ['00 删除章节、产品页和数据文件', () => { drop(C15); drop(P06); drop(RADAR); drop(H + 'build/layers.mjs'); }, ['缺少 handbook/content/solution/security-domains/15-monitoring-detection-response.md。需要它的是：检测用例和事件等级、handbook/README.md 的目录表', '缺少 handbook/content/capabilities/detection-response/P06-detect-respond.md', '缺少 handbook/data/radar/items.json', '缺少 handbook/site/build/layers.mjs。需要它的是：handbook/site/'], { raw: true }],
+  ['00 删除章节、产品页和数据文件', () => { drop(C15); drop(P06); drop(RADAR); drop(H + 'build/layers.mjs'); }, ['缺少 handbook/content/solution/security-domains/15-monitoring-detection-response.md。需要它的是：检测用例和事件等级、handbook/README.md 的目录表', '缺少 handbook/content/capabilities/P06-detect-respond.md', '缺少 handbook/data/radar/items.json', '缺少 handbook/site/build/layers.mjs。需要它的是：handbook/site/'], { raw: true }],
   ['00 删除一个交互工具', () => drop(MATRIX), '缺少 handbook/interactive/trust-risk-matrix.html。需要它的是：labs.mjs 中的"信任 × 风险决策矩阵"', { raw: true }],
   ['00 没有安装依赖', () => put('node_modules/marked/package.json', '{"name":"marked","main":"gone.js"}'), /没有安装 marked\n    怎么改：在 handbook\/site 运行 npm ci/, { raw: true }],
   ['00 数据文件不是 JSON', () => put(RADAR, '{'), /检查没有做完，停在 \w+\.mjs:\d+：/, { raw: true }],

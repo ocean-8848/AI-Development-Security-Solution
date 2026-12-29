@@ -1,6 +1,6 @@
 # AI 组件准入扫描的基准
 
-用来测量准入扫描器（K03，或者其他工具）在真实组件上的表现。结果见 [P08](../../handbook/content/capabilities/verification/P08-verification.md) 第 2.10 节。
+用来测量准入扫描器（K03，或者其他工具）在真实组件上的表现。结果见 [P08](../../handbook/content/capabilities/P08-verification.md) 第 2.10 节。
 
 ## 内容
 

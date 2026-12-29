@@ -2,7 +2,7 @@
 
 给第一次接手的工程师。读完能知道：各部分是什么，工具在运行时怎样协作，改一件事去哪里。
 
-本页不重复别处的内容。按场景选工具看 [P00 产品总览](../handbook/content/capabilities/overview/P00-overview.md)第 4 节，目录看根目录的 [README](../README.md#目录)，修改规则看 [CLAUDE.md](../CLAUDE.md)。
+本页不重复别处的内容。按场景选工具看 [P00 产品总览](../handbook/content/capabilities/P00-overview.md)第 4 节，目录看根目录的 [README](../README.md#目录)，修改规则看 [CLAUDE.md](../CLAUDE.md)。
 
 ## 1. 概念
 
