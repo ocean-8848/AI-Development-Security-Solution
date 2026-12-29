@@ -57,8 +57,8 @@ def task(a) -> int:
     return 0
 
 
-def arguments(p) -> None:
-    s = p.add_subparsers(dest="action", required=True)
+def _person_arguments(s) -> None:
+    """Who is in the directory."""
     x = s.add_parser("add")
     x.add_argument("id")
     x.add_argument("--name", required=True)
@@ -71,6 +71,9 @@ def arguments(p) -> None:
     x.add_argument("id")
     x.add_argument("--by", required=True, help="办理的管理员")
 
+
+def _passphrase_arguments(s) -> None:
+    """Passphrases, recovery codes and logins."""
     x = s.add_parser("recover", help="admin 忘了口令：用恢复码设置新的口令")
     x.add_argument("id")
     x = s.add_parser("reset-passphrase", help="别人忘了口令：由一名 admin 办理，本人输入新的口令")
@@ -80,6 +83,10 @@ def arguments(p) -> None:
     x.add_argument("--by", required=True, help="管理员本人")
     x = s.add_parser("logins", help="最近谁登录过、谁被锁定")
     x.add_argument("--last", type=int, default=20, help="显示多少条")
+
+
+def _task_arguments(s) -> None:
+    """The identities of jobs that run without a person."""
     x = s.add_parser("task-identity", help="没有人在场的定时任务：签发、查看和吊销它的身份")
     t = x.add_subparsers(dest="do", required=True)
     y = t.add_parser("issue", help="允许一个任务运行一条命令，参数固定。只有搬运数据的命令可以")
@@ -95,76 +102,90 @@ def arguments(p) -> None:
     y.add_argument("name")
     y.add_argument("--reason", required=True)
 
+
+def _role_arguments(s) -> None:
+    """Somebody gets another job."""
     x = s.add_parser("change-role", help="调岗：用旧角色批准、新角色无权批准的事项立即失效")
     x.add_argument("id")
     x.add_argument("--role", choices=sorted(reviewers.ROLES), required=True)
     x.add_argument("--by", required=True, help="办理的管理员")
 
-    def admin(by: str | None) -> None:
-        """Roles and callback numbers are the roots of trust of approvals (K22): only a logged-in admin changes the directory."""
-        if not by:
-            raise reviewers.PeopleError("需要 --by <管理员>")
-        if reviewers.login(by)["role"] != "admin":
-            raise reviewers.PeopleError("只有 admin 可以增加、停用人员或改变角色")
 
-    def settled(with_offboarding, alone) -> list[dict]:
-        """The person is switched off in any case. What they leave behind is only known to the offboarding of nonhuman-identity."""
-        try:
-            offboarding()
-        except MissingTool as e:
-            left = alone(lambda person: [])
-            print(f"人员目录已更新。没有核对此人名下的身份、密钥、任务和批准。{e}", file=sys.stderr)
-            return left
-        left = with_offboarding()
-        if gaps := offboarding().unseen():
-            print(f"没有核对：{'；'.join(gaps)}", file=sys.stderr)
-        return left
-
-    def run(a) -> int:
-        if a.action == "add":
-            if not sys.stdin.isatty():
-                raise reviewers.PeopleError("口令必须由本人在终端中输入。经 ssh 运行时写 ssh -t")
-            if reviewers.listing():
-                admin(a.by)
-            elif a.role != "admin":
-                raise reviewers.PeopleError("目录为空：第一个人必须是 admin")
-            code = reviewers.add(a.id, a.name, a.role, a.phone, new_passphrase(f"{a.id} "), a.manager, a.by or "")
-            print(f"已登记 {a.id}，角色 {a.role}")
-            if code:
-                show_code(code)
-        elif a.action == "recover":
-            if not sys.stdin.isatty():
-                raise reviewers.PeopleError("恢复码必须由本人在终端中输入。经 ssh 运行时写 ssh -t")
-            typed = getpass.getpass("恢复码：")
-            show_code(reviewers.recover(a.id, typed, new_passphrase()))
-        elif a.action == "reset-passphrase":
-            admin(a.by)
-            reviewers.reset_passphrase(a.id, new_passphrase(f"{a.id} "), a.by)
-            print(f"{a.id} 的口令已更换。这件事写入审计日志，并产生告警（UC-43）")
-        elif a.action == "recovery-code":
-            admin(a.by)
-            show_code(reviewers.recovery_code(a.by))
-        elif a.action == "logins":
-            logins(a.last)
-        elif a.action == "task-identity":
-            return task(a)
-        elif a.action == "change-role":
-            admin(a.by)
-            left = settled(lambda: offboarding().change_role(a.id, a.role, a.by), lambda none: reviewers.change_role(a.id, a.role, a.by, none))
-            print(f"{a.id} 的角色改为 {a.role}")
-            for x in left:
-                print(f"不再有效，要由有权的人重新确认：{x['kind']}  {x['id']}")
-            if left:
-                print(f"处理方法：nonhuman-identity offboarding list {a.id}")
-        elif a.action == "deactivate":
-            admin(a.by)
-            stops = [r["name"] for r in task_identity.listing() if r["by"] == a.id and r["state"] == "有效"]
-            if left := settled(lambda: offboarding().deactivate(a.id, a.by), lambda none: reviewers.deactivate(a.id, a.by, none)):
-                print(f"还有 {len(left)} 项没有核销，其中的身份和任务已不能使用。查看：nonhuman-identity offboarding list {a.id}")
-            if stops:
-                print(f"由此人签发的任务身份同时失效，要由另一名管理员重新签发：{'、'.join(stops)}")
-        else:
-            for r in reviewers.listing():
-                print(f"{r['id']:<14}{r['name']:<12}{r['role']:<10}{r['phone']:<18}{'' if r['active'] else '已停用'}")
-        return 0
+def arguments(p) -> None:
+    s = p.add_subparsers(dest="action", required=True)
+    _person_arguments(s)
+    _passphrase_arguments(s)
+    _task_arguments(s)
+    _role_arguments(s)
     p.set_defaults(fn=run)
+
+
+def admin(by: str | None) -> None:
+    """Roles and callback numbers are the roots of trust of approvals (K22): only a logged-in admin changes the directory."""
+    if not by:
+        raise reviewers.PeopleError("需要 --by <管理员>")
+    if reviewers.login(by)["role"] != "admin":
+        raise reviewers.PeopleError("只有 admin 可以增加、停用人员或改变角色")
+
+
+def settled(with_offboarding, alone) -> list[dict]:
+    """The person is switched off in any case. What they leave behind is only known to the offboarding of nonhuman-identity."""
+    try:
+        offboarding()
+    except MissingTool as e:
+        left = alone(lambda person: [])
+        print(f"人员目录已更新。没有核对此人名下的身份、密钥、任务和批准。{e}", file=sys.stderr)
+        return left
+    left = with_offboarding()
+    if gaps := offboarding().unseen():
+        print(f"没有核对：{'；'.join(gaps)}", file=sys.stderr)
+    return left
+
+
+def run(a) -> int:
+    if a.action == "add":
+        if not sys.stdin.isatty():
+            raise reviewers.PeopleError("口令必须由本人在终端中输入。经 ssh 运行时写 ssh -t")
+        if reviewers.listing():
+            admin(a.by)
+        elif a.role != "admin":
+            raise reviewers.PeopleError("目录为空：第一个人必须是 admin")
+        code = reviewers.add(a.id, a.name, a.role, a.phone, new_passphrase(f"{a.id} "), a.manager, a.by or "")
+        print(f"已登记 {a.id}，角色 {a.role}")
+        if code:
+            show_code(code)
+    elif a.action == "recover":
+        if not sys.stdin.isatty():
+            raise reviewers.PeopleError("恢复码必须由本人在终端中输入。经 ssh 运行时写 ssh -t")
+        typed = getpass.getpass("恢复码：")
+        show_code(reviewers.recover(a.id, typed, new_passphrase()))
+    elif a.action == "reset-passphrase":
+        admin(a.by)
+        reviewers.reset_passphrase(a.id, new_passphrase(f"{a.id} "), a.by)
+        print(f"{a.id} 的口令已更换。这件事写入审计日志，并产生告警（UC-43）")
+    elif a.action == "recovery-code":
+        admin(a.by)
+        show_code(reviewers.recovery_code(a.by))
+    elif a.action == "logins":
+        logins(a.last)
+    elif a.action == "task-identity":
+        return task(a)
+    elif a.action == "change-role":
+        admin(a.by)
+        left = settled(lambda: offboarding().change_role(a.id, a.role, a.by), lambda none: reviewers.change_role(a.id, a.role, a.by, none))
+        print(f"{a.id} 的角色改为 {a.role}")
+        for x in left:
+            print(f"不再有效，要由有权的人重新确认：{x['kind']}  {x['id']}")
+        if left:
+            print(f"处理方法：nonhuman-identity offboarding list {a.id}")
+    elif a.action == "deactivate":
+        admin(a.by)
+        stops = [r["name"] for r in task_identity.listing() if r["by"] == a.id and r["state"] == "有效"]
+        if left := settled(lambda: offboarding().deactivate(a.id, a.by), lambda none: reviewers.deactivate(a.id, a.by, none)):
+            print(f"还有 {len(left)} 项没有核销，其中的身份和任务已不能使用。查看：nonhuman-identity offboarding list {a.id}")
+        if stops:
+            print(f"由此人签发的任务身份同时失效，要由另一名管理员重新签发：{'、'.join(stops)}")
+    else:
+        for r in reviewers.listing():
+            print(f"{r['id']:<14}{r['name']:<12}{r['role']:<10}{r['phone']:<18}{'' if r['active'] else '已停用'}")
+    return 0

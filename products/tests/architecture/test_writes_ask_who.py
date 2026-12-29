@@ -92,7 +92,7 @@ BEHIND = {"action_verification.out_of_band.cancel_for_budget", "action_verificat
 # Where a function opens a database or writes a file without state_store.db() and state_files. None of them writes into the state directory.
 ELSEWHERE = {
     # a file that the person named on the command line
-    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "component_trust.package_proxy_rules.save", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command.arguments",
+    **dict.fromkeys(("agent_assessment.safety_regression.arguments", "component_trust.package_proxy_rules.save", "configuration_checks.managed_baseline.arguments", "configuration_checks.repository_reports.write", "configuration_checks.vulnerability_update.update", "content_labeling.labels.mark", "credential_management.credential_command._scan",
                      "development_review.coding_standard.arguments", "development_review.coding_standard.sync", "development_review.design_review.arguments", "development_review.merge_request_audit.write",
                      "human_approval.task_identity.issue", "endpoint_inventory.collector_package.build", "endpoint_inventory.device_registry.write_private", "phishing_response.mail_reports.drill",
                      "intrusion_decoys.decoy_credentials.write_private"), "an output that was asked for"),

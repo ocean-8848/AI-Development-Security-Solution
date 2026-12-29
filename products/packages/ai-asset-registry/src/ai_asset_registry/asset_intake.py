@@ -636,9 +636,8 @@ def _say_yaml(value: dict) -> None:
         print(printable(line, len(line) * 12))  # nothing is cut: this is the whole card
 
 
-def arguments(p):
-    """Returns the group of commands: asset_commands.py adds those of the other modules."""
-    s = p.add_subparsers(dest="action", required=True)
+def _card_arguments(s) -> None:
+    """An asset from its card to its end."""
     x = s.add_parser("add", help="从 YAML 资产卡片登记")
     x.add_argument("card", type=Path)
     x.add_argument("--by", default="", help="申报人，本人在终端登录；不写时记录操作系统账号")
@@ -647,6 +646,10 @@ def arguments(p):
         x = s.add_parser(n)
         x.add_argument("id")
         x.add_argument("--by", required=True)
+
+
+def _risk_arguments(s) -> None:
+    """A gap that people accept for a time."""
     x = s.add_parser("accept-risk", help="写一条风险接受，并签第一个名字")
     x.add_argument("id")
     for f in ("control", "text", "compensating", "by"):
@@ -655,90 +658,127 @@ def arguments(p):
     x = s.add_parser("sign-risk", help="在风险接受上签字；签齐才生效（GOV-06）")
     x.add_argument("id")
     x.add_argument("--by", required=True), reviewers.change_option(x)
+
+
+def _check_arguments(s) -> None:
+    """What a check found on the asset."""
     x = s.add_parser("record-check", help="把检查命令的 JSON 结果记到资产上；没有通过时不能批准")
     x.add_argument("id")
     x.add_argument("name", help="检查的名称，例如 deployment；复测用同一个名称")
     x.add_argument("report", type=Path, help="检查命令加 --format json 的输出文件")
     x.add_argument("--build", default="", help="被检查的构建或提交编号。报告中没有运行编号（run）时必须写：否则内容相同的两次检查分不开，按同一个结果处理")
+
+
+def _list_arguments(s) -> None:
+    """What there is, what is due, and who uses what."""
     s.add_parser("list")
     s.add_parser("due")
     s.add_parser("lineage", help="来源和下游使用者（DAT-11）").add_argument("id")
 
-    def lapsed(r: dict, known: training_data.Registry) -> str:
-        v = known.validity(r["id"])
-        if r["state"] != "approved":
-            return ""
-        # Withdrawn training data does not stop a running model, but somebody has to decide about it
-        return f"  ⛔ {v.text}" if not v.ok else "".join(f"  ⛔ {x}" for x in data_gaps(r, known)[:1])
 
-    def show_checks(aid: str) -> None:
-        for x in checks(aid):
-            _say(f"   检查 {printable(x['name'], 60)}：{'没有通过' if x['blocking'] else '需要人工评审' if x['review'] else '通过'}（对象 {printable(x['target'], 200)}，记录人 {printable(x['by'], 60)}）")
-
-    def signed(missing: list[str]) -> str:
-        return f"还没有生效，等待签署：{'、'.join(missing)}" if missing else "已签齐，生效"
-
-    def run(a) -> int:
-        if a.action == "add":
-            card = config_files.mapping(a.card)
-            if a.by:
-                reviewers.login(a.by)
-            with config_files.naming(a.card):
-                aid = add(card, a.by)
-            r = get(aid)
-            _say(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
-            for x in fact_lines(r["card"]) + data_notes(r):
-                _say(f"   {x}")
-            for x in problems(r["card"]) + check_gaps(r) + data_gaps(r):
-                _say(f"  ⛔ {x}")
-        elif a.action == "show":
-            _say_yaml({**get(a.id), "facts": fact_lines(get(a.id)["card"]) + data_notes(get(a.id)), "checks": checks(a.id), "validity": validity(a.id).text})
-        elif a.action == "approve":
-            r, shown = get(a.id), basis(a.id)
-            _say(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
-            for x in fact_lines(r["card"]) + data_notes(r):  # before the passphrase: the approver confirms these answers too
-                _say(f"   {x}")
-            show_checks(a.id)
-            if old := lapsed_approvals(a.id):
-                _say(f"   资产卡片、检查结果或风险接受在签字之后有变化，这些人要重新批准：{'、'.join(old)}")
-            reviewers.login(a.by)
-            _say(approve(a.id, a.by, shown))
-        elif a.action in ("reject", "retire"):
-            reviewers.login(a.by)
-            set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
-        elif a.action == "record-check":
-            try:
-                report = finding_output.outcome_of(json.loads(a.report.read_text("utf-8")))
-            except (OSError, ValueError) as e:
-                raise AssetError(f"读不出检查结果 {a.report}：{e}") from e
-            target, found = report["target"], report["findings"]
-            last = {x["name"]: x["n"] for x in checks(a.id)}.get(a.name)
-            blocked = record_check(a.id, a.name, str(target), found, evidence=report, build=a.build)
-            if last in {x["n"] for x in checks(a.id)}:
-                _say("与上一次上报的内容、运行编号和构建相同，按同一个结果处理，已有的签字不变")
-            _say(f"{a.name}：{'没有通过，复测通过或签齐风险接受之前不能批准' if blocked else '已记录，不阻止批准'}")
-            return 2 if blocked else 0
-        elif a.action == "accept-risk":
-            reviewers.login(a.by)
-            rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days, a.change)
-            _say(f"{rid}  {signed(risk(rid)['missing'])}  {day_ends(risk(rid)['expires'])}")
-        elif a.action == "sign-risk":
-            r = risk(a.id)
-            shown = basis(r["asset"])
-            for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", f"{r['expires']}（{day_ends(r['expires'])}）"), ("已签", r["accepted_by"]), ("还缺（对现在的卡片和检查结果）", "、".join(r["missing"]) or "无"),
-                            ("现在的缺口", "；".join(open_problems(r["asset"], r["control"])) or "没有")):
-                _say(f"{name}：{printable(v, 400)}")
-            reviewers.login(a.by)
-            _say(f"{a.id} {signed(sign_risk(a.id, a.by, shown, a.change))}")
-        elif a.action == "lineage":
-            _say_yaml(lineage(a.id))
-        elif a.action == "due":
-            for r in due():
-                _say(f"{r['date']}  {r['what']}  {r['id']}  {printable(r['name'], 100)}  {day_ends(r['date'])}")
-        else:
-            known = _registry()
-            for r in known.assets:
-                _say(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{printable(r['name'], 100)}{lapsed(r, known)}")
-        return 0
+def arguments(p):
+    """Returns the group of commands: asset_commands.py adds those of the other modules."""
+    s = p.add_subparsers(dest="action", required=True)
+    _card_arguments(s)
+    _risk_arguments(s)
+    _check_arguments(s)
+    _list_arguments(s)
     p.set_defaults(fn=run)
     return s
+
+
+def _signed(missing: list[str]) -> str:
+    return f"还没有生效，等待签署：{'、'.join(missing)}" if missing else "已签齐，生效"
+
+
+def _add_card(a) -> None:
+    card = config_files.mapping(a.card)
+    if a.by:
+        reviewers.login(a.by)
+    with config_files.naming(a.card):
+        aid = add(card, a.by)
+    r = get(aid)
+    _say(f"{aid}  {r['level']}：{'；'.join(grade(r['card'])[1])}")
+    for x in fact_lines(r["card"]) + data_notes(r):
+        _say(f"   {x}")
+    for x in problems(r["card"]) + check_gaps(r) + data_gaps(r):
+        _say(f"  ⛔ {x}")
+
+
+def _show_and_approve(a) -> None:
+    """The approver sees everything that the signature is for, and then gives the passphrase."""
+    r, shown = get(a.id), basis(a.id)
+    _say(f"{r['id']}  {printable(r['name'], 100)}  {r['level']}：{printable('；'.join(grade(r['card'])[1]), 600)}")
+    for x in fact_lines(r["card"]) + data_notes(r):  # before the passphrase: the approver confirms these answers too
+        _say(f"   {x}")
+    for x in checks(a.id):
+        _say(f"   检查 {printable(x['name'], 60)}：{'没有通过' if x['blocking'] else '需要人工评审' if x['review'] else '通过'}（对象 {printable(x['target'], 200)}，记录人 {printable(x['by'], 60)}）")
+    if old := lapsed_approvals(a.id):
+        _say(f"   资产卡片、检查结果或风险接受在签字之后有变化，这些人要重新批准：{'、'.join(old)}")
+    reviewers.login(a.by)
+    _say(approve(a.id, a.by, shown))
+
+
+def _take_report(a) -> int:
+    """The result of a check goes to the asset. 2: it did not pass."""
+    try:
+        report = finding_output.outcome_of(json.loads(a.report.read_text("utf-8")))
+    except (OSError, ValueError) as e:
+        raise AssetError(f"读不出检查结果 {a.report}：{e}") from e
+    target, found = report["target"], report["findings"]
+    last = {x["name"]: x["n"] for x in checks(a.id)}.get(a.name)
+    blocked = record_check(a.id, a.name, str(target), found, evidence=report, build=a.build)
+    if last in {x["n"] for x in checks(a.id)}:
+        _say("与上一次上报的内容、运行编号和构建相同，按同一个结果处理，已有的签字不变")
+    _say(f"{a.name}：{'没有通过，复测通过或签齐风险接受之前不能批准' if blocked else '已记录，不阻止批准'}")
+    return 2 if blocked else 0
+
+
+def _show_and_sign(a) -> None:
+    """The signer sees the whole risk and the gaps of today, and then gives the passphrase."""
+    r = risk(a.id)
+    shown = basis(r["asset"])
+    for name, v in (("资产", r["asset"]), ("控制", r["control"]), ("理由", r["text"]), ("补偿控制", r["compensating"]), ("有效期至", f"{r['expires']}（{day_ends(r['expires'])}）"), ("已签", r["accepted_by"]), ("还缺（对现在的卡片和检查结果）", "、".join(r["missing"]) or "无"),
+                    ("现在的缺口", "；".join(open_problems(r["asset"], r["control"])) or "没有")):
+        _say(f"{name}：{printable(v, 400)}")
+    reviewers.login(a.by)
+    _say(f"{a.id} {_signed(sign_risk(a.id, a.by, shown, a.change))}")
+
+
+def _lapsed(r: dict, known: training_data.Registry) -> str:
+    """Why an approved asset does not count any more, for its line in the list."""
+    v = known.validity(r["id"])
+    if r["state"] != "approved":
+        return ""
+    # Withdrawn training data does not stop a running model, but somebody has to decide about it
+    return f"  ⛔ {v.text}" if not v.ok else "".join(f"  ⛔ {x}" for x in data_gaps(r, known)[:1])
+
+
+def run(a) -> int:
+    if a.action == "add":
+        _add_card(a)
+    elif a.action == "show":
+        _say_yaml({**get(a.id), "facts": fact_lines(get(a.id)["card"]) + data_notes(get(a.id)), "checks": checks(a.id), "validity": validity(a.id).text})
+    elif a.action == "approve":
+        _show_and_approve(a)
+    elif a.action in ("reject", "retire"):
+        reviewers.login(a.by)
+        set_state(a.id, {"reject": "rejected", "retire": "retired"}[a.action], a.by)
+    elif a.action == "record-check":
+        return _take_report(a)
+    elif a.action == "accept-risk":
+        reviewers.login(a.by)
+        rid = accept_risk(a.id, a.control, a.text, a.compensating, a.by, a.days, a.change)
+        _say(f"{rid}  {_signed(risk(rid)['missing'])}  {day_ends(risk(rid)['expires'])}")
+    elif a.action == "sign-risk":
+        _show_and_sign(a)
+    elif a.action == "lineage":
+        _say_yaml(lineage(a.id))
+    elif a.action == "due":
+        for r in due():
+            _say(f"{r['date']}  {r['what']}  {r['id']}  {printable(r['name'], 100)}  {day_ends(r['date'])}")
+    else:
+        known = _registry()
+        for r in known.assets:
+            _say(f"{r['id']:<14}{r['level']:<4}{r['state']:<10}{r['next_review'] or '-':<12}{printable(r['name'], 100)}{_lapsed(r, known)}")
+    return 0
