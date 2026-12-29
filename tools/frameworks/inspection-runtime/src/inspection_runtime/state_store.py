@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import json
 import os
 import secrets
@@ -68,6 +69,18 @@ def _move_tables(con) -> None:
 LOCK_SECONDS = 10  # how long to wait for another program that writes
 
 
+@contextmanager
+def _startup_lock(path: Path):
+    """Serialize SQLite file creation and WAL setup across processes."""
+    lock = os.open(path.with_name(path.name + ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        os.close(lock)
+
+
 def _use_wal(con) -> None:
     """WAL lets readers go on while one writer commits, so several instances on one host do not block each other. SQLite does not wait for a lock
     when it changes this mode, so programs that open a new file at the same moment would get an error: wait here."""
@@ -101,27 +114,30 @@ def db(schema: str = "", write: bool = True):
         yield con
         return
     path = home() / "adss.db"
-    con = sqlite3.connect(path, timeout=LOCK_SECONDS, isolation_level=None)
-    con.row_factory = sqlite3.Row
+    con = None
     try:
-        os.chmod(path, 0o600)
-        con.execute(f"PRAGMA busy_timeout={int(LOCK_SECONDS * 1000)}")
-        _use_wal(con)
-        con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if write:
-            _move_tables(con)
-        _local.con, _local.write = con, write
-        for stmt in filter(str.strip, schema.split(";")):
-            con.execute(stmt)
+        with _startup_lock(path):
+            con = sqlite3.connect(path, timeout=LOCK_SECONDS, isolation_level=None)
+            con.row_factory = sqlite3.Row
+            os.chmod(path, 0o600)
+            con.execute(f"PRAGMA busy_timeout={int(LOCK_SECONDS * 1000)}")
+            _use_wal(con)
+            con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if write:
+                _move_tables(con)
+            _local.con, _local.write = con, write
+            for stmt in filter(str.strip, schema.split(";")):
+                con.execute(stmt)
         yield con
         con.execute("COMMIT")
     except BaseException:
-        if con.in_transaction:
+        if con is not None and con.in_transaction:
             con.execute("ROLLBACK")
         raise
     finally:
         _local.con, _local.write = None, False
-        con.close()
+        if con is not None:
+            con.close()
 
 
 def held_open() -> sqlite3.Connection:

@@ -34,6 +34,18 @@ def test_programs_that_create_the_state_at_the_same_moment(tmp_path):
         p.join(10)
 
 
+def test_many_processes_can_initialize_one_state_file(tmp_path):
+    folder = str(tmp_path)
+    ctx = multiprocessing.get_context("fork")
+    together, answers = ctx.Barrier(12), ctx.Queue()
+    ps = [ctx.Process(target=_open, args=([folder], together, answers), daemon=True) for _ in range(12)]
+    for p in ps:
+        p.start()
+    assert {answers.get(timeout=60) for _ in ps} == {""}
+    for p in ps:
+        p.join(10)
+
+
 def test_a_state_that_stays_locked_is_an_error(monkeypatch):
     monkeypatch.setattr(state_store, "LOCK_SECONDS", 0.2)
     path = state_store.home() / "adss.db"

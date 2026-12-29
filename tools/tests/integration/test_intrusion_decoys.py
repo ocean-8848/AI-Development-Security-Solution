@@ -198,10 +198,11 @@ def test_the_container_has_no_network(scene, tmp_path):
     for m in ("decoy_service.py", "decoy_pages.py", "credential_marks.py"):
         shutil.copy(TOOLS / "packages/intrusion-decoys/src/intrusion_decoys" / m, app / "intrusion_decoys")
     shutil.copytree(Path(h11.__file__).parent, app / "h11", ignore=shutil.ignore_patterns("__pycache__", "tests"))
-    scene.out.chmod(0o644), scene.events.chmod(0o777)  # the user 10001 is nobody on this computer
+    scene.out.chmod(0o644), scene.events.chmod(0o777)  # run as the host user so bind-mounted event files remain readable
     more = tmp_path / "more.yaml"
-    more.write_text(yaml.safe_dump({"services": {"decoy": {"image": "python:3.12-slim", "restart": "no", "working_dir": "/app", "volumes": [f"{app}:/app:ro"], "entrypoint": ["python", "-B", "-m", "intrusion_decoys.decoy_service"],
-                                                           "command": ["/etc/decoy/bundle.json", "--events", "/events", "--socket", "/run/decoy/decoy.sock"]}}}))
+    more.write_text(yaml.safe_dump({"services": {"decoy": {"image": "python:3.12-slim", "restart": "no", "user": f"{os.getuid()}:{os.getgid()}", "working_dir": "/app", "volumes": [f"{app}:/app:ro"], "entrypoint": ["python", "-B", "-m", "intrusion_decoys.decoy_service"],
+                                                           "command": ["/etc/decoy/bundle.json", "--events", "/events", "--socket", "/run/decoy/decoy.sock"]}},
+                                        "volumes": {"socket": {"driver": "local", "driver_opts": {"type": "tmpfs", "device": "tmpfs", "o": f"size=1m,mode=0750,uid={os.getuid()},gid={os.getgid()}"}}}}))
     name = f"decoy-test-{uuid.uuid4().hex[:8]}"
     config = os.environ.get("DOCKER_CONFIG") or f"{pwd.getpwuid(os.getuid()).pw_dir}/.docker"  # HOME is another one in the tests
     env = {**os.environ, "DOCKER_CONFIG": config, "DECOY_BUNDLE": str(scene.out), "DECOY_EVENTS": str(scene.events), "DECOY_TLS": str(tmp_path), "NGINX_IMAGE": nginx or "none"}
@@ -216,7 +217,7 @@ def test_the_container_has_no_network(scene, tmp_path):
                 break
             time.sleep(0.25)
         inside = compose("exec", "-T", "decoy", "python", "-c", OUT)
-        assert inside.stdout.split("\n")[:-1] == ["['lo'] 1 10001", *["closed"] * 3, *["read-only"] * 3], inside.stdout + inside.stderr + compose("logs").stdout
+        assert inside.stdout.split("\n")[:-1] == [f"['lo'] 1 {os.getuid()}", *["closed"] * 3, *["read-only"] * 3], inside.stdout + inside.stderr + compose("logs").stdout
         page = compose("exec", "-T", "decoy", "python", "-c", ASK, "/?password=evil-mark").stdout
         assert "200 OK" in page and "Paper Room" in page
         time.sleep(1)
