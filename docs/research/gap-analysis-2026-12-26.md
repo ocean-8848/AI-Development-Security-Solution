@@ -40,12 +40,12 @@
 
 **同时改掉的说法**：
 
-- 第 01 章 3.4 节写 K30 能"导出全公司的扩展和连接器授权"。K30 没有这个功能。来源是 `handbook/tools/layers.mjs`。
+- 第 01 章 3.4 节写 K30 能"导出全公司的扩展和连接器授权"。K30 没有这个功能。来源是 `handbook/site/build/layers.mjs`。
 - SCM-14 写成没有产品，但 K13 已生成禁用安装脚本的配置，应为部分做到。
 - PDL-08、PDL-21 写成"不实现"，但 K07 的策略已支持来源等级。补样例和测试后，可改为部分做到。
 - P01 写采集器只支持 macOS，代码已有 Linux 目录表。
 - P09 的 Envoy AI Gateway 已改名 Agent Router。
-- `tools/deploy/pilot` 使用 Caddy 2.10，官方在 12 月 24 日公布了影响它的高危漏洞。这份配置看来不直接触发，仍应升级。
+- `tools/deploy/pilots/shared-gateway` 使用 Caddy 2.10，官方在 12 月 24 日公布了影响它的高危漏洞。这份配置看来不直接触发，仍应升级。
 
 ## 3. 四项平台服务
 

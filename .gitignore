@@ -7,7 +7,7 @@
 !tools/samples/**/.vscode/
 *.swp
 
-# Files that usually hold secrets. The same types as in section 15.4 of handbook/tools/check.mjs
+# Files that usually hold secrets. The same types as in section 15.4 of handbook/site/checks/check.mjs
 .env
 .env.*
 *.env
@@ -33,7 +33,8 @@ id_ed25519*
 .claude/settings.local.json
 
 # Build
-handbook/tools/node_modules/
+handbook/site/node_modules/
+handbook/dist/
 
 # ADSS tools
 tools/.venv/

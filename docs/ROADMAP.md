@@ -39,4 +39,4 @@
 - `docs/research/notes-products-pentest.md`
 - `docs/research/notes-products-soc.md`
 
-不列入删除：`artexpot-2026-12-27.md`、`scenario-coverage.md`、`scenario-gaps-2026-12-25.md`，因为仍有当前页面引用或交接要求保留。真正删除时必须同步 `docs/research/README.md`、`handbook/tools/check.mjs` 的 `NOT_HERE` 和 `handbook/tools/check.selftest.mjs`。
+不列入删除：`artexpot-2026-12-27.md`、`scenario-coverage.md`、`scenario-gaps-2026-12-25.md`，因为仍有当前页面引用或交接要求保留。真正删除时必须同步 `docs/research/README.md`、`handbook/site/checks/check.mjs` 的 `NOT_HERE` 和 `handbook/site/checks/check.selftest.mjs`。

@@ -12,19 +12,19 @@
 
 | 现在要做什么 | 从哪里开始 | 交付什么 |
 |---|---|---|
-| 决定是否投入 | [18](chapters/18-implementation-roadmap.md) 第 1 节 | 试点范围、预算和停止条件 |
-| 开放员工使用、治理存量 | [04](chapters/04-employee-ai-assistants.md) → [01](chapters/01-landscape-threat-model.md) 第 2.4 节 | 批准清单和整改工单 |
-| 向个人或企业交付 Agent | [20](chapters/20-product-lifecycle.md) 第 6.5 节 → [21](chapters/21-cloud-deployment-external-ai.md) 第 6.7 节 → [T01](templates/T01-ai-system-intake-review.md) 第 14.1 节 | ToC / ToB 生命周期验收与交付签收 |
-| 上线研发助手、知识库或业务 Agent | [19](chapters/19-scenario-tooling.md) 第 1 节 → [定级](interactive/scenario-scoping.html) → [T01](templates/T01-ai-system-intake-review.md) | 评审决定和证据附件 |
-| 验收与复评 | [17](chapters/17-audit-checklist-maturity.md) 第 3 节 | 抽查记录与复测结论 |
-| 用 AI 改进安全工作 | [22](chapters/22-ai-for-security.md) → 23–29，安全审计另查 [14](chapters/14-ai-assisted-security-audit.md) | 对照试验与继续或退出决定 |
-| 采购或自研 | [P00](products/P00-overview.md) → [P09](products/P09-market.md) → [T03](templates/T03-ai-vendor-security-questionnaire.md) | 现有能力缺口与采购依据 |
+| 决定是否投入 | [实施路线图（18）](content/solution/delivery/18-implementation-roadmap.md) 第 1 节 | 试点范围、预算和停止条件 |
+| 开放员工使用、治理存量 | [员工使用 AI 助手（04）](content/solution/scenarios/04-employee-ai-assistants.md) → [全景与威胁模型（01）](content/solution/governance/01-landscape-threat-model.md) 第 2.4 节 | 批准清单和整改工单 |
+| 向个人或企业交付 Agent | [产品生命周期（20）](content/solution/lifecycle/20-product-lifecycle.md) 第 6.5 节 → [云端部署与外部 AI（21）](content/solution/lifecycle/21-cloud-deployment-external-ai.md) 第 6.7 节 → [系统准入评审表（T01）](content/templates/T01-ai-system-intake-review.md) 第 14.1 节 | ToC / ToB 生命周期验收与交付签收 |
+| 上线研发助手、知识库或业务 Agent | [场景落地（19）](content/solution/delivery/19-scenario-tooling.md) 第 1 节 → [定级](interactive/scenario-scoping.html) → [系统准入评审表（T01）](content/templates/T01-ai-system-intake-review.md) | 评审决定和证据附件 |
+| 验收与复评 | [审计清单与成熟度（17）](content/solution/delivery/17-audit-checklist-maturity.md) 第 3 节 | 抽查记录与复测结论 |
+| 用 AI 改进安全工作 | [用 AI 做安全（22）](content/solution/ai-for-security/22-ai-for-security.md) → 各领域实践（23–29），安全审计另查 [AI 辅助安全审计（14）](content/solution/security-domains/14-ai-assisted-security-audit.md) | 对照试验与继续或退出决定 |
+| 采购或自研 | [产品总览（P00）](content/capabilities/overview/P00-overview.md) → [市场选型（P09）](content/capabilities/market/P09-market.md) → [供应商安全问卷（T03）](content/templates/T03-ai-vendor-security-questionnaire.md) | 现有能力缺口与采购依据 |
 
 AI 正在进入企业的每一个环节：员工用它写作和分析，研发用它写代码，业务用它服务客户，Agent 用它自动执行任务。AI 带来了一类新风险：**模型的行为由输入决定，而输入可能来自攻击者**。传统的边界防护和代码审计无法覆盖这类风险。
 
-![一次提问从员工到业务系统，每一站可能出什么事，用什么挡住](figures/journey.svg)
+![一次提问从员工到业务系统，每一站可能出什么事，用什么挡住](generated/figures/journey.svg)
 
-看图的方法：中间一排是一次提问经过的五站。往上看，是这一站可能出的事。往下看，是挡住它的办法，以及写在哪一章。最下面一行管住全程。图没有画出全部风险，完整清单见[第 01 章](chapters/01-landscape-threat-model.md)第 3 节。
+看图的方法：中间一排是一次提问经过的五站。往上看，是这一站可能出的事。往下看，是挡住它的办法，以及写在哪一章。最下面一行管住全程。图没有画出全部风险，完整清单见[第 01 章](content/solution/governance/01-landscape-threat-model.md)第 3 节。
 
 本方案给出一套可执行、可审计的企业 AI 安全体系。它分为两部分：**安全方案**说明必须做到什么，**安全产品**说明用什么做到。
 
@@ -37,7 +37,7 @@ AI 正在进入企业的每一个环节：员工用它写作和分析，研发�
 | 五个使用场景 | 员工 AI 助手、AI 辅助研发、AI 应用与 RAG、Agent 与自动化、AI 参与业务决策 |
 | 八个安全域 | 模型、数据与隐私、供应链、输出、身份与权限、AI 辅助审计、监控与响应、人员 |
 | 落地工具 | 编号的控制要求和证据、44 条基线控制、审计清单、成熟度模型、90 天路线图、4 份模板、7 个交互工具 |
-| 六类安全产品 | 34 个组件，每个都有自己实现的最小版本（MVP），并附业界产品对照。见 [产品总览](products/P00-overview.md) |
+| 六类安全产品 | 34 个组件，每个都有自己实现的最小版本（MVP），并附业界产品对照。见 [产品总览](content/capabilities/overview/P00-overview.md) |
 
 > ⚠️ 警告：只靠系统提示或模型自身的"安全对齐"防御 AI 风险是无效的。本方案的全部关键控制都位于模型之外。
 
@@ -49,11 +49,11 @@ AI 正在进入企业的每一个环节：员工用它写作和分析，研发�
 
 十二层用于查漏，4+1 用于检查每个场景从准入到响应是否完整。第 19 章按责任团队分工，不改变 T01 的场景编号。先确认企业已有能力，再查产品能补哪项缺口。
 
-![一次 AI 请求经过七层，五件事贯穿每一层](figures/layers.svg)
+![一次 AI 请求经过七层，五件事贯穿每一层](generated/figures/layers.svg)
 
 十二层共 80 类风险、324 条控制。12 份公开风险清单的 290 条中，267 条已归入，23 条写明了不管的原因。
 
-每一层的风险、方案和覆盖程度见[第 01 章](chapters/01-landscape-threat-model.md)第 2 节。用[分层治理地图](interactive/governance-map.html)可以逐层点开。已经有存量的风险拆成三条线：卡新增和更新、清存量、定期巡查，见同一章 2.4 节。
+每一层的风险、方案和覆盖程度见[第 01 章](content/solution/governance/01-landscape-threat-model.md)第 2 节。用[分层治理地图](interactive/governance-map.html)可以逐层点开。已经有存量的风险拆成三条线：卡新增和更新、清存量、定期巡查，见同一章 2.4 节。
 
 ### 2.2 章节怎样组织
 
@@ -165,91 +165,91 @@ flowchart TB
 
 | # | 章节 | 核心内容 | 控制前缀 |
 |---|---|---|---|
-| 01 | [全景与威胁模型](chapters/01-landscape-threat-model.md) | 使用场景、资产、攻击面、威胁目录、4+1 控制模型、场景定级 | — |
-| 02 | [AI 安全治理](chapters/02-ai-governance.md) | AI 资产清单、责任矩阵、准入流程、风险登记与例外 | GOV |
-| 03 | [标准与合规](chapters/03-standards-compliance.md) | NIST AI RMF、ISO/IEC 42001、EU AI Act、OWASP、国内法规 | CMP |
+| 01 | [全景与威胁模型](content/solution/governance/01-landscape-threat-model.md) | 使用场景、资产、攻击面、威胁目录、4+1 控制模型、场景定级 | — |
+| 02 | [AI 安全治理](content/solution/governance/02-ai-governance.md) | AI 资产清单、责任矩阵、准入流程、风险登记与例外 | GOV |
+| 03 | [标准与合规](content/solution/governance/03-standards-compliance.md) | NIST AI RMF、ISO/IEC 42001、EU AI Act、OWASP、国内法规 | CMP |
 
 ### 第二篇 · 使用场景
 
 | # | 章节 | 核心内容 | 控制前缀 |
 |---|---|---|---|
-| 04 | [员工使用 AI](chapters/04-employee-ai-assistants.md) | 影子 AI、企业租户、提示与上传的数据防泄漏 | USE |
-| 05 | [AI 辅助研发](chapters/05-ai-assisted-development.md) | IDE / Coding Agent / CLI 的权限、沙箱、密钥隔离 | DEV |
-| 06 | [AI 应用与 RAG](chapters/06-ai-applications-rag.md) | 提示注入、按权限检索、上下文隔离、上线前红队 | APP |
-| 07 | [Agent 与自动化](chapters/07-agent-automation.md) | 信任 × 风险决策矩阵、策略网关、人工确认、MCP | AGT |
-| 08 | [AI 业务决策](chapters/08-ai-business-decisions.md) | 自治等级、人工复核、责任归属、回滚 | BIZ |
+| 04 | [员工使用 AI](content/solution/scenarios/04-employee-ai-assistants.md) | 影子 AI、企业租户、提示与上传的数据防泄漏 | USE |
+| 05 | [AI 辅助研发](content/solution/scenarios/05-ai-assisted-development.md) | IDE / Coding Agent / CLI 的权限、沙箱、密钥隔离 | DEV |
+| 06 | [AI 应用与 RAG](content/solution/scenarios/06-ai-applications-rag.md) | 提示注入、按权限检索、上下文隔离、上线前红队 | APP |
+| 07 | [Agent 与自动化](content/solution/scenarios/07-agent-automation.md) | 信任 × 风险决策矩阵、策略网关、人工确认、MCP | AGT |
+| 08 | [AI 业务决策](content/solution/scenarios/08-ai-business-decisions.md) | 自治等级、人工复核、责任归属、回滚 | BIZ |
 
 ### 第三篇 · 横切安全域
 
 | # | 章节 | 核心内容 | 控制前缀 |
 |---|---|---|---|
-| 09 | [模型安全](chapters/09-model-security.md) | 供应商尽调、越狱、模型投毒与窃取、自托管推理服务 | MDL |
-| 10 | [数据安全与隐私](chapters/10-data-security-privacy.md) | 数据分级与模型部署方式、知识库权限、投毒、留存 | DAT |
-| 11 | [AI 供应链](chapters/11-ai-supply-chain.md) | 模型、数据集、插件与依赖的准入、锁定与重新扫描 | SCM |
-| 12 | [AI 输出安全](chapters/12-ai-output-security.md) | 输出即不可信输入、外链外泄、生成代码门禁 | OUT |
-| 13 | [身份、权限与密钥](chapters/13-identity-access-secrets.md) | 非人类身份、代表用户访问、短期凭证、职责分离、AI 应用的密钥管理 | IAM |
-| 14 | [AI 辅助安全审计](chapters/14-ai-assisted-security-audit.md) | 多模型交叉验证工作流、能力边界、人工签核 | AUD |
-| 15 | [监控与响应](chapters/15-monitoring-detection-response.md) | AI 遥测字段、检测用例、事件响应、红队 | DET |
-| 16 | [人员与意识](chapters/16-people-awareness.md) | AI 钓鱼、深度伪造、分角色培训、带外核验 | PPL |
+| 09 | [模型安全](content/solution/security-domains/09-model-security.md) | 供应商尽调、越狱、模型投毒与窃取、自托管推理服务 | MDL |
+| 10 | [数据安全与隐私](content/solution/security-domains/10-data-security-privacy.md) | 数据分级与模型部署方式、知识库权限、投毒、留存 | DAT |
+| 11 | [AI 供应链](content/solution/security-domains/11-ai-supply-chain.md) | 模型、数据集、插件与依赖的准入、锁定与重新扫描 | SCM |
+| 12 | [AI 输出安全](content/solution/security-domains/12-ai-output-security.md) | 输出即不可信输入、外链外泄、生成代码门禁 | OUT |
+| 13 | [身份、权限与密钥](content/solution/security-domains/13-identity-access-secrets.md) | 非人类身份、代表用户访问、短期凭证、职责分离、AI 应用的密钥管理 | IAM |
+| 14 | [AI 辅助安全审计](content/solution/security-domains/14-ai-assisted-security-audit.md) | 多模型交叉验证工作流、能力边界、人工签核 | AUD |
+| 15 | [监控与响应](content/solution/security-domains/15-monitoring-detection-response.md) | AI 遥测字段、检测用例、事件响应、红队 | DET |
+| 16 | [人员与意识](content/solution/security-domains/16-people-awareness.md) | AI 钓鱼、深度伪造、分角色培训、带外核验 | PPL |
 
 ### 第四篇 · 落地与评估
 
 | # | 章节 | 核心内容 |
 |---|---|---|
-| 17 | [审计与成熟度](chapters/17-audit-checklist-maturity.md) | 全部控制要求汇总、ML1–ML4 判定规则、审计方法 |
-| 18 | [实施路线图](chapters/18-implementation-roadmap.md) | 基线控制、50 人以下团队的首周、90 天三阶段计划、组织与度量 |
-| 19 | [场景拆解与产品映射](chapters/19-scenario-tooling.md) | 每类风险归谁负责、每个场景的控制链路和最小配置、场景 × 组件矩阵、建设顺序 |
+| 17 | [审计与成熟度](content/solution/delivery/17-audit-checklist-maturity.md) | 全部控制要求汇总、ML1–ML4 判定规则、审计方法 |
+| 18 | [实施路线图](content/solution/delivery/18-implementation-roadmap.md) | 基线控制、50 人以下团队的首周、90 天三阶段计划、组织与度量 |
+| 19 | [场景拆解与产品映射](content/solution/delivery/19-scenario-tooling.md) | 每类风险归谁负责、每个场景的控制链路和最小配置、场景 × 组件矩阵、建设顺序 |
 
 ### 第五篇 · 产研全流程与外部边界
 
 | # | 章节 | 核心内容 | 控制前缀 |
 |---|---|---|---|
-| 20 | [产研全流程安全](chapters/20-product-lifecycle.md) | 需求、设计、原型、编码、评审、测试、构建、发布、运维、下线；各角色的做法 | PDL |
-| 21 | [云端研发、部署与外部 AI](chapters/21-cloud-deployment-external-ai.md) | 云端 Agent、云 IDE、AI 部署、Agent 运行环境、代码泄密、外部 Agent、Skill 市场、工作流编排、AI 网关、影子 AI | CLD |
+| 20 | [产研全流程安全](content/solution/lifecycle/20-product-lifecycle.md) | 需求、设计、原型、编码、评审、测试、构建、发布、运维、下线；各角色的做法 | PDL |
+| 21 | [云端研发、部署与外部 AI](content/solution/lifecycle/21-cloud-deployment-external-ai.md) | 云端 Agent、云 IDE、AI 部署、Agent 运行环境、代码泄密、外部 Agent、Skill 市场、工作流编排、AI 网关、影子 AI | CLD |
 
 ### 第六篇 · AI 赋能安全
 
 | # | 章节 | 核心内容 |
 |---|---|---|
-| 22 | [AI 赋能安全](chapters/22-ai-for-security.md) | 领域地图、共同的结构、领域之间怎样连接、自主权的五个级别、费用和模型资格、怎样看产品、拆解过的产品目录 |
-| 23 | [AI 赋能安全测试](chapters/23-ai-for-security-testing.md) | 代码审计和渗透测试连成一条线；拆解 ARTEX、XBOW、Aikido、Strix 等产品 |
-| 24 | [AI 赋能安全运营](chapters/24-ai-for-soc.md) | 告警分诊、检测规则、威胁狩猎、钓鱼邮件；自动关闭的条件 |
-| 25 | [AI 赋能代码安全](chapters/25-ai-for-code-security.md) | 安全开发生命周期各阶段、Skill 和流水线的选择、修复的四项证据、漏洞排序 |
-| 26 | [AI 赋能数据安全](chapters/26-ai-for-data-security.md) | 数据分类分级、敏感数据检测、标签怎样起作用 |
-| 27 | [AI 赋能合规](chapters/27-ai-for-compliance.md) | 条款库、证据收集、四种状态、规则对 AI 的要求 |
-| 28 | [AI 赋能终端、云、身份与网络](chapters/28-ai-for-infrastructure.md) | 终端 Agent 的检测、云权限收紧、身份与网络 |
-| 29 | [AI 赋能情报、响应、反欺诈与供应商](chapters/29-ai-for-threats-people.md) | 威胁情报、外部暴露面、事件响应、深度伪造、意识演练、供应商风险 |
+| 22 | [AI 赋能安全](content/solution/ai-for-security/22-ai-for-security.md) | 领域地图、共同的结构、领域之间怎样连接、自主权的五个级别、费用和模型资格、怎样看产品、拆解过的产品目录 |
+| 23 | [AI 赋能安全测试](content/solution/ai-for-security/23-ai-for-security-testing.md) | 代码审计和渗透测试连成一条线；拆解 ARTEX、XBOW、Aikido、Strix 等产品 |
+| 24 | [AI 赋能安全运营](content/solution/ai-for-security/24-ai-for-soc.md) | 告警分诊、检测规则、威胁狩猎、钓鱼邮件；自动关闭的条件 |
+| 25 | [AI 赋能代码安全](content/solution/ai-for-security/25-ai-for-code-security.md) | 安全开发生命周期各阶段、Skill 和流水线的选择、修复的四项证据、漏洞排序 |
+| 26 | [AI 赋能数据安全](content/solution/ai-for-security/26-ai-for-data-security.md) | 数据分类分级、敏感数据检测、标签怎样起作用 |
+| 27 | [AI 赋能合规](content/solution/ai-for-security/27-ai-for-compliance.md) | 条款库、证据收集、四种状态、规则对 AI 的要求 |
+| 28 | [AI 赋能终端、云、身份与网络](content/solution/ai-for-security/28-ai-for-infrastructure.md) | 终端 Agent 的检测、云权限收紧、身份与网络 |
+| 29 | [AI 赋能情报、响应、反欺诈与供应商](content/solution/ai-for-security/29-ai-for-threats-people.md) | 威胁情报、外部暴露面、事件响应、深度伪造、意识演练、供应商风险 |
 
 ### 行业专项解决方案
 
 | 编号 | 方案 | 交付内容 |
 |---|---|---|
-| I01 | [金融与交易 Agent 安全](industries/I01-financial-agents.md) | 交易所、钱包、付费 API 与企业采购的八域评审、放行判定和异常处置 |
+| I01 | [金融与交易 Agent 安全](content/industries/I01-financial-agents.md) | 交易所、钱包、付费 API 与企业采购的八域评审、放行判定和异常处置 |
 
 ### 第二部分 · 安全产品
 
 | # | 章节 | 核心内容 |
 |---|---|---|
-| P00 | [产品总览](products/P00-overview.md) | 产品全景、34 个组件的目录、按场景选工具、快速开始、统一的设计规则 |
-| P01 | [治理、人员与业务产品](products/P01-governance-people.md) | 资产与准入、影子 AI 发现、决策质检、内容标识、反钓鱼、带外核验 |
-| P02 | [产研流程产品](products/P02-development.md) | 设计评审、原型检查、变更闸门、AI 审计工作台 |
-| P03 | [供应链产品](products/P03-supply-chain.md) | 准入扫描器、内部组件市场、外部 Agent 准入、红队与评估 |
-| P04 | [运行时产品](products/P04-runtime.md) | 模型网关、策略网关、护栏、RAG 安全层、敏感数据识别、密钥、身份、沙箱、出站代理 |
-| P05 | [基线、部署与配置检查产品](products/P05-posture.md) | Agent 基线、账号与浏览器、运行环境体检、云端研发环境、部署边界、工作流、AI 网关 |
-| P06 | [观测与响应产品](products/P06-detect-respond.md) | 检测与告警、止损编排、控制台 |
-| P07 | [核心产品详细设计](products/P07-core-design.md) | 扫描器、策略网关和护栏的规则、裁决顺序和策略示例 |
-| P08 | [测试结果与生产化](products/P08-verification.md) | 自动化和真实模型测试、公共局限、从 MVP 到生产 |
-| P09 | [业界产品对照与选型](products/P09-market.md) | 市场格局、按组件对照商业和开源产品、国内厂商、选型检查项 |
-| P10 | [产品自身的风险与落地难点](products/P10-risks-challenges.md) | 员工使用 AI 的全部方面、审计幻觉和完整性、渗透测试 Agent、网关和身份的风险、行业痛点、引入产品前的 12 个问题 |
+| P00 | [产品总览](content/capabilities/overview/P00-overview.md) | 产品全景、34 个组件的目录、按场景选工具、快速开始、统一的设计规则 |
+| P01 | [治理、人员与业务产品](content/capabilities/governance/P01-governance-people.md) | 资产与准入、影子 AI 发现、决策质检、内容标识、反钓鱼、带外核验 |
+| P02 | [产研流程产品](content/capabilities/development/P02-development.md) | 设计评审、原型检查、变更闸门、AI 审计工作台 |
+| P03 | [供应链产品](content/capabilities/supply-chain/P03-supply-chain.md) | 准入扫描器、内部组件市场、外部 Agent 准入、红队与评估 |
+| P04 | [运行时产品](content/capabilities/runtime/P04-runtime.md) | 模型网关、策略网关、护栏、RAG 安全层、敏感数据识别、密钥、身份、沙箱、出站代理 |
+| P05 | [基线、部署与配置检查产品](content/capabilities/posture/P05-posture.md) | Agent 基线、账号与浏览器、运行环境体检、云端研发环境、部署边界、工作流、AI 网关 |
+| P06 | [观测与响应产品](content/capabilities/detection-response/P06-detect-respond.md) | 检测与告警、止损编排、控制台 |
+| P07 | [核心产品详细设计](content/capabilities/design/P07-core-design.md) | 扫描器、策略网关和护栏的规则、裁决顺序和策略示例 |
+| P08 | [测试结果与生产化](content/capabilities/verification/P08-verification.md) | 自动化和真实模型测试、公共局限、从 MVP 到生产 |
+| P09 | [业界产品对照与选型](content/capabilities/market/P09-market.md) | 市场格局、按组件对照商业和开源产品、国内厂商、选型检查项 |
+| P10 | [产品自身的风险与落地难点](content/capabilities/risks/P10-risks-challenges.md) | 员工使用 AI 的全部方面、审计幻觉和完整性、渗透测试 Agent、网关和身份的风险、行业痛点、引入产品前的 12 个问题 |
 
 ### 附录 · 模板
 
 | # | 模板 | 用途 |
 |---|---|---|
-| T01 | [准入评审单](templates/T01-ai-system-intake-review.md) | 新 AI 场景上线前的定级与评审 |
-| T02 | [事件响应手册](templates/T02-ai-incident-runbook.md) | AI 相关事件的分级、处置与复盘 |
-| T03 | [供应商安全问卷](templates/T03-ai-vendor-security-questionnaire.md) | 评估 AI SaaS、模型 API 与插件供应商 |
-| T04 | [金融与交易 Agent 专项验收及对账单](templates/T04-financial-review.md) | 按动作记录、测试、对账、复核和签收 |
+| T01 | [准入评审单](content/templates/T01-ai-system-intake-review.md) | 新 AI 场景上线前的定级与评审 |
+| T02 | [事件响应手册](content/templates/T02-ai-incident-runbook.md) | AI 相关事件的分级、处置与复盘 |
+| T03 | [供应商安全问卷](content/templates/T03-ai-vendor-security-questionnaire.md) | 评估 AI SaaS、模型 API 与插件供应商 |
+| T04 | [金融与交易 Agent 专项验收及对账单](content/templates/T04-financial-review.md) | 按动作记录、测试、对账、复核和签收 |
 
 ## 4. 交互工具
 
@@ -291,7 +291,7 @@ flowchart TB
 | A1–A3 | AI 在业务决定中的自主等级。A3 由 AI 直接决定 | 第 08 章第 1 节 |
 | ML1–ML4 | 企业的成熟度等级 | 第 17 章第 4 节 |
 | `GOV-01` 一类 | 控制要求。前三个字母表示章节 | 第 3 节的目录 |
-| K01–K34 | 产品组件 | [P00](products/P00-overview.md) 第 3 节 |
+| K01–K34 | 产品组件 | [P00](content/capabilities/overview/P00-overview.md) 第 3 节 |
 | UC-01–UC-50 | 检测用例 | 第 15 章 5.3 节 |
 | P00–P10 | 产品页 | 第 3 节的目录 |
 | I01 | 行业专项方案 | 第 3 节的目录 |

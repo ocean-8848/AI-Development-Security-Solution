@@ -42,7 +42,7 @@
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>使用场景定级与控制选取</h1>
   </header>
-  <p class="lead">每个 AI 使用场景在准入时定级。本工具按第 01 章第 5 节的规则计算 S1/S2/S3，列出触发原因、必须完成的评审步骤和候选控制（需人工复核）。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>。</p>
+  <p class="lead">每个 AI 使用场景在准入时定级。本工具按第 01 章第 5 节的规则计算 S1/S2/S3，列出触发原因、必须完成的评审步骤和候选控制（需人工复核）。配套章节：<a href="../content/solution/governance/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../content/solution/governance/02-ai-governance.md">02 治理</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -155,15 +155,15 @@
 <script>
 (function () {
   var CH = {
-    GOV: ['02', '02-ai-governance.md', '治理'], CMP: ['03', '03-standards-compliance.md', '标准与合规'],
-    USE: ['04', '04-employee-ai-assistants.md', '员工使用 AI 助手'], DEV: ['05', '05-ai-assisted-development.md', 'AI 辅助研发'],
-    APP: ['06', '06-ai-applications-rag.md', 'AI 应用与 RAG'], AGT: ['07', '07-agent-automation.md', 'Agent 与自动化'],
-    BIZ: ['08', '08-ai-business-decisions.md', 'AI 参与业务决策'], MDL: ['09', '09-model-security.md', '模型安全'],
-    DAT: ['10', '10-data-security-privacy.md', '数据安全与隐私'], SCM: ['11', '11-ai-supply-chain.md', 'AI 供应链'],
-    OUT: ['12', '12-ai-output-security.md', 'AI 输出安全'], IAM: ['13', '13-identity-access-secrets.md', '身份、权限与密钥'],
-    PDL: ['20', '20-product-lifecycle.md', '产研全流程安全'], CLD: ['21', '21-cloud-deployment-external-ai.md', '云端研发、部署与外部 AI'],
-    AUD: ['14', '14-ai-assisted-security-audit.md', 'AI 辅助安全审计'], PPL: ['16', '16-people-awareness.md', '人员与意识'],
-    DET: ['15', '15-monitoring-detection-response.md', '监控、检测与响应']
+    GOV: ['02', '../content/solution/governance/02-ai-governance.md', '治理'], CMP: ['03', '../content/solution/governance/03-standards-compliance.md', '标准与合规'],
+    USE: ['04', '../content/solution/scenarios/04-employee-ai-assistants.md', '员工使用 AI 助手'], DEV: ['05', '../content/solution/scenarios/05-ai-assisted-development.md', 'AI 辅助研发'],
+    APP: ['06', '../content/solution/scenarios/06-ai-applications-rag.md', 'AI 应用与 RAG'], AGT: ['07', '../content/solution/scenarios/07-agent-automation.md', 'Agent 与自动化'],
+    BIZ: ['08', '../content/solution/scenarios/08-ai-business-decisions.md', 'AI 参与业务决策'], MDL: ['09', '../content/solution/security-domains/09-model-security.md', '模型安全'],
+    DAT: ['10', '../content/solution/security-domains/10-data-security-privacy.md', '数据安全与隐私'], SCM: ['11', '../content/solution/security-domains/11-ai-supply-chain.md', 'AI 供应链'],
+    OUT: ['12', '../content/solution/security-domains/12-ai-output-security.md', 'AI 输出安全'], IAM: ['13', '../content/solution/security-domains/13-identity-access-secrets.md', '身份、权限与密钥'],
+    PDL: ['20', '../content/solution/lifecycle/20-product-lifecycle.md', '产研全流程安全'], CLD: ['21', '../content/solution/lifecycle/21-cloud-deployment-external-ai.md', '云端研发、部署与外部 AI'],
+    AUD: ['14', '../content/solution/security-domains/14-ai-assisted-security-audit.md', 'AI 辅助安全审计'], PPL: ['16', '../content/solution/security-domains/16-people-awareness.md', '人员与意识'],
+    DET: ['15', '../content/solution/security-domains/15-monitoring-detection-response.md', '监控、检测与响应']
   };
   /* sync:controls */
   var CONTROLS = [
@@ -764,7 +764,7 @@
     var h = '<thead><tr><th>章节</th><th>选取原因和控制</th></tr></thead><tbody>';
     Object.keys(byCh).sort(function (a, b) { return +CH[a][0] - +CH[b][0]; }).forEach(function (p) {
       var ch = CH[p], rows = byCh[p];
-      h += '<tr><td><a href="../chapters/' + ch[1] + '">' + ch[0] + ' ' + ch[2] + '</a></td><td>' + ((c.lv > 1 && why[p]) || '基线或单项条件') +
+      h += '<tr><td><a href="' + ch[1] + '">' + ch[0] + ' ' + ch[2] + '</a></td><td>' + ((c.lv > 1 && why[p]) || '基线或单项条件') +
         '<details><summary>' + rows.length + ' 条</summary><ul>' + rows.map(function (x) {
           return '<li><strong>' + x.id + '</strong> ' + (x.base ? '<span class="pill accent">基线</span> ' : '') + (x.must ? '' : '（应该）') + x.text.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '<br><small>'+x.status+' · '+x.reason+'</small></li>';
         }).join('') + '</ul></details></td></tr>';

@@ -152,16 +152,16 @@ M1 到 M4 在本项目中完成。M5 和 M6 需要公司的真实环境和负责
 | V5 | 已验证，有保留 | `test_insight.py`：20 组违规全部告警，20 组正常没有告警。样本是自编的，不能代表真实误报率 |
 | V6 | 已验证 | 编造证据编号的结论作废，不产生告警 |
 | V7 | 已验证 | 模型不可用时 K33 仍按规则告警；会话库出错时 K06 仍然拦截。Guardrail 没有使用小模型 |
-| V8 | 已验证 | [P08](../handbook/products/P08-verification.md) 第 2.9 节 |
+| V8 | 已验证 | [P08](../handbook/content/capabilities/verification/P08-verification.md) 第 2.9 节 |
 | V9 | 已验证 | 2026-12-28 复核 `CLAUDE.md` 第 3 节的命令；本次交接的新增检查结果见交接汇报 |
 
 没有做和没有验证：
 
 - K07 和终端 Hook 还没有接入（M4）。
-- 已用真实的 Claude Code、Codex 和五个模型在隔离环境中测试，结果见 [P08](../handbook/products/P08-verification.md) 第 2.9 节。没有用真实的员工会话测试，没有测到有意规避。
+- 已用真实的 Claude Code、Codex 和五个模型在隔离环境中测试，结果见 [P08](../handbook/content/capabilities/verification/P08-verification.md) 第 2.9 节。没有用真实的员工会话测试，没有测到有意规避。
 - 没有实现小模型补充判断。规则看不懂的部署只会漏掉或提示。
 - 没有"已批准例外"的登记功能。
-- LiteLLM 一侧的拦截已用真实的 LiteLLM 验证，见 [P08](../handbook/products/P08-verification.md) 第 2.9 节。
+- LiteLLM 一侧的拦截已用真实的 LiteLLM 验证，见 [P08](../handbook/content/capabilities/verification/P08-verification.md) 第 2.9 节。
 
 自行做出的决定：
 

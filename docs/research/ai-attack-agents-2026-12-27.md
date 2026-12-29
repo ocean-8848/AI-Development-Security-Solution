@@ -266,7 +266,7 @@ tools/packages/intrusion-decoys/
     session_report.py       登记端：report
     resources/example.yaml  示例配置
   tests/
-tools/deploy/intrusion-decoys/{compose.yaml,Dockerfile,nginx.conf,README.md}
+tools/deploy/services/intrusion-decoys/{compose.yaml,Dockerfile,nginx.conf,README.md}
 tools/tests/integration/test_intrusion_decoys.py
 ```
 

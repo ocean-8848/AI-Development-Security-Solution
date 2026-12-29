@@ -1,0 +1,6 @@
+{
+  "name": "handbook-site-builder",
+  "private": true,
+  "type": "module",
+  "dependencies": { "marked": "12.0.2" }
+}

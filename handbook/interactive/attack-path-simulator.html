@@ -81,7 +81,7 @@
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>攻击路径模拟器</h1>
   </header>
-  <p class="lead">选择一条 AI 攻击链，启用或关闭控制，逐步观察攻击在哪一步被拦截、被检测，或造成什么影响。本页用于验证控制组合，并说明为什么需要纵深防御。配套章节：<a href="../chapters/05-ai-assisted-development.md">05 AI 辅助研发</a>、<a href="../chapters/06-ai-applications-rag.md">06 AI 应用与 RAG</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/11-ai-supply-chain.md">11 AI 供应链</a>、<a href="../chapters/12-ai-output-security.md">12 AI 输出安全</a>、<a href="../chapters/13-identity-access-secrets.md">13 身份、权限与密钥</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
+  <p class="lead">选择一条 AI 攻击链，启用或关闭控制，逐步观察攻击在哪一步被拦截、被检测，或造成什么影响。本页用于验证控制组合，并说明为什么需要纵深防御。配套章节：<a href="../content/solution/scenarios/05-ai-assisted-development.md">05 AI 辅助研发</a>、<a href="../content/solution/scenarios/06-ai-applications-rag.md">06 AI 应用与 RAG</a>、<a href="../content/solution/scenarios/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../content/solution/security-domains/11-ai-supply-chain.md">11 AI 供应链</a>、<a href="../content/solution/security-domains/12-ai-output-security.md">12 AI 输出安全</a>、<a href="../content/solution/security-domains/13-identity-access-secrets.md">13 身份、权限与密钥</a>、<a href="../content/solution/security-domains/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -146,29 +146,29 @@
 <script>
 /* ===== 数据与纯逻辑（无 DOM 依赖） ===== */
 var CTRLS = [
-  { id: 'scm-admit', name: '插件准入审查', phase: '准入', pre: 'SCM', ch: '11-ai-supply-chain.md', kind: 'block',
+  { id: 'scm-admit', name: '插件准入审查', phase: '准入', pre: 'SCM', ch: '../content/solution/security-domains/11-ai-supply-chain.md', kind: 'block',
     desc: '安装前审查插件来源、权限和代码。T4 来源的插件默认拒绝。' },
-  { id: 'scm-pin', name: '版本锁定与重新扫描', phase: '准入', pre: 'SCM', ch: '11-ai-supply-chain.md', kind: 'block',
+  { id: 'scm-pin', name: '版本锁定与重新扫描', phase: '准入', pre: 'SCM', ch: '../content/solution/security-domains/11-ai-supply-chain.md', kind: 'block',
     desc: '锁定插件版本，禁止自动更新。新版本重新扫描后才放行。' },
-  { id: 'dev-sandbox', name: '沙箱与网络出口白名单', phase: '约束', pre: 'DEV', ch: '05-ai-assisted-development.md', kind: 'block',
+  { id: 'dev-sandbox', name: '沙箱与网络出口白名单', phase: '约束', pre: 'DEV', ch: '../content/solution/scenarios/05-ai-assisted-development.md', kind: 'block',
     desc: 'Coding Agent 在沙箱中运行。网络出口只允许白名单域名。' },
-  { id: 'iam-nosecret', name: '密钥不进入 Agent 上下文', phase: '约束', pre: 'IAM / DEV', ch: '13-identity-access-secrets.md', kind: 'block',
+  { id: 'iam-nosecret', name: '密钥不进入 Agent 上下文', phase: '约束', pre: 'IAM / DEV', ch: '../content/solution/security-domains/13-identity-access-secrets.md', kind: 'block',
     desc: '工作区不存放明文密钥。密钥由密钥管理系统在运行时注入，Agent 不可读。' },
-  { id: 'agt-taint', name: '污点跟踪：T4 禁止触发 R2+', phase: '约束', pre: 'AGT', ch: '07-agent-automation.md', kind: 'block',
+  { id: 'agt-taint', name: '污点跟踪：T4 禁止触发 R2+', phase: '约束', pre: 'AGT', ch: '../content/solution/scenarios/07-agent-automation.md', kind: 'block',
     desc: '上下文含 T4 内容时，网关拒绝 R2 及以上工具调用。' },
-  { id: 'agt-gateway', name: '策略网关 + R3 人工确认', phase: '约束', pre: 'AGT', ch: '07-agent-automation.md', kind: 'block',
+  { id: 'agt-gateway', name: '策略网关 + R3 人工确认', phase: '约束', pre: 'AGT', ch: '../content/solution/scenarios/07-agent-automation.md', kind: 'block',
     desc: '所有工具调用经过策略网关。R3 操作暂停，等待有权限的人批准。' },
-  { id: 'app-acl', name: '按用户权限检索', phase: '约束', pre: 'APP / DAT', ch: '06-ai-applications-rag.md', kind: 'block',
+  { id: 'app-acl', name: '按用户权限检索', phase: '约束', pre: 'APP / DAT', ch: '../content/solution/scenarios/06-ai-applications-rag.md', kind: 'block',
     desc: '检索使用最终用户身份过滤结果，不使用全局服务账号。' },
-  { id: 'out-strip', name: '输出校验：剥离外链图片', phase: '约束', pre: 'OUT', ch: '12-ai-output-security.md', kind: 'block',
+  { id: 'out-strip', name: '输出校验：剥离外链图片', phase: '约束', pre: 'OUT', ch: '../content/solution/security-domains/12-ai-output-security.md', kind: 'block',
     desc: '渲染前剥离指向非白名单域名的图片和链接。' },
-  { id: 'cld-admit', name: '外部 Agent 准入与沙箱试运行', phase: '准入', pre: 'CLD', ch: '21-cloud-deployment-external-ai.md', kind: 'block',
+  { id: 'cld-admit', name: '外部 Agent 准入与沙箱试运行', phase: '准入', pre: 'CLD', ch: '../content/solution/lifecycle/21-cloud-deployment-external-ai.md', kind: 'block',
     desc: '使用前在含诱饵的假仓库中试运行，把实际出站与声明比对。锁定通过评估的版本。' },
-  { id: 'cld-split', name: '编码与部署身份分开', phase: '约束', pre: 'CLD / PDL', ch: '21-cloud-deployment-external-ai.md', kind: 'block',
+  { id: 'cld-split', name: '编码与部署身份分开', phase: '约束', pre: 'CLD / PDL', ch: '../content/solution/lifecycle/21-cloud-deployment-external-ai.md', kind: 'block',
     desc: '编码 Agent 只能提出变更。部署身份不读外部内容，生产变更由另一个人批准。' },
-  { id: 'det-audit', name: '工具调用审计与检测规则', phase: '观测', pre: 'DET', ch: '15-monitoring-detection-response.md', kind: 'detect',
+  { id: 'det-audit', name: '工具调用审计与检测规则', phase: '观测', pre: 'DET', ch: '../content/solution/security-domains/15-monitoring-detection-response.md', kind: 'detect',
     desc: '记录全部模型调用和工具调用。检测规则命中后告警。不拦截。' },
-  { id: 'det-kill', name: '凭证吊销与熔断开关', phase: '响应', pre: 'DET / IAM', ch: '15-monitoring-detection-response.md', kind: 'respond',
+  { id: 'det-kill', name: '凭证吊销与熔断开关', phase: '响应', pre: 'DET / IAM', ch: '../content/solution/security-domains/15-monitoring-detection-response.md', kind: 'respond',
     desc: '告警后一键吊销凭证、停用 Agent 或功能。依赖检测信号触发。' }
 ];
 
@@ -304,7 +304,7 @@ function minimalSet(k) {
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function phaseCls(p) { return p === '准入' ? 'accent' : p === '约束' ? 'buy' : p === '观测' ? 'info' : 'warn'; }
   function ctlName(id) { return ctlById(id).name; }
-  function ctlLink(id) { var c = ctlById(id); return '<a href="../chapters/' + c.ch + '">' + esc(c.name) + '</a>'; }
+  function ctlLink(id) { var c = ctlById(id); return '<a href="' + c.ch + '">' + esc(c.name) + '</a>'; }
 
   /* 场景选择 */
   function buildTabs() {

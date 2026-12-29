@@ -1,0 +1,37 @@
+# Component catalog. IDs are stable references; names are the human-facing API.
+schema_version: 1
+components:
+  - {id: K01, name: AI 资产与准入平台, tool: ai-asset-registry}
+  - {id: K02, name: 影子 AI 发现, tool: endpoint-inventory}
+  - {id: K03, name: AI 组件准入扫描器, tool: component-trust}
+  - {id: K04, name: 内部制品仓库与 MCP 注册中心, tool: component-trust}
+  - {id: K05, name: 红队与评估流水线, tool: agent-assessment}
+  - {id: K06, name: 模型调用网关, tool: model-gateway}
+  - {id: K07, name: Agent 工具策略网关, tool: tool-gateway}
+  - {id: K08, name: 内容护栏与违规意图识别, tool: content-protection}
+  - {id: K09, name: RAG 访问安全层, tool: content-protection}
+  - {id: K10, name: 敏感数据识别与 DLP, tool: content-protection}
+  - {id: K11, name: 密钥管理与密钥扫描, tool: credential-management}
+  - {id: K12, name: 非人类身份与短期凭证, tool: nonhuman-identity}
+  - {id: K13, name: 研发 Agent 基线管理, tool: configuration-checks}
+  - {id: K14, name: 一次性执行沙箱, tool: execution-isolation}
+  - {id: K15, name: 出站控制与终端检测, tool: execution-isolation}
+  - {id: K16, name: AI 遥测与 SIEM 检测, tool: incident-response}
+  - {id: K17, name: Agent 事件止损编排, tool: incident-response}
+  - {id: K18, name: AI 决策记录与质检, tool: decision-review}
+  - {id: K19, name: AI 内容标识, tool: content-labeling}
+  - {id: K20, name: AI 代码审计工作台, tool: development-review}
+  - {id: K21, name: 反钓鱼分析与上报, tool: phishing-response}
+  - {id: K22, name: 高风险操作带外核验, tool: action-verification}
+  - {id: K23, name: AI 变更安全闸门, tool: development-review}
+  - {id: K24, name: 需求与设计安全评审, tool: development-review}
+  - {id: K25, name: 原型与生成应用检查, tool: development-review}
+  - {id: K26, name: AI 部署与行为基线检查, tool: configuration-checks}
+  - {id: K27, name: AI 工作流编排审计, tool: configuration-checks}
+  - {id: K28, name: 外部 Agent 准入评估, tool: agent-assessment}
+  - {id: K29, name: AI 网关配置审计, tool: configuration-checks}
+  - {id: K30, name: AI 账号与浏览器管控, tool: configuration-checks}
+  - {id: K31, name: Agent 运行环境体检, tool: configuration-checks}
+  - {id: K32, name: 云端研发环境检查, tool: configuration-checks}
+  - {id: K33, name: 员工 AI 违规意图识别, tool: incident-response}
+  - {id: K34, name: 入侵诱饵与诱饵凭证, tool: intrusion-decoys}

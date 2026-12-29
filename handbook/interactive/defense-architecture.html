@@ -63,7 +63,7 @@
     <a class="back" href="index.html">← 返回工具目录</a>
     <h1>防御架构探索器</h1>
   </header>
-  <p class="lead">本工具展示本方案的整体防御架构：治理层在上，五类使用场景共用一条请求路径。点击任一节点，查看职责、实现方式、控制前缀、局限和缺失后果。打开"失效模拟"，检查关掉某个控制后哪些威胁失去覆盖。配套章节：<a href="../chapters/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../chapters/02-ai-governance.md">02 治理</a>、<a href="../chapters/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../chapters/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
+  <p class="lead">本工具展示本方案的整体防御架构：治理层在上，五类使用场景共用一条请求路径。点击任一节点，查看职责、实现方式、控制前缀、局限和缺失后果。打开"失效模拟"，检查关掉某个控制后哪些威胁失去覆盖。配套章节：<a href="../content/solution/governance/01-landscape-threat-model.md">01 全景与威胁模型</a>、<a href="../content/solution/governance/02-ai-governance.md">02 治理</a>、<a href="../content/solution/scenarios/07-agent-automation.md">07 Agent 与自动化</a>、<a href="../content/solution/security-domains/15-monitoring-detection-response.md">15 监控与响应</a>。</p>
 
   <div class="callout info small">
     <strong>使用方法：</strong>
@@ -116,14 +116,14 @@
 <script>
 (function () {
   var CH = {
-    GOV: ['02-ai-governance.md', '02 治理'], CMP: ['03-standards-compliance.md', '03 标准与合规'],
-    USE: ['04-employee-ai-assistants.md', '04 员工使用 AI'], DEV: ['05-ai-assisted-development.md', '05 AI 辅助研发'],
-    APP: ['06-ai-applications-rag.md', '06 AI 应用与 RAG'], AGT: ['07-agent-automation.md', '07 Agent 与自动化'],
-    BIZ: ['08-ai-business-decisions.md', '08 AI 业务决策'], MDL: ['09-model-security.md', '09 模型安全'],
-    DAT: ['10-data-security-privacy.md', '10 数据安全与隐私'], SCM: ['11-ai-supply-chain.md', '11 AI 供应链'],
-    OUT: ['12-ai-output-security.md', '12 AI 输出安全'], IAM: ['13-identity-access-secrets.md', '13 身份、权限与密钥'],
-    AUD: ['14-ai-assisted-security-audit.md', '14 AI 辅助安全审计'], DET: ['15-monitoring-detection-response.md', '15 监控与响应'],
-    PPL: ['16-people-awareness.md', '16 人员与意识']
+    GOV: ['../content/solution/governance/02-ai-governance.md', '02 治理'], CMP: ['../content/solution/governance/03-standards-compliance.md', '03 标准与合规'],
+    USE: ['../content/solution/scenarios/04-employee-ai-assistants.md', '04 员工使用 AI'], DEV: ['../content/solution/scenarios/05-ai-assisted-development.md', '05 AI 辅助研发'],
+    APP: ['../content/solution/scenarios/06-ai-applications-rag.md', '06 AI 应用与 RAG'], AGT: ['../content/solution/scenarios/07-agent-automation.md', '07 Agent 与自动化'],
+    BIZ: ['../content/solution/scenarios/08-ai-business-decisions.md', '08 AI 业务决策'], MDL: ['../content/solution/security-domains/09-model-security.md', '09 模型安全'],
+    DAT: ['../content/solution/security-domains/10-data-security-privacy.md', '10 数据安全与隐私'], SCM: ['../content/solution/security-domains/11-ai-supply-chain.md', '11 AI 供应链'],
+    OUT: ['../content/solution/security-domains/12-ai-output-security.md', '12 AI 输出安全'], IAM: ['../content/solution/security-domains/13-identity-access-secrets.md', '13 身份、权限与密钥'],
+    AUD: ['../content/solution/security-domains/14-ai-assisted-security-audit.md', '14 AI 辅助安全审计'], DET: ['../content/solution/security-domains/15-monitoring-detection-response.md', '15 监控与响应'],
+    PPL: ['../content/solution/security-domains/16-people-awareness.md', '16 人员与意识']
   };
 
   // 威胁目录：与第 01 章第 3.3 节一致
@@ -322,7 +322,7 @@
   var panel = document.getElementById('panel');
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function chLink(p) { var c = CH[p]; return c ? '<a href="../chapters/' + c[0] + '">' + esc(c[1]) + '</a>' : ''; }
+  function chLink(p) { var c = CH[p]; return c ? '<a href="' + c[0] + '">' + esc(c[1]) + '</a>' : ''; }
   function coverers(th) { var r = []; for (var id in COVERAGE) if (COVERAGE[id].indexOf(th) >= 0) r.push(id); return r; }
   function liveCount(th) { return coverers(th).filter(function (id) { return !state.off[id]; }).length; }
   function thName(id) { for (var i = 0; i < THREATS.length; i++) if (THREATS[i][0] === id) return THREATS[i][1]; return ''; }

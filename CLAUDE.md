@@ -25,19 +25,20 @@
 | 哪些控制是基线 | 第 18 章 2.2 节三张表的编号 | 定级工具；成熟度 ML2 引用它 |
 | 事件等级的判定条件和响应时限 | 第 15 章 5.4 节 | T02 第 3 节的两栏 |
 | 控制属于哪个阶段 | 第 17 章清单的分组 | — |
-| 产品名称、做到的控制、风险和难点 | `handbook/products/P01`–`P06` 的产品小节 | 各章"落实控制的产品"、P00 目录 |
+| 产品名称、做到的控制、风险和难点 | `handbook/content/capabilities/` 下六类产品的组件小节（P01–P06） | 各章"落实控制的产品"、P00 目录 |
 | 模块对应哪个组件 | `tools/packages/*/src/` 和 `tools/frameworks/*/src/` 中模块第一行的 K 编号 | `tools/README.md` 的组件表 |
+| 组件名称、对应工具和工具用途 | `catalog/components.yaml`、`catalog/tools.yaml` | `tools/README.md` 和 CLI 帮助使用的 `cli_catalog.json`，运行 `node handbook/site/build/sync.mjs` 更新 |
 | 工具的依赖和核心任务 | 各工具 `pyproject.toml` 的 `[tool.tool-map]` | `tools/README.md` 的工具表和依赖图；`tools/ci/check_isolation.py` 运行核心任务 |
 | T、R、L、S 分级 | 第 01 章 4.2 节和第 5 节 | — |
 | 决策矩阵 | 第 07 章 4.0 节 | `tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py` 和交互工具由人同步，`check.mjs` 比较 |
-| 实物图和结构图的图标 | `handbook/tools/figures.mjs`、`objects.mjs` | `handbook/figures/*.svg`，禁止手工修改 |
-| 治理的 12 层：风险、方案、参考的产品、三条线 | `handbook/tools/layers.mjs` | 第 01 章 2.2 节和 2.4 节的表、分层治理地图 |
-| 风险的根本原因、根本的办法和只能减轻的办法 | `handbook/tools/layers.mjs` 的 `ROOTS` | 第 01 章 3.4 节 |
-| 外部清单的条目和对应的主题 | `handbook/tools/frameworks.mjs` | 第 01 章 2.3 节的覆盖表、分层治理地图 |
+| 实物图和结构图的图标 | `handbook/site/render/figures.mjs`、`objects.mjs` | `handbook/generated/figures/*.svg`，禁止手工修改 |
+| 治理的 12 层：风险、方案、参考的产品、三条线 | `handbook/site/build/layers.mjs` | 第 01 章 2.2 节和 2.4 节的表、分层治理地图 |
+| 风险的根本原因、根本的办法和只能减轻的办法 | `handbook/site/build/layers.mjs` 的 `ROOTS` | 第 01 章 3.4 节 |
+| 外部清单的条目和对应的主题 | `handbook/site/build/frameworks.mjs` | 第 01 章 2.3 节的覆盖表、分层治理地图 |
 | AI 赋能安全的产品目录 | 第 23 至 29 章第 4 节的"一眼对比"表 | 第 22 章 6.2 节 |
-| 编号在网页上的含义和链接 | 控制的定义行、各章的风险表、产品小节、第 01 章 4.2 节和第 5 节、第 15 章 5.4 节、第 17 章 4.1 节 | `handbook/tools/terms.mjs` 在构建时生成 |
-| 研究动态的条目、影响判断和行动 | `handbook/radar/items.json` | 网页的研究动态页、各章末尾的"最新动态" |
-| 网页 | `handbook/` 的 Markdown、`figures/`、`interactive/` 和 `radar/` | `handbook/dist/`，禁止手工修改 |
+| 编号在网页上的含义和链接 | 控制的定义行、各章的风险表、产品小节、第 01 章 4.2 节和第 5 节、第 15 章 5.4 节、第 17 章 4.1 节 | `handbook/site/render/terms.mjs` 在构建时生成 |
+| 研究动态的条目、影响判断和行动 | `handbook/data/radar/items.json` | 网页的研究动态页、各章末尾的"最新动态" |
+| 网页 | `handbook/` 下的正文 `content/`、插图 `generated/figures/`、交互工具 `interactive/` 和研究动态 `data/radar/` | `handbook/dist/`，禁止手工修改 |
 
 P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只引用编号。
 
@@ -78,7 +79,7 @@ P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只�
 
 **收录一条研究动态**
 1. 打开原文，核对发布日期。发布日期距收录日期不超过 7 天。同一事件只收一条。
-2. 在 `handbook/radar/items.json` 加一条：写对本方案的影响，判断现有控制"覆盖""部分"还是"缺口"。
+2. 在 `handbook/data/radar/items.json` 加一条：写对本方案的影响，判断现有控制"覆盖""部分"还是"缺口"。
 3. "部分"和"缺口"要写行动。A 类（正文案例、检测规则和样本、产品局限）直接做。B 类（控制定义行、产品声明、代码逻辑）开 PR，状态写"已开 PR"，`ref` 写 PR 地址。
 4. 不在章节正文中手写"最新动态"，它由 `build.mjs` 生成。
 
@@ -87,13 +88,13 @@ P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只�
 ## 3. 完成之前
 
 ```bash
-(cd handbook/tools && node figures.mjs && node sync.mjs && node build.mjs && node check.mjs && node check.selftest.mjs)
+(cd handbook/site && node render/figures.mjs && node build/sync.mjs && node build/build.mjs && node checks/check.mjs && node checks/check.selftest.mjs)
 (cd tools && uv run pytest -q)
 (cd tools && uv run python ci/check_isolation.py)
 ```
 
 - 最后一条把每个工具装进空环境，运行它的核心任务和它自己的测试。
-- 第一次构建前，在 `handbook/tools` 运行 `npm ci`。
+- 第一次构建前，在 `handbook/site` 运行 `npm ci`。
 - 改了页面或图时，在浏览器中打开 `handbook/dist/index.html` 检查。
 - 给 `check.mjs` 增加规则时，先造一个应该失败的样本，确认它真的失败。
 - 测试样本可能被全局的 git 忽略规则排除。提交前用 `git status --ignored tools/samples` 检查。

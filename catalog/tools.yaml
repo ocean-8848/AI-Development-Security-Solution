@@ -1,0 +1,25 @@
+# Installable CLI tools. Package names and commands stay compatible during migration.
+schema_version: 1
+tools:
+  - {name: action-verification, purpose: 关键操作执行前的带外核验}
+  - {name: agent-assessment, purpose: 外部 Agent、扫描器和模型安全评估}
+  - {name: ai-asset-registry, purpose: AI 资产登记、定级和准入}
+  - {name: coding-agent-hooks, purpose: 编码 Agent 的动作与代码检查}
+  - {name: component-trust, purpose: Skill、MCP 和模型文件扫描与登记}
+  - {name: configuration-checks, purpose: 终端、云端、部署和网关配置检查}
+  - {name: content-labeling, purpose: AI 生成内容标识与校验}
+  - {name: content-protection, purpose: 内容防护、检索访问和敏感数据识别}
+  - {name: credential-management, purpose: 密钥保管、轮换、审计和扫描}
+  - {name: credential-proxy, purpose: 不暴露真实密钥的 API 与 Git 代理}
+  - {name: decision-review, purpose: AI 参与决定的记录与人工复核}
+  - {name: development-review, purpose: 需求、设计、代码和合并请求安全评审}
+  - {name: endpoint-inventory, purpose: 办公终端与日志中的 AI 资产盘点}
+  - {name: execution-isolation, purpose: 程序隔离执行与出站控制}
+  - {name: incident-response, purpose: AI 安全事件检测、分诊和止损}
+  - {name: intrusion-decoys, purpose: 诱饵凭证发放与入侵发现}
+  - {name: model-gateway, purpose: 模型调用认证、策略、脱敏和日志}
+  - {name: nonhuman-identity, purpose: Agent 身份、短期令牌和离职核销}
+  - {name: phishing-response, purpose: 可疑邮件分析、上报与演练}
+  - {name: reviewer-directory, purpose: 评审人员、角色和登录管理}
+  - {name: security-dashboard, purpose: 本地只读安全状态控制台}
+  - {name: tool-gateway, purpose: Agent 工具调用策略、审批和审计}

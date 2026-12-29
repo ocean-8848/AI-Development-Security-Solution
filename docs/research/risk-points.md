@@ -2,7 +2,7 @@
 
 > 调研快照，截至 2026-12-07，不再更新。
 
-标记的含义见[调研资料](README.md)第 1 节。控制要求见[第 21 章](../../handbook/chapters/21-cloud-deployment-external-ai.md)。更多链接见两份检索笔记。
+标记的含义见[调研资料](README.md)第 1 节。控制要求见[第 21 章](../../handbook/content/solution/lifecycle/21-cloud-deployment-external-ai.md)。更多链接见两份检索笔记。
 
 | 关注点 | 章节 | 组件 |
 |---|---|---|

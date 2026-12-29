@@ -129,7 +129,7 @@ ADSS_HOME="$(mktemp -d)" uv run endpoint-inventory local --console \
 
 ### 用 Jamf Pro 下发
 
-步骤、脚本和需要核实的地方只写在一处：[`tools/deploy/jamf/README.md`](../tools/deploy/jamf/README.md)。其他 MDM 用同类做法。没有在真实的 Jamf 上验证。
+步骤、脚本和需要核实的地方只写在一处：[`tools/deploy/workstation/jamf/README.md`](../tools/deploy/workstation/jamf/README.md)。其他 MDM 用同类做法。没有在真实的 Jamf 上验证。
 
 上报中的 `standard` 写明编码规范的状态，字段与 `development-review coding-standard check --host --format json` 相同：
 

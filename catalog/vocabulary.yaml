@@ -1,0 +1,38 @@
+# Human-facing vocabulary. IDs remain stable references, not navigation labels.
+terms:
+  solution:
+    preferred: 安全方案
+    definition: 说明企业应当怎样治理、开发和运营 AI
+  capability:
+    preferred: 安全能力
+    definition: 面向一个安全问题组织的产品和控制集合
+  component:
+    preferred: 组件
+    definition: 产品目录中的一项能力，使用 K 编号作为稳定引用
+  tool:
+    preferred: 工具
+    definition: 可以独立安装和运行的 CLI 包
+  library:
+    preferred: 公共库
+    definition: 被多个工具使用、没有独立业务命令的包
+  deployment:
+    preferred: 部署单元
+    definition: 可以独立部署、下发或接入现有系统的一组文件
+  fixture:
+    preferred: 测试夹具
+    definition: 只作为测试或扫描输入的文件，不是可运行示例
+  control:
+    preferred: 控制要求
+    definition: 方案中可审计、可引用的安全要求
+
+display_rules:
+  - 人类可见标题先写语义名称，再在括号中写稳定编号
+  - 目录按语义命名。正文文件名保留稳定编号前缀，供生成器追踪，不保留旧路径或兼容链接
+  - 编号用于链接、审计、生成和契约，不承担解释职责
+  - 首次出现控制编号时同时写控制名称
+
+deprecated_terms:
+  - adss 作为 CLI 命令名
+  - gateplug
+  - gwhooks
+  - 只显示 K 编号而不显示组件名称
