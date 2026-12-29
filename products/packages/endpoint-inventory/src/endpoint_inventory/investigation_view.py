@@ -1,5 +1,6 @@
 """K02 Read-only fleet investigation, rendered locally without scripts."""
 from collections import Counter
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from jinja2 import Environment
@@ -12,9 +13,114 @@ STATUS = {'denied': '禁止', 'review': '待核实', 'approved': '已批准'}
 COVER = {'complete': '完整', 'partial': '部分', 'unsupported': '不支持', 'missing': '未报'}
 RESULT = {None: '待复测', 'verified': '复测通过', 'unknown': '待补查', 'stale': '无新批次', 'present': '仍存在'}
 
+SOURCE = {'desktop':'桌面应用','cli':'命令行','trace':'仅配置痕迹','local':'指定组件','config':'模型配置','fleet':'Fleet 的结果'}
+
 
 def url(**params):
     return '/fleet?' + urlencode({k: v for k, v in params.items() if v not in ('', None)})
+
+
+@dataclass
+class _Asked:
+    """What the address of the page asks for."""
+    params: dict
+    batch: str | None  # None: the latest one
+    view: str
+    query: str
+    coverage: str
+    status: str
+
+
+# Each function below gives the rows of one view: the cells, and where a click on the first cell goes
+def _asset_rows(d, q):
+    devices = d['devices']
+    for a in d['observations']:
+        device, key = a['device'], a['key']
+        if (q.coverage and devices[device] != q.coverage) or (q.status and a['status'] != q.status):
+            continue
+        if q.params.get('asset') and key != q.params['asset']:
+            continue
+        if q.params.get('device') and device != q.params['device']:
+            continue
+        yield ([key, device, a.get('user') or '—', a['client'], SOURCE.get(a.get('source'), '导入'), COVER[devices[device]], STATUS[a['status']],
+                len(d['impact'][key])], url(asset=key, batch=q.batch))
+
+
+def _risk_rows(d, q):
+    from .risk_trends import report
+    for item in report(d['batch'])['items']:
+        yield ([item[k] or '—' for k in ('priority','trend','device','client','asset','source','rule','control','owner','due','last_seen')],
+               url(batch=item['last_seen'], asset=item['asset'], device=item['device']))
+
+
+def _model_rows(d, q):
+    from .model_endpoints import describe
+    for a in d['observations']:
+        key = a['key']
+        if key.startswith('endpoint:') and (not q.status or a['status'] == q.status):
+            yield ([*describe(key), a['device'], a['client'], STATUS[a['status']], len(d['impact'][key])],
+                   url(asset=key, batch=q.batch))
+
+
+def _component_rows(d, q):
+    for a in d['observations']:
+        key = a['key']
+        if key.split(':')[0] in CODE:
+            name, version = key.rsplit('@', 1)
+            yield ([name + '@' + version[:12], a['device'], a['client'], STATUS[a['status']],
+                    a.get('scan','UNSCANNED'), ', '.join(a.get('rules', [])) or '—'], url(asset=key, batch=q.batch))
+
+
+def _device_rows(d, q):
+    counts = Counter(a['device'] for a in d['observations'])
+    risks = _risks(d)
+    for device, state in d['devices'].items():
+        if not q.coverage or state == q.coverage:
+            yield [device, COVER[state], counts[device], risks[device]], url(device=device, batch=q.batch)
+
+
+def _change_rows(d, q):
+    for row in d.get('changes', []):
+        yield row, None
+
+
+def _ticket_rows(d, q):
+    for t in d['tickets']:
+        yield ([t['id'], t['device'], t['asset'], t['owner'], t['due'], t['reviewer'] or '—',
+                t['checked'] or '—', RESULT[t['result']]], url(batch=t['opened'], asset=t['asset']))
+
+
+def _history_rows(d, q):
+    for h in d['history']:
+        yield ([h['id'], h['observed'][:19], h['observations'], h['gaps'],
+                f"{1-h['gaps']/len(d['devices']):.1%}", h['digest'][:16]], url(batch=h['id']))
+
+
+TABLES = {  # view: heads of the columns, rows
+    'assets': (['资产与版本', '设备', '用户代号', '客户端', '观察来源', '覆盖', '策略', '涉及设备数'], _asset_rows),
+    'risks': (['优先级','趋势','设备','客户端','资产','来源','规则','控制参考','当前负责人','期限','上次命中'], _risk_rows),
+    'models': (['配置端点', '分类', '设备', '客户端', '策略', '涉及设备数'], _model_rows),
+    'components': (['组件与指纹前 12 位', '设备', '客户端', '企业策略', '静态检查（只用规则）', '规则编号'], _component_rows),
+    'devices': (['设备', '数据覆盖', '观察数', '需复核观察'], _device_rows),
+    'changes': (['设备', '客户端', '资产与版本', '相对上一批'], _change_rows),
+    'tickets': (['工单', '设备', '资产与版本', '负责人', '期限', '复核人', '最近复测', '结论'], _ticket_rows),
+    'history': (['批次', '采集时间 UTC', '观察数', '待补查设备', '完整覆盖率', '摘要前 16 位'], _history_rows),
+}
+
+
+def _risks(d) -> Counter:
+    """How many observations of each device need a review."""
+    return Counter(a['device'] for a in d['observations'] if needs_review(a))
+
+
+def _asked(params, batch) -> _Asked:
+    """An unknown view is the list of assets. A filter counts only in the views that show it."""
+    view = params.get('view', 'assets')
+    if view not in VIEWS:
+        view = 'assets'
+    return _Asked(params, batch, view, params.get('q', '').strip()[:120],
+                  params.get('coverage', '') if view in ('assets', 'devices') else '',
+                  params.get('status', '') if view in ('assets','models') else '')
 
 
 def render(params, console=False):
@@ -26,85 +132,19 @@ def render(params, console=False):
         return '<meta charset="utf-8">批次不存在。<a href="/fleet">返回最新批次</a>'
     if not d['batch']:
         return '<meta charset="utf-8"><h1>资产分析中心</h1>尚未导入。请用 endpoint-inventory fleet &lt;盘点文件&gt; --observed &lt;采集时间&gt; 保存首批盘点。'
-    view = params.get('view', 'assets')
-    if view not in VIEWS:
-        view = 'assets'
-    query = params.get('q', '').strip()[:120]
-    coverage = params.get('coverage', '') if view in ('assets', 'devices') else ''
-    status = params.get('status', '') if view in ('assets','models') else ''
-    devices, assets = d['devices'], d['observations']
-    counts = Counter(a['device'] for a in assets)
-    risks = Counter(a['device'] for a in assets if needs_review(a))
-    rows = []
-
-    def add(cells, link=None):
-        if query.casefold() in ' '.join(map(str, cells)).casefold():
-            rows.append((cells, link))
-
-    if view == 'assets':
-        heads = ['资产与版本', '设备', '用户代号', '客户端', '观察来源', '覆盖', '策略', '涉及设备数']
-        for a in assets:
-            device, key = a['device'], a['key']
-            if (coverage and devices[device] != coverage) or (status and a['status'] != status):
-                continue
-            if params.get('asset') and key != params['asset']:
-                continue
-            if params.get('device') and device != params['device']:
-                continue
-            add([key, device, a.get('user') or '—', a['client'],
-                 {'desktop':'桌面应用','cli':'命令行','trace':'仅配置痕迹','local':'指定组件','config':'模型配置','fleet':'Fleet 的结果'}.get(a.get('source'),'导入'), COVER[devices[device]], STATUS[a['status']],
-                 len(d['impact'][key])], url(asset=key, batch=selected))
-    elif view == 'risks':
-        from .risk_trends import report
-        heads = ['优先级','趋势','设备','客户端','资产','来源','规则','控制参考','当前负责人','期限','上次命中']
-        for item in report(d['batch'])['items']:
-            add([item[k] or '—' for k in ('priority','trend','device','client','asset','source','rule','control','owner','due','last_seen')],
-                url(batch=item['last_seen'], asset=item['asset'], device=item['device']))
-    elif view == 'models':
-        from .model_endpoints import describe
-        heads = ['配置端点', '分类', '设备', '客户端', '策略', '涉及设备数']
-        for a in assets:
-            key = a['key']
-            if key.startswith('endpoint:') and (not status or a['status'] == status):
-                add([*describe(key), a['device'], a['client'], STATUS[a['status']], len(d['impact'][key])],
-                    url(asset=key, batch=selected))
-    elif view == 'components':
-        heads = ['组件与指纹前 12 位', '设备', '客户端', '企业策略', '静态检查（只用规则）', '规则编号']
-        for a in assets:
-            key = a['key']
-            if key.split(':')[0] in CODE:
-                name, version = key.rsplit('@', 1)
-                add([name + '@' + version[:12], a['device'], a['client'], STATUS[a['status']],
-                     a.get('scan','UNSCANNED'), ', '.join(a.get('rules', [])) or '—'], url(asset=key, batch=selected))
-    elif view == 'devices':
-        heads = ['设备', '数据覆盖', '观察数', '需复核观察']
-        for device, state in devices.items():
-            if not coverage or state == coverage:
-                add([device, COVER[state], counts[device], risks[device]], url(device=device, batch=selected))
-    elif view == 'changes':
-        heads = ['设备', '客户端', '资产与版本', '相对上一批']
-        for row in d.get('changes', []):
-            add(row)
-    elif view == 'tickets':
-        heads = ['工单', '设备', '资产与版本', '负责人', '期限', '复核人', '最近复测', '结论']
-        for t in d['tickets']:
-            add([t['id'], t['device'], t['asset'], t['owner'], t['due'], t['reviewer'] or '—',
-                 t['checked'] or '—', RESULT[t['result']]], url(batch=t['opened'], asset=t['asset']))
-    else:
-        heads = ['批次', '采集时间 UTC', '观察数', '待补查设备', '完整覆盖率', '摘要前 16 位']
-        for h in d['history']:
-            add([h['id'], h['observed'][:19], h['observations'], h['gaps'],
-                 f"{1-h['gaps']/len(devices):.1%}", h['digest'][:16]], url(batch=h['id']))
-    base = {'view': view, 'batch': selected, 'q': query, 'coverage': coverage, 'status': status}
-    if view == 'assets':
+    q = _asked(params, selected)
+    heads, rows_of = TABLES[q.view]
+    rows = [(cells, link) for cells, link in rows_of(d, q) if q.query.casefold() in ' '.join(map(str, cells)).casefold()]
+    base = {'view': q.view, 'batch': selected, 'q': q.query, 'coverage': q.coverage, 'status': q.status}
+    if q.view == 'assets':
         base.update(asset=params.get('asset'), device=params.get('device'))
     try:
         page = max(1, min(int(params.get('page', '1')), max(1, (len(rows)+49)//50)))
     except ValueError:
         page = 1
-    return TEMPLATE.render(d=d, view=view, views=VIEWS, heads=heads, statuses=STATUS, cover=COVER,
+    return TEMPLATE.render(d=d, view=q.view, views=VIEWS, heads=heads, statuses=STATUS, cover=COVER,
                            url=url, base=base, selected=selected, total=len(rows), page=page,
-                           rows=rows[(page-1)*50:page*50], risk=len(risks),
+                           rows=rows[(page-1)*50:page*50], risk=len(_risks(d)),
                            active=sum(t['closed'] is None for t in d['tickets']))
 
 
