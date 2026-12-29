@@ -1,8 +1,0 @@
-*
-!pyproject.toml
-!uv.lock
-!frameworks
-!packages
-!deploy/standard
-**/tests
-**/__pycache__

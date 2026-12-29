@@ -1,4 +1,4 @@
-# Every week: tools/deploy/ai-gateway with the real LiteLLM, PostgreSQL and Caddy images of its compose.yaml. The normal tests read only the files.
+# Every week: tools/deploy/services/ai-gateway with the real LiteLLM, PostgreSQL and Caddy images of its compose.yaml. The normal tests read only the files.
 # A skipped test fails the job, because then nobody knows whether the gateway still works. It needs no secret: the model and the company provider are stand-ins.
 name: test-ai-gateway-weekly
 on:

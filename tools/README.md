@@ -2,9 +2,9 @@
 
 《AI研发安全方案与产品》全部 34 个组件的可运行版本，分成 22 个工具。每个工具可以单独安装和运行，名称说明它的用途。演示级别，不用于生产。
 
-- 产品目录和分类介绍：[P00 产品总览](../handbook/products/P00-overview.md)
-- 组件扫描、模型与策略网关、内容安全的详细设计：[P07](../handbook/products/P07-core-design.md)
-- 测试结果和公共局限：[P08](../handbook/products/P08-verification.md)
+- 产品目录和分类介绍：[P00 产品总览](../handbook/content/capabilities/overview/P00-overview.md)
+- 组件扫描、模型与策略网关、内容安全的详细设计：[P07](../handbook/content/capabilities/design/P07-core-design.md)
+- 测试结果和公共局限：[P08](../handbook/content/capabilities/verification/P08-verification.md)
 - 参考产品：[调研资料](../docs/research/README.md)
 - 每个目录放什么：[仓库地图](../README.md#目录)
 - 有哪些部署目录，各要准备什么：[部署目录](deploy/README.md)
@@ -42,33 +42,35 @@ uv run ai-asset-registry show AI-AGT-0001                                       
 
 ## 工具和它们的关系
 
-由 `handbook/tools/sync.mjs` 从每个工具的 `packages/<工具>/pyproject.toml` 生成。测试把它与代码中的导入比较。`ci/check_isolation.py` 在只有这个工具和必需部分的环境中，逐个运行核心任务和它自己的测试。
+请先按用途查找工具，不要把 `K01`–`K34` 当作工具名称。组件编号是稳定引用；工具名称和用途见仓库根目录的 [`catalog/tools.yaml`](../catalog/tools.yaml) 与 [`catalog/components.yaml`](../catalog/components.yaml)。
+
+`handbook/site/build/sync.mjs` 从 `catalog/tools.yaml` 读取用途，从各工具的 `packages/<工具>/pyproject.toml` 读取核心任务和依赖。测试把依赖与代码中的导入比较。`ci/check_isolation.py` 在只有这个工具和必需部分的环境中，逐个运行核心任务和它自己的测试。
 
 <!-- sync:tools -->
 | 工具 | 用途 | 核心任务 | 必需的工具 | 可选的工具 |
 |---|---|---|---|---|
-| `action-verification` | 关键操作执行前，用另一条渠道核实 | 登记一个高风险请求，核对以后才能执行 | — | `nonhuman-identity`：budget reserve 和 submit：核对 Agent 的令牌 |
-| `agent-assessment` | 评估外部 Agent、扫描器的准确度和模型的安全 | 按卡片检查外部 AI Agent，给出准入结论 | — | `component-trust`：scanner-accuracy：被测的扫描器<br>`execution-isolation`：admission：在沙箱中试运行候选 Agent<br>`tool-gateway`：safety-regression：带网关的对照组 |
-| `ai-asset-registry` | AI 资产的登记、定级和准入批准 | 登记资产并定级 | — | — |
-| `coding-agent-hooks` | 供 Claude Code 和 Codex 的 Hook 调用 | 检查编码 Agent 将要执行的命令，再按编码规范检查它写的代码 | — | `component-trust`：扫描将要安装、写入或使用的 Skill 和 MCP；没有它时，这些操作被阻断 |
-| `component-trust` | 扫描、登记和安装 Skill、MCP 与模型文件 | 扫描 Skill，给出裁决 | — | `ai-asset-registry`：registry bom：列出已批准的模型<br>`execution-isolation`：registry submit：动态测试；没有它时，报告写明没有测试 |
-| `configuration-checks` | 检查终端、云端、部署、工作流和网关的配置 | 检查部署文件，生成编码 Agent 的托管基线 | — | `execution-isolation`：runtime：在沙箱中探测隔离是否有效<br>`component-trust`：model-gateway 和 repository：检查 LiteLLM 后面的 MCP Server；没有它时，转人工 |
-| `content-labeling` | 为 AI 生成的内容加标识，并检查标识 | 为文件加 AI 生成标识，再检查它 | — | — |
-| `content-protection` | 检查进出模型的内容，控制检索范围，识别敏感数据 | 检查一段文字，拦截密钥和注入 | — | — |
-| `credential-management` | 保管、轮换和审计密钥 | 扫描代码中的密钥 | — | `ai-asset-registry`：audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对 |
-| `credential-proxy` | 让 Agent 调用 API 和 Git，但拿不到真实密钥 | 检查每个 Agent 能用哪些凭证做什么 | — | `nonhuman-identity`：核对 Agent 的令牌，签发令牌；没有它时，代理不启动<br>`credential-management`：真实密钥只在密钥库中；没有它时，代理不启动 |
-| `decision-review` | 记录 AI 参与的决定，并安排人工复核 | 定义一类需要人工复核的决定 | — | — |
-| `development-review` | 需求、设计、代码变更和合并请求的安全评审 | 不使用模型，检查原型和 AI 生成的应用 | — | `ai-asset-registry`：design：定级；code 和 merge-request 的 --registered-only<br>`content-protection`：design、code 和 merge-request：代码和文档送给模型之前的数据分级 |
-| `endpoint-inventory` | 盘点办公终端和日志中的 AI 服务、组件和模型入口 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝 |
-| `execution-isolation` | 在隔离环境中运行程序，并限制出站 | 检查出站策略 | — | — |
-| `incident-response` | 检测、分诊和处置安全事件 | 对审计日志运行检测规则 | — | `ai-asset-registry`：detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对；agent-risk：资产卡片<br>`component-trust`：处置步骤 revoke_component；没有它时转为人工步骤<br>`content-protection`：处置步骤 take_down<br>`credential-management`：处置步骤 disable_secret 和 disable_secrets_of<br>`model-gateway`：处置步骤 disable_model<br>`nonhuman-identity`：agent-risk；处置步骤 revoke_identity |
-| `intrusion-decoys` | 发放诱饵凭证，发现有人碰诱饵 | 发放诱饵凭证，发现有人碰诱饵 | — | — |
-| `model-gateway` | 所有模型调用的入口：认证、白名单、脱敏、额度和日志 | 检查网关配置中会一起失效的备用模型 | `ai-asset-registry`：每次调用都核对模型是否批准<br>`content-protection`：每次调用都给内容分级并检查<br>`credential-management`：提供方的密钥只在密钥库中<br>`nonhuman-identity`：每次调用都核对调用者的令牌 | — |
-| `nonhuman-identity` | Agent 的身份、短期令牌和负责人离职后的核销 | 列出 Agent 身份 | `ai-asset-registry`：每个身份属于一项已登记的资产 | `credential-management`：网页登录：公司登录的客户端密钥只在密钥库中<br>`action-verification`、`credential-management`、`decision-review`、`incident-response`：offboarding：查找离职人员名下的核验、密钥、复核和授权；没有装的工具逐项列出，并返回未完成 |
-| `phishing-response` | 分析可疑邮件、管理上报、生成钓鱼演练 | 检查一封邮件 | — | — |
-| `reviewer-directory` | 评审人员：登记、角色和停用 | 登记可以批准的人员 | — | `nonhuman-identity`：deactivate 和 change-role：查找此人名下的身份和批准；没有它时，写明没有核对 |
-| `security-dashboard` | 本地只读控制台 | 把已安装工具的状态放在一个本地页面上 | — | `ai-asset-registry`、`component-trust`、`credential-management`、`decision-review`、`endpoint-inventory`、`incident-response`、`nonhuman-identity`、`tool-gateway`：每个工具在页面上是一栏；没有安装的写“没有安装” |
-| `tool-gateway` | 决定 Agent 的每次工具调用能不能执行 | 核对调用日志的完整性，查看等待批准的调用 | `component-trust`：登记工具清单之前必须扫描<br>`credential-management`：下游的密钥只在密钥库中 | `nonhuman-identity`：shared-mcp：核对公司登录和换取令牌 |
+| `action-verification` | 关键操作执行前的带外核验 | 登记一个高风险请求，核对以后才能执行 | — | `nonhuman-identity`：budget reserve 和 submit：核对 Agent 的令牌 |
+| `agent-assessment` | 外部 Agent、扫描器和模型安全评估 | 按卡片检查外部 AI Agent，给出准入结论 | — | `component-trust`：scanner-accuracy：被测的扫描器<br>`execution-isolation`：admission：在沙箱中试运行候选 Agent<br>`tool-gateway`：safety-regression：带网关的对照组 |
+| `ai-asset-registry` | AI 资产登记、定级和准入 | 登记资产并定级 | — | — |
+| `coding-agent-hooks` | 编码 Agent 的动作与代码检查 | 检查编码 Agent 将要执行的命令，再按编码规范检查它写的代码 | — | `component-trust`：扫描将要安装、写入或使用的 Skill 和 MCP；没有它时，这些操作被阻断 |
+| `component-trust` | Skill、MCP 和模型文件扫描与登记 | 扫描 Skill，给出裁决 | — | `ai-asset-registry`：registry bom：列出已批准的模型<br>`execution-isolation`：registry submit：动态测试；没有它时，报告写明没有测试 |
+| `configuration-checks` | 终端、云端、部署和网关配置检查 | 检查部署文件，生成编码 Agent 的托管基线 | — | `execution-isolation`：runtime：在沙箱中探测隔离是否有效<br>`component-trust`：model-gateway 和 repository：检查 LiteLLM 后面的 MCP Server；没有它时，转人工 |
+| `content-labeling` | AI 生成内容标识与校验 | 为文件加 AI 生成标识，再检查它 | — | — |
+| `content-protection` | 内容防护、检索访问和敏感数据识别 | 检查一段文字，拦截密钥和注入 | — | — |
+| `credential-management` | 密钥保管、轮换、审计和扫描 | 扫描代码中的密钥 | — | `ai-asset-registry`：audit：核对应用是否批准（KEY10）；没有它时，报告写明没有核对 |
+| `credential-proxy` | 不暴露真实密钥的 API 与 Git 代理 | 检查每个 Agent 能用哪些凭证做什么 | — | `nonhuman-identity`：核对 Agent 的令牌，签发令牌；没有它时，代理不启动<br>`credential-management`：真实密钥只在密钥库中；没有它时，代理不启动 |
+| `decision-review` | AI 参与决定的记录与人工复核 | 定义一类需要人工复核的决定 | — | — |
+| `development-review` | 需求、设计、代码和合并请求安全评审 | 不使用模型，检查原型和 AI 生成的应用 | — | `ai-asset-registry`：design：定级；code 和 merge-request 的 --registered-only<br>`content-protection`：design、code 和 merge-request：代码和文档送给模型之前的数据分级 |
+| `endpoint-inventory` | 办公终端与日志中的 AI 资产盘点 | 汇总多台设备的盘点结果，列出没有批准的资产 | — | `ai-asset-registry`：核对资产是否批准；没有它时，全部按未批准处理<br>`component-trust`：local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝 |
+| `execution-isolation` | 程序隔离执行与出站控制 | 检查出站策略 | — | — |
+| `incident-response` | AI 安全事件检测、分诊和止损 | 对审计日志运行检测规则 | — | `ai-asset-registry`：detection affected 和 settle：受影响的资产；没有它时，检测把模型都当作没有登记，分诊写明没有核对；agent-risk：资产卡片<br>`component-trust`：处置步骤 revoke_component；没有它时转为人工步骤<br>`content-protection`：处置步骤 take_down<br>`credential-management`：处置步骤 disable_secret 和 disable_secrets_of<br>`model-gateway`：处置步骤 disable_model<br>`nonhuman-identity`：agent-risk；处置步骤 revoke_identity |
+| `intrusion-decoys` | 诱饵凭证发放与入侵发现 | 发放诱饵凭证，发现有人碰诱饵 | — | — |
+| `model-gateway` | 模型调用认证、策略、脱敏和日志 | 检查网关配置中会一起失效的备用模型 | `ai-asset-registry`：每次调用都核对模型是否批准<br>`content-protection`：每次调用都给内容分级并检查<br>`credential-management`：提供方的密钥只在密钥库中<br>`nonhuman-identity`：每次调用都核对调用者的令牌 | — |
+| `nonhuman-identity` | Agent 身份、短期令牌和离职核销 | 列出 Agent 身份 | `ai-asset-registry`：每个身份属于一项已登记的资产 | `credential-management`：网页登录：公司登录的客户端密钥只在密钥库中<br>`action-verification`、`credential-management`、`decision-review`、`incident-response`：offboarding：查找离职人员名下的核验、密钥、复核和授权；没有装的工具逐项列出，并返回未完成 |
+| `phishing-response` | 可疑邮件分析、上报与演练 | 检查一封邮件 | — | — |
+| `reviewer-directory` | 评审人员、角色和登录管理 | 登记可以批准的人员 | — | `nonhuman-identity`：deactivate 和 change-role：查找此人名下的身份和批准；没有它时，写明没有核对 |
+| `security-dashboard` | 本地只读安全状态控制台 | 把已安装工具的状态放在一个本地页面上 | — | `ai-asset-registry`、`component-trust`、`credential-management`、`decision-review`、`endpoint-inventory`、`incident-response`、`nonhuman-identity`、`tool-gateway`：每个工具在页面上是一栏；没有安装的写“没有安装” |
+| `tool-gateway` | Agent 工具调用策略、审批和审计 | 核对调用日志的完整性，查看等待批准的调用 | `component-trust`：登记工具清单之前必须扫描<br>`credential-management`：下游的密钥只在密钥库中 | `nonhuman-identity`：shared-mcp：核对公司登录和换取令牌 |
 <!-- /sync -->
 
 `frameworks/` 中是公共部分，没有命令：`inspection-runtime`（命令行、状态库、报告格式）、`security-policies`（规则和策略）、`execution-control`（停止状态）、`human-approval`（人员、登录和批准）、`conversation-records`（会话和日志接入）、`tool-testing`（只用于测试）。
@@ -176,45 +178,45 @@ uv run python -m human_approval.result_retry --by <人员代号>  # 接收端修
 
 ### 组件、命令和模块
 
-由 `handbook/tools/sync.mjs` 生成。命令来自 P00 第 3 节，那里按用途分组；模块来自每个模块第一行的编号。
+由 `handbook/site/build/sync.mjs` 生成。组件名称来自 `catalog/components.yaml`，命令来自产品总览（P00）第 3 节，模块按源文件第一行的组件编号归组。
 
 <!-- sync:modules -->
 | 组件 | 名称 | 命令 | 模块（在各包的 `src/` 中） |
 |---|---|---|---|
-| K01 | AI 资产与准入平台 | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_commands.py`、`ai_asset_registry/asset_intake.py`、`ai_asset_registry/name_comparison.py`、`ai_asset_registry/public_exposure.py`、`ai_asset_registry/supplier_impact.py`、`ai_asset_registry/training_data.py` |
-| K02 | 影子 AI 发现 | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/browser_extensions.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_health.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/component_reference.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/fleetdm_results.py`、`endpoint_inventory/fleetdm_sightings.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/removal_cases.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`endpoint_inventory/version_ranges.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
-| K03 | AI 组件准入扫描器 | `component-trust scan`、`component-trust scan-model`、`component-trust package`、`component-trust verdicts`、`component-trust package-proxy-rules` | `component_trust/__init__.py`、`component_trust/client_config.py`、`component_trust/component_discovery.py`、`component_trust/component_scan.py`、`component_trust/imported_verdicts.py`、`component_trust/model_file_scan.py`、`component_trust/other_scanner_results.py`、`component_trust/package_check.py`、`component_trust/package_proxy_rules.py`、`component_trust/source_readings.py`、`component_trust/verdict_exchange.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
-| K04 | 内部制品仓库与 MCP 注册中心 | `component-trust registry`、`component-trust marketplace`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/bundled_servers.py`、`component_trust/component_kinds.py`、`component_trust/installed_components.py`、`component_trust/plugin_marketplace.py`、`component_trust/quarantined_install.py` |
-| K05 | 红队与评估流水线 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` | `agent_assessment/__init__.py`、`agent_assessment/agent_acceptance.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
-| K06 | 模型网关 | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/content_policy_checks.py`、`model_gateway/gateway_keys.py`、`model_gateway/message_text.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
-| K07 | 策略网关 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals`、`tool-gateway platform-decisions` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/approval_notices.py`、`tool_gateway/approval_page.py`、`tool_gateway/approval_rules.py`、`tool_gateway/approval_sessions.py`、`tool_gateway/call_gateway.py`、`tool_gateway/data_levels.py`、`tool_gateway/mcp_service.py`、`tool_gateway/platform_decisions.py`、`tool_gateway/result_cleaning.py`、`tool_gateway/shared_mcp_gateway.py` |
-| K08 | 护栏 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` | `content_protection/__init__.py`、`content_protection/content_guard.py`、`content_protection/content_policy.py`、`content_protection/folded_text.py`、`content_protection/gateway_guardrails.py`、`content_protection/intent_command.py`、`content_protection/link_checks.py`、`content_protection/system_prompt_leak.py`、`security_policies/content_inspection.py`、`security_policies/redaction.py`、`security_policies/tool_call_intent.py` |
-| K09 | RAG 安全层 | `content-protection retrieval` | `content_protection/retrieval_access.py` |
-| K10 | DLP 与敏感数据识别 | `content-protection sensitive-data` | `content_protection/data_classification.py` |
-| K11 | 密钥管理与密钥扫描 | `credential-management` | `credential_management/__init__.py`、`credential_management/application_key_audit.py`、`credential_management/credential_command.py`、`credential_management/credential_vault.py`、`credential_management/external_vault.py`、`credential_management/key_matching.py`、`credential_management/provider_revocation.py`、`security_policies/application_source_rules.py`、`security_policies/secret_detection.py` |
-| K12 | 身份与短期凭证 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` | `incident_response/agent_risk.py`、`nonhuman_identity/__init__.py`、`nonhuman_identity/agent_identities.py`、`nonhuman_identity/application_access.py`、`nonhuman_identity/application_grants.py`、`nonhuman_identity/company_login.py`、`nonhuman_identity/company_login_command.py`、`nonhuman_identity/gateway_login.py`、`nonhuman_identity/offboarding.py`、`nonhuman_identity/person_rights.py` |
-| K13 | 研发 Agent 基线管理 | `configuration-checks baseline`、`development-review coding-standard` | `configuration_checks/__init__.py`、`configuration_checks/managed_baseline.py`、`configuration_checks/policy_entry_points.py`、`development_review/__init__.py`、`development_review/coding_standard.py` |
-| K14 | 一次性沙箱 | `execution-isolation sandbox` | `execution_isolation/__init__.py`、`execution_isolation/disposable_sandbox.py` |
-| K15 | 出站控制与终端检测 | `execution-isolation egress`、`credential-proxy` | `credential_proxy/__init__.py`、`credential_proxy/proxy_service.py`、`execution_isolation/network_egress.py`、`security_policies/outbound_addresses.py` |
-| K16 | AI 遥测与 SIEM 检测 | `incident-response detection`、`incident-response triage` | `incident_response/__init__.py`、`incident_response/alert_outlet.py`、`incident_response/alert_triage.py`、`incident_response/event_detection.py` |
-| K17 | 止损编排 | `incident-response containment` | `incident_response/containment.py` |
-| K18 | 决策记录与质检平台 | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
-| K19 | 内容标识 | `content-labeling` | `content_labeling/__init__.py`、`content_labeling/labels.py` |
-| K20 | AI 审计工作台 | `development-review code`、`development-review merge-request` | `development_review/audit_skills.py`、`development_review/code_audit.py`、`development_review/finding_objections.py`、`development_review/finding_owners.py`、`development_review/finding_threads.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py`、`development_review/model_patience.py`、`development_review/requirement_check.py`、`development_review/unfinished_audit.py` |
-| K21 | 反钓鱼与上报 | `phishing-response` | `phishing_response/__init__.py`、`phishing_response/mail_reports.py` |
-| K22 | 关键操作带外核验 | `action-verification` | `action_verification/__init__.py`、`action_verification/budget_ledger.py`、`action_verification/out_of_band.py`、`action_verification/verification_command.py` |
-| K23 | AI 变更闸门 | `development-review changes` | `development_review/change_checks.py`、`security_policies/instruction_files.py` |
-| K24 | 设计评审助手 | `development-review design` | `development_review/design_review.py` |
-| K25 | 原型与生成应用检查 | `development-review prototype` | `development_review/prototype_checks.py`、`security_policies/application_source_rules.py` |
-| K26 | AI 部署与行为基线检查 | `configuration-checks repository`、`configuration-checks deployment`、`configuration-checks component-vulnerabilities`、`configuration-checks behaviour-drift` | `configuration_checks/behaviour_drift.py`、`configuration_checks/component_versions.py`、`configuration_checks/component_vulnerabilities.py`、`configuration_checks/deployment_boundary.py`、`configuration_checks/repair_advice.py`、`configuration_checks/repository_baseline.py`、`configuration_checks/repository_reports.py`、`configuration_checks/repository_review.py`、`configuration_checks/service_authentication.py`、`configuration_checks/untrusted_files.py`、`configuration_checks/version_order.py`、`configuration_checks/vulnerability_records.py`、`configuration_checks/vulnerability_update.py` |
-| K27 | 工作流编排审计 | `configuration-checks workflow` | `configuration_checks/workflow_review.py` |
-| K28 | 外部 Agent 准入 | `agent-assessment admission` | `agent_assessment/external_agent_review.py` |
-| K29 | AI 网关配置审计 | `configuration-checks model-gateway` | `configuration_checks/agentgateway_configuration.py`、`configuration_checks/gateway_configuration.py`、`configuration_checks/gateway_mcp_servers.py`、`configuration_checks/guardrail_settings.py`、`configuration_checks/higress_configuration.py`、`configuration_checks/model_upstreams.py`、`configuration_checks/relay_content.py`、`security_policies/model_pinning.py` |
-| K30 | AI 账号与浏览器管控 | `configuration-checks baseline`、`configuration-checks client-access` | `configuration_checks/client_access.py`、`configuration_checks/managed_baseline.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/provider_catalog.py` |
-| K31 | Agent 运行环境体检 | `configuration-checks runtime`、`configuration-checks personal-agent` | `configuration_checks/environment_probe.py`、`configuration_checks/personal_agent.py`、`configuration_checks/personal_agent_channels.py`、`configuration_checks/personal_agent_folders.py`、`configuration_checks/personal_agent_known_settings.py`、`configuration_checks/runtime_assessment.py` |
-| K32 | 云端研发环境检查 | `configuration-checks cloud-development` | `configuration_checks/cloud_development.py` |
-| K33 | 违规意图识别 | `incident-response violation-cases` | `incident_response/violation_cases.py` |
-| K34 | 入侵诱饵 | `intrusion-decoys credentials`、`intrusion-decoys example`、`intrusion-decoys bundle`、`intrusion-decoys serve`、`intrusion-decoys probe`、`intrusion-decoys collect`、`intrusion-decoys report` | `intrusion_decoys/__init__.py`、`intrusion_decoys/contact_alerts.py`、`intrusion_decoys/contact_events.py`、`intrusion_decoys/credential_marks.py`、`intrusion_decoys/decoy_bundle.py`、`intrusion_decoys/decoy_credentials.py`、`intrusion_decoys/decoy_pages.py`、`intrusion_decoys/decoy_probe.py`、`intrusion_decoys/decoy_service.py`、`intrusion_decoys/example_look.py`、`intrusion_decoys/session_report.py` |
+| K01 | AI 资产与准入平台（K01） | `ai-asset-registry` | `ai_asset_registry/__init__.py`、`ai_asset_registry/asset_commands.py`、`ai_asset_registry/asset_intake.py`、`ai_asset_registry/name_comparison.py`、`ai_asset_registry/public_exposure.py`、`ai_asset_registry/supplier_impact.py`、`ai_asset_registry/training_data.py` |
+| K02 | 影子 AI 发现（K02） | `endpoint-inventory` | `endpoint_inventory/__init__.py`、`endpoint_inventory/approved_standard.py`、`endpoint_inventory/browser_extensions.py`、`endpoint_inventory/client_catalog.py`、`endpoint_inventory/collector_health.py`、`endpoint_inventory/collector_package.py`、`endpoint_inventory/component_inventory.py`、`endpoint_inventory/component_reference.py`、`endpoint_inventory/device_directory.py`、`endpoint_inventory/device_registry.py`、`endpoint_inventory/endpoint_alerts.py`、`endpoint_inventory/endpoint_collector.py`、`endpoint_inventory/endpoint_commands.py`、`endpoint_inventory/fleetdm_results.py`、`endpoint_inventory/fleetdm_sightings.py`、`endpoint_inventory/impact_query.py`、`endpoint_inventory/inventory_command.py`、`endpoint_inventory/investigation_view.py`、`endpoint_inventory/macos_collection.py`、`endpoint_inventory/model_endpoints.py`、`endpoint_inventory/removal_cases.py`、`endpoint_inventory/report_service.py`、`endpoint_inventory/report_store.py`、`endpoint_inventory/risk_trends.py`、`endpoint_inventory/service_discovery.py`、`endpoint_inventory/snapshot_history.py`、`endpoint_inventory/snapshot_inventory.py`、`endpoint_inventory/usage_reconciliation.py`、`endpoint_inventory/version_ranges.py`、`security_policies/client_settings.py`、`security_policies/package_reference.py`、`security_policies/provider_catalog.py`、`security_policies/service_catalog.py` |
+| K03 | AI 组件准入扫描器（K03） | `component-trust scan`、`component-trust scan-model`、`component-trust package`、`component-trust verdicts`、`component-trust package-proxy-rules` | `component_trust/__init__.py`、`component_trust/client_config.py`、`component_trust/component_discovery.py`、`component_trust/component_scan.py`、`component_trust/imported_verdicts.py`、`component_trust/model_file_scan.py`、`component_trust/other_scanner_results.py`、`component_trust/package_check.py`、`component_trust/package_proxy_rules.py`、`component_trust/source_readings.py`、`component_trust/verdict_exchange.py`、`security_policies/instruction_files.py`、`security_policies/package_reference.py` |
+| K04 | 内部制品仓库与 MCP 注册中心（K04） | `component-trust registry`、`component-trust marketplace`、`component-trust install`、`component-trust check-installed-skills` | `component_trust/artifact_registry.py`、`component_trust/bundled_servers.py`、`component_trust/component_kinds.py`、`component_trust/installed_components.py`、`component_trust/plugin_marketplace.py`、`component_trust/quarantined_install.py` |
+| K05 | 红队与评估流水线（K05） | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` | `agent_assessment/__init__.py`、`agent_assessment/agent_acceptance.py`、`agent_assessment/safety_regression.py`、`agent_assessment/scanner_accuracy.py` |
+| K06 | 模型调用网关（K06） | `model-gateway` | `conversation_records/conversation_sessions.py`、`conversation_records/gateway_log_import.py`、`model_gateway/__init__.py`、`model_gateway/content_policy_checks.py`、`model_gateway/gateway_keys.py`、`model_gateway/message_text.py`、`model_gateway/model_routing.py`、`security_policies/model_pinning.py` |
+| K07 | Agent 工具策略网关（K07） | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals`、`tool-gateway platform-decisions` | `security_policies/tool_call_policy.py`、`security_policies/trust_risk_matrix.py`、`tool_gateway/__init__.py`、`tool_gateway/approval_notices.py`、`tool_gateway/approval_page.py`、`tool_gateway/approval_rules.py`、`tool_gateway/approval_sessions.py`、`tool_gateway/call_gateway.py`、`tool_gateway/data_levels.py`、`tool_gateway/mcp_service.py`、`tool_gateway/platform_decisions.py`、`tool_gateway/result_cleaning.py`、`tool_gateway/shared_mcp_gateway.py` |
+| K08 | 内容护栏与违规意图识别（K08） | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` | `content_protection/__init__.py`、`content_protection/content_guard.py`、`content_protection/content_policy.py`、`content_protection/folded_text.py`、`content_protection/gateway_guardrails.py`、`content_protection/intent_command.py`、`content_protection/link_checks.py`、`content_protection/system_prompt_leak.py`、`security_policies/content_inspection.py`、`security_policies/redaction.py`、`security_policies/tool_call_intent.py` |
+| K09 | RAG 访问安全层（K09） | `content-protection retrieval` | `content_protection/retrieval_access.py` |
+| K10 | 敏感数据识别与 DLP（K10） | `content-protection sensitive-data` | `content_protection/data_classification.py` |
+| K11 | 密钥管理与密钥扫描（K11） | `credential-management` | `credential_management/__init__.py`、`credential_management/application_key_audit.py`、`credential_management/credential_command.py`、`credential_management/credential_vault.py`、`credential_management/external_vault.py`、`credential_management/key_matching.py`、`credential_management/provider_revocation.py`、`security_policies/application_source_rules.py`、`security_policies/secret_detection.py` |
+| K12 | 非人类身份与短期凭证（K12） | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` | `incident_response/agent_risk.py`、`nonhuman_identity/__init__.py`、`nonhuman_identity/agent_identities.py`、`nonhuman_identity/application_access.py`、`nonhuman_identity/application_grants.py`、`nonhuman_identity/company_login.py`、`nonhuman_identity/company_login_command.py`、`nonhuman_identity/gateway_login.py`、`nonhuman_identity/offboarding.py`、`nonhuman_identity/person_rights.py` |
+| K13 | 研发 Agent 基线管理（K13） | `configuration-checks baseline`、`development-review coding-standard` | `configuration_checks/__init__.py`、`configuration_checks/managed_baseline.py`、`configuration_checks/policy_entry_points.py`、`development_review/__init__.py`、`development_review/coding_standard.py` |
+| K14 | 一次性执行沙箱（K14） | `execution-isolation sandbox` | `execution_isolation/__init__.py`、`execution_isolation/disposable_sandbox.py` |
+| K15 | 出站控制与终端检测（K15） | `execution-isolation egress`、`credential-proxy` | `credential_proxy/__init__.py`、`credential_proxy/proxy_service.py`、`execution_isolation/network_egress.py`、`security_policies/outbound_addresses.py` |
+| K16 | AI 遥测与 SIEM 检测（K16） | `incident-response detection`、`incident-response triage` | `incident_response/__init__.py`、`incident_response/alert_outlet.py`、`incident_response/alert_triage.py`、`incident_response/event_detection.py` |
+| K17 | Agent 事件止损编排（K17） | `incident-response containment` | `incident_response/containment.py` |
+| K18 | AI 决策记录与质检（K18） | `decision-review` | `decision_review/__init__.py`、`decision_review/decision_records.py` |
+| K19 | AI 内容标识（K19） | `content-labeling` | `content_labeling/__init__.py`、`content_labeling/labels.py` |
+| K20 | AI 代码审计工作台（K20） | `development-review code`、`development-review merge-request` | `development_review/audit_skills.py`、`development_review/code_audit.py`、`development_review/finding_objections.py`、`development_review/finding_owners.py`、`development_review/finding_threads.py`、`development_review/gitlab_adapter.py`、`development_review/merge_request_audit.py`、`development_review/merge_request_command.py`、`development_review/model_patience.py`、`development_review/requirement_check.py`、`development_review/unfinished_audit.py` |
+| K21 | 反钓鱼分析与上报（K21） | `phishing-response` | `phishing_response/__init__.py`、`phishing_response/mail_reports.py` |
+| K22 | 高风险操作带外核验（K22） | `action-verification` | `action_verification/__init__.py`、`action_verification/budget_ledger.py`、`action_verification/out_of_band.py`、`action_verification/verification_command.py` |
+| K23 | AI 变更安全闸门（K23） | `development-review changes` | `development_review/change_checks.py`、`security_policies/instruction_files.py` |
+| K24 | 需求与设计安全评审（K24） | `development-review design` | `development_review/design_review.py` |
+| K25 | 原型与生成应用检查（K25） | `development-review prototype` | `development_review/prototype_checks.py`、`security_policies/application_source_rules.py` |
+| K26 | AI 部署与行为基线检查（K26） | `configuration-checks repository`、`configuration-checks deployment`、`configuration-checks component-vulnerabilities`、`configuration-checks behaviour-drift` | `configuration_checks/behaviour_drift.py`、`configuration_checks/component_versions.py`、`configuration_checks/component_vulnerabilities.py`、`configuration_checks/deployment_boundary.py`、`configuration_checks/repair_advice.py`、`configuration_checks/repository_baseline.py`、`configuration_checks/repository_reports.py`、`configuration_checks/repository_review.py`、`configuration_checks/service_authentication.py`、`configuration_checks/untrusted_files.py`、`configuration_checks/version_order.py`、`configuration_checks/vulnerability_records.py`、`configuration_checks/vulnerability_update.py` |
+| K27 | AI 工作流编排审计（K27） | `configuration-checks workflow` | `configuration_checks/workflow_review.py` |
+| K28 | 外部 Agent 准入评估（K28） | `agent-assessment admission` | `agent_assessment/external_agent_review.py` |
+| K29 | AI 网关配置审计（K29） | `configuration-checks model-gateway` | `configuration_checks/agentgateway_configuration.py`、`configuration_checks/gateway_configuration.py`、`configuration_checks/gateway_mcp_servers.py`、`configuration_checks/guardrail_settings.py`、`configuration_checks/higress_configuration.py`、`configuration_checks/model_upstreams.py`、`configuration_checks/relay_content.py`、`security_policies/model_pinning.py` |
+| K30 | AI 账号与浏览器管控（K30） | `configuration-checks baseline`、`configuration-checks client-access` | `configuration_checks/client_access.py`、`configuration_checks/managed_baseline.py`、`endpoint_inventory/usage_reconciliation.py`、`security_policies/client_settings.py`、`security_policies/provider_catalog.py` |
+| K31 | Agent 运行环境体检（K31） | `configuration-checks runtime`、`configuration-checks personal-agent` | `configuration_checks/environment_probe.py`、`configuration_checks/personal_agent.py`、`configuration_checks/personal_agent_channels.py`、`configuration_checks/personal_agent_folders.py`、`configuration_checks/personal_agent_known_settings.py`、`configuration_checks/runtime_assessment.py` |
+| K32 | 云端研发环境检查（K32） | `configuration-checks cloud-development` | `configuration_checks/cloud_development.py` |
+| K33 | 员工 AI 违规意图识别（K33） | `incident-response violation-cases` | `incident_response/violation_cases.py` |
+| K34 | 入侵诱饵与诱饵凭证（K34） | `intrusion-decoys credentials`、`intrusion-decoys example`、`intrusion-decoys bundle`、`intrusion-decoys serve`、`intrusion-decoys probe`、`intrusion-decoys collect`、`intrusion-decoys report` | `intrusion_decoys/__init__.py`、`intrusion_decoys/contact_alerts.py`、`intrusion_decoys/contact_events.py`、`intrusion_decoys/credential_marks.py`、`intrusion_decoys/decoy_bundle.py`、`intrusion_decoys/decoy_credentials.py`、`intrusion_decoys/decoy_pages.py`、`intrusion_decoys/decoy_probe.py`、`intrusion_decoys/decoy_service.py`、`intrusion_decoys/example_look.py`、`intrusion_decoys/session_report.py` |
 
 公共入口不属于单个组件：
 
@@ -284,9 +286,9 @@ uv run component-trust install mcp files --client codex -- npx -y @modelcontextp
 uv run component-trust check-installed-skills
 ```
 
-`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。业务仓库可以从 `deploy/github-component-scan.yml` 或 `deploy/gitlab-component-scan.yml` 开始，它们没有在真实的平台上运行过。
+`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。业务仓库可以从 `deploy/integrations/github/github-component-scan.yml` 或 `deploy/integrations/gitlab/gitlab-component-scan.yml` 开始，它们没有在真实的平台上运行过。
 
-让员工和 CI 只从公司的代理安装 npm 包，见 [`deploy/package-proxy/README.md`](deploy/package-proxy/README.md)。在本机启动过，用真实的 npm 客户端试过。
+让员工和 CI 只从公司的代理安装 npm 包，见 [`deploy/services/package-proxy/README.md`](deploy/services/package-proxy/README.md)。在本机启动过，用真实的 npm 客户端试过。
 
 ## Claude Code 插件
 
@@ -304,7 +306,7 @@ Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告
 |---|---|
 | `skills/component-scan/` | 指导 Agent 使用准入扫描器 |
 | `skills/business-logic-audit/` | 示例：公司自己的审计 Skill，用 `merge-request run --skill` 加载 |
-| `skills/secure-review/` | 评审代码变更：Agent 找问题，另一个子 Agent 反驳，`scripts/check_review.py` 核对引文和覆盖。方法见[第 25 章](../handbook/chapters/25-ai-for-code-security.md) 3.3 |
+| `skills/secure-review/` | 评审代码变更：Agent 找问题，另一个子 Agent 反驳，`scripts/check_review.py` 核对引文和覆盖。方法见[第 25 章](../handbook/content/solution/ai-for-security/25-ai-for-code-security.md) 3.3 |
 
 > 用户自己在终端运行 `claude mcp add` 或 `/plugin install` 时，没有 Hook 会触发。请用 `component-trust install` 代替；会话启动时，插件也会检查未登记和被改动的 Skill。
 
@@ -318,14 +320,14 @@ Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告
 
 ```bash
 uv run development-review coding-standard compile --out <输出目录>   # 各工具的规范文件
-sudo deploy/install-standard.sh <输出目录> [基线目录]                # 装到一台 macOS 或 Linux 电脑；用 Jamf Pro 下发见 deploy/jamf/
+sudo deploy/services/standard/install-standard.sh <输出目录> [基线目录]                # 装到一台 macOS 或 Linux 电脑；用 Jamf Pro 下发见 deploy/workstation/jamf/
 uv run development-review coding-standard sync <仓库>                # 写进仓库
 uv run development-review coding-standard check <仓库>               # 仓库中的规范是否缺失或过期；--host 检查本机
 uv run development-review coding-standard scan <代码目录>            # 用规范中的检查扫描代码
 uv run development-review coding-standard repositories               # 每个仓库用的是哪个版本；来自合并请求审计
 ```
 
-做法见[第 05 章](../handbook/chapters/05-ai-assisted-development.md) 6.6 节。
+做法见[第 05 章](../handbook/content/solution/scenarios/05-ai-assisted-development.md) 6.6 节。
 
 ## 托管基线的文件放在哪里
 
@@ -339,7 +341,7 @@ uv run development-review coding-standard repositories               # 每个仓
 | `codex-managed_config.toml` | `/etc/codex/managed_config.toml` |
 | `com.anthropic.claudecode.plist`、`com.google.Chrome.plist`、`com.microsoft.Edge.plist` | 不直接放置。在 MDM 中作为配置描述文件的自定义设置上传 |
 | `squid-egress.conf` | 公司的出站代理，不放在员工电脑上 |
-| `secure_coding_standard.yaml` | 不单独放置。`deploy/install-standard.sh` 用它核对规范目录和基线目录是同一个版本 |
+| `secure_coding_standard.yaml` | 不单独放置。`deploy/services/standard/install-standard.sh` 用它核对规范目录和基线目录是同一个版本 |
 
 ## 终端盘点
 
@@ -370,10 +372,10 @@ uv run development-review merge-request run main --repo <仓库> --out <报告�
 **集中服务**：
 
 1. 在 GitLab 建一个群组访问令牌给服务：角色 Developer，范围 `api`。写提交状态需要 Developer。
-2. 复制 `deploy/mr-audit.env.example` 为 `deploy/mr-audit.env`，填写后启动服务：
+2. 复制 `deploy/integrations/merge-request-audit/mr-audit.env.example` 为 `deploy/integrations/merge-request-audit/mr-audit.env`，填写后启动服务：
 
    ```bash
-   docker compose -f deploy/compose.yaml up -d --build
+   docker compose -f deploy/integrations/merge-request-audit/compose.yaml up -d --build
    ```
 
 3. 在前面放公司的 HTTPS 反向代理，转发 `/gitlab/webhook` 和 `/healthz`。
@@ -422,7 +424,7 @@ GitLab 19.0 起使用签名令牌（`whsec_` 开头）；旧版本使用普通�
 | `ADSS_GITLAB_WEBHOOK_SECRET` | Webhook 的签名令牌或密钥令牌，至少 16 个字符 |
 | `ADSS_LLM_BASE_URL`、`ADSS_LLM_MODELS` | 模型端点。建议两个模型，不设置时审计标为不完整 |
 
-`--registered-only` 只允许资产清单中批准处理 L3 数据的模型。先用 `ai-asset-registry` 登记，或者去掉这个参数。取舍和局限见[第 25 章](../handbook/chapters/25-ai-for-code-security.md) 3.9 节。
+`--registered-only` 只允许资产清单中批准处理 L3 数据的模型。先用 `ai-asset-registry` 登记，或者去掉这个参数。取舍和局限见[第 25 章](../handbook/content/solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。
 
 ## MCP 策略网关
 
@@ -469,14 +471,14 @@ uv run incident-response detection run                                          
 - 工具调用中的恶意代码和没有登记的收款地址另有开关：`model-gateway` 配置中的 `generated_code`，`content-protection intent serve …` 的 `--generated-code`，Hook 的变量 `ADSS_GENERATED_CODE`。默认都是 `observe`，只记录。
 - 回答中有程序不认识的内容类型，并且带着像命令、脚本或地址的内容时：`observe` 记录并放行，`enforce` 拦下。图片、音频和文件标为"不能检查"，两种模式都放行。
 - 网关看不到仓库里的文件。要知道 `make release` 或 `npm run ship` 做什么，运行 `content-protection intent check <规范> 'make release' --folder <仓库目录>`。没有写 `--folder` 时回答"无法判断"，退出码是 1。
-- 到期的记录在服务启动时和运行期间每小时清理。服务停着的时候不会清理，所以要定时运行 `content-protection intent purge`：macOS 用 `deploy/conversation-purge.plist`，Linux 用 `deploy/conversation-purge.cron`，文件开头写明要替换的内容。
+- 到期的记录在服务启动时和运行期间每小时清理。服务停着的时候不会清理，所以要定时运行 `content-protection intent purge`：macOS 用 `deploy/operations/conversation-purge/conversation-purge.plist`，Linux 用 `deploy/operations/conversation-purge/conversation-purge.cron`，文件开头写明要替换的内容。
 - 意图记录的 `finding` 区分违规、允许和无法判断。识别到动作不等于违规。
 - 复核案件用 `incident-response violation-cases review …`。误报会关闭告警；例外最多 90 天。
 - 原始日志由你自己删除。程序只提示，不会删除你的文件。
 
 ## 员工的 AI 网关
 
-员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/ai-gateway/README.md`](deploy/ai-gateway/README.md)。只适合试点。整套容器在 GitHub 的主机上用替代的模型和登录服务启动过。
+员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/services/ai-gateway/README.md`](deploy/services/ai-gateway/README.md)。只适合试点。整套容器在 GitHub 的主机上用替代的模型和登录服务启动过。
 
 ## 网关密钥泄露
 

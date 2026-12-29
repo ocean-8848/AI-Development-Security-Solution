@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!uv.lock
+!frameworks
+!packages
+!deploy/services/standard
+deploy/services/standard/install-standard.sh
+**/tests
+**/__pycache__

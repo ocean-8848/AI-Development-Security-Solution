@@ -62,15 +62,15 @@ jobs:
           uv run --frozen --project tools component-trust scan . --llm "$LLM" --format sarif --fail-on reject > component-scan.sarif
       - name: Check handbook consistency
         run: |
-          npm ci --ignore-scripts --prefix handbook/tools
-          node handbook/tools/check.mjs
+          npm ci --ignore-scripts --prefix handbook/site
+          node handbook/site/checks/check.mjs
       # Build into the workspace only for validation; generated pages are not committed.
       - name: Generate the pictures, tables and pages again and compare with the commit
         run: |
-          node handbook/tools/figures.mjs
-          node handbook/tools/sync.mjs
-          node handbook/tools/build.mjs
-          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md)
+          node handbook/site/render/figures.mjs
+          node handbook/site/build/sync.mjs
+          node handbook/site/build/build.mjs
+          CHANGED=$(git status --porcelain --untracked-files=all -- handbook README.md tools/README.md tools/frameworks/inspection-runtime/src/inspection_runtime/cli_catalog.json)
           if [ -n "$CHANGED" ]; then echo "$CHANGED"; exit 1; fi
       # Needs code scanning: free for public repositories, a paid feature for private ones. Set the variable ADSS_CODE_SCANNING to true after you enable it.
       - name: Upload results
@@ -86,8 +86,8 @@ jobs:
           persist-credentials: false
       - name: Check that the consistency check fails when it should
         run: |
-          npm ci --ignore-scripts --prefix handbook/tools
-          node handbook/tools/check.selftest.mjs
+          npm ci --ignore-scripts --prefix handbook/site
+          node handbook/site/checks/check.selftest.mjs
   # Builds and publishes handbook pages. Generated pages are not committed.
   pages:
     needs: [test, tools-alone, scan, handbook-selftest]
@@ -102,10 +102,10 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Build handbook pages
         run: |
-          npm ci --ignore-scripts --prefix handbook/tools
-          node handbook/tools/figures.mjs
-          node handbook/tools/sync.mjs
-          node handbook/tools/build.mjs
+          npm ci --ignore-scripts --prefix handbook/site
+          node handbook/site/render/figures.mjs
+          node handbook/site/build/sync.mjs
+          node handbook/site/build/build.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: handbook/dist
