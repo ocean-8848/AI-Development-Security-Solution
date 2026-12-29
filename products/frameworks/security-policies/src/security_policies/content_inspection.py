@@ -249,30 +249,26 @@ def _inert_comments(text: str) -> list[tuple[int, int]]:
     return out
 
 
-def _every_tag(text: str, allow: list[str], depth: int) -> tuple[list[tuple[int, int]], dict[int, int]]:
-    """Read a tag at every < before a letter, the way a browser reads it (quotes may hold >, values are unescaped), whatever stands before it. A reader that
-    follows the text from its start can be led past a real tag by what only looks like a tag, an open quote or a comment (in a code span, <title>, <textarea>).
+class _TagReader:
+    """Reads the tag at a position of the text and remembers what it read. Every step costs something from one budget."""
 
-    Right to left: two readings that meet at the same attribute are the same from there on, so every attribute is read once.
-    Returns the spans to remove and the end of each complete tag."""
-    n, budget = len(text), 20 * len(text) + 20_000_000
-    last = {q: text.rfind(q) for q in "\"'"}
-    seen: dict[int, tuple[int, int]] = {}  # start of an attribute -> (end of the tag or -1, risk from here on)
-    ends: dict[int, int] = {}
-    found: dict[int, tuple[int, str, int]] = {}
-    comments = _inert_comments(text)
-    firsts = [a for a, _ in comments]
+    def __init__(self, text: str, allow: list[str], depth: int):
+        self.text, self.allow, self.depth = text, allow, depth
+        self.budget = 20 * len(text) + 20_000_000
+        self.last = {q: text.rfind(q) for q in "\"'"}
+        self.seen: dict[int, tuple[int, int]] = {}  # start of an attribute -> (end of the tag or -1, risk from here on)
+        self.ends: dict[int, int] = {}
+        self.found: dict[int, tuple[int, str, int]] = {}  # start of a tag -> (its end or -1, its name, its risk)
 
-    def comment(p: int) -> int:
-        i = bisect_left(firsts, p + 1) - 1
-        return i if i >= 0 and p < comments[i][1] else -1
-
-    def read(start: int) -> None:
-        nonlocal budget
-        name = _NAME.match(text, start + 1)
-        budget -= name.end() - start
-        if budget < 0:
+    def spend(self, cost: int) -> None:
+        self.budget -= cost
+        if self.budget < 0:
             raise _TooComplex
+
+    def read(self, start: int) -> None:
+        text, n, last, seen = self.text, len(self.text), self.last, self.seen
+        name = _NAME.match(text, start + 1)
+        self.spend(name.end() - start)
         pos, chain = name.end(), []
         while True:
             pos = _SPACE.match(text, pos).end()
@@ -302,59 +298,79 @@ def _every_tag(text: str, allow: list[str], depth: int) -> tuple[list[tuple[int,
                 else:
                     m = _UNQUOTED.match(text, pos)
                     value, pos = m[0], m.end()
-            budget -= pos - here + (20_000 if key == "srcdoc" else 0)
-            if budget < 0:
-                raise _TooComplex
+            self.spend(pos - here + (20_000 if key == "srcdoc" else 0))
             if value and (key in _WATCHED or "(" in value or "&" in value or key.startswith("on")):
-                chain.append((here, _attr_risk(key, html.unescape(value), allow, depth)))
+                chain.append((here, _attr_risk(key, html.unescape(value), self.allow, self.depth)))
             else:
                 chain.append((here, 0))
         for here, one in reversed(chain):
             risk |= one
             seen[here] = end, risk
-        ends[start] = end
-        found[start] = end, name[0][:40].lower(), risk
+        self.ends[start] = end
+        self.found[start] = end, name[0][:40].lower(), risk
 
-    starts = [m.start() for m in re.finditer(r"<(?=[A-Za-z])", text)]
+    def risky_code(self, start: int, end: int, tag: str) -> list[tuple[int, int]]:
+        """What to remove because of the style sheet or the script that follows the tag at `start`, which ends at `end`."""
+        text, n, out = self.text, len(self.text), []
+        m = (_STYLE_END if tag == "style" else _SCRIPT_END).search(text, end)
+        done = m.start() if m else n
+        reads = _MAY_LOAD.search(text, end, done) is not None
+        self.spend((done - end) * (20 if reads else 1))
+        if reads and _attr_risk("#css" if tag == "style" else "#script", text[end:done], self.allow, self.depth):
+            out.append((end, done))
+        if tag == "style" and (not _LINE_START.search(text, max(0, start - 200), start) or text.find("</", end, done) != -1):
+            # Inside a Markdown paragraph the style sheet is Markdown: emphasis eats the marks of a CSS comment, and a code block turns </style> into text.
+            self.spend(n - end)
+            plain = _css_unescape(text[end:]) if reads or _MAY_LOAD.search(text, done) else ""
+            if any(not _host_allowed(m[2] or m[4], self.allow) for m in _CSS_URL.finditer(plain) if m[2] or m[4]):
+                out.append((start, done))
+        return out
+
+
+def _read_tags(reader: _TagReader) -> None:
+    """Read every tag, from right to left. A tag in a comment that every renderer drops is left out, unless that comment is none."""
+    comments = _inert_comments(reader.text)
+    firsts = [a for a, _ in comments]
+
+    def comment(p: int) -> int:
+        i = bisect_left(firsts, p + 1) - 1
+        return i if i >= 0 and p < comments[i][1] else -1
+
+    starts = [m.start() for m in re.finditer(r"<(?=[A-Za-z])", reader.text)]
     held: dict[int, list[int]] = {}
     for start in reversed(starts):
         if comments and (i := comment(start)) != -1:
             held.setdefault(i, []).append(start)
         else:
-            read(start)
+            reader.read(start)
     if held:  # <a title='<!--'>: what looks like a comment begins inside a tag, so it is none
-        spans, far, k = sorted(ends.items()), -1, 0
+        spans, far, k = sorted(reader.ends.items()), -1, 0
         for i in sorted(held):
             while k < len(spans) and spans[k][0] < firsts[i]:
                 far, k = max(far, spans[k][1]), k + 1
             if far > firsts[i]:
                 for start in held[i]:
-                    read(start)
+                    reader.read(start)
+
+
+def _every_tag(text: str, allow: list[str], depth: int) -> tuple[list[tuple[int, int]], dict[int, int]]:
+    """Read a tag at every < before a letter, the way a browser reads it (quotes may hold >, values are unescaped), whatever stands before it. A reader that
+    follows the text from its start can be led past a real tag by what only looks like a tag, an open quote or a comment (in a code span, <title>, <textarea>).
+
+    Right to left: two readings that meet at the same attribute are the same from there on, so every attribute is read once.
+    Returns the spans to remove and the end of each complete tag."""
+    reader = _TagReader(text, allow, depth)
+    _read_tags(reader)
     out = []
-    for start in sorted(found):
-        end, tag, risk = found[start]
+    for start in sorted(reader.found):
+        end, tag, risk = reader.found[start]
         if end == -1:
             continue
         if _risky(tag, risk):
             out.append((start, end))
         if tag in ("style", "script"):
-            m = (_STYLE_END if tag == "style" else _SCRIPT_END).search(text, end)
-            done = m.start() if m else n
-            reads = _MAY_LOAD.search(text, end, done) is not None
-            budget -= (done - end) * (20 if reads else 1)
-            if budget < 0:
-                raise _TooComplex
-            if reads and _attr_risk("#css" if tag == "style" else "#script", text[end:done], allow, depth):
-                out.append((end, done))
-            if tag == "style" and (not _LINE_START.search(text, max(0, start - 200), start) or text.find("</", end, done) != -1):
-                # Inside a Markdown paragraph the style sheet is Markdown: emphasis eats the marks of a CSS comment, and a code block turns </style> into text.
-                budget -= n - end
-                if budget < 0:
-                    raise _TooComplex
-                plain = _css_unescape(text[end:]) if reads or _MAY_LOAD.search(text, done) else ""
-                if any(not _host_allowed(m[2] or m[4], allow) for m in _CSS_URL.finditer(plain) if m[2] or m[4]):
-                    out.append((start, done))
-    return out, ends
+            out += reader.risky_code(start, end, tag)
+    return out, reader.ends
 
 
 def _md_dest(text: str, pos: int, steps: list[int]) -> tuple[list[str], int]:

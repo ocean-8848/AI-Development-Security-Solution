@@ -99,7 +99,8 @@ ELSEWHERE = {
     "inspection_runtime.result_outlet._to_file": "the file in the configuration of the administrator",
     # a folder that is thrown away afterwards
     **dict.fromkeys(("agent_assessment.external_agent_review.decoy", "agent_assessment.external_agent_review.trial", "component_trust.package_fetch._unpack", "component_trust.quarantined_install._checkout",
-                     "configuration_checks.agent_runtime.runtime_assessment.in_sandbox", "execution_isolation.disposable_sandbox._canaries", "execution_isolation.disposable_sandbox._delete", "execution_isolation.disposable_sandbox._run"), "a temporary folder"),
+                     "configuration_checks.agent_runtime.runtime_assessment.in_sandbox", "execution_isolation.disposable_sandbox._canaries", "execution_isolation.disposable_sandbox._delete", "execution_isolation.disposable_sandbox._run",
+                     "execution_isolation.disposable_sandbox._close"), "a temporary folder"),
     "execution_isolation.disposable_sandbox._read": "reads a file, and does not follow a link", "execution_isolation.disposable_sandbox._wait": "asks how much room the disk has",
     "credential_proxy.proxy_service.listen": "removes the old socket at the place that the person named",
     "component_trust.artifact_registry.pack": "an archive in memory", "component_trust.artifact_registry._add": "the same archive", "component_trust.artifact_registry.unpack": "a temporary folder beside the place of the component",

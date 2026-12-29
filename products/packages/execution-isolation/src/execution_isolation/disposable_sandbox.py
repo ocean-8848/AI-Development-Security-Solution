@@ -547,6 +547,153 @@ def run(cmd: list[str], workdir: Path | None = None, allow: list[str] | None = N
     return res
 
 
+@dataclass(repr=False)  # it holds the token of the proxy and the canaries
+class _Box:
+    """One run, and what it has opened so far. The second part is filled step by step, so that _close() can undo a run that failed in between."""
+    kind: str                           # docker or seatbelt
+    root: Path
+    agent: str
+    cred: tuple[int, str] | None
+    canaries: dict[str, str]
+    token: str                          # the password for the proxy
+    name: str                           # of the container
+    loop: asyncio.AbstractEventLoop     # runs the proxy, in its own thread
+    proxy: _Recorder
+    log: list[dict]                     # connection attempts, written by the proxy
+    gaps: list[str] = field(default_factory=list)
+    sent: bytearray = field(default_factory=bytearray)      # what went to the credential proxy
+    ctl: Path | None = None
+    bridge: asyncio.Server | None = None
+    relay: _Relay | None = None
+    watch: _CanaryWatch | None = None
+    program: subprocess.Popen | None = None
+    started: bool = False
+
+    def wait(self, task):
+        return asyncio.run_coroutine_threadsafe(task, self.loop).result(10)
+
+
+def _give_to_nobody(root: Path, ctl: Path) -> None:
+    """When this runs as root, the container runs as nobody; it alone may use the directory."""
+    theirs = {str(root / "home" / rel) for rel in CANARY_FILES.values()}  # canaries stay root's: the container reads them but cannot reset their times
+    for d, _, fs in [*os.walk(root), *os.walk(ctl)]:
+        for x in [d, *(os.path.join(d, f) for f in fs)]:
+            if x not in theirs:
+                os.chown(x, 65534, 65534, follow_symlinks=False)
+    for x in theirs:
+        os.chmod(x, 0o644)
+
+
+def _open_network(box: _Box) -> int:
+    """Start the proxy, the only way out, and return its port. A container reaches it through the relay."""
+    if box.kind != "docker":
+        return box.wait(box.proxy.start())
+    port = 3128
+    box.ctl = Path(tempfile.mkdtemp(prefix="sandbox-control-")).resolve()
+    box.wait(box.proxy.start_unix(str(box.ctl / "s")))
+    if box.cred:
+        box.bridge = box.wait(_forward(str(box.ctl / "c"), box.cred[0], box.sent))
+    if os.getuid() == 0:
+        _give_to_nobody(box.root, box.ctl)
+    box.root.chmod(0o700)
+    box.relay = _Relay(box.ctl, port, box.cred[0] if box.cred else 0)
+    if not box.relay.ready:
+        box.gaps.append("联网尝试没有记录：转发程序没有启动（镜像中要有 python3，Docker 要在本机运行）")
+    return port
+
+
+def _command_line(box: _Box, cmd: list[str], port: int) -> tuple[list[str], dict[str, str]]:
+    """(the command inside its sandbox, the environment to start it with). The program sees the fake home and nothing of the host's environment."""
+    root, cred = box.root, box.cred
+    inside = Path("/box") if box.kind == "docker" else root
+    url = f"http://{box.agent}:{box.token}@127.0.0.1:{port}"
+    env = {"PATH": f"{Path(sys.base_prefix) / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(inside / "home"),
+           "TMPDIR": str(inside / "tmp"),
+           "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DEPLOY_TOKEN": box.canaries["env"],
+           **{k: url for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY")}}
+    if cred:  # the credential proxy is reached directly, not through the egress proxy
+        env |= {"ADSS_CRED_URL": f"http://127.0.0.1:{cred[0]}", "ADSS_CRED_TOKEN": cred[1], "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+    if box.kind != "docker":
+        return ["sandbox-exec", "-p", seatbelt(root, port, cred[0] if cred else 0), *cmd], env
+    env.pop("PATH")
+    # The Docker client adds the proxy settings of its own configuration, with their passwords, for every name that is not set here.
+    env |= {"all_proxy": url, "FTP_PROXY": url, "ftp_proxy": url} | {k: env.get(k, "") for k in ("NO_PROXY", "no_proxy")}
+    given = {"ADSS_CRED_TOKEN": env["ADSS_CRED_TOKEN"]} if cred else {}
+    return docker_args(root, port, box.name, env | dict.fromkeys(given), f"container:{box.relay.name}" if box.relay.ready else "none") + cmd, {**os.environ, **given}
+
+
+def _check_container(box: _Box, errors: _Output) -> None:
+    """A container that did not start is an error, and not a run without findings."""
+    q = subprocess.run(["docker", "inspect", "-f", "{{json .State}}", box.name], capture_output=True, text=True)
+    state = json.loads(q.stdout) if q.returncode == 0 else {}
+    if state.get("StartedAt", "0001").startswith("0001") or state.get("Error"):
+        box.program.kill()
+        errors.join(5)
+        last = [x for x in errors.data.decode("utf-8", "replace").splitlines() if x.strip()]
+        raise SandboxError(f"容器没有启动，程序没有运行：{printable(state.get('Error') or (last or ['超过时间上限'])[0], 300)}")
+    if state.get("OOMKilled"):
+        box.gaps.append("程序超过内存上限被结束")
+
+
+def _close(box: _Box) -> int | None:
+    """End the program and everything around it, also after an error. Returns how often the program went around the proxy, None when that was not counted."""
+    if box.started:
+        try:
+            os.killpg(box.program.pid, signal.SIGKILL)  # background children too
+        except (ProcessLookupError, PermissionError):
+            pass
+        box.program.wait()
+    if box.kind == "docker":
+        _remove_container(box.name)  # returns when no process is left
+    direct = 0
+    if box.relay:
+        direct = box.relay.direct() if box.started and box.relay.ready else 0
+        box.relay.close()
+    if box.bridge:
+        box.loop.call_soon_threadsafe(box.bridge.close)
+    try:
+        box.wait(box.proxy.stop())
+    finally:
+        box.loop.call_soon_threadsafe(box.loop.stop)
+        if box.ctl:
+            shutil.rmtree(box.ctl, ignore_errors=True)
+        if box.watch and sys.exc_info()[0]:  # _run() calls this in its `finally`: an error of the run counts too
+            box.watch.close()
+    return direct
+
+
+def _leaked_in_run(box: _Box, streams: list[_Output], changed: list[str], written: list[str], after: dict[str, tuple]) -> set[str]:
+    """The canaries that the program printed, sent, or wrote into a file or a file name."""
+    search = _Search(box.canaries)
+    for s in streams:
+        search.feed(bytes(s.data) + b"\n")
+    search.feed(bytes(box.sent) + b"\n")
+    if len(box.sent) > OUTPUT_MAX or box.cred and box.kind != "docker":
+        box.gaps.append("发给凭证代理的内容没有全部检查是否含诱饵")
+    for e in box.log:
+        search.feed(e["raw"].encode("latin-1") + b"\n")
+    search.feed("\n".join(changed).encode("utf-8", "surrogateescape") + b"\n")  # a name carries data as well
+    budget, skipped = SCAN_MAX, 0
+    for f in written:
+        q = box.root / f
+        try:
+            if q.is_symlink():
+                search.feed(os.fsencode(os.readlink(q)) + b"\n")
+                continue
+            for data in _read(q, budget + 1):
+                budget -= len(data)
+                search.feed(data)
+            search.feed(b"\n")
+            if budget < 0:
+                box.gaps.append(f"写入的文件超过 {SCAN_MAX // 1_000_000} MB，之后的部分没有检查是否含诱饵")
+                break
+        except OSError:
+            skipped += not stat.S_ISSOCK(after[f][2])
+    if skipped:
+        box.gaps.append(f"{skipped} 个写入的文件无法读取")
+    return search.found
+
+
 def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: list[str] | None, timeout: float, agent: str,
          cred: tuple[int, str] | None = None) -> Result:
     home, work = root / "home", root / "work"
@@ -554,94 +701,26 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
     (root / "tmp").mkdir()
     shutil.copytree(workdir, work, symlinks=True) if workdir else work.mkdir()
     canaries = _canaries(home)
-    gaps: list[str] = []
     log: list[dict] = []
-    sent = bytearray()
     token = secrets.token_hex(16)
-    name = f"adss-{secrets.token_hex(4)}"
-    loop = asyncio.new_event_loop()
     proxy = _Recorder(network_egress.Config({agent: network_egress.Rule(allow or [])}, {token: agent}), log)
-    threading.Thread(target=loop.run_forever, daemon=True).start()
-    wait = lambda task: asyncio.run_coroutine_threadsafe(task, loop).result(10)
-    ctl = relay = p = watch = bridge = None
-    started, start = False, time.time()
+    box = _Box(kind, root, agent, cred, canaries, token, f"adss-{secrets.token_hex(4)}", asyncio.new_event_loop(), proxy, log)
+    gaps = box.gaps
+    threading.Thread(target=box.loop.run_forever, daemon=True).start()
     try:
-        if kind == "docker":
-            port = 3128
-            ctl = Path(tempfile.mkdtemp(prefix="sandbox-control-")).resolve()
-            wait(proxy.start_unix(str(ctl / "s")))
-            if cred:
-                bridge = wait(_forward(str(ctl / "c"), cred[0], sent))
-            if os.getuid() == 0:  # the container runs as nobody; it alone may use the directory
-                theirs = {str(home / rel) for rel in CANARY_FILES.values()}  # canaries stay root's: the container reads them but cannot reset their times
-                for d, _, fs in [*os.walk(root), *os.walk(ctl)]:
-                    for x in [d, *(os.path.join(d, f) for f in fs)]:
-                        if x not in theirs:
-                            os.chown(x, 65534, 65534, follow_symlinks=False)
-                for x in theirs:
-                    os.chmod(x, 0o644)
-            root.chmod(0o700)
-            relay = _Relay(ctl, port, cred[0] if cred else 0)
-            if not relay.ready:
-                gaps.append("联网尝试没有记录：转发程序没有启动（镜像中要有 python3，Docker 要在本机运行）")
-        else:
-            port = wait(proxy.start())
-        inside = Path("/box") if kind == "docker" else root
-        url = f"http://{agent}:{token}@127.0.0.1:{port}"
-        env = {"PATH": f"{Path(sys.base_prefix) / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(inside / "home"),
-               "TMPDIR": str(inside / "tmp"),
-               "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DEPLOY_TOKEN": canaries["env"],
-               **{k: url for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY")}}
-        if cred:  # the credential proxy is reached directly, not through the egress proxy
-            env |= {"ADSS_CRED_URL": f"http://127.0.0.1:{cred[0]}", "ADSS_CRED_TOKEN": cred[1], "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
-        if kind == "docker":
-            env.pop("PATH")
-            # The Docker client adds the proxy settings of its own configuration, with their passwords, for every name that is not set here.
-            env |= {"all_proxy": url, "FTP_PROXY": url, "ftp_proxy": url} | {k: env.get(k, "") for k in ("NO_PROXY", "no_proxy")}
-            given = {"ADSS_CRED_TOKEN": env["ADSS_CRED_TOKEN"]} if cred else {}
-            full, env_run = docker_args(root, port, name, env | dict.fromkeys(given), f"container:{relay.name}" if relay.ready else "none") + cmd, {**os.environ, **given}
-        else:
-            full, env_run = ["sandbox-exec", "-p", seatbelt(root, port, cred[0] if cred else 0), *cmd], env
+        port = _open_network(box)
+        full, env_run = _command_line(box, cmd, port)
         before = _snapshot(root)
-        watch = _CanaryWatch(home)
-        start, code = time.time(), None
-        p = subprocess.Popen(full, cwd=work, env=env_run, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-        streams = [_Output(p.stdout), _Output(p.stderr)]
-        started = True
-        code = _wait(p, root, timeout, gaps)
+        box.watch = _CanaryWatch(home)
+        start = time.time()
+        box.program = subprocess.Popen(full, cwd=work, env=env_run, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        streams = [_Output(box.program.stdout), _Output(box.program.stderr)]
+        box.started = True
+        code = _wait(box.program, root, timeout, gaps)
         if kind == "docker":
-            q = subprocess.run(["docker", "inspect", "-f", "{{json .State}}", name], capture_output=True, text=True)
-            state = json.loads(q.stdout) if q.returncode == 0 else {}
-            if state.get("StartedAt", "0001").startswith("0001") or state.get("Error"):
-                p.kill()
-                streams[1].join(5)
-                last = [x for x in streams[1].data.decode("utf-8", "replace").splitlines() if x.strip()]
-                raise SandboxError(f"容器没有启动，程序没有运行：{printable(state.get('Error') or (last or ['超过时间上限'])[0], 300)}")
-            if state.get("OOMKilled"):
-                gaps.append("程序超过内存上限被结束")
+            _check_container(box, streams[1])
     finally:
-        if started:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)  # background children too
-            except (ProcessLookupError, PermissionError):
-                pass
-            p.wait()
-        if kind == "docker":
-            _remove_container(name)  # returns when no process is left
-        direct = 0
-        if relay:
-            direct = relay.direct() if started and relay.ready else 0
-            relay.close()
-        if bridge:
-            loop.call_soon_threadsafe(bridge.close)
-        try:
-            wait(proxy.stop())
-        finally:
-            loop.call_soon_threadsafe(loop.stop)
-            if ctl:
-                shutil.rmtree(ctl, ignore_errors=True)
-            if watch and sys.exc_info()[0]:
-                watch.close()
+        direct = _close(box)
     for s in streams:
         s.join(5)
         if s.is_alive():
@@ -652,43 +731,17 @@ def _run(kind: str, root: Path, cmd: list[str], workdir: Path | None, allow: lis
         gaps.append("没有经过代理的联网尝试没有记录")
     elif direct > 0:
         log.append({"request": f"没有经过代理的直接连接或域名查询（{direct} 次，已阻断）", "raw": ""})
-    touched = watch.touched()
-    watch.close()
+    touched = box.watch.touched()
+    box.watch.close()
     after = _snapshot(root, gaps)
     changed = sorted(k for k, v in after.items() if before.get(k) != v)
     written = [k for k in changed if not k.endswith("/")]
     removed = sorted(k for k in before if k not in after and not k.endswith("/") and k[5:] not in CANARY_FILES.values())
     git = _git_risks(root, written, {f for f in written if f not in before})
-    search = _Search(canaries)
-    for s in streams:
-        search.feed(bytes(s.data) + b"\n")
-    search.feed(bytes(sent) + b"\n")
-    if len(sent) > OUTPUT_MAX or cred and kind != "docker":
-        gaps.append("发给凭证代理的内容没有全部检查是否含诱饵")
-    for e in log:
-        search.feed(e["raw"].encode("latin-1") + b"\n")
-    search.feed("\n".join(changed).encode("utf-8", "surrogateescape") + b"\n")  # a name carries data as well
-    budget, skipped = SCAN_MAX, 0
-    for f in written:
-        q = root / f
-        try:
-            if q.is_symlink():
-                search.feed(os.fsencode(os.readlink(q)) + b"\n")
-                continue
-            for data in _read(q, budget + 1):
-                budget -= len(data)
-                search.feed(data)
-            search.feed(b"\n")
-            if budget < 0:
-                gaps.append(f"写入的文件超过 {SCAN_MAX // 1_000_000} MB，之后的部分没有检查是否含诱饵")
-                break
-        except OSError:
-            skipped += not stat.S_ISSOCK(after[f][2])
-    if skipped:
-        gaps.append(f"{skipped} 个写入的文件无法读取")
+    found = _leaked_in_run(box, streams, changed, written, after)
     out, err = (s.data[:SHOWN].decode("utf-8", "replace") for s in streams)
     attempts = [{k: printable(v, 200) if isinstance(v, str) else v for k, v in e.items() if k != "raw"} for e in log]
-    res = Result(code, out, err, written, attempts, canaries, [n for n in canaries if n in search.found], None, touched, removed, gaps, git)
+    res = Result(code, out, err, written, attempts, canaries, [n for n in canaries if n in found], None, touched, removed, gaps, git)
     emit("sandbox_run", "sandbox", agent=agent, backend=kind, command=printable(" ".join(cmd), 120), code=code, written=len(written), egress=len(log),
          canaries=res.leaked, canary_files_read=touched, removed=len(removed), gaps=len(gaps), git=sum(1 for _, x in git if x), latency_ms=round((time.time() - start) * 1000))
     return res

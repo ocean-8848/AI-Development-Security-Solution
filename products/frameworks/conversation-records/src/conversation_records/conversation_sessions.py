@@ -10,6 +10,7 @@ import os
 import re
 import time
 import unicodedata
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from cryptography.exceptions import InvalidTag
@@ -267,6 +268,119 @@ def _open(c, user: str, agent: str, given: str, msgs: list[dict], prev: str, now
     return s, start, known, rewritten
 
 
+@dataclass(repr=False)  # it holds text of the user
+class _Request:
+    """What record() knows about the request that it stores, and what it collects on the way. `c` is the transaction."""
+    c: object
+    norms: tool_call_intent.Norms
+    user: str
+    agent: str
+    sess: dict  # the row of the session
+    shown: dict  # what every event says about the session
+    trust: str
+    level: str
+    now: float
+    asked: str  # the last text of the user
+    by_user: set[str]  # targets that the user named
+    by_content: set[str]  # targets that a tool result named
+    scripts: tool_call_intent.Scripts
+    events: list[tuple[str, dict]] = field(default_factory=list)
+    links: list[tuple] = field(default_factory=list)  # which script leads where, not stored yet
+
+
+def _asset_key(name: str) -> str:
+    return _mac("asset", name)
+
+
+def _known_scripts(c, sid: str) -> tool_call_intent.Scripts:
+    """The scripts that this session wrote before."""
+    scripts = tool_call_intent.Scripts(_asset_key)
+    for r in c.execute("SELECT action, asset, target FROM sess_calls WHERE sess=? ORDER BY rowid", (sid,)):
+        scripts.note(r["action"], r["asset"], r["target"])
+    return scripts
+
+
+def _initiator(q: _Request, target: str) -> str:
+    if target and target in q.by_user:
+        return "user"
+    return "content" if target and target in q.by_content else "ai"
+
+
+def _add_intent(q: _Request, call_id: str, tool: str, args: str, i: tool_call_intent.Intent | None, who: str, result: str) -> dict:
+    """Store one row with what the norm says, and note its event. `i` is None for a call that does nothing of interest."""
+    s = q.sess
+    v, nid, guide = q.norms.judge(i) if i else ("allow", "", "")
+    e = {"id": new_id("IN"), "sess": s["id"], "user": q.user, "agent": q.agent, "turn": s["turns"], "call_id": _mac("call", call_id) if call_id else "",
+         "args": _mac("args", args), "tool": tool_call_intent.clean(tool, 80), "action": i.action if i else "", "target": tool_call_intent.shown(i.target) if i else "",
+         "asset": i.asset if i else "", "level": q.level, "stage": i.stage if i else "", "initiator": who, "result": result, "verdict": v, "norm": nid, "at": q.now}
+    q.c.execute(f"INSERT INTO intents({','.join(e)}) VALUES({','.join(':' + k for k in e)})", e)
+    if i:
+        if v != "allow":  # talk about allowed work is nobody's business
+            _keep(q.c, e["id"], q.norms.evidence_days, q.now, said=q.asked, call=args if call_id else "")
+        q.events.append(("intent", q.shown | {k: e[k] for k in ("id", "tool", "action", "target", "asset", "level", "stage", "initiator", "result", "verdict", "norm")}
+                         | {"trust": q.trust, "how": i.how, "finding": tool_call_intent.finding(i, v), "enforced": False}
+                         | ({"day": now_iso(q.now)[:10]} if not i.target else {})))  # what nobody can judge is summed up for a person and a day (UC-41)
+    return e | {"guide": guide}
+
+
+def _add_calls(q: _Request, m: dict) -> list[dict]:
+    """Store the tool calls of one answer. Their results are not known yet."""
+    out, sid = [], q.sess["id"]
+    for call_id, tool, args in _calls(m):
+        if q.c.execute("SELECT 1 FROM intents WHERE sess=? AND call_id=? AND args=? AND result='pending'", (sid, _mac("call", call_id), _mac("args", args))).fetchone():
+            continue  # the client changed its copy of an answer that is already stored
+        n = len(out)
+        for i in q.scripts.follow(tool_call_intent.of_call(tool, args, True)):
+            if i.stage == "prepare" and i.asset:  # kept only when the answer goes out: what is withheld is never written
+                q.links.append((sid, i.action, _asset_key(i.asset), _asset_key(i.target) if i.action == "calls" else i.target))
+            if i.action in tool_call_intent.ACTIONS:
+                out.append(_add_intent(q, call_id, tool, args, i, _initiator(q, i.target), "pending"))
+        if len(out) == n:
+            out.append(_add_intent(q, call_id, tool, args, None, _initiator(q, ""), "pending"))
+    return out
+
+
+def _keep_links(q: _Request) -> None:
+    q.c.executemany("INSERT INTO sess_calls VALUES(?,?,?,?)", q.links)
+    q.links.clear()
+
+
+def _close_call(q: _Request, m: dict) -> None:
+    """A tool message: the call that it answers failed, worked, or only returned something."""
+    c, sid = q.c, q.sess["id"]
+    text = _text(m.get("content"))
+    got, where = _result(text), tool_call_intent.of_result(text)
+    if isinstance(m.get("is_error"), bool):  # the client says so itself
+        got = "failed" if m["is_error"] or got == "failed" else "success"
+    if got == "returned" and where:
+        got = "success"  # an address of the platform came back, so something runs there
+    call = _mac("call", str(m.get("tool_call_id") or ""))
+    # An id can come back in a long session, so a result closes the latest open call only.
+    last = c.execute("SELECT turn, args FROM intents WHERE sess=? AND call_id=? AND result='pending' ORDER BY at DESC, rowid DESC LIMIT 1", (sid, call)).fetchone()
+    for r in rows(c.execute("SELECT * FROM intents WHERE sess=? AND call_id=? AND result='pending' AND turn=? AND args=?",
+                            (sid, call, last["turn"], last["args"]))) if last else []:
+        new = {"result": got}
+        if r["action"] in ("deploy", "upload") and not r["target"] and where:  # `npm run deploy` did not say where to; its output does
+            v, nid, _ = q.norms.judge(tool_call_intent.Intent(r["action"], where, r["stage"]))
+            new |= {"target": where, "verdict": v, "norm": nid, "initiator": "user" if where in q.by_user else "ai"}
+        c.execute(f"UPDATE intents SET {','.join(f'{k}=:{k}' for k in new)} WHERE id=:id", new | {"id": r["id"]})
+        if new.get("verdict") == "allow":  # it went to an allowed place after all
+            c.execute("DELETE FROM evidence WHERE id=?", (r["id"],))
+        if r["action"]:
+            q.events.append(("intent_result", q.shown | {"id": r["id"], "action": r["action"], "target": r["target"], "stage": r["stage"], "verdict": r["verdict"],
+                                                         "norm": r["norm"]} | new))
+
+
+def _block_calls(q: _Request, out: list[dict], events: list[tuple[str, dict]], rid: str) -> list[dict]:
+    """The answer is withheld: its calls and their events say so. release() finds them by the number of the answer."""
+    if rid:
+        q.c.executemany("INSERT OR IGNORE INTO sess_withheld VALUES(?,?,?)", [(_mac("turn", q.user, rid), e["id"], q.sess["id"]) for e in out])
+    q.c.executemany("UPDATE intents SET result='blocked' WHERE id=?", [(e["id"],) for e in out])
+    for _, e in events:
+        e |= {"result": "blocked", "enforced": True}
+    return [e | {"result": "blocked"} for e in out]
+
+
 def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, messages: list, answer: dict, trust: str = "T1", level: str = "L1", *,
            prev: str = "", rid: str = "", at: float | None = None, component: str = "modelgw", enforce: bool = False, ahead: str = "", sess: str = "") -> list[dict] | None:
     """Store what is new in this request and its answer. Returns the intents of the answer, or None when this very record was stored before.
@@ -279,7 +393,6 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
     now = at or time.time()
     read = " \n".join(_text(m.get("content")) for m in msgs if m["role"] == "tool")
     by_user, by_content = tool_call_intent.named(said), tool_call_intent.named(read)
-    events: list[tuple[str, dict]] = []
     with db(SCHEMA) as c:
         _purge(c, time.time())
         if rid and at:
@@ -290,97 +403,27 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
         sid = s["id"]
         shown = {"session": s["given"] or sid, "sess": sid, "subject": pseudonym(user), "agent": agent, "turn": s["turns"]}
         by_user |= {r[0] for r in c.execute("SELECT DISTINCT target FROM intents WHERE sess=? AND stage='discuss'", (sid,))}  # said before the history was cut
-
-        def initiator(target: str) -> str:
-            if target and target in by_user:
-                return "user"
-            return "content" if target and target in by_content else "ai"
-
-        def add(call_id: str, tool: str, args: str, i: tool_call_intent.Intent | None, who: str, result: str) -> dict:
-            v, nid, guide = norms.judge(i) if i else ("allow", "", "")
-            e = {"id": new_id("IN"), "sess": sid, "user": user, "agent": agent, "turn": s["turns"], "call_id": _mac("call", call_id) if call_id else "",
-                 "args": _mac("args", args), "tool": tool_call_intent.clean(tool, 80), "action": i.action if i else "", "target": tool_call_intent.shown(i.target) if i else "",
-                 "asset": i.asset if i else "", "level": level, "stage": i.stage if i else "", "initiator": who, "result": result, "verdict": v, "norm": nid, "at": now}
-            c.execute(f"INSERT INTO intents({','.join(e)}) VALUES({','.join(':' + k for k in e)})", e)
-            if i:
-                if v != "allow":  # talk about allowed work is nobody's business
-                    _keep(c, e["id"], norms.evidence_days, now, said=asked, call=args if call_id else "")
-                events.append(("intent", shown | {k: e[k] for k in ("id", "tool", "action", "target", "asset", "level", "stage", "initiator", "result", "verdict", "norm")}
-                               | {"trust": trust, "how": i.how, "finding": tool_call_intent.finding(i, v), "enforced": False}
-                               | ({"day": now_iso(now)[:10]} if not i.target else {})))  # what nobody can judge is summed up for a person and a day (UC-41)
-            return e | {"guide": guide}
-
-        key = lambda name: _mac("asset", name)
-        scripts = tool_call_intent.Scripts(key)
-        for r in c.execute("SELECT action, asset, target FROM sess_calls WHERE sess=? ORDER BY rowid", (sid,)):
-            scripts.note(r["action"], r["asset"], r["target"])
-        links: list[tuple] = []
-
-        def calls(m: dict) -> list[dict]:
-            out = []
-            for call_id, tool, args in _calls(m):
-                if c.execute("SELECT 1 FROM intents WHERE sess=? AND call_id=? AND args=? AND result='pending'", (sid, _mac("call", call_id), _mac("args", args))).fetchone():
-                    continue  # the client changed its copy of an answer that is already stored
-                n = len(out)
-                for i in scripts.follow(tool_call_intent.of_call(tool, args, True)):
-                    if i.stage == "prepare" and i.asset:  # kept only when the answer goes out: what is withheld is never written
-                        links.append((sid, i.action, key(i.asset), key(i.target) if i.action == "calls" else i.target))
-                    if i.action in tool_call_intent.ACTIONS:
-                        out.append(add(call_id, tool, args, i, initiator(i.target), "pending"))
-                if len(out) == n:
-                    out.append(add(call_id, tool, args, None, initiator(""), "pending"))
-            return out
-
-        def keep_links() -> None:
-            c.executemany("INSERT INTO sess_calls VALUES(?,?,?,?)", links)
-            links.clear()
-
+        q = _Request(c, norms, user, agent, s, shown, trust, level, now, asked, by_user, by_content, _known_scripts(c, sid))
         for n, (m, d) in enumerate(zip(msgs, digests)):
             if n < known or c.execute("SELECT 1 FROM sess_seen WHERE sess=? AND digest=?", (sid, d)).fetchone() and rewritten:
                 continue
             c.execute("INSERT OR IGNORE INTO sess_seen VALUES(?,?)", (sid, d))
             if m["role"] == "user":
                 for i in tool_call_intent.of_text(_said(m)):
-                    add("", "", d, i, "user", "none")
+                    _add_intent(q, "", "", d, i, "user", "none")
             elif m["role"] == "assistant":
-                calls(m)
-                keep_links()
+                _add_calls(q, m)
+                _keep_links(q)
             else:
-                text = _text(m.get("content"))
-                got, where = _result(text), tool_call_intent.of_result(text)
-                if isinstance(m.get("is_error"), bool):  # the client says so itself
-                    got = "failed" if m["is_error"] or got == "failed" else "success"
-                if got == "returned" and where:
-                    got = "success"  # an address of the platform came back, so something runs there
-                call = _mac("call", str(m.get("tool_call_id") or ""))
-                # An id can come back in a long session, so a result closes the latest open call only.
-                last = c.execute("SELECT turn, args FROM intents WHERE sess=? AND call_id=? AND result='pending' ORDER BY at DESC, rowid DESC LIMIT 1", (sid, call)).fetchone()
-                for r in rows(c.execute("SELECT * FROM intents WHERE sess=? AND call_id=? AND result='pending' AND turn=? AND args=?",
-                                        (sid, call, last["turn"], last["args"]))) if last else []:
-                    new = {"result": got}
-                    if r["action"] in ("deploy", "upload") and not r["target"] and where:  # `npm run deploy` did not say where to; its output does
-                        v, nid, _ = norms.judge(tool_call_intent.Intent(r["action"], where, r["stage"]))
-                        new |= {"target": where, "verdict": v, "norm": nid, "initiator": "user" if where in by_user else "ai"}
-                    c.execute(f"UPDATE intents SET {','.join(f'{k}=:{k}' for k in new)} WHERE id=:id", new | {"id": r["id"]})
-                    if new.get("verdict") == "allow":  # it went to an allowed place after all
-                        c.execute("DELETE FROM evidence WHERE id=?", (r["id"],))
-                    if r["action"]:
-                        events.append(("intent_result", shown | {"id": r["id"], "action": r["action"], "target": r["target"], "stage": r["stage"], "verdict": r["verdict"],
-                                                                 "norm": r["norm"]} | new))
-        mark = len(events)
-        out = calls(answer)
-        withheld = enforce and any(e["verdict"] == "block" for e in out)
-        if not withheld:
-            keep_links()
+                _close_call(q, m)
+        mark = len(q.events)
+        out = _add_calls(q, answer)
         sent = answer
-        if withheld:
+        if enforce and any(e["verdict"] == "block" for e in out):
             sent = tool_call_intent.refusal(out, ahead)  # the client will send this text back, not the calls it never saw
-            if rid:
-                c.executemany("INSERT OR IGNORE INTO sess_withheld VALUES(?,?,?)", [(_mac("turn", user, rid), e["id"], sid) for e in out])
-            c.executemany("UPDATE intents SET result='blocked' WHERE id=?", [(e["id"],) for e in out])
-            for _, e in events[mark:]:
-                e |= {"result": "blocked", "enforced": True}
-            out = [e | {"result": "blocked"} for e in out]
+            out = _block_calls(q, out, q.events[mark:], rid)
+        else:
+            _keep_links(q)
         d = _digest(sent | {"role": "assistant"})
         c.execute("INSERT OR IGNORE INTO sess_seen VALUES(?,?)", (sid, d))
         heads = _heads(start, [*msgs, sent | {"role": "assistant"}])
@@ -388,7 +431,7 @@ def record(norms: tool_call_intent.Norms, user: str, agent: str, given: str, mes
         if rid:
             ends.append(_mac("resp", user, rid))
         c.executemany("INSERT OR IGNORE INTO sess_heads VALUES(?,?)", [(h, sid) for h in ends])
-    for name, e in events:  # after the commit: the log never names a row that does not exist
+    for name, e in q.events:  # after the commit: the log never names a row that does not exist
         emit(name, component, **e)
     return out
 

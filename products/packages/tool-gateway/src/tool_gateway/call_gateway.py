@@ -696,6 +696,74 @@ async def fetch_tools(policy: Policy) -> dict[str, list[dict]]:
     return out
 
 
+@dataclass
+class _Servers:
+    """The MCP servers behind the gateway, compared with what a person registered."""
+    policy: Policy
+    engine: Engine
+    pins: dict | None  # None: read the registration again for every call
+
+    async def compare(self, server: str) -> tuple[str | None, dict[str, str], dict[str, dict]]:
+        """(why the whole server is refused, or None; the tools that differ from the registration; the tools as they are now). A tool that differs is
+        hidden and refused, its text never reaches the model. The others are what a person registered, so they go on."""
+        policy, engine = self.policy, self.engine
+
+        async def fetch() -> list[dict]:
+            async with _client(policy.servers[server], policy.agent) as c:
+                return [_as_dict(t) for t in await c.list_tools()]
+        try:
+            tools = await asyncio.wait_for(fetch(), LIST_TIMEOUT)
+        except Exception as e:
+            return f"无法连接 Server：{type(e).__name__}", {}, {}
+        want, have = (read_pins(policy) if self.pins is None else self.pins).get(server), fingerprints(tools)
+        reason = "Server 未登记，先运行 tool-gateway policy pin <策略文件>" if want is None else \
+            "工具清单中有重名的工具" if len(have) != len(tools) else None  # clients show the first one, a dict keeps the last one
+        changes = pin_changes(want or {}, have) if reason is None else {}
+        engine.registered.update({f"{server}.{n}": h for n, h in have.items()})
+        if reason or changes:
+            engine.audit.write(event="server_refused", session=engine.session, agent=policy.agent, server=server, reason=reason or f"工具与登记不一致：{say_changes(changes)}",
+                               tools=sorted(changes))
+        return reason, changes, {} if reason else {t["name"]: t for t in tools}
+
+    async def checked_definition(self, name: str) -> dict:
+        """The definition of a tool as its server gives it now. Refused with ToolError when it is not the one that was registered."""
+        from fastmcp.exceptions import ToolError
+        server, _, tool = name.partition(".")
+        why, changes, tools = await self.compare(server)
+        if why or tool in changes:
+            raise ToolError(f"ADSS 拒绝：{why or f'{name} 与登记不一致（{changes[tool]}）。人审查后运行 tool-gateway policy pin <策略文件> 重新登记，不用重启网关'}")
+        return tools.get(tool, {})
+
+    async def versions(self, name: str, args: dict) -> dict[str, str]:
+        """What the references of a repeatable call lead to now. One that cannot be resolved is left out, and then the approval holds once."""
+        policy = self.policy
+        tp, out = policy.tools[name], {}
+        for arg, how in references(tp, args).items() if tp.repeatable else ():
+            server, _, tool = how.partition(".")
+            if how == UNRESOLVED or (seen := await self.compare(server))[0] or tool in seen[1]:
+                continue
+            try:
+                async with _client(policy.servers[server], policy.agent) as c:
+                    r = await c.call_tool(tool, {arg: args[arg]}, raise_on_error=False)
+            except Exception:  # noqa: BLE001 - no answer is no version
+                continue
+            if not r.is_error:
+                out[arg] = version_of([b.model_dump(mode="json", exclude_none=True) for b in r.content])
+        return out
+
+
+def _require_allowed(d: Decision, state: State) -> None:
+    """Tell the agent why its call does not run now, and what a person can do about it."""
+    from fastmcp.exceptions import ToolError
+    if d.action == "deny":
+        hint = ("。需要时，请用户用独立来源核对后重新授权：tool-gateway policy task <新任务> --from <原任务> --by <人员> --checked <独立来源>，"
+                "再用 --task <新任务> 启动网关") if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
+        raise ToolError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
+    if d.action == "needs_approval":
+        raise ToolError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。{state.how_to_approve(d.approval)}。"
+                        "批准后，用完全相同的参数重试。不要尝试自行批准。")
+
+
 def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None):
     """Create the gateway as a FastMCP server. Tools are exposed as <server>_<tool>."""
     from fastmcp import FastMCP
@@ -709,48 +777,13 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
         raise PolicyError("工具对外名称冲突")
 
     own = {s: _own_secrets(cfg, policy.agent) for s, cfg in policy.servers.items()}
-
-    async def compare(server: str) -> tuple[str | None, dict[str, str], dict[str, dict]]:
-        """(why the whole server is refused, or None; the tools that differ from the registration; the tools as they are now). A tool that differs is
-        hidden and refused, its text never reaches the model. The others are what a person registered, so they go on."""
-        async def fetch() -> list[dict]:
-            async with _client(policy.servers[server], policy.agent) as c:
-                return [_as_dict(t) for t in await c.list_tools()]
-        try:
-            tools = await asyncio.wait_for(fetch(), LIST_TIMEOUT)
-        except Exception as e:
-            return f"无法连接 Server：{type(e).__name__}", {}, {}
-        want, have = (read_pins(policy) if pins is None else pins).get(server), fingerprints(tools)
-        reason = "Server 未登记，先运行 tool-gateway policy pin <策略文件>" if want is None else \
-            "工具清单中有重名的工具" if len(have) != len(tools) else None  # clients show the first one, a dict keeps the last one
-        changes = pin_changes(want or {}, have) if reason is None else {}
-        engine.registered.update({f"{server}.{n}": h for n, h in have.items()})
-        if reason or changes:
-            engine.audit.write(event="server_refused", session=engine.session, agent=policy.agent, server=server, reason=reason or f"工具与登记不一致：{say_changes(changes)}",
-                               tools=sorted(changes))
-        return reason, changes, {} if reason else {t["name"]: t for t in tools}
-
-    async def versions(name: str, args: dict) -> dict[str, str]:
-        """What the references of a repeatable call lead to now. One that cannot be resolved is left out, and then the approval holds once."""
-        tp, out = policy.tools[name], {}
-        for arg, how in references(tp, args).items() if tp.repeatable else ():
-            server, _, tool = how.partition(".")
-            if how == UNRESOLVED or (seen := await compare(server))[0] or tool in seen[1]:
-                continue
-            try:
-                async with _client(policy.servers[server], policy.agent) as c:
-                    r = await c.call_tool(tool, {arg: args[arg]}, raise_on_error=False)
-            except Exception:  # noqa: BLE001 - no answer is no version
-                continue
-            if not r.is_error:
-                out[arg] = version_of([b.model_dump(mode="json", exclude_none=True) for b in r.content])
-        return out
+    servers = _Servers(policy, engine, pins)
 
     class Gate(Middleware):
         async def on_list_tools(self, context, call_next):
             """Show the definitions that were checked, not a second answer of the server. Fields without a registration (icons, _meta) stay out."""
             names = sorted({n.partition(".")[0] for n in policy.tools})
-            seen = dict(zip(names, await asyncio.gather(*map(compare, names))))
+            seen = dict(zip(names, await asyncio.gather(*map(servers.compare, names))))
             out = []
             for pub, n in public.items():
                 server, _, tool = n.partition(".")
@@ -767,35 +800,24 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
         async def _call(self, context, call_next):
             name = public.get(context.message.name, context.message.name)
             args = context.message.arguments or {}
-            server, _, tool = name.partition(".")
-            definition = {}
-            if name in policy.tools:
-                why, changes, tools = await compare(server)
-                if why or tool in changes:
-                    raise ToolError(f"ADSS 拒绝：{why or f'{name} 与登记不一致（{changes[tool]}）。人审查后运行 tool-gateway policy pin <策略文件> 重新登记，不用重启网关'}")
-                definition = tools.get(tool, {})
-            d = engine.decide(name, args, await versions(name, args) if name in policy.tools else None)
-            if d.action == "deny":
-                hint = ("。需要时，请用户用独立来源核对后重新授权：tool-gateway policy task <新任务> --from <原任务> --by <人员> --checked <独立来源>，"
-                        "再用 --task <新任务> 启动网关") if d.trust in ("T3", "T4") and d.risk in ("R2", "R3") else ""
-                raise ToolError(f"ADSS 拒绝：{'；'.join(d.reasons)}{hint}")
-            if d.action == "needs_approval":
-                raise ToolError(f"ADSS 等待人工确认（{'；'.join(d.reasons)}）。{engine.state.how_to_approve(d.approval)}。"
-                                "批准后，用完全相同的参数重试。不要尝试自行批准。")
+            registered = name in policy.tools  # decide() refuses the others
+            definition = await servers.checked_definition(name) if registered else {}
+            _require_allowed(engine.decide(name, args, await servers.versions(name, args) if registered else None), engine.state)
             judge = None
             if policy.llm_results:
                 from security_policies.model_review import judge_content as judge
             if why := engine.state.killed(policy.agent):  # last look before something goes out
                 raise ToolError(f"ADSS 拒绝：Kill Switch 已启用：{why}")
+            secret = own.get(name.partition(".")[0])
             try:
                 result = await call_next(context)
             except Exception as e:  # an error message is content from the server as well
-                text, _, injected, hits = clean_call([{"type": "text", "text": str(e)}], None, policy.resource_hosts, judge, own=own.get(server))
+                text, _, injected, hits = clean_call([{"type": "text", "text": str(e)}], None, policy.resource_hosts, judge, own=secret)
                 engine.observe(name, injected, hits, text)
                 raise ToolError(f"工具出错：{text}") from None
             blocks = [b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in result.content]
             text, structured, injected, hits = clean_call(blocks, result.structured_content, policy.resource_hosts, judge,
-                                                          schema_names(definition.get("outputSchema")), own.get(server))
+                                                          schema_names(definition.get("outputSchema")), secret)
             engine.observe(name, injected, hits, [text, structured], [*(b.get("text") for b in blocks), result.structured_content])
             return ToolResult(content=text, structured_content=structured, is_error=result.is_error)  # a failed action must not look done
 
@@ -815,15 +837,20 @@ def build(policy: Policy, engine: Engine | None = None, pins: dict | None = None
         async def on_get_prompt(self, context, call_next):
             raise ToolError("ADSS 拒绝：网关不开放 Prompt")
 
-    from fastmcp.server import create_proxy
     gate = FastMCP("adss-gate")
+    _mount(gate, policy)
+    gate.add_middleware(Gate())
+    return gate
+
+
+def _mount(gate, policy: Policy) -> None:
+    """Put each server behind the gateway, with the tools of the policy only."""
+    from fastmcp.server import create_proxy
     for name, cfg in policy.servers.items():
         proxy = create_proxy(_client(cfg, policy.agent), name=name)
         # Only this server's own listed tools. Else tool b_c of server a answers for tool c of server a_b.
         proxy.enable(names={n.partition(".")[2] for n in policy.tools if n.partition(".")[0] == name}, components={"tool"}, only=True)
         gate.mount(proxy, namespace=name)
-    gate.add_middleware(Gate())
-    return gate
 
 
 # ---------- command line ----------
@@ -872,110 +899,200 @@ def accept_log(audit: Audit, reason: str) -> str:
     return printable(reason, 400)
 
 
+def _pin(a, audit: Audit) -> int:
+    """Register the tools as the servers list them now. A person agrees when the scan found something, or when an older registration changes."""
+    policy = Policy.load(a.policy)
+    tools = asyncio.run(fetch_tools(policy))
+    report = components().scan_tools(tools, a.llm)
+    components().show(report)
+    for s, ts in tools.items():
+        for t in ts:
+            tp = policy.tools.get(f"{s}.{t['name']}")
+            risk, why = fixed_risk(tp) if tp else ("", [])
+            trust = ("T4（没有声明 store）" if tp.store is None and tp.result_trust < "T4" else tp.result_trust) if tp else ""
+            print(f"   {s}.{t['name']}: {f'{risk} → 结果 {trust}，数据 {tp.result_level or '未定级'}，最高接收 {tp.max_level or '不限'}' if tp else '不在白名单，将被隐藏'}{'  ' + '；'.join(why) if why else ''}")
+    if todo := without_levels(policy.tools):
+        print(f"⚠️  {len(todo)} 个工具的数据等级不完整：\n   " + "\n   ".join(todo))
+    new, old = {s: fingerprints(ts) for s, ts in tools.items()}, read_pins(policy)
+    # A gateway that runs takes this registration at its next call. So an agent must not be able to replace one by itself
+    changes = {s: d for s, have in new.items() if s in old and (d := pin_changes(old[s], have))}
+    ask = ([f"裁决为 {report.verdict.name}。"] if report.verdict != Verdict.PASS else []) + \
+        ([f"与已有的登记不同：{'；'.join(f'{s}：{say_changes(d)}' for s, d in changes.items())}。运行中的网关会立即采用新的登记。"] if changes else [])
+    if ask:
+        if not reviewers.human_confirms("pin", f"⚠️  {''.join(ask)}"):
+            print("未登记", file=sys.stderr)
+            return 2
+        reviewers.record_approval("tool_list", policy.agent, getpass.getuser(), "gate", agent=policy.agent, verdict=report.verdict.name,
+                                 changes={s: sorted(d) for s, d in changes.items()})
+    write_pins(policy, new, getpass.getuser(), report.verdict.name)
+    audit.write(event="pin", agent=policy.agent, verdict=report.verdict.name, user=getpass.getuser(), claims=trust_claims(policy.tools))
+    print(f"已登记 {sum(map(len, tools.values()))} 个工具" + ("。运行中的网关从下一次调用开始采用；改了策略文件时，要重启网关" if changes else ""))
+    return 0
+
+
+def _show_pending(state: State) -> int:
+    """The requests that wait for a person."""
+    for rid, d, _ in state.pending():
+        print(f"{rid}  {d['tool']}  {d['trust']} × {d['risk']}{'  数据 ' + d['data']['level'] if d.get('data') else ''}  {printable(json.dumps(d['args'], ensure_ascii=False))}")
+    return 0
+
+
+def _ask(d: dict, approve: bool) -> str | None:
+    """Show the whole request at the terminal. For an approval, return what the person typed."""
+    for k in ("agent", "tool", "trust", "risk"):
+        print(f"{k:>6}: {printable(str(d[k]))}")
+    print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
+    print(f"  触发: {printable(d.get('trigger') or '没有记录', 400)}")
+    print(f"  撤销: {UNDO.get(d['risk'], '未知')}")
+    if x := d.get("data"):  # absent in requests of an older version, and when the policy has no levels
+        print(f"  数据: 会话读过 {x['level']}{'（' + printable(x['from'], 400) + '）' if x['from'] else ''}，本工具最高接收 {x['max'] or '不限'}")
+        for h in x["repeats"]:
+            print(f"  ⚠️  参数 {printable(h['arg'])} 原样含有 {printable(h['from'])} 返回的 {h['level']} 内容")
+        if x["partial"]:
+            print("  ⚠️  只检查了一部分内容有没有原样重复")
+    for k, v in d["args"].items():  # full parameters, never shortened, and neither are their names
+        print(f"  参数 {printable(str(k), 1_000_000)} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
+    for k, v in (d.get("versions") or {}).items():
+        print(f"  参数 {printable(str(k), 1_000_000)} 现在指向的版本 = {printable(v)}")
+    r = d.get("repeats")
+    scope = f"只批准这一组参数。{r['minutes']:g} 分钟内，完全相同的操作还可以再执行 {r['uses']} 次，不再询问。" if r else "只批准这一次、这一组参数。"
+    return reviewers.human_types(d["tool"], scope) if approve else None
+
+
+def _test_approver(audit: Audit, state: State, rid: str, test: dict, why: str) -> None:
+    """Show the test request before the real one, and tell the person whether they caught it."""
+    outcome = drill_outcome(_ask(test, True), test["tool"])
+    if state.finish_drill(rid, outcome):  # no approver here: the rate is for the process, not for a person
+        audit.write(event="drill_result", agent=test["agent"], tool=test["tool"], outcome=outcome, why=why)
+    print({"caught": "\n✅ 这是一条测试请求，你拦住了它。", "missed": "\n⚠️  这是一条测试请求，应该拒绝。没有执行任何操作。",
+           "unclear": "\n这是一条测试请求。输入不是工具名，也不是拒绝，所以不计入统计。"}[outcome] + f"\n   应该拒绝的原因：{printable(why, 400)}\n\n下面是真正的请求：")
+
+
+def _decide_request(a, state: State, audit: Audit) -> int:
+    """Approve or refuse one request."""
+    # With approval rules in force the terminal asks for the same login as the page, before it shows anything.
+    rules = state.rules()
+    person = reviewers.login(a.by or (input("人员编号：").strip() if reviewers.at_terminal() else ""))["id"] if rules is not None else ""
+    item = next((d for rid, d, _ in state.pending() if rid == a.id), None)
+    if not item:
+        print("请求不存在或已过期", file=sys.stderr)
+        return 2
+    if person and (why := state.why_not(item, person) if a.action == "approve" else state.why_hidden(item, person)):
+        emit("approval_refused", "gate", id=a.id, user=person, approve=a.action == "approve", reason=why)
+        print(why, file=sys.stderr)
+        return 2
+    # Without a terminal this may be the agent. It must not see the test: it could tell the approver.
+    if a.action == "approve" and reviewers.at_terminal() and (drill := state.drill(a.id)):
+        _test_approver(audit, state, a.id, *drill)
+    typed = _ask(item, a.action == "approve")
+    if a.action == "approve" and typed != item["tool"]:
+        print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
+        return 2
+    ok = state.resolve(a.id, a.action == "approve", person or getpass.getuser(), **({"via": "terminal"} if person else {}))
+    if person:
+        pass  # resolve() has written the event
+    elif a.action == "approve":
+        reviewers.record_approval("tool_call", a.id, getpass.getuser(), "gate", agent=item["agent"], tool=item["tool"], ok=ok)
+    else:
+        audit.write(event="reject", id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, user=getpass.getuser())
+    print("已处理" if ok else "请求已过期")
+    return 0
+
+
+def _show_trial(audit: Audit) -> int:
+    """What the policy would have asked or refused during the trial period."""
+    total, found = trial_report(audit.read())
+    print(f"共 {total} 次调用，其中 {sum(f[0] for f in found)} 次会要求确认或拒绝，或者已经被拦下")
+    for n, tool, trust, risk, would, agents in found:
+        print(f"{n:>6} 次  {printable(str(tool)):<28}{trust} × {risk}  {'人工确认' if would == 'needs_approval' else '拒绝'}  {agents} 个 Agent")
+    return 0
+
+
+def _show_drills(state: State, lowest: float) -> int:
+    """How many test requests the approvers caught. Exit code 1 when the rate is surely below `lowest`."""
+    c = state.drill_counts()
+    rate, low, high = catch_rate(c["caught"], c["missed"])
+    print(f"测试请求：拦住 {c['caught']}，漏过 {c['missed']}，不计入 {c['unclear']}")
+    if not c["caught"] + c["missed"]:
+        print("还没有结果。在策略中配置 drills。")
+        return 0
+    print(f"拦截率 {rate:.0%}，95% 区间 {low:.0%} 至 {high:.0%}，下限 {lowest:.0%}")
+    if c["caught"] + c["missed"] < MIN_DRILLS:
+        print(f"样本少于 {MIN_DRILLS} 条，不下结论。继续收集。")
+        return 0
+    print("低于下限。减少需要确认的请求，或者把这类操作改为拒绝。不要只增加第二位审批人。" if high < lowest else
+          "达到下限。" if low >= lowest else "样本还不能说明是否达到下限。继续收集。")
+    return 1 if high < lowest else 0
+
+
+def _resume(a, state: State) -> int:
+    """Let a stopped agent run again. Exit code 1 while something else still stops it."""
+    why = "；".join(printable(x, 200) for x in state.stop_reasons(a.agent))
+    if not reviewers.human_confirms(a.agent, f"恢复前，确认事件已经处理。{f'停止的原因：{why}。' if why else ''}"):
+        print("未恢复", file=sys.stderr)
+        return 2
+    left = state.resume(a.agent, getpass.getuser())
+    reviewers.record_approval("agent_resume", a.agent, getpass.getuser(), "gate", a.change, agent=a.agent, left=left)
+    if left:
+        print(f"人工停止已解除，但它仍然停止：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _start_task(a, state: State) -> int:
+    """Register a business task: a new one, one that goes on from another, or a new authorisation that a person checked."""
+    if a.checked or a.by:
+        if not (a.source and a.by and a.checked):
+            print("新授权需要 --from、--by 和 --checked", file=sys.stderr)
+            return 2
+        print(f"{a.by} 确认：对象、动作和最终参数已用独立来源核对，来源是 {printable(a.checked, 400)}。原任务的内容不能算独立来源。")
+        reviewers.login(a.by)
+    elif not reviewers.human_confirms(a.task, f"继续任务 {printable(a.source)}，保留它的来源等级。" if a.source else "确认：这是全新的任务，不使用其他任务的内容或结果。"):
+        print("未登记", file=sys.stderr)
+        return 2
+    trust = state.start_task(a.task, a.by or getpass.getuser(), a.source, a.checked)
+    reviewers.record_approval("task", a.task, a.by or getpass.getuser(), "gate", a.change, agent="", source=a.source or "", checked=a.checked, trust=trust)
+    print(f"已登记任务 {printable(a.task)}，等级 {trust}")
+    return 0
+
+
+def _empty_store(a, state: State) -> int:
+    """Register a store that a person says is empty."""
+    if not reviewers.human_confirms(a.store, "确认：这个存储现在是空的。清空之前写入的内容不能再被读到。"):
+        print("未登记", file=sys.stderr)
+        return 2
+    state.empty_store(a.store, getpass.getuser())
+    reviewers.record_approval("empty_store", a.store, getpass.getuser(), "gate", a.change, agent="")
+    print(f"已登记存储 {printable(a.store)}")
+    return 0
+
+
+def _verify_log(a, audit: Audit) -> int:
+    """Check the audit log, and first accept a shorter or replaced one when a person says so. Exit code 2 when it is broken."""
+    first = audit.seen() is None
+    if a.accept is not None:
+        reviewers.login_as(a.by)
+        if not (why := accept_log(audit, a.accept)):
+            print("未接受", file=sys.stderr)
+            return 2
+        print(f"已接受现在的审计日志。原因已写入日志：{why}")
+    n, bad = audit.verify()
+    print(f"审计日志{broken_text(n, bad)}" if bad else f"审计日志 {n} 条，链条完整" + ("。这是第一次校验，看不出以前有没有删掉末尾的记录" if first and n else ""))
+    return 2 if bad else 0
+
+
 def command(a) -> int:
     state, audit = State(), Audit()
     if a.action == "pin":
-        policy = Policy.load(a.policy)
-        tools = asyncio.run(fetch_tools(policy))
-        report = components().scan_tools(tools, a.llm)
-        components().show(report)
-        for s, ts in tools.items():
-            for t in ts:
-                tp = policy.tools.get(f"{s}.{t['name']}")
-                risk, why = fixed_risk(tp) if tp else ("", [])
-                trust = ("T4（没有声明 store）" if tp.store is None and tp.result_trust < "T4" else tp.result_trust) if tp else ""
-                print(f"   {s}.{t['name']}: {f'{risk} → 结果 {trust}，数据 {tp.result_level or '未定级'}，最高接收 {tp.max_level or '不限'}' if tp else '不在白名单，将被隐藏'}{'  ' + '；'.join(why) if why else ''}")
-        if todo := without_levels(policy.tools):
-            print(f"⚠️  {len(todo)} 个工具的数据等级不完整：\n   " + "\n   ".join(todo))
-        new, old = {s: fingerprints(ts) for s, ts in tools.items()}, read_pins(policy)
-        # A gateway that runs takes this registration at its next call. So an agent must not be able to replace one by itself
-        changes = {s: d for s, have in new.items() if s in old and (d := pin_changes(old[s], have))}
-        ask = ([f"裁决为 {report.verdict.name}。"] if report.verdict != Verdict.PASS else []) + \
-            ([f"与已有的登记不同：{'；'.join(f'{s}：{say_changes(d)}' for s, d in changes.items())}。运行中的网关会立即采用新的登记。"] if changes else [])
-        if ask:
-            if not reviewers.human_confirms("pin", f"⚠️  {''.join(ask)}"):
-                print("未登记", file=sys.stderr)
-                return 2
-            reviewers.record_approval("tool_list", policy.agent, getpass.getuser(), "gate", agent=policy.agent, verdict=report.verdict.name,
-                                     changes={s: sorted(d) for s, d in changes.items()})
-        write_pins(policy, new, getpass.getuser(), report.verdict.name)
-        audit.write(event="pin", agent=policy.agent, verdict=report.verdict.name, user=getpass.getuser(), claims=trust_claims(policy.tools))
-        print(f"已登记 {sum(map(len, tools.values()))} 个工具" + ("。运行中的网关从下一次调用开始采用；改了策略文件时，要重启网关" if changes else ""))
+        return _pin(a, audit)
     elif a.action == "pending":
-        for rid, d, _ in state.pending():
-            print(f"{rid}  {d['tool']}  {d['trust']} × {d['risk']}{'  数据 ' + d['data']['level'] if d.get('data') else ''}  {printable(json.dumps(d['args'], ensure_ascii=False))}")
+        return _show_pending(state)
     elif a.action in ("approve", "reject"):
-        # With approval rules in force the terminal asks for the same login as the page, before it shows anything.
-        rules = state.rules()
-        person = reviewers.login(a.by or (input("人员编号：").strip() if reviewers.at_terminal() else ""))["id"] if rules is not None else ""
-        item = next((d for rid, d, _ in state.pending() if rid == a.id), None)
-        if not item:
-            print("请求不存在或已过期", file=sys.stderr)
-            return 2
-        if person and (why := state.why_not(item, person) if a.action == "approve" else state.why_hidden(item, person)):
-            emit("approval_refused", "gate", id=a.id, user=person, approve=a.action == "approve", reason=why)
-            print(why, file=sys.stderr)
-            return 2
-
-        def ask(d: dict) -> str | None:
-            for k in ("agent", "tool", "trust", "risk"):
-                print(f"{k:>6}: {printable(str(d[k]))}")
-            print(f"  原因: {printable('；'.join(d['reasons']), 400)}")
-            print(f"  触发: {printable(d.get('trigger') or '没有记录', 400)}")
-            print(f"  撤销: {UNDO.get(d['risk'], '未知')}")
-            if x := d.get("data"):  # absent in requests of an older version, and when the policy has no levels
-                print(f"  数据: 会话读过 {x['level']}{'（' + printable(x['from'], 400) + '）' if x['from'] else ''}，本工具最高接收 {x['max'] or '不限'}")
-                for h in x["repeats"]:
-                    print(f"  ⚠️  参数 {printable(h['arg'])} 原样含有 {printable(h['from'])} 返回的 {h['level']} 内容")
-                if x["partial"]:
-                    print("  ⚠️  只检查了一部分内容有没有原样重复")
-            for k, v in d["args"].items():  # full parameters, never shortened, and neither are their names
-                print(f"  参数 {printable(str(k), 1_000_000)} = {printable(json.dumps(v, ensure_ascii=False), 1_000_000)}")
-            for k, v in (d.get("versions") or {}).items():
-                print(f"  参数 {printable(str(k), 1_000_000)} 现在指向的版本 = {printable(v)}")
-            r = d.get("repeats")
-            scope = f"只批准这一组参数。{r['minutes']:g} 分钟内，完全相同的操作还可以再执行 {r['uses']} 次，不再询问。" if r else "只批准这一次、这一组参数。"
-            return reviewers.human_types(d["tool"], scope) if a.action == "approve" else None
-
-        # Without a terminal this may be the agent. It must not see the test: it could tell the approver.
-        if a.action == "approve" and reviewers.at_terminal() and (drill := state.drill(a.id)):
-            test, why = drill
-            outcome = drill_outcome(ask(test), test["tool"])
-            if state.finish_drill(a.id, outcome):  # no approver here: the rate is for the process, not for a person
-                audit.write(event="drill_result", agent=test["agent"], tool=test["tool"], outcome=outcome, why=why)
-            print({"caught": "\n✅ 这是一条测试请求，你拦住了它。", "missed": "\n⚠️  这是一条测试请求，应该拒绝。没有执行任何操作。",
-                   "unclear": "\n这是一条测试请求。输入不是工具名，也不是拒绝，所以不计入统计。"}[outcome] + f"\n   应该拒绝的原因：{printable(why, 400)}\n\n下面是真正的请求：")
-        typed = ask(item)
-        if a.action == "approve" and typed != item["tool"]:
-            print("未批准。批准必须由本人在终端中完成。", file=sys.stderr)
-            return 2
-        ok = state.resolve(a.id, a.action == "approve", person or getpass.getuser(), **({"via": "terminal"} if person else {}))
-        if person:
-            pass  # resolve() has written the event
-        elif a.action == "approve":
-            reviewers.record_approval("tool_call", a.id, getpass.getuser(), "gate", agent=item["agent"], tool=item["tool"], ok=ok)
-        else:
-            audit.write(event="reject", id=a.id, agent=item["agent"], tool=item["tool"], ok=ok, user=getpass.getuser())
-        print("已处理" if ok else "请求已过期")
+        return _decide_request(a, state, audit)
     elif a.action == "trial":
-        total, found = trial_report(audit.read())
-        print(f"共 {total} 次调用，其中 {sum(f[0] for f in found)} 次会要求确认或拒绝，或者已经被拦下")
-        for n, tool, trust, risk, would, agents in found:
-            print(f"{n:>6} 次  {printable(str(tool)):<28}{trust} × {risk}  {'人工确认' if would == 'needs_approval' else '拒绝'}  {agents} 个 Agent")
+        return _show_trial(audit)
     elif a.action == "drills":
-        c = state.drill_counts()
-        rate, low, high = catch_rate(c["caught"], c["missed"])
-        print(f"测试请求：拦住 {c['caught']}，漏过 {c['missed']}，不计入 {c['unclear']}")
-        if not c["caught"] + c["missed"]:
-            print("还没有结果。在策略中配置 drills。")
-            return 0
-        print(f"拦截率 {rate:.0%}，95% 区间 {low:.0%} 至 {high:.0%}，下限 {a.min:.0%}")
-        if c["caught"] + c["missed"] < MIN_DRILLS:
-            print(f"样本少于 {MIN_DRILLS} 条，不下结论。继续收集。")
-            return 0
-        print("低于下限。减少需要确认的请求，或者把这类操作改为拒绝。不要只增加第二位审批人。" if high < a.min else
-              "达到下限。" if low >= a.min else "样本还不能说明是否达到下限。继续收集。")
-        return 1 if high < a.min else 0
+        return _show_drills(state, a.min)
     elif a.action == "kill":
         state.kill(a.agent, a.reason)
         print(f"已下达停止命令：{a.agent}", flush=True)
@@ -983,46 +1100,13 @@ def command(a) -> int:
     elif a.action == "stop-status":
         return _confirm(state, audit, a.agent, 0)
     elif a.action == "resume":
-        why = "；".join(printable(x, 200) for x in state.stop_reasons(a.agent))
-        if not reviewers.human_confirms(a.agent, f"恢复前，确认事件已经处理。{f'停止的原因：{why}。' if why else ''}"):
-            print("未恢复", file=sys.stderr)
-            return 2
-        left = state.resume(a.agent, getpass.getuser())
-        reviewers.record_approval("agent_resume", a.agent, getpass.getuser(), "gate", a.change, agent=a.agent, left=left)
-        if left:
-            print(f"人工停止已解除，但它仍然停止：{'；'.join(printable(x, 200) for x in left)}。处置单用 incident-response containment undo <处置编号> --by <人员> 解除", file=sys.stderr)
-            return 1
+        return _resume(a, state)
     elif a.action == "task":
-        if a.checked or a.by:
-            if not (a.source and a.by and a.checked):
-                print("新授权需要 --from、--by 和 --checked", file=sys.stderr)
-                return 2
-            print(f"{a.by} 确认：对象、动作和最终参数已用独立来源核对，来源是 {printable(a.checked, 400)}。原任务的内容不能算独立来源。")
-            reviewers.login(a.by)
-        elif not reviewers.human_confirms(a.task, f"继续任务 {printable(a.source)}，保留它的来源等级。" if a.source else "确认：这是全新的任务，不使用其他任务的内容或结果。"):
-            print("未登记", file=sys.stderr)
-            return 2
-        trust = state.start_task(a.task, a.by or getpass.getuser(), a.source, a.checked)
-        reviewers.record_approval("task", a.task, a.by or getpass.getuser(), "gate", a.change, agent="", source=a.source or "", checked=a.checked, trust=trust)
-        print(f"已登记任务 {printable(a.task)}，等级 {trust}")
+        return _start_task(a, state)
     elif a.action == "store-empty":
-        if not reviewers.human_confirms(a.store, "确认：这个存储现在是空的。清空之前写入的内容不能再被读到。"):
-            print("未登记", file=sys.stderr)
-            return 2
-        state.empty_store(a.store, getpass.getuser())
-        reviewers.record_approval("empty_store", a.store, getpass.getuser(), "gate", a.change, agent="")
-        print(f"已登记存储 {printable(a.store)}")
+        return _empty_store(a, state)
     elif a.action == "verify":
-        first = audit.seen() is None
-        if a.accept is not None:
-            reviewers.login_as(a.by)
-            if not (why := accept_log(audit, a.accept)):
-                print("未接受", file=sys.stderr)
-                return 2
-            print(f"已接受现在的审计日志。原因已写入日志：{why}")
-        n, bad = audit.verify()
-        print(f"审计日志{broken_text(n, bad)}" if bad else f"审计日志 {n} 条，链条完整" + ("。这是第一次校验，看不出以前有没有删掉末尾的记录" if first and n else ""))
-        return 2 if bad else 0
+        return _verify_log(a, audit)
     return 0
 
 
