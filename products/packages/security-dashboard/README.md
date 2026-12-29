@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `security-dashboard` | 本地只读控制台 | [公共入口](../../../handbook/content/capabilities/P00-overview.md#37-公共入口) |
+| `security-dashboard` | 本地只读控制台 | [公共入口](../../../handbook/content/products/P00-overview.md#37-公共入口) |
 
 ## 单独安装
 

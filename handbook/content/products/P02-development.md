@@ -1,6 +1,6 @@
 # P02 产研流程产品
 
-> 适用范围：本章介绍 K24、K25、K23、K20，共 4 个产品。
+> 适用范围：本章介绍 K24、K25、K23、K20，共 4 个组件。
 > 责任角色：研发效能团队（主责）；产品经理、应用安全、测试（协同）
 > 关联章节：[05 AI 辅助研发](../solution/scenarios/05-ai-assisted-development.md)、[12 AI 输出安全](../solution/security-domains/12-ai-output-security.md)、[14 AI 辅助安全审计](../solution/security-domains/14-ai-assisted-security-audit.md)、[20 产研全流程安全](../solution/lifecycle/20-product-lifecycle.md)、[P00 产品总览](P00-overview.md)
 
@@ -50,7 +50,7 @@ flowchart TB
 
 ## 3. 产品介绍
 
-命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
+命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个组件都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
 
 ### <a id="k24"></a>K24 需求与设计安全评审
 

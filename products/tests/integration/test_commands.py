@@ -35,7 +35,7 @@ from tool_testing.commands import PROGRAMS, full_names, parser as parser_of, sub
 from tool_testing.places import TOOLS
 
 ROOT = TOOLS.parent
-P00 = ROOT / "handbook/content/capabilities/P00-overview.md"
+P00 = ROOT / "handbook/content/products/P00-overview.md"
 VALUE = "1"  # stands for <…>, and is a valid text, path and number
 
 

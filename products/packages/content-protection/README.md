@@ -7,12 +7,12 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `content-protection guard` | 输入输出护栏 | [内容护栏与违规意图识别（K08）](../../../handbook/content/capabilities/P04-runtime.md#k08) |
-| `content-protection content-policy` | 内容策略：系统提示泄露、内容类别、链接 | [内容护栏与违规意图识别（K08）](../../../handbook/content/capabilities/P04-runtime.md#k08) |
-| `content-protection gateway-guardrails` | 用 LiteLLM、agentgateway、Portkey、Higress 自己的格式提供护栏 | [内容护栏与违规意图识别（K08）](../../../handbook/content/capabilities/P04-runtime.md#k08) |
-| `content-protection intent` | 意图识别和公司规范 | [内容护栏与违规意图识别（K08）](../../../handbook/content/capabilities/P04-runtime.md#k08) |
-| `content-protection retrieval` | RAG 安全层 | [RAG 访问安全层（K09）](../../../handbook/content/capabilities/P04-runtime.md#k09) |
-| `content-protection sensitive-data` | 敏感数据识别、代码指纹和测试数据脱敏 | [敏感数据识别与 DLP（K10）](../../../handbook/content/capabilities/P04-runtime.md#k10) |
+| `content-protection guard` | 输入输出护栏 | [内容护栏与违规意图识别（K08）](../../../handbook/content/products/P04-runtime.md#k08) |
+| `content-protection content-policy` | 内容策略：系统提示泄露、内容类别、链接 | [内容护栏与违规意图识别（K08）](../../../handbook/content/products/P04-runtime.md#k08) |
+| `content-protection gateway-guardrails` | 用 LiteLLM、agentgateway、Portkey、Higress 自己的格式提供护栏 | [内容护栏与违规意图识别（K08）](../../../handbook/content/products/P04-runtime.md#k08) |
+| `content-protection intent` | 意图识别和公司规范 | [内容护栏与违规意图识别（K08）](../../../handbook/content/products/P04-runtime.md#k08) |
+| `content-protection retrieval` | RAG 安全层 | [RAG 访问安全层（K09）](../../../handbook/content/products/P04-runtime.md#k09) |
+| `content-protection sensitive-data` | 敏感数据识别、代码指纹和测试数据脱敏 | [敏感数据识别与 DLP（K10）](../../../handbook/content/products/P04-runtime.md#k10) |
 
 ## 单独安装
 

@@ -1,6 +1,6 @@
 # P03 供应链产品
 
-> 适用范围：本章介绍 K03、K04、K28、K05，共 4 个产品。
+> 适用范围：本章介绍 K03、K04、K28、K05，共 4 个组件。
 > 责任角色：AI 平台团队（主责）；应用安全、研发效能（协同）
 > 关联章节：[09 模型安全](../solution/security-domains/09-model-security.md)、[11 AI 供应链](../solution/security-domains/11-ai-supply-chain.md)、[21 云端研发、部署与外部 AI](../solution/lifecycle/21-cloud-deployment-external-ai.md)、[P00 产品总览](P00-overview.md)
 
@@ -52,7 +52,7 @@ flowchart TB
 
 ## 3. 产品介绍
 
-命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
+命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个组件都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
 
 ### <a id="k03"></a>K03 AI 组件准入扫描器
 

@@ -1,6 +1,6 @@
 # P04 运行时产品
 
-> 适用范围：本章介绍 K06、K07、K08、K09、K10、K11、K12、K14、K15，共 9 个产品。
+> 适用范围：本章介绍 K06、K07、K08、K09、K10、K11、K12、K14、K15，共 9 个组件。
 > 责任角色：AI 平台团队（主责）；身份团队、数据安全、基础设施（协同）
 > 关联章节：[06 AI 应用与 RAG](../solution/scenarios/06-ai-applications-rag.md)、[07 Agent 与自动化](../solution/scenarios/07-agent-automation.md)、[09 模型安全](../solution/security-domains/09-model-security.md)、[10 数据安全与隐私](../solution/security-domains/10-data-security-privacy.md)、[12 AI 输出安全](../solution/security-domains/12-ai-output-security.md)、[13 身份、权限与密钥](../solution/security-domains/13-identity-access-secrets.md)、[21 云端研发、部署与外部 AI](../solution/lifecycle/21-cloud-deployment-external-ai.md)、[P00 产品总览](P00-overview.md)
 
@@ -61,7 +61,7 @@ flowchart TB
 
 ## 3. 产品介绍
 
-命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个产品都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
+命令在仓库的 `products/` 目录运行。尖括号中的内容由使用者替换。每个组件都是演示级别的 MVP，生产使用前先看"局限"。"局限"说明这个 MVP 做不到什么；"引入的风险"和"实现难点"适用于这一类产品，也包括采购的产品。
 
 ### <a id="k06"></a>K06 模型调用网关
 

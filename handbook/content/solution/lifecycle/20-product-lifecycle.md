@@ -3,7 +3,7 @@
 > 适用范围：本章适用于产品和研发的全部阶段：需求、设计、原型、编码、评审、测试、构建、发布、运维和下线。它同时覆盖两件事：产研人员用 AI 工作，以及产研团队开发带 AI 的产品。
 > 责任角色：产研负责人（主责）；产品、设计、研发、测试、运维、应用安全（协同）
 > 控制前缀：PDL
-> 关联章节：[22 AI 赋能安全](../ai-for-security/22-ai-for-security.md)、[05 AI 辅助研发](../scenarios/05-ai-assisted-development.md)、[06 AI 应用与 RAG](../scenarios/06-ai-applications-rag.md)、[07 Agent 与自动化](../scenarios/07-agent-automation.md)、[12 AI 输出安全](../security-domains/12-ai-output-security.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[P02 产研流程产品](../../capabilities/P02-development.md)
+> 关联章节：[22 AI 赋能安全](../ai-for-security/22-ai-for-security.md)、[05 AI 辅助研发](../scenarios/05-ai-assisted-development.md)、[06 AI 应用与 RAG](../scenarios/06-ai-applications-rag.md)、[07 Agent 与自动化](../scenarios/07-agent-automation.md)、[12 AI 输出安全](../security-domains/12-ai-output-security.md)、[21 云端研发、部署与外部 AI](21-cloud-deployment-external-ai.md)、[P02 产研流程产品](../../products/P02-development.md)
 > 交互工具：[信任 × 风险决策矩阵](../../../interactive/trust-risk-matrix.html)、[使用场景定级与控制选取](../../../interactive/scenario-scoping.html)
 
 ## 1. 概述
@@ -143,15 +143,15 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K23 AI 变更安全闸门](../../capabilities/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | PDL-09、PDL-10、PDL-11、PDL-13 |
-| [K24 需求与设计安全评审](../../capabilities/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | PDL-02、PDL-04、PDL-05 |
-| [K07 Agent 工具策略网关](../../capabilities/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | PDL-08、PDL-21 |
-| [K10 敏感数据识别与 DLP](../../capabilities/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | PDL-02、PDL-15 |
-| [K25 原型与生成应用检查](../../capabilities/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-07 | PDL-06 |
-| [K32 云端研发环境检查](../../capabilities/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | PDL-17、PDL-19 |
-| [K01 AI 资产与准入平台](../../capabilities/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | PDL-01 |
-| [K05 红队与评估流水线](../../capabilities/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | PDL-16 |
-| [K20 AI 代码审计工作台](../../capabilities/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | PDL-14 |
+| [K23 AI 变更安全闸门](../../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | PDL-09、PDL-10、PDL-11、PDL-13 |
+| [K24 需求与设计安全评审](../../products/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | PDL-02、PDL-04、PDL-05 |
+| [K07 Agent 工具策略网关](../../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | PDL-08、PDL-21 |
+| [K10 敏感数据识别与 DLP](../../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | PDL-02、PDL-15 |
+| [K25 原型与生成应用检查](../../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-07 | PDL-06 |
+| [K32 云端研发环境检查](../../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | PDL-17、PDL-19 |
+| [K01 AI 资产与准入平台](../../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | PDL-01 |
+| [K05 红队与评估流水线](../../products/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | PDL-16 |
+| [K20 AI 代码审计工作台](../../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | PDL-14 |
 
 MVP 没有覆盖的控制：PDL-03、PDL-18、PDL-20、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
 
@@ -196,7 +196,7 @@ flowchart TB
 
 读图要点：
 
-- 每条横带是一段工作，绿色节点是出口检查。K 编号对应的产品见 [P00 产品总览](../../capabilities/P00-overview.md)。
+- 每条横带是一段工作，绿色节点是出口检查。K 编号对应的产品见 [P00 产品总览](../../products/P00-overview.md)。
 - 层间传递的不只是产物，还有证据：定级、批准人、评估结果和组件清单。下一层用证据判断，不重新猜测。
 - 发现问题时回到产生问题的阶段修改。例如部署检查发现 T4 输入直连退款接口时，回到设计评审。
 - 局限：自动检查只能发现已知的模式。业务逻辑是否正确仍由人判断。
@@ -223,7 +223,7 @@ flowchart TB
 
 ### 6.3 流水线配置示例
 
-以下为**示例**。命令来自 ADSS 产品，见 [P02](../../capabilities/P02-development.md) 和 [P05](../../capabilities/P05-posture.md)。
+以下为**示例**。命令来自 ADSS 产品，见 [P02](../../products/P02-development.md) 和 [P05](../../products/P05-posture.md)。
 
 ```yaml
 # 示例：合并前检查。本任务只读，不含任何密钥

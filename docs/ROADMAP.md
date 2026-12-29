@@ -1,10 +1,10 @@
-# ADSS 待办与文档处置
+# ADSS 待办
 
-## 放置决定
+## 怎样维护
 
-待办只写在本文件，而且只写没有做完的部分。做完一项就删除一行，做过什么从 Git 和产品小节（P01–P06）查。`docs/research/` 只放研究资料。
+待办只写在本文件，而且只写没有做完的部分。做完一项就删除一行，做过什么从 Git 和组件小节（P01–P06）查。`docs/research/` 只放研究资料。
 
-2026-12-29 逐项核对过代码。"已有"是代码中找到的部分，"还缺"是要做的部分。已有不等于在真实环境验证过，验证情况见产品小节。
+2026-12-29 逐项核对过代码。"已有"是代码中找到的部分，"还缺"是要做的部分。已有不等于在真实环境验证过，验证情况见组件小节。
 
 ## 待办
 
@@ -24,22 +24,3 @@
 | P1 | 中文敏感数据 | 有固定格式的字段 | 姓名、地址和金额的规则（2026-12-29 实测：两段样例都判为 L1） |
 | P1 | Agent 式攻击的检测 | 诱饵的发放和告警（`intrusion-decoys`） | 检测用例和处置剧本 |
 | P2 | 多副本和写操作 | — | 多副本状态库；写操作的预演和幂等参数 |
-
-## 历史文档处置清单
-
-以下文件内容已被新的持续维护文档或 2026-12-26/27 快照覆盖，建议下次确认后删除；本次不删除，因为它们不是本次创建，且删除会改变研究追溯链：
-
-- `docs/research/findings-2026-12-08.md`
-- `docs/research/risk-points.md`
-- `docs/research/app-secrets.md`
-- `docs/research/product-risks.md`
-- `docs/research/notes-cloud-and-external-agents.md`
-- `docs/research/notes-gateway-and-accounts.md`
-- `docs/research/notes-ai-for-security.md`
-- `docs/research/notes-products-code.md`
-- `docs/research/notes-products-data.md`
-- `docs/research/notes-products-domains.md`
-- `docs/research/notes-products-pentest.md`
-- `docs/research/notes-products-soc.md`
-
-不列入删除：`artexpot-2026-12-27.md`、`scenario-coverage.md`、`scenario-gaps-2026-12-25.md`，因为仍有当前页面引用或交接要求保留。真正删除时必须同步 `docs/research/README.md`、`handbook/site/checks/check.mjs` 的 `NOT_HERE` 和 `handbook/site/checks/check.selftest.mjs`。

@@ -149,18 +149,18 @@ AI 系统给身份管理带来三个新问题：
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K11 密钥管理与密钥扫描](../../capabilities/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | IAM-22 | IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21 |
-| [K12 非人类身份与短期凭证](../../capabilities/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | IAM-01、IAM-03、IAM-05、IAM-06、IAM-07、IAM-08、IAM-12、IAM-13、IAM-14、IAM-23 |
-| [K15 出站控制与终端检测](../../capabilities/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | IAM-06、IAM-09、IAM-12 |
-| [K06 模型调用网关](../../capabilities/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | IAM-04、IAM-17 |
-| [K07 Agent 工具策略网关](../../capabilities/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | IAM-06、IAM-08 |
-| [K17 Agent 事件止损编排](../../capabilities/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | IAM-14、IAM-15 |
-| [K09 RAG 访问安全层](../../capabilities/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | — | IAM-09 |
-| [K16 AI 遥测与 SIEM 检测](../../capabilities/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | IAM-22 |
-| [K22 高风险操作带外核验](../../capabilities/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | — | IAM-08 |
-| [K25 原型与生成应用检查](../../capabilities/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | IAM-17 |
-| [K26 AI 部署与行为基线检查](../../capabilities/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | IAM-18 |
-| [K31 Agent 运行环境体检](../../capabilities/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | — | IAM-18 |
+| [K11 密钥管理与密钥扫描](../../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | IAM-22 | IAM-04、IAM-09、IAM-10、IAM-11、IAM-15、IAM-16、IAM-17、IAM-18、IAM-19、IAM-20、IAM-21 |
+| [K12 非人类身份与短期凭证](../../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | IAM-01、IAM-03、IAM-05、IAM-06、IAM-07、IAM-08、IAM-12、IAM-13、IAM-14、IAM-23 |
+| [K15 出站控制与终端检测](../../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | IAM-06、IAM-09、IAM-12 |
+| [K06 模型调用网关](../../products/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | IAM-04、IAM-17 |
+| [K07 Agent 工具策略网关](../../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | IAM-06、IAM-08 |
+| [K17 Agent 事件止损编排](../../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | IAM-14、IAM-15 |
+| [K09 RAG 访问安全层](../../products/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | — | IAM-09 |
+| [K16 AI 遥测与 SIEM 检测](../../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | IAM-22 |
+| [K22 高风险操作带外核验](../../products/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | — | IAM-08 |
+| [K25 原型与生成应用检查](../../products/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | — | IAM-17 |
+| [K26 AI 部署与行为基线检查](../../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | IAM-18 |
+| [K31 Agent 运行环境体检](../../products/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | — | IAM-18 |
 
 MVP 没有覆盖的控制：IAM-02。它们靠制度、流程、合同或其他系统落实。
 
@@ -310,7 +310,7 @@ flowchart LR
 | 发版平台 | 发布到生产环境 | R3 | 员工本人确认这一次调用；另一个人批准临时权限（IAM-07、IAM-08） |
 | 数据分析平台 | 查询报表 | R1 | 只对业务和财务角色可见；按员工本人的数据权限查询；结果中的 L3、L4 数据脱敏，见 [10 数据安全与隐私](10-data-security-privacy.md) |
 
-落实的产品：[K07 Agent 工具策略网关](../../capabilities/P04-runtime.md#k07) 的多人网关（`tool-gateway shared-mcp`）和 [K12 非人类身份与短期凭证](../../capabilities/P04-runtime.md#k12)。示例目录见 `products/examples/shared-mcp-gateway.yaml`。
+落实的产品：[K07 Agent 工具策略网关](../../products/P04-runtime.md#k07) 的多人网关（`tool-gateway shared-mcp`）和 [K12 非人类身份与短期凭证](../../products/P04-runtime.md#k12)。示例目录见 `products/examples/shared-mcp-gateway.yaml`。
 
 ## 6. 实施要点
 
@@ -400,16 +400,16 @@ lifecycle:
 
 ### 6.6 提供商能力参考
 
-截至 2026 年 12 月公开资料。能力变化快，使用前核对官方文档。来源见仓库 `docs/research/app-secrets.md`。
+截至 2026 年 12 月公开资料。能力变化快，使用前核对官方文档。
 
 | 提供商 | 免密钥或短期凭证 | 限制密钥 | 注意 |
 |---|---|---|---|
-| OpenAI | 工作负载身份联合；实时接口的临时密钥，默认 10 分钟 | 接口权限、地址白名单、项目或密钥级硬上限 | 服务账号密钥默认可读写整个项目，创建后要收紧 |
-| Anthropic | 工作负载身份联合，默认 1 小时 | 到期时间、工作区消费上限；组织级地址白名单（Beta） | 遗留的 `ANTHROPIC_API_KEY` 会覆盖联合身份 |
-| AWS Bedrock | IAM 角色；短期密钥 ≤ 12 小时 | IAM 条件 | 长期密钥只用于试验，用策略禁止 |
-| Azure OpenAI | 托管身份 | 关闭本地密钥认证 | 关闭后旧密钥可能还有效数小时，要实测 |
-| Google Gemini | Live 接口的临时令牌 | 接口、应用和地址限制 | 在旧项目中启用 Gemini，曾使已有的公开密钥获得模型权限 |
-| 阿里云百炼 | 临时密钥 ≤ 30 分钟 | 地址白名单、模型范围、预算 | 临时密钥继承父密钥的全部权限，不能提前吊销；预算停用有延迟 |
+| OpenAI | [工作负载身份联合](https://developers.openai.com/api/docs/guides/workload-identity-federation.md)；实时接口的临时密钥，默认 10 分钟 | [接口权限](https://help.openai.com/en/articles/8867743-assign-api-key-permissions)、[地址白名单](https://developers.openai.com/api/docs/guides/ip-allowlist.md)、项目或密钥级[硬上限](https://developers.openai.com/api/docs/guides/spend-limits.md) | [服务账号](https://developers.openai.com/api/docs/guides/api-keys)密钥默认可读写整个项目，创建后要收紧 |
+| Anthropic | [工作负载身份联合](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation)，默认 1 小时 | [到期时间](https://platform.claude.com/docs/en/manage-claude/api-keys)、[工作区消费上限](https://platform.claude.com/docs/en/manage-claude/workspaces)；[组织级地址白名单](https://platform.claude.com/docs/en/manage-claude/ip-allowlist)（Beta） | 遗留的 `ANTHROPIC_API_KEY` 会覆盖联合身份 |
+| AWS Bedrock | IAM 角色；[短期密钥](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html) ≤ 12 小时 | IAM 条件 | 长期密钥只用于试验，用策略禁止 |
+| Azure OpenAI | [托管身份](https://learn.microsoft.com/en-us/azure/developer/ai/keyless-connections) | [关闭本地密钥认证](https://learn.microsoft.com/en-us/azure/ai-services/disable-local-auth) | 关闭后旧密钥可能还有效数小时，要实测 |
+| Google Gemini | Live 接口的临时令牌 | [接口、应用和地址限制](https://aistudio.google.com/docs/api-key) | 在旧项目中启用 Gemini，曾使[已有的公开密钥获得模型权限](https://trufflesecurity.com/blog/google-api-keys-werent-secrets-but-then-gemini-changed-the-rules) |
+| 阿里云百炼 | [临时密钥](https://help.aliyun.com/zh/model-studio/generate-temporary-api-key) ≤ 30 分钟 | [地址白名单、模型范围、预算](https://help.aliyun.com/en/model-studio/api-key-leak-prevention) | 临时密钥继承父密钥的全部权限，不能提前吊销；预算停用有延迟 |
 | 火山方舟 | 临时密钥，绑定接入点，≤ 1 小时 | 没有核实长期密钥的限制 | — |
 | DeepSeek | 没有找到官方说明 | 没有找到按密钥限制的官方说明 | 用独立账号、小额余额和网关补偿 |
 

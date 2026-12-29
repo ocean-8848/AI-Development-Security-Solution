@@ -1,9 +1,10 @@
 // Proves that check.mjs and build.mjs fail when they should: puts one mistake at a time into a copy of the repository and reads the result.
 // Usage: node handbook/site/checks/check.selftest.mjs [text in the name of a case]   Exit code 1 when a mistake is not found, or when correct content is refused.
+// The cases run in several processes, each with a copy of its own. SELFTEST_WORKERS=1 runs them one after another.
 // The copy holds what a commit of the working tree would hold, so uncommitted changes are tested too. It is in the temporary folder of the system and is deleted at the end.
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, cpSync, realpathSync, symlinkSync, lstatSync, readlinkSync, existsSync, readdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { fork, spawnSync } from 'node:child_process';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -30,7 +31,7 @@ const drop = f => rmSync(at(f));
 const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsWith(start)); if (l.length !== 1) throw new Error(`${f} 中应该有一行以 ${start} 开头，实际有 ${l.length} 行`); return l[0] + '\n'; };
 const build = () => { rmSync(join(REPO, 'handbook/dist'), { recursive: true, force: true }); return run(process.execPath, ['handbook/site/build/build.mjs']); };
 
-const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/capabilities/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'products/packages/content-protection/src/content_protection/content_guard.py', TR = 'products/README.md', PACKAGE = 'products/packages/content-labeling/src/content_labeling/', PYPROJECT = 'products/packages/content-labeling/pyproject.toml', ALL = 'products/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `products/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
+const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/products/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'products/packages/content-protection/src/content_protection/content_guard.py', TR = 'products/README.md', PACKAGE = 'products/packages/content-labeling/src/content_labeling/', PYPROJECT = 'products/packages/content-labeling/pyproject.toml', ALL = 'products/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `products/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
 const LABEL_PAGE = 'products/packages/content-labeling/README.md';
 const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
@@ -38,7 +39,7 @@ const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests
 const intoMap = s => swap(MAP, tests(), tests() + s);
 const belowMap = s => swap(MAP, '\n修改后运行 [CLAUDE.md]', `${s}\n修改后运行 [CLAUDE.md]`);  // in the same section, behind the table
 
-const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/capabilities/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'products/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
+const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/products/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'products/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/content/templates/T01-ai-system-intake-review.md', T02 = 'handbook/content/templates/T02-ai-incident-runbook.md', T03 = 'handbook/content/templates/T03-ai-vendor-security-questionnaire.md';
 const MATURITY = LAB + 'maturity-assessment.html';
 const C07 = 'handbook/content/solution/scenarios/07-agent-automation.md', C12 = 'handbook/content/solution/security-domains/12-ai-output-security.md';
@@ -47,7 +48,7 @@ const OLD_LIMIT = () => { swap(MATRIX, 'var risk = limit ? 3 : r;', 'var risk = 
 const C11 = 'handbook/content/solution/security-domains/11-ai-supply-chain.md', RADAR = 'handbook/data/radar/items.json', DESIGN = CODE('development_review/design_review.py'), WORDING = { env: { CHECK_CODE_WORDING: '1' }, raw: true };
 const everyPage = (re, to) => { for (const f of git('ls-files', '-z', '--', '*.md').split('\0').filter(f => /^(README\.md|products\/README\.md|handbook\/)/.test(f))) writeFileSync(at(f), text(f).replace(re, to)); };
 const C06 = 'handbook/content/solution/scenarios/06-ai-applications-rag.md', C08 = 'handbook/content/solution/scenarios/08-ai-business-decisions.md', C17 = 'handbook/content/solution/delivery/17-audit-checklist-maturity.md';
-const P01 = 'handbook/content/capabilities/P01-governance-people.md', GUARDS = 'products/tests/claims.json', SAME_LEVEL = 'products/tests/scoping_samples.json';
+const P01 = 'handbook/content/products/P01-governance-people.md', GUARDS = 'products/tests/claims.json', SAME_LEVEL = 'products/tests/scoping_samples.json';
 const DEFINE = id => `\n**${id}**（必须）做一件事。理由：样例。证据：样例。\n`;
 // Replace inside the only line that starts with `start`
 const edit = (f, start, a, b) => { const l = line(f, start); if (!l.includes(a)) throw new Error(`${f} 的 ${start} 一行中没有：${a}`); swap(f, l, l.replace(a, () => b)); };
@@ -70,7 +71,7 @@ const CASES = [
   ['02 个人的全局忽略文件不影响结果', () => { writeFileSync(join(TOP, 'ignore'), 'fleet.json\n'); writeFileSync(PERSONAL, `[core]\n\texcludesFile = ${join(TOP, 'ignore')}\n`); }, null],
 
   ['03 两个第 01 章', () => put('handbook/content/solution/governance/01-zzz.md', '# 01 备用方案\n'), /编号 01 有两个文件/, { build: /编号重复/ }],
-  ['03 两个 P03', () => put('handbook/content/capabilities/P03-zzz.md', '# P03 备用\n'), /编号 P03 有两个文件/, { build: /编号重复/ }],
+  ['03 两个 P03', () => put('handbook/content/products/P03-zzz.md', '# P03 备用\n'), /编号 P03 有两个文件/, { build: /编号重复/ }],
   ['03 两个 T04', () => put('handbook/content/templates/T04-zzz.md', '# T04 备用\n'), /编号 T04 有两个文件/, { build: /编号重复/ }],
   ['03 两个 I01', () => put('handbook/content/industries/I01-zzz.md', '# I01 备用\n'), /编号 I01 有两个文件/, { build: /编号重复/ }],
   ['03 没有编号的章节', () => put('handbook/content/solution/extra.md', '# 备用\n'), /没有以章节的编号开头/],
@@ -99,7 +100,7 @@ const CASES = [
   ['05 不存在的 ./ 路径', () => add(HOME, '\n`./docs/WRONG.md`\n'), /handbook\/README\.md 写了不存在的路径 \.\/docs\/WRONG\.md/],
   ['05 从根目录算才存在的 ./ 路径', () => add(HOME, '\n`./handbook/README.md`\n'), /handbook\/README\.md 写了不存在的路径 \.\/handbook\/README\.md/],
   ['05 正确的 ./ 和 ../ 路径', () => add(HOME, '\n`./docs/WRITING-GUIDE.md` `../products/README.md` `../docs/`\n'), null],
-  ['05 没有用到的例外', () => swap('docs/research/notes-products-pentest.md', '`docs/safety.md`', '那个文件'), /路径例外没有用到/],
+  ['05 没有用到的例外', () => swap('docs/research/notes-company-alibaba.md', 'docs/guides/scan-detection.md', '那个文件'), /路径例外没有用到/],
 
   ['06 两篇文档只互相引用', () => { put('docs/a.md', '[B](b.md)\n'); put('docs/b.md', '[A](a.md)\n'); }, /没有写 docs\/a\.md[\s\S]*没有写 docs\/b\.md/],
   ['06 调研目录中只互相引用', () => { put('docs/research/a.md', '[B](b.md)\n'); put('docs/research/b.md', '[A](a.md)\n'); }, /没有列出 docs\/research\/a\.md[\s\S]*没有列出 docs\/research\/b\.md/],
@@ -137,7 +138,7 @@ const CASES = [
   ['07 catalog 工具用途过期', () => swap('catalog/tools.yaml', '关键操作执行前的带外核验', '改过的工具用途'), [/products\/README\.md 的派生内容过期/, /cli_catalog\.json 的派生内容过期/]],
   ['11 缺少 CLI 目录时提示派生过期', () => drop(CODE('inspection_runtime/cli_catalog.json')), /cli_catalog\.json 的派生内容过期/, { raw: true }],
   ['11 缺少 CLI 目录时 sync 重新生成', () => drop(CODE('inspection_runtime/cli_catalog.json')), null, { raw: true, sync: true }],
-  ['07 产品小节的标题与 catalog 不同', () => swap(P06, '</a>K17 Agent 事件止损编排', '</a>K17 止损编排'), /P06-detect-respond\.md 的派生内容过期/],
+  ['07 组件小节的标题与 catalog 不同', () => swap(P06, '</a>K17 Agent 事件止损编排', '</a>K17 止损编排'), /P06-detect-respond\.md 的派生内容过期/],
   ['07 catalog 组件名称过期', () => swap('catalog/components.yaml', 'Agent 工具策略网关', '改过的组件名称'), /products\/README\.md 的派生内容过期/],
 
   ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],
@@ -278,7 +279,7 @@ const CASES = [
 
   ['08 链接到不存在的页面', () => add(MAP, '\n[样例](handbook/gone.md)\n'), 'README.md 链接失效：handbook/gone.md', { raw: true }],
   ['08 同名文件不能掩盖错误目录', () => add(C15, '\n[样例](missing/02-ai-governance.md)\n'), /链接失效：missing\/02-ai-governance\.md/, { raw: true }],
-  ['08 链接到不存在的产品', () => add(C15, '\n[样例](../../capabilities/P01-governance-people.md#k99)\n'), /15-monitoring.* 的产品链接失效/, { raw: true }],
+  ['08 链接到不存在的产品', () => add(C15, '\n[样例](../../products/P01-governance-people.md#k99)\n'), /15-monitoring.* 的产品链接失效/, { raw: true }],
   ['09 引用不存在的章和节', () => add(C15, '\n见第 99 章。见第 07 章第 9.9 节。\n\n见第 9.8 节。\n'), ['引用不存在的第 99 章', '第 07 章没有第 9.9 节', '没有第 9.8 节'], { raw: true }],
   ['14 写法要看图例才懂', () => add(C15, '\n| 甲 | 乙 |\n|---|---|\n| 样例 | 3 / 2 / 1 |\n\n见 DEV-02、03。见 LLM-R99。\n'), ['的表格写了"3 / 2 / 1"', '写了"DEV-02、03"：编号要写全', '引用的风险 LLM-R99 没有出现在任何风险表中'], { raw: true }],
   ['12 图片和 Mermaid 颜色', () => { put('handbook/generated/figures/old.svg', '<svg/>'); add('handbook/generated/figures/ambush.svg', '<!-- x -->'); put(C06, text(C06).replaceAll('figures/ambush.svg)', 'figures/gone.svg)')); add(C15, '\n```mermaid\ngraph TD\n  A --> B\n  style A fill:#123456\n```\n'); },
@@ -375,6 +376,7 @@ const CASES = [
   ['04 登记的编号体系读不出来源', () => put(C01, text(C01).replace(/^\| (TH-\d\d) \|/gm, '| **$1** |')), '威胁的编号（第 01 章的威胁表）：只读到 0 项', { raw: true }],
   ['04 控制的前缀又登记为别的编号', () => swap(H + 'checks/codes.mjs', "['CWE', 'EIP', 'ISA', 'UTF']", "['CWE', 'ISA', 'UTF', 'DEV']"), '前缀 DEV 既是控制，又登记为外部标准', { raw: true }],
   ['04 已登记的编号可以写', () => add(C02, '\nTH-03、MR-01、UC-00、ML2、SEV1、CWE-89、UTF-16、GPT-5.2、SHA-256、CVE-2026-12345、GHSA-64mg-x7c3-hgj7。\n'), null],
+  ['04 编号速查的范围过期', () => swap(HOME, '| UC-01–UC-54 |', '| UC-01–UC-50 |'), '编号速查中没有 UC-01–UC-54', { raw: true }],
   ['04 公告编号要写完整', () => add(C02, '\nGHSA-64。\n'), 'GHSA-64'],
 
   ['01 定义行先写证据后写理由', () => { const l = line(C11, '- **SCM-01**'), [, a, why, proof] = l.match(/^(.*?)理由：(.*?)证据：(.*)\n$/); swap(C11, l, `${a}证据：${proof}理由：${why}\n`); }, [/SCM-01 的定义行不合格式："证据："写在了"理由："之前\n    位置：handbook\/content\/solution\/security-domains\/11-ai-supply-chain\.md:\d+/, 'sync.mjs 不能派生：'], { raw: true }],
@@ -400,7 +402,7 @@ const CASES = [
   ['32 第 19 章少一个样板', () => swap(C19, '\n#### C · ', '\n#### 丙 · '), '定级工具的样板与第 19 章的样板: C 只在左侧', { raw: true }],
   ['38 一眼对比没有一行产品', () => put(C26, text(C26).replace(/(^### 4\.\d+ 一眼对比\n[\s\S]*?^\|.*\n\|[-| :]+\|\n)(?:\|.*\n)+/m, '$1')), '第 26 章："一眼对比"表没有一行产品', { raw: true }],
 
-  ['00 删除章节、产品页和数据文件', () => { drop(C15); drop(P06); drop(RADAR); drop(H + 'build/layers.mjs'); }, ['缺少 handbook/content/solution/security-domains/15-monitoring-detection-response.md。需要它的是：检测用例和事件等级、handbook/README.md 的目录表', '缺少 handbook/content/capabilities/P06-detect-respond.md', '缺少 handbook/data/radar/items.json', '缺少 handbook/site/build/layers.mjs。需要它的是：handbook/site/'], { raw: true }],
+  ['00 删除章节、产品页和数据文件', () => { drop(C15); drop(P06); drop(RADAR); drop(H + 'build/layers.mjs'); }, ['缺少 handbook/content/solution/security-domains/15-monitoring-detection-response.md。需要它的是：检测用例和事件等级、handbook/README.md 的目录表', '缺少 handbook/content/products/P06-detect-respond.md', '缺少 handbook/data/radar/items.json', '缺少 handbook/site/build/layers.mjs。需要它的是：handbook/site/'], { raw: true }],
   ['00 删除一个交互工具', () => drop(MATRIX), '缺少 handbook/interactive/trust-risk-matrix.html。需要它的是：labs.mjs 中的"信任 × 风险决策矩阵"', { raw: true }],
   ['00 没有安装依赖', () => put('node_modules/marked/package.json', '{"name":"marked","main":"gone.js"}'), /没有安装 marked\n    怎么改：在 handbook\/site 运行 npm ci/, { raw: true }],
   ['00 数据文件不是 JSON', () => put(RADAR, '{'), /检查没有做完，停在 \w+\.mjs:\d+：/, { raw: true }],
@@ -438,11 +440,12 @@ function fingerprint() {
   return missed.length ? `改了这些文件，指纹没有变：${missed.join('、')}` : '';
 }
 
+const MISSING_PARTS = 6;  // the slowest case, so it is several cases that can run at the same time
 /** Delete one needed file at a time: the message names the file, and no stack of Node is shown. The list comes from the folders, so a new page or script is tried too. */
-function missingFiles() {
+function missingFiles(part) {
   const wrong = [], files = git('ls-files', '-z').split('\0').filter(f => /^handbook\/(content|docs|data\/radar)\/|^handbook\/interactive\/.*\.(html|css|js)$|^handbook\/site\/(?!checks\/check\.)|^handbook\/README\.md$|^(README|products\/README)\.md$|^products\/tests\/(claims|scoping_samples)\.json$|^products\/packages\/[\w-]+\/src\/(component_trust\/component_scan|development_review\/change_checks|coding_agent_hooks\/client_events)\.py$|^products\/packages\/[\w-]+\/src\/incident_response\/resources\/event_detection_rules\.yaml$|^products\/frameworks\/[\w-]+\/src\/security_policies\/(trust_risk_matrix\.py|resources\/instruction_files\.json)$/.test(f));
   if (files.length < 80) return `只找到 ${files.length} 个要试的文件`;
-  for (const f of files) {
+  for (const f of files.filter((_, i) => i % MISSING_PARTS === part)) {
     const s = readFileSync(at(f)); drop(f);
     const c = run(process.execPath, ['handbook/site/checks/check.mjs']); writeFileSync(at(f), s);
     if (c.status !== 1 || !c.stderr.includes(`缺少 ${f}。需要它的是：`) || !c.stderr.includes('怎么改：') || /^\s+at |node:internal/m.test(c.stderr)) wrong.push(`${f}：退出码 ${c.status}，${c.stderr.trim().slice(0, 200)}`);
@@ -669,14 +672,34 @@ must(run('git', ['init', '-q', '--template=']));
 stageFixtures(); git('commit', '-qm', 'base'); git('tag', 'base');
 
 // These return what is wrong, and do not run check.mjs
-const OWN = [['指纹包括构建加载的全部模块和依赖', fingerprint], ['缺少文件时说明缺哪个文件', missingFiles], ['定义行不合格式时 sync 不派生', refuses], ['node_modules 是符号链接时自测能运行', linkedModules], ['勾选状态跟随控制编号', ticks], ['清单在多个标签页、存储失败和新版本记录下', tabs], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
+const OWN = [['指纹包括构建加载的全部模块和依赖', fingerprint], ...Array.from({ length: MISSING_PARTS }, (_, i) => [`缺少文件时说明缺哪个文件（${i + 1}/${MISSING_PARTS}）`, () => missingFiles(i)]), ['定义行不合格式时 sync 不派生', refuses], ['node_modules 是符号链接时自测能运行', linkedModules], ['勾选状态跟随控制编号', ticks], ['清单在多个标签页、存储失败和新版本记录下', tabs], ['工具中的章节链接', links], ['金融评估换版本后重新确认', versions]];
+const only = process.argv[2] ?? '', TRIALS = [...CASES, ...OWN], chosen = TRIALS.map((_, i) => i).filter(i => TRIALS[i][0].includes(only));
+const attempt = c => {
+  reset();
+  try { return (OWN.includes(c) ? c[1]() : trial(c)) || ''; } catch (e) { return `用例无法运行：${e.message}`; }
+};
+// A worker gets the number of one case at a time, and answers with the reason why it failed. At the end it hands over the rules that it saw
+if (process.send) {
+  process.on('message', i => process.send(i === null ? { needed: [...needed], located: [...located] } : { i, why: attempt(TRIALS[i]) }, () => i === null && process.exit(0)));
+  process.send({ ready: true });
+  await new Promise(() => {});
+}
 let failed = 0, ran = 0;
-const only = process.argv[2] ?? '';
-for (const c of [...CASES, ...OWN].filter(c => c[0].includes(only))) {
-  reset(); ran++;
-  let why;
-  try { why = OWN.includes(c) ? c[1]() : trial(c); } catch (e) { why = `用例无法运行：${e.message}`; }
-  if (why) { failed++; console.error(`失败  ${c[0]}\n      ${why}`); } else console.log(`通过  ${c[0]}`);
+const report = (i, why) => { ran++; if (why) { failed++; console.error(`失败  ${TRIALS[i][0]}\n      ${why}`); } else console.log(`通过  ${TRIALS[i][0]}`); };
+const workers = Math.min(Number(process.env.SELFTEST_WORKERS) || Math.min(8, Math.max(1, availableParallelism() - 2)), chosen.length);
+if (workers <= 1) for (const i of chosen) report(i, attempt(TRIALS[i]));
+else {
+  const queue = [...chosen].sort((a, b) => OWN.includes(TRIALS[b]) - OWN.includes(TRIALS[a]));  // the slow ones first
+  await Promise.all(Array.from({ length: workers }, () => new Promise((done, broken) => {
+    const child = fork(fileURLToPath(import.meta.url));
+    let finished = false;
+    child.on('message', m => {
+      if (m.needed) { finished = true; m.needed.forEach(r => needed.add(r)); m.located.forEach(r => located.add(r)); return; }
+      if (!m.ready) report(m.i, m.why);
+      child.send(queue.shift() ?? null);
+    });
+    child.on('exit', code => finished ? done() : broken(new Error(`自测的一个进程中途退出，退出码 ${code}`)));
+  })));
 }
 if (!ran) { console.error(`没有名称包含"${only}"的用例`); process.exit(1); }
 // If a rule always passed, would a case fail? Only the full run can tell
@@ -690,4 +713,5 @@ if (!only) {
   console.log(`check.mjs 有 ${all.length} 条规则，${all.length - idle.length} 条有反例，${located.size} 条在反例中给出了 文件:行号`);
 }
 console.log(`自测 ${ran} 项，失败 ${failed} 项`);
+if (ran !== chosen.length) { console.error(`应该运行 ${chosen.length} 项，实际 ${ran} 项`); failed++; }
 process.exit(failed ? 1 : 0);

@@ -29,9 +29,8 @@ const HB = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), ROOT = res
 const CATALOG = loadCatalog(ROOT);
 const CLI_CATALOG = join(ROOT, 'products/frameworks/inspection-runtime/src/inspection_runtime/cli_catalog.json');
 const read = p => readFileSync(p, 'utf8');
-const groupOf = name => name === 'products' ? 'capabilities' : name;
-const list = name => contentFiles(HB, groupOf(name)).map(file => join(HB, file));
-const pageOf = (name, n) => list(name).find(p => basename(p).startsWith(n + '-')) ?? (() => { throw new Error(`缺少 handbook/content/${groupOf(name)}/ 下的 ${n}-….md`); })();
+const list = name => contentFiles(HB, name).map(file => join(HB, file));
+const pageOf = (name, n) => list(name).find(p => basename(p).startsWith(n + '-')) ?? (() => { throw new Error(`缺少 handbook/content/${name}/ 下的 ${n}-….md`); })();
 const DEF = /^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm;
 const swap = (s, re, text, what) => { if (!re.test(s)) throw new Error(`找不到要更新的位置：${what}`); return s.replace(re, () => text); };
 
@@ -88,7 +87,7 @@ export function derive() {
   }));
 
   const full = new Set(P.flatMap(x => x.full)), part = new Set(P.flatMap(x => x.part).filter(c => !full.has(c)));
-  out.set(p00, swap(get(p00), /^MVP 覆盖控制的程度：.+?。/m, `MVP 覆盖控制的程度：${strength.size} 条控制中，${full.size} 条至少有一个产品完全做到，${part.size} 条只做到一部分，${strength.size - full.size - part.size} 条没有产品。`, 'P00 的覆盖程度'));
+  out.set(p00, swap(get(p00), /^MVP 覆盖控制的程度：.+?。/m, `MVP 覆盖控制的程度：${strength.size} 条控制中，${full.size} 条至少有一个组件完全做到，${part.size} 条只做到一部分，${strength.size - full.size - part.size} 条没有产品。`, 'P00 的覆盖程度'));
   const split = uncovered(get(p00)), kinds = `没有产品的 ${split.reduce((n, x) => n + x.controls.length, 0)} 条控制分成四类：${split.map(x => `${x.kind} ${x.controls.length} 条`).join('，')}。`;
   out.set(p00, swap(get(p00), /^没有产品的 .+?。/m, kinds, 'P00 的四类统计'));
   // P00: the risk paths. How far each control goes comes from the product pages
@@ -100,7 +99,7 @@ export function derive() {
   const p08 = pageOf('products', 'P08'), n8 = measure(read(find('19')), P, loadScoping(read(join(HB, 'interactive/scenario-scoping.html')))), pct = (a, b) => `${a} / ${b}（${(100 * a / b).toFixed(1)}%）`;
   out.set(p08, swap(get(p08), /(?<=<!-- sync:metrics -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 指标 | 怎样算 | 现在 |', '|---|---|---|',
     `| 业务验收样板覆盖率 | 第 19 章的样板中，有独立业务验收结果的数量 | ${pct(n8.tested.length, n8.cases)}。有附件的 ${n8.attached.length} 个；结论：${n8.results.join('，')} |`,
-    `| 场景验收控制的完整实现比例 | 样板的安全验收附件直接引用的控制中，至少有一个产品完全做到的数量 | ${pct(n8.done.length, n8.cited.length)}。完全做到：${n8.done.join('、') || '没有'}；其余：${n8.cited.filter(c => !n8.done.includes(c)).join('、')} |`,
+    `| 场景验收控制的完整实现比例 | 样板的安全验收附件直接引用的控制中，至少有一个组件完全做到的数量 | ${pct(n8.done.length, n8.cited.length)}。完全做到：${n8.done.join('、') || '没有'}；其余：${n8.cited.filter(c => !n8.done.includes(c)).join('、')} |`,
     `| S1 申请的非候选核对负担 | S1 样本的全量审计底稿中，非候选的行数 | ${pct(n8.idle, n8.rows)}。申请人的任务单是 ${n8.tasks} 行，另外引用 ${n8.shared} 条企业共用基线 |`, ''].join('\n') + '\n', 'P08 的三个指标'));
   out.set(p08, swap(get(p08), /^没有产品的 .+?。/m, kinds, 'P08 的四类统计'));
 

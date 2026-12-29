@@ -118,15 +118,15 @@ AI 供应链比传统软件供应链多出三类风险：
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K04 内部制品仓库与 MCP 注册中心](../../capabilities/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | — | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-13、SCM-15、SCM-17、SCM-18、SCM-21、SCM-22 |
-| [K03 AI 组件准入扫描器](../../capabilities/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
-| [K13 研发 Agent 基线管理](../../capabilities/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | SCM-05、SCM-10、SCM-14 |
-| [K14 一次性执行沙箱](../../capabilities/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | SCM-04、SCM-16 |
-| [K02 影子 AI 发现](../../capabilities/P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | — | SCM-18 |
-| [K15 出站控制与终端检测](../../capabilities/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | SCM-16 |
-| [K17 Agent 事件止损编排](../../capabilities/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | SCM-18 |
-| [K23 AI 变更安全闸门](../../capabilities/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | SCM-10 |
-| [K26 AI 部署与行为基线检查](../../capabilities/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | SCM-06 |
+| [K04 内部制品仓库与 MCP 注册中心](../../products/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | — | SCM-01、SCM-03、SCM-04、SCM-05、SCM-06、SCM-12、SCM-13、SCM-15、SCM-17、SCM-18、SCM-21、SCM-22 |
+| [K03 AI 组件准入扫描器](../../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | SCM-03、SCM-06、SCM-07、SCM-10、SCM-13 |
+| [K13 研发 Agent 基线管理](../../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | SCM-05、SCM-10、SCM-14 |
+| [K14 一次性执行沙箱](../../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | SCM-04、SCM-16 |
+| [K02 影子 AI 发现](../../products/P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | — | SCM-18 |
+| [K15 出站控制与终端检测](../../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | SCM-16 |
+| [K17 Agent 事件止损编排](../../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | SCM-18 |
+| [K23 AI 变更安全闸门](../../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | SCM-10 |
+| [K26 AI 部署与行为基线检查](../../products/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | SCM-06 |
 
 MVP 没有覆盖的控制：SCM-02、SCM-09、SCM-11、SCM-19。它们靠制度、流程、合同或其他系统落实。
 

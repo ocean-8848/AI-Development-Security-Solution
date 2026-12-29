@@ -7,13 +7,13 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `intrusion-decoys credentials` | 诱饵凭证：发放、撤回、列出、在日志中查找 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
-| `intrusion-decoys example` | 诱饵的示例配置 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
-| `intrusion-decoys bundle` | 从配置生成诱饵端的文件 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
-| `intrusion-decoys serve` | 诱饵端：一个没有真实数据的网页 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
-| `intrusion-decoys probe` | 从外面验证诱饵还在回答 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
-| `intrusion-decoys collect` | 读取诱饵的记录，写入新的接触 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
-| `intrusion-decoys report` | 一天或一个会话的报告 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/capabilities/P06-detect-respond.md#k34) |
+| `intrusion-decoys credentials` | 诱饵凭证：发放、撤回、列出、在日志中查找 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
+| `intrusion-decoys example` | 诱饵的示例配置 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
+| `intrusion-decoys bundle` | 从配置生成诱饵端的文件 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
+| `intrusion-decoys serve` | 诱饵端：一个没有真实数据的网页 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
+| `intrusion-decoys probe` | 从外面验证诱饵还在回答 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
+| `intrusion-decoys collect` | 读取诱饵的记录，写入新的接触 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
+| `intrusion-decoys report` | 一天或一个会话的报告 | [入侵诱饵与诱饵凭证（K34）](../../../handbook/content/products/P06-detect-respond.md#k34) |
 
 ## 单独安装
 

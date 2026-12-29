@@ -59,7 +59,7 @@
 Higress 的公开漏洞：
 - 2.0.0 到 2.2.8 之前：basic-auth、hmac-auth、oauth 插件没有先删除客户端自带的 `X-Mse-Consumer`，已认证的调用方可以冒充别的消费者（CVE-2026-151060）〔二手〕https://cve.threatint.com/CVE/CVE-2026-151060 。当前源码中 oauth 和 basic-auth 已经先删除这个请求头（`wasm-cpp/extensions/oauth/plugin.cc:256`）。
 - 2.2.4 之前：畸形 Cookie 使插件崩溃，跳过 Token 限流（CVE-2026-92790）〔二手〕https://osv.dev/vulnerability/CVE-2026-92790 。
-- 另有 2.0.4 和 2.2.6 修复的两条，本项目 `docs/research/notes-gateway-and-accounts.md` 已记录。
+- 另有 2.0.4 和 2.2.6 修复的两条，见 Higress 的[安全公告](https://github.com/higress-group/higress/security/advisories)。
 
 ### 2.2 其他开源安全能力
 

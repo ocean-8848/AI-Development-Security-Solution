@@ -7,12 +7,12 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `development-review coding-standard` | 安全编码规范：下发到 AI 编码工具的上下文，并检查代码 | [研发 Agent 基线管理（K13）](../../../handbook/content/capabilities/P05-posture.md#k13) |
-| `development-review changes` | AI 变更闸门 | [AI 变更安全闸门（K23）](../../../handbook/content/capabilities/P02-development.md#k23) |
-| `development-review design` | 需求和设计安全评审 | [需求与设计安全评审（K24）](../../../handbook/content/capabilities/P02-development.md#k24) |
-| `development-review prototype` | 原型和 AI 生成应用检查（行级安全、浏览器中的密钥、公开规则） | [原型与生成应用检查（K25）](../../../handbook/content/capabilities/P02-development.md#k25) |
-| `development-review code` | AI 代码审计工作台 | [AI 代码审计工作台（K20）](../../../handbook/content/capabilities/P02-development.md#k20) |
-| `development-review merge-request` | 合并请求代码审计：本机、流水线或常驻服务 | [AI 代码审计工作台（K20）](../../../handbook/content/capabilities/P02-development.md#k20) |
+| `development-review coding-standard` | 安全编码规范：下发到 AI 编码工具的上下文，并检查代码 | [研发 Agent 基线管理（K13）](../../../handbook/content/products/P05-posture.md#k13) |
+| `development-review changes` | AI 变更闸门 | [AI 变更安全闸门（K23）](../../../handbook/content/products/P02-development.md#k23) |
+| `development-review design` | 需求和设计安全评审 | [需求与设计安全评审（K24）](../../../handbook/content/products/P02-development.md#k24) |
+| `development-review prototype` | 原型和 AI 生成应用检查（行级安全、浏览器中的密钥、公开规则） | [原型与生成应用检查（K25）](../../../handbook/content/products/P02-development.md#k25) |
+| `development-review code` | AI 代码审计工作台 | [AI 代码审计工作台（K20）](../../../handbook/content/products/P02-development.md#k20) |
+| `development-review merge-request` | 合并请求代码审计：本机、流水线或常驻服务 | [AI 代码审计工作台（K20）](../../../handbook/content/products/P02-development.md#k20) |
 
 ## 单独安装
 

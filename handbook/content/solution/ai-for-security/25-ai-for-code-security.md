@@ -321,7 +321,7 @@ flowchart TB
 
 **看哪些数字：** 带着高危问题合并的请求数；没有审计结果就合并的请求数（目标 0）；等待补审的请求数和最长的等待时间；超时的异议数；从提交到出报告的时间；AI 高危发现的成立比例；同类漏洞的复发率；例外的数量和到期情况。
 
-产品实现见 [K20](../../capabilities/P02-development.md#k20)，命令是 `development-review merge-request`。部署文件在仓库的 `products/deploy/`，流水线模板是 `products/deploy/pipelines/gitlab/gitlab-mr-audit.yml`。受保护分支另外使用 `products/deploy/pipelines/gitlab/gitlab-change-checks.yml`，它只运行 [K23](../../capabilities/P02-development.md#k23) 的固定规则。
+产品实现见 [K20](../../products/P02-development.md#k20)，命令是 `development-review merge-request`。部署文件在仓库的 `products/deploy/`，流水线模板是 `products/deploy/pipelines/gitlab/gitlab-mr-audit.yml`。受保护分支另外使用 `products/deploy/pipelines/gitlab/gitlab-change-checks.yml`，它只运行 [K23](../../products/P02-development.md#k23) 的固定规则。
 
 ## 4. 典型产品拆解
 
@@ -531,7 +531,7 @@ Cloudflare 写明，这个 Skill 是它的漏洞发现流水线的起点。后�
 
 ## 9. 来源
 
-截至 2026 年 12 月公开资料。安全架构师每季度核对一次；下次核对：2027 年 3 月。〔自报〕表示数字由发布者自己测量。〔二手〕表示没有打开原文。检索笔记见仓库 `docs/research/notes-ai-for-security.md`。
+截至 2026 年 12 月公开资料。安全架构师每季度核对一次；下次核对：2027 年 3 月。〔自报〕表示数字由发布者自己测量。〔二手〕表示没有打开原文。
 
 | 编号 | 来源 | 编号 | 来源 |
 |---|---|---|---|

@@ -3,7 +3,7 @@
 > 适用范围：本章适用于企业安全团队使用大语言模型执行代码审计、威胁建模、日志分诊、漏洞研究和渗透测试的全部活动，包括内部团队和受托的外部审计方。
 > 责任角色：应用安全负责人（主责）；安全运营团队、研发负责人、AI 平台负责人、数据保护官（协同）
 > 控制前缀：AUD
-> 关联章节：[22 AI 赋能安全](../ai-for-security/22-ai-for-security.md)、[P10 产品自身的风险与落地难点](../../capabilities/P10-risks-challenges.md)、[05 AI 辅助研发](../scenarios/05-ai-assisted-development.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)、[23 AI 赋能安全测试](../ai-for-security/23-ai-for-security-testing.md)
+> 关联章节：[22 AI 赋能安全](../ai-for-security/22-ai-for-security.md)、[P10 产品自身的风险与落地难点](../../products/P10-risks-challenges.md)、[05 AI 辅助研发](../scenarios/05-ai-assisted-development.md)、[09 模型安全](09-model-security.md)、[10 数据安全与隐私](10-data-security-privacy.md)、[12 AI 输出安全](12-ai-output-security.md)、[13 身份、权限与密钥](13-identity-access-secrets.md)、[15 监控与响应](15-monitoring-detection-response.md)、[23 AI 赋能安全测试](../ai-for-security/23-ai-for-security-testing.md)
 > 交互工具：[信任 × 风险决策矩阵](../../../interactive/trust-risk-matrix.html)
 
 ## 1. 概述
@@ -165,14 +165,14 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K20 AI 代码审计工作台](../../capabilities/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12 | AUD-01、AUD-02、AUD-13、AUD-17 |
-| [K14 一次性执行沙箱](../../capabilities/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | AUD-08 | AUD-22 |
-| [K07 Agent 工具策略网关](../../capabilities/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | AUD-21 |
-| [K10 敏感数据识别与 DLP](../../capabilities/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | AUD-02 |
-| [K12 非人类身份与短期凭证](../../capabilities/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AUD-22 |
-| [K15 出站控制与终端检测](../../capabilities/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | AUD-20 |
-| [K16 AI 遥测与 SIEM 检测](../../capabilities/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | AUD-25 | — |
-| [K17 Agent 事件止损编排](../../capabilities/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | AUD-24 |
+| [K20 AI 代码审计工作台](../../products/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | AUD-04、AUD-05、AUD-06、AUD-07、AUD-09、AUD-10、AUD-12 | AUD-01、AUD-02、AUD-13、AUD-17 |
+| [K14 一次性执行沙箱](../../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | AUD-08 | AUD-22 |
+| [K07 Agent 工具策略网关](../../products/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | AUD-21 |
+| [K10 敏感数据识别与 DLP](../../products/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | AUD-02 |
+| [K12 非人类身份与短期凭证](../../products/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | AUD-22 |
+| [K15 出站控制与终端检测](../../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | AUD-20 |
+| [K16 AI 遥测与 SIEM 检测](../../products/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | AUD-25 | — |
+| [K17 Agent 事件止损编排](../../products/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | AUD-24 |
 
 MVP 没有覆盖的控制：AUD-03、AUD-11、AUD-14、AUD-15、AUD-16、AUD-18、AUD-19、AUD-23。它们靠制度、流程、合同或其他系统落实。
 

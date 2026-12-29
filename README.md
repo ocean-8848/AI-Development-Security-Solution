@@ -13,7 +13,7 @@
 
 | 你想 | 先看 |
 |---|---|
-| 解决一个具体的问题，例如限制 Agent、管住密钥、盘点电脑上的 AI | [按场景选工具](handbook/content/capabilities/P00-overview.md#4-按场景选工具)：用哪些工具、到什么状态、部署在哪里 |
+| 解决一个具体的问题，例如限制 Agent、管住密钥、盘点电脑上的 AI | [按场景选工具](handbook/content/products/P00-overview.md#4-按场景选工具)：用哪些工具、到什么状态、部署在哪里 |
 | 读安全方案，或者审批投入 | [方案总览](handbook/README.md)第 1 节按任务、第 5 节按角色列出要读的章节 |
 | 接手代码 | [架构说明](docs/ARCHITECTURE.md)：概念、运行时怎样协作、改什么去哪里 |
 | 安装和运行工具 | [工具说明](products/README.md)；要部署服务时看[部署目录](products/deploy/README.md) |
@@ -38,13 +38,12 @@ cd products && uv sync && uv run python examples/lifecycle.py --llm off
 | `catalog/` | 组件和工具的名称、用途，以及两者的对应关系 | 源文件 |
 | `docs/` | 架构、需求和调研。不是方案的一部分，不发布到网页 | 源文件 |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 接手代码先读：概念、运行时怎样协作、改什么去哪里 | 源文件 |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | 没有做完的待办，以及历史文档处置清单 | 源文件 |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | 没有做完的待办 | 源文件 |
 | [`docs/agent-security.md`](docs/agent-security.md) | 终端盘点（`endpoint-inventory`）的需求、步骤和验收。"目标架构"一节只实现了一部分 | 源文件 |
 | [`docs/GOAL-violation-intent.md`](docs/GOAL-violation-intent.md) | 识别员工 AI 违规行为（K08 的意图识别、K33）的需求和验收结果 | 源文件 |
-| [`docs/GOAL.md`](docs/GOAL.md) | **历史记录**：2026-12-07 的需求和验收标准。数字不再更新 | 源文件 |
 | [`docs/research/`](docs/research/README.md) | 组件调研（持续维护）和调研快照（写明截止日期，不再更新） | 源文件 |
 | `handbook/` | 安全方案和产品说明，以及生成网页的脚本 | 见下面各行 |
-| `handbook/content/` | 正文：`solution/` 是方案，控制要求只在这里定义；`capabilities/` 是产品说明；`industries/` 是行业专项；`templates/` 是模板 | 源文件，有生成的部分 |
+| `handbook/content/` | 正文：`solution/` 是方案，控制要求只在这里定义；`products/` 是产品说明；`industries/` 是行业专项；`templates/` 是模板 | 源文件，有生成的部分 |
 | `handbook/interactive/` | 在浏览器中打开的交互工具 | 源文件，有生成的部分 |
 | `handbook/data/` | 研究动态的条目 | 源文件 |
 | `handbook/docs/` | 编写规范：怎样写作和画图 | 源文件 |

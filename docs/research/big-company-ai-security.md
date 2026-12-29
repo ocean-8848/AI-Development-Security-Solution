@@ -33,14 +33,14 @@
 
 | 缺少的能力 | 谁有 | 怎样补 | 状态 |
 |---|---|---|---|
-| 读过敏感数据后，限制能调用的工具 | 微软 FIDES、字节 AgentSentry〔二手〕 | 自研，扩展 [K07](../../handbook/content/capabilities/P04-runtime.md#k07)：数据等级和去向 | 已补 |
-| 系统提示泄露、内容策略、链接检查 | 上文的文章；各家安全网关 | 自研，扩展 [K08](../../handbook/content/capabilities/P04-runtime.md#k08) 和 K06：`content_policy` | 已补 |
-| Agent 不持有真实凭证 | 腾讯 CubeEgress、阿里 OpenSandbox、字节 vArmor | 自研，扩展 [K15](../../handbook/content/capabilities/P04-runtime.md#k15)：`credential-proxy` | 已补 |
-| 多个 Agent 之间的委托链；用户和 Agent 都有权才放行；负责人离职后停止 | 字节、阿里〔二手〕、微软 | 自研，扩展 [K12](../../handbook/content/capabilities/P04-runtime.md#k12) | 已补 |
-| AI 组件的已知漏洞 | 腾讯 AI-Infra-Guard | 自研匹配，数据用公开的 OSV，扩展 [K26](../../handbook/content/capabilities/P05-posture.md#k26) | 已补 |
-| 中转服务改写内容的检测 | 腾讯 AI-Infra-Guard | 自研，扩展 [K29](../../handbook/content/capabilities/P05-posture.md#k29)：`--probe --content` | 已补 |
+| 读过敏感数据后，限制能调用的工具 | 微软 FIDES、字节 AgentSentry〔二手〕 | 自研，扩展 [K07](../../handbook/content/products/P04-runtime.md#k07)：数据等级和去向 | 已补 |
+| 系统提示泄露、内容策略、链接检查 | 上文的文章；各家安全网关 | 自研，扩展 [K08](../../handbook/content/products/P04-runtime.md#k08) 和 K06：`content_policy` | 已补 |
+| Agent 不持有真实凭证 | 腾讯 CubeEgress、阿里 OpenSandbox、字节 vArmor | 自研，扩展 [K15](../../handbook/content/products/P04-runtime.md#k15)：`credential-proxy` | 已补 |
+| 多个 Agent 之间的委托链；用户和 Agent 都有权才放行；负责人离职后停止 | 字节、阿里〔二手〕、微软 | 自研，扩展 [K12](../../handbook/content/products/P04-runtime.md#k12) | 已补 |
+| AI 组件的已知漏洞 | 腾讯 AI-Infra-Guard | 自研匹配，数据用公开的 OSV，扩展 [K26](../../handbook/content/products/P05-posture.md#k26) | 已补 |
+| 中转服务改写内容的检测 | 腾讯 AI-Infra-Guard | 自研，扩展 [K29](../../handbook/content/products/P05-posture.md#k29)：`--probe --content` | 已补 |
 | Higress 配置检查 | 没有找到专门工具 | 自研，扩展 K29 | 已补 |
-| 写入长期记忆的检查 | 腾讯、阿里的开源项目 | 自研，扩展 [K03](../../handbook/content/capabilities/P03-supply-chain.md#k03)：规则 T009 和 Hook | 已补 |
+| 写入长期记忆的检查 | 腾讯、阿里的开源项目 | 自研，扩展 [K03](../../handbook/content/products/P03-supply-chain.md#k03)：规则 T009 和 Hook | 已补 |
 | 在 LiteLLM、agentgateway、Portkey、Higress 中使用我们的检查 | 四个网关都留了接口 | 补充开源产品：`content-protection gateway-guardrails` | 已补 |
 | 在 ContextForge 和 DeerFlow 中使用我们的裁决 | 两个平台都留了插件接口 | 补充开源产品：`tool-gateway platform-decisions` | 已补 |
 | 没有攻击者时的失控、多轮攻击 | 腾讯、微软 PyRIT | 接入 PyRIT，扩展 K05 | 没有做 |

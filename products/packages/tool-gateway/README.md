@@ -7,11 +7,11 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `tool-gateway policy` | 网关的登记、审批、停止和审计 | [Agent 工具策略网关（K07）](../../../handbook/content/capabilities/P04-runtime.md#k07) |
-| `tool-gateway mcp` | 启动 MCP 策略网关，供客户端连接 | [Agent 工具策略网关（K07）](../../../handbook/content/capabilities/P04-runtime.md#k07) |
-| `tool-gateway shared-mcp` | 多人共用的 MCP 网关：公司统一登录，按角色可见，每次调用换取下游令牌 | [Agent 工具策略网关（K07）](../../../handbook/content/capabilities/P04-runtime.md#k07) |
-| `tool-gateway approvals` | 审批服务：登录后在网页上批准或拒绝，并通知聊天机器人 | [Agent 工具策略网关（K07）](../../../handbook/content/capabilities/P04-runtime.md#k07) |
-| `tool-gateway platform-decisions` | 在其他 Agent 平台中使用网关裁决 | [Agent 工具策略网关（K07）](../../../handbook/content/capabilities/P04-runtime.md#k07) |
+| `tool-gateway policy` | 网关的登记、审批、停止和审计 | [Agent 工具策略网关（K07）](../../../handbook/content/products/P04-runtime.md#k07) |
+| `tool-gateway mcp` | 启动 MCP 策略网关，供客户端连接 | [Agent 工具策略网关（K07）](../../../handbook/content/products/P04-runtime.md#k07) |
+| `tool-gateway shared-mcp` | 多人共用的 MCP 网关：公司统一登录，按角色可见，每次调用换取下游令牌 | [Agent 工具策略网关（K07）](../../../handbook/content/products/P04-runtime.md#k07) |
+| `tool-gateway approvals` | 审批服务：登录后在网页上批准或拒绝，并通知聊天机器人 | [Agent 工具策略网关（K07）](../../../handbook/content/products/P04-runtime.md#k07) |
+| `tool-gateway platform-decisions` | 在其他 Agent 平台中使用网关裁决 | [Agent 工具策略网关（K07）](../../../handbook/content/products/P04-runtime.md#k07) |
 
 ## 单独安装
 

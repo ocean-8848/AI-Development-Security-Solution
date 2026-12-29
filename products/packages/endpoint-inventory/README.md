@@ -9,7 +9,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `endpoint-inventory` | 影子 AI 发现 | [影子 AI 发现（K02）](../../../handbook/content/capabilities/P01-governance-people.md#k02) |
+| `endpoint-inventory` | 影子 AI 发现 | [影子 AI 发现（K02）](../../../handbook/content/products/P01-governance-people.md#k02) |
 
 ## 单独安装
 
@@ -71,7 +71,7 @@ endpoint-inventory report <代理日志>      # 访问了哪些 AI 服务，几�
 endpoint-inventory blocklist              # 未批准服务的域名清单，供代理阻断
 ```
 
-能读哪些日志，见[产品 K02](../../../handbook/content/capabilities/P01-governance-people.md#k02)。
+能读哪些日志，见[组件 K02](../../../handbook/content/products/P01-governance-people.md#k02)。
 
 ### 每天检查
 

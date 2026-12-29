@@ -7,15 +7,15 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `component-trust scan` | 扫描 Skill、MCP 配置、规则文件、插件或整个仓库 | [AI 组件准入扫描器（K03）](../../../handbook/content/capabilities/P03-supply-chain.md#k03) |
-| `component-trust install` | 先扫描，再安装扫描过的副本 | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/capabilities/P03-supply-chain.md#k04) |
-| `component-trust check-installed-skills` | 比对已安装的 Skill 与登记记录 | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/capabilities/P03-supply-chain.md#k04) |
-| `component-trust package` | 检查一个 npm 或 PyPI 包的一个版本，保存和查询结论 | [AI 组件准入扫描器（K03）](../../../handbook/content/capabilities/P03-supply-chain.md#k03) |
-| `component-trust verdicts` | 把结论导出成签名文件，或导入另一台电脑的结论（只会变严） | [AI 组件准入扫描器（K03）](../../../handbook/content/capabilities/P03-supply-chain.md#k03) |
-| `component-trust package-proxy-rules` | 把禁用的 npm 包写成包代理（Verdaccio）的规则 | [AI 组件准入扫描器（K03）](../../../handbook/content/capabilities/P03-supply-chain.md#k03) |
-| `component-trust scan-model` | 模型文件检查（pickle、safetensors、Keras、GGUF） | [AI 组件准入扫描器（K03）](../../../handbook/content/capabilities/P03-supply-chain.md#k03) |
-| `component-trust registry` | 内部组件仓库：Skill、插件和 MCP Server | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/capabilities/P03-supply-chain.md#k04) |
-| `component-trust marketplace` | 把已批准的组件写入公司的 Git 检出目录，供 Claude Code 当作市场读取；并核对 | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/capabilities/P03-supply-chain.md#k04) |
+| `component-trust scan` | 扫描 Skill、MCP 配置、规则文件、插件或整个仓库 | [AI 组件准入扫描器（K03）](../../../handbook/content/products/P03-supply-chain.md#k03) |
+| `component-trust install` | 先扫描，再安装扫描过的副本 | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/products/P03-supply-chain.md#k04) |
+| `component-trust check-installed-skills` | 比对已安装的 Skill 与登记记录 | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/products/P03-supply-chain.md#k04) |
+| `component-trust package` | 检查一个 npm 或 PyPI 包的一个版本，保存和查询结论 | [AI 组件准入扫描器（K03）](../../../handbook/content/products/P03-supply-chain.md#k03) |
+| `component-trust verdicts` | 把结论导出成签名文件，或导入另一台电脑的结论（只会变严） | [AI 组件准入扫描器（K03）](../../../handbook/content/products/P03-supply-chain.md#k03) |
+| `component-trust package-proxy-rules` | 把禁用的 npm 包写成包代理（Verdaccio）的规则 | [AI 组件准入扫描器（K03）](../../../handbook/content/products/P03-supply-chain.md#k03) |
+| `component-trust scan-model` | 模型文件检查（pickle、safetensors、Keras、GGUF） | [AI 组件准入扫描器（K03）](../../../handbook/content/products/P03-supply-chain.md#k03) |
+| `component-trust registry` | 内部组件仓库：Skill、插件和 MCP Server | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/products/P03-supply-chain.md#k04) |
+| `component-trust marketplace` | 把已批准的组件写入公司的 Git 检出目录，供 Claude Code 当作市场读取；并核对 | [内部制品仓库与 MCP 注册中心（K04）](../../../handbook/content/products/P03-supply-chain.md#k04) |
 
 ## 单独安装
 

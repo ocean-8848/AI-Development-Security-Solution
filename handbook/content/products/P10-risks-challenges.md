@@ -223,12 +223,12 @@ flowchart TB
 
 | 风险 | 公开事实 | 降低方法 |
 |---|---|---|
-| 密钥集中 | LiteLLM 有多个高危漏洞，其中 CVE-2026-42271、CVE-2026-59822 和 CVE-2026-40217 已被 CISA 列为在野利用。前提不同：CVE-2026-40217 默认需要管理权限 | 不暴露公网；限期补丁（CLD-35）；提供商处限制来源地址 |
-| 对话集中 | LiteLLM 开启提示保存后，曾把原始 `Authorization` 和 `Cookie` 请求头写入日志 | 关闭正文日志或脱敏（CLD-37） |
-| 缓存串话 | Kong CVE-2026-92443：缓存插件可能把一个调用方的回答给另一个 | 缓存键包含用户和权限；L3 以上数据不缓存 |
-| 检查被绕过 | Kong CVE-2026-96437：过大的提示跳过内容安全检查 | 检查不了就拒绝；用超大、分块和压缩请求测试 |
-| 供应链投毒 | LiteLLM 在 2026 年两次发布过恶意版本 | 锁定版本和哈希，设冷静期 |
-| 插件和 MCP 扩大攻击面 | Envoy AI Gateway 曾有 MCP 消息走私；Higress 曾有数据库 MCP 的未认证 SQL | 不用的功能全部关闭（CLD-39） |
+| 密钥集中 | LiteLLM 有多个高危漏洞，其中 [CVE-2026-42271](https://github.com/BerriAI/litellm/security/advisories/GHSA-v4p8-mg3p-g94g)、[CVE-2026-59822](https://github.com/BerriAI/litellm/security/advisories/GHSA-7488-6r32-c95q) 和 [CVE-2026-40217](https://github.com/BerriAI/litellm/security/advisories/GHSA-wxxx-gvqv-xp7p) 已被 CISA [列为在野利用](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)。前提不同：CVE-2026-40217 默认需要管理权限 | 不暴露公网；限期补丁（CLD-35）；提供商处限制来源地址 |
+| 对话集中 | LiteLLM 开启提示保存后，曾把原始 `Authorization` 和 `Cookie` 请求头[写入日志](https://github.com/BerriAI/litellm/security/advisories/GHSA-xpf6-jpp2-mm7r) | 关闭正文日志或脱敏（CLD-37） |
+| 缓存串话 | Kong [CVE-2026-92443](https://developer.konghq.com/support/security/security-advisory-cve-2026-92443/)：缓存插件可能把一个调用方的回答给另一个 | 缓存键包含用户和权限；L3 以上数据不缓存 |
+| 检查被绕过 | Kong [CVE-2026-96437](https://developer.konghq.com/support/security/security-advisory-cve-2026-96437/)：过大的提示跳过内容安全检查 | 检查不了就拒绝；用超大、分块和压缩请求测试 |
+| 供应链投毒 | LiteLLM 在 2026 年两次发布过恶意版本：[3 月](https://docs.litellm.ai/blog/security-update-march-2026)和 [10 月](https://docs.litellm.ai/blog/security-incident-oct-21-2026-attack-chain) | 锁定版本和哈希，设冷静期 |
+| 插件和 MCP 扩大攻击面 | Envoy AI Gateway 曾有 [MCP 消息走私](https://github.com/advisories/GHSA-4gph-2hhr-5mwg)；Higress 曾有[数据库 MCP 的未认证 SQL](https://github.com/higress-group/higress/security/advisories/GHSA-hwrm-wv28-r44f) | 不用的功能全部关闭（CLD-39） |
 | 单点故障 | 一份 LiteLLM 运维案例：半小时内 92% 的请求被拒绝，端到端探测仍然显示正常〔自报〕[来源 13](https://www.softenq.com/cases/llm-gateway-silent-failures/) | 监测失败比例；用业务正在使用的模型探测；故障预案（CLD-46） |
 | 静默换模型 | 自动切换到备用模型后，数据等级上限和行为改变 | 备用模型满足同样的数据上限（MDL-03） |
 | 内部滥用 | 网关管理员能读全部对话，能给自己发高额度密钥 | 两人原则；管理操作写入网关外的日志 |
@@ -300,7 +300,7 @@ flowchart TB
 
 ### 3.9 隔离与出站控制
 
-- **痛点：** 2025 至 2026 年，Claude Code、Codex CLI、Cursor 和 runc 都修复过沙箱逃逸。共同模式是：沙箱内写下一个文件，沙箱外的程序随后执行它。
+- **痛点：** 2025 至 2026 年，Claude Code（[1](https://github.com/anthropics/claude-code/security/advisories/GHSA-ff64-7w26-62rf)、[2](https://github.com/anthropics/claude-code/security/advisories/GHSA-vp62-r36r-9xqp)、[3](https://github.com/anthropics/claude-code/security/advisories/GHSA-7835-87q9-rgvv)）、[Codex CLI](https://github.com/openai/codex/security/advisories/GHSA-w5fx-fh39-j5rw)、[Cursor](https://github.com/cursor/cursor/security/advisories/GHSA-8pcm-8jpx-hv8r) 和 [runc](https://github.com/opencontainers/runc/security/advisories/GHSA-9493-h29p-rfm2) 都修复过沙箱逃逸。共同模式是：沙箱内写下一个文件，沙箱外的程序随后执行它。
 - **难点：** Agent 需要网络、依赖和凭证才能工作。每开放一项，隔离就弱一分。代码托管和对象存储既是必需的地址，也是外泄的通道。
 - **做法：** 不把沙箱当作唯一边界。里面不放真实凭证，出来的文件先检查。启动失败就停止，不退回无沙箱（CLD-16）。
 
@@ -356,7 +356,7 @@ flowchart TB
 
 ## 6. 来源和可信度
 
-截至 2026 年 12 月公开资料。安全架构师每季度核对一次本节的来源和漏洞编号；下次核对：2027 年 3 月。没有标记表示打开过原始页面或论文摘要。〔二手〕表示来自转述。〔自报〕表示数字由发布者自己测量，没有独立验证。第 3.4 节和 3.9 节的漏洞来源见仓库 `docs/research/notes-gateway-and-accounts.md`。
+截至 2026 年 12 月公开资料。安全架构师每季度核对一次本节的来源和漏洞编号；下次核对：2027 年 3 月。没有标记表示打开过原始页面或论文摘要。〔二手〕表示来自转述。〔自报〕表示数字由发布者自己测量，没有独立验证。第 3.4 节和 3.9 节的漏洞来源直接链接在文中；其中 CVE-2026-42271、CVE-2026-59822 和 Higress 的公告只读过标题和版本信息。
 
 | 编号 | 来源 | 说明 |
 |---|---|---|

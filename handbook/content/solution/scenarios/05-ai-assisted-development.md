@@ -142,15 +142,15 @@ AI 辅助研发工具分为四类：
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K13 研发 Agent 基线管理](../../capabilities/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | DEV-02、DEV-06、DEV-08、DEV-09 |
-| [K32 云端研发环境检查](../../capabilities/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | DEV-04、DEV-12 |
-| [K01 AI 资产与准入平台](../../capabilities/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | DEV-01 |
-| [K03 AI 组件准入扫描器](../../capabilities/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | DEV-05 |
-| [K04 内部制品仓库与 MCP 注册中心](../../capabilities/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | — | DEV-20 |
-| [K11 密钥管理与密钥扫描](../../capabilities/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | DEV-10 |
-| [K14 一次性执行沙箱](../../capabilities/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | DEV-07 |
-| [K15 出站控制与终端检测](../../capabilities/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | DEV-11 |
-| [K23 AI 变更安全闸门](../../capabilities/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | DEV-14 |
+| [K13 研发 Agent 基线管理](../../products/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | DEV-02、DEV-06、DEV-08、DEV-09 |
+| [K32 云端研发环境检查](../../products/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | DEV-04、DEV-12 |
+| [K01 AI 资产与准入平台](../../products/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | DEV-01 |
+| [K03 AI 组件准入扫描器](../../products/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | DEV-05 |
+| [K04 内部制品仓库与 MCP 注册中心](../../products/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | — | DEV-20 |
+| [K11 密钥管理与密钥扫描](../../products/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | DEV-10 |
+| [K14 一次性执行沙箱](../../products/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | DEV-07 |
+| [K15 出站控制与终端检测](../../products/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | DEV-11 |
+| [K23 AI 变更安全闸门](../../products/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | DEV-14 |
 
 MVP 没有覆盖的控制：DEV-03、DEV-13、DEV-16、DEV-17、DEV-19、DEV-21。它们靠制度、流程、合同或其他系统落实。
 
@@ -411,7 +411,7 @@ flowchart TB
 1. 安全团队和两名研发负责人改好规范，写版本号。
 2. 运行 `development-review coding-standard compile --out <目录>`，得到各工具的文件。用 Jamf Pro 之类的设备管理产品下发：配置描述文件下发托管设置，策略中的脚本 `products/deploy/workstation/coding-standard/install-standard.sh` 安装规范文件。步骤的示例在 `products/deploy/workstation/jamf/`，没有在真实的 Jamf 上验证。它把规范放进固定的系统目录，Hook 和审计从那里读取，不用设置变量。审计服务的镜像从 `products/deploy/company-standard/` 取得同一个文件。
 3. 运行 `development-review coding-standard sync <仓库>`，把规范写进仓库。它只改自己的标记段，不改团队原有的内容。
-4. 把插件放进公司的插件市场，在基线策略中强制启用，钩子就随插件生效（[K13](../../capabilities/P05-posture.md#k13)）。
+4. 把插件放进公司的插件市场，在基线策略中强制启用，钩子就随插件生效（[K13](../../products/P05-posture.md#k13)）。
 5. 每天运行 `development-review coding-standard check --host`，找出缺失、过期和被覆盖的规范。
 6. 运行 `development-review coding-standard repositories`，查看每个仓库用的是哪个版本。数据来自合并请求审计。
 

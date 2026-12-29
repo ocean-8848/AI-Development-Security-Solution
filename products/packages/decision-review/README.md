@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `decision-review` | AI 决策记录、复核和质检 | [AI 决策记录与质检（K18）](../../../handbook/content/capabilities/P01-governance-people.md#k18) |
+| `decision-review` | AI 决策记录、复核和质检 | [AI 决策记录与质检（K18）](../../../handbook/content/products/P01-governance-people.md#k18) |
 
 ## 单独安装
 

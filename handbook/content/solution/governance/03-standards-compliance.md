@@ -130,7 +130,7 @@ AI 场景的 PIA 应在通用模板之外补充下列问题（示例）：
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K19 AI 内容标识](../../capabilities/P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | — | CMP-05 |
+| [K19 AI 内容标识](../../products/P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | — | CMP-05 |
 
 MVP 没有覆盖的控制：CMP-01、CMP-02、CMP-03、CMP-04、CMP-06、CMP-07、CMP-08、CMP-09、CMP-10、CMP-11。它们靠制度、流程、合同或其他系统落实。
 

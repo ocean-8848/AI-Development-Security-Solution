@@ -18,7 +18,7 @@
 | 上线研发助手、知识库或业务 Agent | [场景落地（19）](content/solution/delivery/19-scenario-tooling.md) 第 1 节 → [定级](interactive/scenario-scoping.html) → [系统准入评审表（T01）](content/templates/T01-ai-system-intake-review.md) | 评审决定和证据附件 |
 | 验收与复评 | [审计清单与成熟度（17）](content/solution/delivery/17-audit-checklist-maturity.md) 第 3 节 | 抽查记录与复测结论 |
 | 用 AI 改进安全工作 | [用 AI 做安全（22）](content/solution/ai-for-security/22-ai-for-security.md) → 各领域实践（23–29），安全审计另查 [AI 辅助安全审计（14）](content/solution/security-domains/14-ai-assisted-security-audit.md) | 对照试验与继续或退出决定 |
-| 采购或自研 | [产品总览（P00）](content/capabilities/P00-overview.md) → [市场选型（P09）](content/capabilities/P09-market.md) → [供应商安全问卷（T03）](content/templates/T03-ai-vendor-security-questionnaire.md) | 现有能力缺口与采购依据 |
+| 采购或自研 | [产品总览（P00）](content/products/P00-overview.md) → [市场选型（P09）](content/products/P09-market.md) → [供应商安全问卷（T03）](content/templates/T03-ai-vendor-security-questionnaire.md) | 现有能力缺口与采购依据 |
 
 AI 正在进入企业的每一个环节：员工用它写作和分析，研发用它写代码，业务用它服务客户，Agent 用它自动执行任务。AI 带来了一类新风险：**模型的行为由输入决定，而输入可能来自攻击者**。传统的边界防护和代码审计无法覆盖这类风险。
 
@@ -37,7 +37,7 @@ AI 正在进入企业的每一个环节：员工用它写作和分析，研发�
 | 五个使用场景 | 员工 AI 助手、AI 辅助研发、AI 应用与 RAG、Agent 与自动化、AI 参与业务决策 |
 | 八个安全域 | 模型、数据与隐私、供应链、输出、身份与权限、AI 辅助审计、监控与响应、人员 |
 | 落地工具 | 编号的控制要求和证据、44 条基线控制、审计清单、成熟度模型、90 天路线图、4 份模板、7 个交互工具 |
-| 六类安全产品 | 34 个组件，每个都有自己实现的最小版本（MVP），并附业界产品对照。见 [产品总览](content/capabilities/P00-overview.md) |
+| 六类安全产品 | 34 个组件，每个都有自己实现的最小版本（MVP），并附业界产品对照。见 [产品总览](content/products/P00-overview.md) |
 
 > ⚠️ 警告：只靠系统提示或模型自身的"安全对齐"防御 AI 风险是无效的。本方案的全部关键控制都位于模型之外。
 
@@ -230,17 +230,17 @@ flowchart TB
 
 | # | 章节 | 核心内容 |
 |---|---|---|
-| P00 | [产品总览](content/capabilities/P00-overview.md) | 产品全景、34 个组件的目录、按场景选工具、快速开始、统一的设计规则 |
-| P01 | [治理、人员与业务产品](content/capabilities/P01-governance-people.md) | 资产与准入、影子 AI 发现、决策质检、内容标识、反钓鱼、带外核验 |
-| P02 | [产研流程产品](content/capabilities/P02-development.md) | 设计评审、原型检查、变更闸门、AI 审计工作台 |
-| P03 | [供应链产品](content/capabilities/P03-supply-chain.md) | 准入扫描器、内部组件市场、外部 Agent 准入、红队与评估 |
-| P04 | [运行时产品](content/capabilities/P04-runtime.md) | 模型网关、策略网关、护栏、RAG 安全层、敏感数据识别、密钥、身份、沙箱、出站代理 |
-| P05 | [基线、部署与配置检查产品](content/capabilities/P05-posture.md) | Agent 基线、账号与浏览器、运行环境体检、云端研发环境、部署边界、工作流、AI 网关 |
-| P06 | [观测与响应产品](content/capabilities/P06-detect-respond.md) | 检测与告警、止损编排、控制台 |
-| P07 | [核心产品详细设计](content/capabilities/P07-core-design.md) | 扫描器、策略网关和护栏的规则、裁决顺序和策略示例 |
-| P08 | [测试结果与生产化](content/capabilities/P08-verification.md) | 自动化和真实模型测试、公共局限、从 MVP 到生产 |
-| P09 | [业界产品对照与选型](content/capabilities/P09-market.md) | 市场格局、按组件对照商业和开源产品、国内厂商、选型检查项 |
-| P10 | [产品自身的风险与落地难点](content/capabilities/P10-risks-challenges.md) | 员工使用 AI 的全部方面、审计幻觉和完整性、渗透测试 Agent、网关和身份的风险、行业痛点、引入产品前的 12 个问题 |
+| P00 | [产品总览](content/products/P00-overview.md) | 产品全景、34 个组件的目录、按场景选工具、快速开始、统一的设计规则 |
+| P01 | [治理、人员与业务产品](content/products/P01-governance-people.md) | 资产与准入、影子 AI 发现、决策质检、内容标识、反钓鱼、带外核验 |
+| P02 | [产研流程产品](content/products/P02-development.md) | 设计评审、原型检查、变更闸门、AI 审计工作台 |
+| P03 | [供应链产品](content/products/P03-supply-chain.md) | 准入扫描器、内部组件市场、外部 Agent 准入、红队与评估 |
+| P04 | [运行时产品](content/products/P04-runtime.md) | 模型网关、策略网关、护栏、RAG 安全层、敏感数据识别、密钥、身份、沙箱、出站代理 |
+| P05 | [基线、部署与配置检查产品](content/products/P05-posture.md) | Agent 基线、账号与浏览器、运行环境体检、云端研发环境、部署边界、工作流、AI 网关 |
+| P06 | [观测与响应产品](content/products/P06-detect-respond.md) | 检测与告警、止损编排、控制台 |
+| P07 | [核心产品详细设计](content/products/P07-core-design.md) | 扫描器、策略网关和护栏的规则、裁决顺序和策略示例 |
+| P08 | [测试结果与生产化](content/products/P08-verification.md) | 自动化和真实模型测试、公共局限、从 MVP 到生产 |
+| P09 | [业界产品对照与选型](content/products/P09-market.md) | 市场格局、按组件对照商业和开源产品、国内厂商、选型检查项 |
+| P10 | [产品自身的风险与落地难点](content/products/P10-risks-challenges.md) | 员工使用 AI 的全部方面、审计幻觉和完整性、渗透测试 Agent、网关和身份的风险、行业痛点、引入产品前的 12 个问题 |
 
 ### 附录 · 模板
 
@@ -291,8 +291,11 @@ flowchart TB
 | A1–A3 | AI 在业务决定中的自主等级。A3 由 AI 直接决定 | 第 08 章第 1 节 |
 | ML1–ML4 | 企业的成熟度等级 | 第 17 章第 4 节 |
 | `GOV-01` 一类 | 控制要求。前三个字母表示章节 | 第 3 节的目录 |
-| K01–K34 | 产品组件 | [P00](content/capabilities/P00-overview.md) 第 3 节 |
-| UC-01–UC-50 | 检测用例 | 第 15 章 5.3 节 |
+| K01–K34 | 产品组件 | [P00](content/products/P00-overview.md) 第 3 节 |
+| UC-01–UC-54 | 检测用例 | 第 15 章 5.3 节 |
+| `MR-01`、`AR-01` 一类 | 风险。两个字母加编号，不是控制 | 各章的风险表 |
+| `TH-01` 一类 | 威胁 | 第 01 章的威胁表 |
+| `GC-01`、`US-01` 一类 | 成熟度自评的检查项 | [成熟度自评](interactive/maturity-assessment.html) |
 | P00–P10 | 产品页 | 第 3 节的目录 |
 | I01 | 行业专项方案 | 第 3 节的目录 |
 | T01–T04 | 模板。两位数字，与信任等级 T0–T4 无关 | 第 3 节的目录 |

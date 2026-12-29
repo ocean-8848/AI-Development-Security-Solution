@@ -73,8 +73,8 @@ about('恢复文件：git checkout HEAD -- <路径>。确实要删除时，同�
   // Pages with a number. The rules name them by number; the table of contents gives the full name of a page that is gone
   const index = here('handbook/README.md') ? read(join(HB, 'README.md')) : '', titled = new Map([...index.matchAll(/^\| ([PTI]?\d\d) \| \[[^\]]*\]\(([^)#]+\.md)\)/gm)].map(m => [m[1], m[2]]));
   const WHO = { '01': '分层表、信任等级和控制总数', '02': '度量指标的定义', '03': '五个合规触发条件', '05': '指令文件的识别清单', '07': '决策矩阵和最小配置', 15: '检测用例和事件等级', 17: '审计清单、统计和关键项', 18: '基线、三阶段计划和里程碑', 19: '组件矩阵和三个样板', 22: 'AI 赋能安全的产品目录',
-    ...Object.fromEntries([23, 24, 25, 26, 27, 28, 29].map(n => [n, '"一眼对比"表'])), P00: '产品目录、命令和没有产品的控制', ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(n => [`P0${n}`, '产品小节和"做到的控制"'])), P08: '三个指标', P09: '市场对照和采购建议', T01: '准入评审的字段', T02: '事件等级的派生内容', T03: '供应商问卷的决策表' };
-  const dirOf = id => ({ P: 'content/capabilities', T: 'content/templates', I: 'content/industries' }[id[0]] ?? 'content/solution');
+    ...Object.fromEntries([23, 24, 25, 26, 27, 28, 29].map(n => [n, '"一眼对比"表'])), P00: '产品目录、命令和没有产品的控制', ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(n => [`P0${n}`, '组件小节和"做到的控制"'])), P08: '三个指标', P09: '市场对照和采购建议', T01: '准入评审的字段', T02: '事件等级的派生内容', T03: '供应商问卷的决策表' };
+  const dirOf = id => ({ P: 'content/products', T: 'content/templates', I: 'content/industries' }[id[0]] ?? 'content/solution');
   for (const id of new Set([...titled.keys(), ...Object.keys(WHO)].sort())) {
     const dir = dirOf(id), found = present.some(f => f.startsWith(`handbook/${dir}/`) && basename(f).startsWith(`${id}-`) && f.endsWith('.md')) || titled.has(id) && !WHO[id] && here(`handbook/${titled.get(id)}`);  // a row with a wrong number is for section 15.3
     expect(found, `缺少 handbook/${titled.get(id) ?? `${dir}/${id}-….md`}。需要它的是：${[WHO[id], titled.has(id) && 'handbook/README.md 的目录表'].filter(Boolean).join('、')}`);
@@ -82,7 +82,7 @@ about('恢复文件：git checkout HEAD -- <路径>。确实要删除时，同�
 }
 if (errors.length) stop();
 about('给文件换一个没有用过的编号，或者删除多余的一个。文件名写成"编号-英文短名.md"');
-const KINDS = [['章节', 'content/solution', /(?:^|\/)(\d\d)-[^/]+\.md$/], ['产品页', 'content/capabilities', /(?:^|\/)(P\d\d)-[^/]+\.md$/], ['模板', 'content/templates', /(?:^|\/)(T\d\d)-[^/]+\.md$/], ['行业专项', 'content/industries', /(?:^|\/)(I\d\d)-[^/]+\.md$/]];
+const KINDS = [['章节', 'content/solution', /(?:^|\/)(\d\d)-[^/]+\.md$/], ['产品页', 'content/products', /(?:^|\/)(P\d\d)-[^/]+\.md$/], ['模板', 'content/templates', /(?:^|\/)(T\d\d)-[^/]+\.md$/], ['行业专项', 'content/industries', /(?:^|\/)(I\d\d)-[^/]+\.md$/]];
 const fileOf = new Map();  // number → path below handbook/
 for (const [what, dir, name] of KINDS) for (const f of present.filter(f => f.startsWith(`handbook/${dir}/`)).map(f => f.slice('handbook/'.length))) {
   const id = f.match(name)?.[1];
@@ -106,7 +106,7 @@ const { contentFiles } = await load('../build/content.mjs');
 const pagesIn = group => contentFiles(HB, group).map(file => join(HB, file));
 const chapters = pagesIn('solution');
 const ch = n => read(chapters.find(p => p.includes(`/${n}-`)));
-const products = pagesIn('capabilities'), overview = read(products.find(p => p.includes('/P00-')));
+const products = pagesIn('products'), overview = read(products.find(p => p.includes('/P00-')));
 const pageOf = n => (/^\d/.test(n) ? chapters : n[0] === 'P' ? products : templates).find(p => p.includes(`/${n}-`));  // path of a page by its number
 const audit = ch('17'), templates = pagesIn('templates');
 
@@ -189,6 +189,18 @@ for (const p of sources.concat(join(ROOT, 'README.md'))) {
   for (const x of PLAIN) if (x.ids) for (const m of s.matchAll(x.shape)) expect(IDS[x.ids].has(m[0]), `${rel(p)} 引用不存在的${x.name} ${m[0]}`, () => at(p, m.index));
 }
 
+// 4.0 The ranges in the table of numbers in handbook/README.md, section 6. A new use case, component or page must not leave an old range there
+about('改 handbook/README.md 第 6 节的编号范围');
+{
+  const home = join(HB, 'README.md'), names = list => list.map(p => basename(p).slice(0, 3));
+  const actual = { K: K, 'UC-': UC, P: names(products), T: names(templates), I: names(industries) };
+  const table = read(home).match(/^## 6\. [\s\S]*?(?=^## )/m)?.[0] ?? '';
+  for (const [prefix, ids] of Object.entries(actual)) {
+    const list = [...ids].sort(), range = list.length > 1 ? `${list[0]}–${list.at(-1)}` : list[0];
+    expect(table.includes(`\n| ${range} |`), `编号速查中没有 ${range}`, () => near(home, `| ${prefix}`, '## 6. '));
+  }
+}
+
 // 4.1 Research radar: fields, 7-day window, no duplicates, and every chapter, control and component it names exists
 about('改 handbook/data/radar/items.json 中的这一条，格式见 handbook/site/build/radar.mjs 的 validate()');
 const news = loadRadar(HB), NEWS = join(HB, 'data/radar/items.json');
@@ -196,7 +208,7 @@ need(Array.isArray(news) ? news : [0], 1, '研究动态的条目', rel(NEWS), '�
 for (const e of validateRadar(news, { chapters: new Set(chapters.map(p => p.match(/\/(\d\d)-[^/]+$/)[1])), controls: new Set(defs.keys()), components: new Set(K) })) expect(false, e, () => near(NEWS, `"${e.match(/items\.json ([^：]+)：/)?.[1]}"`));
 
 // 5. Components: catalogue (P00), product pages, matrix in chapter 19, market table (P09) and the research report
-about('每个组件在 P00 目录、P01–P06 的产品小节、第 19 章第 10 节、P09 和 docs/research/components.md 各有一处。补上缺少的一处，或者删除多出的一处');
+about('每个组件在 P00 目录、P01–P06 的组件小节、第 19 章第 10 节、P09 和 docs/research/components.md 各有一处。补上缺少的一处，或者删除多出的一处');
 const rowsOf = s => [...s.matchAll(/^\| (K\d{2}) /gm)].map(m => m[1]);
 const sections = products.flatMap(p => read(p).split(/^(?=###? )/m).filter(s => /^### <a id="k\d\d">/.test(s)).map(s => [s.match(/<\/a>(K\d\d)/)[1], s, p]));
 expect(sections.length === new Set(sections.map(s => s[0])).size, '有产品被介绍了两次', () => { const [k, , p] = sections.find((x, i) => sections.findIndex(y => y[0] === x[0]) !== i); return at(p, read(p).lastIndexOf(`<a id="${k.toLowerCase()}">`)); });
@@ -229,7 +241,7 @@ for (const c of entries) expect(!components.some(([, , cs]) => cs.includes(c)), 
 expect(new Set(entries).size === entries.length, 'P00 的公共入口有重复的命令', () => near(pageOf('P00'), `| \`${entries.find((c, i) => entries.indexOf(c) !== i)}\` |`));
 const sectionAt = v => { const [k, c] = v.split(' '), x = sections.find(s => s[0] === k); if (!x) return ''; const from = read(x[2]).indexOf(x[1]), i = x[1].indexOf(`[${c}]`); return at(x[2], from + Math.max(i, 0)); };
 // A product page and the solution chapters name the same controls for a product
-about('改 P01–P06 的产品小节，再运行 node handbook/site/build/sync.mjs；章节中的表不要手工改');
+about('改 P01–P06 的组件小节，再运行 node handbook/site/build/sync.mjs；章节中的表不要手工改');
 const idsIn = s => [...s.matchAll(/(?<![A-Z-])[A-Z]{3}-\d{2}/g)].map(m => m[0]);
 const fromPages = sections.flatMap(([k, s]) => idsIn((s.match(/^\| (?:完全|部分)做到的控制 \|.*$/gm) ?? []).join('\n').replace(/\]\([^)]+\)/g, '')).map(c => `${k} ${c}`));
 const fromChapters = chapters.flatMap(p => [...(read(p).match(/^### 4\.\d+ 落实控制的产品\n[\s\S]*?(?=^## )/m)?.[0] ?? '').matchAll(/^\| \[(K\d\d) .*$/gm)]
@@ -567,15 +579,13 @@ const navOf = new Map();  // path below handbook/ → group in the navigation of
   const known = new Set([...present, ...dirsOf(present), 'handbook/dist', 'handbook/dist/index.html']), tops = new Set(tracked.filter(f => f.includes('/')).map(f => f.split('/')[0]));
   // Page → what it writes that is not a path of this repository. An exception is valid on that page only
   const NOT_HERE = [
-    ['docs/research/notes-products-pentest.md', 'docs/safety.md'],  // a file of another project
-    ['docs/research/notes-gateway-and-accounts.md', './logs'],      // the default folder of another project
     ['docs/research/notes-company-alibaba.md', 'docs/architecture/network/egress.md'],  // a file of another project
     ['docs/research/notes-company-alibaba.md', 'docs/guides/credential-vault.md'],  // a file of another project
     ['docs/research/notes-company-alibaba.md', 'docs/guides/scan-detection.md'],  // a file of another project
     ['docs/research/notes-company-alibaba.md', 'docs/user-guide/zh/agent-sec-core/owasp-agentic-top10.md'],  // a file of another project
     ['docs/research/notes-open-source-gateways.md', 'docs/docs/using/plugins/index.md'],  // a file of another project
     ['docs/research/notes-open-source-gateways.md', 'docs/configure-rails/guardrail-catalog/tool-calling.mdx'],  // a file of another project
-    ['handbook/content/capabilities/P07-core-design.md', './products'],           // argument of a command that runs in the root of the repository
+    ['handbook/content/products/P07-core-design.md', './products'],           // argument of a command that runs in the root of the repository
   ].map(x => x.join('\n')), used = new Set();
   for (const f of docs) for (const raw of spans(lex(f)).flatMap(s => s.split(/\s+/))) {
     const t = raw.replace(/[#:].*$/, '').replace(/[/.,;，。；]+$/, ''), local = /^\.\.?\//.test(raw);

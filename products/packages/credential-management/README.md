@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `credential-management` | 密钥库、轮换、清单审计、用量对账和密钥扫描 | [密钥管理与密钥扫描（K11）](../../../handbook/content/capabilities/P04-runtime.md#k11) |
+| `credential-management` | 密钥库、轮换、清单审计、用量对账和密钥扫描 | [密钥管理与密钥扫描（K11）](../../../handbook/content/products/P04-runtime.md#k11) |
 
 ## 单独安装
 

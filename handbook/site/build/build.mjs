@@ -46,7 +46,7 @@ const idOf = file => {
   if ((m = file.match(/(?:^|\/)T(\d\d)-/))) return 't' + m[1];
   throw new Error('no id for ' + file);
 };
-const top = ['solution', 'capabilities'].flatMap(group => contentFiles(ROOT, group));
+const top = ['solution', 'products'].flatMap(group => contentFiles(ROOT, group));
 const filesFor = spec => typeof spec === 'string'
   ? contentFiles(ROOT, spec)
   : spec.map(x => /^P?\d\d$/.test(x) ? top.find(f => path.basename(f).startsWith(x + '-')) : x).filter(Boolean);
@@ -86,7 +86,7 @@ const chapterLink = nn => linkFrom(radarPath, top.find(file => idOf(file) === `c
 
 // Product pages define each component once: K07 in any text links to its section.
 const products = {};
-for (const [f] of order) if (f.includes('/capabilities/')) for (const m of rd(f).matchAll(/^### <a id="(k\d\d)">/gm)) products[m[1].toUpperCase()] = [idOf(f), m[1]];
+for (const [f] of order) if (f.includes('/content/products/')) for (const m of rd(f).matchAll(/^### <a id="(k\d\d)">/gm)) products[m[1].toUpperCase()] = [idOf(f), m[1]];
 
 const pictures = Object.fromEntries(fs.readdirSync(path.join(ROOT, 'generated/figures')).map(f => ['generated/figures/' + f, rd('generated/figures/' + f)]));
 const docs = {}, TERMS = readTerms(ROOT, idOf);

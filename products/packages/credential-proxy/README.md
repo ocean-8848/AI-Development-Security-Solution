@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `credential-proxy` | 凭证代理：Agent 调用 API 和 Git，但拿不到真实密钥 | [出站控制与终端检测（K15）](../../../handbook/content/capabilities/P04-runtime.md#k15) |
+| `credential-proxy` | 凭证代理：Agent 调用 API 和 Git，但拿不到真实密钥 | [出站控制与终端检测（K15）](../../../handbook/content/products/P04-runtime.md#k15) |
 
 ## 单独安装
 

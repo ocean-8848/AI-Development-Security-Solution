@@ -54,7 +54,7 @@
 | Task Adherence | 判断工具调用是否偏离用户的意图。可以拦截或转人工 | 预览 | 〔二手〕 https://learn.microsoft.com/th-th/azure/foundry/guardrails/task-adherence |
 | 四个检查点 | 用户输入、工具调用、工具返回、输出。每个点约增加 50–100 毫秒〔自报〕 | Agent 部分预览 | 〔二手〕 https://learn.microsoft.com/azure/foundry/guardrails/intervention-points |
 
-反面证据：独立论文 LogJack（2026-04）用 42 条日志注入样本测试，Azure Prompt Shield 只检出 32 条中的 1 条。这一条来自本仓库 `docs/research/notes-products-soc.md`，我没有重新打开原文。**结论：护栏是信号，不是边界。**
+反面证据：独立论文 [LogJack](https://arxiv.org/abs/2604.15368)（2026-04）用 42 条日志注入样本测试，Azure Prompt Shield 只检出 32 条中的 1 条。这一条只读过论文摘要。**结论：护栏是信号，不是边界。**
 
 ### 2.3 身份和风险
 
@@ -73,7 +73,7 @@
 | 名称 | 具体做什么 | 来源 |
 |---|---|---|
 | Defender 的 AI 威胁防护和 AI-SPM | 发现 AI 资产、分析攻击路径、对 Agent 告警。Copilot Studio 能实时拦截工具调用；Foundry Agent 只有近实时告警。2026-07-01 起，这两类 Agent 的安全能力需要 Agent 365 许可 | 〔二手〕 https://learn.microsoft.com/en-us/defender-xdr/security-for-ai/transition-agent-security-to-agent-365 |
-| Defender 端点的 Agent 运行时防护（预览） | 发现本机 Agent，检查提示和工具调用 | 本仓库 `docs/research/notes-ai-for-security.md` 已记录 |
+| Defender 端点的 Agent 运行时防护（预览） | 发现本机 Agent，检查提示和工具调用 | [微软文档](https://learn.microsoft.com/en-us/defender-endpoint/ai-agent-runtime-protection-overview) |
 | Purview DSPM（新版预览） | 合并数据安全态势和 AI 态势。对 Foundry 的提示做实时 DLP。第三方 Agent 只进清单，没有风险分级 | 〔二手〕 https://learn.microsoft.com/purview/whats-new ；https://mc.merill.net/message/MC1304291 |
 | Security Copilot | 随 Microsoft 365 E5 提供，每 1000 个用户每月 400 SCU（2025-11） | 〔二手〕 https://www.microsoft.com/en-us/security/blog/2025/11/18/agents-built-into-your-workflow-get-security-copilot-with-microsoft-365-e5/ |
 | Perception | 安全运营的多 Agent 系统，高影响动作由人批准。2026-11 正式发布 | 〔二手〕 https://microsoft.com/en-us/security/blog/2026/11/17/security-for-the-agentic-era-powered-by-microsoft-perception |

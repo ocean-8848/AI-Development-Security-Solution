@@ -28,7 +28,7 @@ export function readTerms(HB, idOf) {
     });
   }
   // Products: the heading and the bold one-liner of each product section
-  for (const f of contentFiles(HB, 'capabilities').filter(f => /^P0[1-6]-/.test(basename(f))))
+  for (const f of contentFiles(HB, 'products').filter(f => /^P0[1-6]-/.test(basename(f))))
     for (const sec of read(f).split(/^(?=### )/m)) { const h = sec.match(/^### <a id="(k\d\d)"><\/a>(K\d\d) (.+)$/m); if (h) T[h[2]] = [`${h[3].trim()}：${cut(sec.match(/^\*\*(.+?)。\*\*$/m)?.[1] ?? '')}`, idOf(f), h[1]]; }
   // Levels: the tables in section 4.2 of chapter 01, the flowchart of section 5, section 4.1 of chapter 17 and section 5.4 of chapter 15
   const one = chapters.find(f => basename(f).startsWith('01-')), c01 = read(one);

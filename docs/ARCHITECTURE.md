@@ -2,14 +2,14 @@
 
 给第一次接手的工程师。读完能知道：各部分是什么，工具在运行时怎样协作，改一件事去哪里。
 
-本页不重复别处的内容。按场景选工具看 [P00 产品总览](../handbook/content/capabilities/P00-overview.md)第 4 节，目录看根目录的 [README](../README.md#目录)，修改规则看 [CLAUDE.md](../CLAUDE.md)。
+本页不重复别处的内容。按场景选工具看 [P00 产品总览](../handbook/content/products/P00-overview.md)第 4 节，目录看根目录的 [README](../README.md#目录)，修改规则看 [CLAUDE.md](../CLAUDE.md)。
 
 ## 1. 概念
 
 ```text
 控制（DEV-08）  方案中可以审计的一条要求          handbook/content/solution/
    ↓ 由组件落实
-组件（K07）     产品目录中的一项能力              handbook/content/capabilities/ 的 P01–P06
+组件（K07）     产品目录中的一项能力              handbook/content/products/ 的 P01–P06
    ↓ 由工具实现
 工具            可以单独安装和运行的命令行程序    products/packages/
    ↓ 共用
@@ -17,6 +17,7 @@
 ```
 
 - **组件和工具不是一一对应。** 一个工具可以实现几个组件，例如 `configuration-checks` 实现 7 个。一个组件也可以分在几个包中。对应关系在 [`catalog/components.yaml`](../catalog/components.yaml)，每个模块属于哪个组件写在它的第一行。
+- **“产品”是总称。** 它指本方案自己实现的 MVP，也就是全部组件和工具。代码在 `products/`，说明在 `handbook/content/products/`，P01–P06 各写一类。业界的商业产品在正文中写明厂商名称。
 - **编号只用来引用和追溯。** 给人看的地方先写名称，编号放在后面，例如“Agent 工具策略网关（K07）”。组件名称以 `catalog/components.yaml` 为准，正文和图中可以用简称，例如“策略网关”。
 - **编号有几套，字母可能相同。** T0–T4 是来源的信任等级，T01–T04 是模板。全部编号见[方案总览](../handbook/README.md)第 6 节。
 - `adss` 是项目名，不是命令。它还出现在变量 `ADSS_HOME` 和状态文件的名称中，已有数据依赖这些名称。

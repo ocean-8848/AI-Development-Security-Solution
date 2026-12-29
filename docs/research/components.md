@@ -1,6 +1,6 @@
 # 组件调研：K01 至 K34
 
-标记的含义见[调研资料](README.md)第 1 节。命令和测试结果见[产品总览](../../handbook/content/capabilities/P00-overview.md)。"不采用"说明 MVP 主动放弃的能力，企业可以用采购产品补上。
+标记的含义见[调研资料](README.md)第 1 节。命令和测试结果见[产品总览](../../handbook/content/products/P00-overview.md)。"不采用"说明 MVP 主动放弃的能力，企业可以用采购产品补上。
 
 ## 1. 治理、人员和业务
 
@@ -44,7 +44,7 @@
 | K08 内容护栏与违规意图识别 | NeMo Guardrails、Prompt Guard、Bedrock Guardrails | 输入和输出分开检查；LiteLLM 只把请求的一部分交给护栏，所以在它之前检查整个请求 | 本地分类模型。MVP 使用规则，所以漏报较多，见 P08 第 2.4 节 |
 | K09 RAG 访问安全层 | Azure AI Search 文档级权限；Bedrock 元数据过滤；Qdrant `is_tenant`；OpenFGA | 权限随分块保存；先过滤再检索；来源隔离（spotlighting，微软说明它是概率性的） | 向量检索。MVP 使用关键词，权限逻辑相同 |
 | K10 DLP | Microsoft Purview 精确匹配和文档指纹；Presidio | 指纹用于识别改写过的代码；可逆脱敏 | 终端代理、图片识别 |
-| K11 密钥管理与扫描 | Vault（BUSL-1.1〔未核实〕）；gitleaks（MIT，维护模式）；TruffleHog（AGPL-3.0）；[OpenAI 的管理接口](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/subresources/api_keys/methods/delete)和 [Anthropic 的管理接口](https://platform.claude.com/docs/en/manage-claude/admin-api)（2026 年 12 月查阅） | 租约有期限；按 Agent 整批吊销；轮换、清单和对账见 [AI 应用密钥管理](app-secrets.md)；吊销后读回状态，永久失效才算完成 | 在线验证密钥。它会把密钥发给第三方。不用 Anthropic 的"停用"代替删除，因为停用可以撤回；不自动创建新密钥 |
+| K11 密钥管理与扫描 | Vault（BUSL-1.1〔未核实〕）；gitleaks（MIT，维护模式）；TruffleHog（AGPL-3.0）；[OpenAI 的管理接口](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/subresources/api_keys/methods/delete)和 [Anthropic 的管理接口](https://platform.claude.com/docs/en/manage-claude/admin-api)（2026 年 12 月查阅） | 租约有期限；按 Agent 整批吊销；轮换、清单和对账见 [第 13 章](../../handbook/content/solution/security-domains/13-identity-access-secrets.md) 6.6 节；吊销后读回状态，永久失效才算完成 | 在线验证密钥。它会把密钥发给第三方。不用 Anthropic 的"停用"代替删除，因为停用可以撤回；不自动创建新密钥 |
 | K12 非人类身份与短期凭证 | RFC 8693；MCP 授权规范 2026-07-28；Entra Agent ID；SPIFFE；[GAM](https://github.com/GAM-team/GAM/wiki/Users-Tokens)（Apache-2.0）和 [Microsoft Graph 的授权接口](https://learn.microsoft.com/en-us/graph/api/resources/oauth2permissiongrant)（2026 年 12 月查阅） | 受众限定；令牌同时写明用户和 Agent；不透传令牌；导入外部应用的授权名单，删除后逐项核对 | 完整 OAuth 服务器。不持有 Google 和 Entra 的管理员凭证，删除由管理员执行 |
 | K14 一次性执行沙箱 | Anthropic sandbox-runtime（Apache-2.0）；gVisor；Firecracker；E2B（Apache-2.0）；Docker Sandboxes | 文件和网络一起限制；诱饵凭证 | 微型虚拟机。macOS 使用系统沙箱，Linux 使用 Docker |
 | K15 出站控制 | Harden-Runner | 先审计后阻断；解析一次后使用同一地址，防止重绑定 | TLS 解密；DNS 隧道检测 |

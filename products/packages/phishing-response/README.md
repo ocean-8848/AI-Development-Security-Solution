@@ -7,7 +7,7 @@
 
 | 命令 | 做什么 | 产品说明和局限 |
 |---|---|---|
-| `phishing-response` | 钓鱼邮件分析、上报和演练 | [反钓鱼分析与上报（K21）](../../../handbook/content/capabilities/P01-governance-people.md#k21) |
+| `phishing-response` | 钓鱼邮件分析、上报和演练 | [反钓鱼分析与上报（K21）](../../../handbook/content/products/P01-governance-people.md#k21) |
 
 ## 单独安装
 
