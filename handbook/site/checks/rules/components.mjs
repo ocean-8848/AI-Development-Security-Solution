@@ -74,7 +74,7 @@ for (const d of differing)
     false,
     `命令表与代码不一致：${d}`,
     () => {
-      const f = d.match(/\w+\/\w+\.py/)?.[0];
+      const f = d.match(/\w+(?:\/\w+)+\.py/)?.[0];
       const own = d.match(/(?:packages|frameworks)\/[\w-]+\/pyproject\.toml/)?.[0];
       return own
         ? near(join(TOOLS, own), '[project.scripts]', '[project]')

@@ -2,7 +2,7 @@
 
 Reads environment variables, shell start-up files, and the user and project configuration of common AI clients (Claude Code, Codex, Gemini CLI,
 OpenCode, Continue, aider). A client that is there and whose address cannot be read gives a finding, never a pass.
-The managed configuration paths come from baseline.LIVE. An optional probe tries a TCP connection to the providers' API hosts.
+The managed configuration paths come from managed_baseline.LIVE. An optional probe tries a TCP connection to the providers' API hosts.
 """
 from __future__ import annotations
 
