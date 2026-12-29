@@ -18,18 +18,22 @@ def test_handbook_uses_semantic_content_directories():
     assert not (ROOT / "handbook/products").exists()
 
 
-def test_deploy_uses_semantic_operations_directories():
-    expected = (
-        ROOT / "tools/deploy/services/ai-gateway",
-        ROOT / "tools/deploy/services/model-gateway",
-        ROOT / "tools/deploy/integrations/github",
-        ROOT / "tools/deploy/workstation/jamf",
-        ROOT / "tools/deploy/operations/collectors",
-    )
-    assert all(path.is_dir() for path in expected)
-    for old_name in ("ai-gateway", "jamf", "pilot", "compose.yaml", "Dockerfile"):
-        old_path = ROOT / "tools/deploy" / old_name
-        assert not old_path.exists() and not old_path.is_symlink()
+def test_deploy_is_grouped_by_where_a_thing_runs():
+    """A server, a computer of an employee, or the pipeline of a business repository. The rest is the shared image and what goes into it."""
+    deploy = ROOT / "tools/deploy"
+    has = {p.relative_to(deploy).parts[0] for p in deploy.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+    assert has == {".gitignore", "README.md", "Dockerfile", "Dockerfile.dockerignore", "company-standard", "services", "workstation", "pipelines"}
+    assert not list((ROOT / "tools/ci").glob("*.yml")), "templates for other repositories belong in deploy/pipelines"
+
+
+# Docker finds the volumes by this name. Another name starts with empty volumes: the state, the stops and the audit log seem to be gone
+PROJECTS = {"litellm-gateway": "ai-gateway", "model-gateway": "model-gateway", "shared-mcp-gateway": "pilot", "merge-request-audit": "deploy",
+            "package-proxy": "package-proxy", "intrusion-decoys": "intrusion-decoys"}
+
+
+def test_the_name_of_a_folder_does_not_decide_which_volumes_are_used():
+    found = {f.parent.name: yaml.safe_load(f.read_text(encoding="utf-8")).get("name") for f in (ROOT / "tools/deploy").rglob("compose.yaml")}
+    assert found == PROJECTS
 
 
 def test_compose_builds_from_tools_workspace():

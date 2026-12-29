@@ -1,4 +1,4 @@
-# AI 网关部署
+# LiteLLM 网关部署（员工用的 AI 网关）
 
 员工用公司账号登录，取得 1 小时以内的令牌，再通过一个入口使用模型。提供方的密钥只在网关中。包含 LiteLLM、PostgreSQL、Caddy（TLS）、内容护栏（K08）和公司登录（K12）。
 
@@ -15,7 +15,7 @@
 
 ## 2. 配置
 
-第 2、3、5、6 节的命令都在 `tools/deploy/services/ai-gateway` 目录运行。先进入这个目录：`cd tools/deploy/services/ai-gateway`。
+第 2、3、5、6 节的命令都在 `tools/deploy/services/litellm-gateway` 目录运行。先进入这个目录：`cd tools/deploy/services/litellm-gateway`。
 
 1. `cp .env.example .env && chmod 600 .env`，填写全部空着的变量。缺少任何一个，`docker compose` 都不启动。下面两种情况还要去掉对应变量前面的 `#`：
    - 使用自己的证书时，写 `GATEWAY_TLS=/certs/cert.pem /certs/key.pem`。这是容器中的路径，中间有一个空格。**不写时，`certs/` 中的证书不会使用，也没有提示**，Caddy 仍用自己签发的证书。

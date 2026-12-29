@@ -132,7 +132,7 @@ MVP 能做到：
 - 测试文件也检查危险代码（如反弹 Shell），因为 CI 会运行它们。`adss:allow-secret` 等关闭检查的注释本身会被标出，也不能让密钥逃过本闸门。
 - 列出新增依赖。加上 `--online` 时，查询包是否存在和首次发布时间。
 - 标出对 CI 配置、Agent 规则文件和配置等控制文件的修改。识别清单与 K03 共用，不含 README。超过 1,000 行的变更一律标出，不依赖 AI 标注。
-- 接入受保护分支：流水线模板 `tools/ci/gitlab-change-checks.yml` 在合并请求的目标是受保护分支时运行本闸门，不通过时任务失败。
+- 接入受保护分支：流水线模板 `tools/deploy/pipelines/gitlab/gitlab-change-checks.yml` 在合并请求的目标是受保护分支时运行本闸门，不通过时任务失败。
 
 ```bash
 uv run development-review changes main HEAD --repo <仓库> --requester <发起人> --approver <批准人> --online

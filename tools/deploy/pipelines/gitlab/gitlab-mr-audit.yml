@@ -16,7 +16,7 @@
 # 模型不可用时，任务先自动等待并重试。仍没有完成时，门禁会打开一个讨论挡住合并；模型恢复后重新运行这两个任务。
 # 流水线方式不支持“规则通过就先合并、之后补审”的策略，也不处理异议。需要时改用集中服务（serve --policy）。
 #
-# 公司规范在镜像中：构建前把 secure_coding_standard.yaml 放进 tools/deploy/services/standard/。报告写明用的是哪个版本；没有放时写明用的是示例规范。
+# 公司规范在镜像中：构建前把 secure_coding_standard.yaml 放进 tools/deploy/company-standard/。报告写明用的是哪个版本；没有放时写明用的是示例规范。
 #
 # CI/CD 变量，都设为 masked：
 #   ADSS_LLM_BASE_URL、ADSS_LLM_API_KEY、ADSS_LLM_MODELS   模型网关的地址、短期密钥和两个模型。只给 adss-mr-audit
@@ -26,7 +26,7 @@
 stages: [adss-audit, adss-report]
 
 .adss:
-  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/operations/compose/Dockerfile 构建，按摘要固定
+  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/Dockerfile 构建，按摘要固定
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 

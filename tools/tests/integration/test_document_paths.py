@@ -11,7 +11,7 @@ ROOT = TOOLS.parent
 PAGES = {**{p: ("tools", "") for p in ("tools/README.md", "docs/agent-security.md")},
          **{p.relative_to(ROOT).as_posix(): ("tools",) for p in sorted((TOOLS / "packages").glob("*/README.md"))},
          **{p.relative_to(ROOT).as_posix(): ("tools",) for p in sorted((TOOLS / "deploy").rglob("*.md"))},
-         "tools/deploy/services/ai-gateway/README.md": ("tools", "tools/deploy/services/ai-gateway")}  # its steps begin with cd to that folder
+         "tools/deploy/services/litellm-gateway/README.md": ("tools", "tools/deploy/services/litellm-gateway")}  # its steps begin with cd to that folder
 TRACKED = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split("\0")
 TOP = {p.split("/")[0] for p in TRACKED} | {p.split("/")[1] for p in TRACKED if p.startswith("tools/") and p.count("/") > 1}
 FILE = re.compile(r"(?<![\w/.~<>{}@$*%-])((?:\.{1,2}/)*[\w.-]+(?:/[\w.-]+)*\.(?:sh|plist|cron|py|yaml|yml|json|md|toml|mjs|env|example))(?![\w/*<{-])")
@@ -44,7 +44,7 @@ def test_the_pages_name_files():
 @pytest.mark.parametrize("bad", ["`../install-collector.sh`", "`deploy/workstation/jamf/install-collector.sh`", "`run-collector.sh`", "[x](../nothing.md)", "```bash\ncp deploy/nothing.sh out/\n```"])
 def test_a_wrong_path_is_found(bad):
     assert missing("tools/deploy/workstation/jamf/README.md", bad, ("tools",))
-    assert not missing("tools/deploy/workstation/jamf/README.md", "`deploy/operations/collectors/install-collector.sh`, `out/x.sh`, [x](../../README.md)", ("tools",))
+    assert not missing("tools/deploy/workstation/jamf/README.md", "`deploy/workstation/collector/install-collector.sh`, `out/x.sh`, [x](../../README.md)", ("tools",))
 
 
 def test_a_wrong_path_is_found_in_the_guide_of_a_tool():

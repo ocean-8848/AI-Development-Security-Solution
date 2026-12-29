@@ -1,4 +1,4 @@
-"""Several programs that start for the first time at the same moment, such as the services of deploy/pilots/shared-gateway, all get the shared state."""
+"""Several programs that start for the first time at the same moment, such as the services of deploy/services/shared-mcp-gateway, all get the shared state."""
 import multiprocessing
 import os
 

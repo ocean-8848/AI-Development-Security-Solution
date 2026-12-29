@@ -275,7 +275,7 @@ def examples():
 
 
 # These files start a program themselves. An example that is not found there is a command that nobody checks
-STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/integrations/merge-request-audit/compose.yaml": 1, "tools/deploy/operations/compose/Dockerfile": 1, "tools/ci/gitlab-mr-audit.yml": 2, "tools/deploy/integrations/github/github-component-scan.yml": 2, "tools/deploy/integrations/gitlab/gitlab-component-scan.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
+STARTS = {"tools/hooks/hooks.json": 4, "tools/hooks/codex.json": 4, "tools/deploy/services/merge-request-audit/compose.yaml": 1, "tools/deploy/Dockerfile": 1, "tools/deploy/pipelines/gitlab/gitlab-mr-audit.yml": 2, "tools/deploy/pipelines/github/github-component-scan.yml": 2, "tools/deploy/pipelines/gitlab/gitlab-component-scan.yml": 2, ".github/workflows/scan-and-publish-handbook.yml": 1}
 UNREAD_GAP = r"""["',\s]+"""
 
 
@@ -319,7 +319,7 @@ def test_every_example_can_be_parsed(parser):
     assert not bad, "\n" + "\n".join(bad)
     assert {Path(f).suffix for f, *_ in found} >= {".md", ".py", ".yaml", ".yml", ".json"} and len(found) > 200, "the examples are not found any more"
     assert {f: n for f, least in STARTS.items() if (n := sum(f == g for g, *_ in found)) < least} == {}, "a file that starts a program is not checked"
-    assert [e for f, e, _ in found if f == "tools/deploy/operations/compose/Dockerfile"] == ["development-review merge-request serve --help"], "the command of the image is not checked"
+    assert [e for f, e, _ in found if f == "tools/deploy/Dockerfile"] == ["development-review merge-request serve --help"], "the command of the image is not checked"
 
 
 def test_no_command_in_a_file_that_is_not_read():

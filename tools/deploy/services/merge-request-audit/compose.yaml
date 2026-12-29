@@ -1,20 +1,20 @@
 # 集中的审计服务。先复制 mr-audit.env.example 为 mr-audit.env 并填写，再运行：
-#   docker compose -f deploy/integrations/merge-request-audit/compose.yaml up -d --build
-# 先把公司规范复制到 deploy/services/standard/secure_coding_standard.yaml，它会进入镜像。规范更新后重新构建。
+#   docker compose -f deploy/services/merge-request-audit/compose.yaml up -d --build
+# 先把公司规范复制到 deploy/company-standard/secure_coding_standard.yaml，它会进入镜像。规范更新后重新构建。
 # 前面放公司的 HTTPS 反向代理，只转发 /gitlab/webhook 和 /healthz。
 name: deploy
 services:
   mr-audit:
-    build: {context: ../../.., dockerfile: deploy/operations/compose/Dockerfile}
+    build: {context: ../../.., dockerfile: deploy/Dockerfile}
     image: adss
     restart: unless-stopped
     env_file: mr-audit.env
     command: [sh, -c, 'exec development-review merge-request serve --host 0.0.0.0 --gitlab "$$GITLAB_URL" --group "$$GITLAB_GROUP" --mode "$$AUDIT_MODE" --policy "$$AUDIT_POLICY"']
     ports: ["127.0.0.1:8795:8795"]
     volumes: ["data:/data"]          # 队列和审计日志。只运行一个副本
-    # 按项目风险处理没有完成的审计：复制 examples/merge-request-policy.yaml 为 deploy/integrations/merge-request-audit/merge-request-policy.yaml，在 volumes 中加上
+    # 按项目风险处理没有完成的审计：复制 examples/merge-request-policy.yaml 为 deploy/services/merge-request-audit/merge-request-policy.yaml，在 volumes 中加上
     # "./merge-request-policy.yaml:/etc/merge-request-policy.yaml:ro"，再在 mr-audit.env 中写 AUDIT_POLICY=/etc/merge-request-policy.yaml
-    # 把结果送到公司的系统：复制 examples/result-outlet.yaml 为 deploy/integrations/merge-request-audit/result-outlet.yaml，在 volumes 中加上 "./result-outlet.yaml:/etc/result-outlet.yaml:ro"，
+    # 把结果送到公司的系统：复制 examples/result-outlet.yaml 为 deploy/services/merge-request-audit/result-outlet.yaml，在 volumes 中加上 "./result-outlet.yaml:/etc/result-outlet.yaml:ro"，
     # 再在 mr-audit.env 中写 RESULT_OUTLET=/etc/result-outlet.yaml 和签名密钥
     read_only: true
     tmpfs: ["/tmp:size=4g,mode=1777"]  # 取回的仓库放在这里，审计后删除

@@ -145,7 +145,7 @@ def _purge(c, now: float) -> int:
 
 def keep_purging(every: float = 3600) -> None:
     """For a service: purge once before it starts, then each hour, also when nobody sends a request. While no service runs, only the scheduled command does it:
-    deploy/operations/conversation-purge/conversation-purge.plist and .cron."""
+    deploy/services/conversation-purge/conversation-purge.plist and .cron."""
     import threading
 
     def once() -> None:

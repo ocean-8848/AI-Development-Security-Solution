@@ -287,7 +287,7 @@ uv run component-trust install mcp files --client codex -- npx -y @modelcontextp
 uv run component-trust check-installed-skills
 ```
 
-`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。业务仓库可以从 `deploy/integrations/github/github-component-scan.yml` 或 `deploy/integrations/gitlab/gitlab-component-scan.yml` 开始，它们没有在真实的平台上运行过。
+`--format sarif` 用于 CI，示例见 `.github/workflows/scan-and-publish-handbook.yml`。业务仓库可以从 `deploy/pipelines/github/github-component-scan.yml` 或 `deploy/pipelines/gitlab/gitlab-component-scan.yml` 开始，它们没有在真实的平台上运行过。
 
 让员工和 CI 只从公司的代理安装 npm 包，见 [`deploy/services/package-proxy/README.md`](deploy/services/package-proxy/README.md)。在本机启动过，用真实的 npm 客户端试过。
 
@@ -321,7 +321,7 @@ Agent 写完代码后，Hook 按安全编码规范检查，把违反的规则告
 
 ```bash
 uv run development-review coding-standard compile --out <输出目录>   # 各工具的规范文件
-sudo deploy/services/standard/install-standard.sh <输出目录> [基线目录]                # 装到一台 macOS 或 Linux 电脑；用 Jamf Pro 下发见 deploy/workstation/jamf/
+sudo deploy/workstation/coding-standard/install-standard.sh <输出目录> [基线目录]                # 装到一台 macOS 或 Linux 电脑；用 Jamf Pro 下发见 deploy/workstation/jamf/
 uv run development-review coding-standard sync <仓库>                # 写进仓库
 uv run development-review coding-standard check <仓库>               # 仓库中的规范是否缺失或过期；--host 检查本机
 uv run development-review coding-standard scan <代码目录>            # 用规范中的检查扫描代码
@@ -342,7 +342,7 @@ uv run development-review coding-standard repositories               # 每个仓
 | `codex-managed_config.toml` | `/etc/codex/managed_config.toml` |
 | `com.anthropic.claudecode.plist`、`com.google.Chrome.plist`、`com.microsoft.Edge.plist` | 不直接放置。在 MDM 中作为配置描述文件的自定义设置上传 |
 | `squid-egress.conf` | 公司的出站代理，不放在员工电脑上 |
-| `secure_coding_standard.yaml` | 不单独放置。`deploy/services/standard/install-standard.sh` 用它核对规范目录和基线目录是同一个版本 |
+| `secure_coding_standard.yaml` | 不单独放置。`deploy/workstation/coding-standard/install-standard.sh` 用它核对规范目录和基线目录是同一个版本 |
 
 ## 终端盘点
 
@@ -355,11 +355,11 @@ uv run development-review coding-standard repositories               # 每个仓
 uv run development-review merge-request run main --repo <仓库> --out <报告目录>   # 本机；--no-ai 只用规则，不发送代码，不算完成审计
 ```
 
-退出码：0 审计完成，没有发现；1 需要人判断、审计不完整，或只做了规则检查（`--no-ai`）；2 必须修复。只想在流水线中运行规则时，用 `ci/gitlab-change-checks.yml`。
+退出码：0 审计完成，没有发现；1 需要人判断、审计不完整，或只做了规则检查（`--no-ai`）；2 必须修复。只想在流水线中运行规则时，用 `deploy/pipelines/gitlab/gitlab-change-checks.yml`。
 
-**流水线方式**：用 `ci/gitlab-mr-audit.yml`，文件开头写了 GitLab 的设置。
+**流水线方式**：用 `deploy/pipelines/gitlab/gitlab-mr-audit.yml`，文件开头写了 GitLab 的设置。
 
-受保护分支再加 `ci/gitlab-change-checks.yml`，它只用固定规则，不用模型和令牌。
+受保护分支再加 `deploy/pipelines/gitlab/gitlab-change-checks.yml`，它只用固定规则，不用模型和令牌。
 
 **增加检查**：`--skill <目录>` 加载公司的审计 Skill，`--requirement <文件>` 对照需求。两者只增加发现。目录中有可执行文件 `audit` 时，按下面的约定运行它：
 
@@ -373,10 +373,10 @@ uv run development-review merge-request run main --repo <仓库> --out <报告�
 **集中服务**：
 
 1. 在 GitLab 建一个群组访问令牌给服务：角色 Developer，范围 `api`。写提交状态需要 Developer。
-2. 复制 `deploy/integrations/merge-request-audit/mr-audit.env.example` 为 `deploy/integrations/merge-request-audit/mr-audit.env`，填写后启动服务：
+2. 复制 `deploy/services/merge-request-audit/mr-audit.env.example` 为 `deploy/services/merge-request-audit/mr-audit.env`，填写后启动服务：
 
    ```bash
-   docker compose -f deploy/integrations/merge-request-audit/compose.yaml up -d --build
+   docker compose -f deploy/services/merge-request-audit/compose.yaml up -d --build
    ```
 
 3. 在前面放公司的 HTTPS 反向代理，转发 `/gitlab/webhook` 和 `/healthz`。
@@ -472,14 +472,14 @@ uv run incident-response detection run                                          
 - 工具调用中的恶意代码和没有登记的收款地址另有开关：`model-gateway` 配置中的 `generated_code`，`content-protection intent serve …` 的 `--generated-code`，Hook 的变量 `ADSS_GENERATED_CODE`。默认都是 `observe`，只记录。
 - 回答中有程序不认识的内容类型，并且带着像命令、脚本或地址的内容时：`observe` 记录并放行，`enforce` 拦下。图片、音频和文件标为"不能检查"，两种模式都放行。
 - 网关看不到仓库里的文件。要知道 `make release` 或 `npm run ship` 做什么，运行 `content-protection intent check <规范> 'make release' --folder <仓库目录>`。没有写 `--folder` 时回答"无法判断"，退出码是 1。
-- 到期的记录在服务启动时和运行期间每小时清理。服务停着的时候不会清理，所以要定时运行 `content-protection intent purge`：macOS 用 `deploy/operations/conversation-purge/conversation-purge.plist`，Linux 用 `deploy/operations/conversation-purge/conversation-purge.cron`，文件开头写明要替换的内容。
+- 到期的记录在服务启动时和运行期间每小时清理。服务停着的时候不会清理，所以要定时运行 `content-protection intent purge`：macOS 用 `deploy/services/conversation-purge/conversation-purge.plist`，Linux 用 `deploy/services/conversation-purge/conversation-purge.cron`，文件开头写明要替换的内容。
 - 意图记录的 `finding` 区分违规、允许和无法判断。识别到动作不等于违规。
 - 复核案件用 `incident-response violation-cases review …`。误报会关闭告警；例外最多 90 天。
 - 原始日志由你自己删除。程序只提示，不会删除你的文件。
 
 ## 员工的 AI 网关
 
-员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/services/ai-gateway/README.md`](deploy/services/ai-gateway/README.md)。只适合试点。整套容器在 GitHub 的主机上用替代的模型和登录服务启动过。
+员工用公司账号登录，经 LiteLLM 使用模型。部署和检查的步骤见 [`deploy/services/litellm-gateway/README.md`](deploy/services/litellm-gateway/README.md)。只适合试点。整套容器在 GitHub 的主机上用替代的模型和登录服务启动过。
 
 ## 网关密钥泄露
 

@@ -321,7 +321,7 @@ flowchart TB
 
 **看哪些数字：** 带着高危问题合并的请求数；没有审计结果就合并的请求数（目标 0）；等待补审的请求数和最长的等待时间；超时的异议数；从提交到出报告的时间；AI 高危发现的成立比例；同类漏洞的复发率；例外的数量和到期情况。
 
-产品实现见 [K20](../../capabilities/development/P02-development.md#k20)，命令是 `development-review merge-request`。部署文件在仓库的 `tools/deploy/`，流水线模板是 `tools/ci/gitlab-mr-audit.yml`。受保护分支另外使用 `tools/ci/gitlab-change-checks.yml`，它只运行 [K23](../../capabilities/development/P02-development.md#k23) 的固定规则。
+产品实现见 [K20](../../capabilities/development/P02-development.md#k20)，命令是 `development-review merge-request`。部署文件在仓库的 `tools/deploy/`，流水线模板是 `tools/deploy/pipelines/gitlab/gitlab-mr-audit.yml`。受保护分支另外使用 `tools/deploy/pipelines/gitlab/gitlab-change-checks.yml`，它只运行 [K23](../../capabilities/development/P02-development.md#k23) 的固定规则。
 
 ## 4. 典型产品拆解
 

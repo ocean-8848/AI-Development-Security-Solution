@@ -9,7 +9,7 @@
 # 生成基线：configuration-checks repository . --format baseline --owner <姓名> --reason <理由> --expires <年-月-日> > .configuration-checks-baseline.yml
 
 configuration-checks:
-  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/operations/compose/Dockerfile 构建，按摘要固定
+  image: registry.example.com/security/adss@sha256:REPLACE_WITH_DIGEST  # 用 tools/deploy/Dockerfile 构建，按摘要固定
   stage: test
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"

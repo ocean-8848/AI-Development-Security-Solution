@@ -2,10 +2,11 @@
 # 只有 Caddy 对外。LiteLLM、护栏和登录服务与 Caddy 共用一个网络空间，只监听 127.0.0.1。数据库在没有外网的网络中。
 # 没有默认密钥：缺少任何一个变量，或者变量为空，docker compose 都不启动。
 # 第三方镜像的摘要在 2026-12-27 与镜像仓库接口核对过。升级 LiteLLM 时，同时改版本和摘要，再运行 configuration-checks model-gateway。
+name: ai-gateway   # 目录改名之前的名称。数据卷用它查找，不要改
 x-tools: &tools
   build:
     context: ../../..
-    dockerfile: deploy/operations/compose/Dockerfile
+    dockerfile: deploy/Dockerfile
     args: {TOOLS: "content-protection,model-gateway,nonhuman-identity,reviewer-directory"}
   image: ${GATEWAY_IMAGE:-security-tools-ai-gateway}
   restart: unless-stopped

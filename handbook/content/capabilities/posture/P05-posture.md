@@ -91,7 +91,7 @@ uv run development-review coding-standard scan <代码目录>
 uv run development-review coding-standard repositories               # 每个仓库用的是哪个版本的规范
 ```
 
-`tools/deploy/services/standard/install-standard.sh` 把规范和基线装到 macOS 和 Linux 电脑上，由设备管理产品运行。有文件没有放好时，它停止并返回失败，不安装托管设置。用 Jamf Pro 时，托管设置用配置描述文件下发，规范文件用策略加脚本安装，示例在 `tools/deploy/workstation/jamf/`；其他产品用同类做法。写文件后的检查是插件中的钩子，安装方法见 `tools/README.md`。做法和各工具的差别见 [05 章](../../solution/scenarios/05-ai-assisted-development.md) 6.6 节。
+`tools/deploy/workstation/coding-standard/install-standard.sh` 把规范和基线装到 macOS 和 Linux 电脑上，由设备管理产品运行。有文件没有放好时，它停止并返回失败，不安装托管设置。用 Jamf Pro 时，托管设置用配置描述文件下发，规范文件用策略加脚本安装，示例在 `tools/deploy/workstation/jamf/`；其他产品用同类做法。写文件后的检查是插件中的钩子，安装方法见 `tools/README.md`。做法和各工具的差别见 [05 章](../../solution/scenarios/05-ai-assisted-development.md) 6.6 节。
 
 | 项目 | 内容 |
 |---|---|
@@ -231,7 +231,7 @@ uv run configuration-checks cloud-development <自己的仓库>
 MVP 能做到：
 
 - 一条命令检查整个仓库（`configuration-checks repository`）：找出 Dockerfile、Compose、Kubernetes 清单、Helm 和 AI 网关配置，合成一份结果。不修改被检查的目录，不显示密钥，列出没有检查的文件。有没检查的文件时，结果是"需要人看"，不是通过。默认不联网；管理员配置了结果出口时，结果会送到那里。
-- 输出文本、JSON、SARIF、GitLab 和 HTML 报告。已有的发现可以登记负责人、理由和到期日，流水线只拦新增的问题。流水线模板在 `tools/ci/`。
+- 输出文本、JSON、SARIF、GitLab 和 HTML 报告。已有的发现可以登记负责人、理由和到期日，流水线只拦新增的问题。流水线模板在 `tools/deploy/pipelines/`。
 - 找出关闭了鉴权或使用默认口令的 AI 服务，以及没有只读根文件系统或没有丢弃能力的容器。
 - 查 AI 组件的已知漏洞（`configuration-checks component-vulnerabilities`）：64 个常用的 AI 组件，2,827 条公开记录，数据来自 OSV 和四个网关项目自己的公告，截至 2026 年 12 月 26 日。从 Compose、Dockerfile、Kubernetes、Helm、依赖文件和锁文件中读取版本，不联网。
 - 版本浮动、读不出版本、没有数据或数据超过 30 天时，结论是"无法判断"，不是"没有漏洞"。两个数据库的范围不一致时，请人确认。

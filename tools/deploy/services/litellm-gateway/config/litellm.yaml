@@ -1,4 +1,4 @@
-# LiteLLM 的设置。只从本文件读取：store_model_in_db 关闭，管理接口不对外。修改后运行 configuration-checks model-gateway deploy/services/ai-gateway
+# LiteLLM 的设置。只从本文件读取：store_model_in_db 关闭，管理接口不对外。修改后运行 configuration-checks model-gateway deploy/services/litellm-gateway
 model_list:                    # 员工填写的是 model_name。增加提供方时，在 compose.yaml 中传入它的密钥变量
   - model_name: claude-sonnet
     litellm_params: {model: anthropic/claude-sonnet-5-6, api_key: os.environ/ANTHROPIC_API_KEY}

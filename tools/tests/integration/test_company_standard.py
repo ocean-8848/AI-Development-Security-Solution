@@ -48,7 +48,7 @@ def machine(company, tmp_path, monkeypatch, capsys):
     assert start("configuration-checks", "baseline", "compile", baseline, "--out", tmp_path / "base") == 0
     root = tmp_path / "root"
     (root / ("Users" if MAC else "home") / "ann").mkdir(parents=True)
-    r = subprocess.run(["sh", str(TOOLS / "deploy/services/standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
+    r = subprocess.run(["sh", str(TOOLS / "deploy/workstation/coding-standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     capsys.readouterr()
     managed = root / ("Library/Application Support/ClaudeCode" if MAC else "etc/claude-code")
@@ -150,7 +150,7 @@ def test_the_check_on_the_computer_says_when_it_has_nothing_to_compare_with(mach
 
 def image_folder(company, tmp_path):
     """What the image has in the managed folder: the line of the Dockerfile, done by hand."""
-    source, target = re.search(r"^COPY (deploy/\S+/) (/etc/claude-code/)$", (TOOLS / "deploy/operations/compose/Dockerfile").read_text("utf-8"), re.M).groups()
+    source, target = re.search(r"^COPY (deploy/\S+/) (/etc/claude-code/)$", (TOOLS / "deploy/Dockerfile").read_text("utf-8"), re.M).groups()
     etc = tmp_path / "image" / target.strip("/")
     shutil.copytree(TOOLS / source, etc)
     if company:
@@ -173,7 +173,7 @@ def test_the_review_of_a_merge_request_in_the_image_uses_the_company_rule(compan
 
 def test_the_installer_refuses_two_versions_of_the_standard(company, machine, tmp_path):
     (tmp_path / "base" / coding_rules.FILE).write_text("other", "utf-8")
-    r = subprocess.run(["sh", str(TOOLS / "deploy/services/standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(tmp_path / "root2")}, capture_output=True, text=True)
+    r = subprocess.run(["sh", str(TOOLS / "deploy/workstation/coding-standard/install-standard.sh"), str(tmp_path / "std"), str(tmp_path / "base")], env={**os.environ, "ADSS_ROOT": str(tmp_path / "root2")}, capture_output=True, text=True)
     assert r.returncode == 1 and "不是同一版本" in r.stderr and not (tmp_path / "root2").exists()
 
 
@@ -187,7 +187,7 @@ def test_the_jamf_example_installs_the_standard_and_reports_its_version(company,
     policy = lambda: go("install-standard-policy.sh", "/", "mac", "ann", str(place))
     assert go("extension-attribute-standard-version.sh").stdout == "<result>missing</result>\n" and policy().returncode == 1, "nothing is there before the package"
     person("development-review", "coding-standard", "compile", "--standard", str(company), "--out", str(place / "standard"))
-    shutil.copy(TOOLS / "deploy/services/standard/install-standard.sh", place)
+    shutil.copy(TOOLS / "deploy/workstation/coding-standard/install-standard.sh", place)
     done = policy()
     folder = root / "Library/Application Support/ClaudeCode"
     assert done.returncode == 0 and (folder / coding_rules.FILE).read_bytes() == company.read_bytes(), done.stderr

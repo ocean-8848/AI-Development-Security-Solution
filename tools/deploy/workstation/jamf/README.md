@@ -9,8 +9,8 @@
 | 内容 | Jamf Pro 中用什么 | 本仓库的文件 |
 |---|---|---|
 | Claude Code、Codex、Chrome 和 Edge 的托管设置 | 配置描述文件 | `configuration-checks baseline compile <基线文件> --out <目录>` 生成的文件，见第 2 节 |
-| 编码规范（`CLAUDE.md`、规则文件、`AGENTS.md`） | 软件包加策略中的脚本 | `deploy/services/standard/install-standard.sh`、`deploy/workstation/jamf/install-standard-policy.sh` |
-| 终端盘点的采集器 | 软件包加策略中的脚本 | `deploy/operations/collectors/install-collector.sh`、`deploy/operations/collectors/endpoint-collector.plist`、`deploy/operations/collectors/uninstall-collector.sh`、`deploy/workstation/jamf/install-collector-policy.sh`、`deploy/workstation/jamf/run-collector.sh` |
+| 编码规范（`CLAUDE.md`、规则文件、`AGENTS.md`） | 软件包加策略中的脚本 | `deploy/workstation/coding-standard/install-standard.sh`、`deploy/workstation/jamf/install-standard-policy.sh` |
+| 终端盘点的采集器 | 软件包加策略中的脚本 | `deploy/workstation/collector/install-collector.sh`、`deploy/workstation/collector/endpoint-collector.plist`、`deploy/workstation/collector/uninstall-collector.sh`、`deploy/workstation/jamf/install-collector-policy.sh`、`deploy/workstation/jamf/run-collector.sh` |
 | 每台电脑的状态 | 扩展属性 | `deploy/workstation/jamf/` 中的三个 `extension-attribute-*.sh` |
 
 设置由系统管理，员工不能用自己的设置覆盖，所以用描述文件。规范是文件，描述文件不能写入，所以用脚本。
@@ -46,10 +46,10 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 
 ## 3. 安装规范文件
 
-1. 做一个软件包，把 `out/standard` 和 `deploy/services/standard/install-standard.sh` 放到 `/Library/Application Support/SecurityStandard/`，再上传到 Jamf Pro：
+1. 做一个软件包，把 `out/standard` 和 `deploy/workstation/coding-standard/install-standard.sh` 放到 `/Library/Application Support/SecurityStandard/`，再上传到 Jamf Pro：
 
    ```bash
-   mkdir -p out/root && cp -R out/standard out/root/ && cp deploy/services/standard/install-standard.sh out/root/
+   mkdir -p out/root && cp -R out/standard out/root/ && cp deploy/workstation/coding-standard/install-standard.sh out/root/
    pkgbuild --root out/root --identifier com.example.security-standard --version <规范版本> --install-location "/Library/Application Support/SecurityStandard" out/standard.pkg
    ```
 
@@ -84,7 +84,7 @@ plutil -insert config_toml_base64 -string "$(base64 < out/baseline/codex-managed
 mkdir -p out/collector
 uv run endpoint-inventory collector-package --out out/collector/endpoint-collector.pyz
 uv run endpoint-inventory approved-collector out/collector/endpoint-collector.pyz --by <管理员>
-cp deploy/operations/collectors/install-collector.sh deploy/operations/collectors/endpoint-collector.plist out/collector/
+cp deploy/workstation/collector/install-collector.sh deploy/workstation/collector/endpoint-collector.plist out/collector/
 pkgbuild --root out/collector --identifier com.example.endpoint-collector --version <采集器版本> --install-location "/Library/Application Support/EndpointInventoryInstall" out/collector.pkg
 ```
 
@@ -105,7 +105,7 @@ pkgbuild --root out/collector --identifier com.example.endpoint-collector --vers
 |---|---|---|
 | 升级 | 先升级中心服务。再做一次第 3 步：下发之前登记新的采集器，软件包写新的版本。用同一个脚本新建策略，参数 5 不填：已有的凭证保留 | `uv run endpoint-inventory coverage` 按版本列出台数。旧版本是 0 台后，用 `uv run endpoint-inventory approved-collector <旧哈希> --remove --by <管理员>` 取消登记 |
 | 凭证失效，或电脑重装 | 生成这一台的令牌：`uv run endpoint-inventory enrollment-tokens --device <序列号> --out <CSV> --by <管理员>`。策略的 Scope 只选这一台，参数 5 写令牌，参数 7 写 `renew` | 这台设备不在"凭证失效"中 |
-| 卸载 | 用策略运行 `deploy/operations/collectors/uninstall-collector.sh`，不需要参数。再运行 `uv run endpoint-inventory revoke-device <序列号> --by <管理员>` | 策略日志中有"已卸载采集器" |
+| 卸载 | 用策略运行 `deploy/workstation/collector/uninstall-collector.sh`，不需要参数。再运行 `uv run endpoint-inventory revoke-device <序列号> --by <管理员>` | 策略日志中有"已卸载采集器" |
 
 不想用 LaunchDaemon 时，改用策略定时运行 `deploy/workstation/jamf/run-collector.sh`：触发条件 Recurring Check-in，频率 [Once every day](https://learn.jamf.com/r/en-US/jamf-pro-documentation-11.21.0/Execution_Frequency_for_Policies)，参数 4 写 Python 路径。两种只用一种。
 

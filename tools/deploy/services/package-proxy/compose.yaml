@@ -1,4 +1,5 @@
 # npm 的包代理：冷静期和禁用名单在服务器上执行。先读 README.md，生成 conf/config.yaml 后再启动。
+name: package-proxy
 services:
   package-proxy:
     # 6.11.5，2026-12-17 发布。锁定 6.x：7.x 对已缓存的包处理不同

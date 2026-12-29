@@ -1,7 +1,7 @@
 # 示例：扫描仓库中的 Skill、MCP 配置和指令文件，GitHub Actions。复制到业务仓库的 .github/workflows/。
 #
 # 只有裁决是通过时，任务才成功。退出码：0 通过；1 需要人工评审；2 不通过；3 没有完成。后三种都使任务失败，没有让大模型判断也算需要评审。
-#   1. 在 tools/ 目录构建镜像：docker build -f deploy/operations/compose/Dockerfile --build-arg TOOLS=component-trust -t adss . 推送后按摘要填写 IMAGE
+#   1. 在 tools/ 目录构建镜像：docker build -f deploy/Dockerfile --build-arg TOOLS=component-trust -t adss . 推送后按摘要填写 IMAGE
 #   2. 设置变量 ADSS_LLM_BASE_URL、ADSS_LLM_MODELS 和密钥 ADSS_LLM_API_KEY。来自 fork 的合并请求得不到密钥，会停在需要评审
 #   3. 在分支规则中把 component-scan 设为必需，并用 CODEOWNERS 让安全团队评审本文件，否则开发者能在自己的合并请求里改掉它
 # 加上另一个扫描器的结果（只会变严）：在两条 scan 后面加 --other-scanner-sarif <文件>，文件放在 /src 或另外挂载的目录中

@@ -342,13 +342,13 @@ def test_terminal_cannot_be_controlled(tmp_path, capsys):
 # ---------- templates ----------
 
 def test_ci_templates():
-    gh = (TOOLS / "ci/github-configuration-checks.yml").read_text()
+    gh = (TOOLS / "deploy/pipelines/github/github-configuration-checks.yml").read_text()
     own = (TOOLS.parent / ".github/workflows/scan-and-publish-handbook.yml").read_text()
     uses = re.findall(r"uses: (\S+)", gh)
     assert len(uses) == 2 and all(re.search(r"@[0-9a-f]{40}$", u) and u in own for u in uses)
     d = yaml.safe_load(gh)
     assert d["permissions"] == {"contents": "read"} and "pull_request_target" not in gh and "--network none" in gh and ":/src:ro" in gh
-    gl = yaml.safe_load((TOOLS / "ci/gitlab-configuration-checks.yml").read_text())["configuration-checks"]
+    gl = yaml.safe_load((TOOLS / "deploy/pipelines/gitlab/gitlab-configuration-checks.yml").read_text())["configuration-checks"]
     assert gl["allow_failure"] is True and re.search(r"@sha256:", gl["image"]) and gl["variables"]["FAIL_ON"] == ""
     source = Path(repository_review.__file__).read_text()
     for text in (gh, "\n".join(gl["script"])):

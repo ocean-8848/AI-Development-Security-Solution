@@ -1,2 +1,5 @@
-mr-audit.env
-services/standard/secure_coding_standard.yaml
+# 启动前放进部署目录的本机文件。.env、*.env 和私钥已由仓库根目录的 .gitignore 忽略
+secrets/
+certs/
+ca.crt
+secure_coding_standard.yaml

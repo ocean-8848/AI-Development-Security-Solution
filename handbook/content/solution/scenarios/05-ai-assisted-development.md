@@ -409,7 +409,7 @@ flowchart TB
 **下发的步骤：**
 
 1. 安全团队和两名研发负责人改好规范，写版本号。
-2. 运行 `development-review coding-standard compile --out <目录>`，得到各工具的文件。用 Jamf Pro 之类的设备管理产品下发：配置描述文件下发托管设置，策略中的脚本 `tools/deploy/services/standard/install-standard.sh` 安装规范文件。步骤的示例在 `tools/deploy/workstation/jamf/`，没有在真实的 Jamf 上验证。它把规范放进固定的系统目录，Hook 和审计从那里读取，不用设置变量。审计服务的镜像从 `tools/deploy/services/standard/` 取得同一个文件。
+2. 运行 `development-review coding-standard compile --out <目录>`，得到各工具的文件。用 Jamf Pro 之类的设备管理产品下发：配置描述文件下发托管设置，策略中的脚本 `tools/deploy/workstation/coding-standard/install-standard.sh` 安装规范文件。步骤的示例在 `tools/deploy/workstation/jamf/`，没有在真实的 Jamf 上验证。它把规范放进固定的系统目录，Hook 和审计从那里读取，不用设置变量。审计服务的镜像从 `tools/deploy/company-standard/` 取得同一个文件。
 3. 运行 `development-review coding-standard sync <仓库>`，把规范写进仓库。它只改自己的标记段，不改团队原有的内容。
 4. 把插件放进公司的插件市场，在基线策略中强制启用，钩子就随插件生效（[K13](../../capabilities/posture/P05-posture.md#k13)）。
 5. 每天运行 `development-review coding-standard check --host`，找出缺失、过期和被覆盖的规范。

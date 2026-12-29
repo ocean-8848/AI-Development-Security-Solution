@@ -153,7 +153,7 @@ def litellm(rules: Rules, b: dict) -> tuple[dict, list[str]]:
 
 # ---------- LiteLLM, the whole body of a request: POST /litellm/request-body ----------
 # LiteLLM shows a guardrail only a part of a request and sends the provider all of it, also fields that it does not know: with an Anthropic model, `system` on /v1/chat/completions.
-# So whoever has the body asks here before LiteLLM works with it (deploy/services/ai-gateway/config/company_login_auth.py). One rule, and no list of what LiteLLM shows:
+# So whoever has the body asks here before LiteLLM works with it (deploy/services/litellm-gateway/config/company_login_auth.py). One rule, and no list of what LiteLLM shows:
 # every text is checked wherever it stands, and what is not text, or has a name that is not below, is refused. A field that LiteLLM or a provider adds later is refused too.
 
 _BOTH = {"model", "messages", "max_tokens", "stream", "temperature", "top_p", "tools", "tool_choice"}

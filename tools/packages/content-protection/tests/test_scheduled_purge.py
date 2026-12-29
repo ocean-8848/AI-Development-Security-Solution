@@ -38,8 +38,8 @@ def test_a_service_deletes_before_it_takes_the_first_request(norms, monkeypatch)
 
 
 def test_the_examples_for_a_scheduler_start_this_command_at_the_start_and_every_hour():
-    raw = (TOOLS / "deploy/operations/conversation-purge/conversation-purge.plist").read_text("utf-8")
+    raw = (TOOLS / "deploy/services/conversation-purge/conversation-purge.plist").read_text("utf-8")
     p = plistlib.loads(raw.encode())
     assert p["ProgramArguments"] == ["@PROGRAM@", "intent", "purge"] and p["StartInterval"] <= 3600 and p["RunAtLoad"] and p["UserName"] == "@USER@" and p["EnvironmentVariables"] == {"ADSS_HOME": "@HOME@"}
-    cron = [x for x in (TOOLS / "deploy/operations/conversation-purge/conversation-purge.cron").read_text("utf-8").splitlines() if x and not x.startswith("#")]
+    cron = [x for x in (TOOLS / "deploy/services/conversation-purge/conversation-purge.cron").read_text("utf-8").splitlines() if x and not x.startswith("#")]
     assert cron[0] == "ADSS_HOME=@HOME@" and re.fullmatch(r"\d+ \* \* \* \* @USER@ @PROGRAM@ intent purge", cron[1]) and cron[2] == "@reboot @USER@ @PROGRAM@ intent purge"

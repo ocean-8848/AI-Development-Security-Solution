@@ -9,7 +9,7 @@ from development_review import coding_standard
 from security_policies import coding_rules
 from tool_testing.places import TOOLS
 
-TOOL = TOOLS / "deploy/services/standard/install-standard.sh"
+TOOL = TOOLS / "deploy/workstation/coding-standard/install-standard.sh"
 MAC = sys.platform == "darwin"
 
 

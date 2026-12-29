@@ -46,7 +46,7 @@ endpoint-inventory serve                                                        
 endpoint-inventory collector-package --out endpoint-collector.pyz                     # 采集器，一个文件
 endpoint-inventory approved-collector endpoint-collector.pyz --by <管理员>            # 下发之前登记采集器
 endpoint-inventory enroll <设备编号> --person <人员> --server https://<中心服务> --out <目录> --by <管理员>
-sudo deploy/operations/collectors/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>      # 在员工的 Mac 上，由 MDM 运行
+sudo deploy/workstation/collector/install-collector.sh endpoint-collector.pyz <凭证文件> <Python 路径>      # 在员工的 Mac 上，由 MDM 运行
 endpoint-inventory expected-devices <CSV> --by <管理员>                               # 导入设备总表，作为覆盖率的总数
 endpoint-inventory approved-standard <规范目录> --by <管理员>                         # 批准一个版本的编码规范，用来判断设备上的是不是最新
 endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果；查询在 examples/fleetdm-queries.sql

@@ -1,8 +1,9 @@
 # 自研 model-gateway 的单主机部署。先复制 .env.example 为 .env 并填写。
+name: model-gateway
 x-tools: &tools
   build:
     context: ../../..
-    dockerfile: deploy/operations/compose/Dockerfile
+    dockerfile: deploy/Dockerfile
     args:
       TOOLS: model-gateway,credential-management,nonhuman-identity,reviewer-directory
   image: ${MODEL_GATEWAY_IMAGE:-adss-model-gateway}

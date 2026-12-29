@@ -5,7 +5,7 @@ name: pilot
 x-tools: &tools
   build:
     context: ../../..
-    dockerfile: deploy/operations/compose/Dockerfile
+    dockerfile: deploy/Dockerfile
     args: {TOOLS: "ai-asset-registry,credential-management,credential-proxy,nonhuman-identity,reviewer-directory,tool-gateway"}
   image: ${PILOT_IMAGE:-security-tools-pilot}
   restart: unless-stopped

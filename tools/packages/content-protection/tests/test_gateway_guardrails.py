@@ -224,7 +224,7 @@ def test_code_in_an_answer_is_written_down_or_withheld():
     assert verdict(PORTKEY, ask(client(generated_code="enforce"), PORTKEY, p))
 
 
-# ---------- the whole body of a request, asked by deploy/services/ai-gateway/config/company_login_auth.py ----------
+# ---------- the whole body of a request, asked by deploy/services/litellm-gateway/config/company_login_auth.py ----------
 
 WHOLE, CHAT, MESSAGES = "/litellm/request-body", "/v1/chat/completions", "/v1/messages"
 BODY = {"model": "claude-sonnet", "max_tokens": 9, "messages": [{"role": "user", "content": "hello"}]}

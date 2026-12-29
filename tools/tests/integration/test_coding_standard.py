@@ -50,6 +50,6 @@ def test_the_installer_puts_the_codex_defaults_only_when_there_is_a_gateway(tmp_
         for n in (coding_rules.FILE, "claude/CLAUDE.md", "codex/AGENTS.md"):
             (std / n).parent.mkdir(parents=True, exist_ok=True)
             (std / n).write_text(coding_standard.compile_all(coding_rules.load())[n], "utf-8")
-        r = subprocess.run(["sh", str(ROOT / "deploy/services/standard/install-standard.sh"), str(std), str(out)], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
+        r = subprocess.run(["sh", str(ROOT / "deploy/workstation/coding-standard/install-standard.sh"), str(std), str(out)], env={**os.environ, "ADSS_ROOT": str(root)}, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert (root / "etc/codex/managed_config.toml").exists() == (name == "with")

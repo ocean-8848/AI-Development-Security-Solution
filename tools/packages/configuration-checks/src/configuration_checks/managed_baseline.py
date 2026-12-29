@@ -32,7 +32,7 @@ INSIDE = {"login": {"claude_org", "chatgpt_workspace", "bedrock", "gateway", "co
           "login.bedrock": {"region", "model_arns", "organization", "guardrail_arn", "vpc_endpoints", "admin_role_arn", "allow_mantle"}, "login.microsoft": {"tenant", "policy"},
           "browser": {"extensions", "sensitive_hosts", "block_ai_services", "allowed_services", "blocked_urls", "allow_gemini", "allow_copilot"}}
 USED_TO_PASS = {"extra": "extra 以前被接受，但是没有写进任何文件。删除它，把其中的设置另外下发", "bedrock": "bedrock 要写在 login 中，写在最外层没有作用"}
-NORMS_FILE = "tool-call-norms.yaml"  # the name in the output. deploy/services/standard/install-standard.sh puts it where tool_call_norms.path says
+NORMS_FILE = "tool-call-norms.yaml"  # the name in the output. deploy/workstation/coding-standard/install-standard.sh puts it where tool_call_norms.path says
 PACKAGE_URLS = {"npm_registry", "pypi_index", "brew_bottles", "brew_api"}
 
 

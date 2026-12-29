@@ -375,7 +375,7 @@ def test_every_command_of_the_review_skill_runs_as_it_is_written(repo, tmp_path)
 
 
 def job(name, wanted):
-    d = yaml.load((TOOLS / "ci" / name).read_text("utf-8"), cloud_development._GitLabYaml)
+    d = yaml.load((TOOLS / "deploy/pipelines/gitlab" / name).read_text("utf-8"), cloud_development._GitLabYaml)
     return cloud_development._job(d, wanted)
 
 

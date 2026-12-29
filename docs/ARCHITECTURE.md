@@ -26,9 +26,9 @@
 | 名称 | 管什么 | 谁用 | 在哪里 |
 |---|---|---|---|
 | `tool-gateway` | Agent 调用**工具** | 一个 Agent，本机运行 | `tools/packages/tool-gateway` |
-| 团队共用的 MCP 网关 | 同上，多人共用，公司统一登录 | 一个团队 | 命令是 `tool-gateway shared-mcp`，部署在 `tools/deploy/pilots/shared-gateway` |
+| 团队共用的 MCP 网关 | 同上，多人共用，公司统一登录 | 一个团队 | 命令是 `tool-gateway shared-mcp`，部署在 `tools/deploy/services/shared-mcp-gateway` |
 | `model-gateway` | 应用调用**模型** | 自建的应用和 Agent | `tools/packages/model-gateway`，部署在 `tools/deploy/services/model-gateway` |
-| `ai-gateway` | 员工使用**模型** | 员工 | 只有部署，没有同名的工具：开源的 LiteLLM 加本项目的护栏和登录，在 `tools/deploy/services/ai-gateway` |
+| LiteLLM 网关 | 员工使用**模型** | 员工 | 只有部署，没有同名的工具：开源的 LiteLLM 加本项目的护栏和登录，在 `tools/deploy/services/litellm-gateway` |
 
 两个模型网关怎样选，见[部署目录](../tools/deploy/README.md#用哪一个-ai-网关)。
 

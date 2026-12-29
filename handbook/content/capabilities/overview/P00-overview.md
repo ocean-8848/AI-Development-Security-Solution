@@ -221,22 +221,22 @@ flowchart TB
 
 | 场景 | 用哪些工具 | 现在的状态 | 部署 | 局限 |
 |---|---|---|---|---|
-| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/services/ai-gateway` | [模型调用网关](../runtime/P04-runtime.md#k06)、[内容护栏与违规意图识别](../runtime/P04-runtime.md#k08)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
+| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/services/litellm-gateway` | [模型调用网关](../runtime/P04-runtime.md#k06)、[内容护栏与违规意图识别](../runtime/P04-runtime.md#k08)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
 | 自建的应用和 Agent 经一个网关调用模型，按应用限制模型、数据和用量 | `model-gateway`、`credential-management`、`nonhuman-identity`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/services/model-gateway` | [模型调用网关](../runtime/P04-runtime.md#k06)、[密钥管理与密钥扫描](../runtime/P04-runtime.md#k11)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
-| 管住 Agent 能用哪些工具和 API，危险操作由人批准 | `tool-gateway`、`nonhuman-identity`、`credential-proxy` | 可以试点部署 | `tools/deploy/pilots/shared-gateway` | [Agent 工具策略网关](../runtime/P04-runtime.md#k07)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
+| 管住 Agent 能用哪些工具和 API，危险操作由人批准 | `tool-gateway`、`nonhuman-identity`、`credential-proxy` | 可以试点部署 | `tools/deploy/services/shared-mcp-gateway` | [Agent 工具策略网关](../runtime/P04-runtime.md#k07)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
 | 员工和 CI 只从公司的代理安装 npm 包 | `component-trust`，加上开源的 Verdaccio | 可以试点部署 | `tools/deploy/services/package-proxy` | [AI 组件准入扫描器](../supply-chain/P03-supply-chain.md#k03) |
 | 盘点员工电脑上的 AI，查出受影响的人和设备 | `endpoint-inventory`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/workstation/jamf` | [影子 AI 发现](../governance/P01-governance-people.md#k02)、[AI 资产与准入平台](../governance/P01-governance-people.md#k01) |
 | 让编码 Agent 遵守公司的规范和设置 | `development-review`、`configuration-checks` | 可以试点部署 | `tools/deploy/workstation/jamf` | [研发 Agent 基线管理](../posture/P05-posture.md#k13) |
 | 在员工电脑的浏览器中阻断没有批准的 AI 网站和扩展，要求 Claude Code 和 Codex 用公司账号登录 | `configuration-checks` | 可以试点部署 | `tools/deploy/workstation/jamf` | [AI 账号与浏览器管控](../posture/P05-posture.md#k30) |
-| 审计每个合并请求的代码 | `development-review` | 可以试点部署 | `tools/deploy/integrations/merge-request-audit/compose.yaml` | [AI 代码审计工作台](../development/P02-development.md#k20) |
+| 审计每个合并请求的代码 | `development-review` | 可以试点部署 | `tools/deploy/services/merge-request-audit` | [AI 代码审计工作台](../development/P02-development.md#k20) |
 | 用诱饵发现入侵者 | `intrusion-decoys`、`incident-response` | 可以试点部署 | `tools/deploy/services/intrusion-decoys` | [入侵诱饵与诱饵凭证](../detection-response/P06-detect-respond.md#k34) |
 | 建公司内部的 Skill、MCP 和插件市场 | `component-trust` | 只有检查或库 | 没有部署目录 | [内部制品仓库与 MCP 注册中心](../supply-chain/P03-supply-chain.md#k04) |
-| 安装之前扫描 Skill、MCP 和插件 | `component-trust`、`coding-agent-hooks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/deploy/integrations/github/github-component-scan.yml`、`tools/deploy/integrations/gitlab/gitlab-component-scan.yml` | [AI 组件准入扫描器](../supply-chain/P03-supply-chain.md#k03) |
+| 安装之前扫描 Skill、MCP 和插件 | `component-trust`、`coding-agent-hooks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/deploy/pipelines/github/github-component-scan.yml`、`tools/deploy/pipelines/gitlab/gitlab-component-scan.yml` | [AI 组件准入扫描器](../supply-chain/P03-supply-chain.md#k03) |
 | 只允许员工用公司账号访问 AI，在公司的网络出口阻断没有批准的服务 | `configuration-checks`、`endpoint-inventory` | 只有检查或库 | 没有部署目录。工具只生成代理规则和域名清单，由公司的代理执行。限制公司账号时，代理要能解密 TLS | [AI 账号与浏览器管控](../posture/P05-posture.md#k30)、[影子 AI 发现](../governance/P01-governance-people.md#k02) |
 | 阻断 AI 会议机器人的网站，查出它们拿到的日历权限 | `configuration-checks`、`endpoint-inventory`、`nonhuman-identity` | 只有检查或库 | 没有部署目录。浏览器的阻断清单用上面 `tools/deploy/workstation/jamf` 的步骤下发 | [AI 账号与浏览器管控](../posture/P05-posture.md#k30)、[影子 AI 发现](../governance/P01-governance-people.md#k02)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
 | 保管模型密钥，应用不直接持有它 | `credential-management`、`model-gateway` | 只有检查或库 | 没有单独的部署目录。经自研网关使用密钥时，用 `tools/deploy/services/model-gateway` | [密钥管理与密钥扫描](../runtime/P04-runtime.md#k11)、[模型调用网关](../runtime/P04-runtime.md#k06) |
 | 查出哪些外部 AI 应用能读员工的邮箱和网盘 | `nonhuman-identity` | 只有检查或库 | 没有部署目录 | [非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
-| 检查仓库、部署文件和 Agent 的运行环境 | `configuration-checks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/ci/github-configuration-checks.yml`、`tools/ci/gitlab-configuration-checks.yml` | [AI 部署与行为基线检查](../posture/P05-posture.md#k26)、[云端研发环境检查](../posture/P05-posture.md#k32)、[Agent 运行环境体检](../posture/P05-posture.md#k31) |
+| 检查仓库、部署文件和 Agent 的运行环境 | `configuration-checks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/deploy/pipelines/github/github-configuration-checks.yml`、`tools/deploy/pipelines/gitlab/gitlab-configuration-checks.yml` | [AI 部署与行为基线检查](../posture/P05-posture.md#k26)、[云端研发环境检查](../posture/P05-posture.md#k32)、[Agent 运行环境体检](../posture/P05-posture.md#k31) |
 | 在隔离环境中运行 Agent 和不可信的程序 | `execution-isolation` | 只有检查或库 | 没有部署目录 | [一次性执行沙箱](../runtime/P04-runtime.md#k14)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
 | 发现攻击，停下出事的 Agent | `incident-response` | 只有检查或库 | 没有部署目录 | [AI 遥测与 SIEM 检测](../detection-response/P06-detect-respond.md#k16)、[Agent 事件止损编排](../detection-response/P06-detect-respond.md#k17) |
 | 限制办公软件自带的 AI | 没有 | 没有答案 | 没有 | 来源：[第 19 章](../../solution/delivery/19-scenario-tooling.md) 4.1 节的"SaaS 内嵌 AI"。能用的管理办法见[第 04 章](../../solution/scenarios/04-employee-ai-assistants.md) |

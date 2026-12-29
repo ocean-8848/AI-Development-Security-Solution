@@ -292,7 +292,7 @@ def test_a_change_too_large_for_the_models_is_not_complete(repo, monkeypatch):
 
 def test_ci_template_keeps_the_token_away_from_the_code():
     import yaml
-    t = yaml.safe_load((TOOLS / "ci/gitlab-mr-audit.yml").read_text())
+    t = yaml.safe_load((TOOLS / "deploy/pipelines/gitlab/gitlab-mr-audit.yml").read_text())
     look, tell = t["adss-mr-audit"], t["adss-mr-report"]
     assert "ADSS_GITLAB_TOKEN" not in json.dumps(look) and tell["variables"]["GIT_STRATEGY"] == "none" and tell["when"] == "always"
     assert look["allow_failure"] is True and tell["allow_failure"] is True and look["artifacts"]["when"] == "always"
