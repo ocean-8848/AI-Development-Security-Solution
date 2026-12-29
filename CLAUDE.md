@@ -25,9 +25,9 @@
 | 哪些控制是基线 | 第 18 章 2.2 节三张表的编号 | 定级工具；成熟度 ML2 引用它 |
 | 事件等级的判定条件和响应时限 | 第 15 章 5.4 节 | T02 第 3 节的两栏 |
 | 控制属于哪个阶段 | 第 17 章清单的分组 | — |
-| 产品名称、做到的控制、风险和难点 | `handbook/content/capabilities/` 下六类产品的组件小节（P01–P06） | 各章"落实控制的产品"、P00 目录 |
+| 产品做到的控制、风险和难点 | `handbook/content/capabilities/` 下六类产品的组件小节（P01–P06） | 各章"落实控制的产品"、P00 目录 |
 | 模块对应哪个组件 | `tools/packages/*/src/` 和 `tools/frameworks/*/src/` 中模块第一行的 K 编号 | `tools/README.md` 的组件表 |
-| 组件名称、对应工具和工具用途 | `catalog/components.yaml`、`catalog/tools.yaml` | `tools/README.md` 和 CLI 帮助使用的 `cli_catalog.json`，运行 `node handbook/site/build/sync.mjs` 更新 |
+| 组件名称、对应工具和工具用途 | `catalog/components.yaml`、`catalog/tools.yaml` | P01–P06 的小节标题、P00 目录、各章的产品链接、`tools/README.md` 和 CLI 帮助使用的 `cli_catalog.json`，运行 `node handbook/site/build/sync.mjs` 更新 |
 | 工具的依赖和核心任务 | 各工具 `pyproject.toml` 的 `[tool.tool-map]` | `tools/README.md` 的工具表和依赖图；`tools/ci/check_isolation.py` 运行核心任务 |
 | T、R、L、S 分级 | 第 01 章 4.2 节和第 5 节 | — |
 | 决策矩阵 | 第 07 章 4.0 节 | `tools/frameworks/security-policies/src/security_policies/trust_risk_matrix.py` 和交互工具由人同步，`check.mjs` 比较 |
@@ -63,7 +63,7 @@ P、T 页面和第 01、17、18、19、22 至 29 章不定义控制要求，只�
 2. 先选工具：能放进功能最近的工具就不新建。新建工具时，写 `pyproject.toml`，在 `[tool.tool-map]` 中写依赖和核心任务，并加入 `tools/pyproject.toml`。
 3. 写模块：第一行写 K 编号；`arguments(p)` 定义参数；在这个工具 `cli.py` 的 `COMMANDS` 中加一行。改变状态的函数先问是谁。测试要有应该通过和应该失败的样本。
 4. 更新命令和存储名称的契约：在 `tools/` 运行 `uv run python tests/contracts/command_shape.py` 和 `uv run python tests/contracts/stored_names.py`。检查差异中没有意外的改动，再运行 `ci/check_isolation.py <工具>`。
-5. 在 P01–P06 写产品小节，在 P00 目录、第 19 章第 10 节矩阵和 P09 各加一行。
+5. 在 `catalog/components.yaml` 登记名称和工具；新建工具时，在 `catalog/tools.yaml` 写用途。在 P01–P06 写产品小节，在 P00 目录、第 19 章第 10 节矩阵和 P09 各加一行。
 
 **声明产品做到一条控制**
 1. 必须有一个会失败的测试：去掉功能，测试就不通过。
