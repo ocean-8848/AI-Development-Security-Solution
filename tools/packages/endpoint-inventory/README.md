@@ -2,28 +2,38 @@
 
 盘点员工电脑和日志中的 AI 服务、组件和模型入口。出现投毒通报时，列出受影响的设备和不能确定的设备。
 
-演示级别，不用于生产。没有在真实的 MDM 和 Fleet 上验证。它是[产品 K02](../../../handbook/content/capabilities/governance/P01-governance-people.md#k02)的实现。
+没有在真实的 MDM 和 Fleet 上验证。
+
+<!-- sync:tool -->
+演示级别，不用于生产。每个命令能做到什么、不能做什么，见产品说明。
+
+| 命令 | 做什么 | 产品说明和局限 |
+|---|---|---|
+| `endpoint-inventory` | 影子 AI 发现 | [影子 AI 发现（K02）](../../../handbook/content/capabilities/governance/P01-governance-people.md#k02) |
 
 ## 单独安装
 
-需要 [uv](https://docs.astral.sh/uv/)。在 `tools/` 目录运行：
+需要 [uv](https://docs.astral.sh/uv/)。在 `tools/` 目录运行，本页的其他命令也在这里运行：
 
 ```bash
 uv venv
-source .venv/bin/activate      # 先激活，才不会装进别的 Python 环境；以后在这个终端中直接写 endpoint-inventory
+source .venv/bin/activate      # 先激活，才不会装进别的 Python 环境
 uv pip install ./packages/endpoint-inventory
 ```
 
-已经用 `uv sync` 装齐全部工具时，不做这一步，在下面的命令前加 `uv run`。
+已经用 `uv sync` 装齐全部工具时，不做这一步，在本页的命令前加 `uv run`。
 
-按需要再安装：
+可选的工具写在方括号中，例如 `uv pip install "./packages/endpoint-inventory[registry]"`：
 
-```bash
-uv pip install ./packages/reviewer-directory                          # 登记人员；写有 --by <人员> 的命令要本人在终端登录
-uv pip install "./packages/endpoint-inventory[registry,scanner]"      # 核对资产有没有批准，扫描找到的 Skill 和 MCP
-```
+| 方括号中的名称 | 安装的工具 | 用在哪里 |
+|---|---|---|
+| `registry` | [`ai-asset-registry`](../ai-asset-registry/README.md) | 核对资产是否批准；没有它时，全部按未批准处理 |
+| `scanner` | [`component-trust`](../component-trust/README.md) | local：扫描发现的 Skill 和 MCP；中心服务：查组件包有没有被拒绝 |
 
-登记第一个人和输入口令的办法，见[登录、退出和忘记口令](../../README.md#登录退出和忘记口令)。没有装可选的工具时会怎样，见[工具表](../../README.md#工具和它们的关系)。
+写有 `--by <人员>` 的命令要本人在终端登录。先用 [`reviewer-directory`](../reviewer-directory/README.md) 登记人员。
+
+[退出码](../../README.md#退出码和报错)、[状态目录](../../README.md#状态目录)和[大模型的变量](../../README.md#大模型判定)对全部工具相同。
+<!-- /sync -->
 
 ## 第一条命令
 
@@ -52,7 +62,7 @@ endpoint-inventory approved-standard <规范目录> --by <管理员>            
 endpoint-inventory fleet <范围文件> --fleetdm <Fleet 导出的文件> --observed <导出时间>   # 导入 Fleet 的结果；查询在 examples/fleetdm-queries.sql
 ```
 
-`<规范目录>` 由另一个工具的 `development-review coding-standard compile …` 生成，见[安全编码规范](../../README.md#安全编码规范)。
+`<规范目录>` 由另一个工具的 `development-review coding-standard compile …` 生成，见[安全编码规范](../development-review/README.md#安全编码规范)。
 
 ### 从日志中找 AI 服务
 
@@ -98,15 +108,10 @@ ADSS_HOME="$HOME/.adss-mac" endpoint-inventory local --console
 
 ## 状态保存在哪里
 
-状态目录是变量 `ADSS_HOME` 指定的目录，没有设置时是 `~/.adss`。`adss.db` 保存盘点结果、设备和处置，`audit.jsonl` 是审计日志，`keys/master.key` 是主密钥，设备凭证由它推导。目录中有密钥，不要共享。备份时，`adss.db` 和 `keys/master.key` 一起备份；主密钥也可以由变量 `ADSS_MASTER_KEY` 提供。其他工具使用同一个目录。试用时把 `ADSS_HOME` 设为一个新目录，看完删除它。
-
-## 不能做什么
-
-见产品说明 [K02 的"局限"](../../../handbook/content/capabilities/governance/P01-governance-people.md#k02)。
+在[状态目录](../../README.md#状态目录)中。`adss.db` 保存盘点结果、设备和处置，`audit.jsonl` 是审计日志，`keys/master.key` 是主密钥，设备凭证由它推导。主密钥也可以由变量 `ADSS_MASTER_KEY` 提供。
 
 ## 继续阅读
 
 - 需求、步骤和验收：[`docs/agent-security.md`](../../../docs/agent-security.md)
 - 用 Jamf Pro 下发：[`deploy/workstation/jamf/README.md`](../../deploy/workstation/jamf/README.md)
-- 退出码：[退出码和报错](../../README.md#退出码和报错)
 - 其他工具：[`tools/README.md`](../../README.md)

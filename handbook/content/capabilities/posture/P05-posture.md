@@ -91,7 +91,7 @@ uv run development-review coding-standard scan <代码目录>
 uv run development-review coding-standard repositories               # 每个仓库用的是哪个版本的规范
 ```
 
-`tools/deploy/workstation/coding-standard/install-standard.sh` 把规范和基线装到 macOS 和 Linux 电脑上，由设备管理产品运行。有文件没有放好时，它停止并返回失败，不安装托管设置。用 Jamf Pro 时，托管设置用配置描述文件下发，规范文件用策略加脚本安装，示例在 `tools/deploy/workstation/jamf/`；其他产品用同类做法。写文件后的检查是插件中的钩子，安装方法见 `tools/README.md`。做法和各工具的差别见 [05 章](../../solution/scenarios/05-ai-assisted-development.md) 6.6 节。
+`tools/deploy/workstation/coding-standard/install-standard.sh` 把规范和基线装到 macOS 和 Linux 电脑上，由设备管理产品运行。有文件没有放好时，它停止并返回失败，不安装托管设置。用 Jamf Pro 时，托管设置用配置描述文件下发，规范文件用策略加脚本安装，示例在 `tools/deploy/workstation/jamf/`；其他产品用同类做法。写文件后的检查是插件中的钩子，安装方法见 `tools/packages/coding-agent-hooks/README.md`。做法和各工具的差别见 [05 章](../../solution/scenarios/05-ai-assisted-development.md) 6.6 节。
 
 | 项目 | 内容 |
 |---|---|

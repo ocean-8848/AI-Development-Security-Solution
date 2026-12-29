@@ -1,4 +1,4 @@
-// The commands of the products: what P00 declares and what the code offers. sync.mjs writes the table in tools/README.md, check.mjs compares the two.
+// The commands of the products: what P00 declares and what the code offers. sync.mjs writes the tables in tools/README.md and in the page of each tool, check.mjs compares the two.
 // A command is written as a person types it: the program and, when the program has several tasks, the task, such as `program task`.
 // The code is read as text, not run, because this folder needs no Python. An entry that cannot be read is reported, not skipped.
 // tools/tests/integration/test_commands.py compares P00 with the parsers that really start, so this reading does not have to be trusted alone.
@@ -23,18 +23,18 @@ export const place = (tools, f) => { const d = f.split('/')[0].replaceAll('_', '
 /** Every Python module of the tools and the shared parts: path such as component_trust/cli.py → text without comment lines. */
 export const modules = tools => new Map(['frameworks', 'packages'].flatMap(k => readdirSync(join(tools, k)).filter(d => existsSync(join(tools, k, d, 'pyproject.toml'))).flatMap(d => below(join(tools, k, d, 'src')).filter(f => f.endsWith('.py'))
   .map(f => [f, readFileSync(join(tools, k, d, 'src', f), 'utf8').replace(/^[ \t]*#.*$/gm, '')]))).sort((a, b) => a[0] < b[0] ? -1 : 1));
-/** What each tool declares in its pyproject.toml: { name, about, task, required: [tool, why], optional: [tools, why] }. tools/tests/architecture compares it with the imports. */
+/** What each tool declares in its pyproject.toml: { name, about, task, required: [tool, why], optional: [tools, why, name of the set] }. tools/tests/architecture compares it with the imports. */
 export const tools = root => readdirSync(join(root, 'packages')).filter(d => existsSync(join(root, 'packages', d, 'pyproject.toml'))).sort().map(d => {
   const text = readFileSync(join(root, 'packages', d, 'pyproject.toml'), 'utf8'), part = n => text.match(new RegExp(`^\\[${n.replaceAll('.', '\\.')}\\][^\\n]*\\n([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, 'm'))?.[1] ?? '';
   const pairs = n => [...part(n).matchAll(/^"?([\w-]+)"? = "(.*)"$/gm)].map(m => [m[1], m[2]]), one = (n, k) => pairs(n).find(x => x[0] === k)?.[1];
   const sets = new Map([...part('project.optional-dependencies').matchAll(/^([\w-]+) = \[(.*)\]$/gm)].map(m => [m[1], [...m[2].matchAll(/"([\w-]+)"/g)].map(x => x[1])]));
-  return { name: one('project', 'name'), about: one('project', 'description'), task: one('tool.tool-map', 'core-task'), required: pairs('tool.tool-map.required'), optional: pairs('tool.tool-map.optional').map(([k, why]) => [sets.get(k) ?? [], why]) };
+  return { name: one('project', 'name'), about: one('project', 'description'), task: one('tool.tool-map', 'core-task'), required: pairs('tool.tool-map.required'), optional: pairs('tool.tool-map.optional').map(([k, why]) => [sets.get(k) ?? [], why, k]) };
 });
 
 /** The component numbers in the first line of a module. */
 export const componentsOf = text => (text.match(/^"""(K\d\d(?: and K\d\d)?)/)?.[1] ?? '').match(/K\d\d/g) ?? [];
 
-/** From the code: command → { file, components } for every entry of a table COMMANDS in tools/packages/<tool>/src/<package>/cli.py. The program has the name of the package, with hyphens.
+/** From the code: command → { file, components, about } for every entry of a table COMMANDS in tools/packages/<tool>/src/<package>/cli.py. The program has the name of the package, with hyphens.
  *  `differing`: what the tables, the modules and the pyproject.toml of each package do not say in the same way. A tool loads a module only because its table names it. */
 export function registered(root) {
   const commands = new Map(), unreadable = [], differing = [], code = modules(root), loaded = new Set(), all = readFileSync(join(root, 'pyproject.toml'), 'utf8').match(/^dependencies = \[([\s\S]*?)\]/m)?.[1] ?? '';
@@ -60,7 +60,7 @@ export function registered(root) {
       if (table.has(c)) differing.push(`${file} 的 COMMANDS 把 ${c} 写了两次：${commands.get(c).file} 和 ${module}，只有后一次起作用`);
       table.add(c); loaded.add(module);
       if (!/^def arguments\(/m.test(code.get(module) ?? '')) differing.push(`${file} 的 COMMANDS 写明 ${c} 在 ${module} 中，但那里没有 arguments()`);
-      commands.set(c, { file: module, table: file, components: m[3].match(/K\d\d/g) ?? [] });
+      commands.set(c, { file: module, table: file, components: m[3].match(/K\d\d/g) ?? [], about: m[3] });
     }
     if (!table.size) unreadable.push(`${file} 的 COMMANDS`);
   }

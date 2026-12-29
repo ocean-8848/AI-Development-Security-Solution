@@ -13,10 +13,10 @@
 | `services/litellm-gateway/` | 员工用公司账号登录，经一个入口使用模型 | Docker、身份提供方和模型密钥 | [services/litellm-gateway/README.md](services/litellm-gateway/README.md) |
 | `services/model-gateway/` | 自研模型网关：按资产批准、调用方和数据等级放行模型请求 | Docker；已登记并批准的模型和调用方 | [services/model-gateway/README.md](services/model-gateway/README.md) |
 | `services/shared-mcp-gateway/` | 给一个团队用 4 周的多人 MCP 网关试点 | Docker、三个内网域名和审批人 | [services/shared-mcp-gateway/README.md](services/shared-mcp-gateway/README.md) |
-| `services/merge-request-audit/` | 集中的合并请求审计服务，把结果写回 GitLab。不运行服务时，用[流水线模板](pipelines/gitlab/gitlab-mr-audit.yml) | Docker、GitLab 群组访问令牌、模型端点和 HTTPS 反向代理 | [合并请求审计启动步骤](../README.md#合并请求审计)；[审计工作台的局限（P02）](../../handbook/content/capabilities/development/P02-development.md#k20) |
+| `services/merge-request-audit/` | 集中的合并请求审计服务，把结果写回 GitLab。不运行服务时，用[流水线模板](pipelines/gitlab/gitlab-mr-audit.yml) | Docker、GitLab 群组访问令牌、模型端点和 HTTPS 反向代理 | [合并请求审计启动步骤](../packages/development-review/README.md#合并请求审计)；[审计工作台的局限（P02）](../../handbook/content/capabilities/development/P02-development.md#k20) |
 | `services/package-proxy/` | npm 包代理，阻断过新的或禁用的包 | Docker 和 Verdaccio 配置 | [services/package-proxy/README.md](services/package-proxy/README.md) |
 | `services/intrusion-decoys/` | 网页诱饵和无权限凭证，触碰即告警 | 隔离虚拟机、Docker 和审计日志 | [services/intrusion-decoys/README.md](services/intrusion-decoys/README.md) |
-| `services/conversation-purge/` | 定时删除到期的会话记录。它是定时任务，不是常驻的服务 | 已经运行的 `content-protection`，和它使用同一个状态目录 | [员工 AI 会话中的违规部署](../README.md#员工-ai-会话中的违规部署) |
+| `services/conversation-purge/` | 定时删除到期的会话记录。它是定时任务，不是常驻的服务 | 已经运行的 `content-protection`，和它使用同一个状态目录 | [员工 AI 会话中的违规部署](../packages/content-protection/README.md#员工-ai-会话中的违规部署) |
 
 - **共用的镜像**：`Dockerfile`。除了包代理和诱饵，上面用 Compose 启动的部署和流水线都用它。构建命令在文件开头。
 - **公司规范**：审计合并请求之前，把 `secure_coding_standard.yaml` 放进 `company-standard/`，它会进入镜像。见 [company-standard/README.md](company-standard/README.md)。
@@ -30,7 +30,7 @@
 | 目录 | 得到什么 | 先准备什么 | 读哪一份 |
 |---|---|---|---|
 | `workstation/jamf/` | 用 Jamf Pro 下发 Agent 设置、编码规范和终端采集器 | Jamf Pro 或同类设备管理产品 | [workstation/jamf/README.md](workstation/jamf/README.md) |
-| `workstation/coding-standard/` | 把编码规范和托管设置装到一台 macOS 或 Linux 电脑 | 编译好的规范目录和基线目录 | [安全编码规范](../README.md#安全编码规范) |
+| `workstation/coding-standard/` | 把编码规范和托管设置装到一台 macOS 或 Linux 电脑 | 编译好的规范目录和基线目录 | [安全编码规范](../packages/development-review/README.md#安全编码规范) |
 | `workstation/collector/` | 在员工的 Mac 上安装和卸载盘点的采集器 | 采集器文件、设备凭证和 Python 3.11 | [jamf/README.md](workstation/jamf/README.md) 第 4 节 |
 
 后两个目录是安装脚本，`jamf/` 会用到它们。用其他设备管理产品时，直接运行这些脚本。

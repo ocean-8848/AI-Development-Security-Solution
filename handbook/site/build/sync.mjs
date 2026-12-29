@@ -7,10 +7,10 @@
 //           effects.mjs (what a measure against a root cause changes) and paths.mjs (how far a risk path is controlled)
 //           the table of controls without a product in P00, section 1.2 (its counts are derived); the cases of chapter 19 and the scoping page (the numbers in P08, section 2.10)
 //           catalog/components.yaml and catalog/tools.yaml (human-facing component and tool names)
-//   Derived: sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
+//   Derived: the commands and the installation in tools/packages/<tool>/README.md, sections 2.1–2.3 of chapter 01, the summary of the layers in README.md, the data in governance-map.html, 落实控制的产品 in the chapters, name and 做什么 in P00, wording, 证据 and totals in chapter 17 (its groups stay by hand:
 //            they hold the phase of each control), "NNN 条控制", link titles, the text of the baseline in chapter 18, the key controls in section 4.3 of chapter 17 and in maturity-assessment.html (source: the mark 关键项 in the baseline tables of chapter 18), the control list in scenario-scoping.html, the conditions and deadlines of SEV1–SEV4 in T02, the size of the baseline in README.md (source: chapter 15), the number of interactive tools in README.md and shell-head.html (source: labs.mjs), the module table, and the table of the tools and what they need (source: their pyproject.toml) in tools/README.md
 // Usage: node handbook/site/build/sync.mjs        check.mjs calls derive() and fails when a file is not up to date.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { contentFiles } from './content.mjs';
 import { join, dirname, resolve, basename, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -208,9 +208,28 @@ export function derive() {
     '公共入口不属于单个组件：', '', '| 命令 | 做什么 | 模块（在各包的 `src/` 中） |', '|---|---|---|', ...shared.map(([c, what]) => {
       if (!where.has(c)) throw new Error(`P00 的公共入口 ${c} 没有在代码中注册`);
       return `| \`${c}\` | ${what} | \`${where.get(c).file}\` |`; })].join('\n') + '\n', 'tools/README.md'));
-  const needs = t => t.required.map(([n, why]) => `\`${n}\`：${why}`).join('<br>') || '—', may = t => t.optional.map(([ns, why]) => `${ns.map(n => `\`${n}\``).join('、')}：${why}`).join('<br>') || '—';
-  const toolRows = tools(src).map(t => `| \`${t.name}\` | ${CATALOG.tools[t.name] ?? t.about} | ${t.task} | ${needs(t)} | ${may(t)} |`);
+  const names = xs => xs.map(n => `\`${n}\``).join('、') || '—';
+  const all = tools(src), toolRows = all.map(t => `| [\`${t.name}\`](packages/${t.name}/README.md) | ${CATALOG.tools[t.name] ?? t.about} | ${t.task} | ${names(t.required.map(([n]) => n))} | ${names([...new Set(t.optional.flatMap(([ns]) => ns))])} |`);
   out.set(tr, swap(get(tr), /(?<=<!-- sync:tools -->\n)[\s\S]*?(?=<!-- \/sync -->)/, ['| 工具 | 用途 | 核心任务 | 必需的工具 | 可选的工具 |', '|---|---|---|---|---|', ...toolRows].join('\n') + '\n', '工具表'));
+
+  // tools/packages/<tool>/README.md: its commands with the product sections, and how to install it alone
+  const code = modules(src), signs = t => [...code].some(([f, text]) => f.startsWith(`${t.name.replaceAll('-', '_')}/`) && text.includes('"--by"'));
+  for (const t of all) {
+    const page = join(src, 'packages', t.name, 'README.md');
+    if (!existsSync(page)) throw new Error(`缺少 tools/packages/${t.name}/README.md，每个工具要有一页说明。照 tools/packages/endpoint-inventory/README.md 写`);
+    const own = [...where].filter(([c]) => c.split(' ')[0] === t.name), sections = ks => ks.map(k => { const x = P.find(x => x.k === k); return link(page, x, `${x.name}（${k}）`); }).join('、') || `[公共入口](${href(page, p00)}#37-公共入口)`;
+    const sets = t.optional.filter(([ns]) => ns.length), one = sets.find(([ns]) => ns.length === 1) ?? sets[0];
+    out.set(page, swap(get(page), /(?<=<!-- sync:tool -->\n)[\s\S]*?(?=<!-- \/sync -->)/, [
+      '演示级别，不用于生产。每个命令能做到什么、不能做什么，见产品说明。', '', '| 命令 | 做什么 | 产品说明和局限 |', '|---|---|---|',
+      ...own.map(([c, x]) => `| \`${c}\` | ${x.about.replace(/K\d\d /g, '').split(`：${c} `)[0]} | ${sections(x.components)} |`), '',
+      '## 单独安装', '', '需要 [uv](https://docs.astral.sh/uv/)。在 `tools/` 目录运行，本页的其他命令也在这里运行：', '', '```bash', 'uv venv', 'source .venv/bin/activate      # 先激活，才不会装进别的 Python 环境', `uv pip install ./packages/${t.name}`, '```', '',
+      '已经用 `uv sync` 装齐全部工具时，不做这一步，在本页的命令前加 `uv run`。', '',
+      ...(t.required.length ? ['一起安装的工具：', '', '| 工具 | 为什么需要 |', '|---|---|', ...t.required.map(([n, why]) => `| [\`${n}\`](../${n}/README.md) | ${why} |`), ''] : []),
+      ...(sets.length ? [`可选的工具写在方括号中，例如 \`uv pip install "./packages/${t.name}[${one[2]}]"\`：`, '', '| 方括号中的名称 | 安装的工具 | 用在哪里 |', '|---|---|---|', ...sets.map(([ns, why, k]) => `| \`${k}\` | ${ns.map(n => `[\`${n}\`](../${n}/README.md)`).join('、')} | ${why} |`), ''] : []),
+      ...(signs(t) && t.name !== 'reviewer-directory' ? ['写有 `--by <人员>` 的命令要本人在终端登录。先用 [`reviewer-directory`](../reviewer-directory/README.md) 登记人员。', ''] : []),
+      '[退出码](../../README.md#退出码和报错)、[状态目录](../../README.md#状态目录)和[大模型的变量](../../README.md#大模型判定)对全部工具相同。',
+    ].join('\n') + '\n', `${t.name} 的说明`));
+  }
 
   out.set(CLI_CATALOG, JSON.stringify({ tools: CATALOG.tools, components: CATALOG.components, component_tools: CATALOG.componentTools }, null, 2) + '\n');
 

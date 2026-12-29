@@ -206,7 +206,7 @@ uv run development-review merge-request accept-gaps <审计编号> --gitlab <地
 uv run development-review merge-request setup --gitlab <地址> --group <群组编号> --hook <服务地址>/gitlab/webhook   # 加 --apply --by <人员> 才修改
 ```
 
-三种方式怎样选、GitLab 怎样设置，见 [25 章](../../solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/README.md`。
+三种方式怎样选、GitLab 怎样设置，见 [25 章](../../solution/ai-for-security/25-ai-for-code-security.md) 3.9 节。变量和部署步骤见 `tools/packages/development-review/README.md`。
 
 | 项目 | 内容 |
 |---|---|

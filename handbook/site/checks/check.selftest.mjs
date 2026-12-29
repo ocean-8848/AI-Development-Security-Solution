@@ -31,6 +31,7 @@ const line = (f, start) => { const l = text(f).split('\n').filter(x => x.startsW
 const build = () => { rmSync(join(REPO, 'handbook/dist'), { recursive: true, force: true }); return run(process.execPath, ['handbook/site/build/build.mjs']); };
 
 const MAP = 'README.md', HOME = 'handbook/README.md', P00 = 'handbook/content/capabilities/overview/P00-overview.md', DIST = 'handbook/dist/interactive/', GUARD = 'tools/packages/content-protection/src/content_protection/content_guard.py', TR = 'tools/README.md', PACKAGE = 'tools/packages/content-labeling/src/content_labeling/', PYPROJECT = 'tools/packages/content-labeling/pyproject.toml', ALL = 'tools/pyproject.toml', CODE = f => { const d = f.split('/')[0].replaceAll('_', '-'); return `tools/${['security-policies', 'inspection-runtime'].includes(d) ? 'frameworks' : 'packages'}/${d}/src/${f}`; };
+const LABEL_PAGE = 'tools/packages/content-labeling/README.md';
 const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'development-review', CONFIG = 'configuration-checks', GATE = 'tool-gateway';
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
@@ -129,6 +130,10 @@ const CASES = [
   ['07 tools/README.md 的命令表过期', () => swap(P00, `、\`${GATE} shared-mcp\``, ''), /tools\/README\.md 的派生内容过期/],
 
   ['07 工具表过期', () => swap(PYPROJECT, 'core-task = "', 'core-task = "先'), /tools\/README\.md 的派生内容过期/],
+  ['07 工具说明中的命令表过期', () => swap(LABEL_PAGE, '| `content-labeling` | ', '| `content-labeling` | 改'), /content-labeling\/README\.md 的派生内容过期/],
+  ['07 工具说明中的命令表过期时 sync 重新生成', () => swap(LABEL_PAGE, '| `content-labeling` | ', '| `content-labeling` | 改'), null, { sync: true }],
+  ['07 缺少一个工具的说明', () => drop(LABEL_PAGE), /缺少 tools\/packages\/content-labeling\/README\.md，每个工具要有一页说明/],
+  ['07 工具的说明没有派生内容的标记', () => swap(LABEL_PAGE, '<!-- sync:tool -->\n', ''), /找不到要更新的位置：content-labeling 的说明/],
   ['07 catalog 工具用途过期', () => swap('catalog/tools.yaml', '关键操作执行前的带外核验', '改过的工具用途'), [/tools\/README\.md 的派生内容过期/, /cli_catalog\.json 的派生内容过期/]],
   ['11 缺少 CLI 目录时提示派生过期', () => drop(CODE('inspection_runtime/cli_catalog.json')), /cli_catalog\.json 的派生内容过期/, { raw: true }],
   ['11 缺少 CLI 目录时 sync 重新生成', () => drop(CODE('inspection_runtime/cli_catalog.json')), null, { raw: true, sync: true }],
