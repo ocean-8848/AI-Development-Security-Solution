@@ -56,7 +56,7 @@ def lost(page: Path, text: str) -> list[str]:
     return [f"{f}#{a}" for f, a in found if (to := page.parent / f if f else page).is_file() and a not in anchors(text if to == page else to.read_text("utf-8"))]
 
 
-@pytest.mark.parametrize("page", [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *[p for p in sorted(TOOLS.rglob("README.md")) if ".venv" not in p.parts and "node_modules" not in p.parts]], ids=lambda p: p.relative_to(ROOT).as_posix())
+@pytest.mark.parametrize("page", [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *[p for p in sorted(TOOLS.rglob("README.md")) if not any(x.startswith(".") for x in p.relative_to(TOOLS).parts)]], ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_every_link_to_a_heading_finds_it(page):
     assert not lost(page, page.read_text("utf-8"))
 
