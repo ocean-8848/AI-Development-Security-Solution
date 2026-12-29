@@ -143,15 +143,15 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K23 AI 变更闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | PDL-09、PDL-10、PDL-11、PDL-13 |
-| [K24 设计评审助手](../../capabilities/development/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | PDL-02、PDL-04、PDL-05 |
-| [K07 策略网关](../../capabilities/runtime/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | PDL-08、PDL-21 |
-| [K10 DLP 与敏感数据识别](../../capabilities/runtime/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | PDL-02、PDL-15 |
+| [K23 AI 变更安全闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | PDL-09、PDL-10、PDL-11、PDL-13 |
+| [K24 需求与设计安全评审](../../capabilities/development/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | — | PDL-02、PDL-04、PDL-05 |
+| [K07 Agent 工具策略网关](../../capabilities/runtime/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | — | PDL-08、PDL-21 |
+| [K10 敏感数据识别与 DLP](../../capabilities/runtime/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | PDL-02、PDL-15 |
 | [K25 原型与生成应用检查](../../capabilities/development/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | PDL-07 | PDL-06 |
 | [K32 云端研发环境检查](../../capabilities/posture/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | PDL-17、PDL-19 |
 | [K01 AI 资产与准入平台](../../capabilities/governance/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | PDL-01 |
 | [K05 红队与评估流水线](../../capabilities/supply-chain/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | PDL-16 |
-| [K20 AI 审计工作台](../../capabilities/development/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | PDL-14 |
+| [K20 AI 代码审计工作台](../../capabilities/development/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | — | PDL-14 |
 
 MVP 没有覆盖的控制：PDL-03、PDL-18、PDL-20、PDL-22、PDL-23。它们靠制度、流程、合同或其他系统落实。
 

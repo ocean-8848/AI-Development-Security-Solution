@@ -213,19 +213,19 @@
 |---|---|---|---|
 | [K26 AI 部署与行为基线检查](../../capabilities/posture/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | — | CLD-02、CLD-09、CLD-10、CLD-11、CLD-12、CLD-13、CLD-35 |
 | [K31 Agent 运行环境体检](../../capabilities/posture/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | CLD-15 | CLD-02、CLD-10、CLD-11、CLD-14、CLD-17、CLD-26 |
-| [K28 外部 Agent 准入](../../capabilities/supply-chain/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | — | CLD-17、CLD-20、CLD-23、CLD-24、CLD-25、CLD-26 |
+| [K28 外部 Agent 准入评估](../../capabilities/supply-chain/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | — | CLD-17、CLD-20、CLD-23、CLD-24、CLD-25、CLD-26 |
 | [K29 AI 网关配置审计](../../capabilities/posture/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | — | CLD-35、CLD-36、CLD-37、CLD-38、CLD-39 |
 | [K32 云端研发环境检查](../../capabilities/posture/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | — | CLD-02、CLD-04、CLD-06、CLD-07、CLD-26 |
-| [K14 一次性沙箱](../../capabilities/runtime/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | CLD-16 | CLD-14、CLD-21、CLD-24 |
-| [K27 工作流编排审计](../../capabilities/posture/P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | — | CLD-31、CLD-32、CLD-33、CLD-34 |
-| [K06 模型网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | CLD-36、CLD-37 | CLD-38 |
+| [K14 一次性执行沙箱](../../capabilities/runtime/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | CLD-16 | CLD-14、CLD-21、CLD-24 |
+| [K27 AI 工作流编排审计](../../capabilities/posture/P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | — | CLD-31、CLD-32、CLD-33、CLD-34 |
+| [K06 模型调用网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | CLD-36、CLD-37 | CLD-38 |
 | [K30 AI 账号与浏览器管控](../../capabilities/posture/P05-posture.md#k30) | 让员工只能用公司账号访问 AI，并管住浏览器助手 | — | CLD-41、CLD-42、CLD-44 |
 | [K11 密钥管理与密钥扫描](../../capabilities/runtime/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | CLD-02、CLD-36 |
 | [K13 研发 Agent 基线管理](../../capabilities/posture/P05-posture.md#k13) | 用一份公司策略生成编码 Agent 的托管配置，并检查漂移 | — | CLD-26、CLD-42 |
 | [K15 出站控制与终端检测](../../capabilities/runtime/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | CLD-02、CLD-10 |
-| [K10 DLP 与敏感数据识别](../../capabilities/runtime/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | CLD-19 |
-| [K23 AI 变更闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | CLD-06 |
-| [K34 入侵诱饵](../../capabilities/detection-response/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | — | CLD-21 |
+| [K10 敏感数据识别与 DLP](../../capabilities/runtime/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | — | CLD-19 |
+| [K23 AI 变更安全闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | CLD-06 |
+| [K34 入侵诱饵与诱饵凭证](../../capabilities/detection-response/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | — | CLD-21 |
 
 MVP 没有覆盖的控制：CLD-05、CLD-08、CLD-18、CLD-22、CLD-45、CLD-46。它们靠制度、流程、合同或其他系统落实。
 

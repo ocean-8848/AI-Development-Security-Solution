@@ -51,35 +51,35 @@ flowchart TB
 | K03 AI 组件准入扫描器 | Snyk Agent Scan、Prisma AIRS 模型扫描、HiddenLayer 模型扫描、JFrog 模型扫描 | 腾讯朱雀 AI-Infra-Guard（开源，可私有化） | Cisco mcp-scanner 和 skill-scanner、modelscan、picklescan、fickling、GuardDog、AI-Infra-Guard；Verdaccio（npm 包代理） | 中：MCP 与模型文件扫描已有产品；Skill、规则文件、IDE 插件的覆盖仍不完整 |
 | K04 内部制品仓库与 MCP 注册中心 | JFrog Artifactory（含模型仓库）、Sonatype Nexus、各云厂商的私有 MCP 目录 | 各云厂商的模型与插件市场私有化版本 | Harbor、官方 MCP Registry、CycloneDX | 中：制品仓库成熟；MCP 注册中心多为早期产品 |
 | K05 红队与评估 | Prisma AIRS 红队、F5 AI Red Team（CalypsoAI）、Zscaler（SPLX）、Check Point（Lakera Red）、Mindgard、HiddenLayer | 绿盟、360、奇安信、蚂蚁集团（蚁天鉴）等的大模型安全评测产品 | garak、PyRIT、promptfoo、AI-Infra-Guard | 高：攻击样本库可买；企业自己的事故样本需自建 |
-| K06 模型网关 | Kong AI Gateway、Cloudflare AI Gateway、Azure API Management、各云厂商的模型路由 | 各云厂商的大模型服务平台 | LiteLLM、Agent Router（原名 Envoy AI Gateway） | 高 |
-| K07 策略网关 | Zenity、Noma、Prisma AIRS Agent 防护、Cisco AI Defense 的 Agent 与 MCP 防护 | 少数厂商推出 Agent 安全网关，功能早期 | OPA、Cedar；MCP 代理类开源项目 | **低**：产品能检测和拦截通用风险，但不能执行企业自己的 T × R 矩阵、预算和爆炸半径规则 |
-| K08 护栏 | Azure AI Content Safety（Prompt Shields）、Google Model Armor、Amazon Bedrock Guardrails、Lakera Guard、Cisco AI Defense、F5 AI Guardrails、CrowdStrike（Pangea） | 阿里云 AI 安全护栏、深信服大模型安全护栏、奇安信大模型卫士、360 大模型卫士、火山引擎大模型应用防火墙 | NeMo Guardrails、LLM Guard（已归档，不建议新采用）、Llama Guard / Prompt Guard / LlamaFirewall、中国电信"见微" | 高：中文内容安全以国内产品为主 |
-| K09 RAG 安全层 | 部分 AI-SPM 产品检查向量库配置；Microsoft Purview 对 Copilot 检索的标签控制 | — | 向量库元数据过滤 | **低**：按用户身份检索、来源标签和 T4 隔离必须自研 |
-| K10 DLP 与敏感数据识别 | Microsoft Purview DSPM for AI、Netskope、Zscaler、Cyera、Varonis、Nightfall | 各数据安全厂商的 AI 场景 DLP | Presidio | 高 |
+| K06 模型调用网关 | Kong AI Gateway、Cloudflare AI Gateway、Azure API Management、各云厂商的模型路由 | 各云厂商的大模型服务平台 | LiteLLM、Agent Router（原名 Envoy AI Gateway） | 高 |
+| K07 Agent 工具策略网关 | Zenity、Noma、Prisma AIRS Agent 防护、Cisco AI Defense 的 Agent 与 MCP 防护 | 少数厂商推出 Agent 安全网关，功能早期 | OPA、Cedar；MCP 代理类开源项目 | **低**：产品能检测和拦截通用风险，但不能执行企业自己的 T × R 矩阵、预算和爆炸半径规则 |
+| K08 内容护栏与违规意图识别 | Azure AI Content Safety（Prompt Shields）、Google Model Armor、Amazon Bedrock Guardrails、Lakera Guard、Cisco AI Defense、F5 AI Guardrails、CrowdStrike（Pangea） | 阿里云 AI 安全护栏、深信服大模型安全护栏、奇安信大模型卫士、360 大模型卫士、火山引擎大模型应用防火墙 | NeMo Guardrails、LLM Guard（已归档，不建议新采用）、Llama Guard / Prompt Guard / LlamaFirewall、中国电信"见微" | 高：中文内容安全以国内产品为主 |
+| K09 RAG 访问安全层 | 部分 AI-SPM 产品检查向量库配置；Microsoft Purview 对 Copilot 检索的标签控制 | — | 向量库元数据过滤 | **低**：按用户身份检索、来源标签和 T4 隔离必须自研 |
+| K10 敏感数据识别与 DLP | Microsoft Purview DSPM for AI、Netskope、Zscaler、Cyera、Varonis、Nightfall | 各数据安全厂商的 AI 场景 DLP | Presidio | 高 |
 | K11 密钥管理与扫描 | HashiCorp Vault、云 KMS / Secrets Manager、GitGuardian | 各云厂商 KMS | gitleaks、TruffleHog | 高 |
-| K12 身份与短期凭证 | Microsoft Entra Agent ID、Okta for AI Agents、CyberArk Secure AI Agents、Astrix、Aembit、Amazon Bedrock AgentCore Identity；Microsoft Defender for Cloud Apps 的应用治理（外部应用的授权） | 各 IAM / 4A 厂商的非人类身份模块 | SPIFFE / SPIRE；GAM（导出 Google Workspace 的授权） | 中：Agent 身份产品 2025–2026 年刚进入正式发布阶段 |
+| K12 非人类身份与短期凭证 | Microsoft Entra Agent ID、Okta for AI Agents、CyberArk Secure AI Agents、Astrix、Aembit、Amazon Bedrock AgentCore Identity；Microsoft Defender for Cloud Apps 的应用治理（外部应用的授权） | 各 IAM / 4A 厂商的非人类身份模块 | SPIFFE / SPIRE；GAM（导出 Google Workspace 的授权） | 中：Agent 身份产品 2025–2026 年刚进入正式发布阶段 |
 | K13 研发 Agent 基线管理 | 各 AI 研发工具的企业托管配置 | 同左 | — | 中：依赖各工具厂商提供的管控能力 |
-| K14 一次性沙箱 | E2B、Daytona、各云厂商的 Agent 运行时沙箱 | 各云厂商的函数计算与容器沙箱 | gVisor、Firecracker、Dev Containers | 高 |
+| K14 一次性执行沙箱 | E2B、Daytona、各云厂商的 Agent 运行时沙箱 | 各云厂商的函数计算与容器沙箱 | gVisor、Firecracker、Dev Containers | 高 |
 | K15 出站控制与终端检测 | 各 EDR 厂商（CrowdStrike、SentinelOne、Microsoft Defender） | 各 EDR 厂商 | — | 中：AI 工具专项检测规则需自己补充 |
 | K16 AI 遥测与 SIEM 检测 | Microsoft Defender for Cloud AI 威胁防护、CrowdStrike Falcon、Splunk、Google SecOps | 各 SIEM / 态势感知厂商 | OpenTelemetry GenAI 语义约定 | 中：日志可以接入；AI 专用检测用例需自建 |
-| K17 止损编排 | 各 SOAR 平台 | 各 SOAR 平台 | — | 中：平台成熟；AI 剧本需自建 |
+| K17 Agent 事件止损编排 | 各 SOAR 平台 | 各 SOAR 平台 | — | 中：平台成熟；AI 剧本需自建 |
 | K18 决策记录与质检 | Arize、Fiddler 等模型监控平台 | — | Evidently | 中：漂移监控可买；决策记录与复核界面需自建 |
-| K19 内容标识 | Adobe Content Credentials、Google SynthID | 各大模型服务商按国内标识办法提供的标识功能 | C2PA 开源库 | 中 |
-| K20 AI 审计工作台 | Snyk、Semgrep、GitHub Advanced Security 的 AI 辅助修复与分析 | 安恒恒脑、深信服安全 GPT 等"用 AI 做安全"产品 | Semgrep、CodeQL | 中：多模型交叉验证和人工签字流程需自建 |
-| K21 反钓鱼与上报 | Abnormal Security、Proofpoint、Microsoft Defender for Office 365 | 各邮件安全网关厂商 | — | 高 |
-| K22 关键操作带外核验 | Pindrop、Reality Defender 等深度伪造检测 | 部分金融反欺诈厂商的深度伪造检测 | — | 中：检测可买；回拨核验和双人复核靠流程 |
-| K23 AI 变更闸门 | 各代码平台的合并规则与代码评审产品 | 各代码托管平台的合并门禁 | danger、dependency-review-action | 中：合并规则可买；AI 发起人与测试弱化检查需自建 |
-| K24 设计评审助手 | IriusRisk 等威胁建模平台 | 各安全服务商的威胁建模服务 | STRIDE-GPT、Threat Composer | 中：通用威胁建模可买；T × R 规则需自己配置 |
+| K19 AI 内容标识 | Adobe Content Credentials、Google SynthID | 各大模型服务商按国内标识办法提供的标识功能 | C2PA 开源库 | 中 |
+| K20 AI 代码审计工作台 | Snyk、Semgrep、GitHub Advanced Security 的 AI 辅助修复与分析 | 安恒恒脑、深信服安全 GPT 等"用 AI 做安全"产品 | Semgrep、CodeQL | 中：多模型交叉验证和人工签字流程需自建 |
+| K21 反钓鱼分析与上报 | Abnormal Security、Proofpoint、Microsoft Defender for Office 365 | 各邮件安全网关厂商 | — | 高 |
+| K22 高风险操作带外核验 | Pindrop、Reality Defender 等深度伪造检测 | 部分金融反欺诈厂商的深度伪造检测 | — | 中：检测可买；回拨核验和双人复核靠流程 |
+| K23 AI 变更安全闸门 | 各代码平台的合并规则与代码评审产品 | 各代码托管平台的合并门禁 | danger、dependency-review-action | 中：合并规则可买；AI 发起人与测试弱化检查需自建 |
+| K24 需求与设计安全评审 | IriusRisk 等威胁建模平台 | 各安全服务商的威胁建模服务 | STRIDE-GPT、Threat Composer | 中：通用威胁建模可买；T × R 规则需自己配置 |
 | K25 原型与生成应用检查 | 各应用生成平台和云安全产品的检查功能 | 各云厂商的配置检查 | Semgrep、Splinter（Postgres 检查） | 中 |
 | K26 部署与行为基线 | Wiz、Prisma Cloud 等云安全平台的 AI 安全态势模块 | 各云安全厂商的容器安全产品 | Trivy、Checkov、Kyverno、Falco | 中：部署检查成熟；AI 行为基线需自建 |
-| K27 工作流编排审计 | Zenity 等低代码与 Agent 安全平台 | 少数厂商的智能体平台安全检测 | 少量社区扫描脚本 | **低**：规则依赖所用平台的节点类型 |
-| K28 外部 Agent 准入 | 供应商风险管理平台（只覆盖问卷） | 各测评机构的软件检测服务 | mitmproxy 等抓包工具 | **低**：问卷可买；行为验证需自己做 |
+| K27 AI 工作流编排审计 | Zenity 等低代码与 Agent 安全平台 | 少数厂商的智能体平台安全检测 | 少量社区扫描脚本 | **低**：规则依赖所用平台的节点类型 |
+| K28 外部 Agent 准入评估 | 供应商风险管理平台（只覆盖问卷） | 各测评机构的软件检测服务 | mitmproxy 等抓包工具 | **低**：问卷可买；行为验证需自己做 |
 | K29 AI 网关配置审计 | 部分云安全平台的 AI 组件漏洞识别 | AI 基础设施扫描产品 | AI-Infra-Guard、Nuclei 模板 | 中：漏洞识别可买；配置规则需自建 |
 | K30 账号与浏览器管控 | Netskope、Zscaler、Island、LayerX 等 | 各 SASE 与终端管理厂商 | 浏览器与客户端自带的企业策略 | 高：产品成熟，策略需逐个服务验证 |
 | K31 运行环境体检 | 各容器与主机安全产品的基线检查 | 各主机安全厂商的基线检查 | deepce、amicontained 等容器检查工具；OpenClaw 自带的安全审计 | 中：主机基线可买；Agent 视角需自建 |
 | K32 云端研发环境检查 | CI/CD 安全平台 | 各 DevSecOps 平台 | zizmor、actionlint、Harden-Runner | 中 |
-| K33 违规意图识别 | Microsoft Purview Insider Risk Management | 没有找到只针对 AI 会话的同类产品 | 没有找到 | 低：通用的内部风险产品可买；公司规范和 AI 会话的关联需自建 |
-| K34 入侵诱饵 | Thinkst Canary、Tracebit、Zscaler Deception | 长亭谛听、HFish（免费） | OpenCanary、Canarytokens | 高：通用的诱饵产品成熟；放在哪里、登记哪些扫描器需自己决定。没有找到独立的测量说明它们对攻击 Agent 的效果 |
+| K33 员工 AI 违规意图识别 | Microsoft Purview Insider Risk Management | 没有找到只针对 AI 会话的同类产品 | 没有找到 | 低：通用的内部风险产品可买；公司规范和 AI 会话的关联需自建 |
+| K34 入侵诱饵与诱饵凭证 | Thinkst Canary、Tracebit、Zscaler Deception | 长亭谛听、HFish（免费） | OpenCanary、Canarytokens | 高：通用的诱饵产品成熟；放在哪里、登记哪些扫描器需自己决定。没有找到独立的测量说明它们对攻击 Agent 的效果 |
 
 ## 4. 国内厂商概览
 

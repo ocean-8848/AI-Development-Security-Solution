@@ -35,7 +35,7 @@ const PEOPLE = 'reviewer-directory', PHISH = 'phishing-response', REVIEW = 'deve
 const LAB = 'handbook/interactive/', CARDS = LAB + 'index.html', LINKS = '<script src="assets/chapter-links.js"></script>', card = name => line(CARDS, `    <a class="card lab" href="${name}.html">`);
 const row = (path, a = 'X', b = 'Y') => `| \`${path}\` | ${a} | ${b} |\n`, tests = () => line(MAP, '| `tools/tests/`');
 const intoMap = s => swap(MAP, tests(), tests() + s);
-const belowMap = s => swap(MAP, '\n修改后运行：\n', `${s}\n修改后运行：\n`);  // in the same section, behind the table
+const belowMap = s => swap(MAP, '\n修改后运行 [CLAUDE.md]', `${s}\n修改后运行 [CLAUDE.md]`);  // in the same section, behind the table
 
 const C15 = 'handbook/content/solution/security-domains/15-monitoring-detection-response.md', P06 = 'handbook/content/capabilities/detection-response/P06-detect-respond.md', C05 = 'handbook/content/solution/scenarios/05-ai-assisted-development.md', FILES = 'tools/frameworks/security-policies/src/security_policies/resources/instruction_files.json';
 const MATRIX = LAB + 'trust-risk-matrix.html', FINANCE = LAB + 'financial-review.html', SCOPING = LAB + 'scenario-scoping.html', T01 = 'handbook/content/templates/T01-ai-system-intake-review.md', T02 = 'handbook/content/templates/T02-ai-incident-runbook.md', T03 = 'handbook/content/templates/T03-ai-vendor-security-questionnaire.md';
@@ -132,6 +132,7 @@ const CASES = [
   ['07 catalog 工具用途过期', () => swap('catalog/tools.yaml', '关键操作执行前的带外核验', '改过的工具用途'), [/tools\/README\.md 的派生内容过期/, /cli_catalog\.json 的派生内容过期/]],
   ['11 缺少 CLI 目录时提示派生过期', () => drop(CODE('inspection_runtime/cli_catalog.json')), /cli_catalog\.json 的派生内容过期/, { raw: true }],
   ['11 缺少 CLI 目录时 sync 重新生成', () => drop(CODE('inspection_runtime/cli_catalog.json')), null, { raw: true, sync: true }],
+  ['07 产品小节的标题与 catalog 不同', () => swap(P06, '</a>K17 Agent 事件止损编排', '</a>K17 止损编排'), /P06-detect-respond\.md 的派生内容过期/],
   ['07 catalog 组件名称过期', () => swap('catalog/components.yaml', 'Agent 工具策略网关', '改过的组件名称'), /tools\/README\.md 的派生内容过期/],
 
   ['17 新工具没有写进 labs.mjs', () => put(LAB + 'new-tool.html', '<p>x</p>'), /new-tool 只在左侧/],

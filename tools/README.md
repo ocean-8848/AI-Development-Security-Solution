@@ -6,7 +6,8 @@
 - 组件扫描、模型与策略网关、内容安全的详细设计：[P07](../handbook/content/capabilities/design/P07-core-design.md)
 - 测试结果和公共局限：[P08](../handbook/content/capabilities/verification/P08-verification.md)
 - 参考产品：[调研资料](../docs/research/README.md)
-- 每个目录放什么：[仓库地图](../README.md#目录)
+- 每个目录放什么：[目录](../README.md#目录)
+- 工具在运行时怎样协作：[架构说明](../docs/ARCHITECTURE.md)
 - 有哪些部署目录，各要准备什么：[部署目录](deploy/README.md)
 
 ## 五分钟试一次

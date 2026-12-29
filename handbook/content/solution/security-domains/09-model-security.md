@@ -137,12 +137,12 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K06 模型网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | MDL-03、MDL-09、MDL-10、MDL-15 | MDL-12、MDL-14、MDL-18 |
+| [K06 模型调用网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | MDL-03、MDL-09、MDL-10、MDL-15 | MDL-12、MDL-14、MDL-18 |
 | [K05 红队与评估流水线](../../capabilities/supply-chain/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | MDL-05、MDL-06、MDL-13、MDL-16 |
 | [K01 AI 资产与准入平台](../../capabilities/governance/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | MDL-01、MDL-03、MDL-07 |
 | [K03 AI 组件准入扫描器](../../capabilities/supply-chain/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | MDL-04 |
-| [K12 身份与短期凭证](../../capabilities/runtime/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | MDL-09 |
-| [K17 止损编排](../../capabilities/detection-response/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | MDL-18 |
+| [K12 非人类身份与短期凭证](../../capabilities/runtime/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | — | MDL-09 |
+| [K17 Agent 事件止损编排](../../capabilities/detection-response/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | MDL-18 |
 | [K29 AI 网关配置审计](../../capabilities/posture/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | — | MDL-12 |
 
 MVP 没有覆盖的控制：MDL-02、MDL-11、MDL-17、MDL-19。它们靠制度、流程、合同或其他系统落实。

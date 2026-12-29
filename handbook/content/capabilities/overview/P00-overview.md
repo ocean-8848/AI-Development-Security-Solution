@@ -123,10 +123,10 @@ flowchart TB
 |---|---|---|---|---|
 | K01 | [AI 资产与准入平台](../governance/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | 治理 | `ai-asset-registry` |
 | K02 | [影子 AI 发现](../governance/P01-governance-people.md#k02) | 从日志和员工电脑中找出未批准的 AI 服务和组件，查出受影响的人和设备 | 治理、观测 | `endpoint-inventory` |
-| K18 | [决策记录与质检平台](../governance/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | 约束、观测 | `decision-review` |
-| K19 | [内容标识](../governance/P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `content-labeling` |
-| K21 | [反钓鱼与上报](../governance/P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | 观测、响应 | `phishing-response` |
-| K22 | [关键操作带外核验](../governance/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | 约束 | `action-verification` |
+| K18 | [AI 决策记录与质检](../governance/P01-governance-people.md#k18) | 记录 AI 参与的每个决定，并让人的复核真正有效 | 约束、观测 | `decision-review` |
+| K19 | [AI 内容标识](../governance/P01-governance-people.md#k19) | 为 AI 生成的内容加上看得见和机器可读的标识 | 约束 | `content-labeling` |
+| K21 | [反钓鱼分析与上报](../governance/P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | 观测、响应 | `phishing-response` |
+| K22 | [高风险操作带外核验](../governance/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | 约束 | `action-verification` |
 
 ### 3.2 产研流程产品
 
@@ -134,10 +134,10 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K24 | [设计评审助手](../development/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | 准入 | `development-review design` |
+| K24 | [需求与设计安全评审](../development/P02-development.md#k24) | 从需求文档提取事实，用固定规则找出安全缺口 | 准入 | `development-review design` |
 | K25 | [原型与生成应用检查](../development/P02-development.md#k25) | 在原型接触真实用户之前，检查最常见的开放错误 | 准入 | `development-review prototype` |
-| K23 | [AI 变更闸门](../development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | 准入 | `development-review changes` |
-| K20 | [AI 审计工作台](../development/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | 准入 | `development-review code`、`development-review merge-request` |
+| K23 | [AI 变更安全闸门](../development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | 准入 | `development-review changes` |
+| K20 | [AI 代码审计工作台](../development/P02-development.md#k20) | 多个模型审计同一份代码，人确认，再签字 | 准入 | `development-review code`、`development-review merge-request` |
 
 ### 3.3 供应链产品
 
@@ -147,7 +147,7 @@ flowchart TB
 |---|---|---|---|---|
 | K03 | [AI 组件准入扫描器](../supply-chain/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | 准入 | `component-trust scan`、`component-trust scan-model`、`component-trust package`、`component-trust verdicts`、`component-trust package-proxy-rules` |
 | K04 | [内部制品仓库与 MCP 注册中心](../supply-chain/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | 准入、响应 | `component-trust registry`、`component-trust marketplace`、`component-trust install`、`component-trust check-installed-skills` |
-| K28 | [外部 Agent 准入](../supply-chain/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
+| K28 | [外部 Agent 准入评估](../supply-chain/P03-supply-chain.md#k28) | 评估外部 AI Agent：问卷、程序包检查和受监视的试运行 | 准入 | `agent-assessment admission` |
 | K05 | [红队与评估流水线](../supply-chain/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | 准入、观测 | `agent-assessment safety-regression`、`agent-assessment scanner-accuracy`、`agent-assessment acceptance` |
 
 ### 3.4 运行时产品
@@ -156,14 +156,14 @@ flowchart TB
 
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
-| K06 | [模型网关](../runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `model-gateway` |
-| K07 | [策略网关](../runtime/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals`、`tool-gateway platform-decisions` |
-| K08 | [护栏](../runtime/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` |
-| K09 | [RAG 安全层](../runtime/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
-| K10 | [DLP 与敏感数据识别](../runtime/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |
+| K06 | [模型调用网关](../runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | 约束 | `model-gateway` |
+| K07 | [Agent 工具策略网关](../runtime/P04-runtime.md#k07) | 决定 Agent 的每次工具调用能不能执行 | 约束、响应 | `tool-gateway mcp`、`tool-gateway policy`、`tool-gateway shared-mcp`、`tool-gateway approvals`、`tool-gateway platform-decisions` |
+| K08 | [内容护栏与违规意图识别](../runtime/P04-runtime.md#k08) | 检查进入模型和离开模型的文本 | 约束 | `content-protection guard`、`content-protection intent`、`content-protection content-policy`、`content-protection gateway-guardrails` |
+| K09 | [RAG 访问安全层](../runtime/P04-runtime.md#k09) | 让 RAG 只返回提问者有权看的内容，并隔离不可信来源 | 约束 | `content-protection retrieval` |
+| K10 | [敏感数据识别与 DLP](../runtime/P04-runtime.md#k10) | 识别敏感数据和公司代码，并生成可用的脱敏数据 | 约束 | `content-protection sensitive-data` |
 | K11 | [密钥管理与密钥扫描](../runtime/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | 约束、响应 | `credential-management` |
-| K12 | [身份与短期凭证](../runtime/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` |
-| K14 | [一次性沙箱](../runtime/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `execution-isolation sandbox` |
+| K12 | [非人类身份与短期凭证](../runtime/P04-runtime.md#k12) | 给每个 Agent 一个身份，签发短期、限定用途的令牌 | 约束、响应 | `nonhuman-identity agent`、`nonhuman-identity offboarding`、`nonhuman-identity company-login`、`nonhuman-identity person-rights`、`nonhuman-identity application-grants`、`incident-response agent-risk` |
+| K14 | [一次性执行沙箱](../runtime/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | 约束 | `execution-isolation sandbox` |
 | K15 | [出站控制与终端检测](../runtime/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | 约束、观测 | `execution-isolation egress`、`credential-proxy` |
 
 ### 3.5 基线、部署与配置检查产品
@@ -177,7 +177,7 @@ flowchart TB
 | K31 | [Agent 运行环境体检](../posture/P05-posture.md#k31) | 从 Agent 的位置实测：它能拿到什么凭证，能到达哪里 | 准入 | `configuration-checks runtime`、`configuration-checks personal-agent` |
 | K32 | [云端研发环境检查](../posture/P05-posture.md#k32) | 检查仓库中会自动执行的配置，以及 CI 中的 AI Agent | 准入 | `configuration-checks cloud-development` |
 | K26 | [AI 部署与行为基线检查](../posture/P05-posture.md#k26) | 检查 AI 应用的部署边界，并比对它的实际行为 | 准入、观测 | `configuration-checks repository`、`configuration-checks deployment`、`configuration-checks component-vulnerabilities`、`configuration-checks behaviour-drift` |
-| K27 | [工作流编排审计](../posture/P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `configuration-checks workflow` |
+| K27 | [AI 工作流编排审计](../posture/P05-posture.md#k27) | 检查 Dify 和 n8n 工作流中从外部输入到危险节点的路径 | 准入 | `configuration-checks workflow` |
 | K29 | [AI 网关配置审计](../posture/P05-posture.md#k29) | 检查自建 AI 网关的配置、版本和在线行为 | 准入 | `configuration-checks model-gateway` |
 
 ### 3.6 观测与响应产品
@@ -187,9 +187,9 @@ flowchart TB
 | 编号 | 产品 | 做什么 | 阶段 | 命令 |
 |---|---|---|---|---|
 | K16 | [AI 遥测与 SIEM 检测](../detection-response/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | 观测 | `incident-response detection`、`incident-response triage` |
-| K33 | [违规意图识别](../detection-response/P06-detect-respond.md#k33) | 关联一名员工的多个 AI 会话，发现不符合公司规范的行为。只告警，不拦截 | 观测 | `incident-response violation-cases` |
-| K34 | [入侵诱饵](../detection-response/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | 观测 | `intrusion-decoys credentials`、`intrusion-decoys example`、`intrusion-decoys bundle`、`intrusion-decoys serve`、`intrusion-decoys probe`、`intrusion-decoys collect`、`intrusion-decoys report` |
-| K17 | [止损编排](../detection-response/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | 响应 | `incident-response containment` |
+| K33 | [员工 AI 违规意图识别](../detection-response/P06-detect-respond.md#k33) | 关联一名员工的多个 AI 会话，发现不符合公司规范的行为。只告警，不拦截 | 观测 | `incident-response violation-cases` |
+| K34 | [入侵诱饵与诱饵凭证](../detection-response/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | 观测 | `intrusion-decoys credentials`、`intrusion-decoys example`、`intrusion-decoys bundle`、`intrusion-decoys serve`、`intrusion-decoys probe`、`intrusion-decoys collect`、`intrusion-decoys report` |
+| K17 | [Agent 事件止损编排](../detection-response/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | 响应 | `incident-response containment` |
 
 ### 3.7 公共入口
 
@@ -221,24 +221,24 @@ flowchart TB
 
 | 场景 | 用哪些工具 | 现在的状态 | 部署 | 局限 |
 |---|---|---|---|---|
-| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/services/ai-gateway` | [模型网关](../runtime/P04-runtime.md#k06)、[护栏](../runtime/P04-runtime.md#k08)、[身份与短期凭证](../runtime/P04-runtime.md#k12) |
-| 自建的应用和 Agent 经一个网关调用模型，按应用限制模型、数据和用量 | `model-gateway`、`credential-management`、`nonhuman-identity`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/services/model-gateway` | [模型网关](../runtime/P04-runtime.md#k06)、[密钥管理与密钥扫描](../runtime/P04-runtime.md#k11)、[身份与短期凭证](../runtime/P04-runtime.md#k12) |
-| 管住 Agent 能用哪些工具和 API，危险操作由人批准 | `tool-gateway`、`nonhuman-identity`、`credential-proxy` | 可以试点部署 | `tools/deploy/pilots/shared-gateway` | [策略网关](../runtime/P04-runtime.md#k07)、[身份与短期凭证](../runtime/P04-runtime.md#k12)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
+| 员工用公司账号，经一个入口使用模型 | `content-protection`、`nonhuman-identity`，加上开源的 LiteLLM | 可以试点部署 | `tools/deploy/services/ai-gateway` | [模型调用网关](../runtime/P04-runtime.md#k06)、[内容护栏与违规意图识别](../runtime/P04-runtime.md#k08)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
+| 自建的应用和 Agent 经一个网关调用模型，按应用限制模型、数据和用量 | `model-gateway`、`credential-management`、`nonhuman-identity`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/services/model-gateway` | [模型调用网关](../runtime/P04-runtime.md#k06)、[密钥管理与密钥扫描](../runtime/P04-runtime.md#k11)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
+| 管住 Agent 能用哪些工具和 API，危险操作由人批准 | `tool-gateway`、`nonhuman-identity`、`credential-proxy` | 可以试点部署 | `tools/deploy/pilots/shared-gateway` | [Agent 工具策略网关](../runtime/P04-runtime.md#k07)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
 | 员工和 CI 只从公司的代理安装 npm 包 | `component-trust`，加上开源的 Verdaccio | 可以试点部署 | `tools/deploy/services/package-proxy` | [AI 组件准入扫描器](../supply-chain/P03-supply-chain.md#k03) |
 | 盘点员工电脑上的 AI，查出受影响的人和设备 | `endpoint-inventory`、`ai-asset-registry` | 可以试点部署 | `tools/deploy/workstation/jamf` | [影子 AI 发现](../governance/P01-governance-people.md#k02)、[AI 资产与准入平台](../governance/P01-governance-people.md#k01) |
 | 让编码 Agent 遵守公司的规范和设置 | `development-review`、`configuration-checks` | 可以试点部署 | `tools/deploy/workstation/jamf` | [研发 Agent 基线管理](../posture/P05-posture.md#k13) |
 | 在员工电脑的浏览器中阻断没有批准的 AI 网站和扩展，要求 Claude Code 和 Codex 用公司账号登录 | `configuration-checks` | 可以试点部署 | `tools/deploy/workstation/jamf` | [AI 账号与浏览器管控](../posture/P05-posture.md#k30) |
-| 审计每个合并请求的代码 | `development-review` | 可以试点部署 | `tools/deploy/integrations/merge-request-audit/compose.yaml` | [AI 审计工作台](../development/P02-development.md#k20) |
-| 用诱饵发现入侵者 | `intrusion-decoys`、`incident-response` | 可以试点部署 | `tools/deploy/services/intrusion-decoys` | [入侵诱饵](../detection-response/P06-detect-respond.md#k34) |
+| 审计每个合并请求的代码 | `development-review` | 可以试点部署 | `tools/deploy/integrations/merge-request-audit/compose.yaml` | [AI 代码审计工作台](../development/P02-development.md#k20) |
+| 用诱饵发现入侵者 | `intrusion-decoys`、`incident-response` | 可以试点部署 | `tools/deploy/services/intrusion-decoys` | [入侵诱饵与诱饵凭证](../detection-response/P06-detect-respond.md#k34) |
 | 建公司内部的 Skill、MCP 和插件市场 | `component-trust` | 只有检查或库 | 没有部署目录 | [内部制品仓库与 MCP 注册中心](../supply-chain/P03-supply-chain.md#k04) |
 | 安装之前扫描 Skill、MCP 和插件 | `component-trust`、`coding-agent-hooks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/deploy/integrations/github/github-component-scan.yml`、`tools/deploy/integrations/gitlab/gitlab-component-scan.yml` | [AI 组件准入扫描器](../supply-chain/P03-supply-chain.md#k03) |
 | 只允许员工用公司账号访问 AI，在公司的网络出口阻断没有批准的服务 | `configuration-checks`、`endpoint-inventory` | 只有检查或库 | 没有部署目录。工具只生成代理规则和域名清单，由公司的代理执行。限制公司账号时，代理要能解密 TLS | [AI 账号与浏览器管控](../posture/P05-posture.md#k30)、[影子 AI 发现](../governance/P01-governance-people.md#k02) |
-| 阻断 AI 会议机器人的网站，查出它们拿到的日历权限 | `configuration-checks`、`endpoint-inventory`、`nonhuman-identity` | 只有检查或库 | 没有部署目录。浏览器的阻断清单用上面 `tools/deploy/workstation/jamf` 的步骤下发 | [AI 账号与浏览器管控](../posture/P05-posture.md#k30)、[影子 AI 发现](../governance/P01-governance-people.md#k02)、[身份与短期凭证](../runtime/P04-runtime.md#k12) |
-| 保管模型密钥，应用不直接持有它 | `credential-management`、`model-gateway` | 只有检查或库 | 没有单独的部署目录。经自研网关使用密钥时，用 `tools/deploy/services/model-gateway` | [密钥管理与密钥扫描](../runtime/P04-runtime.md#k11)、[模型网关](../runtime/P04-runtime.md#k06) |
-| 查出哪些外部 AI 应用能读员工的邮箱和网盘 | `nonhuman-identity` | 只有检查或库 | 没有部署目录 | [身份与短期凭证](../runtime/P04-runtime.md#k12) |
+| 阻断 AI 会议机器人的网站，查出它们拿到的日历权限 | `configuration-checks`、`endpoint-inventory`、`nonhuman-identity` | 只有检查或库 | 没有部署目录。浏览器的阻断清单用上面 `tools/deploy/workstation/jamf` 的步骤下发 | [AI 账号与浏览器管控](../posture/P05-posture.md#k30)、[影子 AI 发现](../governance/P01-governance-people.md#k02)、[非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
+| 保管模型密钥，应用不直接持有它 | `credential-management`、`model-gateway` | 只有检查或库 | 没有单独的部署目录。经自研网关使用密钥时，用 `tools/deploy/services/model-gateway` | [密钥管理与密钥扫描](../runtime/P04-runtime.md#k11)、[模型调用网关](../runtime/P04-runtime.md#k06) |
+| 查出哪些外部 AI 应用能读员工的邮箱和网盘 | `nonhuman-identity` | 只有检查或库 | 没有部署目录 | [非人类身份与短期凭证](../runtime/P04-runtime.md#k12) |
 | 检查仓库、部署文件和 Agent 的运行环境 | `configuration-checks` | 只有检查或库 | 没有部署目录。流水线模板：`tools/ci/github-configuration-checks.yml`、`tools/ci/gitlab-configuration-checks.yml` | [AI 部署与行为基线检查](../posture/P05-posture.md#k26)、[云端研发环境检查](../posture/P05-posture.md#k32)、[Agent 运行环境体检](../posture/P05-posture.md#k31) |
-| 在隔离环境中运行 Agent 和不可信的程序 | `execution-isolation` | 只有检查或库 | 没有部署目录 | [一次性沙箱](../runtime/P04-runtime.md#k14)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
-| 发现攻击，停下出事的 Agent | `incident-response` | 只有检查或库 | 没有部署目录 | [AI 遥测与 SIEM 检测](../detection-response/P06-detect-respond.md#k16)、[止损编排](../detection-response/P06-detect-respond.md#k17) |
+| 在隔离环境中运行 Agent 和不可信的程序 | `execution-isolation` | 只有检查或库 | 没有部署目录 | [一次性执行沙箱](../runtime/P04-runtime.md#k14)、[出站控制与终端检测](../runtime/P04-runtime.md#k15) |
+| 发现攻击，停下出事的 Agent | `incident-response` | 只有检查或库 | 没有部署目录 | [AI 遥测与 SIEM 检测](../detection-response/P06-detect-respond.md#k16)、[Agent 事件止损编排](../detection-response/P06-detect-respond.md#k17) |
 | 限制办公软件自带的 AI | 没有 | 没有答案 | 没有 | 来源：[第 19 章](../../solution/delivery/19-scenario-tooling.md) 4.1 节的"SaaS 内嵌 AI"。能用的管理办法见[第 04 章](../../solution/scenarios/04-employee-ai-assistants.md) |
 | 让 AI 查询数据库时，每个人只得到自己有权看的数据 | 没有 | 没有答案 | 没有 | 来源：`docs/research/gap-analysis-2026-12-26.md` 第 4 节的"智能问数、数据 Agent" |
 

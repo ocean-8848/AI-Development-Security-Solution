@@ -113,8 +113,8 @@
 
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
-| [K21 反钓鱼与上报](../../capabilities/governance/P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | — | PPL-08、PPL-09、PPL-11 |
-| [K22 关键操作带外核验](../../capabilities/governance/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | PPL-04、PPL-05 | PPL-10 |
+| [K21 反钓鱼分析与上报](../../capabilities/governance/P01-governance-people.md#k21) | 分析可疑邮件，管理上报，生成钓鱼演练 | — | PPL-08、PPL-09、PPL-11 |
+| [K22 高风险操作带外核验](../../capabilities/governance/P01-governance-people.md#k22) | 付款、改账户和重置凭证之前，用另一条渠道核实 | PPL-04、PPL-05 | PPL-10 |
 
 MVP 没有覆盖的控制：PPL-01、PPL-02、PPL-03、PPL-06、PPL-07。它们靠制度、流程、合同或其他系统落实。
 

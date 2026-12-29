@@ -1,5 +1,5 @@
 // Rewrite every table that repeats facts from another page. Edit the source, then run this; never edit the derived tables.
-//   Source: product pages P01–P06 (name, bold one-liner, 完全做到的控制, 部分做到的控制, bold lead of 引入的风险 and 实现难点)
+//   Source: product pages P01–P06 (bold one-liner, 完全做到的控制, 部分做到的控制, bold lead of 引入的风险 and 实现难点)
 //           solution chapters (control definitions) and the checklist groups in chapter 17
 //           the component number in the first line of each module below tools/packages and tools/frameworks
 //           what each tool declares in its pyproject.toml
@@ -35,6 +35,8 @@ const pageOf = (name, n) => list(name).find(p => basename(p).startsWith(n + '-')
 const DEF = /^(?:- )?\*\*([A-Z]{3}-\d{2})\*\*（(必须|应该)/gm;
 const swap = (s, re, text, what) => { if (!re.test(s)) throw new Error(`找不到要更新的位置：${what}`); return s.replace(re, () => text); };
 
+const nameOf = k => CATALOG.components[k] ?? (() => { throw new Error(`catalog/components.yaml 没有 ${k}`); })();
+
 /** One entry per product section. `full` and `part` hold control numbers. The note on a partial control stays on the product page. */
 export function readProducts() {
   const out = [];
@@ -43,7 +45,7 @@ export function readProducts() {
     if (!h) continue;
     const row = n => sec.match(new RegExp(`^\\| ${n} \\| (.*) \\|$`, 'm'))?.[1] ?? (() => { throw new Error(`${h[2]} 缺少"${n}"`); })();
     const lead = n => row(n).match(/^\*\*(.+?)。\*\*/)?.[1] ?? (() => { throw new Error(`${h[2]} 的"${n}"要以一句加粗的概括开头`); })();
-    out.push({ k: h[2], name: h[3].trim(), file: p, group: read(p).match(/^# P\d\d (.+)$/m)[1], one: sec.match(/^\*\*(.+?)。\*\*$/m)[1],
+    out.push({ k: h[2], name: nameOf(h[2]), file: p, group: read(p).match(/^# P\d\d (.+)$/m)[1], one: sec.match(/^\*\*(.+?)。\*\*$/m)[1],
       risk: lead('引入的风险'), hard: lead('实现难点'),
       full: [...row('完全做到的控制').matchAll(/\[([A-Z]{3}-\d{2})\]/g)].map(m => m[1]),
       part: row('部分做到的控制').split('<br>').filter(x => x !== '没有').map(x => x.match(/^\[([A-Z]{3}-\d{2})\]\([^)]+\)：\S/)?.[1] ?? (() => { throw new Error(`${h[2]} 的"部分做到的控制"要写成"[编号](链接)：做到什么；没有什么"：${x}`); })()) });
@@ -60,6 +62,8 @@ export function derive() {
   const href = (source, target) => relative(dirname(source), target).split(sep).join('/');
   const link = (source, product, label = product.name) => `[${label}](${href(source, product.file)}#${product.k.toLowerCase()})`;
   const chapters = list('solution'), find = n => pageOf('solution', n);
+  // The heading of a product section carries the name in the catalog
+  for (const p of list('products')) out.set(p, read(p).replace(/^(### <a id="k\d\d"><\/a>)(K\d\d) .+$/gm, (m, a, k) => `${a}${k} ${nameOf(k)}`));
   // Nothing is derived from a definition that cannot be cut into requirement, reason and evidence
   const broken = chapters.filter(p => !basename(p).startsWith('17-')).flatMap(p => readDefinitions(read(p)).filter(d => d.bad).map(d => `${p.slice(ROOT.length + 1)}:${d.line} ${d.id} 的定义行不合格式：${d.bad}`));
   if (broken.length) throw new Error(`${broken.join('\n')}\n写成：**XXX-NN**（必须）要求。理由：……证据：……`);

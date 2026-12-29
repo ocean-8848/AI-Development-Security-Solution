@@ -148,9 +148,9 @@ AI 辅助研发工具分为四类：
 | [K03 AI 组件准入扫描器](../../capabilities/supply-chain/P03-supply-chain.md#k03) | 在安装之前扫描 Skill、MCP、规则文件和模型文件 | — | DEV-05 |
 | [K04 内部制品仓库与 MCP 注册中心](../../capabilities/supply-chain/P03-supply-chain.md#k04) | 企业内部的组件市场：Skill、Claude Code 插件和 MCP Server 的上架评审、签名、按适用范围安装、回滚和撤销 | — | DEV-20 |
 | [K11 密钥管理与密钥扫描](../../capabilities/runtime/P04-runtime.md#k11) | 保管 AI 应用的密钥，并检查密钥在哪里、谁在用、有没有泄露 | — | DEV-10 |
-| [K14 一次性沙箱](../../capabilities/runtime/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | DEV-07 |
+| [K14 一次性执行沙箱](../../capabilities/runtime/P04-runtime.md#k14) | 在用完即弃的环境中运行 Agent 和不可信的程序 | — | DEV-07 |
 | [K15 出站控制与终端检测](../../capabilities/runtime/P04-runtime.md#k15) | 默认拒绝出站，只放行每个 Agent 需要的域名 | — | DEV-11 |
-| [K23 AI 变更闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | DEV-14 |
+| [K23 AI 变更安全闸门](../../capabilities/development/P02-development.md#k23) | 检查 AI 参与的代码变更，指出需要第二个人看的地方 | — | DEV-14 |
 
 MVP 没有覆盖的控制：DEV-03、DEV-13、DEV-16、DEV-17、DEV-19、DEV-21。它们靠制度、流程、合同或其他系统落实。
 

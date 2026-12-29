@@ -107,11 +107,11 @@
 | 产品 | 在本章的作用 | 完全做到 | 部分做到 |
 |---|---|---|---|
 | [K16 AI 遥测与 SIEM 检测](../../capabilities/detection-response/P06-detect-respond.md#k16) | 把全部产品的事件关联起来，找出攻击和异常 | — | DET-04、DET-05、DET-09、DET-10、DET-11、DET-12、DET-17 |
-| [K17 止损编排](../../capabilities/detection-response/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | DET-02、DET-15、DET-16 |
+| [K17 Agent 事件止损编排](../../capabilities/detection-response/P06-detect-respond.md#k17) | 按剧本止损，先显示计划，再由有权限的人执行 | — | DET-02、DET-15、DET-16 |
 | [K05 红队与评估流水线](../../capabilities/supply-chain/P03-supply-chain.md#k05) | 用攻击样本测试模型、护栏和 Agent，并防止退步 | — | DET-13、DET-19 |
 | [K01 AI 资产与准入平台](../../capabilities/governance/P01-governance-people.md#k01) | 登记每个 AI 资产，计算等级，并按等级要求批准人 | — | DET-02 |
-| [K06 模型网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | DET-12 |
-| [K34 入侵诱饵](../../capabilities/detection-response/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | — | DET-20 |
+| [K06 模型调用网关](../../capabilities/runtime/P04-runtime.md#k06) | 所有模型调用的唯一入口：认证、模型白名单、脱敏、额度和日志 | — | DET-12 |
+| [K34 入侵诱饵与诱饵凭证](../../capabilities/detection-response/P06-detect-respond.md#k34) | 发放没有权限的诱饵凭证，并提供一个网页诱饵。有人碰它们，就告警。没有遇到过真实的攻击者 | — | DET-20 |
 
 MVP 没有覆盖的控制：DET-01、DET-03、DET-06、DET-07、DET-08、DET-14、DET-18。它们靠制度、流程、合同或其他系统落实。
 
