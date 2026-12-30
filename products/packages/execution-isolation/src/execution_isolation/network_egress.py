@@ -90,12 +90,13 @@ class _Connection:
     host: str = ""
     port: int = 0
     reason: str | None = None                          # why it is refused
-    note: str = ""                                     # what else the log says: audit, upload_limit, idle_timeout, kill_switch
+    note: str = ""                                     # what else the log says: audit, upload_limit, idle_timeout, kill_switch, error
     up: int = 0
     down: int = 0
     logged: bool = False                               # the agent is known, so an event is written
     counted: bool = False                              # it counts as an open connection
     running: str = ""                                  # its entry for the stop switch
+    upstream: asyncio.StreamWriter | None = None       # the connection to the other side
 
 
 class Proxy:
@@ -228,8 +229,19 @@ class Proxy:
             await self._pass_on(conn, rule, (r, w), (ur, uw))
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, ValueError, ConnectionError):
             conn.reason = conn.reason or "请求无效"
+        except BaseException:  # an error of the proxy itself, or its end. It goes on to asyncio, which reports it
+            if conn.up or conn.down:
+                conn.note = conn.note or "error"  # data has passed, so the log must not say that nothing did
+            else:
+                conn.reason = conn.reason or "代理出错，连接已中断"
+            if conn.upstream:
+                conn.upstream.transport.abort()
+            w.transport.abort()
+            raise
         finally:
             self._finish(conn, rec)
+            if conn.upstream:
+                conn.upstream.close()
             w.close()
 
     @staticmethod
@@ -275,6 +287,7 @@ class Proxy:
             if self.killed(conn.agent, fresh=True):  # the name server may have taken its time
                 raise PermissionError(STOPPED)
             ur, uw = await asyncio.wait_for(asyncio.open_connection(ip, conn.port), 15)
+            conn.upstream = uw
             if self.killed(conn.agent, fresh=True):  # and so may the other side; nothing was sent yet
                 uw.transport.abort()
                 raise PermissionError(STOPPED)

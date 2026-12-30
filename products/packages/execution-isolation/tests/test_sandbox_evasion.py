@@ -463,3 +463,49 @@ async def test_a_long_download_is_not_idle(monkeypatch):
 def test_terminal_control_codes_do_not_reach_the_terminal(local, person):
     code, out = person("execution-isolation", "sandbox", "run", "--", "printf", "a\\033]52;c;eA==\\007b\\tc\\n")
     assert code == 0 and "\x1b" not in out and "\x07" not in out and "b    c\n" in out
+
+
+# ---------- A container that comes late (no Docker needed) ----------
+
+@pytest.mark.parametrize("late", [True, False])
+def test_a_container_that_docker_makes_after_the_client_was_killed_is_removed(monkeypatch, late):
+    """The client is killed while the daemon still makes the container. The first removal finds nothing, and the container came afterwards and stayed."""
+    asked = []
+
+    def docker(cmd, **k):
+        asked.append(cmd)
+        return [subprocess.CompletedProcess(cmd, 0, b"", b""), subprocess.CompletedProcess(cmd, 1, b"", b"Error response from daemon: No such container: n"),
+                subprocess.CompletedProcess(cmd, 0, b"n\n", b"")][min(len(asked), 3) - 1]  # Docker 29, an older one, and the container is there
+    monkeypatch.setattr(disposable_sandbox.subprocess, "run", docker)
+    monkeypatch.setattr(disposable_sandbox.time, "sleep", lambda s: None)
+    disposable_sandbox._remove_container("n", late=late)
+    assert len(asked) == (3 if late else 1) and all(c == ["docker", "rm", "-f", "-v", "n"] for c in asked)
+
+
+def test_a_relay_that_docker_makes_too_late_is_removed(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(disposable_sandbox, "_remove_container", lambda name, late=False: seen.append((name.startswith("sandbox-relay-"), late)))
+
+    def slow(cmd, **k):
+        raise subprocess.TimeoutExpired(cmd, 600)
+    monkeypatch.setattr(disposable_sandbox.subprocess, "run", slow)
+    with pytest.raises(subprocess.TimeoutExpired):
+        disposable_sandbox._Relay(tmp_path, 1)
+    assert seen == [(True, True)]
+
+
+@pytest.mark.parametrize("killed", [True, False])
+def test_only_a_client_that_was_killed_makes_the_removal_wait(monkeypatch, tmp_path, killed):
+    seen = []
+    monkeypatch.setattr(disposable_sandbox, "_remove_container", lambda name, late=False: seen.append(late))
+    program = subprocess.Popen(["sleep", "60"] if killed else ["true"], start_new_session=True)
+    if not killed:
+        program.wait()
+
+    class Quiet:
+        async def stop(self):
+            pass
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    disposable_sandbox._close(disposable_sandbox._Box("docker", tmp_path, "a", None, {}, "t", "n", loop, Quiet(), [], program=program, started=True))
+    assert seen == [killed]

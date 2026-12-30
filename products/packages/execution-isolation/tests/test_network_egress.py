@@ -94,6 +94,53 @@ async def test_connection_limit_and_idle_timeout(monkeypatch):
     up.close()
 
 
+@pytest.mark.parametrize("fails,decision,reason", [("killed", "deny", "代理出错，连接已中断"), ("_sent", "allow", "error")])
+async def test_an_error_of_the_proxy_is_not_logged_as_a_normal_connection(monkeypatch, fails, decision, reason):
+    """Before a byte has passed, an error is a refusal. After that the log says that the connection broke off. Both times the other side is closed."""
+    from inspection_runtime.state_store import Audit
+    closed = asyncio.Event()
+
+    async def upstream(r, w):
+        w.write(b"hello")
+        try:
+            await r.read()
+        except ConnectionError:
+            pass
+        closed.set()
+        w.close()
+    up = await asyncio.start_server(upstream, "127.0.0.1", 0)
+    op = up.sockets[0].getsockname()[1]
+
+    async def fake(rule, host, port):
+        return "127.0.0.1"
+    monkeypatch.setattr(network_egress, "resolve", fake)
+    px = network_egress.Proxy(network_egress.Config({"ag": network_egress.Rule(["ok.example.com"], [op])}, {"a-long-random-token-1": "ag"}))
+    asked = []
+
+    def broken(*a, **k):
+        asked.append(a)
+        if fails == "_sent" or len(asked) == 3:  # the third look at the stop switch comes after the connection to the other side
+            raise RuntimeError("bug")
+        return False
+    monkeypatch.setattr(px, fails, broken)
+    monkeypatch.setattr(asyncio.get_running_loop(), "call_exception_handler", lambda context: None)
+    port = await px.start()
+    r, w = await asyncio.open_connection("127.0.0.1", port)
+    w.write(f"CONNECT ok.example.com:{op} HTTP/1.1\r\n".encode() + b"Proxy-Authorization: Basic " + base64.b64encode(b"ag:a-long-random-token-1") + b"\r\n\r\n")
+    if fails == "_sent":
+        await asyncio.wait_for(r.readuntil(b"hello"), 5)
+        w.write(b"data")
+    await asyncio.wait_for(closed.wait(), 5)
+    for _ in range(100):
+        if not px.total and (log := [e for e in Audit().read() if e["event"] == "egress"]):
+            break
+        await asyncio.sleep(0.05)
+    assert [(e["decision"], e["reason"]) for e in log] == [(decision, reason)]
+    w.close()
+    await px.stop()
+    up.close()
+
+
 def test_hourly_upload_limit_spans_connections():
     px = network_egress.Proxy(network_egress.Config({"ag": network_egress.Rule(["ok.example.com"])}, {"a-long-random-token-1": "ag"}))
     assert px._sent("ag", 600_000, 1) and not px._sent("ag", 600_000, 1)

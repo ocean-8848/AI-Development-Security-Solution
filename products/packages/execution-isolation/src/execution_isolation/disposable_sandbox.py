@@ -137,6 +137,9 @@ finally:
 """
 
 
+LATE = 10  # seconds. How long to look for a container that Docker may still be making
+
+
 class _Relay:
     def __init__(self, ctl: Path, port: int, cred: int = 0):
         """Raises SandboxError when Docker cannot start a container. `ready` is False when the relay itself does not work (an image without Python)."""
@@ -152,8 +155,11 @@ class _Relay:
                 time.sleep(0.05)
                 self.ready = (ctl / "ready").exists()
             self.base = self._count() if self.ready else None
-        except BaseException:
+        except SandboxError:
             self.close()
+            raise
+        except BaseException:  # the time limit or Ctrl-C has killed the client, perhaps while Docker still makes the container
+            _remove_container(self.name, late=True)
             raise
 
     def _count(self) -> int | None:
@@ -173,8 +179,12 @@ class _Relay:
         _remove_container(self.name)
 
 
-def _remove_container(name: str) -> None:
-    subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
+def _remove_container(name: str, late: bool = False) -> None:
+    """`late`: the client was killed, and Docker may still be making the container. So it is asked again until Docker names the container
+    that it removed. When there is none, a new Docker says nothing and an old one reports an error."""
+    end = time.monotonic() + LATE
+    while name.encode() not in subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True).stdout and late and time.monotonic() < end:
+        time.sleep(0.5)
 
 
 def backend() -> str:
@@ -644,7 +654,7 @@ def _close(box: _Box) -> int | None:
             pass
         box.program.wait()
     if box.kind == "docker":
-        _remove_container(box.name)  # returns when no process is left
+        _remove_container(box.name, late=box.started and box.program.returncode < 0)  # returns when no process is left
     direct = 0
     if box.relay:
         direct = box.relay.direct() if box.started and box.relay.ready else 0
