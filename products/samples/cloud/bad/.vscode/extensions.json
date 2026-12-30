@@ -1,0 +1,4 @@
+{
+  // 教学样本：发布者写错，这个名字任何人都可以注册
+  "recommendations": ["dbaeumeur.vscode-eslint"]
+}

@@ -153,6 +153,34 @@ def test_workspace_dotenv_that_redirects_child_processes():
     assert cloud_development.dotenv(good, ".env") == []
 
 
+def test_an_extension_under_the_wrong_publisher(tmp_path):
+    """A dev container installs what its list names without a question. A misspelt publisher is free for anybody to register."""
+    found = lambda name, data: [(x.rule, x.severity, x.file) for x in cloud_development.check(_write(tmp_path, name, data))[0]]
+    container, suggested = ".devcontainer/devcontainer.json", ".vscode/extensions.json"
+    for data in ({"customizations": {"vscode": {"extensions": ["anthropics.claude-code"]}}}, {"customizations": {"cursor": {"extensions": ["DBAEUMEUR.vscode-eslint@3.0.0"]}}},
+                 {"extensions": ["ms-remote.remote-containers"]}):
+        assert found(container, data) == [("I023", HIGH, container)]
+    right = ["anthropic.claude-code", "Dbaeumer.vscode-eslint@3.0.0", "anysphere.remote-containers", "-someone.gitlens", "acme.internal-tool"]
+    assert found(container, {"customizations": {"vscode": {"extensions": right}}}) == [] and found(container, {"customizations": {"vscode": None}, "extensions": None}) == []
+    (tmp_path / container).unlink()
+    assert found(suggested, {"recommendations": ["charliemarsh.ruff"]}) == [("I023", MED, suggested)]
+    assert found(suggested, {"recommendations": right, "unwantedRecommendations": ["charliemarsh.ruff"]}) == []
+    assert cloud_development.check(tmp_path)[1] == cloud_development.check(tmp_path / suggested)[1] == ["检查了 1 个文件"]
+    (tmp_path / suggested).write_text("{")
+    assert [x.rule for x in cloud_development.check(tmp_path)[0]] == ["I000"]
+
+
+def _write(root, name, data):
+    (root / name).parent.mkdir(exist_ok=True)
+    (root / name).write_text(json.dumps(data))
+    return root
+
+
+def test_samples_with_extensions():
+    assert {(x.rule, x.file) for x in cloud_development.check(SAMPLES / "cloud/bad")[0] if x.rule == "I023"} == {("I023", ".vscode/extensions.json")}
+    assert "I023" not in rules(cloud_development.check(SAMPLES / "cloud/good")[0])
+
+
 def test_a_repository_that_moves_the_model_address(tmp_path):
     """Every prompt, and the key of the person who opens the repository, goes to the address in it."""
     relay = "https://u:pass@relay.example.invalid/v1?k=secret"
