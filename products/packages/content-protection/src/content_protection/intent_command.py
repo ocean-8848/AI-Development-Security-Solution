@@ -86,16 +86,17 @@ def _check(a) -> int:
         v, nid, guide = norms.judge(i)
         code = max(code, tool_call_intent.VERDICTS.index(v))
         print(f"{v}  {i.action} → {i.target or '目标不明'}  阶段 {i.stage}  {nid}  {guide}")
+    named = {(i.action, tool_call_intent.shown(i.target)) for i in found}
     for e in repository_files.seen("Bash", {"command": a.text}, a.folder, norms) if a.folder else []:  # what stands in the files of this folder
-        if not any((e["action"], e["target"]) == (i.action, tool_call_intent.shown(i.target)) for i in found):
-            found.append(e)
+        if (e["action"], e["target"]) not in named:
+            named.add((e["action"], e["target"]))
             code = max(code, tool_call_intent.VERDICTS.index(e["verdict"]))
             print(f"{e['verdict']}  {e['action']} → {e['target'] or '无法判断'}  来自 {printable(e['asset'])}")
     behind = [i.asset for i in tool_call_intent.of_call("Bash", {"command": a.text}, True) if i.stage == "execute" and i.asset and i.action not in tool_call_intent.ACTIONS]
     if behind and not a.folder:
         code = max(code, tool_call_intent.VERDICTS.index("warn"))
         print(f"warn  无法判断：{'、'.join(map(printable, behind))} 做什么写在仓库的文件里。加 --folder <仓库目录> 再运行一次")
-    elif not found:
+    elif not named:
         print("没有识别出受规范约束的动作")
     return code
 
