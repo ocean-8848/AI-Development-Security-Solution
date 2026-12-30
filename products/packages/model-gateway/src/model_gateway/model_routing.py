@@ -531,7 +531,7 @@ def _ask_model(call: _Call, targets: list[Target]) -> tuple[dict, object]:
         if call.content:  # the classifier costs money: only after the limits, and it sees the redacted text
             call.messages = call.content.request(call.messages, ("classifier",))
         data, msg = _first_answer(call, targets, call.extra | {"messages": call.messages, "max_tokens": limit})
-        if call.log["version_check"] == "mismatch":
+        if call.log.get("version_check") == "mismatch":  # not there when every model was disabled after the choice
             emit("model_version_mismatch", "modelgw", **{k: call.log[k] for k in ("id", "session", "agent", "user", "model", "model_returned")})
         if data is None:
             raise Refused(502, f"上游模型失败：{'、'.join(call.errors)}")

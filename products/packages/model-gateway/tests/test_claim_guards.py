@@ -40,6 +40,17 @@ def test_mdl15_a_fallback_logs_the_model_that_answered(gw):
     assert (e["model"], e["fallbacks"]) == ("cloud/b-1", ["500"])
 
 
+def test_every_model_disabled_after_the_choice(gw, monkeypatch):
+    """Somebody stops the models between the choice and the call. That is a refusal, and not an error of the gateway."""
+    targets = gw.cfg.models["general"]
+    answers = [set()]
+    monkeypatch.setattr(model_routing, "disabled_models", lambda: answers.pop() if answers else {t.id for t in targets})
+    r = gw()
+    assert r.status_code == 502 and "已停用" in r.text
+    e = [x for x in Audit().read() if x["event"] == "model_call"][-1]
+    assert (e["decision"], e["model"]) == ("deny", "")
+
+
 @pytest.mark.parametrize("own,card,vendor,limit", [("L2", "L3", "L3", "L2"), ("L3", "L2", "L3", "L2"), ("L3", "L3", "L1", "L1"), ("L3", "L3", "L3", "L3")])
 def test_mdl03_the_lowest_of_the_three_limits_counts(gw, own, card, vendor, limit):
     with db() as c:
