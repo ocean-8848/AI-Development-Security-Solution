@@ -389,6 +389,7 @@ flowchart TB
 - Claude Code：管理员可以在托管设置文件中为全部用户配置 OpenTelemetry。仓库中的设置文件不能修改导出变量。工具参数，例如 Bash 命令，要设置 `OTEL_LOG_TOOL_DETAILS=1` 才记录。提示内容默认不记录。
 - Claude Code 的钩子：`PreToolUse` 在工具执行前运行，可以拦截；`PostToolUse` 在执行成功后运行。托管设置中的 `allowManagedHooksOnly` 会阻止用户、项目和插件的钩子，只运行企业下发的钩子。
 - Codex：`[otel]` 配置默认关闭。管理员可以用 `requirements.toml` 强制导出和记录设置。
+- 脚本的内容：命令行中只有 `python a.py` 时，看不到程序做了什么。在执行前的钩子中读取这个脚本，脱敏后与哈希一起上报（DEV-16、DET-06）。钩子读不到文件时，记录原因。
 
 **第二步：用另外三个来源核对 Agent 的记录。** Agent 的记录可能中断，也可能被改掉。终端检测看到 Agent 进程在运行，遥测中却没有这个会话，说明记录被关掉或被绕过。
 
