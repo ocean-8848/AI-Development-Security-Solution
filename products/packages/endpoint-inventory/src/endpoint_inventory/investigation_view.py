@@ -142,7 +142,7 @@ def render(params, console=False):
         page = max(1, min(int(params.get('page', '1')), max(1, (len(rows)+49)//50)))
     except ValueError:
         page = 1
-    return TEMPLATE.render(d=d, view=q.view, views=VIEWS, heads=heads, statuses=STATUS, cover=COVER,
+    return TEMPLATE.render(d=d, console=console, view=q.view, views=VIEWS, heads=heads, statuses=STATUS, cover=COVER,
                            url=url, base=base, selected=selected, total=len(rows), page=page,
                            rows=rows[(page-1)*50:page*50], risk=len(_risks(d)),
                            active=sum(t['closed'] is None for t in d['tickets']))

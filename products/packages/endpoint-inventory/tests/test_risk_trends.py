@@ -26,6 +26,7 @@ def test_import(tmp_path, module):
     assert 'Private' not in str(snapshot_history.dashboard())
     assert r['items'][0]['owner']=='ops' and r['items'][0]['priority']=='P1'
     assert 'DEV-02' in investigation_view.render({'view':'risks'})
+    assert '返回控制台' in investigation_view.render({}, console=True) and '返回控制台' not in investigation_view.render({})
     save(2,batch())
     assert risk_trends.report()['items'][0]['trend']=='待补查'
     with pytest.raises(ValueError):
