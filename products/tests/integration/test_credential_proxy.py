@@ -186,6 +186,29 @@ def test_size_limits(make, upstream, events):
     assert "上限" in events()[-1]["reason"] and px("POST", "/api/api/ok", t, b"x" * 90_000).status == 200
 
 
+def test_a_refusal_reaches_a_client_that_is_still_sending(make, upstream):
+    px, t = make(max_up_mb=0.1), make.token()
+    big = b"x" * 3_000_000  # more than the buffers of a connection hold: the client reads only after it has sent all of it
+    assert px("POST", "/api/api/ok", t, big).status == 413
+    assert px("POST", "/api/api/ok", t, iter([big[:60_000]] * 50)).status == 413
+    assert px("POST", "/api/api/ok", "", big).status == 401
+    assert px("POST", "/api/elsewhere", t, big).status == 403 and not [x for x in upstream.seen if x[1] == "/elsewhere"]
+    start = time.time()  # nothing is left to read: no wait
+    assert px("GET", "/api/elsewhere", t).status == 403 and time.time() - start < 1
+
+
+def test_the_rest_of_a_refused_request_is_read_only_up_to_a_limit(make, monkeypatch):
+    px, t = make(max_up_mb=0.1), make.token()
+    head = f"POST /api/api/ok HTTP/1.1\r\nHost: x\r\nX-ADSS-Token: {t}\r\nContent-Length: 900000000\r\n\r\n".encode()
+    monkeypatch.setattr(proxy_service, "REST_SECONDS", 0.5)
+    start = time.time()
+    assert px.raw(head).startswith(b"HTTP/1.1 413") and 0.4 < time.time() - start < 3  # the client sends nothing more
+    monkeypatch.setattr(proxy_service, "REST_SECONDS", 60)
+    monkeypatch.setattr(proxy_service, "REST_BYTES", 1_000_000)
+    with pytest.raises(OSError):  # the client goes on without end
+        px.raw(head + b"x" * 50_000_000)
+
+
 def test_time_limits(make):
     t = make.token()
     assert make(idle_timeout=0.3)("GET", "/api/api/hang", t).status == 504

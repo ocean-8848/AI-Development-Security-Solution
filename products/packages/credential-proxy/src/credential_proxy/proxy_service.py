@@ -43,6 +43,7 @@ AUDIENCE = "adss-cred-proxy"
 VAULT_REF = re.compile(r"vault://([A-Za-z0-9_./-]+)")
 MIN_SECRET = 8                    # a shorter value cannot be masked in an answer without damage to normal text
 AUTH_WINDOW, AUTH_LIMIT = 60.0, 20  # failed logins written to the log in a minute
+REST_SECONDS, REST_BYTES = 2.0, 16_000_000  # how much of a refused request is still read, so that its client gets to the answer
 RELOAD_POLL = 1.0                 # seconds between looks at the configuration file
 # Only these request headers go on. A client's own credentials, cookies, X-Forwarded-* and method overrides are dropped with everything else.
 FORWARD = {"accept", "accept-language", "content-type", "content-encoding", "user-agent", "if-match", "if-none-match", "if-modified-since",
@@ -434,18 +435,23 @@ class App:
             return
         rec = {"agent": "", "user": "", "service": "", "method": scope_["method"][:16], "path": "", "status": 0, "reason": "",
                "bytes_up": 0, "bytes_down": 0, "masked": 0}
-        start, state = time.time(), {"started": False, "running": ""}
+        start, state = time.time(), {"started": False, "running": "", "read": False, "refused": False}
+
+        async def read():
+            msg = await receive()
+            state["read"] = msg["type"] == "http.disconnect" or not msg.get("more_body", False)
+            return msg
         try:
-            await self._handle(scope_, receive, send, rec, state)
+            await self._handle(scope_, read, send, rec, state)
         except Refused as e:
             rec["reason"] = str(e)
             if not state["started"]:  # otherwise return without an end: the server cuts the connection, and the client sees a broken answer
-                rec["status"] = e.status
+                rec["status"], state["refused"] = e.status, True
                 await _answer(send, e)
         except Exception as e:  # the type only: a message could hold part of the request
             rec["reason"] = f"内部错误 {type(e).__name__}"
             if not state["started"]:
-                rec["status"] = 500
+                rec["status"], state["refused"] = 500, True
                 await _answer(send, Refused(500, "内部错误，请求没有完成"))
         finally:
             if state["running"]:
@@ -453,6 +459,10 @@ class App:
             if rec["agent"] and not (rec["status"] == 429 and self._quiet(rec)):
                 await self._db(emit, "cred_proxy", "credproxy", decision="deny" if rec["reason"] else "allow", **rec,
                                         latency_ms=round((time.time() - start) * 1000))
+        if state["refused"]:  # after the record: the request counts as ended, and the kill switch does not wait for its client
+            if rec["status"] != 408:  # this client has stopped sending
+                await _read_rest(read, state)
+            await send({"type": "http.response.body", "body": b""})  # the server closes the connection now
 
     async def _handle(self, sc, receive, send, rec: dict, state: dict) -> None:
         headers = sc["headers"]
@@ -668,7 +678,19 @@ class App:
         await send({"type": "http.response.body", "body": mask.feed(b"", end=True)})
 
 
+async def _read_rest(read, state: dict) -> None:
+    """Throw away what the client still sends. Closing with unread data resets the connection, and the client loses the answer."""
+    size = 0
+    try:
+        async with asyncio.timeout(REST_SECONDS):
+            while not state["read"] and size < REST_BYTES:
+                size += len((await read()).get("body", b""))
+    except TimeoutError:
+        pass
+
+
 async def _answer(send, e: Refused) -> None:
+    """The whole answer, but not its end: see _read_rest."""
     body = f"凭证代理：{e}\n".encode()
     head = [(b"content-type", b"text/plain; charset=utf-8"), (b"content-length", str(len(body)).encode()), (b"connection", b"close")]
     if e.status == 401:
@@ -676,7 +698,7 @@ async def _answer(send, e: Refused) -> None:
     if e.status == 429:
         head.append((b"retry-after", b"10"))
     await send({"type": "http.response.start", "status": e.status, "headers": head})
-    await send({"type": "http.response.body", "body": body})
+    await send({"type": "http.response.body", "body": body, "more_body": True})
 
 
 def only_owner_writes(path: Path) -> None:
